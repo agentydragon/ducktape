@@ -13,22 +13,22 @@ private def metadataWorld (answered : Bool) : World where
   step := fun _ _ _ state => (.unknown "unexpected host function", state)
   talk := fun _ state => (.unknown "unexpected opaque code", state)
   hostRef := fun
-    | .property "backing" "length", requests =>
+    | .property (.embedder "backing") "length", requests =>
       if answered then
-        some (.number 0x4000000000000000, requests ++ [.property "backing" "length"])
+        some (.number 0x4000000000000000, requests ++ [.property (.embedder "backing") "length"])
       else
         none
     | _, _ => none
 
 private def readViewLength (answered : Bool) : M (metadataWorld answered) Val := do
-  let view ← alloc { proto := none, props := [], kind := .integerView ⟨"backing", 2, .uint8⟩ }
-  Machine.call 8 (.host "get %TypedArray.prototype.length%") (.obj view) []
+  let view ← alloc { proto := none, props := [], kind := .integerView ⟨.embedder "backing", 2, .uint8⟩ }
+  Machine.call 8 (.host (.intrinsic .«get %TypedArray.prototype.length%»)) (.obj view) []
 
 private def answerCommitsHostState : Bool :=
   let world := metadataWorld true
   match readViewLength true (initialState world 0 []) with
   | .ok (.num _) state =>
-    decide ((show List HostRef from state.world.state) = [.property "backing" "length"])
+    decide ((show List HostRef from state.world.state) = [.property (.embedder "backing") "length"])
   | _ => false
 
 private def missingReplyKeepsState : Bool :=
@@ -45,7 +45,7 @@ private def checkBacking : IO Unit := do
   let .ok parent s := alloc { proto := none, props := [
       ("0", .data (.num 9) true true true), ("2", .data (.num 9) true true true)] } initial
     | throw (IO.userError "missing parent")
-  let .ok view s := alloc { proto := some parent, props := [], kind := .integerView ⟨"backing", 2, .uint8⟩ } s
+  let .ok view s := alloc { proto := some parent, props := [], kind := .integerView ⟨.embedder "backing", 2, .uint8⟩ } s
     | throw (IO.userError "missing view")
   let get := getProp (Machine.call 100) (.obj view)
   let .unknown (.world "missing typed-array backing") _ := get (.str "0") s

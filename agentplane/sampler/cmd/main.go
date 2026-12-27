@@ -309,15 +309,12 @@ func main() {
 		}
 		return
 	}
-	if handled, err := runOwnershipCommand(ctx, os.Args[1:], os.Stdout); handled {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "central-sampler ownership:", err)
-			os.Exit(1)
-		}
-		return
-	}
 	configuration := flag.String("config", os.Getenv(samplerConfigEnv), "JSON settings path")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		slog.Error("unexpected positional arguments to central sampler")
+		os.Exit(2)
+	}
 	settings, err := samplersettings.LoadSettings(*configuration)
 	var databaseURL string
 	if err == nil {

@@ -20,12 +20,12 @@ theorem unhooked_iff (s : State W) : unhooked s = true ↔ Absent s := by
 /-- Primitive receiver and two primitive strings are sufficient for the
 ordinary dispatcher to consult the current heap without a world call. -/
 theorem direct (s : State W) (n : Nat) (text search replacement : JSString) :
-    Machine.call (n + 1) (.host "%String.prototype.replace%") (.str text) [.str search, .str replacement] s =
+    Machine.call (n + 1) (.host (.intrinsic .«%String.prototype.replace%»)) (.str text) [.str search, .str replacement] s =
       run text search replacement s := by
   rfl
 
 theorem exact_result (s : State W) (n : Nat) (text search replacement result : JSString) (t : State W) :
-    Machine.call (n + 1) (.host "%String.prototype.replace%") (.str text) [.str search, .str replacement] s =
+    Machine.call (n + 1) (.host (.intrinsic .«%String.prototype.replace%»)) (.str text) [.str search, .str replacement] s =
       .ok (.str result) t ↔
     Absent s ∧ replace text search replacement = .ok result ∧ s = t := by
   rw [direct, ← unhooked_iff]
@@ -40,7 +40,7 @@ theorem regexp_dispatch {s : State W} {a : Addr} {obj proto : Obj}
     (found : s.objAt a = some obj) (plain : obj.proxy = none)
     (root : s.objAt regexpProto = some proto) (ordinary : proto.proxy = none)
     (body : Nat → List (Option Addr) → Told → M W Val) (text replacement : JSString) (rest : List Val) :
-    hostInvoke (fun run => run) body "%String.prototype.replace%" (.str text)
+    hostInvoke (fun run => run) body (.intrinsic .«%String.prototype.replace%») (.str text)
       (.obj a :: .str replacement :: rest) s =
       match guardedWordReplacement obj proto text replacement with
       | some (true, result) => (writeObj a id >>= fun _ => pure (Val.str result)) s
@@ -48,25 +48,21 @@ theorem regexp_dispatch {s : State W} {a : Addr} {obj proto : Obj}
       | none => (do
           let receiver ← toW (.str text)
           let args ← (Val.obj a :: .str replacement :: rest).mapM toW
-          body hostCode [] (.host "%String.prototype.replace%" receiver args false)) s := by
+          body hostCode [] (.host (.intrinsic .«%String.prototype.replace%») receiver args false)) s := by
   let args := Val.obj a :: .str replacement :: rest
-  have primitive : worldArgs "%String.prototype.replace%" (.str text) args = none := by
+  have primitive : worldArgs (.intrinsic .«%String.prototype.replace%») (.str text) args = none := by
     unfold worldArgs
-    cases worldFunction "%String.prototype.replace%" with
+    cases worldFunction (.intrinsic .«%String.prototype.replace%») with
     | none => rfl
     | some method => cases method <;> rfl
-  have other : "%String.prototype.replace%".startsWith "get %TypedArray.prototype." = false :=
-    String.startsWith_string_eq_false_iff.mpr (by decide)
-  have notGetter : "%String.prototype.replace%".dropPrefix? "get %TypedArray.prototype." = none := by
-    rw [String.dropPrefix?_eq_dropPrefix?_toSlice, String.Slice.dropPrefix?_eq_none_iff,
-      String.startsWith_toSlice, other]
-  change dispatchHost s "%String.prototype.replace%" (.str text) args (fun op => op) (do
+  have notGetter : integerViewGetterKey? (.intrinsic .«%String.prototype.replace%») = none := rfl
+  change dispatchHost s (.intrinsic .«%String.prototype.replace%») (.str text) args (fun op => op) (do
       let receiver ← toW (.str text)
       let inputs ← args.mapM toW
-      body hostCode [] (.host "%String.prototype.replace%" receiver inputs false)) s = _
+      body hostCode [] (.host (.intrinsic .«%String.prototype.replace%») receiver inputs false)) s = _
   unfold dispatchHost
   rw [notGetter, primitive]
-  have prepared : regexpWordReplacement? s "%String.prototype.replace%" (.str text) args =
+  have prepared : regexpWordReplacement? s (.intrinsic .«%String.prototype.replace%») (.str text) args =
       guardedWordReplacement obj proto text replacement := by
     simp only [args, regexpWordReplacement?, found, root]
     rfl

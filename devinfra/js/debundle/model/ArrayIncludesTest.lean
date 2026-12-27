@@ -17,7 +17,7 @@ private def includesWorld : World where
   init := []
   step := fun _ _ _ state => (.ret .undef, state)
   talk := fun
-    | .host "%Array.prototype.includes%" receiver args false, pending =>
+    | .host (.intrinsic .«%Array.prototype.includes%») receiver args false, pending =>
       advance pending (ArrayIncludes.start receiver args)
     | result, pending :: rest => advance rest (ArrayIncludes.resume pending result)
     | .value value, [] => (.done value, [])
@@ -50,7 +50,7 @@ private def traversalCases : M includesWorld (List Bool) := do
 
   let sameObject ← eval (.obj [])
   let otherObject ← eval (.obj [])
-  let objectArray ← Machine.construct 200 (.host "%Array%") (.host "%Array%") [sameObject]
+  let objectArray ← Machine.construct 200 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»)) [sameObject]
   let sameHandle ← includes objectArray [sameObject]
   let differentHandle ← includes objectArray [otherObject]
 
@@ -100,8 +100,8 @@ def main : IO Unit := do
   checkUnknown (evaluate (.callMethod (.arr [.num 1]) (.str "includes") [.num 1, .obj []]))
     "primitive fromIndex conversion"
 
-  let opaqueArray := Expr.arr [.host "opaque"]
-  checkUnknown (evaluate (.callMethod opaqueArray (.str "includes") [.host "opaque"]))
+  let opaqueArray := Expr.arr [.host (.embedder "opaque")]
+  checkUnknown (evaluate (.callMethod opaqueArray (.str "includes") [.host (.embedder "opaque")]))
     "unsupported identity in Array.includes"
 
   for result in results do

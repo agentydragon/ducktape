@@ -278,13 +278,11 @@ Each line becomes one or more promises, the hypotheses of the proof
 - `hostEntries`: every line, with `used: false` if the check would have gone the same way without it. A
   `host_lines_unused` warning names those. Without `--equivalence-only`, `builtins` and `globals` always count as used.
 
-**`ecmascript` currently requires more than a standard starting realm.** When the proof uses host promises, it
-requires the [promised reads](../corejs/HostContract/Premises.lean) to return the same results in every host state.
-If the program replaces a promised method and a later lookup would see the replacement, the guarantee does not
-cover that run. The checker uses a promise only
-[up to the first statement that it cannot follow](ALGORITHM.md#host-promises). If statements come after that one, a
-warning names it. The warning does not narrow the proof's assumptions. The goal is to require the standard realm
-only at entry and follow subsequent writes: see [patches to built-ins](../plans/checker_steps.md#patches-to-built-ins) and the
+**Host promises describe the starting realm.** The [promised reads](../corejs/HostContract/Premises.lean)
+return their stated values without effects at entry. Later code may replace a writable binding or property.
+The checker uses an entry answer only [while it can prove the host state is unchanged](ALGORITHM.md#host-promises).
+A warning names the first statement it cannot follow if there are statements after it. See
+[patches to built-ins](../plans/checker_steps.md#patches-to-built-ins) and the
 [example](fixtures/writable_intrinsic/README.md).
 
 The intrinsic Math object's `PI` property is non-writable and non-configurable. The global `Math` binding itself
@@ -299,8 +297,10 @@ module is refused.
 **Premise.** The host resolves the specifier to the same module whichever file asks. Evaluating it runs no file of the
 graph, and it exports every name that the graph imports.
 
-The checker treats the module as one unknown statement, and its exports as cells that later unknown code can write. The
-default mode stops at it. An import list names `node:` and `bun:` modules by specifier and a bare one as
+The checker represents each [host module](../corejs/Modules/HostModule.lean) as one unknown statement.
+It gives each requested name one mutable cell, shared across aliases and importers, and reserves a
+separate namespace cell. Later unknown code can write those cells. The default mode stops at the
+host statement. No host file is emitted. An import list names `node:` and `bun:` modules by specifier and a bare one as
 `host:fs/promises`. Namespace imports work only for host modules. [Test](tests/publication/host_modules_test.mjs)
 
 ### Absolute import paths

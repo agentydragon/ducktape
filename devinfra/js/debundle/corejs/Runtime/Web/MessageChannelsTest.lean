@@ -14,12 +14,16 @@ private def host : World where
   talk := fun message state =>
     (MessageChannels.talk message state).getD (.unknown "unsupported MessageChannel operation", state)
   hostRef := fun
-    | .binding "MessageChannel", state => some (.identity "MessageChannel", state)
-    | .property owner key, state => (MessageChannels.portRef state owner key).map (·, state)
+    | .binding "MessageChannel", state => some (.identity (.embedder "MessageChannel"), state)
+    | .property (.embedder owner) key, state => (MessageChannels.portRef state owner key).map (·, state)
     | _, _ => none
-  hostObject := MessageChannels.identity?
-  hostGetValue := fun owner key state => (MessageChannels.getHandler state owner key).map (·, state)
-  hostSet := fun owner key value state => MessageChannels.setHandler state owner key value
+  hostObject := fun | .embedder name => MessageChannels.identity? name | _ => none
+  hostGetValue := fun id key state => do
+    let .embedder owner := id | none
+    (MessageChannels.getHandler state owner key).map (·, state)
+  hostSet := fun id key value state => do
+    let .embedder owner := id | none
+    MessageChannels.setHandler state owner key value
 
 private def channel (name : String) : Stmt :=
   .decl .const name (.new (.prim (.globalRef "MessageChannel") []) [])

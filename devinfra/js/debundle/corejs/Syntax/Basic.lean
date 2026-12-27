@@ -1,5 +1,6 @@
 module
 
+public import CoreJS.Value.IntrinsicName
 public import CoreJS.Value.JSString
 
 @[expose] public section
@@ -359,7 +360,7 @@ inductive Expr where
     /-- A name: a binding in scope, or one that does not resolve (a `ReferenceError` when read). -/
   | var (x : Name)
     /-- A global of the host. `Value.lean` has the few the model has a rule for; the others are opaque. -/
-  | host (name : String)
+  | host (name : HostIdentity)
   | this
   | func (f : Func)
   | obj (props : List PropDef)

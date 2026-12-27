@@ -106,9 +106,8 @@ The path that relies on host promises still falls short:
 
 - A patch is an unknown statement. The checker forgets every built-in there, and nothing may pass the patch. It warns
   about the first such statement and goes on without the promises.
-- The theorem assumes more than the start. `World.StableRead` fixes a promised read in every host state. A bundle that
-  uses a promise and patches a read that it covers, such as `Math.min`, runs in no such world, so an accepted verdict
-  says nothing about it. The checker itself uses promised answers only before the first unknown statement.
+- The theorem requires observations only at entry. The checker proves the current host state is still the
+  initial one before using them. It cannot yet recover an unrelated fact after a host write.
 - The reference run stops at a write to a built-in that is not modeled in memory, such as `Math.min = f`.
 
 Order of work:

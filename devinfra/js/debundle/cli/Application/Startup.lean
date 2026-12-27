@@ -63,7 +63,7 @@ private def _root_.Debundle.Checker.GraphState.unitIds (state : GraphState) : Mo
   return fun move =>
     match owners[move.source]? with
     | some base => move.units.map fun unit =>
-        (GraphUnitId.forOrdinal base (FileUnitOrdinal.ofNat unit)).toNat
+        (GraphUnitId.forOrdinal base unit).toNat
     | none => []
 
 private def _root_.Debundle.Checker.GraphView.locate (state : GraphView) (id : Nat) : Option ReferenceLocation :=

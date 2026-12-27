@@ -28,7 +28,7 @@ private def check (condition : Bool) (message : String) : IO Unit := do
     throw (IO.userError message)
 
 private def checkOptionsReadOrder : IO Unit := do
-  let (first, initial) := listenerCall targetKind [] false (.host "element")
+  let (first, initial) := listenerCall targetKind [] false (.host (.embedder "element"))
     [.prim (.str "wheel"), .handle 7, .handle 10] {}
   let some call := initial.calls[0]? | throw (IO.userError "listener call was not recorded")
   check (initial.calls.size == 1 && call.target == "element" && call.type == "wheel")
@@ -57,7 +57,7 @@ private def checkOptionsReadOrder : IO Unit := do
   | _ => throw (IO.userError "expected one listener after applying options")
 
 private def checkDuplicateAndRemoval : IO Unit := do
-  let receiver := .host "element"
+  let receiver := .host (.embedder "element")
   let callback := .handle 4
   let noCapture := [.prim (.str "click"), callback]
   let withCapture := noCapture ++ [.prim (.bool true)]
@@ -84,52 +84,52 @@ private def checkDefaultPassiveValue : IO Unit := do
   for (target, type, expected) in [
       ("page", "touchstart", true), ("doc", "touchmove", true), ("html", "wheel", true),
       ("body", "mousewheel", true), ("element", "wheel", false), ("doc", "click", false)] do
-    let (step, state) := listenerCall targetKind [] false (.host target) [.prim (.str type), .handle 1] {}
+    let (step, state) := listenerCall targetKind [] false (.host (.embedder target)) [.prim (.str type), .handle 1] {}
     check (completed step && state.installed.head?.map (·.passive) == some expected)
       s!"wrong default passive value for {target}/{type}"
 
 private def checkInvalidInputs : IO Unit := do
   let args := [.prim (.str "click"), .handle 9]
-  let (badReceiver, untouched) := listenerCall targetKind [] false (.host "button") args {}
+  let (badReceiver, untouched) := listenerCall targetKind [] false (.host (.embedder "button")) args {}
   check (unknown badReceiver && untouched.calls.isEmpty && untouched.installed.isEmpty)
     "unsupported EventTarget receiver changed listener state"
 
-  let (badArguments, _) := listenerCall targetKind [] false (.host "element") [.prim (.num 1), .handle 9] {}
+  let (badArguments, _) := listenerCall targetKind [] false (.host (.embedder "element")) [.prim (.num 1), .handle 9] {}
   check (unknown badArguments) "non-string event type was accepted"
 
-  let (badCallback, _) := listenerCall targetKind [] false (.host "element")
-    [.prim (.str "click"), .host "unbound-callback"] {}
+  let (badCallback, _) := listenerCall targetKind [] false (.host (.embedder "element"))
+    [.prim (.str "click"), .host (.embedder "unbound-callback")] {}
   check (unknown badCallback) "unbound listener callback was accepted"
 
-  let boundIdentity := "CoreJS.boundFunction.0"
-  let (boundCallback, boundEvents) := listenerCall targetKind [boundIdentity] false (.host "element")
+  let boundIdentity := HostIdentity.boundFunction 0
+  let (boundCallback, boundEvents) := listenerCall targetKind [boundIdentity] false (.host (.embedder "element"))
     [.prim (.str "click"), .host boundIdentity] {}
   check (completed boundCallback && boundEvents.installed.any
       (fun listener => listener.callback == some (.bound boundIdentity)))
     "caller-provided bound listener identity was not retained"
 
-  let (nullCallback, noListener) := listenerCall targetKind [] false (.host "element")
+  let (nullCallback, noListener) := listenerCall targetKind [] false (.host (.embedder "element"))
     [.prim (.str "load"), .prim .null] {}
   check (completed nullCallback && noListener.calls.size == 1 && noListener.installed.isEmpty)
     "null callback caller behavior changed"
 
-  let (badOptions, observed) := listenerCall targetKind [] false (.host "element")
-    [.prim (.str "click"), .handle 9, .host "unsupported-options"] {}
+  let (badOptions, observed) := listenerCall targetKind [] false (.host (.embedder "element"))
+    [.prim (.str "click"), .handle 9, .host (.embedder "unsupported-options")] {}
   check (unknown badOptions && observed.calls.isEmpty && observed.installed.isEmpty)
     "unsupported options were accepted or changed listener state"
 
-  let (symbolOptions, symbolObserved) := listenerCall targetKind [] false (.host "element")
+  let (symbolOptions, symbolObserved) := listenerCall targetKind [] false (.host (.embedder "element"))
     [.prim (.str "click"), .handle 9, .wellKnownSymbol .iterator] {}
   check (completed symbolOptions && symbolObserved.installed.any (fun listener => listener.capture))
     "a well-known symbol options value did not convert to capture=true"
 
-  let (errorOptions, errorObserved) := listenerCall targetKind [] false (.host "element")
+  let (errorOptions, errorObserved) := listenerCall targetKind [] false (.host (.embedder "element"))
     [.prim (.str "click"), .handle 9, .error .type "options"] {}
   check (unknown errorOptions && errorObserved.calls.isEmpty && errorObserved.installed.isEmpty)
     "Error-object options were coerced to capture=true instead of stopping"
 
 private def checkAbortSignalRefusal : IO Unit := do
-  let (first, initial) := listenerCall targetKind [] false (.host "element")
+  let (first, initial) := listenerCall targetKind [] false (.host (.embedder "element"))
     [.prim (.str "wheel"), .handle 7, .handle 10] {}
   let .read capture := first | throw (IO.userError "expected capture option read")
   let (second, afterCapture) := capture.resume (.prim (.bool false)) initial

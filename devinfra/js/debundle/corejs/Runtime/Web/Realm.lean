@@ -21,7 +21,7 @@ def chromiumRealmSlotObject : ChromiumRealmSlot → Obj
   | .domExceptionConstructor => domExceptionConstructorObjectFor functionProto domExceptionProto
 
 /-- Addresses of the Chromium realm's Error constructors, keyed by observed identity. -/
-def errorRealmConstructor? : String → Option {a : Addr // a.region = 0}
+def errorRealmConstructor? : HostIdentity → Option {a : Addr // a.region = 0}
   | Error.identity => some ⟨chromiumErrorConstructor, rfl⟩
   | DOMException.identity => some ⟨domExceptionConstructor, rfl⟩
   | name => (NativeErrorKind.all.find? (·.identity == name)).map fun k => ⟨nativeErrorConstructor k, rfl⟩

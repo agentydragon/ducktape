@@ -37,24 +37,24 @@ section Independent
 
 variable {w : World} {d : Display}
 
-theorem toBoolean_local {v : Val} (h : Val.isHost v = false) (f g : String → Option HostObjectIdentity) :
+theorem toBoolean_local {v : Val} (h : Val.isHost v = false) (f g : HostIdentity → Option HostObjectIdentity) :
     toBoolean v f = toBoolean v g := by
   cases v <;> first | rfl | (cases h; done)
 
 theorem shortCircuits_local {v : Val} (h : Val.isHost v = false) (op : LogOp)
-    (f g : String → Option HostObjectIdentity) : shortCircuits op v f = shortCircuits op v g := by
+    (f g : HostIdentity → Option HostObjectIdentity) : shortCircuits op v f = shortCircuits op v g := by
   cases op <;> cases v <;> first | rfl | (cases h; done)
 
 theorem strictEq_local {a b : Val} (ha : Val.isHost a = false) (hb : Val.isHost b = false)
-    (f g : String → Option HostObjectIdentity) : strictEq a b f = strictEq a b g := by
+    (f g : HostIdentity → Option HostObjectIdentity) : strictEq a b f = strictEq a b g := by
   cases a <;> cases b <;> first | rfl | (cases ha; done) | (cases hb; done)
 
 theorem looseEq_local {a b : Val} (ha : Val.isHost a = false) (hb : Val.isHost b = false)
-    (f g : String → Option HostObjectIdentity) : looseEq a b f = looseEq a b g := by
+    (f g : HostIdentity → Option HostObjectIdentity) : looseEq a b f = looseEq a b g := by
   cases a <;> cases b <;> first | rfl | (cases ha; done) | (cases hb; done)
 
 theorem binop_local {a b : Val} (ha : Val.isHost a = false) (hb : Val.isHost b = false) (op : BinOp)
-    (f g : String → Option HostObjectIdentity) : binop op a b f = binop op a b g := by
+    (f g : HostIdentity → Option HostObjectIdentity) : binop op a b f = binop op a b g := by
   have same : binopNumeric op a b f = binopNumeric op a b g := by
     cases op <;> simp only [binopNumeric, strictEq_local ha hb f g, looseEq_local ha hb f g]
   unfold binop

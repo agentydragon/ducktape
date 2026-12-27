@@ -11,7 +11,7 @@ inductive Operation where
   | create | defineProperties | defineProperty | getOwnPropertyDescriptor | getPrototypeOf | setPrototypeOf
   | hasOwnProperty | stringSplit | call
 
-def operation? : String → Option Operation
+def operation? : HostIdentity → Option Operation
   | IntrinsicName.objectCreate => some .create
   | Object.definePropertiesHandle => some .defineProperties
   | IntrinsicName.objectDefineProperty => some .defineProperty
@@ -24,7 +24,7 @@ def operation? : String → Option Operation
   | _ => none
 
 /-- Dispatch resolved native function identities to existing CoreJS operations. -/
-def request? (fn : String) (receiver : WVal) (args : List WVal) : Option Request := do
+def request? (fn : HostIdentity) (receiver : WVal) (args : List WVal) : Option Request := do
   match ← operation? fn with
   | .create => some (.prim .create args)
   -- A saved heap method must collect descriptors with the evaluator's

@@ -1,6 +1,6 @@
 module
 
-public import Checker.Graph.Identity
+public import Checker.Graph.UnitIdentity
 
 public section
 

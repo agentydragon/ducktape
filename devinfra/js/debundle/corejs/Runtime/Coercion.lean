@@ -18,13 +18,13 @@ namespace CoreJS
 def needsPrimitive {α : Type} : Except Abort α :=
   .error (.unknown "an object is converted to a primitive")
 
-def inspectsHost {α : Type} (name : String) : Except Abort α :=
+def inspectsHost {α : Type} (name : HostIdentity) : Except Abort α :=
   .error (.unknown s!"host value {name} is inspected")
 
 /-- Type of a known intrinsic identity, independent of which binding or
 property produced it. Opaque identities still require a world observation. -/
-def intrinsicType? : String → Option TypeofTag
-  | "%Number%" | "%String%" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
+def intrinsicType? : HostIdentity → Option TypeofTag
+  | (.intrinsic .«%Number%») | (.intrinsic .«%String%») | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
   | IntrinsicName.array | Array.isArrayHandle | IntrinsicName.regExp
   | IntrinsicName.function | IntrinsicName.object | Object.createHandle
   | Object.definePropertiesHandle | Object.definePropertyHandle | Object.freezeHandle | Object.hasOwnHandle
@@ -33,16 +33,16 @@ def intrinsicType? : String → Option TypeofTag
   | Object.isExtensibleHandle | Object.isFrozenHandle | Object.isSealedHandle
   | Object.preventExtensionsHandle | Object.sealHandle
   | IntrinsicName.reflectIsExtensible | IntrinsicName.reflectPreventExtensions
-  | "%Set.prototype.add%" | "%Set.prototype.has%"
+  | (.intrinsic .«%Set.prototype.add%») | (.intrinsic .«%Set.prototype.has%»)
   | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
   | IntrinsicName.math | IntrinsicName.reflect => some .object
   | id => if staticFunctionIdentities.contains id then some .function
     else (CollectionKind.ofHostHandle? id).map fun _ => .function
 
-def isIntrinsicFunction (name : String) : Bool :=
+def isIntrinsicFunction (name : HostIdentity) : Bool :=
   decide (intrinsicType? name = some .function)
 
-def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
+def toBoolean (v : Val) (hostObject : HostIdentity → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
   match v with
   | .undef | .null => pure false
   | .bool b => pure b
@@ -50,7 +50,7 @@ def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fu
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
   | .symbol _ | .obj _ | .error .. => pure true
-  | .checkerSymbol _ _ => .error (.unknown "truthiness of a checker symbol")
+  | .checkerSymbol _ _ => .error (.unknown probeInspection)
   | .host name =>
     if isIntrinsicFunction name then pure true else
     match hostObject name with
@@ -65,8 +65,8 @@ def toNumber : Val → Except Abort Float
   | .num n => pure n
   | .str s => pure ((Num.ofString <$> s.toString?).getD Num.nan)
   | .symbol _ => .error (.error .type "cannot convert a symbol to a number")
-  | .checkerSymbol _ _ => .error (.unknown "numeric conversion of a checker symbol")
   | .obj _ | .error .. => needsPrimitive
+  | .checkerSymbol _ _ => .error (.unknown probeInspection)
   | .host name => inspectsHost name
 
 /-- ToLength for primitive inputs. Clamp ToIntegerOrInfinity to the array-like length range. -/
@@ -90,8 +90,8 @@ def toStr : Val → Except Abort JSString
   | .num n => pure (Num.toString n : String)
   | .str s => pure s
   | .symbol _ => .error (.error .type "cannot convert a symbol to a string")
-  | .checkerSymbol _ _ => .error (.unknown "string conversion of a checker symbol")
   | .obj _ | .error .. => needsPrimitive
+  | .checkerSymbol _ _ => .error (.unknown probeInspection)
   | .host name => inspectsHost name
 
 /-- SameValueZero on primitives whose values are represented directly. -/

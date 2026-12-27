@@ -110,8 +110,8 @@ destination for each requested owner. Do not consult the output plan. -/
 def inventory (sources : List (SelectorResolution.Checked input)) : List String :=
   input.files.toList.map (·.1.name) ++
     sources.flatMap fun source =>
-      (requestedOwners [source]).eraseDups.map fun (chunk, owner) =>
-        moduleTarget source.chunk.file chunk owner
+      (requestedOwners [source]).eraseDups.map fun owner =>
+        moduleTarget source.chunk.file owner.chunk owner.owner
 
 structure ExactFiles (sources : List (SelectorResolution.Checked input)) (tree : Readback) : Prop where
   unique : (inventory sources).Nodup
@@ -166,13 +166,13 @@ def Fresh (state : GraphState) : Prop :=
 
 /-- Each unit requested in a source file has a graph ID at its actual target.
 Check *every* member of the resolved row against the final source-scope table. -/
-def RoutedAs (scan : Facts) (spelling : Move → String × String → String)
-    (start : LinkedGraph) (final : GraphState) (m : Move) (unit : Nat) : Prop :=
-  (∃ id, start.locateUnit (.ofNat id) = some (m.operation.source, .ofNat unit) ∧
+def RoutedAs (scan : Facts) (spelling : Move → MemberClaim → String)
+    (start : LinkedGraph) (final : GraphState) (m : Move) (unit : FileUnitOrdinal) : Prop :=
+  (∃ id, start.locateUnit (.ofNat id) = some (m.operation.source, unit) ∧
     (id, m.operation.target) ∈ final.checked.program.fileUnitPlacements) ∧
   ∃ part, final.checked.parts.find? (·.file.name == m.operation.source) = some part ∧
-    ∀ alias ∈ (m.members.lookup unit).getD [],
-      (scan part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = spelling m alias
+    ∀ claim ∈ m.claimsFor unit.toNat,
+      (scan part.file).resolved.contains claim.source ∧ part.renames.display claim.source = spelling m claim
 
 private def each {α : Type} {p : α → Prop} (f : ∀ a, Except String (PLift (p a))) :
     (xs : List α) → Except String (PLift (∀ a ∈ xs, p a))
@@ -198,10 +198,10 @@ private def indexSites (start : LinkedGraph) (final : GraphState) : Sites final 
     | none => sites
     | some key => sites.insert key item
 
-private def route (scan : Facts) (spelling : Move → String × String → String)
-    (start : LinkedGraph) (final : GraphState) (sites : Sites final) (parts : { ps // ps = final.checked.parts }) (m : Move) (unit : Nat) :
+private def route (scan : Facts) (spelling : Move → MemberClaim → String)
+    (start : LinkedGraph) (final : GraphState) (sites : Sites final) (parts : { ps // ps = final.checked.parts }) (m : Move) (unit : FileUnitOrdinal) :
     Except String (PLift (RoutedAs scan spelling start final m unit)) := do
-  let key := (m.operation.source, FileUnitOrdinal.ofNat unit)
+  let key := (m.operation.source, unit)
   match sites[key]? with
   | none => throw "missing selected unit at target"
   | some ⟨(id, target), placed⟩ =>
@@ -210,15 +210,15 @@ private def route (scan : Facts) (spelling : Move → String × String → Strin
     match scope : parts.val.find? (·.file.name == m.operation.source) with
     | none => throw "missing original scope"
     | some part =>
-      let ⟨members⟩ ← each (α := String × String) (p := fun alias =>
-          (scan part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = spelling m alias)
-        (fun alias => do
-          if h : (scan part.file).resolved.contains alias.1 ∧ part.renames.display alias.1 = spelling m alias then
+      let ⟨members⟩ ← each (α := MemberClaim) (p := fun claim =>
+          (scan part.file).resolved.contains claim.source ∧ part.renames.display claim.source = spelling m claim)
+        (fun claim => do
+          if h : (scan part.file).resolved.contains claim.source ∧ part.renames.display claim.source = spelling m claim then
             return ⟨h⟩
-          throw "accepted spelling differs from resolved alias") ((m.members.lookup unit).getD [])
+          throw "accepted spelling differs from resolved alias") (m.claimsFor unit.toNat)
       return ⟨⟨⟨id, hit.2, by rw [← hit.1]; exact placed⟩, part, parts.property ▸ scope, members⟩⟩
 
-private def checkRoutes (scan : Facts) (display : Move → String × String → String)
+private def checkRoutes (scan : Facts) (display : Move → MemberClaim → String)
     (start : LinkedGraph) (final : GraphState) (moves : List Move) :
     Except String (PLift (∀ m ∈ moves, ∀ u ∈ m.operation.units, RoutedAs scan display start final m u)) :=
   let sites := indexSites start final
@@ -290,16 +290,26 @@ def planEdits (run : Selection initial existing) (scan : Facts) (enabled : Bool)
   applyEdits (unchanged run.state scan (renameClaims (requests enabled run.moves)))
     (requests enabled run.moves)
 
-private abbrev Spelled := Std.HashSet (String × String × String × String × String)
+private structure SpellingKey where
+  owner : Owner
+  target : String
+  claim : MemberClaim
+  deriving Repr, DecidableEq, BEq, Hashable
+
+private abbrev Spelled := Std.HashSet SpellingKey
 
 private def spelled (kept : List Rename) : Spelled :=
-  .ofList (kept.map fun r => (r.chunk, r.owner, r.operation.module, r.operation.binding, r.operation.to))
+  .ofList (kept.map fun r => {
+    owner := ⟨r.chunk, r.owner⟩
+    target := r.operation.module
+    claim := { source := r.operation.binding, readable := r.operation.to }
+  })
 
-private def spellingIn (keys : Spelled) (m : Move) : String × String → String := fun (binding, readable) =>
-  if keys.contains (m.chunk, m.owner, m.operation.target, binding, readable) then readable else binding
+private def spellingIn (keys : Spelled) (m : Move) (claim : MemberClaim) : String :=
+  if keys.contains { owner := key m, target := m.operation.target, claim } then claim.readable else claim.source
 
 /-- Applying this builds the set again, so a loop uses `spellingIn` with one set. -/
-def spelling (kept : List Rename) : Move → String × String → String := spellingIn (spelled kept)
+def spelling (kept : List Rename) : Move → MemberClaim → String := spellingIn (spelled kept)
 
 /-- Evidence attached to the very same staged tree and decoder result
 used by the startup gate. An opaque preview earns only selector readback. -/
@@ -423,11 +433,14 @@ theorem Staged.pin {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled
     {pin : SelectorResolution.Pin} (direct : pin ∈ SelectorResolution.pins source.modules)
     {move : Move} (accepted : move ∈ run.moves)
     (chunk : move.chunk = source.chunk.chunk) (owner : move.owner = pin.owner) :
-    let shown := spelling (requests enabled run.moves) move (pin.binding, pin.readable)
+    let shown := spelling (requests enabled run.moves) move
+      ({ source := pin.binding, readable := pin.readable } : MemberClaim)
     ∃ ordinal id part rank raw physical logical site,
       (SelectorResolution.declarations input source.chunk.file).getD pin.binding [] = [ordinal] ∧
       initial.locateUnit (.ofNat id) = some (source.chunk.file, .ofNat ordinal) ∧
-      ordinal ∈ move.operation.units ∧ (pin.binding, pin.readable) ∈ (move.members.lookup ordinal).getD [] ∧
+      FileUnitOrdinal.ofNat ordinal ∈ move.operation.units ∧
+      ({ source := pin.binding, readable := pin.readable } : MemberClaim) ∈
+        move.claimsFor (FileUnitOrdinal.ofNat ordinal).toNat ∧
       move.operation.target = moduleTarget source.chunk.file source.chunk.chunk pin.owner ∧
       plan.names.state.checked.parts.find? (·.file.name == source.chunk.file) = some part ∧
       part.renames.display pin.binding = shown ∧ part.renames.restore shown = pin.binding ∧
@@ -439,11 +452,16 @@ theorem Staged.pin {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled
   rw [staged.retained] at routes
   obtain ⟨ordinal, decl, _, _, src, target, member, alias, _⟩ :=
     proof.intent.selected present direct accepted chunk owner
-  obtain ⟨⟨id, origin, placed⟩, part, scope, aliases⟩ := routes move accepted ordinal member
-  obtain ⟨resolved, display⟩ := aliases _ alias
+  have aliasTyped : ({ source := pin.binding, readable := pin.readable } : MemberClaim) ∈
+      move.claimsFor (FileUnitOrdinal.ofNat ordinal).toNat := by
+    simpa only [FileUnitOrdinal.toNat_ofNat] using alias
+  obtain ⟨⟨id, origin, placed⟩, part, scope, aliases⟩ :=
+    routes move accepted (FileUnitOrdinal.ofNat ordinal) member
+  obtain ⟨resolved, display⟩ := aliases _ aliasTyped
   have restore := (proof.safe part (List.mem_of_find?_eq_some scope)).1 _ resolved
   change part.renames.restore (part.renames.display pin.binding) = pin.binding at restore
-  change part.renames.display pin.binding = spelling (requests enabled run.moves) move (pin.binding, pin.readable) at display
+  change part.renames.display pin.binding = spelling (requests enabled run.moves) move
+    ({ source := pin.binding, readable := pin.readable } : MemberClaim) at display
   rw [display] at restore
   rw [src] at origin scope
   obtain ⟨assignment, replayed, _, _, perm⟩ := proof.physical.placement.owners
@@ -455,7 +473,7 @@ theorem Staged.pin {scan : Facts} {enabled : Bool} {plan : Plan run scan enabled
     (List.mem_flatMap.mpr ⟨m, (List.mem_filter.mp inFiles).1, body⟩)
   obtain ⟨_, _, _, rank, raw, physical, logical, site, _, read, shown, restored, located⟩ :=
     proof.physical.atOwner replayed (perm.mem_iff.mp placed) original
-  exact ⟨ordinal, id, part, rank, raw, physical, logical, site, decl, origin, member, alias, target, scope, display,
+  exact ⟨ordinal, id, part, rank, raw, physical, logical, site, decl, origin, member, aliasTyped, target, scope, display,
     restore, read, shown, restored, located⟩
 
 end Debundle.Checker.SelectorRealization

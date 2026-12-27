@@ -31,7 +31,7 @@ public def main (args : List String) : IO Unit := do
   let input ← IO.ofExcept (({ profile := .standaloneECMAScript } : GraphInput).push file)
   let state ← IO.ofExcept (LinkedGraph.init [] "entry.mjs" input)
   let move (id : Nat) : MoveOperation :=
-    { source := "entry.mjs", target := "main/saved.mjs", units := [id], importOrder := [] }
+    { source := "entry.mjs", target := "main/saved.mjs", units := [FileUnitOrdinal.ofNat id], importOrder := [] }
   let moved ← IO.ofExcept ((LinkedGraph.applyLayout state
     { moves := [move 0], imports := [("entry.mjs", ["main/saved.mjs"])] } []).mapError (·.reason))
   unless (moved.checked.program.find "main/saved.mjs").map (fun m => m.body.map Prod.fst) == some [0] do

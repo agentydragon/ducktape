@@ -26,7 +26,7 @@ structure Registration where
 
 inductive CallbackIdentity where
   | handle (id : Nat)
-  | bound (identity : String)
+  | bound (identity : HostIdentity)
   deriving DecidableEq, BEq
 
 structure Listener extends Registration where
@@ -97,10 +97,10 @@ def OptionsRead.resume (r : OptionsRead) (value : WVal) (events : State) : Event
 
 /-- An unrecognized receiver has no modeled EventTarget operations. The embedding
 supplies the roles of the supported receivers for this synchronous registration. -/
-def listenerCall (classify : String → Option TargetKind) (boundIdentities : List String) (remove : Bool) (receiver : WVal)
+def listenerCall (classify : String → Option TargetKind) (boundIdentities : List HostIdentity) (remove : Bool) (receiver : WVal)
     (args : List WVal) (events : State) : EventStep × State := Id.run do
   let fail := fun reason => (EventStep.finish (.unknown reason), events)
-  let .host target := receiver | return fail "unknown EventTarget receiver"
+  let .host (.embedder target) := receiver | return fail "unknown EventTarget receiver"
   let some kind := classify target | return fail "unknown EventTarget receiver"
   let .prim (.str name) :: cb :: rest := args | return fail "unsupported listener arguments"
   let some name := name.toString? | return fail "ill-formed event type"

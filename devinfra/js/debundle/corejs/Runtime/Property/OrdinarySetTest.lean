@@ -30,10 +30,10 @@ private def checkReceiver : M World.probe Bool := do
 
 private def throwingSetter : M World.probe Bool := do
   let receiver ← alloc { proto := none, props := [] }
-  let parent ← alloc { proto := none, props := [(key, .accessor .undef (.host "setter") true true)] }
+  let parent ← alloc { proto := none, props := [(key, .accessor .undef (.host (.embedder "setter")) true true)] }
   let target ← alloc { proto := some parent, props := [] }
   let call : Call World.probe := fun f this args => do
-    if f == .host "setter" && this == .obj receiver && args == [.num 2] then
+    if f == .host (.embedder "setter") && this == .obj receiver && args == [.num 2] then
       throwErr .type "from setter"
     else unknown "incorrect setter invocation"
   setFromResult call target (.obj receiver) key (.num 2)

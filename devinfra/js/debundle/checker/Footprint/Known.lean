@@ -82,8 +82,8 @@ theorem Facts.holds_decide (f : Facts) (ps : List Point) (known : Point → Bool
 /-- The answer that a promise gives to a read of `ref`. -/
 def promised? (ps : List HostPromise) (ref : HostRef) : Option HostValue := ps.findSome? (·.reads.lookup ref)
 
-private theorem reads_stable {p : HostPromise} {ref : HostRef} {value : HostValue}
-    (found : p.reads.lookup ref = some value) {w : World} (h : p.Satisfied w) : w.StableRead ref value := by
+private theorem reads_initial {p : HostPromise} {ref : HostRef} {value : HostValue}
+    (found : p.reads.lookup ref = some value) {w : World} (h : p.Satisfied w) : w.InitialRead ref value := by
   cases p with
   | observations _ facts => exact h.2.1 ref value found
   | intrinsic d =>
@@ -103,10 +103,10 @@ private theorem reads_stable {p : HostPromise} {ref : HostRef} {value : HostValu
     · rename_i same; cases found; exact (beq_iff_eq.mp same) ▸ h
     · contradiction
 
-theorem promised?_stable {ref : HostRef} {value : HostValue} (found : promised? ps ref = some value) {w : World}
-    (hw : HostPromise.Worlds ps w) : w.StableRead ref value := by
+theorem promised?_initial {ref : HostRef} {value : HostValue} (found : promised? ps ref = some value) {w : World}
+    (hw : HostPromise.Worlds ps w) : w.InitialRead ref value := by
   obtain ⟨p, mem, read⟩ := List.exists_of_findSome?_eq_some found
-  exact reads_stable read (hw p mem)
+  exact reads_initial read (hw p mem)
 
 /-- The type that the promises give to a host value. -/
 private def promisedType? (ps : List HostPromise) : HostValue → Option TypeofTag
@@ -140,11 +140,11 @@ private theorem promisedType?_eq {value : HostValue} {tag : TypeofTag} (found : 
       | _ => cases row
 
 theorem promisedTypeof?_holds {name : String} {tag : TypeofTag} (found : promisedTypeof? ps name = some tag)
-    {w : World} (hw : HostPromise.Worlds ps w) (state : w.σ) : (HostFact.typeof name tag).Holds w state := by
+    {w : World} (hw : HostPromise.Worlds ps w) : (HostFact.typeof name tag).Holds w w.init := by
   unfold promisedTypeof? at found
   split at found
   · rename_i value bound
-    simp [HostFact.Holds, World.observeBindingType, promised?_stable bound hw state, promisedType?_eq found hw]
+    simp [HostFact.Holds, World.observeBindingType, promised?_initial bound hw, promisedType?_eq found hw]
   · split at found
     · rename_i gone
       cases found
@@ -153,8 +153,8 @@ theorem promisedTypeof?_holds {name : String} {tag : TypeofTag} (found : promise
       | observations _ facts =>
         have typed := gone
         simp only [HostPremises.absent, Bool.and_eq_true, beq_iff_eq] at typed
-        simp [HostFact.Holds, World.observeBindingType, (hw _ mem).2.2.2 name gone state,
-          (hw _ mem).1 name _ typed.1 state]
+        simp [HostFact.Holds, World.observeBindingType, (hw _ mem).2.2.2 name gone,
+          (hw _ mem).1 name _ typed.1]
       | _ => simp at gone
     · cases found
 
@@ -164,10 +164,10 @@ def promisedFact (ps : List HostPromise) : HostFact → Bool
   | .typeof name tag => promisedTypeof? ps name == some tag
 
 theorem promisedFact_holds {fact : HostFact} (found : promisedFact ps fact = true) {w : World}
-    (hw : HostPromise.Worlds ps w) (state : w.σ) : fact.Holds w state := by
+    (hw : HostPromise.Worlds ps w) : fact.Holds w w.init := by
   cases fact with
-  | read ref value => exact promised?_stable (by simpa [promisedFact] using found) hw state
-  | typeof name tag => exact promisedTypeof?_holds (by simpa [promisedFact] using found) hw state
+  | read ref value => exact promised?_initial (by simpa [promisedFact] using found) hw
+  | typeof name tag => exact promisedTypeof?_holds (by simpa [promisedFact] using found) hw
 
 def promisedAnswers (ps : List HostPromise) : Answers := ⟨promised? ps, promisedTypeof? ps⟩
 
@@ -242,8 +242,7 @@ def Facts.answer (f : Facts) (ps : List Point) : Bool := ps.all fun p => !p.asks
 
 /-- The state is known exactly, or at least at these points. An answer counts
 only where the state is known exactly, so the host is still in its first state.
-The proofs do not need this limit: a promise covers every host state. It keeps
-the checker from relying on a promise that the program may have broken.
+The proof uses the link to discharge each read at precisely that state.
 `FootprintTest` protects it. -/
 def Known.covers (k : Known ps ready pre) (needs : List Point) : Bool :=
   if k.linked.isSome then needs.all (·.promised ps) else k.facts.answer needs
@@ -269,7 +268,7 @@ private theorem Known.answered_linked (k : Known ps ready pre) {needs : List Poi
   simp only [covers, link, ↓reduceIte] at held
   have found := List.all_eq_true.mp held _ mem
   exact promisedFact_holds (by simpa [Point.promised] using found)
-    (hw (by simp only [uses, Bool.or_eq_true, List.any_eq_true]; exact .inr ⟨_, mem, rfl⟩)) _
+    (hw (by simp only [uses, Bool.or_eq_true, List.any_eq_true]; exact .inr ⟨_, mem, rfl⟩))
 
 private theorem Known.covers_open (k : Known ps ready pre) {needs : List Point} (held : k.covers needs = true)
     (link : k.linked = none) : needs.all k.holds = true ∧ ∀ {w : World} (t : State w), Answered needs t := by

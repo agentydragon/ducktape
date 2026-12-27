@@ -39,7 +39,7 @@ def realmSlotObject : RealmSlot → Obj
   | .errorFamilyCtor node none =>
     let ctor := errorConstructorFor functionProto (errorFamilyProto node none)
     if node then
-      { ctor with props := ctor.props ++ [intrinsicLink "captureStackTrace" ⟨"Error.captureStackTrace"⟩,
+      { ctor with props := ctor.props ++ [intrinsicLink "captureStackTrace" (.embedder "Error.captureStackTrace"),
           (.str "stackTraceLimit", .data (.num 10) true true true)] }
     else ctor
   | .errorFamilyCtor node (some k) =>

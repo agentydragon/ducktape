@@ -40,11 +40,11 @@ def main : IO Unit := do
     [.num Num.inf], [.str "2.7"], [.bool true], [.null]]
   for source in [text, isolated] do
     for position in positions do
-      match NativePrimitiveCalls.primitiveCall "%String.prototype.charAt%" (.str source) position with
+      match NativePrimitiveCalls.primitiveCall (HostIdentity.intrinsic .«%String.prototype.charAt%») (.str source) position with
       | some (.ret (.str value)) => printUnits (.ok value)
       | _ => throw (IO.userError "unexpected charAt result")
   for method in ["startsWith", "endsWith", "includes", "indexOf"] do
-    let fn := (IntrinsicIdentity.member "String.prototype" method).handle
+    let fn := HostIdentity.intrinsic (.member "String.prototype" method)
     for query in (["", "a", "😀", "z", "a😀z", "a😀zz", JSString.ofUnits [0xd83d],
         JSString.ofUnits [0xde00]] : List JSString) do
       for position in positions do

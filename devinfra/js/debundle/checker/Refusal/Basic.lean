@@ -61,23 +61,34 @@ inductive RefusalKind where
   | other
   deriving BEq
 
-/-- Why an operation was refused. `implicated` lists the positions (from 1) of
-the batch moves that select a unit the refusal names; `none` when the
-operation is not a batch or the refusal names no such unit. `backEdges`
-explains an export mismatch that bindings left behind caused;
-`missingDependencies`, when set, carries the caller's richer typed rows
-(`Resolved.explain`). Neither affects whether the operation is refused. -/
+/-- Planning failures always identify the batch move positions (from 1) that
+failed before a layout was checked. Checking failures may identify moves whose
+units the refusal names. -/
+inductive RefusalPhase where
+  /-- A declared move failed while constructing the proposed layout. -/
+  | planning (implicated : List Nat)
+  /-- The constructed layout was checked; some batch moves may be implicated. -/
+  | checking (implicated : Option (List Nat) := none)
+  deriving Repr, BEq
+
+/-- Why an operation was refused. `backEdges` explains an export mismatch that
+bindings left behind caused; `missingDependencies`, when set, carries the
+caller's richer typed rows (`Resolved.explain`). Neither affects whether the
+operation is refused. -/
 structure Refusal where
   reason : String
   kind : RefusalKind := .other
-  implicated : Option (List Nat) := none
-  /-- A batch move (`implicated`) could not be planned: refused before any layout was
-  checked, from the state before the batch and that move's predecessors. -/
-  planned : Bool := false
+  phase : RefusalPhase := .checking
   backEdges : List BackEdge := []
   missingDependencies : Option (List DependencyRow) := none
   /-- Which statements could not change places, and why. -/
   scheduleFailure : Option ScheduleFailure := none
+
+/-- The positions from 1 of batch moves implicated by this refusal. -/
+def Refusal.implicated (refusal : Refusal) : Option (List Nat) :=
+  match refusal.phase with
+  | .planning moves => some moves
+  | .checking moves => moves
 
 /-- Stable, machine-readable summary of the refusal's primary cause. An unclaimed
 dependency comes before an owned one; without dependencies the checker refused directly.

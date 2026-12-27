@@ -57,8 +57,8 @@ def unhooked (s : State W) : Bool :=
       o.proto.isNone && o.integerView.isNone && o.proxy.isNone &&
         (o.props.lookup (.symbol (.wellKnown .replace))).isNone)
 
-def args? (name : String) (receiver : Val) (args : List Val) : Option (JSString × JSString × JSString) :=
-  if name == "%String.prototype.replace%" then
+def args? (name : HostIdentity) (receiver : Val) (args : List Val) : Option (JSString × JSString × JSString) :=
+  if name == (.intrinsic .«%String.prototype.replace%») then
     match receiver, args with
     | .str text, [.str search, .str replacement] => some (text, search, replacement)
     | _, _ => none

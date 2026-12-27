@@ -37,9 +37,9 @@ private def rootWorld (target : String) : World :=
   { World.probe with
     absentRootKeys := [(.str "locked", "test-root-key")]
     talk := fun
-      | .host "writeRoot" _ [.handle root] false, state =>
+      | .host (.embedder "writeRoot") _ [.handle root] false, state =>
         (.set (.handle root) (.prim (.str (.text target))) (.prim (.num 1)), state)
-      | .host "invoke" _ [.handle callback] false, state =>
+      | .host (.embedder "invoke") _ [.handle callback] false, state =>
         (.call (.handle callback) (.prim .undef) [], state)
       | .value result, state => (.done result, state)
       | message, state => World.probe.talk message state }
@@ -91,12 +91,12 @@ def main : IO Unit := do
   checkRoot "preserve the null prototype link" ""
     [.expr (.prim .setPrototypeOf [objectPrototype, .prim .create [.null]])] "violated test-root-key"
   checkRoot "allow unrelated writes from opaque code" "other"
-    [.expr (.call (.host "writeRoot") [objectPrototype]), observeRoot "other"] "normal"
+    [.expr (.call (.host (.embedder "writeRoot")) [objectPrototype]), observeRoot "other"] "normal"
   checkRoot "preserve an absent key from opaque request writes" "locked"
-    [.expr (.call (.host "writeRoot") [objectPrototype])] "violated test-root-key" [observeRoot "locked"]
+    [.expr (.call (.host (.embedder "writeRoot")) [objectPrototype])] "violated test-root-key" [observeRoot "locked"]
   let callback := Expr.func (.mk (.fixed "") .normal false [] [editRoot "locked"])
   checkRoot "preserve an absent key when opaque code calls back" ""
-    [.expr (.call (.host "invoke") [callback])] "violated test-root-key" [observeRoot "locked"]
+    [.expr (.call (.host (.embedder "invoke")) [callback])] "violated test-root-key" [observeRoot "locked"]
   let setter := Expr.func (.mk (.fixed "") .normal false ["value"]
     [.expr (.assign (.member (.var "root") (key "locked")) (.var "value"))])
   checkRoot "preserve an absent key when a setter writes through an alias" ""

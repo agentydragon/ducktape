@@ -28,8 +28,8 @@ def standaloneJson : Json :=
 
 private def nodeSourceFields : List (String × Json) :=
   [("node", .str "22.23.5"),
-   ("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
-   ("receiver", .str CoreJS.NativeSource.Receiver.hasOwnProperty.identity),
+   ("callee", .str (toString CoreJS.IntrinsicName.functionPrototypeToString)),
+   ("receiver", .str (toString CoreJS.NativeSource.Receiver.hasOwnProperty.identity)),
    ("source", .str CoreJS.NativeSource.Receiver.hasOwnProperty.source)]
 
 /-- Only the isolated VM accepts additional callable observations. WeakMap
@@ -53,13 +53,13 @@ def nodeJson (observations : NodeObservations) (isolated : Bool) : Json :=
     else header "node_native_source" ++ nodeSourceFields
   let fields := (optionalNodeSources isolated).foldl (fun fields (key, receiver) =>
     if observations.extraSources.contains receiver then
-      let observation := Json.mkObj [("callee", .str CoreJS.IntrinsicName.functionPrototypeToString),
-        ("receiver", .str receiver.identity), ("arguments", .arr #[]), ("source", .str receiver.source)]
+      let observation := Json.mkObj [("callee", .str (toString CoreJS.IntrinsicName.functionPrototypeToString)),
+        ("receiver", .str (toString receiver.identity)), ("arguments", .arr #[]), ("source", .str receiver.source)]
       (key, observation) :: fields
     else fields) fields
-  let lookup := fun (receiver key : String) (own : Bool) =>
-    [("receiver", Json.str receiver), ("key", .str key),
-     ("prototype", .str CoreJS.Function.prototypeHandle), ("own", .bool own)]
+  let lookup := fun (receiver : CoreJS.HostIdentity) (key : String) (own : Bool) =>
+    [("receiver", Json.str (toString receiver)), ("key", .str key),
+     ("prototype", .str (toString CoreJS.Function.prototypeHandle)), ("own", .bool own)]
   let fields := if observations.weakMapTag then
       let tag := lookup CoreJS.CollectionKind.weakMap.identity CoreJS.WellKnownSymbol.toStringTag.description false
       ("tagLookup", Json.mkObj tag) :: fields
@@ -72,11 +72,11 @@ def nodeJson (observations : NodeObservations) (isolated : Bool) : Json :=
     else fields) fields
   let fields := if observations.inheritedCall then
       let method := lookup CoreJS.Object.prototypeToStringHandle "call" false
-      ("inheritedCall", Json.mkObj (("value", .str CoreJS.IntrinsicName.functionCall) :: method)) :: fields
+      ("inheritedCall", Json.mkObj (("value", .str (toString CoreJS.IntrinsicName.functionCall)) :: method)) :: fields
     else fields
   let fields := if observations.weakMapToString then
-      let call := Json.mkObj [("callee", .str CoreJS.Object.prototypeToStringHandle),
-        ("receiver", .str CoreJS.CollectionKind.weakMap.identity), ("arguments", .arr #[]),
+      let call := Json.mkObj [("callee", .str (toString CoreJS.Object.prototypeToStringHandle)),
+        ("receiver", .str (toString CoreJS.CollectionKind.weakMap.identity)), ("arguments", .arr #[]),
         ("result", .str "[object Function]")]
       ("weakMapToString", call) :: fields
     else fields

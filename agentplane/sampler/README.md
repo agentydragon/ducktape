@@ -75,19 +75,43 @@ Once serving, every replica runs the database's [background migrations](../postg
 (`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
 reports them and the Goose schema version to the App only.
 
-Goose 77 enqueues `session_placement_uids`. Before upgrading, confirm all serving and rollback
-images read both placement formats and write UID-only placements on admission (#28425).
-A nested writer can insert behind the scan cursor. The job visits stopped and active Sessions
-and changes only `configuration.spec.placement` when the nested name and UID match the retained
-executor. The executor, incarnation and History protection binding stay intact. Only nested
-placements need a row lock. A busy or concurrently changed candidate gets another pass.
-An invalid binding, unknown field or configuration that cannot round-trip exactly
-rolls back the batch and records `last_error` without advancing the cursor.
+Goose 78 retires the completed placement and response summary jobs. Goose 79
+creates an empty [executor selection](migrations/00079_executor_selection.sql).
+Goose 80 registers the initial empty pass so the App can report its status.
+Deployment alone selects no Sessions and starts no executor rewrites.
+**Before selecting Sessions**, drain writers of named executors and their open execution
+streams. Runtime compares the full scope of a live connection when resuming it.
+Verify UID-only executor support (#28425 or
+equivalent) in serving, restart and rollback copies of the sampler, History ingress, gateway
+and Runtime, including suspended Environments and restore images. Check retained names and
+namespaces against the authoritative Environment and credential for each UID, and compare
+existing History journal pins by Session and source. Hold the upgrade on discrepancies or
+unverifiable addresses. For a missing Environment, follow the
+[deleted executor checks](../plans/migration_census.md#deleted-executor-checks).
+Never resolve an old name to a new UID.
 
-After completion, repeat the [retained-data census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).
-Investigate any remaining nested rows before retiring a reader. A rollback to a nested writer
-requires a new pass after it drains. A namespace and owner on the retained executor are expected
-even after this migration finishes.
+Use a separate reviewed batch for current and deleted Environments. Insert only
+the verified Session ID, source ID, execution Identity name and UID, and executor
+UID, name and namespace into `sampler_executor_selection` in one transaction.
+Use an empty namespace for a named executor without an owner. Never populate
+the table from an unchecked scan. Each insert starts or restarts
+`session_executor_uids` at the beginning, even after a completed pass.
+
+The job checks each selected executor against the UID placement and any local History protection
+binding without taking row locks. Only legacy addresses need a second read under
+Conversation, Session and protection row locks. The job revisits busy candidates and
+live owners on later passes. It removes the legacy routing fields from both copies in
+one transaction, consuming the matching selection and preserving the incarnation, execution Identity, source, destination,
+writer, store and cursors. History already checks UID-only requests against the same
+journal. Its data stays intact. If a proof crosses the commit, retry from the last locally
+verified cursor. An invalid configuration, conflicting pin or selection mismatch rolls
+back the batch. Recheck the evidence before withdrawing or replacing a stale selection.
+
+Keep both readers through rollout and rollback. A rollback must tolerate already converted
+rows. Completion covers only the selected batch. Check for leftover selections
+(including already-current rows), then repeat the census for `namespace_owner`
+and `named_executor`. Keep the readers until both counts are zero, including
+restore and rollback sources. Recheck and select any later repairs separately.
 
 Migration 0050 requires the original admission source ID and timestamp on every command.
 Before upgrading a restored database, check for missing values with the following query.
@@ -689,33 +713,4 @@ respective RPC services; `rpc.spiffe.ca_file` verifies their SVIDs. Both default
 no caller. RPCs require a verified client SVID and do not accept bearer tokens or perform
 account/Pod lookup.
 
-Sessions authenticates to Sampler as `spiffe://agentplane/sessions`. To give it access to Sessions
-still owned by a legacy ServiceAccount UID, use the ownership commands in the `central-sampler`
-Deployment's image. Run the command as a Job with `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` from
-the Deployment's Secret (in staging, key `uri` in `postgres-central-sampler`). Pass the legacy
-ServiceAccount's UID to `--account-uid`.
-
-```text
-central-sampler ownership inventory --account-uid <account-uid>
-central-sampler ownership forward --account-uid <account-uid> --manifest <session-ids.json>
-central-sampler ownership reverse --account-uid <account-uid> --manifest <session-ids.json>
-```
-
-- `inventory` prints the account's Session IDs as a sorted JSON array. An empty array means there is
-  nothing to forward. Review and save the array as the rollback manifest, for example in a uniquely
-  named ConfigMap mounted at `--manifest`.
-- `forward` assigns the listed Sessions to the Sessions service. It locks `sampler_session` against
-  concurrent writers and requires the manifest to match the entire account-owned set. A retry succeeds
-  if the account owns no Sessions and the Sessions service owns every listed ID. Check that inventory
-  still prints `[]` after commit. Review any IDs created after the lock was released separately.
-- `reverse` restores the listed Sessions to the account. Each must belong to the Sessions service or
-  already belong to the account. Preserve a separate reviewed manifest for Sessions created under the
-  service identity if a bearer-only caller needs access to them after rollback.
-
-Both commands update only `account_uid` and `service_spiffe_id` and preserve conversation data.
-
-Keep the Job's Pod outside the sampler's selectors: the Service matches the Deployment's
-`cdk8s.io/metadata.addr`, while the PDB and the sampler's `CiliumNetworkPolicy` match
-`app.kubernetes.io/name: central-sampler`. Label it `app.kubernetes.io/name: sampler-owner-maintenance`
-with a unique `app.kubernetes.io/instance: sampler-owner-<run-id>`, and give it a run-scoped
-`CiliumNetworkPolicy` that allows only cluster DNS and the CNPG `postgres` cluster's port 5432.
+Sessions authenticates to Sampler as `spiffe://agentplane/sessions`.

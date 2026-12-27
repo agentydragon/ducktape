@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -19,6 +20,61 @@ func hostSession(id string, attached bool) *harnesshostpb.Session {
 		state = harnesshostpb.HarnessAttachment_STATE_ATTACHED
 	}
 	return &harnesshostpb.Session{SessionId: id, Host: &harnesshostpb.Session_EnvironmentHosted{EnvironmentHosted: &harnesshostpb.EnvironmentHostedSession{Harness: &harnesshostpb.HarnessAttachment{State: state}}}}
+}
+
+func TestActivityDeltaSkipsUnrelatedSession(t *testing.T) {
+	for _, host := range []string{"sampler", "sandbox"} {
+		t.Run(host, func(t *testing.T) {
+			db := testStore(t, 5)
+			ctx := admitted(t)
+			uid, id, unrelated := uuid.NewString(), uuid.NewString(), uuid.NewString()
+			spec := &sessionpb.SessionSpec{}
+			update := hostSession(id, true)
+			var owner store.ActivityOwner
+			var err error
+			if host == "sampler" {
+				spec = centralActivitySpec(uid)
+				update = centralActivitySession(id)
+				owner, err = db.AcquireSamplerActivity(ctx)
+			} else {
+				owner, err = db.AcquireActivity(ctx, uid)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, sessionID := range []string{id, unrelated} {
+				if _, err := createSession(db, ctx, sessionID, "host", uid, spec, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			owner, err = db.BeginActivityEpoch(ctx, owner, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Decoding the whole host inventory would fail on this unrelated spec.
+			var version int64
+			if err := db.DB.QueryRowContext(ctx, `UPDATE session SET spec=$1 WHERE session_id=$2 RETURNING version`, []byte{0xff}, unrelated).Scan(&version); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.RecordHostActivity(ctx, owner, map[string]*harnesshostpb.Session{id: update}); err != nil {
+				t.Fatal(err)
+			}
+			row, err := db.GetSession(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !proto.Equal(describeActivity(row).GetObserved(), update) {
+				t.Fatal("missing activity update")
+			}
+			var after int64
+			if err := db.DB.QueryRowContext(ctx, `SELECT version FROM session WHERE session_id=$1`, unrelated).Scan(&after); err != nil {
+				t.Fatal(err)
+			}
+			if after != version {
+				t.Fatal("unrelated Session version changed")
+			}
+		})
+	}
 }
 
 func TestActivityLeaseAndStreamEpochFence(t *testing.T) {

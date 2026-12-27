@@ -2,7 +2,7 @@ module
 
 public import CoreJS.Modules.ModuleInput
 public import CoreJS.Syntax.Basic
-public import Checker.Graph.Identity
+public import Checker.Graph.UnitIdentity
 public import ESTree.Scan
 import ESTree.Map
 import SplitPlan.Emit
@@ -19,16 +19,6 @@ structure PrintedUnit where
   unit : GraphUnitId
   bodyIndex : Nat
   deriving Repr, BEq, DecidableEq
-
-/-- A binding collected from one source unit at its printed module position. -/
-structure CollectionSite where
-  position : Nat
-  unit : GraphUnitId
-  binding : String
-  deriving Repr, BEq, DecidableEq
-
-def PrintedUnit.collectionSite (printed : PrintedUnit) (binding : String) : CollectionSite :=
-  { position := printed.bodyIndex, unit := printed.unit, binding }
 
 private def coreIdentifier (name : String) : Except String Identifier := do
   unless SplitPlan.Emit.printableBinding name do

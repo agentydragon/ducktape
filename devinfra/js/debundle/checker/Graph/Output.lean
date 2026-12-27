@@ -83,7 +83,8 @@ def graphOutputParts (state : GraphState)
           unless id ≥ offset && graph.nodes[id]? == file.nodes[id - offset]? do
             throw s!"{file.name}: unit {id} is not ordinal {id - offset} of its source"
     let leading := placed.foldl (init := {}) fun acc name units =>
-      let text := SpecComments.leading comments file.name name offset units
+      let commentsUnits := units.map fun printed => (printed.unit.toNat, printed.bodyIndex)
+      let text := SpecComments.leading comments file.name name offset commentsUnits
       if text.isEmpty then acc else acc.insert name text
     offset := offset + file.nodes.size
     let output : OutputPart :=

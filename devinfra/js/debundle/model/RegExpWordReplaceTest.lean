@@ -24,7 +24,7 @@ private def scenario : M World.probe (List Val) := do
   let label ← replaceWith "\\bCtrlOrCmd\\b" "gi"
     "ctrlorcmd+CtrlOrCmd+CtrlOrCmd_+xCtrlOrCmd" "Ctrl"
   let names ← replaceWith "\\b(Enter|Return)\\b" "i" "return ENTER" "Enter"
-  let regexp ← Machine.construct 80 (.host "%RegExp%") (.host "%RegExp%") [.str "\\bcat\\b", .str "g"]
+  let regexp ← Machine.construct 80 (.host (.intrinsic .«%RegExp%»)) (.host (.intrinsic .«%RegExp%»)) [.str "\\bcat\\b", .str "g"]
   let input := Val.str "cat catapult cat"
   let method ← getProp call input (.str "replace")
   let constructed ← call method input [regexp, .str "x"]
@@ -58,18 +58,18 @@ private def replacementFallbackWorld : World :=
   { World.probe with
     talk := fun told state =>
       match told with
-      | .host "%String.prototype.replace%" _ _ false => (.done (.prim (.str "world-fallback")), state)
+      | .host (.intrinsic .«%String.prototype.replace%») _ _ false => (.done (.prim (.str "world-fallback")), state)
       | _ => (.unknown "unexpected host fallback", state) }
 
 private def shadowedSymbolReplace : M replacementFallbackWorld Val := do
   let regexp ← regexpLiteral "\\bcat\\b" "g"
-  let _ ← setProp call regexp (.symbol (.wellKnown .replace)) (.host "custom replace")
+  let _ ← setProp call regexp (.symbol (.wellKnown .replace)) (.host (.embedder "custom replace"))
   let method ← getProp call (.str "cat") (.str "replace")
   call method (.str "cat") [regexp, .str "x"]
 
 private def shadowedExec : M replacementFallbackWorld Val := do
   let regexp ← regexpLiteral "\\bcat\\b" "g"
-  let _ ← setProp call (.obj regexpProto) (.str "exec") (.host "custom exec")
+  let _ ← setProp call (.obj regexpProto) (.str "exec") (.host (.embedder "custom exec"))
   let method ← getProp call (.str "cat") (.str "replace")
   call method (.str "cat") [regexp, .str "x"]
 
@@ -78,7 +78,7 @@ private def inheritedReplaceAccessor : M replacementFallbackWorld Val := do
     { proto := some objectProto,
       props :=
         [(.symbol (.wellKnown .replace),
-          .accessor (.host "inherited Symbol.replace getter") .undef false true)] }
+          .accessor (.host (.embedder "inherited Symbol.replace getter")) .undef false true)] }
   let search ← alloc { proto := some prototype, props := [] }
   let method ← getProp call (.str "cat") (.str "replace")
   call method (.str "cat") [.obj search, .str "x"]
