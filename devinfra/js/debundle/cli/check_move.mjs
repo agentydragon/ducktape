@@ -3,14 +3,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-// Observe exports that a JSON namespace snapshot would omit (undefined,
-// constructors) or turn into an empty object (Set). Only for staged inputs.
-export function stageConsumer(entry, body) {
-  const consumer = path.join(path.dirname(entry), "consumer.mjs");
-  writeFileSync(consumer, 'import * as api from "./entry.mjs";\n' + body);
-  return consumer;
-}
-
 // `section` is the `host` section of a spec root, for an input without a spec.
 export function hostFlags(section) {
   const file = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-")), "host.yaml");
@@ -20,9 +12,6 @@ export function hostFlags(section) {
 
 // The JS built-ins start untouched.
 export const standardBuiltins = hostFlags({ builtins: ["ecmascript"] });
-
-// The same in a page.
-export const pageBuiltins = hostFlags({ builtins: ["ecmascript", "window"] });
 
 // Prefer `debundle`. This one is for runs that have no output directory or whose
 // exit status is itself under test.

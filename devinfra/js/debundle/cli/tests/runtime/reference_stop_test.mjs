@@ -1,30 +1,28 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
-import { debundle, hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
 import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
+
+const standardBuiltins = { host: { builtins: ["ecmascript"] } };
+const pageBuiltins = { host: { builtins: ["ecmascript", "window"] } };
+const hostFlags = (host) => ({ host });
+const preview = (options) => ({ ...options, flags: ["--placement-only"] });
 
 // The verdict's `reference`: where a run of the original stops in the
 // reference world, and whether each accepted move's units run before it.
-function split(files, selector, flags = ["--placement-only"], expectedStatus = 0, specOptions = {}) {
-  return runSplit(files, selector, flags, expectedStatus, specOptions).verdict;
+function split(files, selector, options = preview({}), expectedStatus = 0, specOptions = {}) {
+  return runSplit(files, selector, options, expectedStatus, specOptions).verdict;
 }
 
-function runSplit(files, selector, flags = [], expectedStatus = 0, specOptions = {}) {
-  const specFlags = [...flags];
-  let host;
-  const hostIndex = specFlags.indexOf("--host");
-  if (hostIndex !== -1) {
-    const [hostFlag, hostPath] = specFlags.splice(hostIndex, 2);
-    assert.equal(hostFlag, "--host");
-    host = JSON.parse(readFileSync(hostPath, "utf8").slice("host: ".length));
-  }
+function runSplit(files, selector, options = {}, expectedStatus = 0, specOptions = {}) {
+  const { host, flags = [] } = Array.isArray(options) ? { flags: options } : options;
   const staged = stageSpec(files, [selector], { ...specOptions, owner: "values", host });
-  const verdict = debundle(specArgs(staged, specFlags), expectedStatus);
+  const verdict = debundle(specArgs(staged, flags), expectedStatus);
   return { verdict, root: path.dirname(staged.entry) };
 }
 
@@ -306,7 +304,7 @@ test("a Window property stated absent supplies the same startup read", () => {
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 
-  const declined = split(files, binding("marker"), ["--placement-only", ...absent("other")]);
+  const declined = split(files, binding("marker"), preview(absent("other")));
   assert.match(declined.reference.reason, /window\.exportSource/);
 });
 
@@ -582,7 +580,7 @@ test("Proxy own descriptor queries forward without reading getters or inherited 
     const proxy = new Proxy({ key: 1 }, { getOwnPropertyDescriptor() { return undefined; } });
     if (proxy.hasOwnProperty("key")) throw 1;`;
   vm.runInNewContext(custom);
-  const stopped = split({ "entry.mjs": custom }, binding("marker"), ["--placement-only", ...flags]).reference;
+  const stopped = split({ "entry.mjs": custom }, binding("marker"), preview(flags)).reference;
   assert.equal(stopped.end, "stopped");
   assert.equal(stopped.reason, "unsupported Proxy getOwnPropertyDescriptor trap");
 
@@ -592,7 +590,7 @@ test("Proxy own descriptor queries forward without reading getters or inherited 
     const outer = new Proxy(inner, {});
     if (Object.getOwnPropertyDescriptor(outer, "key").value !== 1) throw 1;`;
   vm.runInNewContext(nested);
-  const deeper = split({ "entry.mjs": nested }, binding("marker"), ["--placement-only", ...flags]).reference;
+  const deeper = split({ "entry.mjs": nested }, binding("marker"), preview(flags)).reference;
   assert.equal(deeper.end, "stopped");
   assert.equal(deeper.reason, "unsupported Proxy internal method");
 });
@@ -926,7 +924,7 @@ test("the reference world sorts distinct own string keys in UTF-16 order", () =>
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 
   files["entry.mjs"] = files["entry.mjs"].replace('"a"', '"😀"');
-  const repeated = split(files, binding("marker"), ["--placement-only", ...args]);
+  const repeated = split(files, binding("marker"), preview(args));
   assert.equal(repeated.reference.end, "stopped");
   assert.match(repeated.reference.reason, /comparison keys are repeated/);
 });
@@ -983,8 +981,7 @@ test("Proxy construction leaves ordinary and proxied handlers untouched", () => 
   const proxied = construct('new Proxy({}, { get() { throw "early lookup"; } })');
   // Neither construction should inspect the handler's properties.
   for (const source of [ordinary, proxied]) vm.runInNewContext(source);
-  const run = (source) =>
-    split({ "entry.mjs": source }, binding("marker"), ["--placement-only", ...standardBuiltins]).reference;
+  const run = (source) => split({ "entry.mjs": source }, binding("marker"), preview(standardBuiltins)).reference;
   assert.equal(run(ordinary).end, "normal");
   assert.equal(run(proxied).end, "normal");
 });
@@ -1000,10 +997,7 @@ test("the stock CLI uses only the selected startup type observations", () => {
       export { marker };`,
   };
   assert.match(split(files, binding("marker")).reference.reason, /typeof Object/);
-  assert.match(
-    split(files, binding("marker"), ["--placement-only", ...standardBuiltins]).reference.reason,
-    /typeof document/
-  );
+  assert.match(split(files, binding("marker"), preview(standardBuiltins)).reference.reason, /typeof document/);
   assert.equal(split(files, binding("marker"), pageBuiltins).reference.end, "normal");
 });
 
@@ -1083,7 +1077,7 @@ test("the optional require premise supplies only the ambient typeof observation"
       export { marker };`,
   };
   const flag = hostFlags({ globals: { require: "absent" } });
-  const baseline = split(files, binding("marker"), ["--placement-only", ...standardBuiltins]);
+  const baseline = split(files, binding("marker"), preview(standardBuiltins));
   assert.match(baseline.reference.reason, /typeof require/);
   const promised = split(files, binding("marker"), flag);
   assert.equal(promised.reference.end, "normal", JSON.stringify(promised.reference));
@@ -1104,7 +1098,7 @@ test("named typeof promises supply observations for each selected binding", () =
   const both = { ...first, loaderHook: "absent" };
   assert.match(split(files, binding("marker")).reference.reason, /typeof deploymentFlag/);
   assert.match(
-    split(files, binding("marker"), ["--placement-only", ...hostFlags({ globals: first })]).reference.reason,
+    split(files, binding("marker"), preview(hostFlags({ globals: first }))).reference.reason,
     /typeof loaderHook/
   );
   const promised = split(files, binding("marker"), hostFlags({ globals: both }));
@@ -1130,8 +1124,5 @@ test("the Window DOMException observation supports derived class heritage", () =
   const verdict = split(files, binding("marker"), pageBuiltins);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.match(
-    split(files, binding("marker"), ["--placement-only", ...standardBuiltins]).reference.reason,
-    /DOMException/
-  );
+  assert.match(split(files, binding("marker"), preview(standardBuiltins)).reference.reason, /DOMException/);
 });

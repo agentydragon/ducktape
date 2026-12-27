@@ -46,7 +46,7 @@ test("refuse moving computed keys ahead of a write to the key", () => {
     var sizes = { [small]: 100, [large]: 1e3, [2 * 3]: "six", [null]: true };
     export { sizes };`;
   const spec = stageSpec(source, [binding("small"), binding("large"), binding("sizes")], { owner: "early" });
-  const { entry, out } = spec;
+  const { entry } = spec;
   assert.deepEqual(observeModule(entry), {
     output: "",
     exports: { sizes: { 6: "six", changed: 100, l: 1000, null: true } },

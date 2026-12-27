@@ -46,7 +46,7 @@ test("refuse a nested getter that would write setup before initialization", () =
   const source = `const setup = [1];
     const catalog = { theme: { get button() { setup[0] = 9; return { size: 8 }; } } };
     const values = [catalog.theme.button.size]; export { setup, values };`;
-  const { entry, out } = checked(source, [binding("catalog"), binding("values")], {
+  const { entry } = checked(source, [binding("catalog"), binding("values")], {
     expected: 1,
     ownerImports: [{ chunk: "main" }],
   });
@@ -65,7 +65,7 @@ test("exchange a deep primitive read with a literal at every evaluator fuel", ()
 test("refuse a deep read whose intermediate getter has effects", () => {
   const source = `const catalog = { theme: { get button() { report("read"); return { size: 8 }; } } };
     report("setup"); const sizes = [catalog.theme.button.size]; export { sizes };`;
-  const { entry, out } = checked(source, [binding("catalog"), binding("sizes")], { expected: 1 });
+  const { entry } = checked(source, [binding("catalog"), binding("sizes")], { expected: 1 });
   assert.deepEqual(observeModule(entry, host), { output: '["setup"]\n["read"]\n', exports: { sizes: [8] } });
 });
 
@@ -73,7 +73,7 @@ test("refuse a deep read moved ahead of an aliased descendant write", () => {
   const source = `const catalog = { theme: { button: { size: 8 } } };
     const alias = catalog.theme.button; alias.size = 9;
     const sizes = [catalog.theme.button.size]; export { sizes };`;
-  const { entry, out } = checked(source, [binding("catalog"), binding("sizes")], { expected: 1 });
+  const { entry } = checked(source, [binding("catalog"), binding("sizes")], { expected: 1 });
   assert.deepEqual(observeModule(entry), { output: "", exports: { sizes: [9] } });
 });
 
@@ -142,7 +142,7 @@ const stableSet = standardBuiltins;
 
 test("an unrestricted Set can invoke an escaped callback that changes the record", () => {
   const source = `register(() => { table.large = 'changed'; }); ${setInput} ${construct} ${choose}`;
-  const { entry, out } = checked(source, [binding("table"), binding("chosen")], { expected: 1 });
+  const { entry } = checked(source, [binding("table"), binding("chosen")], { expected: 1 });
   const preload = path.join(path.dirname(entry), "replacement.mjs");
   writeFileSync(
     preload,
@@ -176,7 +176,7 @@ test("refuse computed keys after a write invalidates the own string fact", () =>
 
 test("a host call can invoke an escaped closure that changes the table", () => {
   const source = `${flatTable} remember(() => { table.second = "changed"; }); notify(); ${readRows}`;
-  const { entry, out } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
+  const { entry } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
   const preload = path.join(path.dirname(entry), "callback.mjs");
   writeFileSync(
     preload,
@@ -187,7 +187,7 @@ test("a host call can invoke an escaped closure that changes the table", () => {
 
 test("a host call can reach the table through a closure installed at link time", () => {
   const source = `function change() { table.second = "changed"; } ${flatTable} report(change); ${readRows}`;
-  const { entry, out } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
+  const { entry } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
   const preload = path.join(path.dirname(entry), "invoke.mjs");
   writeFileSync(preload, "globalThis.report = callback => callback();");
   assert.deepEqual(observeModule(entry, preload), { output: "", exports: { rows: [["one"], ["changed"]] } });
@@ -201,7 +201,7 @@ test("refuse to move a read across an eager static field write", () => {
     class Reader { static value = (table.second = "changed"); }
     class Child extends Reader {}
     report(0); ${readRows} export { Child };`;
-  const { entry, out } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
+  const { entry } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
   assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
 });
 
@@ -222,11 +222,9 @@ test("refuse both reads when an alias writes to one of the factory's two capture
     const rightRows = [[right.text]];
     const value = action.run();
     export { leftRows, rightRows, value };`;
-  const { entry, out } = checked(
-    source,
-    [binding("left"), binding("right"), binding("leftRows"), binding("rightRows")],
-    { expected: 1 }
-  );
+  const { entry } = checked(source, [binding("left"), binding("right"), binding("leftRows"), binding("rightRows")], {
+    expected: 1,
+  });
   assert.deepEqual(observeModule(entry, host), {
     output: "[0]\n",
     exports: { leftRows: [["left"]], rightRows: [["changed"]], value: "changed" },
@@ -238,7 +236,7 @@ test("refuse to move a table read across a factory that invokes its callback", (
   const source = `${eager} ${flatTable}
     const action = makeAction(() => true, () => { table.second = "changed"; });
     report(0); ${readRows}`;
-  const { entry, out } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
+  const { entry } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
   assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
 });
 
@@ -247,7 +245,7 @@ test("refuse to reuse the initial factory after its binding is replaced", () => 
     makeAction = (guard, read) => { read(); return { guard }; };
     const action = makeAction(() => true, () => { table.second = "changed"; });
     report(0); ${readRows}`;
-  const { entry, out } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
+  const { entry } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
   assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
 });
 
@@ -258,7 +256,7 @@ test("heritage cannot reuse a constructor fact after the binding is replaced", (
       return Reflect.get(target, key);
     } });
     ${childClass} report(0); ${readRows} export { Child };`;
-  const { entry, out } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
+  const { entry } = checked(source, [binding("table"), binding("rows")], { expected: 1 });
   assert.deepEqual(observeModule(entry, host), { output: "[0]\n", exports: { rows: [["one"], ["changed"]] } });
 });
 

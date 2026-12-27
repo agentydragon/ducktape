@@ -455,9 +455,9 @@ test("equivalence refusals name the conflicting option in both reports", () => {
   const flags = ["--equivalence-only"];
   const spec = stageSpec(readFileSync(source, "utf8"), selectors, { owner: "value", host: standardBuiltins });
   runDebundle(specArgs(spec, flags));
-  for (const conflict of ["--keep-going", "--reference-string-compilation"]) {
+  for (const [conflict, ...args] of [["--reference-error-realm", "node"], ["--reference-string-compilation"]]) {
     const out = path.join(dir, "refused");
-    const result = runDebundle(specArgs(spec, [...flags, conflict], out));
+    const result = runDebundle(specArgs(spec, [...flags, conflict, ...args], out));
     assert.equal(result.status, 1);
     assert.equal(existsSync(out), false);
     const verdict = JSON.parse(result.stdout);

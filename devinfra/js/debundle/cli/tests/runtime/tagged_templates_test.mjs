@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { runSpec } from "../../cli_fixture.mjs";
 

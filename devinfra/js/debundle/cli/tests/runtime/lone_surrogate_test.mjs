@@ -10,7 +10,7 @@ import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 const fixture = path.join(import.meta.dirname, "../../fixtures", "lone_surrogate");
 
 test("strings with isolated surrogates move and keep their exact code units", () => {
-  const { entry, out, verdict } = runSpec("lone_surrogate");
+  const { out, verdict } = runSpec("lone_surrogate");
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/high.mjs", "main/patterns.mjs"]);
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);

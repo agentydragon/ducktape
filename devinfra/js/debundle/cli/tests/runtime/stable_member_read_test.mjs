@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
-import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";

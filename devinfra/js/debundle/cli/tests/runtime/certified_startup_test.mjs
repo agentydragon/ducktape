@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
@@ -1260,8 +1260,8 @@ test("WeakSet construction cannot skip a replaced adder or iterator", () => {
   }
 });
 
-test("keep-going cannot publish an exact layout that stops", () => {
-  const verdict = run(exact + "typeof missingHost;", { flags: ["--keep-going"], status: 1 });
+test("a stopped reference cannot certify an exact layout", () => {
+  const verdict = run(exact + "typeof missingHost;", { status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.equal(verdict.certificateStartup, undefined);
 });
