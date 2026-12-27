@@ -47,7 +47,7 @@ directly. Keep the regression assertions out of the library test.
    an explicit renaming mode. Prefer `--renames=off` to isolate the behavior
    of a split. Use `--renames=on` when the test also exercises name recovery.
    Declare the deployment assumptions. The split must work
-   without source maps, upstream sources, a generated operation log or a
+   without source maps, upstream sources, generated placement data or a
    package-specific program deciding placement or names.
 3. **Write [portable selectors](../../docs/selectors.md).** Use the smallest
    distinctive `source_matches` pattern that selects the intended implementation.

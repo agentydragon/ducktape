@@ -16,15 +16,15 @@ spec.
 
 ## Choose a task
 
-| Task                               | Start here                                                   | Result to review                           |
-| ---------------------------------- | ------------------------------------------------------------ | ------------------------------------------ |
-| Recover a feature                  | [Feature workflow](docs/feature_workflow.md)                 | Scope, batch results and timings           |
-| Run a spec against captured source | [Getting started](#getting-started)                          | Emitted modules and the Debundle verdict   |
-| Check individual moves or renames  | [Individual operations](cli/README.md#individual-operations) | Verdict for one operation log              |
-| Lay out a spec tree                | [Spec layout](docs/spec_editing.md)                          | Config, module YAML, declared imports      |
-| Write or stabilize selectors       | [Portable selectors](docs/selectors.md)                      | Selector outcomes, remaining selector debt |
-| Judge module structure             | [Module shape](docs/module_shape.md)                         | Seams, folds and directory shape           |
-| Report a tooling bug               | [Bug reproductions](docs/bug_reproductions.md)               | Minimal public reproduction                |
+| Task                               | Start here                                     | Result to review                           |
+| ---------------------------------- | ---------------------------------------------- | ------------------------------------------ |
+| Recover a feature                  | [Feature workflow](docs/feature_workflow.md)   | Scope, batch results and timings           |
+| Run a spec against captured source | [Getting started](#getting-started)            | Emitted modules and the Debundle verdict   |
+| Check a spec layout                | [CLI trials](cli/README.md#trials)             | Provisional selector and layout checks     |
+| Lay out a spec tree                | [Spec layout](docs/spec_editing.md)            | Config, module YAML, declared imports      |
+| Write or stabilize selectors       | [Portable selectors](docs/selectors.md)        | Selector outcomes, remaining selector debt |
+| Judge module structure             | [Module shape](docs/module_shape.md)           | Seams, folds and directory shape           |
+| Report a tooling bug               | [Bug reproductions](docs/bug_reproductions.md) | Minimal public reproduction                |
 
 Spec edits are manual: edit the YAML, then check it. Authoring tools and reports retired
 with the Rust implementation are tracked in [the work queue](TODO.md#retired-rust-pipeline).
@@ -39,8 +39,11 @@ The binary is `//devinfra/js/debundle`, the Bazel rule `lean_debundle` (<cli/mat
 a checked-in example:
 
 ```sh
-fixture="$PWD/devinfra/js/debundle/cli/fixtures/simple_move"
-bb run //devinfra/js/debundle -- --equivalence-only "$fixture/entry.mjs" "$fixture/operations.json" "$PWD/split-output"
+example="$PWD/devinfra/js/debundle/cli/examples/plain_trust"
+bb run //devinfra/js/debundle -- --equivalence-only \
+  --spec-config "$example/config.yaml" --modules-root "$example/modules" \
+  --chunk main=entry.mjs --chunk provider=provider.mjs --chunk relay=relay.mjs \
+  "$example/input/entry.mjs" "$PWD/split-output"
 ```
 
 For real bundles, use [`--equivalence-only`](cli/README.md#equivalence-without-a-startup-witness). It
@@ -63,7 +66,7 @@ need, what could not be proved, and what the alternative would still guarantee.
 
 ## Layout
 
-[Architecture](docs/architecture.md) follows a request from decoding through replay and publication, with module ownership and dependency checks.
+[Architecture](docs/architecture.md) follows one YAML layout from resolution through checking and publication, with module ownership and dependency checks.
 
 | Path                                                     | What                                                                                                                                                                               |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -71,9 +74,8 @@ need, what could not be proved, and what the alternative would still guarantee.
 | [`native_js/`](native_js/README.md)                      | The Lean JavaScript parser                                                                                                                                                         |
 | [`estree/`](estree/)                                     | The typed syntax tree and the scan of its statements                                                                                                                               |
 | [`split_plan/`](split_plan/)                             | Split planning, module paths and the emitted files                                                                                                                                 |
-| [`operation_log/`](operation_log/)                       | Operation logs: decoding and validation of moves, renames and batches                                                                                                              |
 | [`selector/`](selector/)                                 | Selector matching, independent of the checker                                                                                                                                      |
-| [`checker/`](checker/)                                   | Resolves a spec, plans the moves, compares the statement orders and checks the output                                                                                              |
+| [`checker/`](checker/)                                   | Resolves one YAML layout, compares the statement orders and checks the output                                                                                                      |
 | [`corejs/`](corejs/)                                     | CoreJS: the JavaScript model, its linker and evaluator, and the proofs the checker uses                                                                                            |
 | [`intrinsics/`](intrinsics/README.md)                    | The ECMA-262 realm table, generated from the spec text and checked against Node                                                                                                    |
 | [`model/`](model/README.md)                              | Differential tests of CoreJS against Node                                                                                                                                          |

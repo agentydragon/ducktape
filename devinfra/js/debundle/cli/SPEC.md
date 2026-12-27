@@ -6,7 +6,7 @@ same suspending machine. The [plan](../plans/checker_steps.md) describes steps n
 
 ## Target
 
-Input: the chunks of one captured deployment and either a log of operations (moves, batches, renames) or an authored selector spec resolved against those chunks. Output: readable JavaScript modules at the paths the operations name. A reviewer can start at an output such as `settings/store.js`, find the source units it owns, and see which check admitted each changed binding or evaluation boundary.
+Input: the chunks of one captured deployment and an authored YAML selector spec resolved against those chunks. Output: readable JavaScript modules at the paths declared by the spec. A reviewer can start at an output such as `settings/store.js`, find the source units it owns, and see which check admitted each changed binding or evaluation boundary.
 
 The deployment also defines which public entry URLs clients may use, how their imports resolve, and which loader or host assumptions the claim needs. A claim about a later chunk request needs evidence beyond equality of the two initialization runs. [Public clients and deployment realization](../docs/import_guarantees.md).
 
@@ -20,6 +20,13 @@ Reject omission, invalid coverage or changed order. A failed
 plan does not authorize inference, reordering, serial fallback
 or retaining requests for another attempt. Refuse the split without
 publication if any required fact is missing.
+
+Resolve the selected moves and module declarations together in
+`Resolved.ChunkPlan.layout`. `GraphState.applyLayout` checks that complete
+layout against the original graph. Apply readable renames as an ordered suffix
+after placement; a rename does not create another placement or acceptance
+step. The JSON verdict reports the resolved moves, rename suffix, checks, and
+startup guarantees when available.
 
 ### What success must mean
 
