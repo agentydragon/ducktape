@@ -80,6 +80,60 @@ test("each iteration captures its own loop and body cells", () => {
   );
 });
 
+test("for-of binds a fresh destructured value and shares the last body var", () => {
+  check(
+    `const x = 9;
+     const readers = [];
+     for (const { item: [x = 4] } of [{item: []}, {item: [5]}]) {
+       var last = x;
+       readers.push(() => [x, last]);
+     }
+     export const result = [readers[0](), readers[1](), x];`,
+    ["x"],
+    { result: [[4, 5], [5, 5], 9] }
+  );
+});
+
+test("for-of hoists a shared var and does not assign it on an empty turn", () => {
+  check(
+    `const readers = [];
+     const before = x === undefined;
+     for (var x of [1, 2]) readers.push(() => x);
+     for (x of []) throw 1;
+     export const result = [before, readers[0](), readers[1](), x];`,
+    ["readers"],
+    { result: [true, 2, 2, 2] }
+  );
+});
+
+test("for-of shadows its head before acquiring the iterator", () => {
+  const staged = stage("const x = [1]; for (let x of x) {} export { x };", ["x"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
+});
+
+test("for-of reads the value before assignment and closes the iterator on break", () => {
+  const staged = stageSelectorSpec(
+    `const trace = [];
+     const box = {};
+     const src = { [Symbol.iterator]() {
+       trace.push("open");
+       return {
+         next() { trace.push("next"); return { get value() { trace.push("value"); return 7; } }; },
+         return() { trace.push("close"); return {}; }
+       };
+     } };
+     for (box[(trace.push("key"), "x")] of src) { trace.push(box.x); break; }
+     export { trace };`,
+    [{ id: "state", members: ["trace"] }],
+    { host: { builtins: ["ecmascript"] } }
+  );
+  const original = observeModule(staged.entry);
+  assert.deepEqual(original.exports, { trace: ["open", "next", "value", "key", 7, "close"] });
+  certifyStartup(staged.args);
+  assert.deepEqual(observeModule(path.join(staged.out, "entry.mjs")), original);
+});
+
 test("a destructured for initializer is copied before update while body vars stay shared", () => {
   check(
     `const trace = [];

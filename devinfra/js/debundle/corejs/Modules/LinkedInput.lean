@@ -438,12 +438,15 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       -- The head and body use separate binders. A lexical head gets a
       -- fresh cell even when a direct body var belongs to the module.
       | .for_ _ _ _ body
-      | .forIn (.variable _) _ body => simpleBlockVars body
+      | .forIn (.variable _) _ body
+      | .forOf false (.variable _) _ body => simpleBlockVars body
       -- An assignment head declares nothing. Require a local module binding
       -- before lowering its per-key assignment, even if no keys are visited.
-      | .forIn (.pattern (.identifier id)) _ body =>
+      | .forIn (.pattern (.identifier id)) _ body
+      | .forOf false (.pattern (.identifier id)) _ body =>
           id.binding == some .module && declaring.contains id.name && simpleBlockVars body
-      | .forIn (.pattern (.member _)) _ body => simpleBlockVars body
+      | .forIn (.pattern (.member _)) _ body
+      | .forOf false (.pattern (.member _)) _ body => simpleBlockVars body
       -- Module vars declared directly in the protected block have the same
       -- binder as in a standalone block. In particular do not admit a var
       -- initializer inside a catch: its parameter can shadow the hoisted name.
