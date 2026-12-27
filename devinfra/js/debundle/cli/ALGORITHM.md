@@ -82,6 +82,10 @@ while evaluating the iterable and has fresh cells for each value. A `var` head s
 binding. Identifier and member assignment targets are evaluated after each iterator step.
 An early exit closes an unfinished iterator. `for await` remains unsupported.
 
+Flat assignment patterns in either loop can write existing module identifiers. Array targets
+use iterator assignment, including elisions. Nonempty object patterns read static fields in
+order. Nested targets, defaults and rest in assignment heads stay on the opaque path.
+
 For classical `for`, `for-in` and `for-of`, a direct `var` declaration in the body block shares a module
 binding across iterations. The binding exists even when there are no keys. As in standalone
 blocks, nested `var` declarations, destructuring and initializers that infer a function or class
