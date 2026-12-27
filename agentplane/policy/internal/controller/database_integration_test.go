@@ -79,7 +79,7 @@ func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
 			Generation: 1,
 			OwnerReferences: []*kubernetespb.OwnerReference{{
-				ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, Uid: string(environment),
+				ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, Uid: string(environment),
 			}},
 			Spec: &resourcepb.PolicyBindingSpec{
 				Subject: &resourcepb.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},

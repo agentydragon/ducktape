@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
@@ -23,7 +23,7 @@ func serveTemplates(t *testing.T) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	objects := baseReader(t)
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{
-		Claims: sandboxclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
+		Claims: environmentclaims.Disabled(), TemplateWriters: sets.New(templateWriter),
 		ServiceManagers: sets.New(peertls.ActionsURI),
 	})
 	callers := fixtureCallers()
@@ -139,7 +139,7 @@ func TestTemplateCreateRetryRecoversAnnotationsWithNUL(t *testing.T) {
 	}
 }
 
-func TestTemplateWritesRefuseSpecsThatCannotStartASandbox(t *testing.T) {
+func TestTemplateWritesRefuseSpecsThatCannotStartAnEnvironment(t *testing.T) {
 	rpc := serveTemplates(t)
 	ctx := serviceContext(t, templateWriter)
 	for name, spec := range map[string]*structpb.Struct{

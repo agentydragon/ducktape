@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
 	"github.com/google/uuid"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 
 	corev1 "k8s.io/api/core/v1"
@@ -25,25 +25,25 @@ type stateVolumeRecord struct {
 }
 
 // ensureStateVolume records a state PVC's layout and identity before a workload can use it.
-func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, w *workload) (*unready, error) {
-	var binding *sandboxapi.StateBinding
-	if sandbox.Status.Volumes != nil {
-		binding = sandbox.Status.Volumes.State
+func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environmentapi.Environment, w *workload) (*unready, error) {
+	var binding *environmentapi.StateBinding
+	if environment.Status.Volumes != nil {
+		binding = environment.Status.Volumes.State
 	}
 	// A stop uses the recorded volume and rendered workload. The template
 	// may have changed or disappeared since launch.
-	stopping := binding != nil && sandbox.DeletionTimestamp.IsZero() && !sandboxRunning(sandbox)
+	stopping := binding != nil && environment.DeletionTimestamp.IsZero() && !environmentRunning(environment)
 	var volume *templatespec.StateVolume
 	if !stopping {
-		template, blocked, err := r.template(ctx, sandbox)
+		template, blocked, err := r.template(ctx, environment)
 		if err != nil || blocked != nil {
 			return blocked, err
 		}
 		w.template = template
 		volume = &template.Spec.StateVolume
 	}
-	if sandbox.Spec.HarnessStoreUID != "" {
-		pvc, err := r.Kube.stateVolume(ctx, sandbox)
+	if environment.Spec.HarnessStoreUID != "" {
+		pvc, err := r.Kube.stateVolume(ctx, environment)
 		if err != nil {
 			return nil, err
 		}
@@ -59,13 +59,13 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 		return checkAttachedClaim(pvc, binding.UID, binding.Layout), nil
 	}
 
-	return r.ensureOwnedState(ctx, sandbox, binding, volume)
+	return r.ensureOwnedState(ctx, environment, binding, volume)
 }
 
 // A stop uses the recorded binding even if the template has disappeared.
-func (r *Reconciler) ensureOwnedState(ctx context.Context, sandbox *sandboxapi.Sandbox, binding *sandboxapi.StateBinding, volume *templatespec.StateVolume) (*unready, error) {
-	name := StateVolumeName(sandbox.Name)
-	pvc, err := r.Kube.claim(ctx, sandbox, name)
+func (r *Reconciler) ensureOwnedState(ctx context.Context, environment *environmentapi.Environment, binding *environmentapi.StateBinding, volume *templatespec.StateVolume) (*unready, error) {
+	name := StateVolumeName(environment.Name)
+	pvc, err := r.Kube.claim(ctx, environment, name)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func (r *Reconciler) ensureOwnedState(ctx context.Context, sandbox *sandboxapi.S
 		if binding != nil {
 			return layoutMismatch("the recorded state claim is missing"), nil
 		}
-		pvc, err = r.Kube.createClaim(ctx, sandbox, name, volume.Claim, StateVolumeRecordAnnotation, stateVolumeRecord{Layout: volume.Layout})
+		pvc, err = r.Kube.createClaim(ctx, environment, name, volume.Claim, StateVolumeRecordAnnotation, stateVolumeRecord{Layout: volume.Layout})
 		if err != nil {
 			return nil, err
 		}
@@ -81,7 +81,7 @@ func (r *Reconciler) ensureOwnedState(ctx context.Context, sandbox *sandboxapi.S
 	if pvc == nil {
 		return layoutMismatch("state claim disappeared during creation"), nil
 	}
-	if conflict := claimConflict(pvc, sandbox, "StateVolumeConflict"); conflict != nil {
+	if conflict := claimConflict(pvc, environment, "StateVolumeConflict"); conflict != nil {
 		return conflict, nil
 	}
 	if templatespec.ClaimMode(pvc.Spec) != corev1.PersistentVolumeFilesystem {
@@ -104,31 +104,31 @@ func (r *Reconciler) ensureOwnedState(ctx context.Context, sandbox *sandboxapi.S
 	if pvc.UID == "" {
 		return layoutMismatch("state claim has no UID"), nil
 	}
-	current := &sandboxapi.StateBinding{Name: pvc.Name, UID: string(pvc.UID), Layout: recorded.Layout}
+	current := &environmentapi.StateBinding{Name: pvc.Name, UID: string(pvc.UID), Layout: recorded.Layout}
 	if binding != nil && !equality.Semantic.DeepEqual(binding, current) {
 		return layoutMismatch("state claim identity or layout differs from its recorded binding"), nil
 	}
 	if binding == nil {
-		if sandbox.Status.Volumes == nil {
-			sandbox.Status.Volumes = &sandboxapi.SandboxVolumes{}
+		if environment.Status.Volumes == nil {
+			environment.Status.Volumes = &environmentapi.EnvironmentVolumes{}
 		}
-		sandbox.Status.Volumes.State = current
+		environment.Status.Volumes.State = current
 		// Persist the identity before a workload can start; a status conflict leaves the PVC intact.
-		if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
+		if err := r.Rows.WriteStatus(ctx, environment); err != nil {
 			return nil, err
 		}
 	}
 	return nil, nil
 }
 
-func stateClaimName(sb *sandboxapi.Sandbox) string {
+func stateClaimName(sb *environmentapi.Environment) string {
 	if sb.Spec.HarnessStoreUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.State != nil {
 		return sb.Status.Volumes.State.Name
 	}
 	return StateVolumeName(sb.Name)
 }
 
-func workspaceClaimName(sb *sandboxapi.Sandbox) string {
+func workspaceClaimName(sb *environmentapi.Environment) string {
 	if sb.Spec.WorkspaceVolumeUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.Workspace != nil {
 		return sb.Status.Volumes.Workspace.Name
 	}
@@ -137,7 +137,7 @@ func workspaceClaimName(sb *sandboxapi.Sandbox) string {
 
 // Bind newly reserved defaults before any workload can use them. A crash
 // between pinning a PVC and writing status replays the same pin.
-func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (bool, error) {
+func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Environment) (bool, error) {
 	bind := func(raw string, purpose recordstore.VolumePurpose) (recordstore.Volume, *recordstore.ClaimPin, error) {
 		id, err := uuid.Parse(raw)
 		if err != nil {
@@ -155,7 +155,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (
 	}
 	b := sb.Status.Volumes
 	if b == nil {
-		b = &sandboxapi.SandboxVolumes{}
+		b = &environmentapi.EnvironmentVolumes{}
 	}
 	changed := false
 	if raw := sb.Spec.HarnessStoreUID; raw != "" && b.State == nil {
@@ -163,7 +163,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (
 		if err != nil {
 			return false, err
 		}
-		b.State = &sandboxapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
+		b.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
 		changed = true
 	}
 	if raw := sb.Spec.WorkspaceVolumeUID; raw != "" && b.Workspace == nil {
@@ -171,7 +171,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (
 		if err != nil {
 			return false, err
 		}
-		b.Workspace = &sandboxapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
+		b.Workspace = &environmentapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: v.Layout}
 		changed = true
 	}
 	if !changed {

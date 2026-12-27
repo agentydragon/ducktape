@@ -86,7 +86,7 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	managed := register(t, fixture, ca, servedNamespace, "resolve-managed", environmentHolder("owner-managed"), subject, podBinding(pod), credentialIDs[0])
 	proof := resolve(managed, identity.UID)
 	owner := proof.GetOwner()
-	if holder := environmentHolder("owner-managed").(registration.Environment); owner.GetApiVersion() != reference.SandboxAPIVersion || owner.GetKind() != reference.SandboxKind ||
+	if holder := environmentHolder("owner-managed").(registration.Environment); owner.GetApiVersion() != reference.EnvironmentAPIVersion || owner.GetKind() != reference.SandboxKind ||
 		owner.GetName() != holder.Name || owner.GetUid() != string(holder.UID) || !owner.GetController() {
 		t.Fatalf("managed owner proof = %v, want %+v", owner, holder)
 	}

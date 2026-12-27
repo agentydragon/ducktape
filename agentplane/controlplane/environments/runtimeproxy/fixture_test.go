@@ -12,10 +12,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -72,11 +72,11 @@ func useAPIServer(server *kubeapiserver.Server) error {
 	return nil
 }
 
-// sandboxFixture is a Running Sandbox whose runtime Pod is Ready, in a namespace of the test's own, with
+// environmentFixture is a Running Sandbox whose runtime Pod is Ready, in a namespace of the test's own, with
 // valid legacy tokens used to verify that bearer callers are rejected. The Sandbox is a row of rows, which db holds.
-type sandboxFixture struct {
+type environmentFixture struct {
 	namespace                                              string
-	sandbox                                                *sandboxapi.Sandbox
+	environment                                            *environmentapi.Environment
 	pod                                                    *corev1.Pod
 	objects                                                client.WithWatch
 	rows                                                   *recordstore.Store
@@ -87,10 +87,10 @@ type sandboxFixture struct {
 	serverTLS, runtimeTLS                                  peertls.Config
 }
 
-func newSandboxFixture(t *testing.T) *sandboxFixture {
+func newEnvironmentFixture(t *testing.T) *environmentFixture {
 	t.Helper()
 	ctx := t.Context()
-	f := &sandboxFixture{namespace: fmt.Sprintf("test-sandboxes-%d", namespaces.Add(1))}
+	f := &environmentFixture{namespace: fmt.Sprintf("test-sandboxes-%d", namespaces.Add(1))}
 	var err error
 	if f.objects, err = client.NewWithWatch(api.Config, client.Options{Scheme: testscheme.New(t)}); err != nil {
 		t.Fatal(err)
@@ -99,11 +99,11 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 		t.Fatal(err)
 	}
 	f.rows, f.db = recordstoretesting.Listening(t)
-	f.sandbox = &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: testSandbox, Namespace: f.namespace},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template"},
+	f.environment = &environmentapi.Environment{
+		Name: testSandbox, Namespace: f.namespace,
+		Spec: environmentapi.EnvironmentSpec{Template: "test-template"},
 	}
-	if err := f.rows.Create(ctx, f.sandbox); err != nil {
+	if err := f.rows.Create(ctx, f.environment); err != nil {
 		t.Fatal(err)
 	}
 	automount := false
@@ -112,8 +112,8 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 		ObjectMeta: metav1.ObjectMeta{
 			Name: testPod, Namespace: f.namespace,
 			Labels: map[string]string{
-				sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
-				reference.SandboxLabel:                             testSandbox, reference.SandboxUIDLabel: string(f.sandbox.UID),
+				environmentapi.EnvironmentRuntimeCredentialMetadataKey: "test-environment-runtime-credential",
+				reference.SandboxLabel:                                 testSandbox, reference.SandboxUIDLabel: string(f.environment.UID),
 			},
 		},
 		Spec: corev1.PodSpec{
@@ -131,14 +131,14 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	if f.pod, err = pods.UpdateStatus(ctx, f.pod, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	f.sandbox.Status = sandboxapi.SandboxStatus{
-		OperatingMode: sandboxapi.OperatingModeRunning,
-		Incarnation:   &sandboxapi.Incarnation{Name: f.pod.Name, UID: string(f.pod.UID)},
+	f.environment.Status = environmentapi.EnvironmentStatus{
+		OperatingMode: environmentapi.OperatingModeRunning,
+		Incarnation:   &environmentapi.Incarnation{Name: f.pod.Name, UID: string(f.pod.UID)},
 		Conditions: []metav1.Condition{{
-			Type: sandboxapi.ConditionRunning, Status: metav1.ConditionTrue, Reason: "Ready", LastTransitionTime: metav1.Now(),
+			Type: environmentapi.ConditionRunning, Status: metav1.ConditionTrue, Reason: "Ready", LastTransitionTime: metav1.Now(),
 		}},
 	}
-	if err := f.rows.WriteStatus(ctx, f.sandbox); err != nil {
+	if err := f.rows.WriteStatus(ctx, f.environment); err != nil {
 		t.Fatal(err)
 	}
 	if f.runtimeToken, err = api.PodToken(ctx, f.pod, testAudience); err != nil {
@@ -161,7 +161,7 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	}
 	f.ca = tlstest.NewCA(t)
 	f.serverTLS = f.ca.Issue(t, peertls.RuntimeProxyURI)
-	uri, err := workloadid.ID{Namespace: f.namespace, Name: f.sandbox.Name, CredentialID: f.pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]}.URI()
+	uri, err := workloadid.ID{Namespace: f.namespace, Name: f.environment.Name, CredentialID: f.pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]}.URI()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,14 +171,14 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 
 // newServer is a Server replica serving the fixture's namespace. It reads the Sandbox's row and the API server
 // directly.
-func (f *sandboxFixture) newServer(t *testing.T) *Server {
+func (f *environmentFixture) newServer(t *testing.T) *Server {
 	t.Helper()
 	health := watchhealth.New()
 	health.MarkSynced()
 	return f.newServerReading(t, f.objects, health)
 }
 
-func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, health *watchhealth.Health) *Server {
+func (f *environmentFixture) newServerReading(t *testing.T, objects client.Reader, health *watchhealth.Health) *Server {
 	t.Helper()
 	server, err := New(Config{
 		Namespace:          f.namespace,
@@ -194,14 +194,14 @@ func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, h
 }
 
 // identities reads the fixture's Identities through PolicyService.
-func (f *sandboxFixture) identities(t *testing.T) auth.IdentityUIDReader {
+func (f *environmentFixture) identities(t *testing.T) auth.IdentityUIDReader {
 	t.Helper()
 	return policyservicetesting.New(t, f.namespace, peertls.RuntimeProxyURI).View()
 }
 
-func (f *sandboxFixture) callerContext(service string) context.Context {
+func (f *environmentFixture) callerContext(service string) context.Context {
 	return metadata.NewOutgoingContext(grpcmethods.Caller(context.Background(), service),
-		metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, string(f.sandbox.UID)))
+		metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, string(f.environment.UID)))
 }
 
 var proxyCallers = []string{
@@ -235,14 +235,14 @@ func waitObserver(t *testing.T, done <-chan struct{}) {
 	channeltest.ClosedWithin(t, 5*time.Second, done, "Runtime observer shutdown")
 }
 
-func awaitConnection(t *testing.T, g *Server, sandboxUID, bootID string, done <-chan struct{}) *runtimeConnection {
+func awaitConnection(t *testing.T, g *Server, environmentUID, bootID string, done <-chan struct{}) *runtimeConnection {
 	t.Helper()
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
 	poll := time.NewTicker(time.Millisecond)
 	defer poll.Stop()
 	for {
-		if connection, err := g.connections.holder(sandboxUID); err == nil && connection.bootID == bootID {
+		if connection, err := g.connections.holder(environmentUID); err == nil && connection.bootID == bootID {
 			return connection
 		}
 		select {

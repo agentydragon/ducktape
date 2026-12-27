@@ -33,7 +33,7 @@ var (
 type Template struct {
 	Name string
 	UID  uuid.UUID
-	Spec templatespec.SandboxTemplateSpec
+	Spec templatespec.EnvironmentTemplateSpec
 }
 
 // TemplateCreateKey is one caller's idempotency key for a create.
@@ -125,7 +125,7 @@ func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key Template
 	}))
 }
 
-func templateFields(name string, uid uuid.UUID, spec *templatespec.SandboxTemplateSpec) (sqlcdb.WriteTemplateParams, error) {
+func templateFields(name string, uid uuid.UUID, spec *templatespec.EnvironmentTemplateSpec) (sqlcdb.WriteTemplateParams, error) {
 	state := &spec.StateVolume
 	row := sqlcdb.WriteTemplateParams{
 		Name: name, UID: uid,
@@ -164,7 +164,7 @@ func templateFields(name string, uid uuid.UUID, spec *templatespec.SandboxTempla
 
 // CreateTemplate stores a new template under a fresh UID. With a key, a retry of the same create returns the
 // template it made; a different spec under the key, or a key whose template is gone, is ErrTemplateExists.
-func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templatespec.SandboxTemplateSpec, key *TemplateCreateKey) (created Template, err error) {
+func (s *Store) CreateTemplate(ctx context.Context, name string, spec *templatespec.EnvironmentTemplateSpec, key *TemplateCreateKey) (created Template, err error) {
 	var digest string
 	if key != nil {
 		encoded, err := json.Marshal(spec)
@@ -250,7 +250,7 @@ func createdByKey(ctx context.Context, q *sqlcdb.Queries, name string, key Templ
 }
 
 // UpdateTemplate replaces the spec of the template of this name and UID.
-func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, spec *templatespec.SandboxTemplateSpec) (Template, error) {
+func (s *Store) UpdateTemplate(ctx context.Context, name string, uid uuid.UUID, spec *templatespec.EnvironmentTemplateSpec) (Template, error) {
 	row, err := templateFields(name, uid, spec)
 	if err != nil {
 		return Template{}, err

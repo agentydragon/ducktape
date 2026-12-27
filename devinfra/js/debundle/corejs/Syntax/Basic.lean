@@ -219,10 +219,6 @@ inductive Prim where
   | globalObject
   /-- `import.meta.<key>`, the same host read in every module (`HostRef.importMeta`). -/
   | importMeta (key : String)
-  /-- The value `%Symbol.iterator%`, for the property key of GetIterator. It reads no binding. -/
-  | iteratorSymbol
-  /-- The iterator protocol's check that an iterator, or a result of its methods, is an object. -/
-  | iteratorObject
   | privateSlot (op : PrivateOp)
   | callWithReceiver
   | instanceOf
@@ -372,6 +368,8 @@ inductive Expr where
   | hasProp (k o : Expr)
   | delete (o k : Expr)
   | assign (t : Target) (rhs : Expr)
+  /-- ArrayAssignmentPattern, with `none` for an elision. -/
+  | assignArray (targets : List (Option Target)) (rhs : Expr)
   | assignOp (t : Target) (op : BinOp) (rhs : Expr)
   | assignLogical (t : Target) (op : LogOp) (rhs : Expr)
     /-- `++t`, `t++`, `--t`, `t--`. -/
@@ -689,6 +687,7 @@ def Expr.free : Expr → List Name
   | .hasProp k o => k.free ++ o.free
   | .delete o k => o.free ++ k.free
   | .assign t rhs => t.free ++ rhs.free
+  | .assignArray targets rhs => rhs.free ++ freeTargets targets
   | .assignOp t _ rhs => t.free ++ rhs.free
   | .assignLogical t _ rhs => t.free ++ rhs.free
   | .update t _ _ => t.free
@@ -708,6 +707,10 @@ def freeChain : List (ChainStep Expr) → List Name
   | .guard :: steps | .boundary :: steps => freeChain steps
   | .get key :: steps => key.free ++ freeChain steps
   | .call args :: steps => freeExprs args ++ freeChain steps
+def freeTargets : List (Option Target) → List Name
+  | [] => []
+  | none :: ts => freeTargets ts
+  | some t :: ts => t.free ++ freeTargets ts
 def Target.free : Target → List Name
   | .var x | .frozen x => [x]
   | .member o k => o.free ++ k.free

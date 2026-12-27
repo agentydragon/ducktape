@@ -5,13 +5,13 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -29,14 +29,14 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		managerID  = peertls.SessionsURI
 		operatorID = peertls.ActionsURI
 	)
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Spec.WakeGeneration = 3
-	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	sandbox.Status.StopStage = observedstate.StopStageStopped
+	environment := environmentObject(environmentUID)
+	environment.Spec.WakeGeneration = 3
+	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	environment.Status.StopStage = observedstate.StopStageStopped
 	idle := observedstate.SuspendedByIdle
-	sandbox.Status.SuspendedBy = &idle
-	sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(3)
-	objects := readerWithObjects(t, sandbox)
+	environment.Status.SuspendedBy = &idle
+	environment.Status.SuspendedAtWakeGeneration = proto.Int64(3)
+	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
 	agent := policy.CreateIdentityAndWait(t, "agent")
 	identities := policy.View()
@@ -48,7 +48,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, objects.options(Options{
-		Claims:         sandboxclaims.Disabled(),
+		Claims:         environmentclaims.Disabled(),
 		ServiceReaders: sets.New(readerID), ServiceManagers: sets.New(managerID), ServiceLaunchers: sets.New(launcherID),
 	}))
 	if err != nil {
@@ -71,7 +71,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Helper()
 		return environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, serviceID))
 	}
-	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
+	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}
 	reader := dial(readerID)
 	listed, err := reader.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10})
 	if err != nil || len(listed.GetItems()) != 1 {
@@ -98,8 +98,8 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		},
 	}
 	created, err := launcher.CreateEnvironment(t.Context(), launchRequest)
-	createdSandbox := objects.sandbox(t, "service-created")
-	if err != nil || created.GetUid() != string(createdSandbox.UID) {
+	createdEnvironment := objects.environment(t, "service-created")
+	if err != nil || created.GetUid() != string(createdEnvironment.UID) {
 		t.Fatalf("service launcher create = %v, %v", created, err)
 	}
 	retried, err := launcher.CreateEnvironment(t.Context(), launchRequest)
@@ -111,7 +111,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED {
 		t.Fatalf("service operator resume = %v, %v", response, err)
 	}
-	updated := objects.sandbox(t, sandboxName)
+	updated := objects.environment(t, environmentName)
 	if !updated.Spec.Running || updated.Spec.WakeGeneration != 4 {
 		t.Fatalf("service operator did not update desired state: running=%t generation=%d", updated.Spec.Running, updated.Spec.WakeGeneration)
 	}
@@ -127,12 +127,12 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		identityName = "agent"
 		otherName    = "other-agent"
 	)
-	current := sandboxObject(sandboxUID)
-	current.Spec.Identity = &sandboxapi.IdentityRef{Name: identityName}
-	other := sandboxObject(otherSandboxUID)
+	current := environmentObject(environmentUID)
+	current.Spec.Identity = &environmentapi.IdentityRef{Name: identityName}
+	other := environmentObject(otherEnvironmentUID)
 	other.Name = "other-workspace"
-	other.Spec.Identity = &sandboxapi.IdentityRef{Name: otherName}
-	objects := readerWithObjects(t, current, other)
+	other.Spec.Identity = &environmentapi.IdentityRef{Name: otherName}
+	objects := readerWithEnvironments(t, current, other)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, identityName)
 	otherIdentity := policy.CreateIdentityAndWait(t, otherName)
@@ -148,7 +148,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		t.Fatal(err)
 	}
 	service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, objects.options(Options{
-		Claims:         sandboxclaims.Disabled(),
+		Claims:         environmentclaims.Disabled(),
 		ServiceReaders: sets.New(actionsID),
 	}))
 	if err != nil {
@@ -169,7 +169,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	}, actionsID)
 	client := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, actionsID))
-	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
+	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}
 
 	direct, err := client.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10})
 	if err != nil || len(direct.GetItems()) != 2 {
@@ -177,7 +177,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 	}
 	delegated := grpcmethods.WithActionDelegation(t, t.Context(), identity)
 	listed, err := client.ListEnvironments(delegated, &environmentpb.ListEnvironmentsRequest{Limit: 10})
-	if err != nil || len(listed.GetItems()) != 1 || listed.GetItems()[0].GetName() != sandboxName {
+	if err != nil || len(listed.GetItems()) != 1 || listed.GetItems()[0].GetName() != environmentName {
 		t.Fatalf("delegated Actions list = %v, %v; want only effective Identity's Environment", listed, err)
 	}
 	if _, err := client.GetEnvironment(delegated, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}); err != nil {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from collections.abc import AsyncIterator, Mapping, Sequence
@@ -9,10 +10,10 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from aiohttp import web
+from aiohttp import WSMsgType, web
 
-from agentplane.env.native.codex.testing.requests import ResponsesRequest
-from agentplane.env.native.testing.model_endpoint import ModelEndpoint, ModelExchange
+from agentplane.env.native.codex.testing.requests import ResponseCreate, ResponsesRequest
+from agentplane.env.native.testing.model_endpoint import EventStream, ModelEndpoint, ModelExchange
 
 
 @dataclass(frozen=True)
@@ -21,11 +22,26 @@ class _Catalog:
     etag: str
 
 
+@dataclass(frozen=True)
+class SocketCall:
+    """One `response.create` frame on a Responses WebSocket; its reply is a stream of JSON text frames."""
+
+    request: ResponseCreate
+    socket: int
+    _connection: web.WebSocketResponse
+
+    async def send(self, stream: EventStream) -> None:
+        for event in stream.events:
+            await self._connection.send_str(event.data.decode().removeprefix("data: ").strip())
+
+
 class OpenAIResponses(ModelEndpoint[ResponsesRequest]):
     """Scripted OpenAI Responses endpoint; no HTTP request objects escape it.
 
     Like LLM ingress, it answers `/agentplane/codex/models` with the catalog given to `serve_catalog` (404 until
-    then) and stamps that catalog's `ETag` on every Responses reply as `X-Models-Etag`.
+    then) and stamps that catalog's `ETag` on every Responses reply as `X-Models-Etag`. It also accepts
+    OpenAI's Responses WebSocket mode on `GET /v1/responses`: `socket_handshakes` records each handshake's
+    headers and `await_next_socket_call` yields each frame, numbered by the socket it arrived on.
     """
 
     def __init__(self) -> None:
@@ -33,6 +49,8 @@ class OpenAIResponses(ModelEndpoint[ResponsesRequest]):
         self._catalog: _Catalog | None = None
         self._catalog_status = 200
         self.catalog_authorizations: list[str | None] = []
+        self.socket_handshakes: list[Mapping[str, str]] = []
+        self._socket_calls: asyncio.Queue[SocketCall] = asyncio.Queue()
 
     def serve_catalog(self, models: Sequence[Mapping[str, Any]], *, status: int = 200) -> None:
         """Replace the served catalog; with a `status` other than 200, catalog requests fail with it."""
@@ -43,6 +61,7 @@ class OpenAIResponses(ModelEndpoint[ResponsesRequest]):
     def _add_routes(self, app: web.Application) -> None:
         super()._add_routes(app)
         app.router.add_get("/agentplane/codex/models", self._catalog_response)
+        app.router.add_get("/v1/responses", self._socket)
 
     def _response_headers(self) -> Mapping[str, str]:
         return {} if self._catalog is None else {"X-Models-Etag": self._catalog.etag}
@@ -56,6 +75,22 @@ class OpenAIResponses(ModelEndpoint[ResponsesRequest]):
         return web.Response(
             body=self._catalog.body, content_type="application/json", headers={"ETag": self._catalog.etag}
         )
+
+    async def _socket(self, request: web.Request) -> web.WebSocketResponse:
+        socket = len(self.socket_handshakes)
+        self.socket_handshakes.append(dict(request.headers))
+        connection = web.WebSocketResponse()
+        await connection.prepare(request)
+        async for message in connection:
+            if message.type is not WSMsgType.TEXT:
+                raise AssertionError(f"Codex sent a non-text Responses WebSocket frame: {message.type=}")
+            await self._socket_calls.put(
+                SocketCall(ResponseCreate.model_validate_json(message.data), socket=socket, _connection=connection)
+            )
+        return connection
+
+    async def await_next_socket_call(self) -> SocketCall:
+        return await self._socket_calls.get()
 
     def _parse_request(self, value: Any) -> ResponsesRequest:
         return ResponsesRequest.model_validate(value)

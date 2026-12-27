@@ -23,8 +23,8 @@ import (
 
 const testTemplate = "test-template"
 
-func templateSpec(stateVolume string) *templatespec.SandboxTemplateSpec {
-	return &templatespec.SandboxTemplateSpec{
+func templateSpec(stateVolume string) *templatespec.EnvironmentTemplateSpec {
+	return &templatespec.EnvironmentTemplateSpec{
 		Pod:         &corev1.PodTemplateSpec{},
 		StateVolume: templatespec.StateVolume{Name: stateVolume, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 	}
@@ -193,7 +193,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 	vm := templateSpec("vm-state")
 	vm.Pod = nil
 	vm.VM = &kubevirtv1.VirtualMachineSpec{Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{}}
-	specs := map[string]*templatespec.SandboxTemplateSpec{"pod": pod, "vm": vm}
+	specs := map[string]*templatespec.EnvironmentTemplateSpec{"pod": pod, "vm": vm}
 	ids := map[string]uuid.UUID{}
 	specs["legacy"] = vm
 	for name, spec := range specs {

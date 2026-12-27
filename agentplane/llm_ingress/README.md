@@ -157,14 +157,17 @@ while waiting for a forwarding slot exits without writing a gateway error.
 
 ### Responses WebSockets
 
-With `websockets` set, a delegating central sampler may open OpenAI's Responses WebSocket mode
-(`GET /v1/responses` with `Upgrade: websocket`). The handshake is admitted and attributed like any
-delegated call, so LiteLLM keeps its Identity and Session for every turn on the socket. A handshake
-naming a step or attempt is refused (400): one socket carries many provider calls. After the switch
-the ingress copies frames unchanged both ways and `log_llm_requests` does not log them.
-`websockets.max_connections` bounds open sockets apart from the 100 HTTP forwarding slots; a
-handshake that waits 5 s for a socket slot gets 502. Every other caller's `Upgrade` is removed, so
-its handshake reaches LiteLLM as a plain request. An ingress restart closes its sockets.
+With `websockets` set, an admitted caller may open OpenAI's Responses WebSocket mode
+(`GET /v1/responses` with `Upgrade: websocket`). The handshake is admitted and attributed like the
+caller's HTTP calls, so LiteLLM keeps that attribution for every turn on the socket: a delegating
+central sampler's Identity and Session, or a sandbox workload's Identity and Pod. Native Codex
+serves every Session of an Environment from one process, so its sockets are attributed to the
+Environment, not the Session. A handshake naming a step or attempt is refused (400): one socket
+carries many provider calls. After the switch the ingress copies frames unchanged both ways and
+`log_llm_requests` does not log them. `websockets.max_connections` bounds open sockets apart from
+the 100 HTTP forwarding slots; a handshake that waits 5 s for a socket slot gets 502, and Codex
+then falls back to HTTP for the Session after its reconnect attempts. Without `websockets`, every
+caller's `Upgrade` is removed, so its handshake reaches LiteLLM as a plain request. An ingress restart closes its sockets.
 
 Each environment projects its Claude routes through the explicit runner budget map
 into `LlmIngressProps.models` (Codex budgets are catalog entries, above), then `settings.py`'s configuration schema. `models.py` owns the lightweight

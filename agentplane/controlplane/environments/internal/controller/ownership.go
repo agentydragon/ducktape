@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/prometheus/client_golang/prometheus"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
@@ -44,13 +44,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			// Keep the Identity claim until teardown has removed the row.
 			return r.Claims.Drop(ctx, req.NamespacedName)
 		}
-		version := sb.ResourceVersion
+		version := sb.Revision
 		owned, err := r.Rows.ClaimController(ctx, sb, r.Ownership.Holder, r.Ownership.Duration)
 		if err != nil {
 			claimAttempts.WithLabelValues("error").Inc()
 			return err
 		}
-		if !owned || version != sb.ResourceVersion {
+		if !owned || version != sb.Revision {
 			r.States.Forget(req.NamespacedName)
 			r.idle.forget(req.NamespacedName)
 		}
@@ -61,7 +61,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			return nil
 		}
 		admitted = true
-		if version == sb.ResourceVersion {
+		if version == sb.Revision {
 			claimAttempts.WithLabelValues("renewed").Inc()
 		} else {
 			claimAttempts.WithLabelValues("acquired").Inc()
@@ -83,7 +83,7 @@ func (r *Reconciler) ReleaseOwnership(ctx context.Context) error {
 	return r.Rows.ReleaseController(ctx, r.Ownership.Holder)
 }
 
-func (r *Reconciler) checkOwner(ctx context.Context, sb *sandboxapi.Sandbox) error {
+func (r *Reconciler) checkOwner(ctx context.Context, sb *environmentapi.Environment) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

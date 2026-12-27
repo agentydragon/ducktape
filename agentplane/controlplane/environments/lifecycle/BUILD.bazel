@@ -12,9 +12,9 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/client/access",
         "//agentplane/controlplane/environments/client/observedstate",
+        "//agentplane/controlplane/environments/environmentapi",
+        "//agentplane/controlplane/environments/internal/environmentreader",
         "//agentplane/controlplane/environments/internal/recordstore",
-        "//agentplane/controlplane/environments/internal/sandboxreader",
-        "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/grpc/rpcerror",
         "//agentplane/identity/auth",
         "//agentplane/policy/client/reader",

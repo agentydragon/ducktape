@@ -51,8 +51,8 @@ message Settings {
     not_in: [0]
   }];
   agentplane.identity.auth.listener.Listener rpc = 12 [(buf.validate.field).required = true];
-  // Relays the Responses WebSockets a delegating central sampler opens on `/v1/responses`. Absent, the
-  // ingress removes every caller's `Upgrade` and forwards the handshake as a plain request.
+  // Relays the Responses WebSockets any admitted caller opens on `/v1/responses`. Absent, the ingress
+  // removes every caller's `Upgrade` and forwards the handshake as a plain request.
   WebSockets websockets = 17;
 
   // Retired; a file still carrying them gets the unknown-key warning. litellm_key comes from its Secret.

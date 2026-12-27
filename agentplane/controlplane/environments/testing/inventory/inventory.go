@@ -7,13 +7,13 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -22,7 +22,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -57,7 +56,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		t.Fatal(err)
 	}
 	handler, err := service.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, service.Options{
-		Records: records, Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI), MinimumIdleSuspendAfter: time.Minute,
+		Records: records, Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI), MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -87,14 +86,14 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		if err != nil {
 			t.Fatal(err)
 		}
-		box := &sandboxapi.Sandbox{
-			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-			Spec:       sandboxapi.SandboxSpec{Template: "pod", Identity: &sandboxapi.IdentityRef{Name: owner, UID: identityUID}},
+		box := &environmentapi.Environment{
+			Namespace: namespace, Name: name,
+			Spec: environmentapi.EnvironmentSpec{Template: "pod", Identity: &environmentapi.IdentityRef{Name: owner, UID: identityUID}},
 		}
 		if err := records.Create(t.Context(), box); err != nil {
 			t.Fatal(err)
 		}
-		box.Status = sandboxapi.SandboxStatus{OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped}
+		box.Status = environmentapi.EnvironmentStatus{OperatingMode: environmentapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped}
 		if err := records.WriteStatus(t.Context(), box); err != nil {
 			t.Fatal(err)
 		}

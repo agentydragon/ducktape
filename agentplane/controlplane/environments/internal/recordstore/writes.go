@@ -10,18 +10,17 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // A Sandbox's record goes through Create, any number of WriteSpec and WriteStatus calls, RequestDeletion and, once its
 // teardown ended, Remove. Every write but Create takes the Sandbox as its caller read it, and applies only while the
-// record is still that incarnation at that resource version. A write that changes the row takes the next resource
-// version and notifies Channel in its transaction. Callers validate the content. The store requires an exact acting
+// record is still that incarnation at that revision. A write that changes the row takes the next
+// revision and notifies Channel in its transaction. Callers validate the content. The store requires an exact acting
 // Identity on create and spec writes.
 
 var (
@@ -40,12 +39,12 @@ var (
 // Create records a new Sandbox with sandbox's name, labels, annotations and spec, under a new UID, with generation 1,
 // the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
 // transaction; a name with no current template stays unresolved.
-func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return s.create(ctx, sandbox, false, nil)
+func (s *Store) Create(ctx context.Context, environment *environmentapi.Environment) error {
+	return s.create(ctx, environment, false, nil)
 }
 
-func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, defaults bool, receipt *sqlcdb.ProjectCreateReceiptParams) error {
-	if err := validateIdentityPin(sandbox); err != nil {
+func (s *Store) create(ctx context.Context, environment *environmentapi.Environment, defaults bool, receipt *sqlcdb.ProjectCreateReceiptParams) error {
+	if err := validateIdentityPin(environment); err != nil {
 		return err
 	}
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
@@ -53,17 +52,15 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		if err != nil {
 			return err
 		}
-		created := &sandboxapi.Sandbox{
-			ObjectMeta: metav1.ObjectMeta{
-				Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(uuid.NewString()), Generation: 1,
-				CreationTimestamp: metav1.NewTime(now).Rfc3339Copy(),
-				Labels:            sandbox.Labels, Annotations: sandbox.Annotations,
-			},
-			Spec: *sandbox.Spec.DeepCopy(),
+		created := &environmentapi.Environment{
+			Namespace: environment.Namespace, Name: environment.Name, UID: types.UID(uuid.NewString()), Generation: 1,
+			CreationTimestamp: metav1.NewTime(now).Rfc3339Copy(),
+			Preset:            environment.Preset, Labels: environment.Labels, Annotations: environment.Annotations,
+			Spec: *environment.Spec.DeepCopy(),
 		}
 		var templateUID string
 		identityName, identityUID := identityColumns(created)
-		insertSandboxRow, err := q.InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
+		insertEnvironmentRow, err := q.InsertSandbox(ctx, sqlcdb.InsertSandboxParams{
 			UID:          string(created.UID),
 			Namespace:    created.Namespace,
 			Name:         created.Name,
@@ -71,7 +68,7 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 			IdentityName: identityName,
 			IdentityUID:  identityUID,
 		})
-		created.ResourceVersion, templateUID = insertSandboxRow.ResourceVersion, insertSandboxRow.TemplateUID
+		created.Revision, templateUID = insertEnvironmentRow.ResourceVersion, insertEnvironmentRow.TemplateUID
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("create Sandbox %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
@@ -91,34 +88,34 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 				return err
 			}
 		}
-		*sandbox = *created
+		*environment = *created
 		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))
 	})
 }
 
 // WriteSpec writes sandbox's spec over its record; a changed spec takes the next generation.
-func (s *Store) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return s.writeSpec(ctx, sandbox, nil)
+func (s *Store) WriteSpec(ctx context.Context, environment *environmentapi.Environment) error {
+	return s.writeSpec(ctx, environment, nil)
 }
 
-func (s *Store) writeSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, debit func(context.Context, *sql.Tx) error) error {
-	if err := validateIdentityPin(sandbox); err != nil {
+func (s *Store) writeSpec(ctx context.Context, environment *environmentapi.Environment, debit func(context.Context, *sql.Tx) error) error {
+	if err := validateIdentityPin(environment); err != nil {
 		return err
 	}
-	spec := sandbox.Spec.DeepCopy()
-	return s.write(ctx, sandbox, true, debit, func(next *sandboxapi.Sandbox, _ time.Time) { next.Spec = *spec })
+	spec := environment.Spec.DeepCopy()
+	return s.write(ctx, environment, true, debit, func(next *environmentapi.Environment, _ time.Time) { next.Spec = *spec })
 }
 
 // WriteStatus writes sandbox's status over its record.
-func (s *Store) WriteStatus(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	status := sandbox.Status.DeepCopy()
-	return s.write(ctx, sandbox, false, nil, func(next *sandboxapi.Sandbox, _ time.Time) { next.Status = *status })
+func (s *Store) WriteStatus(ctx context.Context, environment *environmentapi.Environment) error {
+	status := environment.Status.DeepCopy()
+	return s.write(ctx, environment, false, nil, func(next *environmentapi.Environment, _ time.Time) { next.Status = *status })
 }
 
 // RequestDeletion marks the Sandbox deleted at the database's time, with the next generation. Its record stays until
 // Remove. A Sandbox already marked stays as it is.
-func (s *Store) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return s.write(ctx, sandbox, true, nil, func(next *sandboxapi.Sandbox, now time.Time) {
+func (s *Store) RequestDeletion(ctx context.Context, environment *environmentapi.Environment) error {
+	return s.write(ctx, environment, true, nil, func(next *environmentapi.Environment, now time.Time) {
 		if next.DeletionTimestamp == nil {
 			deleted := metav1.NewTime(now).Rfc3339Copy()
 			next.DeletionTimestamp = &deleted
@@ -127,9 +124,9 @@ func (s *Store) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox
 }
 
 // Remove deletes the record of a Sandbox whose deletion was requested, once its teardown ended.
-func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+func (s *Store) Remove(ctx context.Context, environment *environmentapi.Environment) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		current, _, err := s.lockRead(ctx, q, sandbox)
+		current, _, err := s.lockRead(ctx, q, environment)
 		if err != nil {
 			return err
 		}
@@ -147,7 +144,7 @@ func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 // It preserves the exact persisted template name and UID pair. With generational, a changed record takes the next
 // generation, as a spec change or deletion does.
 func (s *Store) write(
-	ctx context.Context, sandbox *sandboxapi.Sandbox, generational bool, debit func(context.Context, *sql.Tx) error, change func(next *sandboxapi.Sandbox, now time.Time),
+	ctx context.Context, environment *environmentapi.Environment, generational bool, debit func(context.Context, *sql.Tx) error, change func(next *environmentapi.Environment, now time.Time),
 ) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
 		// Lock the caller before the Sandbox, matching rolling-upgrade writers.
@@ -157,15 +154,15 @@ func (s *Store) write(
 				return err
 			}
 		}
-		current, now, err := s.lockRead(ctx, q, sandbox)
+		current, now, err := s.lockRead(ctx, q, environment)
 		if err != nil {
 			return err
 		}
 		next := current.DeepCopy()
 		change(next, now)
 		// Close Runtime admission in the same transaction as a stop or deletion.
-		if a := next.Status.RuntimeAssignment; a != nil && a.IncarnationUID != "" && a.Admission != sandboxapi.RuntimeDraining && (next.DeletionTimestamp != nil || !next.Spec.Running) {
-			a.Admission = sandboxapi.RuntimeDraining
+		if a := next.Status.RuntimeAssignment; a != nil && a.IncarnationUID != "" && a.Admission != environmentapi.RuntimeDraining && (next.DeletionTimestamp != nil || !next.Spec.Running) {
+			a.Admission = environmentapi.RuntimeDraining
 			a.Generation++
 		}
 		if next.Spec.ScopeRuntimeState != current.Spec.ScopeRuntimeState || next.Spec.HarnessStoreUID != current.Spec.HarnessStoreUID || next.Spec.WorkspaceVolumeUID != current.Spec.WorkspaceVolumeUID {
@@ -173,7 +170,7 @@ func (s *Store) write(
 		}
 		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
-				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)
+				current.Key(), ErrTemplateReferenceChanged)
 		}
 		if err := s.syncRuntimeAssignment(ctx, q, current, next); err != nil {
 			return err
@@ -183,29 +180,29 @@ func (s *Store) write(
 			return err
 		}
 		if same {
-			*sandbox = *current
+			*environment = *current
 			return nil
 		}
 		if generational {
 			next.Generation++
 		}
 		identityName, identityUID := identityColumns(next)
-		next.ResourceVersion, err = q.UpdateSandbox(ctx, identityName, identityUID, string(next.UID))
+		next.Revision, err = q.UpdateSandbox(ctx, identityName, identityUID, string(next.UID))
 		if err != nil {
 			return err
 		}
 		if err := ReplaceFields(ctx, tx, next); err != nil {
 			return err
 		}
-		*sandbox = *next
+		*environment = *next
 		return postgres.Notify(ctx, tx, Channel, key(next.Namespace, next.Name))
 	})
 }
 
 // lockRead reads sandbox's record for update, with the transaction's time. It fails with ErrChanged unless the record
 // is the incarnation and resource version sandbox was read at.
-func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
-	name := client.ObjectKeyFromObject(sandbox)
+func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, environment *environmentapi.Environment) (*environmentapi.Environment, time.Time, error) {
+	name := environment.Key()
 	now, err := q.LockSandbox(ctx, name.Namespace, name.Name)
 
 	if errors.Is(err, sql.ErrNoRows) {
@@ -218,9 +215,9 @@ func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, sandbox *sandbo
 	if err != nil {
 		return nil, now, err
 	}
-	if current.UID != sandbox.UID || current.ResourceVersion != sandbox.ResourceVersion {
+	if current.UID != environment.UID || current.Revision != environment.Revision {
 		return nil, now, fmt.Errorf("Sandbox %s read as UID %s at version %s is recorded as UID %s at version %s: %w",
-			name, sandbox.UID, sandbox.ResourceVersion, current.UID, current.ResourceVersion, ErrChanged)
+			name, environment.UID, environment.Revision, current.UID, current.Revision, ErrChanged)
 	}
 	var columns runtimeAssignmentColumns
 	if err := scanExistingRuntimeAssignment(ctx, q, string(current.UID), &columns); err != nil {
@@ -233,13 +230,13 @@ func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, sandbox *sandbo
 	return current, now, nil
 }
 
-func sameRecord(a, b *sandboxapi.Sandbox) (bool, error) {
+func sameRecord(a, b *environmentapi.Environment) (bool, error) {
 	_, aUID := identityColumns(a)
 	_, bUID := identityColumns(b)
 	if aUID != bUID {
 		return false, nil
 	}
-	// An assignment-only change must advance the resource version and notify watchers.
+	// An assignment-only change must advance the revision and notify watchers.
 	if equal, err := runtimeAssignmentsEqual(a.Status.RuntimeAssignment, b.Status.RuntimeAssignment); err != nil || !equal {
 		return false, err
 	}
@@ -251,8 +248,8 @@ func sameRecord(a, b *sandboxapi.Sandbox) (bool, error) {
 	return bytes.Equal(first, second), err
 }
 
-func validateIdentityPin(sandbox *sandboxapi.Sandbox) error {
-	ref := sandbox.Spec.Identity
+func validateIdentityPin(environment *environmentapi.Environment) error {
+	ref := environment.Spec.Identity
 	if ref == nil {
 		return nil
 	}
@@ -263,8 +260,8 @@ func validateIdentityPin(sandbox *sandboxapi.Sandbox) error {
 	return nil
 }
 
-func identityColumns(sandbox *sandboxapi.Sandbox) (name, uid string) {
-	if ref := sandbox.Spec.Identity; ref != nil && ref.UID != "" {
+func identityColumns(environment *environmentapi.Environment) (name, uid string) {
+	if ref := environment.Spec.Identity; ref != nil && ref.UID != "" {
 		return ref.Name, ref.UID
 	}
 	return "", ""

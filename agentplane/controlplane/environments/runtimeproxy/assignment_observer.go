@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
@@ -324,7 +324,7 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 				return status.Error(codes.Aborted, "Runtime assignment changed")
 			}
 			if live == nil {
-				dest := runtimeDestination{identity: &sandboxreader.Identity{Uid: uid, Name: assignment.EnvironmentName}, podUID: assignment.IncarnationUid, peerURI: assignment.ExpectedPeerUri, target: target}
+				dest := runtimeDestination{identity: &environmentreader.Identity{Uid: uid, Name: assignment.EnvironmentName}, podUID: assignment.IncarnationUid, peerURI: assignment.ExpectedPeerUri, target: target}
 				live = authenticatedConnection(conn, dest, observedBootID, nil)
 				o.live[uid] = live
 			}

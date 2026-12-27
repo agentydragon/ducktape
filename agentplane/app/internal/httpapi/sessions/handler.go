@@ -105,7 +105,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
-	if !reference.IsValidSandboxName(environment.GetName()) || environment.GetUid() != request.GetEnvironmentUid() {
+	if !reference.IsValidEnvironmentName(environment.GetName()) || environment.GetUid() != request.GetEnvironmentUid() {
 		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
 	if environment.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != environment.GetIdentityUid() {

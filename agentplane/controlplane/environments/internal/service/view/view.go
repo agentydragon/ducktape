@@ -8,7 +8,7 @@ import (
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -18,9 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-const PresetLabel = "agentplane.allegedly.works/preset"
-
-func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
+func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	configuration := &environmentpb.EnvironmentConfiguration{
 		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
 		Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
@@ -41,7 +39,7 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 		}
 	}
 	observedState.Readiness = &environmentpb.Readiness{State: environmentpb.ReadinessState_READINESS_STATE_NOT_READY}
-	if condition := meta.FindStatusCondition(resource.Status.Conditions, sandboxapi.ConditionReady); condition != nil {
+	if condition := meta.FindStatusCondition(resource.Status.Conditions, environmentapi.ConditionReady); condition != nil {
 		observedState.Readiness.Reason, observedState.Readiness.Detail = condition.Reason, condition.Message
 		if condition.Status == metav1.ConditionTrue {
 			observedState.Readiness.State = environmentpb.ReadinessState_READINESS_STATE_READY
@@ -50,6 +48,7 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 		observedState.Readiness.Reason = "ReadyConditionUnavailable"
 	}
 	if resource.Status.Incarnation != nil {
+		observedState.RuntimeIncarnationName = resource.Status.Incarnation.Name
 		observedState.RuntimeIncarnationUid = resource.Status.Incarnation.UID
 	}
 	for _, blocker := range resource.Status.IdleSuspendBlockers {
@@ -63,14 +62,12 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 	if resource.DeletionTimestamp != nil {
 		observedState.DeletionRequestedAt = timestamppb.New(resource.DeletionTimestamp.Time)
 	}
-	if preset, ok := resource.Labels[PresetLabel]; ok {
-		configuration.Preset = &preset
-	}
+	configuration.Preset = resource.Preset
 	if resource.Status.OperatingMode != "" {
 		switch resource.Status.OperatingMode {
-		case sandboxapi.OperatingModeRunning:
+		case environmentapi.OperatingModeRunning:
 			observedState.OperatingMode = environmentpb.OperatingMode_OPERATING_MODE_RUNNING
-		case sandboxapi.OperatingModeSuspended:
+		case environmentapi.OperatingModeSuspended:
 			observedState.OperatingMode = environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED
 		}
 	}
@@ -84,29 +81,41 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 	if resource.Spec.IdleSuspendAfter != nil {
 		configuration.IdleSuspendAfter = durationpb.New(resource.Spec.IdleSuspendAfter.Duration)
 	}
-	statusValue, err := jsonValue(resource.Status)
-	if err != nil {
-		return nil, fmt.Errorf("marshal Sandbox status: %w", err)
+	observedState.QuiescedIncarnationUid = resource.Status.QuiescedIncarnation
+	observedState.SuspendedAtWakeGeneration = resource.Status.SuspendedAtWakeGeneration
+	if credential := resource.Status.RunnerCredential; credential != nil {
+		kind := string(credential.Kind)
+		observedState.RunnerCredentialKind = &kind
 	}
-	if _, ok := statusValue["conditions"]; !ok {
-		statusValue["conditions"] = []any{}
+	if volumes := resource.Status.Volumes; volumes != nil && volumes.Workspace != nil {
+		workspace := volumes.Workspace
+		observedState.WorkspaceBinding = &environmentpb.WorkspaceBinding{
+			Name: workspace.Name, Uid: workspace.UID, LayoutType: string(workspace.Layout.Type), Filesystem: workspace.Layout.Filesystem,
+		}
 	}
-	diagnostics.RecordStatus, err = structpb.NewStruct(statusValue)
-	if err != nil {
-		return nil, fmt.Errorf("encode Environment record status: %w", err)
+	for _, condition := range resource.Status.Conditions {
+		fact := &environmentpb.EnvironmentCondition{
+			Type: condition.Type, Status: string(condition.Status), Reason: condition.Reason,
+			Message: condition.Message, ObservedGeneration: condition.ObservedGeneration,
+		}
+		if !condition.LastTransitionTime.IsZero() {
+			fact.LastTransitionTime = timestamppb.New(condition.LastTransitionTime.Time)
+		}
+		observedState.Conditions = append(observedState.Conditions, fact)
 	}
 	if pod != nil && resource.Status.Incarnation != nil && string(pod.UID) == resource.Status.Incarnation.UID {
-		diagnostics.Pod, err = environmentPodView(pod)
+		projection, err := environmentPodView(pod)
 		if err != nil {
 			return nil, err
 		}
+		diagnostics.Pod = projection
 	}
 	return view, nil
 }
 
 // View projects one Sandbox and its Pod only when the Pod is the Sandbox's currently reported
 // incarnation.
-func View(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
+func View(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	if resource == nil {
 		return nil, fmt.Errorf("Sandbox is required")
 	}
@@ -115,7 +124,7 @@ func View(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.Environ
 		string(pod.UID) != incarnation.UID) {
 		pod = nil
 	}
-	return sandboxView(resource, pod)
+	return environmentView(resource, pod)
 }
 
 func environmentPodView(pod *corev1.Pod) (*environmentpb.EnvironmentPod, error) {
@@ -133,7 +142,7 @@ func environmentPodView(pod *corev1.Pod) (*environmentpb.EnvironmentPod, error) 
 			Uid: string(owner.UID), Controller: owner.Controller != nil && *owner.Controller,
 		})
 	}
-	statusValue, err := jsonValue(pod.Status)
+	statusValue, err := podStatusValue(pod.Status)
 	if err != nil {
 		return nil, fmt.Errorf("marshal Pod status: %w", err)
 	}
@@ -144,11 +153,11 @@ func environmentPodView(pod *corev1.Pod) (*environmentpb.EnvironmentPod, error) 
 	return view, nil
 }
 
-func environmentPhase(resource *sandboxapi.Sandbox) environmentpb.EnvironmentPhase {
+func environmentPhase(resource *environmentapi.Environment) environmentpb.EnvironmentPhase {
 	if resource.DeletionTimestamp != nil {
 		sealed := resource.Status.StopStage == observedstate.StopStageDeleting
 		for _, condition := range resource.Status.Conditions {
-			if condition.Type == sandboxapi.ConditionQuiesced && condition.Status == metav1.ConditionTrue {
+			if condition.Type == environmentapi.ConditionQuiesced && condition.Status == metav1.ConditionTrue {
 				sealed = true
 			}
 		}
@@ -159,12 +168,12 @@ func environmentPhase(resource *sandboxapi.Sandbox) environmentpb.EnvironmentPha
 	}
 	incarnated := resource.Status.Incarnation != nil
 	switch resource.Status.OperatingMode {
-	case sandboxapi.OperatingModeRunning:
+	case environmentapi.OperatingModeRunning:
 		if incarnated {
 			return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_RUNNING
 		}
 		return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_CREATING
-	case sandboxapi.OperatingModeSuspended:
+	case environmentapi.OperatingModeSuspended:
 		if !incarnated || resource.Status.StopStage == observedstate.StopStageStopped {
 			return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED
 		}
@@ -177,7 +186,7 @@ func environmentPhase(resource *sandboxapi.Sandbox) environmentpb.EnvironmentPha
 	}
 }
 
-func jsonValue(value any) (map[string]any, error) {
+func podStatusValue(value corev1.PodStatus) (map[string]any, error) {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return nil, err

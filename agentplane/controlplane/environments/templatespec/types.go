@@ -47,12 +47,12 @@ type WorkspaceVolume struct {
 	Layout VolumeLayout                     `json:"layout"`
 }
 
-// SandboxTemplateSpec sets the Sandbox's kind: exactly one of Pod or VM.
+// EnvironmentTemplateSpec sets the Sandbox's kind: exactly one of Pod or VM.
 // +kubebuilder:validation:ExactlyOneOf=pod;vm
 // +kubebuilder:validation:XValidation:rule="self.stateVolume.layout.type == 'DirectoryTree' && !has(self.stateVolume.layout.filesystem)",message="state volume requires DirectoryTree without a filesystem"
 // +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || !has(self.pod) || self.workspaceVolume.layout.type == 'DirectoryTree'",message="Pod workspaces require DirectoryTree layout"
 // +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || self.workspaceVolume.name != self.stateVolume.name",message="state and workspace volumes need distinct names"
-type SandboxTemplateSpec struct {
+type EnvironmentTemplateSpec struct {
 	// +kubebuilder:validation:Schemaless
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Type=object
@@ -62,8 +62,8 @@ type SandboxTemplateSpec struct {
 	// +kubebuilder:pruning:PreserveUnknownFields
 	// +kubebuilder:validation:Type=object
 	VM *kubevirtv1.VirtualMachineSpec `json:"vm,omitempty"`
-	// StateVolume holds Session journals, harness homes and Session records. A Sandbox may attach an
-	// independent HarnessStore Volume here, which can move to another Sandbox.
+	// StateVolume holds Session journals, harness homes and Session records. An Environment may attach an
+	// independent HarnessStore Volume here, which can move to another Environment.
 	StateVolume     StateVolume      `json:"stateVolume"`
 	WorkspaceVolume *WorkspaceVolume `json:"workspaceVolume,omitempty"`
 }

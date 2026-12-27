@@ -129,15 +129,45 @@ private def copySpreadKeys? (n : Nat) (call : Invoke n) (target source : Addr) (
           (← createData? target k v own).bind fun _ => copySpreadKeys? n call target source own keys)
         fun _ => copySpreadKeys? n call target source own keys
 
+private def keyOrder? (source : Addr) (loop : Bool) :
+    Search (Run s (fun w => (getForKeyOrder source loop : M w Obj))) := do
+  (← object? source).bind fun o =>
+    Run.branch (fun _ => failure) fun _ =>
+      Run.branch (fun _ => failure) fun _ => return .ret o
+
+private def startWatch? (watch : Bool) (a : Addr) (o : Obj) :
+    Search (Run s (fun w => (startForInWatch watch a o : M w Unit))) :=
+  Run.branch (fun _ => modifyObj? a _) fun _ => return .ret ()
+
+/-- The runtime decides the enumeration order and which inherited keys are
+shadowed. Track every level, including the writes that start revision watches. -/
+private def levels? (watch : Bool) : (n : Nat) → (a : Addr) → {s : Probe} →
+    Search (Run s (fun w => (forInLevels watch n a : M w (List ForInLevel))))
+  | 0, _, _ => failure
+  | n+1, a, _ => do
+    tick
+    (← keyOrder? a true).bind fun o =>
+      Run.branch (fun _ => failure) fun _ => do
+        (← startWatch? watch a o).bind fun _ => by
+          cases h : o.proto with
+          | none => exact pure (.ret _)
+          | some b => exact do (← levels? watch n b).then_ fun _ _ => blind_pure _
+
+def forInKeys? (a : Addr) : Search (Run s (fun w => (forInKeys (.obj a) : M w Val))) := do
+  (← levels? true 32 a).bind fun levels => do
+    (← alloc? (forInKeyTable levels)).then_ fun _ _ => blind_pure _
+
+def checkForInKeys? (a table : Addr) :
+    Search (Run s (fun w => (checkForInKeys (.obj a) (.obj table) : M w Val))) := do
+  (← object? table).bind fun _ => do
+    (← levels? false 32 a).bind fun _ => Run.branch (fun _ => return .ret Val.undef) fun _ => failure
+
 def copySpread? (n : Nat) (call : Invoke n) (target : Addr) (excluded : List Name) (v : Val) :
     Search (Run s (fun w => (copySpread (Machine.call n) target excluded v : M w Unit))) :=
   match v with
   | .obj source => do
     if own : target.region ≠ 0 then
-      let order : Run s (fun w => (getForKeyOrder source : M w Obj)) ←
-        (← object? source).bind fun o =>
-          Run.branch (fun _ => failure) fun _ =>
-            Run.branch (fun _ => failure) fun _ => return .ret o
+      let order ← keyOrder? source false
       let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
         order.bind fun o => return .ret (Obj.orderedOwnKeys o)
       keys.bind fun ks => copySpreadKeys? n call target source own (ks.filter fun k => !k.string?.any excluded.contains)
@@ -151,6 +181,81 @@ private def callable? (a : Addr) :
   return ⟨[.object a], [], .ok result, fun w t _ agree => ⟨trivial, fun _ => by
     change Res.ok (isCallable t (.obj a)) t = _
     simp only [isCallable, agree.object (a := a) (by simp), s.state_objAt]; rfl⟩⟩
+
+private def descriptorField (n : Nat) (a : Addr) (k : String) {w : World} : M w (Option Val) := do
+  if (← lookupProp a k).isSome then some <$> getProp (Machine.call n) (.obj a) (.str k)
+  else pure none
+
+private def field? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
+    Search (Run s (fun w => (descriptorField n a k : M w (Option Val)))) := do
+  let info ← lookup? s a k
+  let found : Run s (fun w => (lookupProp a k : M w (Option Property))) :=
+    ⟨info.reads, [], .ok info.descriptor, fun _ t _ agree => ⟨trivial, fun _ => (info.correct t agree).2⟩⟩
+  found.bind fun _ =>
+    Run.branch (fun _ => do (← readProperty? n call a (.str k)).then_ fun _ _ => blind_pure _)
+      fun _ => return .ret none
+
+private def flag? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
+    Search (Run s (fun w => (do
+      match ← descriptorField n a k with
+      | some x => some <$> lift (toBoolean x w.hostObject)
+      | none => pure none : M w (Option Bool)))) := do
+  (← field? n call a k).bind fun
+    | some (.bool b) => return .ret (some b)
+    | none => return .ret none
+    | _ => failure
+
+private def accessor? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
+    Search (Run s (fun w => (do
+      match ← descriptorField n a k with
+      | some (.host name) => unknown s!"host value {name} is inspected"
+      | some (.error ..) => unknown "an engine error is inspected"
+      | some .undef => pure (some .undef)
+      | some f =>
+        if isCallable (← getState) f then pure (some f)
+        else Error.raiseTypeUnobserved s!"{k}ter must be a function"
+      | none => pure none : M w (Option Val)))) := do
+  (← field? n call a k).bind fun
+    | none => return .ret none
+    | some .undef => return .ret (some Val.undef)
+    | some (.obj b) => do
+      let test ← callable? b
+      return (← test.bind (g := fun w ok => (if ok then pure (some (Val.obj b))
+        else Error.raiseTypeUnobserved s!"{k}ter must be a function" : M w (Option Val)))
+        fun _ => Run.branch (fun _ => return .ret _) fun _ => failure).cast fun _ _ _ _ => rfl
+    | _ => failure
+
+private def toDesc? (n : Nat) (call : Invoke n) (a : Addr) :
+    Search (Run s (fun w => (toDesc (Machine.call n) (.obj a) : M w Desc))) := do
+  (← flag? n call a "enumerable").bind fun _ => do
+    (← flag? n call a "configurable").bind fun _ => do
+      (← field? n call a "value").bind fun _ => do
+        (← flag? n call a "writable").bind fun _ => do
+          (← accessor? n call a "get").bind fun _ => do
+            (← accessor? n call a "set").bind fun _ =>
+              Run.branch (fun _ => failure) fun _ => return .ret _
+
+/-- Use the evaluator's descriptor conversion and DefineOwnProperty branches.
+Refuse unsupported conversions and realm-dependent TypeError creation. -/
+def defineProperty? (n : Nat) (call : Invoke n) (args : List Val) :
+    Search (Run s (fun w => (defineProperty (Machine.call n) false args : M w Val))) :=
+  match args with
+  | [.obj a, key, .obj desc] => do
+    if own : a.region ≠ 0 then
+      (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k => do
+        (← toDesc? n call desc).bind fun d => do
+          (← object? a).bind fun original =>
+            Run.branch (fun _ => failure) fun _ =>
+              Run.branch (fun _ => failure) fun _ =>
+                Run.branch (fun _ => failure) fun _ => do
+                  (← Run.ofBlind fun _ => blind_lift (applyDesc (original.props.lookup k) d)).bind fun
+                    | none => failure
+                    | some _ => do
+                      let write : Run _ (fun w => (writeObj a _ : M w Unit)) :=
+                        (← modifyObj? a _).cast fun _ _ _ _ => congrFun (writeObj_of_region own _) _
+                      write.then_ fun _ _ => blind_pure _
+    else failure
+  | _ => failure
 
 private def ordinaryInstance? (n : Nat) (call : Invoke n) (v : Val) (ctor : Addr) :
     Search (Run s (fun w => (ordinaryInstance (Machine.call n) v (.obj ctor) : M w Val))) :=

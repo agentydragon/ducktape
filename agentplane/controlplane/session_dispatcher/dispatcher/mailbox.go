@@ -197,7 +197,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
 	}
 	owner, ok := sender.Workload.Owner.(auth.ControllerOwner)
-	if !ok || owner.APIVersion != reference.SandboxAPIVersion || owner.Kind != reference.SandboxKind || owner.Name == "" {
+	if !ok || owner.APIVersion != reference.EnvironmentAPIVersion || owner.Kind != reference.SandboxKind || owner.Name == "" {
 		return nil, status.Error(codes.PermissionDenied, "sender is not a Sandbox workload")
 	}
 	session, err := s.Store.GetSession(ctx, request.GetSessionId())

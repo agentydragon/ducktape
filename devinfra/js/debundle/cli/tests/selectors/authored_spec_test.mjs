@@ -304,7 +304,7 @@ members:
   assert.equal(existsSync(bad.out), false);
 });
 
-test("a side-effect import orders two registrations before their getters run", async () => {
+test("a side-effect import orders getter registrations that share state", async () => {
   const { root, entry, owners, split } = registrationCycle("two-getters", ["helper", "root", "external", "body"]);
   writeFileSync(
     entry,
@@ -345,12 +345,47 @@ source_matches:
   const good = attempt("ordered-getters", ["external", "root"], ["helper", "root", "body"]);
   certified(good);
   assert.match(readFileSync(path.join(good.out, "main/external.mjs"), "utf8"), /import ["']\.\/root\.mjs["']/);
-  for (const dir of [root, good.out]) {
+  async function checkGetters(dir) {
     const api = await load(dir, "main.js");
+    for (const target of [api.root, api.external]) {
+      const descriptor = Object.getOwnPropertyDescriptor(target, "v");
+      assert.equal(typeof descriptor.get, "function");
+      assert.equal(descriptor.set, undefined);
+      assert.equal(descriptor.enumerable, true);
+      assert.equal(descriptor.configurable, false);
+    }
     assert.deepEqual([api.ready, api.root.v, api.external.v], [5, 3, 2]);
     api.replace(20);
     assert.deepEqual([api.root.v, api.external.v], [41, 21]);
+    return api;
   }
+  // Each registration writes a separate object. Neither getter runs until
+  // both objects and the captured bindings have been initialized.
+  await checkGetters(root);
+  for (const result of [
+    good,
+    attempt("independent-missing-edge", ["external", "root"], ["helper", "body"]),
+    attempt("independent-reversed", ["root", "external"], ["helper", "root", "body"]),
+  ]) {
+    certified(result);
+    await checkGetters(result.out);
+  }
+
+  // Make the same two visits observable through the exported objects.
+  const tracked = readFileSync(entry, "utf8").replace(
+    'Object.defineProperty(target, "v", {get, enumerable: true});',
+    `{
+       target.previous = install.last;
+       install.last = target;
+       Object.defineProperty(target, "v", {get, enumerable: true});
+     };`
+  );
+  writeFileSync(entry, tracked);
+  const ordered = attempt("tracked-ordered", ["external", "root"], ["helper", "root", "body"]);
+  certified(ordered);
+  const api = await checkGetters(ordered.out);
+  assert.equal(api.root.previous, undefined);
+  assert.equal(api.external.previous, api.root);
   for (const bad of [
     attempt("missing-edge", ["external", "root"], ["helper", "body"]),
     attempt("reversed-visits", ["root", "external"], ["helper", "root", "body"]),

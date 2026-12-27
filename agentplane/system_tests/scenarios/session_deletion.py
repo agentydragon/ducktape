@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import grpc
 import pytest
+from google.protobuf.json_format import MessageToDict
 from kubernetes_asyncio import client as k8s
 from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
 
@@ -32,7 +33,7 @@ from agentplane.system_tests.driver.environment import (
 )
 from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.environment_diagnostics import container_mount_sources
-from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready, record_status
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.native_platform import native_environment_client
@@ -311,16 +312,19 @@ async def deployed_session_command_cannot_cross_deletion(
             timeout=15,
         )
         assert admitted.admission.event.command_admitted.command.command_id == positive
-        incarnation = record_status(await environment.get_environment(sandbox))["incarnation"]
+        incarnation = (await environment.get_environment(sandbox)).observed_state
+        pod_name, pod_uid = incarnation.runtime_incarnation_name, incarnation.runtime_incarnation_uid
+        assert pod_name
+        assert pod_uid
 
         async def capture_runtime() -> None:
             async with asyncio.timeout(30):
-                pod = await cluster.kubectl("get", "pod", incarnation["name"], "-o", "json")
+                pod = await cluster.kubectl("get", "pod", pod_name, "-o", "json")
                 (artifact / "pod.json").write_text(pod)
-                log = await cluster.kubectl("logs", incarnation["name"], "-c", ENVIRONMENT_RUNTIME_CONTAINER)
+                log = await cluster.kubectl("logs", pod_name, "-c", ENVIRONMENT_RUNTIME_CONTAINER)
                 (artifact / "runtime.log").write_text(log)
 
-        model = scripted.model(incarnation["name"], session_pb2.HARNESS_CODEX)
+        model = scripted.model(pod_name, session_pb2.HARNESS_CODEX)
         try:
             async with asyncio.timeout(120):
                 await model.hold(await model.request())
@@ -359,7 +363,7 @@ async def deployed_session_command_cannot_cross_deletion(
             with attempt:
                 assert not await cluster.kubectl("get", "pods", "-l", selector, "-o", "name")
 
-        sources = await container_mount_sources(crictl_command, cluster, incarnation["name"], artifact)
+        sources = await container_mount_sources(crictl_command, cluster, pod_name, artifact)
         gate = sources["/state"] / "deletion-test-admission"
         # The test Runtime creates this directory as its own UID before serving any requests.
         if not gate.is_dir():
@@ -385,9 +389,9 @@ async def deployed_session_command_cannot_cross_deletion(
                     assert await asyncio.to_thread(entered.exists), entered
                     assert await asyncio.to_thread(entered.read_text) == delayed
             assert not call.done()
-            evidence.update({"sandbox_uid": uid, "pod_uid": incarnation["uid"], "routed_before_deletion": True})
+            evidence.update({"sandbox_uid": uid, "pod_uid": pod_uid, "routed_before_deletion": True})
             persist()
-            async with _retain_quiesced_pod(cluster, incarnation["name"], incarnation["uid"], artifact):
+            async with _retain_quiesced_pod(cluster, pod_name, pod_uid, artifact):
                 # EnvironmentService deletes a Sandbox once it reports Suspended, which the controller does on
                 # reading the suspension, while the Runtime still runs and seals.
                 await environment.suspend_environment(sandbox)
@@ -416,14 +420,14 @@ async def deployed_session_command_cannot_cross_deletion(
                     sandbox,
                     lambda view: (
                         view.observed_state.HasField("deletion_requested_at")
-                        and record_status(view).get("quiescedIncarnation") == incarnation["uid"]
+                        and view.observed_state.quiesced_incarnation_uid == pod_uid
                     ),
                     timeout_s=90,
                 )
-                quiesced_status = record_status(quiesced)
+                quiesced_status = MessageToDict(quiesced.observed_state)
                 (artifact / "quiesced-sandbox-status.json").write_text(json.dumps(quiesced_status, indent=2) + "\n")
-                pod = json.loads(await cluster.kubectl("get", "pod", incarnation["name"], "-o", "json"))
-                assert pod["metadata"]["uid"] == incarnation["uid"]
+                pod = json.loads(await cluster.kubectl("get", "pod", pod_name, "-o", "json"))
+                assert pod["metadata"]["uid"] == pod_uid
                 assert not pod["metadata"].get("deletionTimestamp")
                 assert not (gate / "result").exists()
                 evidence["quiesced_before_release"] = {"sandbox_uid": uid, "status": quiesced_status}
@@ -456,7 +460,7 @@ async def deployed_session_command_cannot_cross_deletion(
             call.cancel()
         # Removing the policy lets the unmodified controller finish deleting the old environment.
         await environment.wait_for_environment_removal(sandbox, timeout_s=DELETE_SECONDS)
-        await cluster.kubectl("wait", f"pod/{incarnation['name']}", "--for=delete", "--timeout=120s")
+        await cluster.kubectl("wait", f"pod/{pod_name}", "--for=delete", "--timeout=120s")
         async for attempt in assertion_attempts(timeout=120, interval=0.1):
             with attempt:
                 retained = await dispatcher.GetSession(
@@ -579,8 +583,10 @@ async def deployed_session_command_cannot_cross_deletion(
                     session_dispatcher_pb2.DELIVERY_STATE_UNKNOWN,
                 ), receipt
                 await asyncio.sleep(1)
-        successor = record_status(await environment.get_environment(destination))["incarnation"]
-        resumed_model = scripted.model(successor["name"], session_pb2.HARNESS_CODEX)
+        successor = (await environment.get_environment(destination)).observed_state
+        assert successor.runtime_incarnation_name
+        assert successor.runtime_incarnation_uid
+        resumed_model = scripted.model(successor.runtime_incarnation_name, session_pb2.HARNESS_CODEX)
         async with asyncio.timeout(90):
             request = await resumed_model.request()
             await resumed_model.reply(request, Text("Resumed the retained conversation."))

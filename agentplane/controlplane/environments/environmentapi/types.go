@@ -1,4 +1,4 @@
-package sandboxapi
+package environmentapi
 
 import (
 	"encoding/json"
@@ -10,9 +10,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
-type SandboxSpec struct {
+type EnvironmentSpec struct {
 	// Immutable references to independently managed storage. Empty selects template-owned storage.
 	WorkspaceVolumeUID string `json:"workspaceVolumeUID,omitempty"`
 	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
@@ -198,10 +199,10 @@ func (a *RuntimeAssignment) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type SandboxStatus struct {
-	RuntimeAssignment *RuntimeAssignment `json:"runtimeAssignment,omitempty"`
-	Volumes           *SandboxVolumes    `json:"volumes,omitempty"`
-	Incarnation       *Incarnation       `json:"incarnation,omitempty"`
+type EnvironmentStatus struct {
+	RuntimeAssignment *RuntimeAssignment  `json:"runtimeAssignment,omitempty"`
+	Volumes           *EnvironmentVolumes `json:"volumes,omitempty"`
+	Incarnation       *Incarnation        `json:"incarnation,omitempty"`
 	// IdleSuspendAt is the controller's next attempt to suspend an idle Sandbox, when one is scheduled.
 	IdleSuspendAt *metav1.Time `json:"idleSuspendAt,omitempty"`
 	// IdleSuspendBlockers are the live runner facts keeping autosuspend from suspending this Sandbox.
@@ -233,7 +234,7 @@ type WorkspaceBinding struct {
 	Layout templatespec.VolumeLayout `json:"layout"`
 }
 
-type SandboxVolumes struct {
+type EnvironmentVolumes struct {
 	State *StateBinding `json:"state,omitempty"`
 	// Runtime retains the UID of a pre-migration claim for safe deletion only.
 	Runtime   *StateBinding     `json:"runtime,omitempty"`
@@ -254,30 +255,38 @@ const (
 	OperatingModeSuspended OperatingMode = "Suspended"
 )
 
-// +kubebuilder:object:root=true
-type Sandbox struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              SandboxSpec   `json:"spec"`
-	Status            SandboxStatus `json:"status,omitempty"`
+// Environment is one Environments record. UID identifies an incarnation of the
+// reusable namespace/name key. Revision fences writes and controller actions.
+// Generation advances with desired state, independently of status writes.
+type Environment struct {
+	Namespace string
+	Name      string
+	UID       types.UID
+	Revision  string
+	// Preset records the launch choice. It is independent of the resolved template.
+	Preset            *string
+	Generation        int64
+	CreationTimestamp metav1.Time
+	DeletionTimestamp *metav1.Time
+	Labels            map[string]string `json:"labels,omitempty"`
+	Annotations       map[string]string `json:"annotations,omitempty"`
+	Spec              EnvironmentSpec
+	Status            EnvironmentStatus
+}
+
+func (s *Environment) Key() types.NamespacedName {
+	return types.NamespacedName{Namespace: s.Namespace, Name: s.Name}
 }
 
 // IdleAtCurrentGeneration reports whether idle suspension still overrides
 // the run request. A wake advances the generation before status catches up.
-func (s *Sandbox) IdleAtCurrentGeneration() bool {
+func (s *Environment) IdleAtCurrentGeneration() bool {
 	return s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByIdle &&
 		s.Status.SuspendedAtWakeGeneration != nil && *s.Status.SuspendedAtWakeGeneration == s.Spec.WakeGeneration
 }
 
 // StopRequested reports whether an operator or the Sandbox's owner asked it to stop: it is set not to run, or it was
 // suspended on request.
-func (s *Sandbox) StopRequested() bool {
+func (s *Environment) StopRequested() bool {
 	return !s.Spec.Running || (s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByRequested)
-}
-
-// +kubebuilder:object:root=true
-type SandboxList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Sandbox `json:"items"`
 }

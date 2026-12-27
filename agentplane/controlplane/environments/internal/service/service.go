@@ -11,15 +11,15 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -46,13 +46,13 @@ type Service struct {
 	namespace  string
 	objects    client.WithWatch
 	identities auth.IdentityUIDReader
-	claims     *sandboxclaims.Owner
+	claims     *environmentclaims.Owner
 	// records holds the Sandbox records and the templates.
 	records            *recordstore.Store
 	assignmentInterval time.Duration
 	// writes reads and writes the Sandboxes management changes.
 	writes                 recordstore.Records
-	sandboxes              *sandboxreader.Reader
+	environments           *environmentreader.Reader
 	runtime                runtimeconfig.Catalog
 	lifecycle              *resume.Manager
 	serviceReaders         sets.Set[string]
@@ -81,15 +81,15 @@ func New(
 	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil || options.Records == nil || options.MinimumIdleSuspendAfter <= 0 {
 		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager, Identity claims, Sandbox records and a positive minimum idle suspend duration are required")
 	}
-	sandboxes, err := sandboxreader.New(namespace, options.Records, identities)
+	environments, err := environmentreader.New(namespace, options.Records, identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		assignmentInterval: options.assignmentInterval,
 		namespace:          namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
-		writes:    recordstore.Records{Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
-		sandboxes: sandboxes, runtime: runtime,
+		writes:       recordstore.Records{Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
+		environments: environments, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
 		hostResources:          options.HostResources,
@@ -109,7 +109,7 @@ func New(
 // Options supplies independent component roles and the optional replica-local Runtime transport.
 type Options struct {
 	// Claims holds the Identity claims of the Sandboxes the service binds; required.
-	Claims *sandboxclaims.Owner
+	Claims *environmentclaims.Owner
 	// Records holds the Sandbox records and the templates; required, and listening.
 	Records            *recordstore.Store
 	assignmentInterval time.Duration
@@ -228,8 +228,8 @@ func (caller environmentCaller) valid() bool {
 
 func (caller environmentCaller) isIdentity() bool { return caller.identity != nil }
 
-func (s *Service) canReadSandbox(ctx context.Context, identity *auth.Identity, target *sandboxreader.Identity) (bool, error) {
-	bound, found, err := s.sandboxes.ExecutionIdentity(ctx, target)
+func (s *Service) canReadEnvironment(ctx context.Context, identity *auth.Identity, target *environmentreader.Identity) (bool, error) {
+	bound, found, err := s.environments.ExecutionIdentity(ctx, target)
 	if err != nil || !found {
 		return false, err
 	}
@@ -292,8 +292,8 @@ func (s *Service) listIdentityEnvironments(
 		if deleting(object) {
 			continue
 		}
-		target := &sandboxreader.Identity{Namespace: object.Namespace, Name: object.Name, Uid: string(object.UID)}
-		readable, err := s.canReadSandbox(ctx, caller.identity, target)
+		target := &environmentreader.Identity{Namespace: object.Namespace, Name: object.Name, Uid: string(object.UID)}
+		readable, err := s.canReadEnvironment(ctx, caller.identity, target)
 		if err != nil {
 			slog.ErrorContext(ctx, "Environment inventory acting Identity read failed", "error", err)
 			return nil, status.Error(codes.Unavailable, "Sandbox Identity is unavailable")
@@ -407,7 +407,7 @@ func (s *Service) getEnvironment(
 // readEnvironment accepts an empty expected UID only for explicit name discovery. Even then the
 // descriptor is authorized and revalidated against the exact record first read.
 func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string, identity environmentCaller) (*environmentpb.EnvironmentDescriptor, string, error) {
-	view, err := s.sandboxes.Get(ctx, name)
+	view, err := s.environments.Get(ctx, name)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
@@ -426,7 +426,7 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 		if identity.identity == nil {
 			return nil, "", status.Error(codes.NotFound, "environment not found")
 		}
-		readable, err := s.canReadSandbox(ctx, identity.identity, view.Identity)
+		readable, err := s.canReadEnvironment(ctx, identity.identity, view.Identity)
 		if err != nil {
 			slog.ErrorContext(ctx, "Environment discovery owner read failed", "error", err)
 			return nil, "", status.Error(codes.Unavailable, "Sandbox Identity is unavailable")
@@ -454,7 +454,7 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 	return descriptor, podName, nil
 }
 
-func deleting(object *sandboxapi.Sandbox) bool {
+func deleting(object *environmentapi.Environment) bool {
 	return object.DeletionTimestamp != nil && !object.DeletionTimestamp.IsZero()
 }
 
@@ -470,7 +470,7 @@ func (s *Service) revalidateDescriptor(
 	if descriptor.GetName() == "" || descriptor.GetUid() == "" {
 		return false, nil
 	}
-	current, err := s.sandboxes.Get(ctx, descriptor.GetName())
+	current, err := s.environments.Get(ctx, descriptor.GetName())
 	if status.Code(err) == codes.NotFound || (err == nil && current.Identity.Uid != descriptor.GetUid()) {
 		return false, nil
 	}
@@ -484,7 +484,7 @@ func (s *Service) revalidateDescriptor(
 		if caller.identity == nil {
 			return false, nil
 		}
-		readable, err := s.canReadSandbox(ctx, caller.identity, current.Identity)
+		readable, err := s.canReadEnvironment(ctx, caller.identity, current.Identity)
 		if err != nil {
 			return false, err
 		}
@@ -504,7 +504,7 @@ func (s *Service) revalidateDescriptor(
 
 func (s *Service) describe(
 	ctx context.Context,
-	object *sandboxapi.Sandbox,
+	object *environmentapi.Environment,
 	caller environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, error) {
 	var pod *corev1.Pod
@@ -526,9 +526,9 @@ func (s *Service) describe(
 	}
 	automaticWake := environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_UNSPECIFIED
 	switch object.Status.OperatingMode {
-	case sandboxapi.OperatingModeRunning:
+	case environmentapi.OperatingModeRunning:
 		automaticWake = environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_NOT_REQUIRED
-	case sandboxapi.OperatingModeSuspended:
+	case environmentapi.OperatingModeSuspended:
 		automaticWake = environmentpb.AutomaticWakeState_AUTOMATIC_WAKE_STATE_NOT_AVAILABLE
 	}
 	target := &lifecycle.Target{Namespace: object.Namespace, Name: object.Name, Uid: string(object.UID)}
@@ -553,7 +553,7 @@ func (s *Service) describe(
 		} else if err != nil {
 			return nil, err
 		}
-		if !caller.isIdentity() && object.Status.OperatingMode == sandboxapi.OperatingModeSuspended {
+		if !caller.isIdentity() && object.Status.OperatingMode == environmentapi.OperatingModeSuspended {
 			wakeCaller := lifecycle.ServiceWakeCaller{SPIFFEID: caller.service.SPIFFEID}
 			wake, err := s.lifecycle.AssessAutomaticWake(ctx, target, wakeCaller)
 			if err != nil {

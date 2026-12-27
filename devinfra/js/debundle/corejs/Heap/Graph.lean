@@ -49,6 +49,9 @@ def Frame.nodes : Machine.Frame → List HeapNode
   | .hasBase key => key.nodes
   | .deleteBase env _ => env.nodes
   | .deleteKey base => base.nodes
+  | .assignSource env _ => env.nodes
+  | .assignStep env _ source cursor | .assignRest env _ source cursor =>
+    env.nodes ++ source.nodes ++ cursor.toList.flatMap IteratorCursor.nodes
   | .assignTarget env _ => env.nodes
   | .assignPut env r => env.nodes ++ r.nodes
   | .assignOpTarget env _ _ => env.nodes

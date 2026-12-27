@@ -14,12 +14,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -55,7 +55,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
@@ -63,7 +62,7 @@ import (
 const (
 	servingTestNamespace = "environment-serving-test"
 	testBearerAudience   = "environment-serving-test"
-	sandboxName          = "replica-race"
+	environmentName      = "replica-race"
 	initialGeneration    = int64(8)
 )
 
@@ -112,30 +111,30 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyFixture.SeedPolicies(t, policyBinding)
 	// Each replica holds a store of its own over the one database.
 	stores, _ := recordstoretesting.Replicas(t, 2)
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: sandboxName},
-		Spec: sandboxapi.SandboxSpec{
+	environment := &environmentapi.Environment{
+		Namespace: servingTestNamespace, Name: environmentName,
+		Spec: environmentapi.EnvironmentSpec{
 			Template: "test-template", Running: true, WakeGeneration: initialGeneration,
-			Identity: &sandboxapi.IdentityRef{Name: identityName, UID: created.UID},
+			Identity: &environmentapi.IdentityRef{Name: identityName, UID: created.UID},
 		},
 	}
-	if err := stores[0].Create(t.Context(), sandbox); err != nil {
+	if err := stores[0].Create(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
 	idle := observedstate.SuspendedByIdle
 	suspendedAt := initialGeneration
-	sandbox.Status = sandboxapi.SandboxStatus{
-		OperatingMode:             sandboxapi.OperatingModeSuspended,
+	environment.Status = environmentapi.EnvironmentStatus{
+		OperatingMode:             environmentapi.OperatingModeSuspended,
 		StopStage:                 observedstate.StopStageStopped,
 		SuspendedBy:               &idle,
 		SuspendedAtWakeGeneration: &suspendedAt,
 	}
-	if err := stores[0].WriteStatus(t.Context(), sandbox); err != nil {
+	if err := stores[0].WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
-	read := func() *sandboxapi.Sandbox {
+	read := func() *environmentapi.Environment {
 		t.Helper()
-		current, err := stores[0].Get(t.Context(), client.ObjectKeyFromObject(sandbox))
+		current, err := stores[0].Get(t.Context(), environment.Key())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +164,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	startReplica := func(records *recordstore.Store) *replica {
 		t.Helper()
 		identities := policyFixture.View()
-		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil, records, nil)
+		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, environmentclaims.Disabled(), nil, records, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -231,7 +230,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	t.Cleanup(func() { _ = secondConnection.Close() })
 	assertRuntimeProxyAuthorization(t, ca, first.server, first.address)
 	assertRuntimeProxyAuthorization(t, ca, second.server, second.address)
-	target := &identitypb.EnvironmentTarget{Namespace: servingTestNamespace, Name: sandboxName, Uid: string(sandbox.UID)}
+	target := &identitypb.EnvironmentTarget{Namespace: servingTestNamespace, Name: environmentName, Uid: string(environment.UID)}
 	request := resumeRequest(target, initialGeneration)
 
 	// The same guarded intent through both replicas may advance only one generation.
@@ -269,9 +268,9 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if requested != 1 || changed != 1 {
 		t.Fatalf("concurrent resume outcomes requested=%d state_changed=%d", requested, changed)
 	}
-	sandbox = read()
-	if !sandbox.Spec.Running || sandbox.Spec.WakeGeneration != initialGeneration+1 {
-		t.Fatalf("guarded resume state running=%t generation=%d", sandbox.Spec.Running, sandbox.Spec.WakeGeneration)
+	environment = read()
+	if !environment.Spec.Running || environment.Spec.WakeGeneration != initialGeneration+1 {
+		t.Fatalf("guarded resume state running=%t generation=%d", environment.Spec.Running, environment.Spec.WakeGeneration)
 	}
 
 	staleTarget := &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: "00000000-0000-4000-8000-000000000099"}
@@ -301,9 +300,9 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if status.Code(err) != codes.PermissionDenied || wrongMethod != nil {
 		t.Fatalf("operator read method = %v, %v; want PermissionDenied", wrongMethod, err)
 	}
-	sandbox = read()
-	if sandbox.Spec.WakeGeneration != initialGeneration+1 {
-		t.Fatalf("denied requests changed wake generation to %d", sandbox.Spec.WakeGeneration)
+	environment = read()
+	if environment.Spec.WakeGeneration != initialGeneration+1 {
+		t.Fatalf("denied requests changed wake generation to %d", environment.Spec.WakeGeneration)
 	}
 
 	delegatedClient, delegatedConnection := delegatedEnvironmentClient(t, ca, second.address, policyIdentity)
@@ -322,9 +321,9 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("delegated resume during policy failure returned %v, want Unavailable", err)
 	}
-	sandbox = read()
-	if sandbox.Spec.WakeGeneration != initialGeneration+1 {
-		t.Fatalf("policy failure changed wake generation to %d", sandbox.Spec.WakeGeneration)
+	environment = read()
+	if environment.Spec.WakeGeneration != initialGeneration+1 {
+		t.Fatalf("policy failure changed wake generation to %d", environment.Spec.WakeGeneration)
 	}
 	second.server.policyHealth.RecordSuccess("policysets")
 	eventually.Eventually(t, "the second replica to be ready again", func() bool { return second.server.Check(nil) == nil })
@@ -332,9 +331,9 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	eventuallyResumeOutcome(t, delegatedClient, delegatedRequest, environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING)
 	policyFixture.DeleteDatabasePolicyBinding(t, policyBinding.GetIdentity().GetName())
 	eventuallyRPCCode(t, delegatedClient, delegatedRequest, codes.PermissionDenied)
-	sandbox = read()
-	if sandbox.Spec.WakeGeneration != initialGeneration+1 {
-		t.Fatalf("revoked delegated grant changed wake generation to %d", sandbox.Spec.WakeGeneration)
+	environment = read()
+	if environment.Spec.WakeGeneration != initialGeneration+1 {
+		t.Fatalf("revoked delegated grant changed wake generation to %d", environment.Spec.WakeGeneration)
 	}
 
 	watchClient := clientFor(t, ca, first.address, peertls.CentralSamplerURI)
@@ -452,14 +451,14 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	)
 	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
-	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
-		ObjectMeta: workload.Environment,
-		Spec: sandboxapi.SandboxSpec{
-			Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
+	recordstoretesting.Record(t, db, &environmentapi.Environment{
+		Namespace: workload.Environment.Namespace, Name: workload.Environment.Name, UID: workload.Environment.UID,
+		Spec: environmentapi.EnvironmentSpec{
+			Template: "test-template", Running: true, Identity: &environmentapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
 		},
-		Status: sandboxapi.SandboxStatus{
-			RunnerCredential: &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: workload.Principal.PodUID},
-			Incarnation:      &sandboxapi.Incarnation{Name: workload.Principal.PodName, UID: workload.Principal.PodUID},
+		Status: environmentapi.EnvironmentStatus{
+			RunnerCredential: &environmentapi.RunnerCredential{Kind: environmentapi.RunnerCredentialKindPod, PodUID: workload.Principal.PodUID},
+			Incarnation:      &environmentapi.Incarnation{Name: workload.Principal.PodName, UID: workload.Principal.PodUID},
 		},
 	})
 
@@ -498,7 +497,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 		SandboxWriterTimeout:     &durationpb.Duration{Seconds: 45},
 		MinimumIdleSuspendAfter:  &durationpb.Duration{Seconds: 60},
 		PolicyNamespace:          proto.String(servingTestNamespace),
-	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows, nil)
+	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, environmentclaims.Disabled(), nil, rows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -855,7 +854,7 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 			Readers:           []string{peertls.AppURI},
 			ControllerCallers: []string{peertls.SandboxControllerURI},
 		},
-	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), sandboxclaims.Disabled(), nil, rows, nil)
+	}, servingTestNamespace, kube.Config, testscheme.New(t), policy.Policy(), policy.View(), environmentclaims.Disabled(), nil, rows, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -912,12 +911,12 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 	wait(grpc_health_v1.HealthCheckResponse_NOT_SERVING)
 }
 
-func TestSandboxOwnerTakeover(t *testing.T) {
+func TestEnvironmentOwnerTakeover(t *testing.T) {
 	ctx := t.Context()
 	rows, db := recordstoretesting.Listening(t)
-	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}}
-	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, Admission: sandboxapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", ExpectedPeerURI: "spiffe://agentplane/runtime"}
-	sb.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: "pod"}
+	sb := &environmentapi.Environment{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}
+	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, Admission: environmentapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", ExpectedPeerURI: "spiffe://agentplane/runtime"}
+	sb.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
 	recordstoretesting.Record(t, db, sb)
 	claim := func(holder string, want bool) {
 		t.Helper()
@@ -927,7 +926,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 	}
 	claim("first", true)
 	a := &lifecycleAuthority{records: rows, namespace: sb.Namespace}
-	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.ResourceVersion, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
+	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.Revision, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
 	check := func(want codes.Code) {
 		t.Helper()
 		if _, err := a.Check(ctx, f); status.Code(err) != want {
@@ -943,7 +942,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 	check(codes.FailedPrecondition)
 	claim("second", true)
 	check(codes.FailedPrecondition)
-	f.ResourceVersion = sb.ResourceVersion
+	f.ResourceVersion = sb.Revision
 	check(codes.FailedPrecondition)
 	f.Holder = "second"
 	check(codes.OK)
@@ -953,7 +952,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(codes.OK)
-	changed, stop, err := rows.SubscribeName(client.ObjectKeyFromObject(sb))
+	changed, stop, err := rows.SubscribeName(sb.Key())
 	if err != nil {
 		t.Fatal(err)
 	}

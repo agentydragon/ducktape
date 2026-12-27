@@ -3,6 +3,7 @@ import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 
 import {
+  EnvironmentConditionSchema,
   EnvironmentPhase,
   EnvironmentPodSchema,
   OperatingMode,
@@ -31,7 +32,7 @@ function sandbox(conditions: { type: string; status: string }[]): EnvironmentDes
   const value = testSandbox("test-sandbox", UID);
   value.observedState!.operatingMode = OperatingMode.RUNNING;
   value.observedState!.phase = EnvironmentPhase.RUNNING;
-  value.kubernetesDiagnostics!.recordStatus = { conditions };
+  value.observedState!.conditions = conditions.map((condition) => create(EnvironmentConditionSchema, condition));
   value.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
     name: "test-sandbox-launcher",
     namespace: "agentplane-test",
@@ -76,7 +77,7 @@ describe("a Sandbox exposes the VM console only for a VMI-backed incarnation", (
 });
 
 describe("environment readiness uses the service descriptor", () => {
-  it("uses canonical readiness independently of raw diagnostic conditions", () => {
+  it("uses canonical readiness independently of controller conditions", () => {
     const ready = sandbox([{ type: "Ready", status: "False" }]);
     ready.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.READY });
     expect(sandboxReady(ready)).toBe(true);
@@ -115,10 +116,10 @@ describe("the shared status helpers accept generated environment descriptors", (
         phase: EnvironmentPhase.RUNNING,
         operatingMode: OperatingMode.RUNNING,
         readiness: create(ReadinessSchema, { state: ReadinessState.READY }),
+        conditions: [create(EnvironmentConditionSchema, { type: "Ready", status: "True" })],
       },
       configuration: { wakeOnSend: true },
       kubernetesDiagnostics: {
-        recordStatus: { conditions: [{ type: "Ready", status: "True" }] },
         pod: create(EnvironmentPodSchema, {
           name: "test-sandbox-launcher",
           namespace: "agentplane-test",

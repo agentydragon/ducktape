@@ -8,7 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/compute"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -25,73 +25,73 @@ type Workload struct {
 }
 
 // OwnedBy checks the Sandbox UID label on a direct child.
-func OwnedBy(obj metav1.Object, sandbox *sandboxapi.Sandbox) bool {
-	return obj.GetLabels()[reference.SandboxUIDLabel] == string(sandbox.UID)
+func OwnedBy(obj metav1.Object, environment *environmentapi.Environment) bool {
+	return obj.GetLabels()[reference.SandboxUIDLabel] == string(environment.UID)
 }
 
 // Read includes a stopping VMI even when the parent VM is already gone.
 // The reads are not atomic. Discard the result on error.
-func Read(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox, kubeVirt bool) (Workload, error) {
+func Read(ctx context.Context, r client.Reader, environment *environmentapi.Environment, kubeVirt bool) (Workload, error) {
 	var w Workload
 	var err error
-	if w.Pod, err = readPod(ctx, r, sandbox); err != nil {
+	if w.Pod, err = readPod(ctx, r, environment); err != nil {
 		return w, err
 	}
 	if !kubeVirt {
 		return w, nil
 	}
-	if w.VM, err = readVM(ctx, r, sandbox); err != nil {
+	if w.VM, err = readVM(ctx, r, environment); err != nil {
 		return w, err
 	}
-	if w.VMI, err = readVMI(ctx, r, sandbox); err != nil {
+	if w.VMI, err = readVMI(ctx, r, environment); err != nil {
 		return w, err
 	}
-	if w.Launcher, err = readLauncher(ctx, r, sandbox, w.VMI); err != nil {
+	if w.Launcher, err = readLauncher(ctx, r, environment, w.VMI); err != nil {
 		return w, err
 	}
 	return w, nil
 }
 
-func readPod(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox) (*corev1.Pod, error) {
+func readPod(ctx context.Context, r client.Reader, environment *environmentapi.Environment) (*corev1.Pod, error) {
 	var pod corev1.Pod
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &pod); err != nil {
+	if err := r.Get(ctx, environment.Key(), &pod); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	if !OwnedBy(&pod, sandbox) {
+	if !OwnedBy(&pod, environment) {
 		return nil, nil
 	}
 	return &pod, nil
 }
 
-func readVM(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachine, error) {
+func readVM(ctx context.Context, r client.Reader, environment *environmentapi.Environment) (*kubevirtv1.VirtualMachine, error) {
 	var vm kubevirtv1.VirtualMachine
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vm); err != nil {
+	if err := r.Get(ctx, environment.Key(), &vm); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	if !OwnedBy(&vm, sandbox) {
+	if !OwnedBy(&vm, environment) {
 		return nil, nil
 	}
 	return &vm, nil
 }
 
-func readVMI(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachineInstance, error) {
+func readVMI(ctx context.Context, r client.Reader, environment *environmentapi.Environment) (*kubevirtv1.VirtualMachineInstance, error) {
 	var vmi kubevirtv1.VirtualMachineInstance
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vmi); err != nil {
+	if err := r.Get(ctx, environment.Key(), &vmi); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
 	owner := metav1.GetControllerOf(&vmi)
-	if owner == nil || owner.Kind != "VirtualMachine" || owner.Name != sandbox.Name {
+	if owner == nil || owner.Kind != "VirtualMachine" || owner.Name != environment.Name {
 		return nil, nil
 	}
 	return &vmi, nil
 }
 
-func readLauncher(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sandbox, vmi *kubevirtv1.VirtualMachineInstance) (*corev1.Pod, error) {
+func readLauncher(ctx context.Context, r client.Reader, environment *environmentapi.Environment, vmi *kubevirtv1.VirtualMachineInstance) (*corev1.Pod, error) {
 	if vmi == nil {
 		return nil, nil
 	}
 	var pods corev1.PodList
-	if err := r.List(ctx, &pods, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxLabel: sandbox.Name}); err != nil {
+	if err := r.List(ctx, &pods, client.InNamespace(environment.Namespace), client.MatchingLabels{reference.SandboxLabel: environment.Name}); err != nil {
 		return nil, err
 	}
 	live := slices.DeleteFunc(pods.Items, func(p corev1.Pod) bool {
@@ -138,10 +138,10 @@ func (w Workload) State(a compute.Assignment) compute.ComputeState {
 			return s
 		}
 		pod = w.Launcher
-		credential = w.VMI.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+		credential = w.VMI.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	} else if pod != nil {
 		s.Workload.ResourceUID = string(pod.UID)
-		credential = pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+		credential = pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	}
 	if pod == nil || pod.UID == "" {
 		return s

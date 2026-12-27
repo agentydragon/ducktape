@@ -7,8 +7,8 @@ go_library(
     visibility = ["//agentplane/controlplane/environments:__subpackages__"],
     deps = [
         "//agentplane/controlplane/environments/client/reference",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/compute",
-        "//agentplane/controlplane/environments/sandboxapi",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_sigs_controller_runtime//pkg/client",
@@ -22,8 +22,8 @@ go_test(
     embed = [":kubeobserve"],
     deps = [
         "//agentplane/controlplane/environments/client/reference",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/compute",
-        "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/controlplane/environments/testing/testscheme",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",

@@ -27,10 +27,10 @@ func ClaimMode(spec corev1.PersistentVolumeClaimSpec) corev1.PersistentVolumeMod
 	return *spec.VolumeMode
 }
 
-// ValidateTemplateSpec checks what a template must hold to start a Sandbox: exactly one of Pod or VM,
+// ValidateTemplateSpec checks what a template must hold to start an Environment: exactly one of Pod or VM,
 // and state and workspace volumes whose layouts that kind can attach. It returns a TemplateInvalidError or a
 // VolumeLayoutError.
-func ValidateTemplateSpec(spec *SandboxTemplateSpec) error {
+func ValidateTemplateSpec(spec *EnvironmentTemplateSpec) error {
 	if (spec.Pod == nil) == (spec.VM == nil) {
 		return &TemplateInvalidError{Message: "must set exactly one of pod or vm"}
 	}
@@ -54,7 +54,7 @@ func validateStateVolume(volume StateVolume) error {
 	return nil
 }
 
-func validateWorkspace(spec *SandboxTemplateSpec) error {
+func validateWorkspace(spec *EnvironmentTemplateSpec) error {
 	w := spec.WorkspaceVolume
 	if w == nil {
 		return nil

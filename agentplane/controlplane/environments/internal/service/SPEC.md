@@ -14,10 +14,12 @@ Every list, get, and watch descriptor groups its facts by purpose. `configuratio
 selected template and Session setup values, including workspace guidance, instructions, runtime
 choices, preset, wake/idle-suspend policy, desired running state, and the inbox tags
 mailbox sender grants match. `observed_state` contains canonical
-controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts, plus when
-deletion was requested.
+controller-reported readiness, conditions, operating mode, phase, incarnation and quiescence,
+runner kind, workspace claim and layout, suspension facts, and deletion request time. A suspension
+at wake generation zero has explicit presence. Credential material and internal routing state stay
+private to the controller.
 `actions` contains caller-specific resume availability and the eligibility, generation, and token
-used to request an explicit resume. `kubernetes_diagnostics` retains the raw Sandbox status and
+used to request an explicit resume. `kubernetes_diagnostics` retains the
 current-incarnation Pod projection, including the raw Pod status consumed by the frontend's
 conditions and container diagnostics. Raw Kubernetes status supplements `observed_state`; it does
 not replace its canonical fields.
@@ -35,7 +37,7 @@ binding, not proof that a current or prior runtime used that Identity.
   covered by an explicit [`read` grant](../../lifecycle/policy.go). Self-read remains
   available during policy outages. Inventory confers no Dispatcher write, Runtime
   proxy or resume authority. [Grant tests](environment_grants_test.go)
-- A [bound Identity](../sandboxreader/reader.go) must still match its stored name and UID.
+- A [bound Identity](../environmentreader/reader.go) must still match its stored name and UID.
   Recreating the name cannot restore access through the old binding.
 - Exact configured service readers may read the entire namespace, including creation and deletion
   regardless of workload placement. This grant never crosses Identity delegation.
@@ -250,7 +252,7 @@ then sample again 30 seconds after each delivery. Each read rechecks authorizati
 
 - `target` is the Sandbox object's immutable identity; a runner Pod or VM incarnation UID is separate.
 - Diagnostic fields include creation time, preset, controller lifecycle phase, idle
-  suspension settings and blockers, raw Sandbox status, and the current Pod. Pod diagnostics are
+  suspension settings and blockers, controller conditions, and the current Pod. Pod diagnostics are
   present only when name, namespace, and UID match the controller-reported incarnation.
 - `identity_name` and `identity_uid` describe the recorded Identity binding. The default Pod
   ServiceAccount is shared and does not identify a Sandbox.

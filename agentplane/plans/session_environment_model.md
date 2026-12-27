@@ -628,7 +628,7 @@ multi-target UI need not block initial zero-Environment support.
   adapt [Thread views](../frontend/sessions/client.ts),
   [grouping](../frontend/sessions/thread_groups.ts), pagination and
   [History presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox).
-- [Gateway](../controlplane/environments/runtimeproxy/sandboxes.go),
+- [Gateway](../controlplane/environments/runtimeproxy/environments.go),
   [Runtime](../env/api/environment_runtime.proto) and
   [system tests](../system_tests/driver/agent.py) — retain exact Environment
   and workload fences on lifecycle, quiesce and execution. Reject unauthorized
