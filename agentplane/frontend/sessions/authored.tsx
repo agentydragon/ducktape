@@ -45,7 +45,7 @@ import { InlineName } from "../ui/inline_name";
 import { PendingMark } from "../ui/pending_mark";
 import { ChangeFailure } from "../ui/change_failure";
 import { IconWithBadges } from "../ui/icon_with_badges";
-import { IconDotsVertical, IconMessageCircle, IconPencil, IconX } from "../ui/icons";
+import { IconArchive, IconArchiveOff, IconDotsVertical, IconMessageCircle, IconPencil } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
@@ -321,7 +321,7 @@ function ThreadActions({
             loading={pending}
             onClick={activate}
           >
-            {closed ? <IconMessageCircle /> : <IconX />}
+            {closed ? <IconArchiveOff /> : <IconArchive />}
           </ActionIcon>
         </Tooltip>
       ) : (
@@ -497,14 +497,16 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         );
         return compact ? (
           <div key={thread.threadId}>
-            <Group className="authored-thread-row" wrap="nowrap" gap={0}>
+            <div
+              className={
+                "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
+              }
+            >
               <Anchor
                 flex={1}
                 miw={0}
                 component={Link}
-                className={
-                  "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
-                }
+                className="authored-thread-link"
                 to={"/threads/" + encodeURIComponent(thread.threadId)}
                 onClick={onNavigate}
                 size="xs"
@@ -526,7 +528,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 {more}
               </Anchor>
               {actions}
-            </Group>
+            </div>
             <LifecycleFailure id={thread.threadId} />
           </div>
         ) : (
