@@ -24,7 +24,9 @@ The COSI store accepts only these protobuf resources, including their metadata, 
 - `EnvironmentSeals` hold the sealed incarnation UID, which a successor checks before taking over.
 
 Session journals remain SQLite databases under `StateDir/sessions/<id>/`; native continuations
-retain their existing paths, and Codex shares `StateDir/codex/`. Journal transactions commit before
+retain their existing paths, and Codex shares `StateDir/codex/`. The
+[state layout proposal](docs/state_layout.md) describes a future transition to private Codex homes.
+Journal transactions commit before
 publication or corresponding native writes. Model/reasoning changes, terminal receipts and the
 effective configuration checkpoint commit together. Native adapters read committed configuration.
 Dispatched commands without a committed outcome remain uncertain and are not replayed.
