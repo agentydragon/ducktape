@@ -62,6 +62,13 @@ public def main : IO Unit := do
   check "reversed literals" .equal [one, two, const "three" .null, const "four" (.bool true)] [3, 2, 1, 0]
   check "same final value" .equal [counter, set "calls" (.num 1), set "calls" (.num 2), set "calls" (.num 1)] [0, 2, 1, 3]
   check "last write differs" .memory [counter, set "calls" (.num 1), set "calls" (.num 2)] [0, 2, 1]
+  -- Both sides wrote the same binding before an unrelated opaque step.
+  -- Report the reordered writes, not a nonexistent move across the stop.
+  let .error conflict ← result [] [counter, set "calls" (.num 1), set "calls" (.num 2), start] [0, 2, 1, 3]
+    | throw (IO.userError "accepted writes reversed before a common stop")
+  unless conflict.swapped == some (1, 2) && conflict.left.map (·.id) == some 3 &&
+      (conflict.explain toString).contains "runs 2 before 1" do
+    throw (IO.userError (conflict.explain toString))
   check "read before the write" .memory [counter, set "calls" (.num 1), const "seen" (.var "calls")] [0, 2, 1]
   let bound := Stmt.decl .const "n" (.num 2)
   let index := Stmt.decl .var "i" (.num 5)

@@ -205,7 +205,10 @@ private def segment (root : ready.region = 0) : Nat → (k : Known ps ready pre)
         if count = (0, 0) then throw (refuse x y .order)
         else (synchronize root k still x y).mapError fun why =>
           let refusal := refuse x y why
-          if refusal.left.isNone && refusal.right.isNone then { refusal with swapped := x.swapped? y.done } else refusal
+          -- Even before a common stop, earlier writes can differ in order.
+          if (refusal.left.isNone && refusal.right.isNone) || (refusal.onlyLeft.isEmpty && refusal.onlyRight.isEmpty) then
+            { refusal with swapped := x.swapped? y.done }
+          else refusal
       else if !stuck.1 && (stuck.2 || count.1 ≤ count.2) then match x.next still with
         | .wait => segment root gas k x y (true, stuck.2) count pending
         | .named k' => rename k'
