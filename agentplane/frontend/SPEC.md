@@ -15,6 +15,13 @@ and subscription setup. Both calls pin the Session Identity by UID. Thread Servi
 the agent name for attribution. Every Thread server must accept UID-only creation before this
 client rolls out. A tab remembers navigation IDs, never the setup script or instructions.
 
+The sidebar and full list show open Threads by default and share the **Show closed** switch.
+The row and title menus offer **Close Thread** with confirmation. Closing immediately makes the
+Thread read-only for everyone, even during an active turn. The Session gets an inbox notice
+and continues running. The open conversation stays visible, including revisions, with **Reopen
+Thread** in place of the composer. Reopening from there or either menu restores writing and
+any unsent draft. The Thread watches update all views; Session archive state is independent.
+
 The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expands the window of
 recent Threads. A post or edit can bring an older Thread to the top even if it wasn't loaded.
 The lists sort by last activity (creation time for an empty Thread), then Thread ID, newest first.

@@ -11,6 +11,9 @@ interface Inventory {
   items: Thread[] | null;
   more: boolean;
   expand: () => void;
+  includeClosed: boolean;
+  setIncludeClosed: (value: boolean) => void;
+  current: boolean;
   status: StreamStatus;
 }
 const InventoryContext = createContext<Inventory | null>(null);
@@ -30,8 +33,14 @@ function recentFirst(a: Thread, b: Thread): number {
 }
 
 export function ThreadInventoryProvider({ children }: { children: ReactNode }): JSX.Element {
+  const [includeClosed, setIncludeClosed] = useState(false);
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const [snapshot, setSnapshot] = useState<{ items: Thread[]; more: boolean; limit: number } | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    items: Thread[];
+    more: boolean;
+    limit: number;
+    includeClosed: boolean;
+  } | null>(null);
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
   useEffect(() => {
     const collection = new WatchCollection<Thread, string>({
@@ -42,7 +51,7 @@ export function ThreadInventoryProvider({ children }: { children: ReactNode }): 
     let live: StreamConnection = { phase: "connecting", since: Date.now() };
     const interrupt = () =>
       setConnection((previous) => (previous.phase === "live" ? { phase: "connecting", since: Date.now() } : previous));
-    return followConnect((options) => threads.watchThreads({ limit: limit + 1 }, options), {
+    return followConnect((options) => threads.watchThreads({ limit: limit + 1, includeClosed }, options), {
       initialFrameReady: ({ frame }) => frame.case === "caughtUp",
       onOpen: () => {
         collection.beginSnapshot();
@@ -58,21 +67,25 @@ export function ThreadInventoryProvider({ children }: { children: ReactNode }): 
         if (frame.case === "reconnectRequired") interrupt();
         if (frame.case !== "caughtUp") return;
         const ordered = collection.snapshotValues().sort(recentFirst);
-        setSnapshot({ items: ordered.slice(0, limit), more: ordered.length > limit, limit });
+        setSnapshot({ items: ordered.slice(0, limit), more: ordered.length > limit, limit, includeClosed });
         setConnection(live);
       },
     });
-  }, [limit]);
+  }, [limit, includeClosed]);
   const status = useStreamStatus("Authored Threads", connection);
   const expand = useCallback(() => setLimit(limit + PAGE_SIZE), [limit]);
+  const current = snapshot?.includeClosed === includeClosed && snapshot.limit === limit && connection.phase === "live";
   const value = useMemo(
     () => ({
-      items: snapshot?.items ?? null,
-      more: snapshot?.limit === limit && snapshot.more && connection.phase === "live",
+      items: snapshot?.includeClosed === includeClosed ? snapshot.items : null,
+      includeClosed,
+      setIncludeClosed,
+      current,
+      more: current && snapshot.more,
       expand,
       status,
     }),
-    [connection.phase, expand, limit, snapshot, status]
+    [current, expand, includeClosed, snapshot, status]
   );
   return <InventoryContext.Provider value={value}>{children}</InventoryContext.Provider>;
 }

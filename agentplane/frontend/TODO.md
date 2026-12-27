@@ -4,11 +4,7 @@ Gaps to close if a workflow needs them; none is committed.
 
 ## Authored Threads
 
-Let operators **Close** and **Reopen** a Thread for everyone. Show open Threads by default
-and offer **Show closed**. Closing makes the conversation read-only immediately, even mid-turn.
-Keep history and drafts, and notify the attached Session without interrupting it.
-
-Consider using the same lifecycle for Sessions and Threads. Threads would have one Closed
+Consider using the same lifecycle for Sessions and Threads. Threads have one Closed
 state, while Sessions track closed admission and archiving separately. For example, unarchiving
 a Session leaves admission closed. Do we need that distinction, or could both use Close and Reopen?
 
