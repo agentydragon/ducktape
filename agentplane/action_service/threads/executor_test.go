@@ -2,6 +2,7 @@ package threads_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -98,6 +99,20 @@ func TestGeneratedActions(t *testing.T) {
 		}
 	}
 	read := defs["read_thread"]
+	var schema struct {
+		Properties map[string]struct{ Description string }
+	}
+	if err := json.Unmarshal(defs["post_message"].InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	guidance, encoded, ok := strings.Cut(schema.Properties["idempotency_key"].Description, "Protovalidate: ")
+	var rules struct {
+		String map[string]string
+	}
+	if !ok || !strings.Contains(guidance, "retries") || json.Unmarshal([]byte(encoded), &rules) != nil ||
+		rules.String["min_bytes"] != "1" || rules.String["max_bytes"] != "200" {
+		t.Fatalf("missing retry guidance or byte rules: %s", schema.Properties["idempotency_key"].Description)
+	}
 	if !strings.Contains(read.Description, "newest first") || !strings.Contains(string(read.InputSchema), "last returned change") {
 		t.Errorf("missing RPC comment or field override: %+v", read)
 	}

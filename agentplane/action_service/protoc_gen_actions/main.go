@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
 	"google.golang.org/protobuf/compiler/protogen"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -83,7 +85,6 @@ type object map[string]any
 
 // Project only the flat scalars needed for the spike. The service checks constraints
 // such as UTF-8 byte limits that JSON Schema cannot express.
-// TODO: expose the original Protovalidate annotations to Action callers for discovery.
 func inputSchema(input *protogen.Message) ([]byte, error) {
 	props := object{}
 	schema := object{"type": "object", "additionalProperties": false, "properties": props}
@@ -98,6 +99,20 @@ func inputSchema(input *protogen.Message) ([]byte, error) {
 		desc := proto.GetExtension(opts, actionpb.E_ActionDescription).(string)
 		if desc == "" {
 			desc = strings.TrimSpace(string(f.Comments.Leading))
+		}
+		// MCP clients expose field descriptions to models even when they strip
+		// unknown JSON Schema keywords. Preserve the actual rules alongside the docs.
+		if rules != nil {
+			raw, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(rules)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", f.Desc.FullName(), err)
+			}
+			// protojson varies whitespace; keep the generated source reproducible.
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, raw); err != nil {
+				return nil, err
+			}
+			desc = strings.TrimSpace(desc + "\nProtovalidate: " + compact.String())
 		}
 		prop := object{}
 		if desc != "" {

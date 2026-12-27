@@ -116,22 +116,22 @@ message ReadThreadMessageResponse { Message message = 1; }
 message PostThreadMessageRequest {
   // Thread UUID from the conversation instructions.
   string thread_id = 1 [(buf.validate.field).string.uuid = true];
-  // Supply a fresh key (1–200 bytes). Reuse only for retries of this mutation.
+  // Supply a fresh key. Reuse only for retries of this mutation.
   string idempotency_key = 2 [(buf.validate.field).string = { min_bytes: 1 max_bytes: 200 }];
-  // Nonblank UTF-8 text, at most 32768 bytes.
+  // Nonblank UTF-8 text.
   string body = 3 [(buf.validate.field).string = { min_bytes: 1 max_bytes: 32768 }];
 }
 message PostThreadMessageResponse { Message message = 1; }
 message EditThreadMessageRequest {
   // Thread UUID from the conversation instructions.
   string thread_id = 1 [(buf.validate.field).string.uuid = true];
-  // Supply a fresh key (1–200 bytes). Reuse only for retries of this mutation.
+  // Supply a fresh key. Reuse only for retries of this mutation.
   string idempotency_key = 2 [(buf.validate.field).string = { min_bytes: 1 max_bytes: 200 }];
   // Message UUID returned by read_thread.
   string message_id = 3 [(buf.validate.field).string.uuid = true];
   // Copy revision from the message you are replacing.
   int64 expected_revision = 4 [(buf.validate.field).int64.gt = 0];
-  // Nonblank UTF-8 text, at most 32768 bytes.
+  // Nonblank UTF-8 text.
   string body = 5 [(buf.validate.field).string = { min_bytes: 1 max_bytes: 32768 }];
 }
 message EditThreadMessageResponse { Message message = 1; }
