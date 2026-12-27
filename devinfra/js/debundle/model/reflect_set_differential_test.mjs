@@ -46,6 +46,14 @@ const source = `"use strict";
     },
     get defineProperty() { throw sentinel; }
   });
+  // Neither an inherited setter nor a rejection should inspect the receiver.
+  const guardedReceiver = new Proxy({}, {
+    get getOwnPropertyDescriptor() { throw sentinel; }
+  });
+  let setterThis;
+  const inherited = Object.create({ set item(value) { setterThis = this; } });
+  console.log(Reflect.set(inherited, "item", 2, guardedReceiver), setterThis === guardedReceiver,
+    Reflect.set(getterOnly, "fixed", 2, guardedReceiver));
   console.log(Reflect.set({}, "fixed", 2, receiverProxy), Reflect.set({}, "accessor", 2, receiverProxy));
   try { Reflect.set({}, "writable", 2, receiverProxy); }
   catch (error) { console.log(error === sentinel); }
@@ -121,6 +129,7 @@ function evaluateModel(program) {
 }
 
 assert.deepEqual(node, [
+  "true true false",
   "false false",
   "true",
   "delete true 1 0 2 false false false",

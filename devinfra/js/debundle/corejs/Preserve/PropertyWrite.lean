@@ -59,9 +59,7 @@ keeps_rule setOnReceiver
 keeps_rule ordinarySetOutcome
 keeps_rule proxyCheckSet
 keeps_rule setOnReceiverWithOutcome
-keeps_rule ordinarySetWithOutcome
 keeps_rule setFromWithOutcomeFuel induction fuel
-keeps_rule setFromWithFuel
 keeps_rule setFromWithOutcome
 keeps_rule setFromWithResult
 keeps_rule setFromWith

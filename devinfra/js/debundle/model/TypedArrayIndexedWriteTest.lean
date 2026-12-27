@@ -49,6 +49,16 @@ private def check : IO Unit := do
     | throw (IO.userError "could not read the element after Symbol conversion")
   unless afterSymbolError == 2 do throw (IO.userError "throwing Symbol conversion changed an element")
 
+  -- Both keys are outside the elements, but only "-0" requires conversion.
+  let symbol := Val.symbol (.wellKnown .iterator)
+  let .throw (.error .type _) _ := set "-0" symbol written
+    | throw (IO.userError "negative zero skipped numeric conversion")
+  let .ok () ordinary := set "01" symbol written
+    | throw (IO.userError "noncanonical key triggered numeric conversion")
+  let .ok stored _ := read "01" ordinary
+    | throw (IO.userError "could not read the noncanonical property")
+  unless stored == symbol do throw (IO.userError "ordinary property lost its Symbol value")
+
   let descriptor : Desc := { value := some (.num 7) }
   let .unknown (.model "unsupported array or typed-array property definition") inBoundsDefine :=
       defineOwn view (.str "0") descriptor outOfBounds
@@ -72,6 +82,7 @@ private def check : IO Unit := do
   IO.println "set-inbounds-symbol:type-error:2"
   IO.println "define-inbounds:unsupported"
   IO.println "define-oob:unsupported"
+  IO.println "symbol-keys:type-error:stored"
 
 def main : IO Unit := check
 

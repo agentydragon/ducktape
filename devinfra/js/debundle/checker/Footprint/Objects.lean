@@ -89,7 +89,7 @@ def setProperty? (n : Nat) (base key v : Val) :
       match field : o.props.lookup (.str name) with
       | none =>
         if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
-            o.integerView = none ∧ o.extensible = true ∧ integerIndex (.str name) = none then do
+            o.integerView = none ∧ o.extensible = true ∧ (integerIndex (.str name)).isCanonical = false then do
           let result ← lookup? s a (.str name)
           if absent : result.descriptor = none then
             let f := Obj.withWrite (Obj.replaceData name v true true)
