@@ -52,6 +52,7 @@ type codeModeActionService struct {
 	duplicate          bool
 	delegations        []*delegationpb.Delegation
 	loseSubmitResponse bool
+	recoveryErr        error
 	terminalState      pb.ActionState
 	watchStarted       chan struct{}
 	releaseWatch       chan struct{}
@@ -167,12 +168,12 @@ func (s *codeModeActionService) ListActionRequests(ctx context.Context, request 
 	}
 	key := request.GetIdempotencyKey()
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.recoveryKeys = append(s.recoveryKeys, key)
-	receipt := s.requests[key]
-	if receipt != nil {
-		receipt = proto.CloneOf(receipt)
+	if s.recoveryErr != nil {
+		return nil, s.recoveryErr
 	}
-	s.mu.Unlock()
+	receipt := proto.CloneOf(s.requests[key])
 	if receipt == nil {
 		return &pb.ListActionRequestsResponse{}, nil
 	}
@@ -471,6 +472,23 @@ func TestCodeModeUncertainSubmitRecoversExactIdempotencyKey(t *testing.T) {
 	assertActionDelegateOutcome(t, turn.peer, 20, pb.ActionState_ACTION_STATE_SUCCEEDED)
 	assertActionAttribution(t, service, turn.session)
 	service.recoveredSubmission(t)
+	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
+}
+
+func TestCodeModeUnconfirmedActionRejectsOnlyTheToolCall(t *testing.T) {
+	service, client := newCodeModeActionService(t, pb.ActionState_ACTION_STATE_SUCCEEDED, true, false)
+	service.recoveryErr = status.Error(codes.Unavailable, "lookup unavailable")
+	turn := service.openTurn(t, client, "unconfirmed-action-turn")
+	if err := turn.peer.Send(actionDelegateFrame(20, turn.code.ID())); err != nil {
+		t.Fatal(err)
+	}
+	reply := runtimetesting.ReceiveDelegateResponse(t, turn.peer, 20, "error")
+	key := service.recoveredSubmission(t).GetIdempotencyKey()
+	for _, want := range []string{key, "outcome unknown", "Submit response lost", "lookup unavailable"} {
+		if !strings.Contains(reply.Message, want) {
+			t.Fatalf("delegate error %q lacks %q", reply.Message, want)
+		}
+	}
 	storetest.AssertNoUnresolvedNestedIntents(t, turn.store, turn.owner)
 }
 

@@ -258,8 +258,11 @@ this path needs no Sandbox, executor destination or environment lookup. Executor
 existing Gateway path and are only offered when an executor is bound.
 
 A nested intent is committed before submission and supplies the Action idempotency key. For profiled
-Actions, that intent retains the original typed wrapper and profile choice. A lost response is
-recovered by the same key, never by resubmitting; the Action Service's receipt carries the effective
+Actions, that intent retains the original typed wrapper and profile choice. Submission and receipt
+lookup wait for a connection within their unary deadlines. A lost response is recovered by the same
+key, never by resubmitting. If recovery cannot confirm a receipt, the live delegate records a tool
+error and rejects the JavaScript call with the key and the unknown outcome. Action Service owns
+execution retries. Its receipt carries the effective
 profile snapshot, including its implicit choice for a sole allowed profile. Accepted receipt IDs and
 keys remain in protocol evidence before waiting. The delegate awaits a terminal receipt
 asynchronously, without an overall approval deadline, so other cells and tools continue while the

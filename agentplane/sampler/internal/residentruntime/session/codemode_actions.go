@@ -221,7 +221,9 @@ func (r *CodeMode) invokeAction(ctx context.Context, intent string, invocation c
 					return reject(submitErr.Error())
 				}
 			}
-			return empty, empty, &protocol.UnknownEffectError{Reason: fmt.Sprintf("Action submission under idempotency key %s has no confirmed receipt: %v", intent, submitErr)}
+			// Finish the tool call with an error, leaving the Action outcome
+			// explicitly unknown. A missing receipt can race admission.
+			return reject(fmt.Sprintf("Action submission outcome unknown. Check idempotency key %s before taking further action; do not resubmit. Submit: %v; receipt lookup: %v", intent, submitErr, err))
 		}
 	}
 	if err := r.recordActionReceipt(ctx, intent, receipt); err != nil {
