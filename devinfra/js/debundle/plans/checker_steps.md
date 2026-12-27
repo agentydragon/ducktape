@@ -95,9 +95,14 @@ const pi = Math.PI;
 ```
 
 After the patch, only `Array.prototype.toString` has changed. `Math.PI` is still known, and `before` used the standard
-method. The checker should follow such code and keep using the promises.
+method. A legal write is compatible with the starting promise. It changes what a fresh lookup observes. For example,
+after `const saved = Array; Array = 12345;`, `saved` still holds the intrinsic constructor and `Array` reads as `12345`.
 
-Today it falls short:
+The [standalone profile](../corejs/HostContract/Profile.lean) already models writable global bindings for `Array`,
+`String`, `Math` and selected typed arrays. The [global binding tests](../model/writable_global_test.mjs) check a saved
+constructor and a fresh read even when the code that replaced the binding threw.
+
+The path that relies on host promises still falls short:
 
 - A patch is an unknown statement. The checker forgets every built-in there, and nothing may pass the patch. It warns
   about the first such statement and goes on without the promises.
@@ -108,10 +113,13 @@ Today it falls short:
 
 Order of work:
 
-1. State promises about the starting host state only, in the theorem, the verdict's text and the README.
+1. Establish the host's global bindings, objects and property descriptors at entry. Prove each later read from
+   the current state. Use the saved constructor example to check that the theorem covers a run with a replacement
+   and rejects moving a fresh read ahead of it. Align the verdict's text and the README with the theorem.
 2. Follow writes to built-in objects that the model already holds in memory, such as `Array.prototype`. Reads of a
    patched property see the new value, also through aliases. A reference saved earlier keeps the old function.
-3. Hold `Math`, `Object` and the global bindings in memory too, with their property descriptors.
+3. Extend the standalone model to the remaining global bindings and host objects. Check that a global alias and an
+   identifier see the same write where the host makes them refer to the same property.
 
 The owner also suggested an option whose name states the limit, such as "assume standard built-ins until the first patch".
 The warning was built instead. Reconsider the name if the warning is easy to miss. Following patches removes the need for
