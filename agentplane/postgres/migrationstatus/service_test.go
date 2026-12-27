@@ -58,13 +58,12 @@ func (w watch) Send(response *pb.WatchMigrationsResponse) error {
 	}
 }
 
-func TestWatchSendsStatusThenEachChange(t *testing.T) {
-	db := testpostgres.Open(t, integrationDatabase.Clone(t))
+func startWatch(t *testing.T, db *sql.DB, stop <-chan struct{}) (<-chan *pb.WatchMigrationsResponse, <-chan error) {
+	t.Helper()
 	provider, err := testSchema.Provider(db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stop := make(chan struct{})
 	service := New(db, provider, testSet, &backgroundconfig.Runner{
 		MaxRetainedWalBytes: proto.Int64(1 << 40), StatusInterval: durationpb.New(10 * time.Millisecond),
 	}, stop)
@@ -74,6 +73,13 @@ func TestWatchSendsStatusThenEachChange(t *testing.T) {
 		ended <- service.WatchMigrations(&pb.WatchMigrationsRequest{}, watch{ctx: t.Context(), sent: sent})
 	}()
 
+	return sent, ended
+}
+
+func TestWatchSendsStatusThenEachChange(t *testing.T) {
+	db := testpostgres.Open(t, integrationDatabase.Clone(t))
+	stop := make(chan struct{})
+	sent, ended := startWatch(t, db, stop)
 	first := <-sent
 	if first.GetSchemaVersion() != 2 || first.GetKnownSchemaVersion() != 2 || first.GetPause() != nil ||
 		len(first.GetBackgroundMigrations()) != 1 || first.GetBackgroundMigrations()[0].GetWaiting() == nil {
@@ -87,5 +93,35 @@ func TestWatchSendsStatusThenEachChange(t *testing.T) {
 	close(stop)
 	if err := <-ended; status.Code(err) != codes.Unavailable {
 		t.Fatalf("watch ended with %v, want Unavailable once stopped", err)
+	}
+}
+
+func TestDrainInterruptsBlockedRead(t *testing.T) {
+	dsn := integrationDatabase.Clone(t)
+	db := testpostgres.Open(t, dsn)
+	db.SetMaxOpenConns(1)
+	admin := testpostgres.Open(t, dsn)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	reader := testpostgres.BackendPID(t, ctx, db)
+	tx, err := admin.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "LOCK TABLE test_background_migration IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	_, ended := startWatch(t, db, stop)
+	testpostgres.WaitForBlocker(t, ctx, admin, reader, testpostgres.BackendPID(t, ctx, tx))
+	close(stop)
+	select {
+	case err := <-ended:
+		if status.Code(err) != codes.Unavailable {
+			t.Fatalf("watch ended with %v, want Unavailable on drain", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("watch did not exit while the table was locked")
 	}
 }
