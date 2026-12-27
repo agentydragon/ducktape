@@ -116,7 +116,11 @@ await check(
   "Object.prototype.optionalService = 7; export const result = globalThis.optionalService; delete Object.prototype.optionalService;",
   absent,
   7,
-  { cause: "promise_violated", reason: "global_property_undefined:optionalService" }
+  {
+    cause: "model",
+    reason:
+      "unsupported inherited global lookup after Object.prototype write: global_property_undefined:optionalService",
+  }
 );
 
 // The reference fresh slot starts absent; the read occurs after installation.

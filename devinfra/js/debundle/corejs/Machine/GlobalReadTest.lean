@@ -10,7 +10,7 @@ private def window : Expr := .prim (.globalRef "window") []
 -- The standard Window deployment supplies the binding. Its ordinary expando
 -- store, not a scripted reply, supplies the value observed by each Get.
 private def realm (key : String) : World :=
-  HostPremises.windowStartup.specialize (Startup.world { expandos := [⟨"window", key, .primitive⟩] })
+  HostPremises.windowStartup.startupWorld (Startup.world { expandos := [⟨"window", key, .primitive⟩] })
 
 private def check (key : String) : IO Unit := do
   let property := Expr.str (.text key)
@@ -28,7 +28,7 @@ private def check (key : String) : IO Unit := do
     | throw (IO.userError "an early read observed a later write")
   let .throw .undef _ := run [before, set, cached, observe]
     | throw (IO.userError "the saved value followed a later write")
-  let other := HostPremises.windowStartup.specialize Startup.world
+  let other := HostPremises.windowStartup.startupWorld Startup.world
   let .unknown (.unansweredHostRef (.property (.embedder "window") missing)) _ :=
     Machine.runProgram other [] 64 (.single [fresh, observe])
     | throw (IO.userError "an unanswered property was treated as a value")

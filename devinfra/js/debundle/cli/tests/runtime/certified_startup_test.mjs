@@ -86,7 +86,7 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
   const presence = `"captureStackTrace" in Error`;
   const missing = run(exact + presence + ";", { flags: host, status: 1 });
   assert.equal(missing.reference.end, "stopped");
-  assert.match(missing.reason, /unclassified host in captureStackTrace/);
+  assert.match(missing.reason, /unsupported host in captureStackTrace/);
   assert.equal(missing.certificateStartup, undefined);
 
   const probes = {

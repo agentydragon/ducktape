@@ -102,30 +102,20 @@ The [standalone profile](../corejs/HostContract/Profile.lean) already models wri
 `String`, `Math` and selected typed arrays. The [global binding tests](../model/writable_global_test.mjs) check a saved
 constructor and a fresh read even when the code that replaced the binding threw.
 
-The path that relies on host promises still falls short:
+On the promise path, [admission](../corejs/HostContract/Admission.lean) checks reads at entry.
+[`Known`](../checker/Footprint/Known.lean) uses them only while the host state is provably the initial one.
+The [reference realm](../corejs/HostContract/Premises.lean) stores writes to writable own data properties
+separately from the host's private state. The ECMAScript table supplies the descriptors. Aliases of the receiver
+share updates. This includes a write by a callback that subsequently throws.
+The [CLI regressions](../cli/tests/runtime/math_member_test.mjs) check a saved constructor, a replacement method,
+fresh reads and refusal to hoist a read before the write.
 
-- A patch is an unknown statement. The checker forgets every built-in there, and nothing may pass the patch. It warns
-  about the first such statement and goes on without the promises.
-- The theorem requires observations only at entry. The checker proves the current host state is still the
-  initial one before using them. It cannot yet recover an unrelated fact after a host write.
-- The reference run stops at a write to a built-in that is not modeled in memory, such as `Math.min = f`.
+Remaining precision limits:
 
-Order of work:
-
-1. Establish the host's global bindings, objects and property descriptors at entry. Prove each later read from
-   the current state. Use the saved constructor example to check that the theorem covers a run with a replacement
-   and rejects moving a fresh read ahead of it. Align the verdict's text and the README with the theorem.
-2. Follow writes to built-in objects that the model already holds in memory, such as `Array.prototype`. Reads of a
-   patched property see the new value, also through aliases. A reference saved earlier keeps the old function.
-3. Extend the standalone model to the remaining global bindings and host objects. Check that a global alias and an
-   identifier see the same write where the host makes them refer to the same property.
-
-The owner also suggested an option whose name states the limit, such as "assume standard built-ins until the first patch".
-The warning was built instead. Reconsider the name if the warning is easy to miss. Following patches removes the need for
-both.
-
-A write inside an unknown call stays unknown. No spec in use needs this yet: the Tana specs pass no promises. Start when
-a spec needs `ecmascript` to be accepted, or needs to move code across a patch.
+- A host write still ends the checker's use of entry answers. It can prove independent local moves later, but
+  recovering an unrelated host fact after the write would require a proof for the current host state.
+- Unmodeled descriptor changes and writes through unknown receivers may stop the reference run. Opaque calls
+  do not authorize reuse of entry facts.
 
 ## Later calls
 

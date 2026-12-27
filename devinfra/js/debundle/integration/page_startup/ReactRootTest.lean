@@ -13,7 +13,7 @@ def main : IO Unit := do
     random := #[half, quarter]
     numberFormatting := #[⟨half, 36, "0.i"⟩, ⟨quarter, 36, "0.9"⟩] }
   let world := basePage replay
-  let getExpando (s : PageState) (owner key : String) :=
+  let getExpando (s : world.σ) (owner key : String) :=
     (world.hostGetValue (.embedder owner) key s).map Prod.fst
   let container := "__reactContainer$i"
   let listening := "_reactListening9"

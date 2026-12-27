@@ -252,14 +252,12 @@ test("the Symbol prototype is stable through the global object", () => {
   `);
 });
 
-test("observing a Symbol prototype method does not justify invoking or replacing it", () => {
+test("a replacement Symbol prototype method runs even when the original call is unsupported", () => {
   check("Symbol.prototype.valueOf();", {
     error: "TypeError",
     refusal: "unimplemented host function %Symbol.prototype.valueOf%",
   });
-  check("Symbol.prototype.valueOf = () => 17;", {
-    refusal: "an object is written to a property of host value %Symbol.prototype%",
-  });
+  check("Symbol.prototype.valueOf = () => 17; if (Symbol.prototype.valueOf() !== 17) throw 1;");
 });
 
 test("the bare realm supplies neither arbitrary globals nor native function source", () => {
@@ -314,10 +312,10 @@ test("an alternate new target can change the returned function's prototype", () 
 });
 
 test("indirect mutations of the global constructor cannot use the original identity", () => {
-  for (const patch of [
-    "alias.Function = replacement;",
-    "Object.assign(alias, { Function: replacement });",
-    'Object.defineProperty(alias, "Function", { value: replacement });',
+  for (const [patch, refusal] of [
+    ["alias.Function = replacement;", undefined],
+    ["Object.assign(alias, { Function: replacement });", /host|opaque/],
+    ['Object.defineProperty(alias, "Function", { value: replacement });', /host|opaque/],
   ]) {
     check(
       `
@@ -328,9 +326,9 @@ test("indirect mutations of the global constructor cannot use the original ident
         ${patch}
       }
       change(root);
-      if (Function("return true")() !== false) throw 1;
+      if (Function("return true")() !== false || !compile("return true")()) throw 1;
     `,
-      { refusal: /host|opaque/ }
+      { refusal }
     );
   }
 });

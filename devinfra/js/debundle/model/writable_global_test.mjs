@@ -85,11 +85,15 @@ for (const name of ["Float32Array", "globalThis"]) {
   assert.equal(result.detail, "unsupported host reference " + name);
 }
 
-// The profile of the `debundle` CLI has no fresh-realm assumption.
-writeFileSync(entry, "Uint8Array = null;");
+// A direct global write goes to the selected world. Node supplies this
+// constructor as a writable data property even without the standalone heap.
+writeFileSync(
+  entry,
+  "const saved = Uint8Array; Uint8Array = null; if (Uint8Array !== null || saved === null) throw 1;"
+);
+assert.equal(nativeResult(entry), "normal");
 const open = evaluate("--ast");
-assert.equal(open.end, "malformed", JSON.stringify(open));
-assert.match(open.detail, /expected a binding in linked assignment/);
+assert.equal(open.end, "normal", JSON.stringify(open));
 
 const standalone = { version: 1, profile: "standalone_ecmascript" };
 

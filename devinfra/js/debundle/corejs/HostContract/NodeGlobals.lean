@@ -61,7 +61,7 @@ def talk (w : World) (told : Told) : w.σ × Talks → Request × w.σ × Talks
 /-- Add Node's globals to `w`, whose own answers come first. Any other global is undeclared: `typeof` gives
 `"undefined"`. A direct read of one has no answer, because a world cannot throw from a read. -/
 def extend (w : World) : World :=
-  HostPremises.ecmascript.specialize
+  HostPremises.ecmascript.startupWorld
     { w with
       σ := w.σ × Talks
       init := (w.init, [])
@@ -80,6 +80,7 @@ def extend (w : World) : World :=
           | .binding name => if binds name then some (.identity (SpecRealm.hostName name), s, talks) else none
           | .property (.embedder "console") "log" => some (.identity consoleLog, s, talks)
           | _ => none
+      bindingValue := fun name (s, talks) => (w.bindingValue name s).map fun (value, s) => (value, s, talks)
       integerElement := fun view index (s, _) => w.integerElement view index s
       hostSet := fun owner key value (s, talks) =>
         (w.hostSet owner key value s).map fun (result, s) => (result, s, talks)

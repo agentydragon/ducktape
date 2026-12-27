@@ -287,6 +287,11 @@ A warning names the first statement it cannot follow if there are statements aft
 [patches to built-ins](../plans/checker_steps.md#patches-to-built-ins) and the
 [example](fixtures/writable_intrinsic/README.md).
 
+The reference run records replacements of standard writable data properties. For example, after
+`const saved = Array; Array = 12345;`, `saved` still calls the constructor, `Array` reads as `12345`, and
+`typeof Array` is `"number"`. A write through an alias changes what a fresh lookup sees, even when the caller
+then throws. See the [global and method replacement tests](tests/runtime/math_member_test.mjs).
+
 The intrinsic Math object's `PI` property is non-writable and non-configurable. The global `Math` binding itself
 is writable, so a fresh lookup can reach a different object.
 

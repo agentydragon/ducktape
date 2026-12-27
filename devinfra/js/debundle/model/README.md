@@ -108,6 +108,19 @@ For example, an alias for `Function.prototype.toString` refers to the same realm
 After replacement, a saved reference calls the original and a fresh lookup calls the replacement, even if
 the embedder gave it the same name. See [the interaction tests](../corejs/Runtime/HostCall/InteractionOrderTest.lean).
 
+### Entry observations and effects
+
+The [checker](../checker/Footprint/Known.lean) must show that the host state is still the entry state
+to use an entry observation. A world may replace a binding as a side effect of a getter or call.
+[`admits_effectful_replacement`](../corejs/HostContract/Admission.lean) gives an example including a throwing call.
+
+The CLI also runs a particular [reference realm](../corejs/HostContract/Premises.lean). It owns its
+initialized data slots. Services can change their private state, but writes to those slots go through
+the evaluator, including callbacks requested by a service. The [reference dispatcher](../corejs/Runtime/HostCall/Dispatch.lean)
+declines opaque code. A recording that silently changes a separate copy of a realm slot cannot represent
+that effect: it must request the write or callback, or stop. A successful reference execution witnesses
+one world; it does not supply answers to the proof for other worlds.
+
 ## `Reflect.get`
 
 [`test262_proxy_get_test`](BUILD.bazel) covers trap arguments and receiver,

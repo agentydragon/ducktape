@@ -228,17 +228,18 @@ test("Object keeps the resolved defineProperty even if a later argument replaces
   );
 });
 
-test("the intrinsic identity supplies no host write or other method conversion", () => {
-  check(
-    `
+test("a converted replacement keeps its identity after the original method is restored", () => {
+  check(`
     const original = convert.defineProperty;
     convert.defineProperty = function defineProperty() { return 23; };
     const changed = convert(Object.defineProperty);
+    if (changed === original || changed !== convert.defineProperty || changed() !== 23) throw 1;
     convert.defineProperty = original;
-    if (changed === original || changed() !== 23) throw 1;
-  `,
-    { refusal: "an object is written to a property of host value %Object%" }
-  );
+    if (Object.defineProperty !== original || changed() !== 23) throw 2;
+  `);
+});
+
+test("converting an unsupported method stops startup", () => {
   check(
     `
     const other = convert.getOwnPropertyDescriptor;

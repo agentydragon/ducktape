@@ -38,7 +38,7 @@ private def run (input : Json) : Except String Json := do
     (profile := .openWorldReferences)
   match Machine.runProgram (NodeGlobals.extend world) [] 300 decoded.program with
   | .ok _ state =>
-    unless state.world.state.1.isEmpty do throw "unfinished own enumeration request"
+    unless state.world.state.base.1.isEmpty do throw "unfinished own enumeration request"
     return Json.mkObj [("out", toJson state.out)]
   | .unknown reason _ => return Json.mkObj [("unknown", toJson reason.message)]
   | .throw _ _ => throw "own enumeration fixture threw"

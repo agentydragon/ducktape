@@ -85,18 +85,19 @@ def main : IO Unit := do
     "normal"
   -- Only a modification breaks the promise: deleting an absent key changes nothing.
   check "delete Object.prototype.absent" [.expr (.delete objectPrototype (key "absent"))] "normal"
+  let unsupported := "unknown: unsupported inherited global lookup after Object.prototype write: test-root-key"
   checkRoot "allow an unrelated own property" "" [editRoot "other", observeRoot "other"] "normal"
-  checkRoot "preserve an absent key on direct write" "" [editRoot "locked"] "violated test-root-key"
+  checkRoot "preserve an absent key on direct write" "" [editRoot "locked"] unsupported
     [observeRoot "locked"]
   checkRoot "preserve the null prototype link" ""
-    [.expr (.prim .setPrototypeOf [objectPrototype, .prim .create [.null]])] "violated test-root-key"
+    [.expr (.prim .setPrototypeOf [objectPrototype, .prim .create [.null]])] unsupported
   checkRoot "allow unrelated writes from opaque code" "other"
     [.expr (.call (.host (.embedder "writeRoot")) [objectPrototype]), observeRoot "other"] "normal"
   checkRoot "preserve an absent key from opaque request writes" "locked"
-    [.expr (.call (.host (.embedder "writeRoot")) [objectPrototype])] "violated test-root-key" [observeRoot "locked"]
+    [.expr (.call (.host (.embedder "writeRoot")) [objectPrototype])] unsupported [observeRoot "locked"]
   let callback := Expr.func (.mk (.fixed "") .normal false [] [editRoot "locked"])
   checkRoot "preserve an absent key when opaque code calls back" ""
-    [.expr (.call (.host (.embedder "invoke")) [callback])] "violated test-root-key" [observeRoot "locked"]
+    [.expr (.call (.host (.embedder "invoke")) [callback])] unsupported [observeRoot "locked"]
   let setter := Expr.func (.mk (.fixed "") .normal false ["value"]
     [.expr (.assign (.member (.var "root") (key "locked")) (.var "value"))])
   checkRoot "preserve an absent key when a setter writes through an alias" ""
@@ -104,6 +105,6 @@ def main : IO Unit := do
       .decl .const "receiver" (.obj []),
       .expr (.prim .defineProperty [.var "receiver", key "entry", .obj [.init (key "set") setter]]),
       .expr (.assign (.member (.var "receiver") (key "entry")) (.num 1))]
-    "violated test-root-key" [observeRoot "locked"]
+    unsupported [observeRoot "locked"]
 
 end

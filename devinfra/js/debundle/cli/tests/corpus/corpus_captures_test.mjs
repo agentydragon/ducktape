@@ -104,10 +104,7 @@ for (const entry of ["write.mjs", "entry.mjs", ...indirect]) {
 }
 
 test("a callback replaces Object.defineProperty before the capture", () => {
-  const { entry, out } = runSpec("captures_intrinsic", {
-    ...startup,
-    preview: { reason: "an object is written to a property of host value %Object%" },
-  });
+  const { entry, out } = runSpec("captures_intrinsic", startup);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     assert.deepEqual(observeModule(file).exports, { result: 7, same: true });
   }

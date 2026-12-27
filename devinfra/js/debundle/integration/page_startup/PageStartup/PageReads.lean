@@ -25,7 +25,7 @@ def startupFacts := HostPromise.premisesFor promises
 
 /-- Apply the selected Window observations and the page's host promises to the underlying world. -/
 @[expose] def startupWorld (window : WindowEnvironment) (base : World) : World :=
-  startupFacts.specialize (window.specialize base)
+  startupFacts.startupWorld (window.startupWorld base)
 
 end PageStartup
 

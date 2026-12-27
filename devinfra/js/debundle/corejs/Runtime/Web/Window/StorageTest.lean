@@ -8,7 +8,7 @@ public section
 open CoreJS
 
 private def world (initial : WindowStorage.State) : World :=
-  WindowStorage.premises.specialize {
+  WindowStorage.premises.startupWorld {
     σ := WindowStorage.State
     init := initial
     step := fun name receiver args state => ((World.probe.step name receiver args ()).1, state)

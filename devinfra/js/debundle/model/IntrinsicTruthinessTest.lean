@@ -9,7 +9,7 @@ public section
 open CoreJS
 
 private def standard : World :=
-  HostPremises.ecmascript.specialize ECMAScriptStartup.world
+  HostPremises.ecmascript.startupWorld ECMAScriptStartup.world
 
 private def evaluate (expr : Expr) :=
   CoreJS.ModelTest.runExpr 100 ⟨[], .undef, none⟩ expr (initialState standard 0 [])

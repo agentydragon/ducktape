@@ -116,7 +116,9 @@ theorem writeObj.keeps {a : Addr} {f : Obj → Obj} (h : V a.region) (hf : Visib
     unfold writeObj
     split
     · trivial
-    · exact (modifyObj.keeps h (fun o ho => (hf o ho).withWrite) s inv).2
+    · split
+      · trivial
+      · exact (modifyObj.keeps h (fun o ho => (hf o ho).withWrite) s inv).2
 
 theorem alloc.keeps {o : Obj} (h : Visible V o) : Keeps (W := W) V (alloc o) (alloc o) :=
   .rfl' fun s inv => by
