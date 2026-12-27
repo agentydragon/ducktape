@@ -84,6 +84,12 @@ test("a fresh Math lookup cannot move ahead of a call that replaces the global",
   });
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
+
+  // Check the reference run too. Only the saved receiver has the intrinsic constant.
+  writeFileSync(source, program + "if (saved.PI !== 3.141592653589793 || Math.PI !== 7 || saved === fresh) throw 1;");
+  const safe = run({ host: standardBuiltins, selectors: [binding("saved")], expectedExit: 0, source, owner: "saved" });
+  assert.equal(safe.verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(observeModule(path.join(safe.out, "entry.mjs")).exports.result, [Math.PI, 7, false]);
 });
 
 test("ecmascript offers no Math.E read", () => {
