@@ -72,11 +72,9 @@ def integerIndex : PropertyKey → IntegerIndex
       let i := n.toUInt64.toNat
       if Float.ofNat i == n then .candidate i else .invalid
 
-/-- Classify strict deletion from one object and key. Typed-array integer
-indices are unobserved here because their exotic deletion semantics are not
-modeled by the footprint checker. -/
+/-- Classify strict deletion from one object and key. -/
 def Obj.ownDeleteDecision (o : Obj) (key : PropertyKey) : OwnDeleteDecision :=
-  if o.integerView.isSome && (integerIndex key).isCanonical then .unobserved
+  if o.integerView.isSome && (integerIndex key).isCanonical then .integerIndex
   else Property.ownDeleteDecision (o.props.lookup key)
 
 /-- [IsValidIntegerIndex](https://tc39.es/ecma262/#sec-isvalidintegerindex)
@@ -734,7 +732,8 @@ def deleteProp (base key : Val) : M W Val := do
     match o.ownDeleteDecision k with
     | .absent =>
       pure (.bool true)
-    | .unobserved => unknown "deleting an unobserved or exotic own property"
+    | .integerIndex => unknown "deleting an integer-indexed property of a typed array"
+    | .unobserved => unknown "deleting an unobserved own property"
     | .remove =>
       writeObj a fun o => { o with props := o.props.filter (·.1 != k) }
       pure (.bool true)

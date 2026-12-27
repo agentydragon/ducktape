@@ -113,10 +113,10 @@ def Property.configurable : Property → Bool
   | .data _ _ _ c | .accessor _ _ _ c | .named _ _ _ c => c
   | .unobserved => false
 
-/-- The own-property outcome of strict deletion. `.unobserved` also covers
-exotic property behavior the footprint checker cannot inspect. -/
+/-- The own-property outcome of strict deletion. Keep unsupported integer
+indices distinct from properties with unobserved descriptors. -/
 inductive OwnDeleteDecision where
-  | absent | unobserved | remove | reject
+  | absent | unobserved | integerIndex | remove | reject
   deriving DecidableEq, Repr
 
 def Property.ownDeleteDecision : Option Property → OwnDeleteDecision

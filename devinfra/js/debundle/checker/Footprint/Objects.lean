@@ -40,7 +40,7 @@ def deleteProp? (base key : Val) : Search (Run s (fun w => (deleteProp base key 
       (← object? a).bind fun o =>
         match o.ownDeleteDecision k with
         | .absent => return .ret (Val.bool true)
-        | .unobserved => failure
+        | .unobserved | .integerIndex => failure
         | .remove =>
           if own : a.region ≠ 0 then do
             let f := fun (o : Obj) => { o with props := o.props.filter (·.1 != k) }
