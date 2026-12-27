@@ -106,7 +106,7 @@ def quietResume (r : Ret) : Frame → Bool
   | .membersCons _ | .labelScope _ | .labelContinue _ | .throwStmt | .catch .. | .finally .. | .afterFinally _ | .stmtsRest .. => true
   | .propKey _ _ (.init ..) => true
   | .bindStmt .. | .unitNormal | .bindDefault .. | .bindPropsRest .. | .loopUpdate .. => true
-  | .condTest .. | .iteTest .. | .loopTest .. | .logicalLeft .. => hostless r
+  | .logicalLeft .. => hostless r
   | .unaryOperand op => match r with | .val v => plainOperand op v | _ => false
   | .binaryRight op x => match r with | .val y => plainOperands op x y | _ => false
   | .argHead _ spread _ => !spread
@@ -152,16 +152,7 @@ local macro "blind" : tactic => `(tactic|
 
 theorem blind_resume {w : World} {r : Ret} {f : Frame} (ok : quietResume r f = true) (h₀ : Hooks World.probe)
     (h : Hooks w) : Blind (resume h₀ r f) (resume h r f) := by
-  have test {v : Val} (hv : hostless (.val v) = true) :
-      toBoolean v w.hostObject = toBoolean v World.probe.hostObject :=
-    toBoolean_local (by simpa [hostless] using hv) _ _
   cases f with
-  | condTest | iteTest | loopTest =>
-    cases r with
-    | val v =>
-      simp only [resume, Ret.val?, pure_bind, test ok]
-      blind
-    | _ => cases ok
   | logicalLeft env op b =>
     cases r with
     | val v =>
@@ -412,6 +403,34 @@ private def afterBody? (n : Nat) (env : Env) (fresh : List Name) (test update : 
       (m := fun w => (pure (.expr env test, [.loopPostTest env fresh test update body post]) : M w Next))
       (fun _ => Run.ofBlind fun _ => blind_pure _) (fun _ => advance? env fresh test update body post)).cast fun _ _ _ _ => rfl
 
+private def truth? (v : Val) : Search (Run s (fun w => (lift (toBoolean v w.hostObject) : M w Bool))) :=
+  if plain : Val.isHost v = false then
+    Run.ofBlind fun w => by rw [toBoolean_local plain w.hostObject World.probe.hostObject]; exact blind_lift _
+  else failure
+
+private def compose {α β : Type} {m : ∀ w, M w α} {g : ∀ w, α → M w β}
+    (first : Search (Run s m))
+    (next : ∀ (v : α) {s : Probe}, Search (Run s (fun w => g w v))) :
+    Search (Run s (fun w => m w >>= g w)) := do
+  (← first).bind fun v => next v
+
+private def operand? (r : Ret) : Search (Run s (fun w => (r.val? : M w Val))) :=
+  Run.ofBlind fun _ => blind_val r
+
+/-- Follow the evaluator equation itself. The bind rule introduces the actual result of the
+previous operation, and the conditional rule runs only the selected arm. Unsupported
+equations give no footprint. -/
+private def deriveResume? (n : Nat) (r : Ret) (f : Frame) (s : Probe) :
+    Search (Run s (fun w => resume (Machine.hooks w n) r f)) := by
+  cases f <;> first
+    | (dsimp only [resume]
+       with_reducible
+         refine compose (operand? _) (fun _ {_} => ?_)
+         refine compose (truth? _) (fun _ {_} => ?_)
+         refine Run.branch (fun _ => ?_) (fun _ => ?_)
+       all_goals first | exact advance? _ _ _ _ _ _ | exact Run.ofBlind fun _ => blind_pure _)
+    | exact failure
+
 private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Run s (fun w => resume (Machine.hooks w n) r f)) :=
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
@@ -423,15 +442,6 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
         (g := fun w env => (pure (.loop env fresh test update body post, []) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .loopBody env fresh test update body post, .flow flow => afterBody? n env fresh test update body post flow
-    | .loopPostTest env fresh test update body post, .val v =>
-      if plain : Val.isHost v = false then do
-        let cond : Run s (fun w => (lift (toBoolean v w.hostObject) : M w Bool)) ←
-          Run.ofBlind fun w => by rw [toBoolean_local plain w.hostObject World.probe.hostObject]; exact blind_lift _
-        return (← cond.bind (g := fun w again =>
-          (if again then loopAdvance env fresh test update body post else give (.flow .normal) : M w Next))
-          fun _ => Run.branch (fun _ => advance? env fresh test update body post)
-            (fun _ => Run.ofBlind fun _ => blind_pure _)).cast fun _ _ _ _ => rfl
-      else failure
     | .fieldValue env a key init rest, .val v =>
       if own : a.region ≠ 0 then do
         let install : Run s (fun w => (if !init.installsPrivate then createData a key v else pure () : M w Unit)) ←
@@ -538,7 +548,7 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
         (updated? n env ref inc pre)).cast fun _ _ _ _ => rfl
     | .primArgs p, .vals vs => do
       return (← give? (← hostPrim? answers (fun _ => Machine.call n) p vs)).cast fun _ _ _ _ => rfl
-    | _, _ => failure
+    | f, r => deriveResume? n r f s
 
 /-- Resume with literal data. Bindings, fields and the results of calls may
 still be symbols. -/
