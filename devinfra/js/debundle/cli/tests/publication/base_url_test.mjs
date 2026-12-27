@@ -128,7 +128,10 @@ test("refuse a new module at a path that an absolute import() requests", () => {
 
 const app = hostFlags({ root_url: "/app/" });
 
-for (const [request, status] of [
+for (const [request, status, target = "part.mjs"] of [
+  ['import("//localhost/app/new.mjs")', 1, "new.mjs"],
+  ['import("///app/new.mjs")', 1, "new.mjs"],
+  ['import("//app/new.mjs")', 0, "new.mjs"],
   ['import("file:///app/part.mjs")', 1],
   ['import("FILE://%6Cocalhost/app/p%61rt.mjs?q#f")', 1],
   ['import("file:app/part.mjs")', 1],
@@ -139,7 +142,6 @@ for (const [request, status] of [
   ['import.meta.require("/app/other.mjs")', 0],
 ]) {
   test(`preview and startup agree on an untouched dependency's ${request}`, () => {
-    const target = "part.mjs";
     const { entry, operation, out } = stage(
       'import "./provider.mjs"; export const a = 1;',
       [1],
@@ -154,7 +156,8 @@ for (const [request, status] of [
       const verdict = debundle([...app, ...flags, entry, operation, dir], status);
       assert.equal(verdict.mode, mode);
       if (status === 1) {
-        assert.match(verdict.reason, /`part\.mjs` is requested by import\(\)/);
+        assert.ok(verdict.reason.includes(`\`${target}\` is requested by import()`), verdict.reason);
+        assert.equal(existsSync(dir), false);
       } else {
         assert.equal(verdict.guarantee, "all_outcomes");
         assert.ok(existsSync(path.join(dir, target)));

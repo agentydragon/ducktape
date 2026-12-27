@@ -78,8 +78,10 @@ module cache key alone. A nonlocal authority is not a local path. -/
 private def localFilePath? (request : String) : Option String := do
   let text := String.ofList (((request.toList.dropWhile (·.toNat ≤ 32)).filter
     fun c => c != '\t' && c != '\n' && c != '\r').map fun c => if c == '\\' then '/' else c)
-  guard ((text.take 5).toString.toLower == "file:")
-  let path := (text.drop 5).toString
+  -- A request beginning with // inherits the file: scheme from a file importer.
+  let explicitFile := (text.take 5).toString.toLower == "file:"
+  guard (explicitFile || text.startsWith "//")
+  let path := if explicitFile then (text.drop 5).toString else text
   -- Node parses an explicit scheme as a URL without an importer:
   -- file:lazy.mjs and file:./lazy.mjs both resolve to file:///lazy.mjs.
   unless path.startsWith "/" do return "/" ++ path
