@@ -128,7 +128,7 @@ func TestSessionExecutesAsTheIdentityItsEnvironmentNamedAtCreation(t *testing.T)
 	client := authorityClients(t, queueStore, inventory, hub).component
 	open := func() string {
 		sessionID := uuid.NewString()
-		if _, err := client.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, snapshot.Name, snapshot.UID, named)); err != nil {
+		if _, err := client.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, snapshot.UID, named)); err != nil {
 			t.Fatalf("CreateSession: %v", err)
 		}
 		return sessionID
@@ -194,7 +194,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	createRequest := func(sessionID string) *dispatcherpb.CreateSessionRequest {
-		return nativeCreateRequest(sessionID, ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity)
+		return nativeCreateRequest(sessionID, ownerEnvironment.UID, ownerIdentity)
 	}
 
 	ownerClient := client(owner.URI)

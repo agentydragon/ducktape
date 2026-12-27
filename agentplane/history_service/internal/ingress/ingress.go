@@ -174,11 +174,9 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		}
 		announce = sampler.GetSession()
 		executor := sampler.GetExecutor()
-		placement := announce.GetSpec().GetPlacement()
-		legacy := sessionplacement.Target(placement)
-		if placement.GetCentralSamplerV1() == nil || !sessionplacement.ValidExecutor(executor) ||
-			sessionplacement.TargetUID(placement) != executor.GetTarget().GetUid() ||
-			(legacy != nil && (legacy.GetName() == "" || legacy.GetName() != executor.GetTarget().GetName())) {
+		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil ||
+			!sessionplacement.ValidExecutor(executor) ||
+			sessionplacement.TargetUID(announce.GetSpec().GetPlacement()) != executor.GetTarget().GetUid() {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}
 		if _, err := uuid.Parse(executor.GetTarget().GetUid()); err != nil {
@@ -197,11 +195,11 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return status.Error(codes.PermissionDenied, "a delegating sampler announces a central Session")
 		case identityPusher:
 			environmentUID = caller.environment.UID
-			if host := announce.GetSpec().GetPlacement().GetEnvironmentHosted(); host != nil {
-				if sessionplacement.DestinationUID(host.GetEnvironment(), host.GetEnvironmentUid()) != environmentUID ||
-					(host.GetEnvironment() != nil && host.GetEnvironment().GetName() != caller.environment.Name) {
-					return status.Error(codes.InvalidArgument, "native placement does not match the authenticated host")
-				}
+			// Older streams can omit placement. Check every supplied host before
+			// binding a writer, including streams without a HarnessStore.
+			if host := announce.GetSpec().GetPlacement().GetEnvironmentHosted(); host != nil &&
+				!sessionplacement.MatchesHost(host, environmentUID, caller.environment.Name) {
+				return status.Error(codes.InvalidArgument, "native placement does not match the authenticated host")
 			}
 		}
 	}
@@ -243,8 +241,8 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	c.log = c.log.With("session_id", sessionID)
 	if announce.GetExporterGeneration() != 0 || announce.GetHarnessStoreUid() != "" {
-		host := announce.GetSpec().GetPlacement().GetEnvironmentHosted()
-		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || host == nil || environmentUID == "" {
+		placement := announce.GetSpec().GetPlacement()
+		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || placement.GetEnvironmentHosted() == nil || environmentUID == "" {
 			return status.Error(codes.InvalidArgument, "incomplete native exporter")
 		}
 		if c.service == nil || c.service.Placement == nil {

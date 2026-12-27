@@ -100,9 +100,10 @@ With both UIDs the CLI calls only the Dispatcher. For discovery, use `--sandbox 
 Sandbox UID. The CLI checks the returned name and any reported acting Identity UID before
 submitting just the UIDs. It reports the discovered UID even on a Dispatcher refusal.
 
-Use a Dispatcher that resolves names from live records for creation and the original receipt
-for retries before rolling out this CLI. The Dispatcher checks caller authority and verifies
-any legacy name in a pinned placement. JSON output preserves the returned placement and labels.
+Use a Dispatcher that accepts scalar placement UIDs before rolling out this CLI. The CLI writes
+`environmentUid` for hosted Sessions and `executorEnvironmentUid` for central Sessions. The
+Dispatcher checks both UIDs under the caller's authority. JSON output preserves the returned
+placement and Identity labels.
 After reconciling an uncertain reply, retry with the original UIDs and Session ID. Repeating
 discovery by name could select a replacement Sandbox.
 Send model input separately. For Session reads and turn waits, use

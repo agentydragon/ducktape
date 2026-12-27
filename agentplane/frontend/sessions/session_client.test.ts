@@ -24,7 +24,7 @@ const target = { name: "test", uid: "uid" };
 const placement = {
   kind: {
     case: "environmentHosted",
-    value: { environment: target, harness: Harness.CODEX },
+    value: { environmentUid: target.uid, harness: Harness.CODEX },
   },
 } as const;
 const createPath = "/upstream/app/agentplane.app.AppService/CreateSession";
@@ -67,7 +67,7 @@ it.each([undefined, null, "", "setup"])(
       spec: {
         placement: {
           environmentHosted: {
-            environment: { name: "test", uid: "uid" },
+            environmentUid: "uid",
             harness: "HARNESS_CODEX",
           },
         },
@@ -137,7 +137,7 @@ it.each([
         return create(CreateSessionResponseSchema, {
           session: {
             sessionId,
-            placement: { kind: { case: "environmentHosted", value: { environment: { name: target.name, uid } } } },
+            placement: { kind: { case: "environmentHosted", value: { environmentUid: uid } } },
           },
         });
       }),

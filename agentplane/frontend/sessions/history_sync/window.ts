@@ -6,6 +6,7 @@
  * cut long bodies; a body a view shows is read whole when it is wanted: a completed one with
  * `ReadEventBodies`, a running item's by following the item whole.
  */
+import type { ReadingPosition } from "../../../../util/frontend/transcript/history_viewport";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import type { IBackoff } from "cockatiel";
 
@@ -28,7 +29,7 @@ import {
 } from "../../../history_service/api/history_service_pb";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
 import { ThreadFold } from "../fold/thread_fold";
-import type { SavedEvents, ThreadCache } from "../thread_cache";
+import type { SavedEvents, SavedRange, ThreadCache } from "../thread_cache";
 import { bodyText, isDelta, itemOf, utf8Bytes, viewFilter, VIEW_KINDS, withBodyText } from "./view";
 
 /** History's reads, as a window makes them. */
@@ -76,18 +77,14 @@ export type Opening =
   /** Reading a page back from the tail of a listing, then following on from it. */
   | { case: "tail"; through: bigint }
   /** Folding saved Events at once, then following on from where they end. */
-  | { case: "resume"; saved: SavedEvents };
+  | { case: "resume"; saved: SavedEvents; tail?: bigint };
 
 /** Where a window opens, given the Session's newest turns and what this reader saved of it. */
 export function opening(listing: ListSessionTurnsResponse, saved: SavedEvents | null): Opening {
   const entries = (turn: ListSessionTurnsResponse["turns"][number]) =>
     turn.counts.reduce((total, count) => (STREAMED_KINDS.has(count.kind) ? total : total + count.count), 0n);
   if (saved !== null && BigInt(saved.through) <= listing.throughCursor) {
-    const through = BigInt(saved.through);
-    const newer = listing.turns.filter((turn) => turn.firstCursor > through);
-    // A listing of only newer turns may leave out more of them.
-    if (newer.length < listing.turns.length && newer.reduce((total, turn) => total + entries(turn), 0n) <= OPEN_ENTRIES)
-      return { case: "resume", saved };
+    return { case: "resume", saved, tail: listing.throughCursor };
   }
   const { turns } = listing;
   if (turns.length === 0) return { case: "follow", afterCursor: 0n };
@@ -145,7 +142,41 @@ export class HistoryWindow extends Listeners {
   readonly #sessionId: string;
   readonly #reads: HistoryReads;
   readonly #cache: ThreadCache | null;
-  readonly #fold: ThreadFold;
+  #fold: ThreadFold;
+  readonly position: ReadingPosition = {};
+  #earlier: SavedRange[] = [];
+  #checking = false;
+  #preview: ThreadFold | null = null;
+
+  get previousRows(): readonly ThreadEntity[] | null {
+    const saved = this.#earlier[0];
+    if (!saved || !this.#preview) return null;
+    return this.#preview.rows.filter((row) => row.revisionCursor >= BigInt(saved.start));
+  }
+
+  get hasPrevious(): boolean {
+    return this.#earlier.length > 0;
+  }
+
+  togglePrevious = (): void => {
+    const saved = this.#earlier[0];
+    if (!saved) return;
+    if (this.#preview) {
+      delete this.position.anchor;
+      this.#preview = null;
+    } else {
+      this.#preview = new ThreadFold(this.#sessionId);
+      this.#restore(this.#preview, saved);
+    }
+    this.#publish();
+  };
+
+  #restore(fold: ThreadFold, saved: SavedRange): void {
+    fold.add(
+      saved.entries.map((b) => fromBinary(EventEntrySchema, b)),
+      saved.cuts.map((b) => fromBinary(BodyCutSchema, b))
+    );
+  }
   // Every entry the view selects from #start through #through is held. Held entries below
   // #start are context for the ones above it.
   #start: bigint;
@@ -205,15 +236,14 @@ export class HistoryWindow extends Listeners {
         break;
       case "resume": {
         const { saved } = start;
-        this.#fold.add(
-          saved.entries.map((bytes) => fromBinary(EventEntrySchema, bytes)),
-          saved.cuts.map((bytes) => fromBinary(BodyCutSchema, bytes))
-        );
+        this.#earlier = saved.earlier?.slice() ?? [];
+        this.#restore(this.#fold, saved);
         this.#start = BigInt(saved.start);
         this.#through = BigInt(saved.through);
         this.#olderAvailable = saved.olderAvailable;
         this.#shown = true;
-        this.#follow();
+        if (start.tail !== undefined && start.tail - this.#through > BigInt(PAGE)) void this.#checkTail(start.tail);
+        else this.#follow();
         break;
       }
     }
@@ -286,7 +316,7 @@ export class HistoryWindow extends Listeners {
 
   /** The referenced body as far as it has come, and why reading the rest failed. */
   payload(reference: ThreadPayloadReference): { body: string | null; error: string | null } {
-    const text = this.#fold.body(reference);
+    const text = this.#fold.body(reference) ?? this.#preview?.body(reference) ?? null;
     const cut = this.#fold.cut(reference);
     return {
       // A body cut to nothing has not come at all.
@@ -326,18 +356,20 @@ export class HistoryWindow extends Listeners {
   /** Stops following the thread; what it holds stays, until `resume` or `close`. */
   suspend(): void {
     if (this.#suspended || this.#closed) return;
+    this.#checking = false;
     this.#suspended = true;
     this.#stop();
     this.#saveNow();
   }
 
   /** Follows on from where the window stopped; its rows are behind until it catches up again. */
-  resume(): void {
+  resume(checkTail = false): void {
     if (!this.#suspended || this.#closed) return;
     this.#suspended = false;
     this.#caughtUp = false;
     this.#catchingUp = { phase: "connecting", since: Date.now() };
-    if (!this.#openingTail) this.#follow();
+    if (checkTail && this.#shown && !this.position.anchor && !this.#error) void this.#checkTail();
+    else if (!this.#openingTail) this.#follow();
     else if (!this.#failedReads.includes(this.#openTail)) void this.#attempt(this.#openTail);
     void this.#readBodies();
     for (const ids of this.#interruptedCommands.splice(0)) this.#readCommands(ids);
@@ -359,7 +391,46 @@ export class HistoryWindow extends Listeners {
     this.#aborts = new AbortController();
   }
 
+  // Keep the old rows readable until the bounded replacement is in hand. A reader
+  // who scrolls up while either request is in flight keeps the original window.
+  async #checkTail(tail?: bigint): Promise<void> {
+    const { signal } = this.#aborts;
+    this.#checking = true;
+    try {
+      const through = tail ?? (await this.#reads.listSessionTurns(this.#sessionId, signal)).listing.throughCursor;
+      if (signal.aborted || this.position.anchor || through - this.#through <= BigInt(PAGE)) return;
+      const page = await this.#readBefore(through + 1n, signal);
+      if (signal.aborted || this.position.anchor || this.#loadingOlderSince !== null) return;
+      const first = page.entries[0];
+      // The filtered tail may already overlap the held range. Following then
+      // preserves whole bodies and applies any settlements to the held data.
+      if (!first || first.cursor <= this.#through + 1n || page.entries.length < PAGE) return;
+      this.#preview = null;
+      this.#earlier = [this.#range(), ...this.#earlier].slice(0, 7);
+      this.#fold = new ThreadFold(this.#sessionId);
+      this.#holdsWindow = false;
+      this.#start = first.cursor;
+      this.#through = through;
+      this.#olderAvailable = true;
+      this.#hold(page);
+      const selected = [...this.#commands];
+      this.#commands.clear();
+      this.selectCommands(selected);
+      this.#followed.clear();
+      this.#changed();
+      await this.#attempt(() => this.#completeItems(page));
+    } catch (error) {
+      if (!signal.aborted) console.warn("Could not check the latest Session page; resuming from cache", error);
+    } finally {
+      if (!signal.aborted) {
+        this.#checking = false;
+        this.#follow();
+      }
+    }
+  }
+
   #follow(): void {
+    if (this.#checking) return;
     this.#replacing = this.#stopStream !== null;
     this.#stopStream?.();
     this.#stopStream = this.#reads.followSession(() => this.#followRequest(), {
@@ -412,6 +483,7 @@ export class HistoryWindow extends Listeners {
         this.#fold.drop(frame.value.ranges);
         break;
       case "removed":
+        this.#forgetRemoved([frame.value]);
         this.#fold.drop([frame.value]);
         break;
       case "reconnectRequired":
@@ -428,9 +500,8 @@ export class HistoryWindow extends Listeners {
   }
 
   // Reads the page of entries before `before`, and the earlier entries of items it continues.
-  async #page(before: bigint): Promise<void> {
-    const { signal } = this.#aborts;
-    const page = await this.#reads.readSessionEvents(
+  #readBefore(before: bigint, signal: AbortSignal): Promise<ReadSessionEventsResponse> {
+    return this.#reads.readSessionEvents(
       {
         sessionId: this.#sessionId,
         select: { case: "beforeCursor", value: before },
@@ -440,11 +511,33 @@ export class HistoryWindow extends Listeners {
       },
       signal
     );
+  }
+
+  async #page(before: bigint): Promise<void> {
+    const { signal } = this.#aborts;
+    const page = await this.#readBefore(before, signal);
     signal.throwIfAborted();
     this.#hold(page);
     const [first] = page.entries;
     if (first !== undefined) this.#start = first.cursor;
     this.#olderAvailable = page.entries.length >= PAGE && this.#start > 1n;
+    // Only join when page coverage reaches a saved range, never on the
+    // strength of a context entry or an item lookup inside a hole.
+    while (this.#earlier.length && BigInt(this.#earlier[0].through) >= this.#start - 1n) {
+      const saved = this.#earlier.shift()!;
+      this.#preview = null;
+      this.#restore(this.#fold, saved);
+      this.#fold.drop(page.settlements.flatMap((s) => s.ranges));
+      if (BigInt(saved.start) <= this.#start) {
+        this.#start = BigInt(saved.start);
+        this.#olderAvailable = saved.olderAvailable;
+      }
+    }
+    await this.#completeItems(page);
+  }
+
+  async #completeItems(page: ReadSessionEventsResponse): Promise<void> {
+    const { signal } = this.#aborts;
     // An item continued into the page comes as its ItemStarted: read its earlier entries.
     const started = new Map(
       (page.context?.entries ?? []).flatMap((entry) =>
@@ -493,7 +586,17 @@ export class HistoryWindow extends Listeners {
     }
   }
 
+  // An archived range can also hold context below its start. Invalidate the
+  // entire snapshot on cleanup so a later merge cannot restore removed data.
+  #forgetRemoved(removed: ReadSessionEventsResponse["removed"]): void {
+    if (!removed.length || !this.#earlier.length) return;
+    const previous = this.#earlier[0];
+    this.#earlier = this.#earlier.filter((range) => !removed.some((r) => r.first <= BigInt(range.through)));
+    if (this.#earlier[0] !== previous) this.#preview = null;
+  }
+
   #hold(page: ReadSessionEventsResponse): void {
+    this.#forgetRemoved(page.removed);
     this.#fold.drop([...page.removed, ...page.settlements.flatMap((settled) => settled.ranges)]);
     this.#fold.add([...(page.context?.entries ?? []), ...page.entries], [...(page.context?.cuts ?? []), ...page.cuts]);
   }
@@ -608,13 +711,17 @@ export class HistoryWindow extends Listeners {
     window.clearTimeout(this.#save);
     this.#save = undefined;
     if (this.#cache === null || !this.#shown || this.#closed) return;
-    void this.#cache.save({
+    void this.#cache.save({ ...this.#range(), earlier: this.#earlier });
+  }
+
+  #range(): SavedRange {
+    return {
       entries: this.#fold.entries.map((entry) => toBinary(EventEntrySchema, entry)),
       cuts: this.#fold.cuts.map((cut) => toBinary(BodyCutSchema, cut)),
       start: String(this.#start),
       through: String(this.#through),
       olderAvailable: this.#olderAvailable,
-    });
+    };
   }
 
   #publish(): void {

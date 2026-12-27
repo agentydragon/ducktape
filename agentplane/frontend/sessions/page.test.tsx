@@ -406,7 +406,7 @@ it("keeps central Session Langfuse links filtered by Session ID", async () => {
             kind: {
               case: "centralSamplerV1",
               value: {
-                executorEnvironment: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" },
+                executorEnvironmentUid: "20000000-0000-4000-8000-000000000001",
               },
             },
           },
@@ -1313,7 +1313,7 @@ it.each([
         kind: {
           case: "centralSamplerV1",
           value: {
-            executorEnvironment: { name: THREAD.summary.environmentName!, uid: COMMAND_TARGET.environmentUid },
+            executorEnvironmentUid: COMMAND_TARGET.environmentUid,
           },
         },
       },

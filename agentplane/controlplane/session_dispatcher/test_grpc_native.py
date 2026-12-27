@@ -446,9 +446,7 @@ async def test_invalid_launch_never_creates(
         session_pb2.SessionSpec(),
         session_pb2.SessionSpec(
             placement=session_pb2.SessionPlacement(
-                environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                    environment=session_pb2.ExactEnvironment(), harness=session_pb2.HARNESS_CODEX
-                )
+                environment_hosted=session_pb2.EnvironmentHostedPlacement(harness=session_pb2.HARNESS_CODEX)
             ),
             model="m",
         ),

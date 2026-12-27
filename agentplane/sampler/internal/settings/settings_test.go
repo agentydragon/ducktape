@@ -66,8 +66,7 @@ func ingressConnection(c *samplerconfig.Settings) *samplerconfig.Connection {
 
 func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 	for name, mutate := range map[string]func(*samplerconfig.Settings){
-		"fixture":             func(*samplerconfig.Settings) {},
-		"no legacy namespace": func(c *samplerconfig.Settings) { c.EnvironmentNamespace = nil },
+		"fixture": func(*samplerconfig.Settings) {},
 		"History and Gateway over the central Sampler SVID": func(c *samplerconfig.Settings) {
 			useGateway(c)
 			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
@@ -126,8 +125,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		field  string // "" for message-level rules
 		rule   string
 	}{
-		{"invalid namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String("Upper") }, "environment_namespace", "string.pattern"},
-		{"long namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String(strings.Repeat("a", 64)) }, "environment_namespace", "string.max_len"},
 		{"empty platform guide", func(c *samplerconfig.Settings) { c.PlatformInstructions = proto.String(" \n\t") }, "platform_instructions", "string.pattern"},
 		{"empty health listener", func(c *samplerconfig.Settings) { c.HealthListen = proto.String("") }, "health_listen", "string.pattern"},
 		{"missing TLS listener", func(c *samplerconfig.Settings) { c.Rpc = nil }, "rpc", "required"},
@@ -743,6 +740,7 @@ func TestLoadSettingsReadsTheFile(t *testing.T) {
 	if err := json.Unmarshal(encoded, &document); err != nil {
 		t.Fatal(err)
 	}
+	document["environment_namespace"] = "old-deployment"
 	document["future_setting"] = map[string]any{"mode": "newer"}
 	encoded, err = json.Marshal(document)
 	if err != nil {
@@ -757,7 +755,7 @@ func TestLoadSettingsReadsTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], testsupport.ResponsesModel()) {
+	if got.GetHealthListen() != ":8081" || !proto.Equal(got.Settings, config) {
 		t.Fatalf("loaded %v", got.Settings)
 	}
 }

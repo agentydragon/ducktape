@@ -513,6 +513,55 @@ async def open_paged_history(page: Page, app: AgentplaneFixture, earlier: list[s
     return history
 
 
+async def test_return_to_reading_position(view: VisualPage, app: AgentplaneFixture) -> None:
+    page = view.page
+    initial = [f"Message {n}" for n in range(150)]
+    await app.paged_history([], initial)
+    await app.mount_thread(RUNNING_THREAD)
+    history = history_of(page)
+    await expect(history.get_by_text(initial[-1], exact=True)).to_be_in_viewport()
+    await history.hover()
+    await wheel(page, -1200)
+    await expect(history).to_have_attribute("data-scroll-mode", "reading")
+    await frames(page)
+    message = history.get_by_text(initial[100], exact=True)
+    await expect(message).to_be_in_viewport()
+    offset = await message.evaluate("node => node.getBoundingClientRect().top")
+    route = await page.evaluate("location.hash")
+    await page.evaluate("location.hash = '/'")
+    await expect(history).to_have_count(0)
+    await app.paged_history([], initial + [f"New {n}" for n in range(500)])
+    await page.evaluate("route => location.hash = route", route)
+    await expect(message).to_be_in_viewport()
+    await expect(history).to_have_attribute("data-layout-settled", "true")
+    assert await message.evaluate("node => node.getBoundingClientRect().top") == pytest.approx(offset, abs=1)
+    await view.capture(name="returned-reading")
+    await history.get_by_role("button", name="Jump to latest").click()
+    await expect(history.get_by_text("New 499", exact=True)).to_be_in_viewport()
+
+
+async def test_return_across_history_gap(view: VisualPage, app: AgentplaneFixture) -> None:
+    page = view.page
+    initial = [f"Before leaving {n}" for n in range(100)]
+    await app.paged_history([], initial)
+    await app.mount_thread(RUNNING_THREAD)
+    history = history_of(page)
+    await expect(history.get_by_text(initial[-1], exact=True)).to_be_in_viewport()
+    route = await page.evaluate("location.hash")
+    await page.evaluate("location.hash = '/'")
+    await expect(history).to_have_count(0)
+    latest = [f"While away {n}" for n in range(500)]
+    await app.paged_history([], initial + latest)
+    await page.evaluate("route => location.hash = route", route)
+    await expect(history.get_by_text(latest[-1], exact=True)).to_be_in_viewport()
+    await view.capture(name="returned-latest")
+    await page.get_by_role("button", name="Jump to where I left off").click()
+    await expect(history.get_by_text(initial[-1], exact=True)).to_be_in_viewport()
+    await view.capture(name="returned-previous")
+    await page.get_by_role("button", name="Jump to latest").click()
+    await expect(history.get_by_text(latest[-1], exact=True)).to_be_in_viewport()
+
+
 async def expect_earlier_rows_committed(page: Page, since: float) -> None:
     await page.wait_for_function(
         """since => {

@@ -420,7 +420,7 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
         )
         assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
         waiting = await session_until(stub, session, lambda row: row.status.reason == "sandbox_operator_requested_stop")
-        assert waiting.placement.environment_hosted.environment.uid == uid
+        assert waiting.placement.environment_hosted.environment_uid == uid
         assert created.session.placement_generation == waiting.placement_generation == 1
         assert not waiting.status.HasField("harness_ready")
         assert waiting.status.delivery_blocker.kind == lifecycle_pb.DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP

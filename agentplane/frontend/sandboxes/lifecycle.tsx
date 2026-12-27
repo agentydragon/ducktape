@@ -18,7 +18,7 @@ import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { SuspensePlaceholder } from "../ui/placeholder";
 import { deleteIdentity, type DeleteOutcome } from "../identities/client";
-import { sessionEnvironment } from "../sessions/client";
+import { sessionEnvironmentUid } from "../sessions/client";
 import { listIdentitySessions } from "../sessions/session_client";
 import { identityOrigin } from "../identities/origin";
 import { remainingIdentityReferences } from "../identities/references";
@@ -196,12 +196,8 @@ export function ConfirmDelete({
 
   function blockingSessions(listed: Session[]) {
     return listed.filter((session) => {
-      const environment = sessionEnvironment(session);
-      return (
-        environment?.uid === target.uid &&
-        (!environment.name || environment.name === target.name) &&
-        session.status?.admission !== Admission.CLOSED
-      );
+      const environment = sessionEnvironmentUid(session);
+      return environment === target.uid && session.status?.admission !== Admission.CLOSED;
     });
   }
   const blockers = sessions && blockingSessions(sessions);

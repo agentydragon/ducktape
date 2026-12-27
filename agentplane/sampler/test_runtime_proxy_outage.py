@@ -165,8 +165,7 @@ async def _start_live_read(
     workspace.mkdir()
     release = workspace / "release"
     request = create_request(workspace)
-    request.spec.placement.central_sampler_v1.executor_environment.name = sandbox.name
-    request.spec.placement.central_sampler_v1.executor_environment.uid = sandbox.uid
+    request.spec.placement.central_sampler_v1.executor_environment_uid = sandbox.uid
     session_id = request.session_id
     await create_and_wait(stack.dispatcher, request.spec, sandbox.execution_identity, session_id=session_id)
     await admitted(

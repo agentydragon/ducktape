@@ -6,7 +6,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { EnvironmentRef } from "../sandboxes/client";
-import { SessionPlacementSchema, SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
+import { SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
 import type { Session } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 
 /** Submit once; an uncertain response is reconciled by the caller-minted Session ID. */
@@ -17,15 +17,12 @@ export async function createSession(
   spec: SessionSpec,
   setupScript?: string | null
 ): Promise<Session> {
-  // The form overrides preset scalars, but placement must omit empty rollout
-  // fields so older app servers can still parse the JSON.
-  const values = toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject;
-  if (spec.placement) values.placement = toJson(SessionPlacementSchema, spec.placement);
   const { session } = await appServiceClient.createSession({
     sessionId,
     environmentUid: target.uid,
     identityUid,
-    spec: values,
+    // The app overlays omitted fields from the Sandbox preset; the form owns every field.
+    spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,
     setupScript: setupScript === undefined ? undefined : fromJson(ValueSchema, setupScript),
   });
   if (!session) throw new Error("App returned no Session");
@@ -35,19 +32,11 @@ export async function createSession(
   const placement = session.placement?.kind;
   const exactTarget =
     placement?.case === "environmentHosted"
-      ? placement.value.environment
-      : placement?.case === "centralSamplerV1"
-        ? placement.value.executorEnvironment
-        : undefined;
-  const uid =
-    placement?.case === "environmentHosted"
       ? placement.value.environmentUid
       : placement?.case === "centralSamplerV1"
         ? placement.value.executorEnvironmentUid
-        : "";
-  if (
-    exactTarget ? uid || exactTarget.name !== target.name || exactTarget.uid !== target.uid : !uid || uid !== target.uid
-  ) {
+        : undefined;
+  if (exactTarget !== target.uid) {
     throw new Error("App acknowledged a different Environment identity");
   }
   return session;

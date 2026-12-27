@@ -51,9 +51,6 @@ protobuf results readable until we decide what agents should see on replay.
   - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
     columns ([baseline](controlplane/session_dispatcher/migrations/00056_baseline.sql)). Rename them in new
     migrations that old and new replicas can both run against.
-  - Decide where History gets Environment names, so `ExactEnvironment.name`
-    (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History
-    asks EnvironmentService when it records each event.
   - Decide one noun, Session or Thread, for the same object across the APIs.
   - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`) wait for protobuf settings adoption: settings
     files are keyed by field name.

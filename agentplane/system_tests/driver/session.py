@@ -32,11 +32,11 @@ class Session:
         history: HistoryServiceClient,
         *,
         session_id: UUID,
-        environment: session_pb2.ExactEnvironment,
+        environment_uid: str,
         cursor: int = 0,
     ) -> None:
-        if not environment.name or not environment.uid:
-            raise ValueError("Session requires an exact Environment name and UID")
+        if not environment_uid:
+            raise ValueError("Session requires an Environment UID")
         self._dispatcher = dispatcher
         self._history = history
         self.session_id = session_id
@@ -62,14 +62,13 @@ class Session:
         """Create the Session; `identity` is the exact Identity incarnation its Sandbox runs as."""
         if spec.placement.WhichOneof("kind") != "environment_hosted":
             raise ValueError("platform Session requires environment-hosted placement")
-        environment = spec.placement.environment_hosted.environment
-        session = cls(dispatcher, history, session_id=session_id, environment=environment)
+        environment_uid = spec.placement.environment_hosted.environment_uid
+        session = cls(dispatcher, history, session_id=session_id, environment_uid=environment_uid)
         with tracer.start_as_current_span(
             "system_test.session.create",
             attributes={
                 "session.id": str(session_id),
-                "sandbox.name": environment.name,
-                "sandbox.uid": environment.uid,
+                "sandbox.uid": environment_uid,
                 "harness": session_pb2.Harness.Name(spec.placement.environment_hosted.harness),
             },
         ):

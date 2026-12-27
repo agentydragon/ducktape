@@ -22,15 +22,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// ResolveRetryNames recovers routing names from an admission owned by this
-// caller. CreateSession still compares the complete admission, including both
-// requested UIDs. A UID-only executor needs no routing name.
-func (s *Store) ResolveRetryNames(ctx context.Context, request *harnesshostpb.CreateSessionRequest, ownerKey string) (*harnesshostpb.CreateSessionRequest, error) {
-	placement := request.GetSpec().GetPlacement()
-	target := placement.GetCentralSamplerV1().GetExecutorEnvironment()
+// ResolveRetryIdentityName recovers a missing execution Identity name only
+// from an admission owned by this caller. CreateSession still checks both UIDs.
+func (s *Store) ResolveRetryIdentityName(ctx context.Context, request *harnesshostpb.CreateSessionRequest, ownerKey string) (*harnesshostpb.CreateSessionRequest, error) {
 	identity := request.GetExecutionIdentity()
-	if placement.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(placement) == "" || identity.GetUid() == "" ||
-		((target == nil || target.Name != "") && identity.Name != "") {
+	if identity.GetUid() == "" || identity.GetName() != "" {
 		return request, nil
 	}
 	if ownerKey == "" {
@@ -48,12 +44,7 @@ func (s *Store) ResolveRetryNames(ctx context.Context, request *harnesshostpb.Cr
 		return nil, err
 	}
 	retry := proto.CloneOf(request)
-	if target != nil && target.Name == "" {
-		retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Name = previous.GetExecutor().GetTarget().GetName()
-	}
-	if identity.Name == "" {
-		retry.ExecutionIdentity.Name = previous.GetExecutionIdentity().GetName()
-	}
+	retry.ExecutionIdentity.Name = previous.GetExecutionIdentity().GetName()
 	return retry, nil
 }
 
@@ -77,16 +68,16 @@ func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
 		legacy.Owner = nil
 		legacy.Target.Namespace = ""
 	}
-	// The first admission owns the executor encoding and journal binding.
-	// Compare across encodings only when one side uses the new UID field.
-	a, b := previous.GetSpec().GetPlacement(), admission.GetSpec().GetPlacement()
-	if (sessionplacement.Target(a) == nil) != (sessionplacement.Target(b) == nil) {
-		if !matchesExecutor(a, left) || !matchesExecutor(b, right) ||
-			!sessionplacement.NormalizeForComparison(a) || !sessionplacement.NormalizeForComparison(b) {
+	// A UID-only retry may omit a historical routing name. Never reconcile
+	// different supplied names, or discard any other executor metadata.
+	if left.Target.Name == "" || right.Target.Name == "" {
+		left.Target.Name, right.Target.Name = "", ""
+	}
+	for _, config := range []*sessionconfig.Configuration{previous, admission} {
+		p := config.GetSpec().GetPlacement()
+		if p.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(p) != config.GetExecutor().GetTarget().GetUid() ||
+			!sessionplacement.SetTargetUID(p, config.GetExecutor().GetTarget().GetUid()) {
 			return false
-		}
-		if left.Target.Name == "" || right.Target.Name == "" {
-			left.Target.Name, right.Target.Name = "", ""
 		}
 	}
 	return proto.Equal(previous, admission)
@@ -95,33 +86,31 @@ func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
 // NewConfiguration derives the durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
 func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
-	placement := request.GetSpec().GetPlacement()
-	environment := placement.GetCentralSamplerV1().GetExecutorEnvironment()
-	uid := sessionplacement.TargetUID(placement)
-	if placement.GetCentralSamplerV1() == nil || uid == "" || (environment != nil && environment.Name == "") {
+	spec := proto.CloneOf(request.GetSpec())
+	p := spec.GetPlacement()
+	uid := sessionplacement.TargetUID(p)
+	if p.GetCentralSamplerV1() == nil || !sessionplacement.SetTargetUID(p, uid) {
 		return nil, protocol.ErrInvalid
 	}
 	return &sessionconfig.Configuration{
-		SessionId: request.GetSessionId(), Spec: proto.CloneOf(request.GetSpec()),
+		SessionId: request.GetSessionId(), Spec: spec,
 		SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
 		Executor: &identitypb.SandboxDestination{
-			Target: &identitypb.EnvironmentTarget{Name: environment.GetName(), Uid: uid},
+			Target: &identitypb.EnvironmentTarget{Uid: uid},
 		},
 	}, nil
-}
-
-func matchesExecutor(placement *sessionpb.SessionPlacement, executor *identitypb.SandboxDestination) bool {
-	legacy := placement.GetCentralSamplerV1().GetExecutorEnvironment()
-	return placement.GetCentralSamplerV1() != nil && sessionplacement.ValidExecutor(executor) &&
-		sessionplacement.TargetUID(placement) == executor.GetTarget().GetUid() &&
-		(legacy == nil || (legacy.Name != "" && legacy.Name == executor.GetTarget().GetName()))
 }
 
 func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Configuration, ownerKey string, api protocol.APIStyle, platformInstructions *string) (*Session, error) {
 	if request == nil || request.GetSessionId() == "" || request.GetSpec() == nil || ownerKey == "" || (platformInstructions != nil && strings.TrimSpace(*platformInstructions) == "") {
 		return nil, protocol.ErrInvalid
 	}
-	if !matchesExecutor(request.GetSpec().GetPlacement(), request.GetExecutor()) {
+	executor := request.GetExecutor()
+	if !sessionplacement.ValidExecutor(executor) {
+		return nil, protocol.ErrInvalid
+	}
+	placement := request.GetSpec().GetPlacement()
+	if placement.GetCentralSamplerV1() == nil || sessionplacement.TargetUID(placement) != executor.GetTarget().GetUid() {
 		return nil, protocol.ErrInvalid
 	}
 	if identity := request.GetExecutionIdentity(); identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
@@ -297,6 +286,10 @@ func Describe(session *Session) (*sampleradminpb.SessionDescription, error) {
 	if spec == nil {
 		return nil, protocol.ErrInvalid
 	}
+	// Describe decodes its own copy. Expose the current wire shape without
+	// changing the immutable admission or its retained executor binding.
+	placement := spec.GetPlacement()
+	sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement))
 	spec.Model, spec.ReasoningEffort = session.Model, session.Effort
 	state := sessionpb.HarnessState_HARNESS_STATE_RUNNING
 	if session.Blocked || session.SetupState == sessionpb.SetupState_SETUP_STATE_RUNNING {

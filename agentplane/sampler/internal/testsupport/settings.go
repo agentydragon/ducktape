@@ -13,8 +13,7 @@ import (
 // Settings returns a fresh configuration with one Responses model and a local executor.
 func Settings() *samplerconfig.Settings {
 	return &samplerconfig.Settings{
-		EnvironmentNamespace: proto.String("fixture"),
-		Models:               map[string]*samplerconfig.Model{"test-model": ResponsesModel()},
+		Models: map[string]*samplerconfig.Model{"test-model": ResponsesModel()},
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String("https://model.invalid"), Auth: BearerAuth("test-credential")},
 		},

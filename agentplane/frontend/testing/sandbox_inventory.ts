@@ -250,7 +250,7 @@ export function visualNativeSpec(harness: Harness, sandboxName: string): Session
     placement: {
       kind: {
         case: "environmentHosted",
-        value: { environment: { name: target.name, uid: target.uid }, harness },
+        value: { environmentUid: target.uid, harness },
       },
     },
     model: harness === Harness.CODEX ? "harness-codex-model" : "harness-claude-model",

@@ -12,7 +12,7 @@ from agentplane.system_tests.vm.trace_contract import _codex_session_uids, _read
 def test_driver_session_create_requires_ready_sandbox_identity() -> None:
     session_create: dict[str, object] = {
         "name": "system_test.session.create",
-        "attributes": {"harness": "HARNESS_CODEX", "sandbox.name": "missing-ready-span"},
+        "attributes": {"harness": "HARNESS_CODEX", "sandbox.uid": "missing-ready-span"},
     }
     with pytest.raises(AssertionError, match="has no ready identity"):
         _codex_session_uids([session_create], {})

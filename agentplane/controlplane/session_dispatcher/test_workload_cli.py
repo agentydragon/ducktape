@@ -111,10 +111,7 @@ async def test_workload_session_binding(
         assert created["sessionId"] == session_id
         retained = await dispatcher.get_session(session_id)
         assert retained.identity == identity
-        # The Dispatcher resolves labels and retains the original placement for older readers.
-        spec.placement.environment_hosted.environment.CopyFrom(
-            session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid)
-        )
+        spec.placement.environment_hosted.environment_uid = sandbox.uid
         assert retained.placement == spec.placement
         assert created["placement"] == MessageToDict(spec.placement)
         assert created["identity"] == MessageToDict(identity)
@@ -125,12 +122,13 @@ async def test_workload_session_binding(
     denied = await cli("session-dispatcher", "create", other_id, *create[3:], denied=True)
     assert denied["error"]["code"] == "PERMISSION_DENIED", denied
     recovered = await cli(*create)
-    # An older spec with the resolved name matches the same receipt. A different name must still conflict.
-    named = await cli(*create[:-1], MessageToJson(spec))
+    # Pinning the same UID in the spec recovers the receipt without discovery.
+    pinned = ("session-dispatcher", "create", session_id, "--identity-uid", identity.uid, "--spec")
+    by_spec = await cli(*pinned, MessageToJson(spec))
     for field in ("sessionId", "identity", "placement", "createdAt"):
-        assert recovered[field] == named[field] == created[field]
-    spec.placement.environment_hosted.environment.name = "wrong-name"
-    conflict = await cli(*create[:-1], MessageToJson(spec), denied=True)
+        assert recovered[field] == by_spec[field] == created[field]
+    spec.placement.environment_hosted.environment_uid = str(uuid4())
+    conflict = await cli(*pinned, MessageToJson(spec), denied=True)
     assert conflict["error"]["code"] == "ALREADY_EXISTS", conflict
     listed = await cli("rpc", "sessions", "ListSessions", '{"limit":50}')
     assert not any(row["sessionId"] == other_id for row in listed["sessions"])

@@ -101,6 +101,7 @@ ts_library(
     name = "history_viewport",
     srcs = ["history_viewport.ts"],
     tsconfig = "//util/frontend:tsconfig",
+    visibility = ["//agentplane/frontend/sessions:__subpackages__"],
     deps = [
         ":history_diagnostics",
         ":history_geometry",

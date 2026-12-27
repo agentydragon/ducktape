@@ -28,7 +28,7 @@ import (
 // worker and publishes them through the same inventory callbacks as the live source.
 type queueRecoveryCatalog struct{ activityCatalog }
 
-func (c *queueRecoveryCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
+func (c *queueRecoveryCatalog) GetEnvironmentSnapshot(_ context.Context, uid string) (EnvironmentSnapshot, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	environment := c.environment
@@ -42,11 +42,11 @@ func (c *queueRecoveryCatalog) GetEnvironmentSnapshot(_ context.Context, name st
 		environment.WakeGeneration = 1
 		environment.Incarnation = "ready-runtime"
 	}
-	return environment, name == environment.Name, nil
+	return environment, uid == environment.UID, nil
 }
 
 func (c *queueRecoveryCatalog) ListEnvironments(ctx context.Context) ([]EnvironmentSnapshot, error) {
-	environment, live, err := c.GetEnvironmentSnapshot(ctx, c.environment.Name)
+	environment, live, err := c.GetEnvironmentSnapshot(ctx, c.environment.UID)
 	if !live || err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func (c *queueRecoveryCatalog) ListEnvironments(ctx context.Context) ([]Environm
 }
 
 func (c *queueRecoveryCatalog) CurrentEnvironmentUIDs(ctx context.Context) (map[string]struct{}, error) {
-	_, live, err := c.GetEnvironmentSnapshot(ctx, c.environment.Name)
+	_, live, err := c.GetEnvironmentSnapshot(ctx, c.environment.UID)
 	uids := map[string]struct{}{}
 	if live {
 		uids[c.environment.UID] = struct{}{}
@@ -63,7 +63,7 @@ func (c *queueRecoveryCatalog) CurrentEnvironmentUIDs(ctx context.Context) (map[
 }
 
 func (c *queueRecoveryCatalog) EnvironmentExists(ctx context.Context, key EnvironmentKey) (bool, error) {
-	environment, live, err := c.GetEnvironmentSnapshot(ctx, key.Name)
+	environment, live, err := c.GetEnvironmentSnapshot(ctx, key.UID)
 	return live && environment.UID == key.UID, err
 }
 
@@ -117,7 +117,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	sessionID, commandID := uuid.NewString(), uuid.NewString()
 	create := func(client dispatcherpb.SessionDispatcherServiceClient, id string) *dispatcherpb.Session {
 		t.Helper()
-		opened, err := client.CreateSession(ctx, nativeCreateRequest(id, environment.Name, environment.UID, identity))
+		opened, err := client.CreateSession(ctx, nativeCreateRequest(id, environment.UID, identity))
 		if err != nil || opened.GetSession().GetStatus().GetMaterialization() != store.SessionWaitingState {
 			t.Fatalf("create waiting Session: %v, %v", opened, err)
 		}

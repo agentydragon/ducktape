@@ -105,6 +105,65 @@ LEFT JOIN public.session s USING (session_id, sandbox_name, sandbox_uid);
 ROLLBACK;
 ```
 
+## Retained executor addresses and Session placements
+
+Before retiring the [namespace and owner readers](../controlplane/environments/SPEC.md#rolling-upgrade-of-environment-addresses)
+or the [nested placement reader](../proto/sessionplacement/target.go), run the
+[census](../sampler/cmd/retained_census/main.go) once per database. Build locally
+without credentials. Run the binary in an authorized environment with `DATABASE_URL`
+set privately to the corresponding read-only database URL for each invocation.
+Do not send database credentials or retained payloads to a build runner.
+
+```sh
+bazelisk build //agentplane/sampler/cmd/retained_census
+census=bazel-bin/agentplane/sampler/cmd/retained_census/retained_census_/retained_census
+# Select the matching DATABASE_URL before each command.
+"$census" session_dispatcher
+"$census" central_sampler
+"$census" sandbox_service
+```
+
+Each run streams one read-only PostgreSQL snapshot with a one-minute deadline.
+It decodes stored protobufs before API normalization and prints only aggregate
+counts. A successful exit means the scan completed. Compare `rows` with the
+expected inventory below. Missing buckets count as zero only for a complete scan.
+
+| Database             | What contributes to `rows`                                                                                          | What to check                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_dispatcher` | Every `session.spec` plus every non-null `creation_spec`, including closed, archived and detached Sessions          | Current placement must match `sandbox_uid`. After handoff the original receipt can pin a different Environment. A null receipt uses the current spec for retries.                 |
+| `central_sampler`    | Every `sampler_session.configuration`, including stopped conversations and missing conversation rows                | `namespace_owner` requires the matching legacy pair. `named_executor` and `uid_executor` omit both. The placement must be central and match the executor UID.                     |
+| `sandbox_service`    | Every `session_history.feed_state` and every `thread_history_summary.attached`, including nulls and sealed journals | Check both copies. The summary can lag. `feed/all/uid_gap` also counts rows with a null, empty or noncanonical Environment UID, even without a snapshot. Do not add it to `rows`. |
+
+Keep the corresponding reader while any `namespace_owner` or `nested` bucket remains,
+including on closed or stopped records. Investigate decode errors, invalid or mixed
+targets, mismatches, missing conversations and UID gaps before drawing conclusions.
+Distinguish absent History snapshots and pre-placement attachments (`no_placement`)
+from UID-only records. A missing Environment name alone is valid after transfer or
+on a new central Session. Never recover a UID from a reused name.
+
+In `sandbox_service`, separate missing Environment pins from missing execution
+Identity pins across **all** retained journals. A writer account UID is neither pin.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+SELECT count(*) AS journals,
+       count(*) FILTER (WHERE nullif(environment_uid, '') IS NULL) AS missing_environment_uid,
+       count(*) FILTER (WHERE nullif(execution_identity_uid, '') IS NULL) AS missing_identity_uid,
+       count(*) FILTER (WHERE nullif(environment_uid, '') IS NULL
+                          AND nullif(environment_name, '') IS NOT NULL) AS name_only
+FROM public.session_history;
+ROLLBACK;
+```
+
+These counts cannot establish replay safety. They do not compare complete creation
+requests, unknown fields, setup bytes, authenticated owners, incarnation or generation
+fences, journal cursors or seals. On isolated fixtures retry the original create after
+handoff, reject a changed UID, and verify a stopped sampler can reopen with its original
+executor and History protection binding. Check retained Action arguments and results,
+Runtime storage, launch files, checkpoints and restartable images separately. Do not
+rewrite receipts, executor bytes or journal pins to clear a count.
+
 ## Actions (actions)
 
 **Paused by the operator on 2026-12-25 (Pacific time).** The [storage decision](task_dag.md#action-result-storage)

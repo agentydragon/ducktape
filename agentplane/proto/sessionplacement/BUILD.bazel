@@ -8,5 +8,6 @@ go_library(
     deps = [
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "@org_golang_google_protobuf//encoding/protowire",
     ],
 )

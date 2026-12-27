@@ -119,7 +119,7 @@ func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
 	}
 }
 
-func TestCentralSamplerPresetUsesExactEnvironmentAsExecutor(t *testing.T) {
+func TestCentralSamplerPresetUsesEnvironmentUIDAsExecutor(t *testing.T) {
 	environment := &environmentpb.EnvironmentDescriptor{
 		Name: "sandbox", Uid: "current-uid",
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
@@ -132,8 +132,8 @@ func TestCentralSamplerPresetUsesExactEnvironmentAsExecutor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := defaults.GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	if got.GetName() != "sandbox" || got.GetUid() != "current-uid" {
+	got := defaults.GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid()
+	if got != "current-uid" {
 		t.Fatalf("central sampler placement lost the Sandbox incarnation: %v", defaults.GetPlacement())
 	}
 }

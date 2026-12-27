@@ -262,19 +262,30 @@ func (i *Inventory) LookupEnvironmentName(uid string) (string, bool, error) {
 	return environment.GetName(), found, nil
 }
 
-func (i *Inventory) GetEnvironmentSnapshot(_ context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
+// GetEnvironmentSnapshot resolves a placement directly even if the watch is behind.
+func (i *Inventory) GetEnvironmentSnapshot(ctx context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
+	environment, found, err := i.byUID(ctx, uid)
+	if err != nil || !found {
+		return dispatcher.EnvironmentSnapshot{}, false, err
+	}
+	return i.environmentSnapshot(environment), true, nil
+}
+
+// Watched uses the synchronized view for worker readiness checks. Authorization
+// and deletion checks still use Inventory's uncached methods.
+type Watched struct{ *Inventory }
+
+func (i Watched) GetEnvironmentSnapshot(_ context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
 	if !i.isSynced() {
 		return dispatcher.EnvironmentSnapshot{}, false, errors.New("Sandbox inventory is not synchronized")
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	// The watch removes a replaced incarnation before it adds its successor, so at most one entry has this name.
-	for _, environment := range i.current {
-		if environment.GetName() == name {
-			return i.environmentSnapshot(environment), true, nil
-		}
+	environment, ok := i.current[uid]
+	if !ok {
+		return dispatcher.EnvironmentSnapshot{}, false, nil
 	}
-	return dispatcher.EnvironmentSnapshot{}, false, nil
+	return i.environmentSnapshot(environment), true, nil
 }
 
 func (i *Inventory) ListEnvironments(context.Context) ([]dispatcher.EnvironmentSnapshot, error) {
@@ -301,16 +312,6 @@ func (i *Inventory) GetEnvironment(ctx context.Context, snapshot dispatcher.Envi
 		return nil, false, errors.New("EnvironmentService answered for another Environment")
 	}
 	return environment, found, err
-}
-
-// GetEnvironmentByUID resolves a placement without relying on a watched name
-// or using a stale same-name replacement to complete the target.
-func (i *Inventory) GetEnvironmentByUID(ctx context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
-	environment, found, err := i.byUID(ctx, uid)
-	if err != nil || !found {
-		return dispatcher.EnvironmentSnapshot{}, false, err
-	}
-	return i.environmentSnapshot(environment), true, nil
 }
 
 func (i *Inventory) byUID(ctx context.Context, uid string) (*environmentpb.EnvironmentDescriptor, bool, error) {

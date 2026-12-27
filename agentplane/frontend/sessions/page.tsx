@@ -6,7 +6,7 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { type ThreadView, attachSession, getThread, sessionEnvironment, summaryEnvironment } from "./client";
+import { type ThreadView, attachSession, getThread, sessionEnvironmentUid, summaryEnvironment } from "./client";
 import { Harness } from "../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
@@ -99,14 +99,12 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const target =
     thread === null || thread.historical
       ? undefined
-      : (sessionEnvironment(thread.session) ?? summaryEnvironment(thread.summary));
+      : thread.session
+        ? sessionEnvironmentUid(thread.session)
+        : summaryEnvironment(thread.summary)?.uid;
   // The top bar and the composer read the one Sandbox row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
-    (candidate) =>
-      thread !== null &&
-      Boolean(target?.uid) &&
-      (!target?.name || candidate.name === target.name) &&
-      candidate.uid === target?.uid
+    (candidate) => thread !== null && Boolean(target) && candidate.uid === target
   );
   const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(sessionsLive));
   // A failed read of the Thread; changes report at their own controls.
@@ -147,7 +145,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
       ? (environment.snapshot?.filter(
           (candidate) =>
             sandboxReady(candidate) &&
-            candidate.uid !== target?.uid &&
+            candidate.uid !== target &&
             (!storeUid || candidate.configuration?.harnessStoreUid === storeUid) &&
             candidate.identityUid === session.identity?.uid &&
             candidate.identityName === session.identity?.name
@@ -168,7 +166,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
           ? "Execution Sandbox is unavailable. Central sampling controls remain available."
           : thread &&
             environment.snapshot &&
-            (target?.uid
+            (target
               ? sandboxNotice(sandbox, inventoryFresh)
               : "Sandbox identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
   const suspended = sandboxSuspended(sandbox);
@@ -258,7 +256,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               <Text size="xs" c="dimmed" className="agentplane-thread-heading-sandbox">
                 {thread.historical
                   ? "Historical transcript · read only"
-                  : `${target?.name ?? ""} · ${harnessLabel(harness)}`}
+                  : `${sandbox?.name ?? (thread?.summary.environmentUid === target ? thread?.summary.environmentName : undefined) ?? target ?? ""} · ${harnessLabel(harness)}`}
               </Text>
             )}
           </Box>

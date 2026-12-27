@@ -14,7 +14,7 @@ import (
 )
 
 func TestDescribeSessionKeepsPlacementAndHidesPrivateInstructions(t *testing.T) {
-	target := &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "00000000-0000-4000-8000-000000000001"}
+	target := "00000000-0000-4000-8000-000000000001"
 	for _, test := range []struct {
 		harness sessionpb.Harness
 		kind    placement.SessionPlacement
@@ -28,7 +28,7 @@ func TestDescribeSessionKeepsPlacementAndHidesPrivateInstructions(t *testing.T) 
 				Instructions: "private opening instructions",
 			}
 			row := &store.Session{
-				SessionID: target.Uid, EnvironmentName: target.Name, EnvironmentUID: target.Uid,
+				SessionID: target, EnvironmentName: "sandbox", EnvironmentUID: target,
 				Placement: test.kind, Spec: spec, State: store.SessionWaitingState, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 			}
 			opening, err := DescribeSession(row)

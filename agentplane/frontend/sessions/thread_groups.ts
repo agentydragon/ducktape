@@ -1,4 +1,4 @@
-import { sessionEnvironment, summaryEnvironment, type ThreadView } from "./client";
+import { sessionEnvironmentUid, summaryEnvironment, type ThreadView } from "./client";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 
 /**
@@ -31,14 +31,21 @@ export function groupThreads(
 ): ThreadGroup[] {
   const groups = new Map<string, ThreadGroup>();
   const identity = (name: string, uid: string | undefined) => JSON.stringify([name, uid || null]);
+  const byUid = new Map(Object.values(sandboxes).map((s) => [s.uid, s]));
   for (const thread of threads) {
     const threadId = thread.metadata.threadId;
     const historical = thread.historical === true;
     const recordedSandbox = historical ? summaryEnvironment(thread.summary) : undefined;
+    const uid = sessionEnvironmentUid(thread.session);
     const sandbox = historical
       ? undefined
       : thread.session
-        ? sessionEnvironment(thread.session)
+        ? uid
+          ? (byUid.get(uid) ?? {
+              uid,
+              name: thread.summary.environmentUid === uid ? (thread.summary.environmentName ?? uid) : uid,
+            })
+          : { name: thread.summary.environmentName ?? "", uid: undefined }
         : summaryEnvironment(thread.summary);
     const sandboxName = historical
       ? recordedSandbox?.name

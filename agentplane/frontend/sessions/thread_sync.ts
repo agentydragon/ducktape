@@ -3,6 +3,7 @@
  * commands this client sent, and bodies by reference, each kept current. The app root provides the
  * implementation through `ThreadSyncContext`.
  */
+import type { ReadingPosition } from "../../../util/frontend/transcript/history_viewport";
 import { createContext, useContext, type Context, type JSX, type ReactNode } from "react";
 
 import type { StreamConnection } from "../transport/stream_reader";
@@ -17,6 +18,8 @@ export function confirmedCommandIds(held: readonly ThreadEntity[]): ReadonlySet<
 
 /** The rows a reader holds of a thread: its tail, and as far back as it has loaded. */
 export interface ThreadWindow {
+  position?: ReadingPosition;
+  previous?: { rows: readonly ThreadEntity[] | null; toggle: () => void };
   /** The thread's entities and pending commands, in no particular order. */
   rows: ThreadEntity[];
   /** Includes confirmations fetched by command ID before the first displayed row. */

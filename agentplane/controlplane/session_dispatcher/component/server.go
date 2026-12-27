@@ -156,7 +156,8 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		GatewayTLS:     c.runtimeGatewayTLS(),
 		TargetTemplate: s.GetRunnerControlTargetTemplate(),
 	}
-	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: catalog, Client: host, Hub: hub}
+	watched := environmentinventory.Watched{Inventory: catalog}
+	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: watched, Client: host, Hub: hub}
 	if sampler := s.GetCentralSampler(); sampler != nil {
 		activity.Sampler = &dispatcher.CentralActivityClient{Target: sampler, Timeout: runnerTimeout}
 	}
@@ -175,7 +176,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	ready := make(chan struct{})
 	worker := &dispatcher.DeliveryWorker{
 		SessionRules: sessionRules, PolicyReady: dispatchPolicyReady,
-		Store: queueStore, Catalog: catalog, Wake: wakeManager,
+		Store: queueStore, Catalog: watched, Wake: wakeManager,
 		Delivery: runtime, Hub: hub, Ready: ready, Claims: claims,
 	}
 	noticeDebounce := store.NoticeDebounce{

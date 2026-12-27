@@ -73,7 +73,7 @@ class ThreadSession extends Listeners {
 
   resume(): void {
     this.#suspended = false;
-    if (this.#state.window !== null) this.#state.window.resume();
+    if (this.#state.window !== null) this.#state.window.resume(true);
     else void this.#open();
   }
 
@@ -236,6 +236,8 @@ function useThread(): ThreadState {
       thread === null || shown === null
         ? null
         : {
+            position: shown.position,
+            previous: shown.hasPrevious ? { rows: shown.previousRows, toggle: shown.togglePrevious } : undefined,
             rows: state.rows as ThreadEntity[],
             confirmedIds,
             caughtUp: state.caughtUp,

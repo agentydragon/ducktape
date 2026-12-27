@@ -75,26 +75,21 @@ The command prints the Session resource and materialization status reported by D
 				SessionId: args[0], Spec: spec,
 				Identity: &identitypb.Identity{Uid: identityUID},
 			}
-			target, err := createPlacementTarget(spec.GetPlacement())
-			if err != nil {
-				return err
+			placement := spec.GetPlacement()
+			if placement.GetEnvironmentHosted() == nil && placement.GetCentralSamplerV1() == nil {
+				return invocation.UsageFailure("--spec must select a placement kind")
 			}
-			if environmentUID != "" {
-				if uid := target.GetUid(); uid != "" && uid != environmentUID {
-					return invocation.UsageFailure("--spec placement UID must match --sandbox-uid")
-				}
-				target.Uid = environmentUID
+			uid := sessionplacement.TargetUID(placement)
+			if uid != "" && environmentUID != "" && uid != environmentUID {
+				return invocation.UsageFailure("--spec placement UID must match --sandbox-uid")
 			}
-			if environment != "" {
-				if target.GetUid() != "" {
-					return invocation.UsageFailure("--sandbox is only for discovery without a Sandbox UID")
-				}
-				if name := target.GetName(); name != "" && name != environment {
-					return invocation.UsageFailure("--spec placement name must match --sandbox")
-				}
-				target.Name = environment
+			if uid == "" {
+				uid = environmentUID
 			}
-			if target.Name == "" && target.Uid == "" {
+			if environment != "" && uid != "" {
+				return invocation.UsageFailure("omit --sandbox when specifying a Sandbox UID")
+			}
+			if environment == "" && uid == "" {
 				return invocation.UsageFailure("sandbox UID or name is required")
 			}
 			if setupScriptSet {
@@ -104,21 +99,23 @@ The command prints the Session resource and materialization status reported by D
 				}
 				request.SetupScript = new(string(contents))
 			}
-			discovered := target.GetUid() == ""
+			discovered := uid == ""
 			if discovered {
-				uid, err := a.discoverSandboxUID(ctx, target.Name, identityUID)
+				uid, err = a.discoverSandboxUID(ctx, environment, identityUID)
 				if err != nil {
 					return err
 				}
-				target.Name, target.Uid = "", uid
 			}
-			// Keep a legacy name supplied in a pinned spec. The Dispatcher
-			// verifies it against the live Environment or the creation receipt.
+			if hosted := placement.GetEnvironmentHosted(); hosted != nil {
+				hosted.EnvironmentUid = uid
+			} else {
+				placement.GetCentralSamplerV1().ExecutorEnvironmentUid = uid
+			}
 			response, err := client.CreateSession(ctx, request)
 			if err != nil {
 				failure := invocation.GRPCFailure(ctx, err)
 				if details, ok := failure.(*invocation.Failure); ok && discovered {
-					details.Message += fmt.Sprintf(" (Sandbox UID %s, Identity UID %s)", target.GetUid(), identityUID)
+					details.Message += fmt.Sprintf(" (Sandbox UID %s, Identity UID %s)", uid, identityUID)
 				}
 				return failure
 			}
@@ -142,27 +139,6 @@ The command prints the Session resource and materialization status reported by D
 	_ = command.MarkFlagRequired("spec")
 	_ = command.MarkFlagRequired("identity-uid")
 	return command
-}
-
-func createPlacementTarget(placement *sessionpb.SessionPlacement) (*sessionpb.ExactEnvironment, error) {
-	if target := sessionplacement.Target(placement); target != nil {
-		if hosted := placement.GetEnvironmentHosted(); hosted.GetEnvironmentUid() != "" || placement.GetCentralSamplerV1().GetExecutorEnvironmentUid() != "" {
-			return nil, invocation.UsageFailure("mixed placement encodings")
-		}
-		return target, nil
-	}
-	target := &sessionpb.ExactEnvironment{Uid: sessionplacement.TargetUID(placement)}
-	switch {
-	case placement.GetEnvironmentHosted() != nil:
-		placement.GetEnvironmentHosted().EnvironmentUid = ""
-		placement.GetEnvironmentHosted().Environment = target
-	case placement.GetCentralSamplerV1() != nil:
-		placement.GetCentralSamplerV1().ExecutorEnvironmentUid = ""
-		placement.GetCentralSamplerV1().ExecutorEnvironment = target
-	default:
-		return nil, invocation.UsageFailure("--spec must select a placement kind")
-	}
-	return target, nil
 }
 
 func (a *commands) discoverSandboxUID(ctx context.Context, name, identityUID string) (string, error) {
@@ -208,7 +184,6 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 	if session.GetStatus() == nil {
 		return "", invocation.InvalidResponse("no materialization status in the Session")
 	}
-	target := sessionplacement.Target(session.GetPlacement())
 	uid := sessionplacement.TargetUID(session.GetPlacement())
 	if uid == "" {
 		return "", invocation.InvalidResponse("no exact environment target in the Session")
@@ -216,11 +191,8 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 	line := invocation.Fields(
 		session.GetSessionId(),
 		invocation.EnumSuffix(session.GetStatus().GetMaterialization().String(), "MATERIALIZATION_"),
+		"Environment UID "+uid,
 	)
-	if name := target.GetName(); name != "" {
-		line = invocation.Fields(line, name)
-	}
-	line = invocation.Fields(line, "Kubernetes Sandbox UID "+uid)
 	if session.GetStatus().GetDetached() {
 		line += invocation.Fields("detached", "previous Environment")
 	}

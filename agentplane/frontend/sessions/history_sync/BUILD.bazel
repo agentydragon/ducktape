@@ -42,6 +42,7 @@ ts_library(
         "//agentplane/frontend/transport:stream_reader",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_log_pb",
+        "//util/frontend/transcript:history_viewport",
     ],
 )
 

@@ -268,7 +268,7 @@ export async function attachSession(sessionId: string, expectedGeneration: bigin
   if (
     session?.sessionId !== sessionId ||
     session.placementGeneration !== expectedGeneration + 1n ||
-    sessionEnvironment(session)?.uid !== uid
+    sessionEnvironmentUid(session) !== uid
   )
     throw new Error("Attachment unconfirmed. Check this Session before retrying.");
 }
@@ -409,13 +409,15 @@ export function selectThreadWindow(
     });
   const candidates = [...liveCandidates, ...historicalCandidates].filter((thread) => {
     const id = thread.metadata.threadId;
-    const environment = sessionEnvironment(thread.session);
-    if (listing.sandboxUID && environment?.uid !== listing.sandboxUID) return false;
+    const environment = sessionEnvironmentUid(thread.session);
+    if (listing.sandboxUID && environment !== listing.sandboxUID) return false;
     return (
       search === null ||
       id.toLowerCase().startsWith(search) ||
       thread.metadata.name?.toLowerCase().includes(search) ||
-      environment?.name.toLowerCase().includes(search)
+      (environment &&
+        thread.summary.environmentUid === environment &&
+        thread.summary.environmentName?.toLowerCase().includes(search))
     );
   });
   candidates.sort((left, right) => {
@@ -465,19 +467,13 @@ export function summaryEnvironment(
     : { name: summary.environmentName, uid: summary.environmentUid };
 }
 
-export function sessionEnvironment(session: Session | undefined): { name: string; uid: string } | undefined {
+export function sessionEnvironmentUid(session: Session | undefined): string | undefined {
   const placement = session?.placement?.kind;
   switch (placement?.case) {
     case "environmentHosted":
-      if (placement.value.environmentUid)
-        return placement.value.environment ? undefined : { uid: placement.value.environmentUid, name: "" };
-      return placement.value.environment;
+      return placement.value.environmentUid;
     case "centralSamplerV1":
-      if (placement.value.executorEnvironmentUid)
-        return placement.value.executorEnvironment
-          ? undefined
-          : { uid: placement.value.executorEnvironmentUid, name: "" };
-      return placement.value.executorEnvironment;
+      return placement.value.executorEnvironmentUid;
     default:
       return undefined;
   }
