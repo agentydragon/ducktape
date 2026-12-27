@@ -23,12 +23,12 @@ per-operator read position stored in the app. Only the end of the conversation v
 tab for 400 ms advances that position. Older tabs cannot move it backwards. The lists refresh
 on focus and every 30 seconds while active.
 
-Thread Service stores the current title and prior title revisions independently of message changes.
+The app stores each operator’s title and title history privately, keyed by verified OIDC issuer,
+subject and Thread ID. Lists and search use that operator’s title.
 The topbar uses the same inline editor as a Session: Enter or blur saves, Escape cancels, and blank
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
 
-TODO: Consider whether each participant should be able to name the same Thread differently and
-whether prior names should be private to that participant. Consider generated titles and archiving Threads.
+TODO: Consider generated titles and archiving Threads.
 
 The Thread list, messenger and composer use the full pane width, like Sessions.
 The messenger at `/threads/:id` reads authored messages directly. The topbar links to `/threads` and shows

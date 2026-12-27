@@ -892,13 +892,10 @@ let postGate: Promise<void> | undefined;
 let releasePost: (() => void) | undefined;
 const postKeys: string[] = [];
 let threadTitle = "";
-let titleRevision = 0n;
 let seenChange = 0n;
 const authoredMetadata = (threadId: string) => ({
   threadId,
   agent: { name: "public-coder", uid: "demo-coder" },
-  title: threadTitle,
-  titleRevision,
   lastChange: 3n,
 });
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
@@ -917,15 +914,16 @@ registerRoutes(
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]
       : [],
   })),
-  rpcRoute(AppService.method.batchGetThreadSeen, () => ({ seenChanges: { demo: seenChange } })),
+  rpcRoute(AppService.method.batchGetThreadPreferences, () => ({
+    preferences: { demo: { seenChange, title: threadTitle } },
+  })),
   rpcRoute(AppService.method.markThreadSeen, ({ seenChange: change }) => {
     if (change > seenChange) seenChange = change;
     return {};
   }),
-  rpcRoute(ThreadService.method.renameThread, ({ threadId, title }) => {
+  rpcRoute(AppService.method.setThreadTitle, ({ title }) => {
     threadTitle = title;
-    titleRevision++;
-    return { thread: authoredMetadata(threadId) };
+    return {};
   }),
   rpcRoute(ThreadService.method.listThreads, () => ({
     threads: [authoredMetadata("demo")],

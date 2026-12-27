@@ -12,7 +12,7 @@ import {
   Title,
   VisuallyHidden,
 } from "@mantine/core";
-import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type JSX, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
@@ -49,7 +49,6 @@ import {
   deliveryStopped,
   followMessages,
   listThreads,
-  renameAuthoredThread,
   THREAD_PAGE_SIZE,
   pendingThread,
   publish,
@@ -97,6 +96,20 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
   );
 }
 
+function threadPreferences(threadIds: string[], enabled: boolean) {
+  return {
+    queryKey: ["thread-preferences", threadIds],
+    enabled,
+    refetchInterval: 30000,
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const { preferences } = await appServiceClient.batchGetThreadPreferences({ threadIds }, { signal });
+      return threadIds.map(
+        (id) => [id, { title: preferences[id]?.title ?? "", seenChange: preferences[id]?.seenChange ?? 0n }] as const
+      );
+    },
+  };
+}
+
 export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
   const [search, setSearch] = useState("");
   const location = useLocation();
@@ -128,25 +141,19 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     getNextPageParam: (page) => (page.length === THREAD_PAGE_SIZE ? page.at(-1)?.thread.threadId : undefined),
   });
   const items = data?.pages.flat() ?? [];
-  const positions = useQueries({
+  const pages = useQueries({
     queries: (data?.pages ?? [])
       .filter((page) => page.length > 0)
-      .map((page) => {
-        const threadIds = page.map((item) => item.thread.threadId);
-        return {
-          queryKey: ["thread-seen", threadIds],
-          enabled: active,
-          refetchInterval: 30_000,
-          queryFn: async ({ signal }: { signal: AbortSignal }) => {
-            const { seenChanges } = await appServiceClient.batchGetThreadSeen({ threadIds }, { signal });
-            return threadIds.map((id) => [id, seenChanges[id] ?? 0n] as const);
-          },
-        };
-      }),
+      .map((page) =>
+        threadPreferences(
+          page.map((item) => item.thread.threadId),
+          active
+        )
+      ),
   });
-  const seen = new Map(positions.flatMap((result) => result.data ?? []));
+  const preferences = new Map(pages.flatMap((result) => result.data ?? []));
   function unread(thread: Thread) {
-    const change = seen.get(thread.threadId);
+    const change = preferences.get(thread.threadId)?.seenChange;
     return change !== undefined && change < thread.lastChange ? (
       <span role="img" aria-label="Unread changes" className="authored-unread" />
     ) : null;
@@ -190,7 +197,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     <>
       {items
         .filter(({ thread, preview }) =>
-          [thread.threadId, thread.title, thread.agent?.name, preview]
+          [thread.threadId, preferences.get(thread.threadId)?.title, thread.agent?.name, preview]
             .join(" ")
             .toLowerCase()
             .includes(search.toLowerCase().trim())
@@ -212,7 +219,8 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
               {indicators(thread.threadId)}
               <div className="agentplane-thread-list-row-text">
                 <span className="agentplane-thread-list-row-name">
-                  {thread.title || `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
+                  {preferences.get(thread.threadId)?.title ||
+                    `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
                 </span>
                 <Text component="div" c="dimmed" w="100%">
                   <Markdown singleLine size="xs" source={preview} />
@@ -225,7 +233,8 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 {unread(thread)}
                 {indicators(thread.threadId)}
                 <Anchor component={Link} to={"/threads/" + thread.threadId}>
-                  {thread.title || `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
+                  {preferences.get(thread.threadId)?.title ||
+                    `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
                 </Anchor>
               </Group>
               <Markdown singleLine source={preview} />
@@ -376,7 +385,7 @@ function ThreadReadMarker({ id, change }: { id: string; change: bigint }): JSX.E
         timer = window.setTimeout(() => {
           sent = true;
           void appServiceClient.markThreadSeen({ threadId: id, seenChange: change }).then(
-            () => client.invalidateQueries({ queryKey: ["thread-seen"] }),
+            () => client.invalidateQueries({ queryKey: ["thread-preferences"] }),
             () => {
               sent = false;
             }
@@ -476,21 +485,17 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     });
   }, [id, limit, ready]);
 
+  const preference = useQuery({ ...threadPreferences([id], ready), select: (rows) => rows[0]?.[1] });
   const changeTitle = itemMutation("authored-thread", id, "rename", "Rename Thread");
   const rename = useMutation({
     ...changeTitle,
-    mutationFn: (name: string | null) => renameAuthoredThread(id, name),
-    onSuccess: (updated) =>
-      setThread((current) =>
-        current && updated.titleRevision > current.titleRevision
-          ? { ...current, title: updated.title, titleRevision: updated.titleRevision }
-          : current
-      ),
+    mutationFn: (name: string | null) => appServiceClient.setThreadTitle({ threadId: id, title: name ?? "" }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["thread-preferences"] }),
   });
   const lastChange = thread?.lastChange;
   useEffect(() => {
     if (lastChange !== undefined) void client.invalidateQueries({ queryKey: ["authored-index"] });
-  }, [client, lastChange, thread?.titleRevision]);
+  }, [client, lastChange]);
 
   function updateEdit(text: string, target: Message | null) {
     editKey.current = "";
@@ -535,10 +540,10 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           <InlineName
             className="agentplane-thread-title-name"
             label="Thread name"
-            name={thread?.title || null}
+            name={preference.data?.title || null}
             placeholder={thread?.agent?.name || "Thread"}
             maxLength={200}
-            disabled={!thread}
+            disabled={!thread || !preference.data}
             mark={<PendingMark mutationKey={changeTitle.mutationKey} />}
             onCommit={(name) => rename.mutate(name)}
           />
@@ -555,7 +560,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           )}
         </Group>
       </TopbarTitle>
-      <ChangeFailure error={useMutationProgress(changeTitle.mutationKey).error} />
+      <ChangeFailure error={useMutationProgress(changeTitle.mutationKey).error ?? preference.error?.message ?? null} />
       {observed && delivery !== "" && deliveryStatus && (
         <LastSeen status={deliveryStatus}>
           <Text size="sm" c="dimmed">

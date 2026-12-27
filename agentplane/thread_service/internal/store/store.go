@@ -33,7 +33,7 @@ type Participant struct {
 }
 
 func thread(row sqlcdb.Thread) *pb.Thread {
-	t := &pb.Thread{ThreadId: row.ThreadID, Title: row.Title, TitleRevision: row.TitleRevision, Revoked: row.Revoked, LastChange: row.LastChange, CreatedAt: timestamppb.New(row.CreatedAt)}
+	t := &pb.Thread{ThreadId: row.ThreadID, Revoked: row.Revoked, LastChange: row.LastChange, CreatedAt: timestamppb.New(row.CreatedAt)}
 	if row.AgentUID != nil {
 		t.Agent = &identitypb.Identity{Name: *row.AgentName, Uid: *row.AgentUID}
 	}
@@ -49,26 +49,6 @@ func (s Store) Create(ctx context.Context, r *pb.CreateThreadRequest) (*pb.Threa
 		return nil, err
 	}
 	return thread(row), nil
-}
-
-func (s Store) Rename(ctx context.Context, id, title string) (*pb.Thread, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	q := s.queries.WithTx(tx)
-	row, err := q.RenameThread(ctx, id, title)
-	if err != nil {
-		return nil, err
-	}
-	if err := q.RecordTitle(ctx, id, row.TitleRevision, title); err != nil {
-		return nil, err
-	}
-	if err := postgres.Notify(ctx, tx, ChangesChannel, id); err != nil {
-		return nil, err
-	}
-	return thread(row), tx.Commit()
 }
 
 func (s Store) Revoke(ctx context.Context, r *pb.RevokeParticipantRequest) error {

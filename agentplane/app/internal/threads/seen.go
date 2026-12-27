@@ -15,14 +15,26 @@ func (s *Store) AdvanceThreadSeen(ctx context.Context, scope OperatorScope, chan
 	})
 }
 
-func (s *Store) ThreadSeen(ctx context.Context, operator Operator, ids []uuid.UUID) (map[string]int64, error) {
-	rows, err := sqlcdb.New(s.db).ThreadSeen(ctx, operator.Issuer, operator.Subject, ids)
+type ThreadPreference struct {
+	SeenChange int64
+	Title      string
+}
+
+func (s *Store) SetThreadTitle(ctx context.Context, scope OperatorScope, title string) error {
+	return sqlcdb.New(s.db).SetThreadTitle(ctx, sqlcdb.SetThreadTitleParams{
+		OperatorIssuer: scope.Issuer, OperatorSubject: scope.Subject,
+		ThreadID: scope.ThreadID, Title: title,
+	})
+}
+
+func (s *Store) ThreadPreferences(ctx context.Context, operator Operator, ids []uuid.UUID) (map[string]ThreadPreference, error) {
+	rows, err := sqlcdb.New(s.db).ThreadPreferences(ctx, operator.Issuer, operator.Subject, ids)
 	if err != nil {
 		return nil, err
 	}
-	seen := make(map[string]int64, len(rows))
+	prefs := make(map[string]ThreadPreference, len(rows))
 	for _, row := range rows {
-		seen[row.ThreadID.String()] = row.SeenChange
+		prefs[row.ThreadID.String()] = ThreadPreference{SeenChange: row.SeenChange, Title: row.Title}
 	}
-	return seen, nil
+	return prefs, nil
 }

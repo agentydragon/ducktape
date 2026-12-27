@@ -12,9 +12,6 @@ service ThreadService {
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc RenameThread(RenameThreadRequest) returns (RenameThreadResponse) {
-    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
-  }
   rpc RevokeParticipant(RevokeParticipantRequest) returns (RevokeParticipantResponse);
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -43,8 +40,6 @@ message Thread {
   bool revoked = 3;
   int64 last_change = 4;
   google.protobuf.Timestamp created_at = 5;
-  string title = 6;
-  int64 title_revision = 7; // Independent of the message change stream.
 }
 
 message Message {
@@ -64,11 +59,6 @@ message CreateThreadRequest {
   agentplane.proto.Identity agent = 2;
 }
 message CreateThreadResponse { Thread thread = 1; }
-message RenameThreadRequest {
-  string thread_id = 1;
-  string title = 2; // Blank clears the title.
-}
-message RenameThreadResponse { Thread thread = 1; }
 message RevokeParticipantRequest {
   string thread_id = 1;
   agentplane.proto.Identity agent = 2;

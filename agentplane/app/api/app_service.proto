@@ -46,8 +46,9 @@ service AppService {
   // Paginated acknowledgements of Dispatcher receipts or History failures for Delivery history.
   rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse);
 
-  // Private read positions for the authenticated operator's authored conversations.
-  rpc BatchGetThreadSeen(BatchGetThreadSeenRequest) returns (BatchGetThreadSeenResponse);
+  // Private titles and read positions for the authenticated operator's authored conversations.
+  rpc BatchGetThreadPreferences(BatchGetThreadPreferencesRequest) returns (BatchGetThreadPreferencesResponse);
+  rpc SetThreadTitle(SetThreadTitleRequest) returns (SetThreadTitleResponse);
   rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
 
   // Private composer drafts for the authenticated operator.
@@ -266,12 +267,24 @@ message CreateSessionResponse {
   agentplane.runner_gateway.dispatcher.Session session = 1;
 }
 
-message BatchGetThreadSeenRequest {
+message BatchGetThreadPreferencesRequest {
   repeated string thread_ids = 1; // 1 to 100 authored Thread IDs.
 }
 
-message BatchGetThreadSeenResponse {
-  map<string, int64> seen_changes = 1; // Missing entries have never been seen.
+message BatchGetThreadPreferencesResponse {
+  map<string, ThreadPreference> preferences = 1;
+}
+
+message ThreadPreference {
+  int64 seen_change = 1;
+  string title = 2;
+}
+
+message SetThreadTitleRequest {
+  string thread_id = 1;
+  string title = 2; // Empty clears this operator's title.
+}
+message SetThreadTitleResponse {
 }
 
 message MarkThreadSeenRequest {

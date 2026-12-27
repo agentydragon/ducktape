@@ -523,9 +523,49 @@ func TestThreadSeenIsMonotonicAndPrivate(t *testing.T) {
 		{Operator{Issuer: "issuer", Subject: "bob"}, scope.ThreadID, 0},
 		{Operator{Issuer: "other", Subject: "alice"}, scope.ThreadID, 0},
 	} {
-		seen, err := store.ThreadSeen(ctx, tc.operator, []uuid.UUID{tc.id})
-		if err != nil || seen[tc.id.String()] != tc.want || (tc.want == 0 && len(seen) != 0) {
+		seen, err := store.ThreadPreferences(ctx, tc.operator, []uuid.UUID{tc.id})
+		if err != nil || seen[tc.id.String()].SeenChange != tc.want || (tc.want == 0 && len(seen) != 0) {
 			t.Fatalf("read positions for %+v: %v, %v", tc, seen, err)
 		}
+	}
+}
+
+func TestThreadTitlesArePrivate(t *testing.T) {
+	store, db, _ := openStore(t)
+	ctx := t.Context()
+	id := uuid.New()
+	alice := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "alice"}, ThreadID: id}
+	bob := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "bob"}, ThreadID: id}
+	set := func(scope OperatorScope, title string) {
+		t.Helper()
+		if err := store.SetThreadTitle(ctx, scope, title); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(scope OperatorScope, want ThreadPreference) {
+		t.Helper()
+		prefs, err := store.ThreadPreferences(ctx, scope.Operator, []uuid.UUID{id})
+		if err != nil || prefs[id.String()] != want {
+			t.Fatalf("preferences for %v: %v, %v", scope, prefs, err)
+		}
+	}
+	set(alice, "First")
+	check(bob, ThreadPreference{})
+	check(OperatorScope{Operator: Operator{Issuer: "other", Subject: "alice"}, ThreadID: id}, ThreadPreference{})
+	set(bob, "Private")
+	if err := store.AdvanceThreadSeen(ctx, alice, 7); err != nil {
+		t.Fatal(err)
+	}
+	check(alice, ThreadPreference{Title: "First", SeenChange: 7})
+	set(alice, "Second")
+	set(alice, "Second")
+	set(alice, "")
+	check(alice, ThreadPreference{SeenChange: 7})
+	check(bob, ThreadPreference{Title: "Private"})
+	var history string
+	err := db.QueryRowContext(ctx, `SELECT string_agg(title, ',' ORDER BY revision)
+ FROM authored_thread_title_revision WHERE operator_issuer=$1 AND operator_subject=$2 AND thread_id=$3`, alice.Issuer, alice.Subject, id).Scan(&history)
+	if err != nil || history != "First,Second," {
+		t.Fatalf("history: %q, %v", history, err)
 	}
 }

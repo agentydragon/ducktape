@@ -48,11 +48,6 @@ export function attachedID(s: MailboxSubscription): string | undefined {
 }
 
 export const THREAD_PAGE_SIZE = 10;
-export async function renameAuthoredThread(threadId: string, title: string | null): Promise<Thread> {
-  const { thread } = await threads.renameThread({ threadId, title: title ?? "" });
-  if (!thread) throw new Error("Missing renamed Thread");
-  return thread;
-}
 export async function listThreads(after: string): Promise<Thread[]> {
   return (await threads.listThreads({ afterThreadId: after, limit: THREAD_PAGE_SIZE })).threads;
 }

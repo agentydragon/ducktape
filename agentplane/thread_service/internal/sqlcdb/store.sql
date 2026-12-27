@@ -6,14 +6,6 @@ WHERE thread.agent_name IS NOT DISTINCT FROM EXCLUDED.agent_name
   AND thread.agent_uid IS NOT DISTINCT FROM EXCLUDED.agent_uid
 RETURNING *;
 
--- name: RenameThread :one
-UPDATE thread SET title = $2, title_revision = title_revision + 1
-WHERE thread_id = $1 RETURNING *;
-
--- name: RecordTitle :exec
-INSERT INTO thread_title_revision (thread_id, revision, title)
-VALUES ($1, $2, $3);
-
 -- name: RevokeParticipant :one
 UPDATE thread SET revoked = true
 WHERE thread_id = sqlc.arg(thread_id)
