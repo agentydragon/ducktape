@@ -71,5 +71,17 @@ def main : IO Unit := do
   let some (.prim (.str platform), _) := frame.hostGetValue (.embedder "navigator") "platform" frame.init |
     throw (IO.userError "missing navigator platform")
   unless platform == "test platform" do throw (IO.userError "incorrect browser observations")
+  let rootConfig : Startup.Config := { root := some ⟨"element-id", .embedder "element-host"⟩ }
+  let lookup := fun id => Startup.start rootConfig
+    (.host (.embedder WebName.documentGetElementById) (.host (.embedder "document"))
+      [.prim (.str id)] false) {}
+  let some found := lookup "element-id" |
+    throw (IO.userError "root DOM id was not recognized")
+  let .done (.host (.embedder "element-host")) := found.request |
+    throw (IO.userError "root lookup did not return its host identity")
+  let some unmatched := lookup "element-host" |
+    throw (IO.userError "root host identity was mistaken for its DOM id")
+  unless unmatched.request matches .unknown _ do
+    throw (IO.userError "root host identity was mistaken for its DOM id")
 
 end
