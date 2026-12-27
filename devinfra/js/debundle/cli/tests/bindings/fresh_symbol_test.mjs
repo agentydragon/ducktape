@@ -1,26 +1,22 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
-
-const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
+import { debundle } from "../../check_move.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "fresh_symbol");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
-const standard = standardBuiltins;
+const standard = { builtins: ["ecmascript"] };
 
-function split(flags, units, expectedExit, layout, source) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "fresh-symbol-"));
-  const input = source === undefined ? entry : path.join(dir, "entry.mjs");
-  if (source !== undefined) writeFileSync(input, source);
-  const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
-  const out = path.join(dir, "out");
-  const verdict = debundle(["--placement-only", ...flags, input, operations, out], expectedExit);
-  return { verdict, out };
+function split(host, source, imports, expectedExit) {
+  const staged = stageSelectorSpec(source, [{ id: "early", members: ["key"], imports }], {
+    flags: ["--placement-only"],
+    host,
+  });
+  return { verdict: debundle(staged.args, expectedExit), out: staged.out };
 }
 
 test("the fixture has two fresh identities and a registered identity for the same description", () => {
@@ -43,13 +39,7 @@ for (const [name, source, importOrder] of [
   ],
 ]) {
   test(`${name} stays under ecmascript`, () => {
-    const { verdict, out } = split(
-      standard,
-      [2],
-      1,
-      { target: "early.mjs", importOrder: importOrder, imports: { "entry.mjs": ["early.mjs"] } },
-      source
-    );
+    const { verdict, out } = split(standard, source, importOrder.length ? ["main"] : [], 1);
     assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
     assert.equal(existsSync(out), false);
   });
@@ -58,10 +48,9 @@ for (const [name, source, importOrder] of [
 test("a fresh symbol cannot run ahead of a read of its own binding", () => {
   const { verdict, out } = split(
     standard,
-    [2],
-    1,
-    earlyLeaf,
-    'const state = {}; state.key = key; const key = Symbol("brand"); export { key };'
+    'const state = {}; state.key = key; const key = Symbol("brand"); export { key };',
+    [],
+    1
   );
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { runDebundle } from "../../check_move.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
 function source({ throwMiddle = false, callbackReadsMoved = false } = {}) {
   return [
@@ -28,25 +29,9 @@ function source({ throwMiddle = false, callbackReadsMoved = false } = {}) {
 }
 
 function run(sourceText) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "var-call-sequence-"));
-  const entry = path.join(root, "entry.mjs");
-  const operations = path.join(root, "operations.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, sourceText);
-  // Statement 10 is `var moved = undefined` in the fixture above.
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "moved.mjs",
-        units: [10],
-        importOrder: [],
-        imports: { "entry.mjs": ["moved.mjs"] },
-      },
-    ])
-  );
-  const result = runDebundle([entry, operations, out]);
+  const staged = stageSelectorSpec(sourceText, [{ id: "moved", members: ["moved"] }]);
+  const { entry, out } = staged;
+  const result = runDebundle(staged.args);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.mode, "certified_startup");
   if (result.status === 1) {
@@ -94,7 +79,7 @@ test("strictly accept a var exchange across a three-call chain after an effectfu
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.ok(existsSync(path.join(out, "moved.mjs")));
+  assert.ok(existsSync(path.join(out, "main", "moved.mjs")));
 
   const original = observe(entry);
   assert.deepEqual(original, {

@@ -100,6 +100,7 @@ js_library(
         "cli_fixture.mjs",
         "host_promise_expectations.mjs",
         "moved_result.mjs",
+        "tests/bindings/spec_helpers.mjs",
     ],
     data = ["fixtures/deployment.json"],
     deps = [
@@ -202,10 +203,6 @@ cli_test(
 cli_test(
     name = "rename_binding_test",
     src = "tests/bindings/rename_binding_test.mjs",
-    fixtures = [
-        "rename_binding",
-        "rename_named",
-    ],
 )
 
 cli_test(

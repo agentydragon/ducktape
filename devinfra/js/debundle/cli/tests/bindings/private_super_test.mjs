@@ -1,20 +1,17 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { runDebundle } from "../../check_move.mjs";
+import { stageExistingSelectorSpec } from "./spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "private_super");
-const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 
-function move(operationList) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "private-super-"));
-  const log = path.join(root, "operations.json");
-  writeFileSync(log, JSON.stringify(operationList));
-  const out = path.join(root, "out");
-  const run = runDebundle([path.join(fixture, "entry.mjs"), log, out]);
-  return { out, status: run.status, verdict: JSON.parse(run.stdout), log: run.stdout + run.stderr };
+function move(modules) {
+  const staged = stageExistingSelectorSpec(path.join(fixture, "entry.mjs"), modules);
+  const run = runDebundle(staged.args);
+  return { out: staged.out, status: run.status, verdict: JSON.parse(run.stdout), log: run.stdout + run.stderr };
 }
 
 const original = observeModule(path.join(fixture, "consumer.mjs"));
@@ -27,9 +24,13 @@ test("the fixture observes super from private methods and accessors, before and 
 });
 
 test("a subclass using super in private members moves after its parent", () => {
-  const { out, status, verdict, log } = move(operations);
+  const { out, status, verdict, log } = move([
+    { id: "log", members: ["log"] },
+    { id: "base", members: ["Base"] },
+    { id: "child", members: ["Child"], imports: ["log", "base"] },
+  ]);
   assert.equal(status, 0, log);
-  assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "child.mjs", "entry.mjs", "log.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/base.mjs", "main/child.mjs", "main/log.mjs"]);
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
@@ -37,16 +38,9 @@ test("a subclass using super in private members moves after its parent", () => {
 });
 
 test("refuse moving the subclass ahead of the parent that stays behind", () => {
-  const [log] = operations;
   const { out, status, verdict } = move([
-    log,
-    {
-      source: "entry.mjs",
-      target: "child.mjs",
-      units: [2],
-      importOrder: ["log.mjs", "entry.mjs"],
-      imports: { "entry.mjs": ["log.mjs", "child.mjs"] },
-    },
+    { id: "log", members: ["log"] },
+    { id: "child", members: ["Child"], imports: ["log", "main"] },
   ]);
   assert.equal(status, 1);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);

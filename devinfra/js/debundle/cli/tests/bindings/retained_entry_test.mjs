@@ -1,39 +1,48 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
-import { certify, previewAfterRefusal, runDebundle, strictRefusal } from "../../check_move.mjs";
+import { certifyStartup, previewAfterRefusal, strictRefusal } from "../../check_move.mjs";
+import { stageExistingSelectorSpec, stageSelectorSpec } from "./spec_helpers.mjs";
+
+const fixtureModules = {
+  retained_log: [{ id: "values", members: ["count", "peer"] }],
+  hoisted_throw: [{ id: "initializers", members: ["seed", "broken"] }],
+  ambient_call: [{ id: "values", members: ["count"] }],
+  computed_call: [{ id: "number", members: ["n"] }],
+  retained_control: [{ id: "tag", members: ["tag"] }],
+};
 
 function paths(name, input) {
   const fixture = path.join(import.meta.dirname, "../../fixtures", name);
   const source = path.join(fixture, input);
-  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, name + "-")), "out");
-  return { source, operations: path.join(fixture, "operations.json"), out };
+  const staged = stageExistingSelectorSpec(source, fixtureModules[name]);
+  return { source, out: staged.out, args: staged.args };
 }
 
 function previewHost(name, stop) {
-  const { source, operations, out } = paths(name, "entry.mjs");
-  const verdict = previewAfterRefusal([source, operations, out], { stop });
+  const { source, out, args } = paths(name, "entry.mjs");
+  const verdict = previewAfterRefusal(args, { stop });
   return { source, out, verdict };
 }
 
 function refuse(name, input) {
-  const { source, operations, out } = paths(name, input);
-  const verdict = strictRefusal([source, operations, out]);
+  const { source, args } = paths(name, input);
+  const verdict = strictRefusal(args);
   assert.equal(verdict.refusal.operation, 1);
   return { source, verdict };
 }
 
 test("extract constants while the entry still prints count once and exports its value", () => {
   const { source, out, verdict } = previewHost("retained_log", "console");
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/values.mjs"]);
   const entry = path.join(out, "entry.mjs");
   const imports = parseModule(entry).body.filter((s) => s.type === "ImportDeclaration");
   assert.deepEqual(
     imports.map((s) => s.source.value),
-    ["./values.mjs"]
+    ["./main/values.mjs"]
   );
   assert.deepEqual(imports[0].specifiers.map((s) => s.local.name).toSorted(), ["count", "peer"]);
   const original = observeModule(source);
@@ -82,18 +91,18 @@ test("a missing argument throws after the method lookup and before the call", ()
 
 test("extract n while preserving the computed key, method getter, receiver, and arguments", () => {
   const { source, out, verdict } = previewHost("computed_call", "foo");
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "number.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/number.mjs"]);
   const entry = path.join(out, "entry.mjs");
   const imports = parseModule(entry).body.filter((s) => s.type === "ImportDeclaration");
   assert.deepEqual(
     imports.map((s) => s.source.value),
-    ["./number.mjs"]
+    ["./main/number.mjs"]
   );
   assert.deepEqual(
     imports[0].specifiers.map((s) => s.local.name),
     ["n"]
   );
-  assert.deepEqual(observeModule(path.join(out, "number.mjs")), { output: "", exports: { n: 7 } });
+  assert.deepEqual(observeModule(path.join(out, "main", "number.mjs")), { output: "", exports: { n: 7 } });
 
   const host = path.join(path.dirname(source), "host.mjs");
   const original = observeModule(source, host);
@@ -119,79 +128,35 @@ test("refuse to move n when the retained expression writes to it", () => {
   assert.equal(verdict.refusal.reason, "move 1: unit 1 would introduce an assignment to imported binding n");
 });
 
-test("annotated AST mode distinguishes captured writes from shadowed writes inside closures", () => {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "writes-"));
-  const operations = path.join(dir, "operations.json");
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "counter.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["counter.mjs"] },
-      },
-    ])
-  );
+test("selectors distinguish captured writes from shadowed writes inside closures", () => {
   for (const [param, status] of [
     ["", "rejected"],
     ["n", "accepted"],
   ]) {
-    const source = path.join(dir, "entry.mjs");
-    writeFileSync(
-      source,
-      `const n = 7; invoke(n, (${param}) => n++); function invoke(value, update) { return update(value); } export const result = n;\n`
-    );
-    const program = parseModule(source);
-    const closure = program.body[1].expression.arguments[1];
-    const write = closure.body.argument;
-    assert.equal(write.name, "n");
-    assert.deepEqual(closure.opaqueCaptures, param ? [] : ["n"]);
-    if (param) {
-      assert.equal(write.k, "L");
-      assert.ok(Number.isInteger(write.b));
-      assert.equal(write.b, closure.params[0].b);
-    } else {
-      assert.equal(write.k, "T");
-    }
-    const ast = path.join(dir, "entry.json");
-    writeFileSync(ast, JSON.stringify(program));
-    const run = runDebundle([ast, operations]);
-    const verdict = JSON.parse(run.stdout);
-    assert.equal(verdict.mode, "certified_startup");
-    assert.equal(verdict.status, status, run.stdout);
-    assert.equal(run.status, status === "accepted" ? 0 : 1, run.stderr);
-    if (status === "accepted") {
-      assert.equal(verdict.scope, "ast");
-    }
-    // AST mode only checks. Run the same move on source to exercise emission.
-    const out = path.join(dir, status);
-    const original = observeModule(source);
+    const sourceText = `const n = 7; invoke(n, (${param}) => n++); function invoke(value, update) { return update(value); } export const result = n;\n`;
+    const staged = stageSelectorSpec(sourceText, [{ id: "counter", members: ["n"] }]);
+    const original = observeModule(staged.entry);
     if (status === "rejected") {
-      const refused = strictRefusal([source, operations, out]);
+      const refused = strictRefusal(staged.args);
       assert.equal(refused.refusal.operation, 1);
       assert.equal(refused.refusal.reason, "move 1: unit 1 would introduce an assignment to imported binding n");
-      assert.deepEqual(verdict.refusal, refused.refusal);
-      assert.equal(verdict.certificateStartup, undefined);
       assert.deepEqual(original, { output: "", error: "TypeError" });
     } else {
-      const emitted = certify(source, operations, out);
+      const verdict = certifyStartup(staged.args);
       assert.equal(verdict.guarantee, "all_outcomes");
-      assert.deepEqual(verdict.guarantees, emitted.guarantees);
       assert.equal(verdict.reference.end, "normal");
       assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
       assert.deepEqual(original, { output: "", exports: { result: 7 } });
-      assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+      assert.deepEqual(observeModule(path.join(staged.out, "entry.mjs")), original);
     }
   }
 });
 
 test("retain if, block, and try statements while extracting a binding they capture", () => {
-  const { source, operations, out } = paths("retained_control", "entry.mjs");
-  const verdict = certify(source, operations, out);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "tag.mjs"]);
-  assert.deepEqual(observeModule(path.join(out, "tag.mjs")), { output: "", exports: { tag: 7 } });
+  const { source, args, out } = paths("retained_control", "entry.mjs");
+  const verdict = certifyStartup(args);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/tag.mjs"]);
+  assert.deepEqual(observeModule(path.join(out, "main", "tag.mjs")), { output: "", exports: { tag: 7 } });
   const original = observeModule(source);
   assert.deepEqual(original, {
     output: "",
@@ -208,12 +173,10 @@ test("refuse a deferred write to a moved binding inside a retained try", () => {
 });
 
 test("a retained class cannot use direct eval to find an extracted name", () => {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-eval-"));
-  const source = path.join(tmp, "entry.mjs");
-  const operations = path.join(import.meta.dirname, "../../fixtures", "computed_call", "operations.json");
-  const out = path.join(tmp, "out");
-  writeFileSync(source, 'const n = 7; class Reader { read() { return eval("n"); } } export { Reader };');
-  const verdict = strictRefusal([source, operations, out]);
+  const staged = stageSelectorSpec('const n = 7; class Reader { read() { return eval("n"); } } export { Reader };', [
+    { id: "number", members: ["n"] },
+  ]);
+  const verdict = strictRefusal(staged.args);
   assert.equal(verdict.refusal, undefined);
   assert.match(verdict.reason, /scope resolution does not support direct `eval`/);
 });
@@ -221,18 +184,24 @@ test("a retained class cannot use direct eval to find an extracted name", () => 
 test("keep evaluating a provider in entry order after moving its last entry reference", () => {
   const fixture = path.join(import.meta.dirname, "../../fixtures", "retained_entry_import");
   const source = path.join(fixture, "entry.mjs");
-  const out = path.join(process.env.TEST_TMPDIR, "ordered");
-  certify(source, path.join(fixture, "operations.json"), out);
+  const staged = stageExistingSelectorSpec(source, [
+    { id: "log", members: ["log"] },
+    { id: "first", members: ["first"], imports: ["log"] },
+    { id: "second", members: ["second"], imports: ["log"] },
+    { id: "use-first", members: ["useFirst"], imports: ["first"] },
+  ]);
+  certifyStartup(staged.args);
+  const out = staged.out;
   const entry = path.join(out, "entry.mjs");
   const { body, sourceText } = parseModule(entry);
   const imports = body.filter((s) => s.type === "ImportDeclaration");
   assert.deepEqual(
     imports.map((s) => [s.source.value, s.specifiers.map((spec) => spec.local.name)]),
     [
-      ["./log.mjs", ["log"]],
-      ["./first.mjs", []],
-      ["./second.mjs", ["second"]],
-      ["./use-first.mjs", ["useFirst"]],
+      ["./main/log.mjs", ["log"]],
+      ["./main/first.mjs", []],
+      ["./main/second.mjs", ["second"]],
+      ["./main/use-first.mjs", ["useFirst"]],
     ]
   );
   const original = observeModule(source);

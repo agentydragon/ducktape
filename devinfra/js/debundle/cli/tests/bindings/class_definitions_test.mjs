@@ -1,27 +1,19 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { hostFlags, runDebundle } from "../../check_move.mjs";
+import { runDebundle } from "../../check_move.mjs";
 import { observeModule } from "../../../testing/observe_module.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
 // Certified startup by default. `typeof Inner` is the only ambient read, so
 // promising it lets the reference run reach the end of the module.
-function split(source, units, flags = []) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-definition-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const ops = path.join(tmp, "operations.json");
-  const out = path.join(tmp, "split");
-  writeFileSync(entry, source);
-  writeFileSync(
-    ops,
-    JSON.stringify([
-      { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
-    ])
-  );
-  const args = [...flags, ...hostFlags({ globals: { Inner: "absent" } }), entry, ops, out];
-  const run = runDebundle(args);
-  return { entry, out, run };
+function split(source, flags = [], members = ["log", "note", "Base", "pick", "X"]) {
+  const staged = stageSelectorSpec(source, [{ id: "worker", members }], {
+    host: { globals: { Inner: "absent" } },
+    flags,
+  });
+  return { ...staged, run: runDebundle(staged.args) };
 }
 
 function assertCertified(run) {
@@ -97,12 +89,12 @@ for (const form of forms) {
     const throws = Boolean(shape.readsSelfDuringDefinition && form.outerSelf);
     test(`move a ${shape.name} as a ${form.name} with the units it reads`, () => {
       const source = `${prologue} ${definition} ${observe}`;
-      const { entry, out, run } = split(source, [0, 1, 2, 3, 4], throws ? ["--placement-only"] : []);
+      const { entry, out, run } = split(source, throws ? ["--placement-only"] : []);
       if (throws) {
         assert.equal(run.status, 0, run.stdout + run.stderr);
         assert.equal(JSON.parse(run.stdout).reference.end, "stopped");
       } else {
-        assert.deepEqual(assertCertified(run).modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+        assert.deepEqual(assertCertified(run).modules.toSorted(), ["entry.mjs", "main/worker.mjs"]);
       }
       const original = observeModule(entry);
       assert.equal("error" in original, throws);
@@ -112,7 +104,7 @@ for (const form of forms) {
     // The checker has no summary for `log.push`, so nothing may pass it.
     test(`refuse moving a ${shape.name} as a ${form.name} ahead of an effect`, () => {
       const source = `${prologue} log.push("effect"); ${definition} ${observe}`;
-      const { out, run } = split(source, [0, 1, 2, 3, 5]);
+      const { out, run } = split(source);
       assert.equal(run.status, 1, run.stdout + run.stderr);
       assert.ok(JSON.parse(run.stdout).refusal.scheduleFailure, JSON.parse(run.stdout).reason);
       assert.equal(existsSync(out), false);
@@ -150,7 +142,7 @@ for (const heritage of ["", "extends Base"]) {
 test("a `const` class whose static initializer reads its own binding throws in both programs", () => {
   const source = "const X = class { static f = X; }; export { X };";
   // A startup that throws cannot be certified; the preview still keeps the throw.
-  const { entry, out, run } = split(source, [0], ["--placement-only"]);
+  const { entry, out, run } = split(source, ["--placement-only"], ["X"]);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const original = observeModule(entry);
   assert.deepEqual(original, { output: "", error: "ReferenceError" });

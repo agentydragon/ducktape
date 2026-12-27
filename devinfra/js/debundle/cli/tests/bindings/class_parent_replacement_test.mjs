@@ -3,6 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { runDebundle } from "../../check_move.mjs";
+import { stageExistingSelectorSpec } from "./spec_helpers.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 function write(name, source) {
@@ -35,36 +36,27 @@ const host = write(
 `
 );
 
-function move(name, entry, units, status) {
-  const request = write(
-    name + ".json",
-    JSON.stringify([
-      {
-        source: path.basename(entry),
-        target: "classes.mjs",
-        units,
-        importOrder: [],
-        imports: { [path.basename(entry)]: ["classes.mjs"] },
-      },
-    ])
-  );
-  const out = path.join(tmp, name);
-  const run = runDebundle(["--placement-only", entry, request, out]);
+function move(name, entry, members, status, imports = []) {
+  const staged = stageExistingSelectorSpec(entry, [{ id: "classes", members, imports }], {
+    flags: ["--placement-only"],
+  });
+  const out = staged.out;
+  const run = runDebundle(staged.args);
   assert.equal(run.status, status, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
   assert.equal(verdict.status, status === 0 ? "accepted" : "rejected", run.stdout);
   assert.equal(existsSync(out), status === 0);
   if (status === 1) assert.equal(verdict.refusal.operation, 1);
-  return verdict;
+  return { ...verdict, out };
 }
 
 // Leaf forwards implicitly and Child calls super explicitly. Both must
 // reach the original constructor even after the Parent binding changes.
 const late = write("late.mjs", [parent, replace, child, call, probe].join("\n"));
-const split = move("split", late, [0, 1, 2], 0);
-assert.deepEqual(split.modules.toSorted(), ["classes.mjs", "late.mjs"]);
+const split = move("split", late, ["Parent", "replaceParent", "Child"], 0);
+assert.deepEqual(split.modules.toSorted(), ["late.mjs", "main/classes.mjs"]);
 assert.equal(split.reference.end, "normal");
-for (const file of [late, path.join(tmp, "split", "late.mjs")]) {
+for (const file of [late, path.join(split.out, "late.mjs")]) {
   assert.deepEqual(observeModule(file, host), { output: "", exports: { forwarded: true } });
 }
 
@@ -73,19 +65,19 @@ const direct = write("direct.mjs", [parent, "Parent = 0;", child].join("\n"));
 const throws = { output: "", error: "TypeError" };
 assert.deepEqual(observeModule(direct), throws);
 assert.match(
-  move("direct", direct, [0, 2], 1).reason,
+  move("direct", direct, ["Parent", "Child"], 1).reason,
   /unit 1 would introduce an assignment to imported binding Parent/
 );
 
 // The writer travels with Parent, so the call is legal. Advancing Child
 // across the call would turn this TypeError into the successful case above.
 const early = write("early.mjs", [parent, replace, call, child, probe].join("\n"));
-const ordered = move("ordered", early, [0, 1], 0);
-assert.deepEqual(ordered.modules.toSorted(), ["classes.mjs", "early.mjs"]);
+const ordered = move("ordered", early, ["Parent", "replaceParent"], 0);
+assert.deepEqual(ordered.modules.toSorted(), ["early.mjs", "main/classes.mjs"]);
 assert.equal(ordered.reference.cause, "engine_error");
 assert.equal(ordered.reference.ordinal, 3);
-for (const file of [early, path.join(tmp, "ordered", "early.mjs")]) {
+for (const file of [early, path.join(ordered.out, "early.mjs")]) {
   assert.deepEqual(observeModule(file, host), throws);
 }
-const refused = move("advanced", early, [0, 1, 3], 1);
+const refused = move("advanced", early, ["Parent", "replaceParent", "Child"], 1);
 assert.ok(refused.refusal.scheduleFailure, refused.reason);

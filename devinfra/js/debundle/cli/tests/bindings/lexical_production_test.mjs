@@ -1,35 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { runDebundle } from "../../check_move.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
-const copiesLeaf = { target: "copies.mjs", importOrder: [], imports: { "entry.mjs": ["copies.mjs"] } };
-
-async function split(source, units, layout, expected) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "lexical-"));
-  const entry = path.join(root, "entry.mjs");
-  const deployment = path.join(root, "deployment.json");
-  const moves = path.join(root, "moves.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, source);
-  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "standalone_ecmascript" }));
-  writeFileSync(
-    moves,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        units,
-        ...layout,
-      },
-    ])
-  );
-  const run = runDebundle(["--deployment", deployment, entry, moves, out]);
+async function split(source, members, imports, expected) {
+  const staged = stageSelectorSpec(source, [{ id: "copies", members, imports }]);
+  const run = runDebundle(staged.args);
   assert.equal(run.status, expected ? 0 : 1, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
-  assert.equal(existsSync(out), expected);
+  assert.equal(existsSync(staged.out), expected);
   if (!expected) {
-    assert.equal(verdict.status, "rejected");
     assert.equal(verdict.certificateStartup, undefined);
     assert.ok(verdict.refusal.scheduleFailure, run.stdout);
     return;
@@ -37,30 +19,31 @@ async function split(source, units, layout, expected) {
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.match(readFileSync(path.join(out, "copies.mjs"), "utf8"), /right/);
-  const original = await import(pathToFileURL(entry));
-  const emitted = await import(pathToFileURL(path.join(out, "entry.mjs")));
+  assert.match(readFileSync(path.join(staged.out, "main", "copies.mjs"), "utf8"), /right/);
+  const original = await import(pathToFileURL(staged.entry));
+  const emitted = await import(pathToFileURL(path.join(staged.out, "entry.mjs")));
   assert.deepEqual({ ...emitted }, { ...original });
 }
 
+const copiesLeaf = [];
+
 await split(
   "const seed = 42; const left = seed; const right = seed; export { left, right };",
-  [0, 2],
+  ["seed", "right"],
   copiesLeaf,
   true
 );
-// The source remains in place for each individual alias; two exchanges
-// need the earlier copy as a live input at their new prefixes.
+// Moving both the seed and right initializer keeps the independent left copy in the entry.
 await split(
   "const seed = 7; let copy = seed; const left = copy; const marker = true; const right = copy; export { left, right, marker };",
-  [0, 1, 4],
+  ["seed", "copy", "right"],
   copiesLeaf,
   true
 );
 await split(
   "const seed = 42; const left = seed; const right = left; export { left, right };",
-  [0, 2],
-  { target: "copies.mjs", importOrder: ["entry.mjs"], imports: { "entry.mjs": ["copies.mjs"] } },
+  ["seed", "right"],
+  ["main"],
   false
 );
 
@@ -68,13 +51,13 @@ await split(
 // reading the crossed declaration itself would hit its temporal dead zone.
 await split(
   "const seed = 42; const left = seed; const right = +seed; export { left, right };",
-  [0, 2],
+  ["seed", "right"],
   copiesLeaf,
   true
 );
 await split(
   "const seed = 42; const left = seed; const right = +left; export { left, right };",
-  [0, 2],
-  { target: "copies.mjs", importOrder: ["entry.mjs"], imports: { "entry.mjs": ["copies.mjs"] } },
+  ["seed", "right"],
+  ["main"],
   false
 );

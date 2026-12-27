@@ -1,28 +1,21 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { debundle } from "../../check_move.mjs";
+import { stageExistingSelectorSpec, stageSelectorSpec } from "./spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "classes");
 
-function move(source, operations, out, expectedExit) {
-  return debundle(["--placement-only", source, operations, out], expectedExit);
-}
-
-function splitAndObserve(operations) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "classes-"));
-  const log = path.join(root, "operations.json");
-  writeFileSync(log, JSON.stringify(operations));
-  const out = path.join(root, "out");
-  const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
-  copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
-  return { modules: verdict.modules.toSorted(), observed: observeModule(path.join(out, "consumer.mjs")) };
+function splitAndObserve(modules) {
+  const staged = stageExistingSelectorSpec(path.join(fixture, "entry.mjs"), modules, { flags: ["--placement-only"] });
+  const verdict = debundle(staged.args);
+  copyFileSync(path.join(fixture, "consumer.mjs"), path.join(staged.out, "consumer.mjs"));
+  return { modules: verdict.modules.toSorted(), observed: observeModule(path.join(staged.out, "consumer.mjs")) };
 }
 
 const original = observeModule(path.join(fixture, "consumer.mjs"));
-const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 
 test("the class fixture observes identity, statics, getters and inheritance", () => {
   assert.deepEqual(original, {
@@ -38,38 +31,47 @@ test("the class fixture observes identity, statics, getters and inheritance", ()
 });
 
 test("a moved class keeps its identity for the prototype patch that stays behind", () => {
-  const { modules, observed } = splitAndObserve(operations.slice(0, 1));
-  assert.deepEqual(modules, ["entry.mjs", "errors.mjs"]);
+  const { modules, observed } = splitAndObserve([{ id: "errors", members: ["ParseError"] }]);
+  assert.deepEqual(modules, ["entry.mjs", "main/errors.mjs"]);
   assert.deepEqual(observed, original);
 });
 
 test("peel classes front to back, moving subclasses after their parents", () => {
-  const { modules, observed } = splitAndObserve(operations);
-  assert.deepEqual(modules, ["entry.mjs", "errors.mjs", "failure.mjs", "patch.mjs", "point.mjs", "span.mjs"]);
+  const { modules, observed } = splitAndObserve([
+    { id: "errors", members: ["ParseError"] },
+    {
+      id: "patch",
+      imports: ["errors"],
+      sourceMatches: [{ match: "ParseError.prototype.__proto__ = Error.prototype;", claimStatement: true }],
+    },
+    { id: "span", members: ["Span"] },
+    { id: "point", members: ["Point"], imports: ["span"] },
+    { id: "failure", members: ["Failure"] },
+  ]);
+  assert.deepEqual(modules, [
+    "entry.mjs",
+    "main/errors.mjs",
+    "main/failure.mjs",
+    "main/patch.mjs",
+    "main/point.mjs",
+    "main/span.mjs",
+  ]);
   assert.deepEqual(observed, original);
 });
 
-function rejectMove(input, units, importOrder, reason) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-refusal-"));
-  const source = path.join(root, "entry.mjs");
-  const log = path.join(root, "operations.json");
-  const out = path.join(root, "out");
-  writeFileSync(source, input);
-  writeFileSync(
-    log,
-    JSON.stringify([
-      { source: "entry.mjs", target: "worker.mjs", units, importOrder, imports: { "entry.mjs": ["worker.mjs"] } },
-    ])
-  );
-  assert.match(move(source, log, out, 1).reason, reason);
-  assert.equal(existsSync(out), false);
+function rejectMove(input, member, imports, reason) {
+  const staged = stageSelectorSpec(input, [{ id: "worker", members: [member], imports }], {
+    flags: ["--placement-only"],
+  });
+  assert.match(debundle(staged.args, 1).reason, reason);
+  assert.equal(existsSync(staged.out), false);
 }
 
 test("refuse moving a subclass ahead of the parent that stays behind", () => {
   rejectMove(
     "class Base { method() { return 1; } } class Derived extends Base {} console.log(new Derived().method());",
-    [1],
-    ["entry.mjs"],
+    "Derived",
+    ["main"],
     /entry exports resolve to different linked cells/
   );
 });
@@ -78,7 +80,7 @@ test("refuse a class with a static member named prototype", () => {
   // An early SyntaxError: the parser refuses it before CoreJS sees the class.
   rejectMove(
     "class Box { static prototype() { return 1; } } export { Box };",
-    [0],
+    "Box",
     [],
     /static (?:property named|class method called) prototype/
   );

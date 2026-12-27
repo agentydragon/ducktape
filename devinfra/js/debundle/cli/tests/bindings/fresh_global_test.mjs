@@ -1,25 +1,25 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInNewContext, SourceTextModule } from "node:vm";
-import { debundle, hostFlags, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
 const fresh = ["--reference-fresh-global", "__cache"];
+const ecmascriptHost = { builtins: ["ecmascript"] };
 
-function check(body, flags, reason) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "fresh-"));
-  const input = path.join(dir, "main.mjs");
-  const moves = path.join(dir, "moves.json");
-  const out = path.join(dir, "out");
-  writeFileSync(input, "const seed = 4;\n" + body + "\nexport { seed };");
-  writeFileSync(
-    moves,
-    JSON.stringify([
-      { source: "main.mjs", target: "seed.mjs", units: [0], importOrder: [], imports: { "main.mjs": ["seed.mjs"] } },
-    ])
+function check(body, flags, reason, host) {
+  const staged = stageSelectorSpec(
+    "const seed = 4;\n" + body + "\nexport { seed };",
+    [{ id: "seed", members: ["seed"] }],
+    {
+      flags,
+      host,
+    }
   );
-  const verdict = debundle([...flags, input, moves, out], reason ? 1 : 0);
+  const out = staged.out;
+  const verdict = debundle(staged.args, reason ? 1 : 0);
   if (reason) {
     assert.equal(verdict.status, "rejected");
     assert.match(verdict.reason, reason);
@@ -66,8 +66,8 @@ test("a fresh slot grants no other globals or dynamic compilation", () => {
   for (const name of ["JSON", "process", "globalThis", "__proto__", "__defineGetter__"]) {
     check(existing, ["--reference-fresh-global", name], /private fresh global/);
   }
-  check(existing, [...fresh, ...hostFlags({ globals: { __cache: "absent" } })], /isolated reference/);
-  check('Function("return true")();', [...fresh, ...standardBuiltins], /Function/);
+  check(existing, fresh, /isolated reference/, { ...ecmascriptHost, globals: { __cache: "absent" } });
+  check('Function("return true")();', fresh, /Function/, ecmascriptHost);
 });
 
 test("an inherited setter can observe the attempted initialization", () => {
@@ -79,7 +79,7 @@ test("an inherited setter can observe the attempted initialization", () => {
     () => runInNewContext(body),
     (e) => e === 7
   );
-  check(body, [...fresh, ...standardBuiltins], /prototype|promise/);
+  check(body, fresh, /prototype|promise/, ecmascriptHost);
 });
 
 test("an absent bare name differs from an own undefined property", () => {
@@ -129,7 +129,7 @@ test("a selected property gives no evidence about unknown names or global protot
   }
   const change = "Object.setPrototypeOf(globalThis, { __cache: 9 }); if (globalThis.__cache !== 9) throw 1;";
   runInNewContext(change);
-  check(change, [...fresh, ...standardBuiltins], /prototype|setPrototypeOf|host/i);
+  check(change, fresh, /prototype|setPrototypeOf|host/i, ecmascriptHost);
 });
 
 const absent = ["--reference-absent-global", "navigator"];
@@ -152,7 +152,7 @@ test("only the selected host name is missing in the isolated reference realm", (
     check(body, [...fresh, "--reference-absent-global", key], /optional host global/);
   }
   check(body, [...absent, "--reference-fresh-global", "navigator"], /private fresh global/);
-  check(body, [...absent, ...hostFlags({ globals: { navigator: "absent" } })], /isolated reference/);
+  check(body, absent, /isolated reference/, { ...ecmascriptHost, globals: { navigator: "absent" } });
 });
 
 test("writes cannot hide behind an absent host observation", () => {
@@ -167,17 +167,16 @@ test("writes cannot hide behind an absent host observation", () => {
   check(bare, absent, /opaque code/);
   const define = 'Object.defineProperty(globalThis, "navigator", { value: 1 }); if (navigator !== 1) throw 1;';
   runInNewContext(define);
-  check(define, [...absent, ...standardBuiltins], /host|defineProperty|object/i);
+  check(define, absent, /host|defineProperty|object/i, ecmascriptHost);
   const inherited = 'Object.prototype.navigator = 1; if (typeof navigator !== "number") throw 1;';
   runInNewContext(inherited);
-  check(inherited, [...absent, ...standardBuiltins], /absent global prototype/);
+  check(inherited, absent, /absent global prototype/, ecmascriptHost);
 });
 
 const permission = "--reference-string-compilation";
 
 test("explicitly absent realm aliases and private registry on a recovered global", async () => {
   const flags = [
-    ...standardBuiltins,
     permission,
     ...["self", "global", "__core-js_shared__"].flatMap((key) => ["--reference-absent-global", key]),
   ];
@@ -189,24 +188,24 @@ test("explicitly absent realm aliases and private registry on a recovered global
     if ("__core-js_shared__" in root || root["__core-js_shared__"] !== undefined) throw 2;
   `;
   runInNewContext(body);
-  const out = check(body, flags);
+  const out = check(body, flags, undefined, ecmascriptHost);
   const context = createContext({});
   const load = (file) => new SourceTextModule(readFileSync(path.join(out, file), "utf8"), { context });
-  const entry = load("main.mjs");
+  const entry = load("entry.mjs");
   await entry.link((specifier) => {
-    assert.equal(specifier, "./seed.mjs");
+    assert.equal(specifier, "./main/seed.mjs");
     return load(specifier);
   });
   await entry.evaluate();
   assert.equal(entry.namespace.seed, 4);
-  check(body, flags.slice(0, -2), /host|property/i);
-  check(root + 'root["__core-js_shared__"] = 1;', flags, /host|property/i);
-  check('Object.prototype["__core-js_shared__"] = 1;', flags, /absent global prototype/);
-  check("void self;", flags, /host reference self/);
+  check(body, flags.slice(0, -2), /host|property/i, ecmascriptHost);
+  check(root + 'root["__core-js_shared__"] = 1;', flags, /host|property/i, ecmascriptHost);
+  check('Object.prototype["__core-js_shared__"] = 1;', flags, /absent global prototype/, ecmascriptHost);
+  check("void self;", flags, /host reference self/, ecmascriptHost);
 });
 
 test("a closed function sees the same live global slots only with explicit compilation permission", () => {
-  const flags = [...standardBuiltins, ...fresh, ...absent];
+  const flags = [...fresh, ...absent];
   const body = `
     const make = globalThis.Function;
     const root = new make("return this")();
@@ -221,22 +220,22 @@ test("a closed function sees the same live global slots only with explicit compi
   const native = (strings) => runInNewContext(body, { seed: 4 }, { contextCodeGeneration: { strings } });
   native(true);
   assert.throws(() => native(false), { name: "EvalError" });
-  check(body, flags, /unimplemented host constructor %Function%/);
-  check(body, [...flags, permission]);
+  check(body, flags, /unimplemented host constructor %Function%/, ecmascriptHost);
+  check(body, [...flags, permission], undefined, ecmascriptHost);
   check(body, [...fresh, permission], /isolated reference/);
 });
 
 test("permission cannot authorize writes through a compiled alias or conflicting host observations", () => {
   const selected = [permission, ...fresh, ...absent];
-  const flags = [...standardBuiltins, ...selected];
+  const flags = selected;
   for (const key of ["Function", "navigator"]) {
     const body = `const root = Function("return this")(); root.${key} = () => 7; if (root.${key}() !== 7) throw 1;`;
     runInNewContext(body);
-    check(body, flags, /property of host value globalThis/);
+    check(body, flags, /property of host value globalThis/, ecmascriptHost);
   }
   for (const name of ["__cache", "navigator"]) {
-    const observed = hostFlags({ builtins: ["ecmascript"], globals: { [name]: "absent" } });
-    check("globalThis.__cache = seed;", [...selected, ...observed], /isolated reference/);
+    const observed = { builtins: ["ecmascript"], globals: { [name]: "absent" } };
+    check("globalThis.__cache = seed;", selected, /isolated reference/, observed);
   }
 });
 
@@ -269,13 +268,13 @@ test("strict startup refuses transient inheritance through the VM global prototy
     if (observed === 7) throw 2;
   `;
   for (const [body, flags] of [
-    [read, [...fresh, ...absent, ...standardBuiltins]],
-    [write, [...fresh, ...standardBuiltins, permission]],
+    [read, [...fresh, ...absent]],
+    [write, [...fresh, permission]],
   ]) {
     assert.throws(
       () => runInNewContext('"use strict";' + body),
       (e) => e === 2
     );
-    check(body, flags, /prototype of a primitive or a host value/);
+    check(body, flags, /prototype of a primitive or a host value/, ecmascriptHost);
   }
 });
