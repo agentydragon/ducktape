@@ -4,31 +4,20 @@ import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle, runDebundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle, runDebundle } from "../../check_move.mjs";
+import { binding, renamedBinding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 function check(source, { refusal, error, compilation = true, flags: extra = [] } = {}) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "dynamic-function-"));
-  const input = path.join(root, "entry.mjs");
-  const moves = path.join(root, "moves.json");
-  const out = path.join(root, "out");
-  writeFileSync(input, "const compile = Function;\n" + source);
-  writeFileSync(
-    moves,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "compile.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["compile.mjs"] },
-      },
-    ])
-  );
+  const spec = stageSpec("const compile = Function;\n" + source, [binding("compile")], {
+    owner: "compile",
+    host: { builtins: ["ecmascript"] },
+  });
+  const { entry: input, out } = spec;
   const native = observeModule(input);
   assert.deepEqual(native, error ? { error, output: "" } : { exports: {}, output: "" });
-  const flags = [...extra, ...standardBuiltins];
+  const flags = [...extra];
   if (compilation) flags.push("--reference-string-compilation");
-  const verdict = debundle([...flags, input, moves, out], refusal ? 1 : 0);
+  const verdict = debundle(specArgs(spec, flags), refusal ? 1 : 0);
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.referenceStringCompilation, compilation || undefined);
   if (refusal) {
@@ -157,18 +146,19 @@ test("an empty function body does not supply source text for reflection", () => 
 test("the accepted spelling selects the Function body but cannot grant compilation", () => {
   for (const trigger of ["original", "printed"]) {
     const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "dynamic-display-"));
-    const input = path.join(root, "entry.mjs");
     const control = path.join(root, "control.mjs");
-    const log = path.join(root, "operations.json");
     const source = (name) => `
       function ${name}() {}
       const body = ${name}.name === "${trigger}" ? "return true" : "return false";
       if (Function(body)()) throw new TypeError("selected");
       export const result = ${name}.name;
     `;
-    writeFileSync(input, source("original"));
+    const spec = stageSpec(source("original"), [renamedBinding("original", "printed")], {
+      owner: "renamed",
+      host: { builtins: ["ecmascript"] },
+    });
+    const { entry: input } = spec;
     writeFileSync(control, source("printed"));
-    writeFileSync(log, JSON.stringify([{ op: "rename", module: "entry.mjs", binding: "original", to: "printed" }]));
     const expected = observeModule(control);
     const throws = trigger === "printed";
     assert.equal(observeModule(input).error, throws ? undefined : "TypeError");
@@ -177,10 +167,10 @@ test("the accepted spelling selects the Function body but cannot grant compilati
       throws ? { error: "TypeError", output: "" } : { exports: { result: "printed" }, output: "" }
     );
     for (const permitted of [false, true]) {
-      const out = path.join(root, permitted ? "permitted" : "denied");
-      const flags = [...standardBuiltins, "--reference-error-realm", "node"];
+      const out = spec.out + (permitted ? "-permitted" : "-denied");
+      const flags = ["--reference-error-realm", "node"];
       if (permitted) flags.push("--reference-string-compilation");
-      const run = runDebundle([...flags, input, log, out]);
+      const run = runDebundle(specArgs(spec, flags, out));
       const publish = permitted && !throws;
       assert.equal(run.status, publish ? 0 : 1, run.stdout + run.stderr);
       const verdict = JSON.parse(run.stdout);

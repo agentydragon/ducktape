@@ -1,7 +1,7 @@
 module
 
 public import Checker.Graph.PinnedUnit
-public import OperationLog.Operation
+public import Checker.Graph.Layout
 public import CoreJS.Syntax.Fragment
 public import CoreJS.Modules.ModuleLocation
 public import CoreJS.Syntax.PrimitiveRhs
@@ -17,7 +17,7 @@ open Debundle.Request
 # Move requests
 
 A move extracts units of a source module, named by their original statement
-ordinals, into a new module. `GraphState.apply` plans and checks each move.
+ordinals, into a new module. `GraphState.applyLayout` checks all moves together.
 -/
 
 namespace Debundle.Checker
@@ -73,18 +73,6 @@ def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt
     hoisted := hoisted
     effect := !stmt.inert }
 
-def placement (program : Program) (operation : MoveOperation) : SplitPlan.ModuleAssignment :=
-  { entry := program.entry
-    modules := (program.modules.map fun m =>
-      let remaining := m.body.filterMap fun (id, _) =>
-        if m.name == operation.source && operation.units.contains id then none
-        else some id
-      (m.name, remaining)) ++ [(operation.target, operation.units)] }
-
-def _root_.Debundle.Request.MoveOperation.importPriority (operation : MoveOperation) (program : Program) (name : String) : List String :=
-  if name == operation.target then operation.importOrder.order
-  else ((program.find name).map fun prior => prior.imports.map (·.source)).getD []
-
 /-- Only the parsed syntax and deployment location determine these tests.
 The owner and lowered statement are still read from the current layout. -/
 structure SelectionSyntax where
@@ -138,27 +126,6 @@ def _root_.Debundle.Request.MoveOperation.checkUnits (operation : MoveOperation)
       else primitiveConst stmt
     unless movable do
       throw s!"unsupported unit {unit}: expected a supported declaration or top-level statement"
-
-/-- `origin` describes the location of the original module that `sourceNodes` come from. -/
-def _root_.Debundle.Request.MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
-    (sourceNodes : Option (Array ESTree.TopLevel)) (shared : List SharedMeta)
-    (prepared : Option (SelectionRows sourceNodes origin shared) := none) : Except String Unit := do
-  let some source := program.find operation.source
-    | throw s!"the operation source `{operation.source}` does not name a current module"
-  unless (program.find operation.target).isNone do
-    throw s!"the operation target `{operation.target}` must be a new module"
-  operation.checkUnits (fun unit => do
-    let some stmt := source.body.lookup unit |
-      match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
-      | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
-      | none => throw s!"unknown source unit {unit}"
-    return stmt) origin sourceNodes shared prepared
-
-def _root_.Debundle.Request.MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
-    Except String Unit := do
-  let dependencies := target.imports.map (·.source)
-  unless dependencies == operation.importOrder.order do
-    throw s!"dependency import order for `{target.name}` must list exactly {dependencies}"
 
 end Debundle.Checker
 

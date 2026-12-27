@@ -60,8 +60,7 @@ finish in owner priority order.
 
 Every emitted owner needs an explicit ordered list: `imports` in the
 module's YAML, and `imports` in the chunk's block for the chunk entry. Account for retained
-empty modules and residual owners too. Require the same information from
-operation logs. Write `[]` for no requests; omission is an error even if
+empty modules and residual owners too. Write `[]` for no requests; omission is an error even if
 the checker could guess the only possible order.
 
 An entry names a logical `module` in the same chunk, a `chunk` entry, or a

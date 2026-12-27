@@ -8,7 +8,7 @@ Most real bundles stop early in such a run, because the model cannot answer for 
 [`--equivalence-only`](README.md#modes) for them.
 
 An accepted verdict has `mode: "certified_startup"`, `scope: "files"` and
-`certificateStartup`. A check of an AST file has `scope: "ast"` instead.
+`certificateStartup`.
 
 ## Reference run
 

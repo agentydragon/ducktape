@@ -1,28 +1,22 @@
-// `const x = <call | member | chain>` lowers concretely, like a `var`, and keeps
-// `const` semantics: a read in its TDZ throws and an assignment to it throws.
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle } from "../../check_move.mjs";
-
-const fixedLeaf = { target: "fixed.mjs", importOrder: [], imports: { "entry.mjs": ["fixed.mjs"] } };
-const fontLeaf = { target: "font.mjs", importOrder: [], imports: { "entry.mjs": ["font.mjs"] } };
-const lateLeaf = { target: "late.mjs", importOrder: [], imports: { "entry.mjs": ["late.mjs"] } };
-const madeLeaf = { target: "made.mjs", importOrder: [], imports: { "entry.mjs": ["made.mjs"] } };
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "const_initializer");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 
-function move(units, layout, expectedExit, input = entry) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "const-initializer-"));
-  const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
-  const out = path.join(dir, "out");
-  const verdict = debundle(["--placement-only", input, operations, out], expectedExit);
-  return { verdict, out };
+function move(source, name, bindings, { expectedExit = 0, mode = "certified_startup" } = {}) {
+  return runSelectorSpec({
+    source,
+    owners: [{ name, bindings }],
+    host: mode === "placement_only" ? { builtins: ["ecmascript"] } : undefined,
+    expectedExit,
+    mode,
+  });
 }
 
 test("the fixture reads `late` in its TDZ", () => {
@@ -30,38 +24,38 @@ test("the fixture reads `late` in its TDZ", () => {
 });
 
 test("a const call initializer moves with its callee and keeps the program's output", () => {
-  const { verdict, out } = move([0, 1, 2], madeLeaf, 0);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "made.mjs"]);
+  const { verdict, out } = move(readFileSync(entry, "utf8"), "made", ["box", "made", "make"], {
+    mode: "placement_only",
+  });
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/made.mjs"]);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });
 
 test("a const initialized ahead of a read in its TDZ is refused", () => {
-  const { verdict, out } = move([5], lateLeaf, 1);
+  const { verdict } = move(readFileSync(entry, "utf8"), "late", ["late"], { expectedExit: 1 });
   assert.equal(verdict.status, "rejected");
-  assert.equal(existsSync(out), false);
 });
 
 test("a const whose binding a function in another module assigns is refused", () => {
-  // Kept out of the linted fixtures: the assignment throws a TypeError at run time.
   const source = [
     "const fixed = make();",
     "function make() { return {}; }",
     "function reassign() { try { fixed = 1; return 'assigned'; } catch (e) { return e.name; } }",
     "export const attempt = reassign();",
   ].join("\n");
-  const input = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "const-assign-")), "entry.mjs");
-  writeFileSync(input, source);
-  const { verdict } = move([0, 1], fixedLeaf, 1, input);
+  const { verdict } = move(source, "fixed", ["fixed", "make"], { expectedExit: 1 });
   assert.match(verdict.reason, /assignment to imported binding fixed/);
 });
 
 test("a const member read of a record moves ahead of a unit it followed", () => {
-  // `PrefixProjection` proves `FONT.code` in both orders; an opaque unit has no such proof.
   const memberFixture = path.join(import.meta.dirname, "../../fixtures", "const_member_read");
+  const memberEntry = path.join(memberFixture, "entry.mjs");
   const before = observeModule(path.join(memberFixture, "consumer.mjs"));
-  const { verdict, out } = move([0, 2], fontLeaf, 0, path.join(memberFixture, "entry.mjs"));
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "font.mjs"]);
+  const { verdict, out } = move(readFileSync(memberEntry, "utf8"), "font", ["FONT", "DEFAULT"], {
+    mode: "placement_only",
+  });
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/font.mjs"]);
   copyFileSync(path.join(memberFixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), before);
 });

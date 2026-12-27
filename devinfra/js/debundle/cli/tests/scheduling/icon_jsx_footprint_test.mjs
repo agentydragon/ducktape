@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
-const tmp = process.env.TEST_TMPDIR;
-copyFileSync(new URL("./icon_jsx_fixture.mjs", import.meta.url), path.join(tmp, "runtime.mjs"));
+const runtime = readFileSync(new URL("./icon_jsx_fixture.mjs", import.meta.url), "utf8");
 const imports = 'import { defaults, icon, jsx, props } from "./runtime.mjs";';
-const runtime = "const runtime = { memo: () => ({ displayName: null }) };";
 const setup = "globalThis.onSetup(runtime, defaults);";
 const elements = `
   const wrapped = icon(props());
@@ -25,36 +23,32 @@ const results = `
   export const name = component.displayName;
   export const children = wrapped.props.children.props.children.map(child => child.type);
 `;
+const definition = "const runtime = { memo: () => ({ displayName: null }) };";
+const source = [imports, definition, setup, elements, results].join("\n");
+const earlySource = [imports, definition, elements, setup, results].join("\n");
 
-const entry = path.join(tmp, "icons.mjs");
-const early = path.join(tmp, "early.mjs");
-writeFileSync(entry, [imports, runtime, setup, elements, results].join("\n"));
-writeFileSync(early, [imports, runtime, elements, setup, results].join("\n"));
-
-const spec = path.join(tmp, "phases.json");
-const out = path.join(tmp, "phases");
-writeFileSync(
-  spec,
-  JSON.stringify([
+const { entry, out, verdict } = runSelectorSpec({
+  source,
+  files: { "runtime.mjs": runtime },
+  chunks: [{ name: "runtime", file: "runtime.mjs" }],
+  entryChunkImports: ["runtime"],
+  owners: [
     {
-      op: "phases",
-      source: "icons.mjs",
-      phases: [
-        { target: "setup.mjs", units: [1, 2], importOrder: ["runtime.mjs"] },
-        { target: "elements.mjs", units: [3, 4, 5, 6, 7, 8, 9], importOrder: ["setup.mjs", "runtime.mjs"] },
-      ],
-      imports: { "icons.mjs": ["runtime.mjs", "elements.mjs"], "runtime.mjs": [] },
+      name: "icons",
+      bindings: ["runtime", "wrapped", "fixed", "plain", "supplied", "direct", "explicit", "component"],
+      imports: [{ chunk: "runtime" }],
+      sourceMatches: [{ match: setup, claimStatement: true }],
     },
-  ])
-);
-debundle(["--placement-only", ...standardBuiltins, entry, spec, out]);
-const emitted = path.join(out, "icons.mjs");
-assert.match(readFileSync(path.join(out, "setup.mjs"), "utf8"), /globalThis\.onSetup\(/);
-const moved = readFileSync(path.join(out, "elements.mjs"), "utf8");
-assert.match(moved, /icon\(/);
-assert.match(moved, /runtime\.memo\(/);
-assert.match(readFileSync(emitted, "utf8"), /from "\.\/elements\.mjs"/);
+  ],
+  host: { builtins: ["ecmascript"] },
+  mode: "placement_only",
+});
+assert.equal(verdict.status, "accepted");
+assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/icons.mjs", "runtime.mjs"]);
 
+const early = path.join(path.dirname(entry), "early.mjs");
+writeFileSync(early, earlySource);
+const emitted = path.join(out, "entry.mjs");
 const normal = {
   classes: ["", ""],
   keys: [null, null, null, null],
@@ -63,9 +57,8 @@ const normal = {
   children: ["path", "rect"],
 };
 
-// Each observation runs in a fresh process. Only the position of setup changes.
 function check(effect, expected) {
-  const host = path.join(tmp, "host.mjs");
+  const host = path.join(path.dirname(entry), "host.mjs");
   writeFileSync(host, `globalThis.onSetup = (runtime, defaults) => { ${effect} };`);
   assert.deepEqual(observeModule(early, host), { output: "", exports: normal }, effect);
   assert.deepEqual(observeModule(entry, host), expected, effect);

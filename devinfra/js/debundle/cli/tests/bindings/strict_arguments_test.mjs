@@ -3,7 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
 function capture() {
   return arguments;
@@ -42,11 +43,7 @@ test("Node distinguishes strict arguments from an ordinary descriptor replica", 
 test("strict arguments retain ordinary properties but do not map to parameters", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "strict-arguments-"));
   const entry = path.join(dir, "entry.mjs");
-  const moves = path.join(dir, "moves.json");
-  const out = path.join(dir, "out");
-  writeFileSync(
-    entry,
-    `
+  const source = `
     function capture(value) {
       const a = arguments;
       value = 2;
@@ -64,24 +61,15 @@ test("strict arguments retain ordinary properties but do not map to parameters",
     Object.freeze(alias);
     if (read().length !== undefined || !Object.isFrozen(read())) throw 4;
     export const result = read()[4];
-  `
-  );
-  writeFileSync(
-    moves,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "capture.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["capture.mjs"] },
-      },
-    ])
-  );
+  `;
+  writeFileSync(entry, source);
+  const staged = stageSelectorSpec(source, [{ id: "capture", members: ["capture"] }], {
+    host: { builtins: ["ecmascript"] },
+  });
   const expected = { exports: { result: 9 }, output: "" };
   assert.deepEqual(observeModule(entry), expected);
-  const verdict = debundle([...standardBuiltins, entry, moves, out]);
+  const verdict = debundle(staged.args);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
+  assert.deepEqual(observeModule(path.join(staged.out, "entry.mjs")), expected);
 });

@@ -1,28 +1,17 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { runDebundle, standardBuiltins } from "../../check_move.mjs";
+import { runDebundle } from "../../check_move.mjs";
+import { runSpec } from "../../cli_fixture.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
-function run(entry, ops, flags = []) {
-  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-")), "split");
-  const result = runDebundle([...flags, entry, ops, out]);
-  return { out, result };
-}
+const ecmascriptHost = { builtins: ["ecmascript"] };
 
-function split(source, units, flags = []) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "destructuring-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const ops = path.join(tmp, "operations.json");
-  writeFileSync(entry, source);
-  writeFileSync(
-    ops,
-    JSON.stringify([
-      { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
-    ])
-  );
-  return { entry, ...run(entry, ops, flags) };
+function split(source, members, host, flags = []) {
+  const staged = stageSelectorSpec(source, [{ id: "worker", members }], { host, flags });
+  return { entry: staged.entry, out: staged.out, result: runDebundle(staged.args) };
 }
 
 // Getters and iterators log each step, so the output pins evaluation order.
@@ -34,56 +23,56 @@ const getters =
 // Each case observes through the exported `seen` instead of the console, so
 // certified startup runs to the end of the module. Iterator protocols read the
 // global `Symbol`, which needs the ECMAScript host promise.
-for (const [name, source, units, flags = []] of [
+for (const [name, source, members, host] of [
   [
     "an object pattern with a rename and a default",
     "const a = 2; const { x, y: renamed, z = a + 1 } = { x: a, y: [a] }; export const seen = [x, renamed, z]; export { x, renamed, z };",
-    [0, 1],
+    ["a", "x", "renamed", "z"],
   ],
   [
     "an array pattern with a hole and a rest element over an observable iterator",
     `${iterable} let [p, , q, ...rest] = items; export const seen = [p, q, rest, log]; export { p, q, rest };`,
-    [0, 1, 2],
-    standardBuiltins,
+    ["log", "items", "p", "q", "rest"],
+    ecmascriptHost,
   ],
   [
     "an array pattern that closes its iterator early",
     `${iterable} const [p, , q] = items; export const seen = [p, q, log]; export { p, q };`,
-    [0, 1, 2],
-    standardBuiltins,
+    ["log", "items", "p", "q"],
+    ecmascriptHost,
   ],
   [
     "getters read in pattern order with an effect after them",
     `${getters} const { b, a } = source; log.push('after'); export const seen = [log, a, b]; export { a, b };`,
-    [0, 1, 2],
+    ["log", "source", "a", "b"],
   ],
   [
     "an object rest that reads the remaining getters after the selected ones",
     `${getters} const { b, ...others } = source; log.push('after'); export const seen = [log, b, others]; export { b, others };`,
-    [0, 1, 2],
+    ["log", "source", "b", "others"],
   ],
   [
     "a default that writes to its source",
     "const o = { x: 1 }; const { x, z = (o.x = 5) } = o; export const seen = [x, z, o.x]; export { x, z };",
-    [0, 1],
+    ["o", "x", "z"],
   ],
   [
     "array assignments that swap, skip a hole and write the array they read",
     "const seen = (() => { let a = 1, b = 2, c = 3; [a, b] = [b, a]; [, c] = [5]; const live = [1, 2]; [live[1], live[2]] = live; return [a, b, c, live]; })(); const x = 1; export { seen, x };",
-    [0, 1],
-    standardBuiltins,
+    ["seen", "x"],
+    ecmascriptHost,
   ],
   [
     "one declarator list mixing patterns and a name",
     "const o = { x: 1, y: [2, 3] }; const { x } = o, [p, r] = o.y, s = x + 1; export const seen = [x, p, r, s]; export { x, p, s };",
-    [0, 1],
+    ["o", "x", "p", "r", "s"],
   ],
 ]) {
   test(`move ${name}`, () => {
-    const { entry, out, result } = split(source, units, flags);
+    const { entry, out, result } = split(source, members, host);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const verdict = JSON.parse(result.stdout);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/worker.mjs"]);
     assert.equal(verdict.guarantee, "all_outcomes");
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
@@ -114,7 +103,7 @@ test("object assignment patterns preserve getter order, RHS identity, and pre-su
     return [new Derived(true, false).result, new Derived(false, true).result,
       new Derived(false, false).result, log];
   })();`;
-  const { entry, out, result } = split(source, [0]);
+  const { entry, out, result } = split(source, ["seen"]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.guarantee, "all_outcomes");
@@ -142,7 +131,7 @@ test("a subclass constructor assigns an array pattern to members", () => {
   }
   export const seen = [new Renderer(true), new Renderer(false)].map((r) => [r.first.value, r.second.value, r.started]);
   export { Renderer };`;
-  const { entry, out, result } = split(source, [0, 1, 2], ["--equivalence-only"]);
+  const { entry, out, result } = split(source, ["Cell", "Base", "Renderer"], undefined, ["--equivalence-only"]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.guarantee, "all_outcomes");
@@ -166,7 +155,7 @@ test("object assignment pattern abrupt completion preserves earlier writes", () 
     try { ({ a: holder[(log.push("target"), "x")], b: y } = input); } catch (error) { caught = error; }
     return [holder.x, y, log, caught];
   })();`;
-  const { entry, out, result } = split(source, [0]);
+  const { entry, out, result } = split(source, ["seen"]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
   assert.equal(verdict.guarantee, "all_outcomes");
@@ -174,28 +163,28 @@ test("object assignment pattern abrupt completion preserves earlier writes", () 
   assert.deepEqual(observeModule(entry).exports.seen, [7, 0, ["target", "a", "b"], "blocked"]);
 });
 
-for (const [name, source, units, reason] of [
+for (const [name, source, members, reason] of [
   [
     "getter reads moved ahead of an effect",
     `${getters} log.push('before'); const { b, a } = source; console.log(log); export { a, b };`,
-    [0, 1, 3],
+    ["log", "source", "b", "a"],
     /statement 2 of entry\.mjs and statement 3 of entry\.mjs/,
   ],
   [
     "an object rest copy moved ahead of an effect",
     `${getters} log.push('before'); const { b, ...others } = source; console.log(log); export { others, b };`,
-    [0, 1, 3],
+    ["log", "source", "b", "others"],
     /statement 2 of entry\.mjs and statement 3 of entry\.mjs/,
   ],
   [
     "a destructured name moved away from its writer",
     "let [a, b] = [1, 2]; a = 5; console.log(a, b); export { a };",
-    [0],
+    ["a", "b"],
     /assignment to imported binding a/,
   ],
 ]) {
   test(`refuse ${name}`, () => {
-    const { out, result } = split(source, units);
+    const { out, result } = split(source, members);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(JSON.parse(result.stdout).reason, reason);
     assert.equal(existsSync(out), false);
@@ -204,14 +193,15 @@ for (const [name, source, units, reason] of [
 
 test("a consumer imports several names a moved pattern binds", () => {
   const fixture = path.join(import.meta.dirname, "../../fixtures", "destructuring");
-  const { out, result } = run(path.join(fixture, "consumer.mjs"), path.join(fixture, "operations.json"));
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.deepEqual(verdict.modules.toSorted(), ["bindings.mjs", "consumer.mjs", "provider.mjs"]);
+  const { entry, out, verdict } = runSpec("destructuring", {
+    entry: "consumer.mjs",
+    chunks: ["provider=provider.mjs"],
+  });
+  assert.deepEqual(verdict.modules.toSorted(), ["consumer.mjs", "provider.mjs", "provider/bindings.mjs"]);
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, { output: "", exports: { seen: [1, 2, 3, 11, "pair,first,provider done"] } });
-  assert.deepEqual(readFileSync(path.join(out, "consumer.mjs")), readFileSync(path.join(fixture, "consumer.mjs")));
+  assert.deepEqual(readFileSync(path.join(out, "consumer.mjs")), readFileSync(entry));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 });

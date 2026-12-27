@@ -2,22 +2,25 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { certifyMove, stageMove, standardBuiltins, strictRefusal } from "../../check_move.mjs";
-
-const methodLeaf = { target: "method.mjs", importOrder: [], imports: { "entry.mjs": ["method.mjs"] } };
+import { certifyStartup, strictRefusal } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 // Move the saved method into a dependency. Each module checks its own results
 // so the native input and output also fail on a wrong Boolean or a missing throw.
 function check(body, { end = "normal", error } = {}) {
-  const { entry, operation, out } = stageMove(`const owns = Object.hasOwn;\n${body}`, [0], methodLeaf);
+  const spec = stageSpec(`const owns = Object.hasOwn;\n${body}`, [binding("owns")], {
+    owner: "method",
+    host: { builtins: ["ecmascript"] },
+  });
+  const { entry, out } = spec;
   const native = observeModule(entry);
   assert.deepEqual(native, error ? { output: "", error } : { output: "", exports: {} });
   if (end === "normal") {
-    const verdict = certifyMove(entry, operation, out, standardBuiltins);
+    const verdict = certifyStartup(specArgs(spec));
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), native);
     return verdict.reference;
   }
-  const verdict = strictRefusal([...standardBuiltins, entry, operation, out]);
+  const verdict = strictRefusal(specArgs(spec));
   assert.equal(verdict.reference.end, end, JSON.stringify(verdict));
   return verdict.reference;
 }

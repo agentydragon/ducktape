@@ -8,13 +8,7 @@ function move(body, observe, failure, value = "Promise.resolve(42)") {
     entry: `import { p } from "./provider.mjs";
       export const result = (() => { ${body} })();
       export { p };`,
-    move: {
-      source: "entry.mjs",
-      target: "result.mjs",
-      units: [1],
-      importOrder: ["provider.mjs"],
-      imports: { "entry.mjs": ["provider.mjs", "result.mjs"] },
-    },
+    from: "main",
     observe,
     failure,
   });

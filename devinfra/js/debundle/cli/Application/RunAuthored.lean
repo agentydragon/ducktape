@@ -147,7 +147,7 @@ private def verifyAuthored {ps entry}
   let ⟨resolved⟩ ← IO.ofExcept (SelectorRealization.checkDeclarations inputs bindings layout)
   let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
   let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.checkExecution covered.rows
-    (SelectorReadback.operations run.steps.toList) names.state)
+    (Resolved.ChunkPlan.layout run.steps.toList).moves names.state)
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
     throw (IO.userError "accepted move differs from the authored binding or alias")
   return fun tree actual read fullDecode report => do
@@ -211,9 +211,9 @@ structure SelectionRow where
 inductive AuthoredResult (context : CheckContext) : Bool → Type where
   | selected (rows : List SelectionRow) : AuthoredResult context true
   | provisional : AuthoredResult context true
-  | published (receipt : Completion context true) : AuthoredResult context false
+  | published (receipt : Completion context) : AuthoredResult context false
 
-private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (Completion context true)) :
+private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (Completion context)) :
     IO (AuthoredResult context trial) :=
   match trial with
   | true => pure .provisional
@@ -222,10 +222,10 @@ private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (
 /-- Retain the last completed check if a later operation fails. -/
 structure RunProgress where
   history : Receipt.History := {}
-  refusal : Option LogRefusal := none
+  refusal : Option IndexedRefusal := none
   selectorFailure : Option SelectorOutput.SelectorRefusal := none
 
-def RunProgress.refuse (progress : IO.Ref RunProgress) (r : LogRefusal) : IO Unit :=
+def RunProgress.refuse (progress : IO.Ref RunProgress) (r : IndexedRefusal) : IO Unit :=
   progress.modify fun p => { p with refusal := some r }
 
 /-- Start the link before resolving any selectors. The link stage in
@@ -286,29 +286,28 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     let names := plan.names
     let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
     let (⟨report⟩, source) ← timedStage "startup" fun _ => names.state.report guarantees
-      (batch.check.toList.map fun check => (check.ids.head!, check.request))
     let comments ← IO.ofExcept commenting.get
     publishGraph (comments := comments) guarantees ⟨names.state, report, source⟩ files out work maxImportDepth
       spanned
-      init (SelectorReadback.operations run.steps.toList)
+      init (Resolved.ChunkPlan.layout run.steps.toList).moves
       (AuthoredPublication loaded sources chunkModules plan) verify
       (fun _ _ publication full => by
         obtain ⟨_, evidence, _⟩ := publication.staged.decoded full
         exact ⟨evidence.physical, evidence.exports⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
-  let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
+  let explainLayout {σ : Type} (result : Except IndexedRefusal σ) : Except String (Except IndexedRefusal σ) :=
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
       let why ← Resolved.explainRefusal chunks resolved r.refusal
       return .error { r with refusal := why }
-  let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
+  let result ← timedStage "execute" fun _ => IO.ofExcept (explainLayout (SelectorReadback.execute init existing steps))
   if let .error _ := result then
-    record { moves := batch.moves, rejected := batch.check }
-  let run ← ofLog (RunProgress.refuse progress) guarantees.finding result
+    record { moves := batch.moves, rejected := some batch.check }
+  let run ← ofCheck (RunProgress.refuse progress) guarantees.finding result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.
-  let plan ← ofLog (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
+  let plan ← ofCheck (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
   finishLayout trial (publish run plan)
@@ -393,7 +392,7 @@ private def selectionRows {tree files} (certified : List (CertifiedChunk tree fi
       return ⟨chunk.spec.chunk, chunk.file, hit.target.owner, .sourceMatch, hit.target.selectorIndex,
         hit.ordinal, hit.binding, hit.target.names.map Prod.snd⟩
 
-/-- Resolve authored selectors against the very same ASTs used by Operations.
+/-- Resolve authored selectors against the graph’s original ASTs.
 The resulting placements stay in memory throughout the matching and move path. -/
 def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)

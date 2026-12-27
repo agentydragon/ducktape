@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { parseModule } from "../../../native_js/parse_module.mjs";
-import {
-  movedLeaf,
-  previewAfterRefusal,
-  previewMove,
-  refuseMove,
-  refuseStagedSchedule,
-  stageMove,
-  strictRefusal,
-} from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "opaque_initializer");
 
@@ -23,19 +15,27 @@ function importsOf(file) {
 }
 
 test("move a factory call and a getter, preserving order, receiver, and object identity", () => {
-  const source = path.join(fixture, "entry.mjs");
+  const sourceFile = path.join(fixture, "entry.mjs");
+  const source = readFileSync(sourceFile, "utf8");
   const host = path.join(fixture, "host.mjs");
-  const out = path.join(process.env.TEST_TMPDIR, "opaque-initializer-split");
-  const verdict = previewAfterRefusal([source, path.join(fixture, "operations.json"), out], {
-    stop: "registry",
+  const { out, verdict } = runSelectorSpec({
+    source,
+    owners: [
+      { name: "seed", bindings: ["seed"] },
+      { name: "token", bindings: ["token", "current"], imports: ["seed"] },
+    ],
+    entryImports: ["token"],
+    importOrder: ["seed", "token"],
+    host: {},
+    mode: "placement_only",
   });
   assert.equal(verdict.status, "accepted");
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "seed.mjs", "token.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/seed.mjs", "main/token.mjs"]);
 
   const entry = path.join(out, "entry.mjs");
-  assert.deepEqual(importsOf(entry), [["./token.mjs", ["current", "token"]]]);
-  assert.deepEqual(importsOf(path.join(out, "token.mjs")), [["./seed.mjs", ["seed"]]]);
-  const original = observeModule(source, host);
+  assert.deepEqual(importsOf(entry), [["./main/token.mjs", ["current", "token"]]]);
+  assert.deepEqual(importsOf(path.join(out, "main/token.mjs")), [["./seed.mjs", ["seed"]]]);
+  const original = observeModule(sourceFile, host);
   assert.deepEqual(original, {
     output: "read make true\ncall make true 7\nread current true\nsame object true\n",
     exports: { result: true },
@@ -43,47 +43,61 @@ test("move a factory call and a getter, preserving order, receiver, and object i
   assert.deepEqual(observeModule(entry, host), original);
 });
 
-function operation(units) {
-  return {
-    source: "entry.mjs",
-    target: "worker.mjs",
-    units,
-    importOrder: [],
-    imports: { "entry.mjs": ["worker.mjs"] },
-  };
-}
-
 test("refuse to evaluate the getter before the factory and publish no files", () => {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "early-getter-"));
-  const request = path.join(tmp, "move.json");
-  writeFileSync(request, JSON.stringify([operation([2])]));
-  const out = path.join(tmp, "out");
-  refuseStagedSchedule([path.join(fixture, "entry.mjs"), request, out]);
+  const { out, verdict } = runSelectorSpec({
+    source: readFileSync(path.join(fixture, "entry.mjs"), "utf8"),
+    owners: [{ name: "worker", bindings: ["current"] }],
+    host: {},
+    mode: "placement_only",
+    expectedExit: 1,
+  });
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  assert.equal(existsSync(out), false);
 });
 
 test("allow a deferred write co-located with its binding and reject a cross-module write", () => {
   const source = "const n = 7; const value = factory(() => n++); export const result = value;";
-  const { entry, emitted } = previewMove(source, [0, 1], movedLeaf, { stop: "factory" });
+  const { entry, out } = runSelectorSpec({
+    source,
+    owners: [{ name: "worker", bindings: ["n", "value"] }],
+    host: {},
+    mode: "placement_only",
+  });
+  const emitted = path.join(out, "entry.mjs");
   const host = path.join(path.dirname(entry), "factory.mjs");
   writeFileSync(host, "globalThis.factory = callback => { try { callback(); } catch (error) { return error.name; } };");
   const original = observeModule(entry, host);
   assert.deepEqual(original, { output: "", exports: { result: "TypeError" } });
   assert.deepEqual(observeModule(emitted, host), original);
-  assert.match(refuseMove(source, [0], movedLeaf).reason, /assignment to imported binding n/);
+  const refused = runSelectorSpec({
+    source,
+    owners: [
+      { name: "seed", bindings: ["n"] },
+      { name: "worker", bindings: ["value"], imports: ["seed"] },
+    ],
+    host: {},
+    mode: "placement_only",
+    expectedExit: 1,
+  });
+  assert.match(refused.verdict.reason, /assignment to imported binding n/);
 });
 
 test("refuse opaque initializers requiring the original module context", () => {
-  assert.match(
-    refuseMove("const value = factory(import.meta.url); export const result = value;", [0], movedLeaf).reason,
-    /unit 0 uses import\(\) or import\.meta and must stay/
-  );
+  const { verdict } = runSelectorSpec({
+    source: "const value = factory(import.meta.url); export const result = value;",
+    owners: [{ name: "worker", bindings: ["value"] }],
+    host: {},
+    expectedExit: 1,
+  });
+  assert.match(verdict.reason, /import\.meta/);
 });
 
 test("refuse direct eval in a factory argument before checking the move", () => {
-  const { entry, operation, out } = stageMove(
-    'const value = factory(eval("x")); export const result = value;',
-    [0],
-    movedLeaf
-  );
-  assert.match(strictRefusal([entry, operation, out]).reason, /direct `eval`/);
+  const { verdict } = runSelectorSpec({
+    source: 'const value = factory(eval("x")); export const result = value;',
+    owners: [{ name: "worker", bindings: ["value"] }],
+    host: {},
+    expectedExit: 1,
+  });
+  assert.match(verdict.reason, /direct `eval`/);
 });

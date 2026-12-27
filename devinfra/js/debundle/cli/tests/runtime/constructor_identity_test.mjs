@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { movedReadingEntry, certify, refuseFirstOperation, stageMove } from "../../check_move.mjs";
+import { certifyStartup, strictRefusal } from "../../check_move.mjs";
+import { binding, sourceMatch, specArgs, stageSpec } from "./selector_spec.mjs";
 import * as original from "../../fixtures/constructor_identity/entry.mjs";
 
 const source = readFileSync(new URL("../../fixtures/constructor_identity/entry.mjs", import.meta.url), "utf8");
@@ -23,15 +24,18 @@ function observe(api) {
 }
 
 test("retained factories use the moved constructors and their installed prototype", async () => {
-  const target = "constructors.mjs";
-  const { entry, operation, out } = stageMove(source, [0, 1, 2], {
-    target: target,
-    importOrder: [],
-    imports: { "entry.mjs": [target] },
-  });
-  certify(entry, operation, out);
-  const api = await import(path.join(out, "entry.mjs"));
-  const { Point, Span } = await import(path.join(out, target));
+  const spec = stageSpec(
+    source,
+    [
+      binding("Point"),
+      sourceMatch("Point.prototype.shift = function (delta) { return new Point(this.x + delta); };"),
+      binding("Span"),
+    ],
+    { owner: "constructors" }
+  );
+  certifyStartup(specArgs(spec));
+  const api = await import(path.join(spec.out, "entry.mjs"));
+  const { Point, Span } = await import(path.join(spec.out, "main", "constructors.mjs"));
   assert.deepEqual(Object.keys(api), Object.keys(original));
   const expected = observe(original);
   assert.deepEqual(expected, ["first", "second", [3, 7]]);
@@ -44,15 +48,21 @@ test("retained factories use the moved constructors and their installed prototyp
 });
 
 test("the prototype write cannot move before the constructor initializer", async () => {
-  const { entry, operation, out } = stageMove(source, [1], movedReadingEntry);
-  const verdict = refuseFirstOperation([entry, operation, out]);
+  const spec = stageSpec(
+    source,
+    [sourceMatch("Point.prototype.shift = function (delta) { return new Point(this.x + delta); };")],
+    {
+      ownerImports: [{ chunk: "main" }],
+    }
+  );
+  const verdict = strictRefusal(specArgs(spec));
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 
   // var Point exists but is still undefined when the assignment runs.
   const write = source.indexOf("Point.prototype.shift");
   const next = source.indexOf("var Span");
   assert(write > 0 && next > write);
-  const early = path.join(path.dirname(entry), "early.mjs");
+  const early = path.join(path.dirname(spec.entry), "early.mjs");
   writeFileSync(early, source.slice(write, next) + source.slice(0, write) + source.slice(next));
   await assert.rejects(import(early), { name: "TypeError", message: /prototype/ });
 });

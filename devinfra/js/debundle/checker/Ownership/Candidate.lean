@@ -606,8 +606,8 @@ structure Receipt where
     settleWithEntities chunk = .ok (entities, results) ∧
     Projected chunk.entities.toList entities.toList results.toList hits
 
-/-- Resolve placement while retaining selector outcomes for the Operations
-rejection boundary. The ordinary placement APIs project this back to the
+/-- Resolve placement while retaining selector outcomes for the CLI
+refusal report. The ordinary placement APIs project this back to the
 existing reason string. -/
 def resolvePrepared (p : Prepared) (extra : ExtraPins := {}) :
     Except SelectorRefusal (Debundle.Checker.Resolved.Placement × Receipt) := do

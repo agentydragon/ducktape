@@ -1,30 +1,25 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
+import { stageExistingSelectorSpec, stageSelectorSpec } from "./spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "new_target");
 
-function move(source, operations, out, expectedExit) {
-  return debundle([...standardBuiltins, source, operations, out], expectedExit);
-}
-
-function splitAndObserve(operations) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "new-target-"));
-  const log = path.join(root, "operations.json");
-  writeFileSync(log, JSON.stringify(operations));
-  const out = path.join(root, "out");
-  const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
+function splitAndObserve(modules) {
+  const staged = stageExistingSelectorSpec(path.join(fixture, "entry.mjs"), modules, {
+    host: { builtins: ["ecmascript"] },
+  });
+  const verdict = debundle(staged.args);
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
-  return { modules: verdict.modules.toSorted(), observed: observeModule(path.join(out, "consumer.mjs")) };
+  copyFileSync(path.join(fixture, "consumer.mjs"), path.join(staged.out, "consumer.mjs"));
+  return { modules: verdict.modules.toSorted(), observed: observeModule(path.join(staged.out, "consumer.mjs")) };
 }
 
 const original = observeModule(path.join(fixture, "consumer.mjs"));
-const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 
 test("new.target is the constructed class, undefined for a call and lexical in arrows", () => {
   assert.deepEqual(original, {
@@ -35,27 +30,23 @@ test("new.target is the constructed class, undefined for a call and lexical in a
 });
 
 test("move constructors and functions reading new.target", () => {
-  const { modules, observed } = splitAndObserve(operations);
-  assert.deepEqual(modules, ["box.mjs", "entry.mjs", "failure.mjs", "made.mjs"]);
+  const { modules, observed } = splitAndObserve([
+    { id: "failure", members: ["Failure", "Timeout"] },
+    { id: "made", members: ["Made"] },
+    { id: "box", members: ["Box", "Crate"] },
+  ]);
+  assert.deepEqual(modules, ["entry.mjs", "main/box.mjs", "main/failure.mjs", "main/made.mjs"]);
   assert.deepEqual(observed, original);
 });
 
-function rejectMove(input, units, reason) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "new-target-refusal-"));
-  const source = path.join(root, "entry.mjs");
-  const log = path.join(root, "operations.json");
-  const out = path.join(root, "out");
-  writeFileSync(source, input);
-  writeFileSync(
-    log,
-    JSON.stringify([
-      { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
-    ])
-  );
-  assert.match(move(source, log, out, 1).reason, reason);
-  assert.equal(existsSync(out), false);
+function rejectMove(input, reason) {
+  const staged = stageSelectorSpec(input, [{ id: "worker", members: ["Field"] }], {
+    host: { builtins: ["ecmascript"] },
+  });
+  assert.match(debundle(staged.args, 1).reason, reason);
+  assert.equal(existsSync(staged.out), false);
 }
 
 test("refuse new.target in a class field, which has no owning function", () => {
-  rejectMove("class Field { target = () => new.target; } export { Field };", [0], /method context/);
+  rejectMove("class Field { target = () => new.target; } export { Field };", /method context/);
 });

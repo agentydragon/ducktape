@@ -1,28 +1,29 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { runDebundle } from "../../check_move.mjs";
+import { chunkImport, moduleImport, qualifiedImport, writePublicationSpec } from "./spec_helper.mjs";
 
 const fixtures = path.join(import.meta.dirname, "../../fixtures", "import_cycles");
 const tmp = process.env.TEST_TMPDIR;
+const logChunk = { id: "log", file: "log.mjs", roots: [], importOrder: [], imports: [] };
 
-/** `edit` may change the copied input before the split. */
-function split(name, run = name, edit = () => {}, source = "entry.mjs", flags = []) {
+function split(name, { run = name, flags = [], chunks, modules, edit = () => {} }) {
   const input = path.join(tmp, `${run}-input`);
   cpSync(path.join(fixtures, name), input, { recursive: true, dereference: true });
-  cpSync(path.join(fixtures, "log.mjs"), path.join(input, "log.mjs"));
+  if (!existsSync(path.join(input, "log.mjs"))) cpSync(path.join(fixtures, "log.mjs"), path.join(input, "log.mjs"));
   edit(input);
+  const authored = writePublicationSpec(input, { chunks, modules });
   const out = path.join(tmp, `${run}-out`);
-  const result = runDebundle([...flags, path.join(input, source), path.join(input, "operations.json"), out]);
+  const result = runDebundle([...flags, ...authored.args(out)]);
   return { input, out, result };
 }
 
-// Runs `entry.mjs` and prints the lines each fixture records in its leaf `log.mjs`.
 const execute = (tree) =>
-  execFileSync(
+  spawnSync(
     process.execPath,
     [
       "--input-type=module",
@@ -42,31 +43,126 @@ function assertCertified(result) {
   return verdict;
 }
 
-for (const [name, modules, output] of [
-  // An original cycle of hoisted functions, split twice; each worker joins the cycle.
-  ["hoisted", ["entry.mjs", "log.mjs", "odd-impl.mjs", "odd.mjs", "parity.mjs"], "odd true\nentry 4 true\n"],
-  // The worker's arrow reads the entry's `const` only when called, after it is initialized.
-  ["lazy_const", ["describe.mjs", "entry.mjs", "log.mjs"], "items: 3\n"],
-  // Moving the factory is safe: the entry calls it after assigning Point.
-  ["constructor", ["entry.mjs", "factory.mjs", "log.mjs"], "true\n"],
-  // The facade pattern: move the entry body into `main.mjs`, whose exports are
-  // free, then peel from it. The cycle joins two workers.
-  ["facade", ["describe.mjs", "entry.mjs", "log.mjs", "main.mjs"], "items: 3\n"],
+const hoistedSpec = {
+  chunks: [
+    {
+      id: "main",
+      file: "entry.mjs",
+      roots: ["main"],
+      importOrder: ["parity"],
+      imports: [chunkImport("log"), chunkImport("odd"), moduleImport("parity")],
+    },
+    logChunk,
+    {
+      id: "odd",
+      file: "odd.mjs",
+      roots: ["odd"],
+      importOrder: ["odd-impl"],
+      imports: [chunkImport("log"), chunkImport("main"), qualifiedImport("main", "parity"), moduleImport("odd-impl")],
+    },
+  ],
+  modules: [
+    { root: "main", name: "parity", members: ["even"], imports: [chunkImport("odd")] },
+    {
+      root: "odd",
+      name: "odd-impl",
+      members: ["odd"],
+      imports: [chunkImport("main"), qualifiedImport("main", "parity")],
+    },
+  ],
+};
+
+for (const [name, modules, output, spec] of [
+  [
+    "hoisted",
+    ["entry.mjs", "log.mjs", "main/parity.mjs", "odd.mjs", "odd/odd-impl.mjs"],
+    "odd true\nentry 4 true\n",
+    hoistedSpec,
+  ],
+  [
+    "lazy_const",
+    ["entry.mjs", "log.mjs", "main/describe.mjs"],
+    "items: 3\n",
+    {
+      chunks: [
+        {
+          id: "main",
+          file: "entry.mjs",
+          roots: ["main"],
+          importOrder: ["describe"],
+          imports: [chunkImport("log"), moduleImport("describe")],
+        },
+        logChunk,
+      ],
+      modules: [{ root: "main", name: "describe", members: ["describe"], imports: [chunkImport("main")] }],
+    },
+  ],
+  [
+    "constructor",
+    ["entry.mjs", "log.mjs", "main/factory.mjs"],
+    "true\n",
+    {
+      chunks: [
+        {
+          id: "main",
+          file: "entry.mjs",
+          roots: ["main"],
+          importOrder: ["factory"],
+          imports: [chunkImport("log"), moduleImport("factory")],
+        },
+        logChunk,
+      ],
+      modules: [{ root: "main", name: "factory", members: ["make"], imports: [chunkImport("main")] }],
+    },
+  ],
+  [
+    "facade",
+    ["entry.mjs", "log.mjs", "main/describe.mjs", "main/main.mjs"],
+    "items: 3\n",
+    {
+      chunks: [
+        {
+          id: "main",
+          file: "entry.mjs",
+          roots: ["main"],
+          importOrder: ["main", "describe"],
+          imports: [chunkImport("log"), moduleImport("main"), moduleImport("describe")],
+        },
+        logChunk,
+      ],
+      modules: [
+        { root: "main", name: "main", members: ["label", "count"], imports: [] },
+        { root: "main", name: "describe", members: ["describe"], imports: [moduleImport("main")] },
+      ],
+    },
+  ],
 ]) {
   test(`accept the ${name} import cycle with the original Node behaviour`, () => {
-    const { input, out, result } = split(name);
+    const { input, out, result } = split(name, spec);
     assert.deepEqual(assertCertified(result).modules.sort(), modules);
-    assert.equal(execute(input), output);
-    assert.equal(execute(out), output);
+    assert.equal(execute(input).stdout, output);
+    assert.equal(execute(out).stdout, output);
   });
 }
 
 test("a moved function observes the same binding from either root of a cycle", () => {
-  const { input, out, result } = split("cycle_root");
-  assert.deepEqual(assertCertified(result).modules.sort(), ["entry.mjs", "log.mjs", "reader.mjs", "state.mjs"]);
+  const { input, out, result } = split("cycle_root", {
+    chunks: [
+      {
+        id: "main",
+        file: "entry.mjs",
+        roots: ["main"],
+        importOrder: ["reader"],
+        imports: [chunkImport("log"), chunkImport("state"), moduleImport("reader")],
+      },
+      logChunk,
+      { id: "state", file: "state.mjs", roots: ["state"], importOrder: [], imports: [chunkImport("main")] },
+    ],
+    modules: [{ root: "main", name: "reader", members: ["read"], imports: [chunkImport("state")] }],
+  });
+  assert.deepEqual(assertCertified(result).modules.sort(), ["entry.mjs", "log.mjs", "main/reader.mjs", "state.mjs"]);
   for (const tree of [input, out]) {
-    assert.equal(execute(tree), "ready ready\n");
-    // Starting at state instead runs the snapshot before value is initialized.
+    assert.equal(execute(tree).stdout, "ready ready\n");
     const early = spawnSync(process.execPath, [path.join(tree, "state.mjs")], { encoding: "utf8" });
     assert.equal(early.status, 1, early.stderr);
     assert.match(early.stderr, /ReferenceError: Cannot access 'value' before initialization/);
@@ -74,148 +170,101 @@ test("a moved function observes the same binding from either root of a cycle", (
 });
 
 test("refuse a cycle that silently snapshots a hoisted var before assignment", async () => {
-  // Unlike a const read, this completes normally but captures undefined.
-  const { out, result } = split("snapshot");
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.equal(JSON.parse(result.stdout).status, "rejected");
-  assert.equal(existsSync(out), false);
+  const refused = split("snapshot", {
+    chunks: [
+      {
+        id: "main",
+        file: "entry.mjs",
+        roots: ["main"],
+        importOrder: ["snapshot"],
+        imports: [moduleImport("snapshot")],
+      },
+    ],
+    modules: [{ root: "main", name: "snapshot", members: ["snapshot"], imports: [chunkImport("main")] }],
+  });
+  assert.equal(refused.result.status, 1, refused.result.stdout + refused.result.stderr);
+  assert.equal(JSON.parse(refused.result.stdout).status, "rejected");
+  assert.equal(existsSync(refused.out), false);
 
-  const safe = split("snapshot", "with-initializer", (input) =>
-    writeFileSync(
-      path.join(input, "operations.json"),
-      JSON.stringify([
-        {
-          source: "entry.mjs",
-          target: "snapshot.mjs",
-          units: [0, 1],
-          importOrder: [],
-          imports: { "entry.mjs": ["snapshot.mjs"] },
-        },
-      ])
-    )
-  );
+  const safe = split("snapshot", {
+    run: "with-initializer",
+    chunks: [
+      {
+        id: "main",
+        file: "entry.mjs",
+        roots: ["main"],
+        importOrder: ["snapshot"],
+        imports: [moduleImport("snapshot")],
+      },
+    ],
+    modules: [{ root: "main", name: "snapshot", members: ["value", "snapshot"], imports: [] }],
+  });
   assert.equal(safe.result.status, 0, safe.result.stdout + safe.result.stderr);
-  const { value, snapshot } = await import(path.join(safe.out, "entry.mjs"));
+  const { value, snapshot } = await import(pathToFileURL(path.join(safe.out, "entry.mjs")));
   assert.equal(value, 1);
   assert.equal(snapshot.value, value);
 });
 
 test("refuse a cycle that would read a const before its initialization", () => {
-  // The worker runs before the entry, so its top-level read of `base` would throw.
-  const { out, result } = split("early_read");
+  const { out, result } = split("early_read", {
+    chunks: [
+      { id: "main", file: "entry.mjs", roots: ["main"], importOrder: ["doubled"], imports: [moduleImport("doubled")] },
+    ],
+    modules: [{ root: "main", name: "doubled", members: ["doubled"], imports: [chunkImport("main")] }],
+  });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.ok(JSON.parse(result.stdout).refusal.scheduleFailure, JSON.parse(result.stdout).reason);
   assert.equal(existsSync(out), false);
 });
 
 test("refuse moving the factory call before its var constructor is assigned", () => {
-  const { out, result } = split("constructor", "eager-call", (input) =>
-    writeFileSync(
-      path.join(input, "operations.json"),
-      JSON.stringify([
-        {
-          source: "entry.mjs",
-          target: "factory.mjs",
-          units: [1, 3],
-          importOrder: ["entry.mjs"],
-          imports: { "entry.mjs": ["log.mjs", "factory.mjs"] },
-        },
-      ])
-    )
-  );
+  const { out, result } = split("constructor", {
+    run: "eager-call",
+    chunks: [
+      {
+        id: "main",
+        file: "entry.mjs",
+        roots: ["main"],
+        importOrder: ["factory"],
+        imports: [chunkImport("log"), moduleImport("factory")],
+      },
+      logChunk,
+    ],
+    modules: [{ root: "main", name: "factory", members: ["make", "point"], imports: [chunkImport("main")] }],
+  });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.ok(JSON.parse(result.stdout).refusal.scheduleFailure, JSON.parse(result.stdout).reason);
   assert.equal(existsSync(out), false);
 });
 
 test("refuse a lazy read of a binding the entry does not export", () => {
-  // Without the facade, the entry would have to export its private `label`.
-  const { out, result } = split("facade", "private-lazy", (input) =>
-    writeFileSync(
-      path.join(input, "operations.json"),
-      JSON.stringify([
-        {
-          source: "entry.mjs",
-          target: "describe.mjs",
-          units: [1],
-          importOrder: ["entry.mjs"],
-          imports: { "entry.mjs": ["log.mjs", "describe.mjs"] },
-        },
-      ])
-    )
-  );
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(JSON.parse(result.stdout).reason, /operation 1: entry exports resolve to different linked cells/);
-  assert.equal(existsSync(out), false);
-});
-
-test("keep the public facade and use a private live import across startup phases", () => {
-  // The startup catch reads `error.name` of an engine ReferenceError, where the
-  // reference run stops, so only the layout proof is checked.
-  const { input, out, result } = split("partial_facade", undefined, undefined, undefined, ["--placement-only"]);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.guarantee, "all_outcomes");
-  assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "log.mjs", "reader.mjs", "startup.mjs"]);
-  assert.match(readFileSync(path.join(out, "reader.mjs"), "utf8"), /import\s*\{\s*value\s*\} from "\.\/startup\.mjs"/);
-  assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /log\.push\(\["retained", read\(\)\]\.join\(" "\)\)/);
-
-  const consumer = path.join(input, "consumer.mjs");
-  const emittedConsumer = path.join(out, "consumer.mjs");
-  cpSync(consumer, emittedConsumer);
-  const run = (file) => execFileSync(process.execPath, [file], { encoding: "utf8" });
-  const original = run(consumer);
-  assert.equal(original, "ReferenceError\nretained 1\nbump,read,readAlias true 1\n2 2\n");
-  assert.equal(run(emittedConsumer), original);
-});
-
-test("refuse a private provider that would initialize before a retained TDZ read", () => {
-  const { out, result } = split("partial_facade", "early-private-provider", (input) => {
-    const operationPath = path.join(input, "operations.json");
-    const [batch] = JSON.parse(readFileSync(operationPath, "utf8"));
-    batch.moves[0].units = [3, 4];
-    writeFileSync(operationPath, JSON.stringify([batch]));
+  const { out, result } = split("facade", {
+    run: "private-lazy",
+    chunks: [
+      {
+        id: "main",
+        file: "entry.mjs",
+        roots: ["main"],
+        importOrder: ["describe"],
+        imports: [chunkImport("log"), moduleImport("describe")],
+      },
+      logChunk,
+    ],
+    modules: [{ root: "main", name: "describe", members: ["describe"], imports: [chunkImport("main")] }],
   });
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
-  assert.equal(existsSync(out), false);
-});
-
-test("refuse a private reader that would expand another original module's namespace", () => {
-  const { out, result } = split(
-    "partial_facade",
-    "extra-dependency-export",
-    (input) => {
-      writeFileSync(path.join(input, "driver.mjs"), 'import { read } from "./entry.mjs"; export { read };\n');
-      const operationPath = path.join(input, "operations.json");
-      const [batch] = JSON.parse(readFileSync(operationPath, "utf8"));
-      const reader = { ...batch.moves[1], importOrder: ["entry.mjs"] };
-      writeFileSync(
-        operationPath,
-        JSON.stringify([
-          {
-            op: "batch",
-            imports: { "entry.mjs": ["log.mjs", "reader.mjs"], "driver.mjs": ["entry.mjs"] },
-            moves: [reader],
-          },
-        ])
-      );
-    },
-    "driver.mjs"
-  );
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(
-    JSON.parse(result.stdout).reason,
-    /entry\.mjs: entry exports resolve to different linked cells; extra 1: "value"/
-  );
+  assert.match(JSON.parse(result.stdout).reason, /entry exports resolve to different linked cells/);
   assert.equal(existsSync(out), false);
 });
 
 test("refuse a top-level await in a cycle, whose asynchronous order the model omits", () => {
-  const { out, result } = split("hoisted", "top-level-await", (input) => {
-    const odd = path.join(input, "odd.mjs");
-    writeFileSync(odd, readFileSync(odd, "utf8") + "await 0;\n");
+  const { out, result } = split("hoisted", {
+    run: "top-level-await",
+    ...hoistedSpec,
+    edit(input) {
+      const odd = path.join(input, "odd.mjs");
+      writeFileSync(odd, readFileSync(odd, "utf8") + "await 0;\n");
+    },
   });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(JSON.parse(result.stdout).reason, /await/);

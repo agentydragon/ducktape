@@ -4,6 +4,7 @@ import Cli.Application.Profile
 public import Cli.Application.Startup
 public import Cli.Application.Publish
 public import Checker.Graph.Output
+public import Checker.Graph.Layout
 public import Checker.Graph.Realization
 public import Checker.Graph.Trace
 public import Checker.Spec.CommentPlacement
@@ -22,31 +23,28 @@ module's public exports, and start up like the original in every world that
 meets the assumptions in the `host` section. Without `placementOnly` they
 also start up normally. -/
 structure Publication (placementOnly : Bool) (input : GraphInput) (initial final : GraphState)
-    (accepted : List Operation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
+    (accepted : List MoveOperation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
   full : input.standIns = []
   decoded : actual = GraphRealization.decode input final tree
   realized : GraphRealization.Realized input initial final accepted tree
   exports : PreservesPublicExports initial.before.modules initial.installed final.layout.installed
   published : final.Published placementOnly actual
 
-/-- The AST route has no files to reread. A physical result must retain
-the readback of the same checked graph, including for a deployment replay. -/
-inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Json → Prop where
-  | ast (graph : ReportedGraph context) (matched : MatchedStartup graph.val.promises graph.val.installed
-      graph.val.layout.installed graph.val.startupDisplay) :
-      StartupEntry context false graph.val.checked.program context.normalStartup
+/-- A physical result retains the readback of the same checked graph,
+including for a deployment replay. -/
+inductive StartupEntry (context : CheckContext) : CoreJS.Program → Json → Prop where
   | staged (graph : ReportedGraph context) (selected : context.deployment.startup? = none)
       (output : OutputLayout.For graph.val) (keys : List CoreJS.SharedMeta) (staticResolve : Bool)
       (read : ∃ files input initial ops tree,
         Publication false input initial graph.val ops tree (output.val.decode keys staticResolve files)) :
-      StartupEntry context true output.val.program context.normalStartup
+      StartupEntry context output.val.program context.normalStartup
   | replay (graph : ReportedGraph context) {d : WindowDeployment} (selected : context.deployment.startup? = some d)
       (startup : DeploymentStartup graph.val.promises d graph.val.installed graph.val.checked.program
         graph.val.templates graph.val.startupDisplay)
       (output : OutputLayout.For graph.val) (keys : List CoreJS.SharedMeta) (staticResolve : Bool)
       (both : ∃ files, let actual := output.val.decode keys staticResolve files
         (∃ input initial ops tree, Publication false input initial graph.val ops tree actual) ∧ startup.Verified actual) :
-      StartupEntry context true output.val.program (startup.report (output.val.decode keys staticResolve) (by
+      StartupEntry context output.val.program (startup.report (output.val.decode keys staticResolve) (by
         obtain ⟨files, _, verified⟩ := both
         exact ⟨files, verified⟩))
 
@@ -60,10 +58,10 @@ inductive PreviewEntry (context : CheckContext) : CoreJS.Program → Prop where
       PreviewEntry context output.val.program
 
 /-- Strict success requires its certificate. Other goals have no way to request one. -/
-structure Completion (context : CheckContext) (physical : Bool) where
+structure Completion (context : CheckContext) where
   program : CoreJS.Program
-  preview : context.goal.skipStartup = true → physical = true → PreviewEntry context program
-  startup : context.goal.skipStartup = false → { json : Json // StartupEntry context physical program json }
+  preview : context.goal.skipStartup = true → PreviewEntry context program
+  startup : context.goal.skipStartup = false → { json : Json // StartupEntry context program json }
 
 /-- All consumers use the same staged tree and the same finished decoder result. -/
 private structure StageEvidence (state : GraphState) (placementOnly : Bool)
@@ -74,11 +72,11 @@ private structure StageEvidence (state : GraphState) (placementOnly : Bool)
   published : state.Published placementOnly actual
   verified : post actual
 
-/-- Both request logs and authored placements stage the very state whose
-installed layout passed the publication gate. -/
+/-- Authored placements stage the state whose installed layout passed the
+publication gate. -/
 def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContext) (input : GraphInput)
     (out work : System.FilePath) (maxImportDepth : Option Nat) (parsed : Std.HashMap String (Task (Except String NativeJS.ResolvedProgram)) := {})
-    (initial : GraphState) (accepted : List Operation)
+    (initial : GraphState) (accepted : List MoveOperation)
     (selection : ModuleFiles.Readback → Except String CoreJS.Program → Prop)
     (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
       (input.standIns = [] → GraphRealization.FullDecode input checked.val tree actual) → GraphReport sink.toCheckContext checked.val →
@@ -86,7 +84,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
     (physical : ∀ tree actual, selection tree actual → input.standIns = [] →
       GraphRealization.Realized input initial checked.val accepted tree ∧
       PreservesPublicExports initial.before.modules initial.installed checked.val.layout.installed)
-    (comments : SpecComments.Comments := {}) : IO (Completion sink.toCheckContext true) := do
+    (comments : SpecComments.Comments := {}) : IO (Completion sink.toCheckContext) := do
   let ⟨complete⟩ ← show IO (PLift (sink.goal ≠ .preview → input.standIns = [])) from do
     if full : input.standIns = [] then return ⟨fun _ => full⟩
     if preview : sink.goal = .preview then return ⟨fun other => (other preview).elim⟩
@@ -138,7 +136,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
       simpa [SourceRun, Deployment.world, deploymentIsWindow] using checked.source
     let startup ← state.boundedDeploymentStartup d sink.budgetMs source
     let ⟨published⟩ ← stage startup.Verified fun read => startup.readback read.decoded
-    return ⟨layout.program, fun mode _ => preview (post := startup.Verified) published mode, fun strict =>
+    return ⟨layout.program, fun mode => preview (post := startup.Verified) published mode, fun strict =>
       ⟨startup.report (layout.decode sharedMeta staticResolve) (by
         obtain ⟨files, _, _, verified⟩ := published
         exact ⟨files, verified⟩),
@@ -148,7 +146,7 @@ def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContex
           exact ⟨files, ⟨input, initial, accepted, tree, strict ▸ publication⟩, verified⟩)⟩⟩
   | none =>
     let ⟨published⟩ ← stage (fun _ => True) fun _ => trivial
-    return ⟨layout.program, fun mode _ => preview (post := fun _ => True) published mode, fun strict =>
+    return ⟨layout.program, fun mode => preview (post := fun _ => True) published mode, fun strict =>
       ⟨sink.toCheckContext.normalStartup, .staged checked selectedDeployment output sharedMeta staticResolve (by
         obtain ⟨files, _, whole, _⟩ := published
         obtain ⟨tree, publication⟩ := whole (strictGoal strict)

@@ -2,27 +2,31 @@
 // follow. It must say so, and name the statement.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { movedLeaf, runDebundle, stageMove, standardBuiltins } from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
 const patch = "Array.prototype.toString = function () { return ''; };";
+const ecmascript = { builtins: ["ecmascript"] };
 
-// Move the first statement of `rows`, which keeps the order.
-function check(rows, { promise = standardBuiltins, units = [0], status = 0 } = {}) {
+function check(rows, { bindings = ["a"], sourceMatches = [], host = ecmascript, expectedExit = 0 } = {}) {
   const source = rows.join("\n");
-  const { entry, operation, out } = stageMove(source, units, movedLeaf);
-  const run = runDebundle(["--equivalence-only", ...promise, entry, operation, out]);
-  assert.equal(run.status, status, run.stdout + run.stderr);
-  const { warnings } = JSON.parse(run.stdout);
-  const streamed = run.stderr
+  const { result, verdict } = runSelectorSpec({
+    source,
+    owners: [{ name: "moved", bindings, sourceMatches }],
+    host,
+    mode: "equivalence_only",
+    expectedExit,
+  });
+  const warnings = verdict.warnings ?? [];
+  const streamed = result.stderr
     .split("\n")
     .filter((line) => line.startsWith("{"))
     .map((line) => JSON.parse(line))
     .filter(({ event, kind }) => event === "finding" && kind === "warning");
   assert.deepEqual(
     streamed.map(({ claims }) => claims),
-    warnings ?? []
+    warnings
   );
-  return { source, warnings: (warnings ?? []).filter(({ kind }) => kind === "host_promises_dropped") };
+  return { source, warnings: warnings.filter(({ kind }) => kind === "host_promises_dropped") };
 }
 
 function onlyWarning(rows, unit, options) {
@@ -50,15 +54,16 @@ test("an unknown call may hide a patch", () => {
   onlyWarning(["const a = 1;", "external();", "export const b = 2;"], 1);
 });
 
-test("a refused split warns too", () => {
+test("a refused selector layout warns too", () => {
   onlyWarning([patch, "const a = Math.PI;", "const b = Math.PI * 2;", "export { a, b };"], 0, {
-    units: [0, 2],
-    status: 1,
+    bindings: ["b"],
+    sourceMatches: [{ match: patch, claimStatement: true }],
+    expectedExit: 1,
   });
 });
 
 for (const [name, rows, options] of [
-  ["no promise is given", ["const a = 1;", patch, "export const b = 2;"], { promise: [] }],
+  ["no promise is given", ["const a = 1;", patch, "export const b = 2;"], { host: null }],
   ["nothing runs after the patch", ["const a = Math.PI;", "const b = a;", patch]],
   ["only the program's own objects change", ["const a = { x: 1 };", "a.x = 2;", "export const b = a.x;"]],
 ]) {

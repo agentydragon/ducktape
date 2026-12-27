@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { isArgumentsObject, isProxy } from "node:util/types";
 import { createContext, runInContext } from "node:vm";
 import { entryGraph, nativeSource, toStringCall, weakMapTag } from "./entry_graph.mjs";
-import { hostFlags, pageBuiltins, standardBuiltins } from "../../cli/check_move.mjs";
+import { authoredArgs, firstStatementModule, writeAuthoredSpec } from "./authored_spec.mjs";
 
+const standardBuiltins = { builtins: ["ecmascript"] };
+const pageBuiltins = { builtins: ["ecmascript", "window"] };
 const probe = `
   const inspect = Function.prototype.toString;
   export const result = inspect.call(Object.prototype.hasOwnProperty);
@@ -21,29 +23,18 @@ function input(source) {
   return file;
 }
 
-function move(file, deployment, expectedExit, promises = standardBuiltins) {
+function move(file, deployment, expectedExit, host = standardBuiltins, extra = []) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "native-move-"));
   const out = path.join(dir, "out");
-  const moves = path.join(dir, "moves.json");
-  writeFileSync(
-    moves,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "inspect.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["inspect.mjs"] },
-      },
-    ])
-  );
-  const flags = [...promises];
+  const flags = [...extra];
+  const module = firstStatementModule(readFileSync(file, "utf8"));
+  const spec = writeAuthoredSpec(dir, file, { owner: "inspect", module, host });
   if (deployment) {
     const config = path.join(dir, "profile.json");
     writeFileSync(config, JSON.stringify(deployment));
     flags.push("--deployment", config);
   }
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, file, moves, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.DEBUNDLE, authoredArgs(spec, spec.entry, out, flags), { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
@@ -88,7 +79,7 @@ test("a verified intrinsic source can start the moved program only in the explic
   assert.equal(verdict.certificateStartup.world, "deployment");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: nativeSource });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, deployment);
   assert.equal(installed.api.result, original.api.result);
 });
@@ -105,13 +96,13 @@ test("profile mismatches fail before the reference run", () => {
     assert.match(verdict.reason, /exact pinned Node/);
     assert.equal(verdict.reference, undefined);
   }
-  const { verdict } = move(file, deployment, 1, hostFlags({ builtins: ["window"] }));
+  const { verdict } = move(file, deployment, 1, { builtins: ["window"] });
   assert.match(verdict.reason, /node_native_source conflicts with `window`/);
   assert.equal(verdict.reference, undefined);
 });
 
 test("the source observation alone supplies no bindings or string compilation", () => {
-  const missing = move(file, deployment, 1, []);
+  const missing = move(file, deployment, 1, null);
   assert.deepEqual(missing.verdict.reference.unansweredHostRef, { kind: "binding", name: "Function" });
   const compile = input('const make = Function; make("return this")();');
   assert.equal(move(compile, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
@@ -165,10 +156,10 @@ test("the standalone observations do not authorize the combined program", () => 
   const permit = "--reference-string-compilation";
   assert.equal(move(file, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
   assert.equal(
-    move(file, undefined, 1, [...standardBuiltins, permit]).verdict.reference.reason,
+    move(file, undefined, 1, standardBuiltins, [permit]).verdict.reference.reason,
     missingSource("%Object.prototype.hasOwnProperty%")
   );
-  const { verdict } = move(file, deployment, 1, [...standardBuiltins, permit]);
+  const { verdict } = move(file, deployment, 1, standardBuiltins, [permit]);
   assert.match(verdict.reason, /node_native_source conflicts with --reference-string-compilation/);
   assert.equal(verdict.reference, undefined);
 });
@@ -183,7 +174,7 @@ test("one measured VM can call the saved compiled function before and after read
   assert.equal(verdict.certificateStartup.world, "deployment");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeNodeVm });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, vmProfile);
   assert.equal(installed.api.result, measuredVm.api.result);
 });
@@ -201,8 +192,8 @@ test("the isolated VM requires its own permission, exact source and the built-in
     assert.match(verdict.reason, /node_isolated_vm requires/);
     assert.equal(verdict.reference, undefined);
   }
-  for (const flags of [[], pageBuiltins, [...standardBuiltins, "--reference-string-compilation"]]) {
-    const { verdict } = move(combined, vmProfile, 1, flags);
+  for (const [host, flags] of [[null], [pageBuiltins], [standardBuiltins, ["--reference-string-compilation"]]]) {
+    const { verdict } = move(combined, vmProfile, 1, host, flags);
     assert.match(verdict.reason, /node_isolated_vm/);
     assert.equal(verdict.reference, undefined);
   }
@@ -213,7 +204,7 @@ test("reference-only globals cannot augment a measured Node deployment", () => {
     ["--reference-fresh-global", "__cache"],
     ["--reference-absent-global", "navigator"],
   ]) {
-    const { verdict } = move(combined, vmProfile, 1, [...standardBuiltins, ...flags]);
+    const { verdict } = move(combined, vmProfile, 1, standardBuiltins, flags);
     assert.match(verdict.reason, /global observations require an isolated reference world/);
     assert.equal(verdict.reference, undefined);
   }
@@ -358,7 +349,7 @@ test("the measured WeakMap tag supports presence and a safe Get, but no nearby s
   assert.deepEqual(verdict.deployment, tagged);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: weakMapTag });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, tagged);
   assert.equal(installed.api.result, observed.api.result);
   const read = input("const ctor = WeakMap; export const result = ctor[Symbol.toStringTag];");
@@ -503,7 +494,7 @@ async function checkMethodTag(file, expected, ownDescriptor) {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.deployment, profile);
   const installed = await entryGraph(entry, { observe });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.present, expected);
   return profile;
@@ -610,7 +601,7 @@ test("only the measured method inherits the verified call identity", async () =>
     assert.deepEqual(verdict.deployment, profile);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe: toStringCall });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.equal(installed.api.result, true);
     assert.deepEqual(installed.observations.deployment, withCall);
   }
@@ -738,7 +729,7 @@ test("the measured zero-argument call survives a move and reads the live chain e
     assert.deepEqual(verdict.deployment, withBuiltin);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe: observeBuiltin });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.deepEqual(installed.observations.deployment, withBuiltin);
     assert.equal(installed.api.result, original.api.result);
   }
@@ -829,7 +820,7 @@ test("a saved method observes the original arguments through an Object alias", a
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: toStringCall });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.equal(installed.api.result, api.result);
 });
 
@@ -925,7 +916,7 @@ test("a converted intrinsic method uses its own callable classification and the 
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(verdict.deployment, profile);
     const installed = await entryGraph(entry, { observe });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.deepEqual(installed.observations.deployment, profile);
     assert.equal(installed.api.result, original.api.result);
   }
@@ -1138,7 +1129,7 @@ test("both measured sources survive a move independently of tag lookup", async (
     assert.deepEqual(verdict.deployment, sources);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe: observeSources });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.deepEqual(installed.observations.deployment, sources);
     assert.deepEqual({ ...installed.api }, { ...original.api });
   }
@@ -1223,7 +1214,7 @@ test("the same VM uses each supplied observation independently", async () => {
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, vmBaseline.api.source);
 
@@ -1269,7 +1260,7 @@ test("the original method needs its own source even with a measured Function tag
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.deployment, profile);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, api.source);
 });
@@ -1299,7 +1290,7 @@ test("saved aliases keep the three original sources across replacement and a com
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, deployment);
   assert.deepEqual({ ...installed.api }, { ...original.api });
   assert.equal(move(methodTagInput(false), profile, 1).verdict.reference.reason, missingMethodTag);
@@ -1372,10 +1363,12 @@ test("restoring an aliased intrinsic cannot authorize a temporary same-named rep
 // Only a fresh context may supply this observation. Check the actual
 // identifiers too. A script-level lexical need not be a global property.
 const loaderNames = ["exports", "module", "require"];
-const absentLoader = (names) =>
-  hostFlags({ builtins: ["ecmascript"], globals: Object.fromEntries(names.map((name) => [name, "absent"])) });
+const absentLoader = (names) => ({
+  builtins: ["ecmascript"],
+  globals: Object.fromEntries(names.map((name) => [name, "absent"])),
+});
 
-const loaderFlags = absentLoader(loaderNames);
+const loaderHost = absentLoader(loaderNames);
 
 function observeLoader(context, previous) {
   const vm = observeNodeVm(context, previous);
@@ -1437,10 +1430,10 @@ test("the isolated VM needs a separate observation for each ambient loader name"
     const { verdict } = move(file, deployment, 1, absentLoader(loaderNames.slice(0, i)));
     assert.equal(verdict.reference.reason, `typeof ${name}`);
   }
-  const { entry, verdict } = move(file, deployment, 0, loaderFlags);
+  const { entry, verdict } = move(file, deployment, 0, loaderHost);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeLoader });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual([...installed.api.result], [...api.result]);
 });
 
@@ -1452,18 +1445,18 @@ test("a loader type observation neither reads the value nor overrides a local bi
   `);
   const { api, observations } = await entryGraph(file, { observe: observeLoader });
   const { deployment } = observations;
-  const { entry } = move(file, deployment, 0, loaderFlags);
+  const { entry } = move(file, deployment, 0, loaderHost);
   assert.equal(api.result, "number");
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const direct = input("const read = () => exports; export const result = read();");
   await assert.rejects(entryGraph(direct), { name: "ReferenceError" });
-  assert.deepEqual(move(direct, deployment, 1, loaderFlags).verdict.reference.unansweredHostRef, {
+  assert.deepEqual(move(direct, deployment, 1, loaderHost).verdict.reference.unansweredHostRef, {
     kind: "binding",
     name: "exports",
   });
   const early = input("const marker = 1; export const result = typeof exports; let exports;");
   await assert.rejects(entryGraph(early), { name: "ReferenceError" });
-  const refused = move(early, deployment, 1, loaderFlags).verdict;
+  const refused = move(early, deployment, 1, loaderHost).verdict;
   assert.equal(refused.reference?.cause, "engine_error", refused.reason);
 });
 
@@ -1484,7 +1477,7 @@ test("temporary inherited bindings invalidate an isolated type observation befor
     `);
     const { api, observations } = await entryGraph(file, { observe: observeLoader });
     assert.equal(api.result, expected);
-    const { verdict } = move(file, observations.deployment, 1, loaderFlags);
+    const { verdict } = move(file, observations.deployment, 1, loaderHost);
     assert.equal(verdict.reference?.cause, "promise_violated", verdict.reason);
     assert.equal(verdict.reference.reason, "global_property_undefined:exports");
   }
@@ -1499,7 +1492,7 @@ test("an isolated type observation leaves unrelated keys writable and the global
   `);
   const { api, observations } = await entryGraph(safe, { observe: observeLoader });
   const { deployment } = observations;
-  const { entry } = move(safe, deployment, 0, loaderFlags);
+  const { entry } = move(safe, deployment, 0, loaderHost);
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const write = input(`
     const root = Function("return this")();
@@ -1508,7 +1501,7 @@ test("an isolated type observation leaves unrelated keys writable and the global
     delete root.exports;
   `);
   assert.equal((await entryGraph(write, { observe: observeLoader })).api.result, "number");
-  assert.match(move(write, deployment, 1, loaderFlags).verdict.reference.reason, /host value globalThis is written/);
+  assert.match(move(write, deployment, 1, loaderHost).verdict.reference.reason, /host value globalThis is written/);
 });
 
 test("only a global stated absent is guarded", async () => {
@@ -1574,7 +1567,7 @@ test("the isolated create probe needs separate presence, callable, call and sour
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeCreate });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, original.api.source);
   for (const [field, reason] of [
@@ -1752,7 +1745,7 @@ test("isolated collection constructors require their own measured tag and source
     assert.deepEqual(verdict.deployment, profile);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.equal(installed.api.source, api.source);
     assert.deepEqual(installed.observations.deployment, profile);
     const field = name.toLowerCase();
@@ -1866,7 +1859,7 @@ test("only the measured original Object constructor has its source, without tag 
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.notEqual(installed.observations.vm.native.object, observations.vm.native.object);
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, api.source);

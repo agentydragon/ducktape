@@ -8,10 +8,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 # Each package and the `import_prefix` of its Lean targets.
-PACKAGES = {"checker": "Checker", "cli": "Cli", "operation_log": "OperationLog"}
-IMPORT = re.compile(
-    r"^(?:(?:public|private|meta) )*import (?:all )?((?:Checker|Cli|OperationLog)\.[\w.]+)", re.MULTILINE
-)
+PACKAGES = {"checker": "Checker", "cli": "Cli"}
+IMPORT = re.compile(r"^(?:(?:public|private|meta) )*import (?:all )?((?:Checker|Cli)\.[\w.]+)", re.MULTILINE)
 
 
 def audit_roots(build: str) -> set[str]:
@@ -20,9 +18,7 @@ def audit_roots(build: str) -> set[str]:
     for call in ast.walk(ast.parse(build)):
         if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "lean_proof_test":
             modules = next(arg.value for arg in call.keywords if arg.arg == "modules")
-            roots.update(
-                name for name in ast.literal_eval(modules) if name.startswith(("Checker.", "Cli.", "OperationLog."))
-            )
+            roots.update(name for name in ast.literal_eval(modules) if name.startswith(("Checker.", "Cli.")))
     return roots
 
 

@@ -49,31 +49,29 @@ def bare_import_routes(runfiles: Runfiles, tmp_path: Path) -> list[Route | Mount
     html = tmp_path / "probe.html"
     html.write_text("<!doctype html>")
 
-    operations = resolve(runfiles, os.environ["DEBUNDLE"])
-    log = tmp_path / "operations.json"
-    log.write_text(
-        json.dumps(
-            [
-                {
-                    "source": entry.name,
-                    "target": "loaders/loader.mjs",
-                    "units": [0],
-                    "importOrder": [],
-                    "imports": {"entry.mjs": ["loaders/loader.mjs"]},
-                }
-            ]
-        )
-    )
-    host = tmp_path / "host.yaml"
-    host.write_text(json.dumps({"host": {"modules": ["@fixture/diagram"]}}))
+    debundle = resolve(runfiles, os.environ["DEBUNDLE"])
+    modules = tmp_path / "modules"
+    modules.mkdir()
+    (modules / "loader.yaml").write_text("members: [{ selector: { binding: { name: load } } }]\nimports: []\n")
+    config = tmp_path / "config.yaml"
+    layout = """main_chunk_id: loaders
+inputs: { root: ., js_list_path: js-files.txt }
+chunks:
+  loaders:
+    file: entry.mjs
+    import_order: [loader]
+    unassigned_mode: { kind: inline_in_entry }
+    imports: [{ module: loader }]
+"""
+    config.write_text(layout)
     out = tmp_path / "split"
-    refused = subprocess.run([operations, entry, log, out], capture_output=True, text=True, check=False)
+    command: list[str | Path] = [debundle, "--spec-config", config, "--modules-root", modules, entry, out]
+    refused = subprocess.run(command, capture_output=True, text=True, check=False)
     assert refused.returncode == 1, (refused.stdout, refused.stderr)
     assert "must stay in its original module" in json.loads(refused.stdout)["reason"]
     assert not out.exists()
-    accepted = subprocess.run(
-        [operations, "--host", host, entry, log, out], capture_output=True, text=True, check=False
-    )
+    config.write_text(layout + 'host: { modules: ["@fixture/diagram"] }\n')
+    accepted = subprocess.run(command, capture_output=True, text=True, check=False)
     assert accepted.returncode == 0, (accepted.stdout, accepted.stderr)
     assert json.loads(accepted.stdout)["hostModules"] == ["@fixture/diagram"]
 

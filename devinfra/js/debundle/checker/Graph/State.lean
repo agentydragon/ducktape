@@ -2,7 +2,7 @@ module
 
 public import Checker.Graph.Module
 public import Checker.Graph.Identity
-public import OperationLog.Operation
+public import Checker.Graph.Layout
 public import Checker.Compare.Certify
 public import Checker.Graph.Move
 public import Checker.Ownership.PlacementIntent
@@ -30,7 +30,7 @@ open CoreJS CoreJS.LinkedBehavior
 
 /-- Require all modules to participate in the loader's evaluation schedule.
 Import cycles are admitted: the linked model evaluates them in ECMA-262 order
-("Programs" in `corejs/Modules/ProgramLink.lean`), and each move compares the actual linked
+("Programs" in `corejs/Modules/ProgramLink.lean`), and the checker compares the actual linked
 schedules, so a read that a cycle would run before its binding's
 initialization is refused there. -/
 def checkGraph (program : Program) : Except String Unit := do
@@ -75,12 +75,11 @@ theorem CheckedLayout.certified {ps baseline originals} (layout : CheckedLayout 
     Relational.Certified (HostPromise.Worlds ps) baseline layout.installed :=
   layout.same.mono fun _ admitted _ => admitted
 
-/-- The graph between operations. Every check compares the current layout,
-`parts`, with the original one, `before` (`installed` with template objects),
-so a state depends only on the operations that were applied to it. `layout`
-is the guarantee of the last check. -/
+/-- The input graph and its checked layout. The initial layout is the
+identity. Placement compares the declared layout against the original
+program; display edits preserve that comparison. -/
 structure GraphState where
-  /-- The host promises that every move check assumes. -/
+  /-- The host promises that the layout check assumes. -/
   promises : List HostPromise
   entry : String
   nodes : Array ESTree.TopLevel
@@ -386,17 +385,13 @@ theorem sourceRows_set {parts : Array GraphPart} {old part : GraphPart} {i : Nat
     simp [sourceRows, Array.set!, bound, same]
   · simp [sourceRows, Array.set!, h]
 
-/-- The context shared by every accepted move, batch and rename. -/
+/-- The context shared by placement and renaming. -/
 structure GraphState.TransitionInvariant (state next : GraphState) : Prop where
   installed : next.installed = state.installed
   baseline : next.before = state.before
   promises : next.promises = state.promises
   sources : next.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
     state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn))
-
-@[expose] def GraphState.Advances (state next : GraphState) (moves : List MoveOperation) : Prop :=
-  (state.Installed → next.Installed) ∧ next.layout.moves = state.layout.moves ++ moves ∧
-    next.widths = state.widths
 
 end Debundle.Checker
 

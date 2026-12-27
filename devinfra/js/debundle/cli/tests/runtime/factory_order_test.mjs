@@ -3,7 +3,8 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { movedLeaf, certifyMove, refuseStagedSchedule, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyStartup, strictRefusal } from "../../check_move.mjs";
+import { binding, sourceMatch, specArgs, stageSpec } from "./selector_spec.mjs";
 
 test("each factory call allocates both ends of a link and keeps the captured owner", () => {
   const source = `
@@ -18,20 +19,21 @@ test("each factory call allocates both ends of a link and keeps the captured own
     export const fresh = first !== second && first.tail !== second.tail;
     if (!fresh || first.tail.head !== first || second.tail.head !== second ||
         first.owner !== owner || second.owner !== owner) throw { name: "BrokenLink" };`;
-  const { entry, operation, out } = stageMove(source, [0, 1], movedLeaf);
-  certifyMove(entry, operation, out);
+  const spec = stageSpec(source, [binding("owner"), binding("pair")]);
+  const { entry, out } = spec;
+  certifyStartup(specArgs(spec));
   const setter = path.join(path.dirname(entry), "setter.mjs");
   writeFileSync(setter, 'Object.defineProperty(Object.prototype, "tail", { set() { throw new RangeError(); } });');
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     assert.deepEqual(observeModule(file, setter), { output: "", exports: { fresh: true } });
   }
 
-  const reused = stageMove(source.replace("second = pair()", "second = first"), [0, 1], movedLeaf);
-  assert.equal(strictRefusal([reused.entry, reused.operation, reused.out]).reference.end, "threw");
+  const reused = stageSpec(source.replace("second = pair()", "second = first"), [binding("owner"), binding("pair")]);
+  assert.equal(strictRefusal(specArgs(reused)).reference.end, "threw");
   assert.deepEqual(observeModule(reused.entry), { output: "", error: "BrokenLink" });
 });
 
-const definitions = [0, 1, 2, 3];
+const definitions = [binding("state"), binding("reader"), binding("writer"), binding("build")];
 
 function program({ early = false, throwing = false } = {}) {
   const prepare = "writer.install;";
@@ -52,42 +54,37 @@ function program({ early = false, throwing = false } = {}) {
     export { result };`;
 }
 
-test("moving the wrapper or splitting both phases keeps the live lookup after the getter", () => {
-  const { entry, operation, out } = stageMove(program(), definitions, movedLeaf);
-  certifyMove(entry, operation, out);
-  const phases = [
-    { target: "factory.mjs", units: definitions, importOrder: [] },
-    { target: "prepare.mjs", units: [4], importOrder: ["factory.mjs"] },
-    { target: "call.mjs", units: [5], importOrder: ["prepare.mjs", "factory.mjs"] },
-  ];
-  writeFileSync(
-    operation,
-    JSON.stringify([
-      {
-        op: "phases",
-        source: "entry.mjs",
-        phases,
-        imports: { "entry.mjs": ["call.mjs", "factory.mjs", "prepare.mjs"] },
-      },
-    ])
-  );
-  const split = path.join(path.dirname(entry), "split");
-  certifyMove(entry, operation, split);
+test("moving the wrapper or splitting getter and call owners keeps the live lookup order", () => {
+  const source = program();
+  const spec = stageSpec(source, definitions);
+  const { entry, out } = spec;
+  certifyStartup(specArgs(spec));
+  const split = stageSpec(source, [], {
+    owners: {
+      factory: definitions,
+      prepare: [sourceMatch("writer.install;")],
+      call: [binding("result")],
+    },
+    ownerImportsByName: {
+      prepare: [{ module: "factory" }],
+      call: [{ module: "prepare" }, { module: "factory" }],
+    },
+  });
+  certifyStartup(specArgs(split));
   const expected = { output: "", exports: { distinct: true, shared: true, result: 2 } };
-  const emitted = path.join(split, "entry.mjs");
+  const emitted = path.join(split.out, "entry.mjs");
   for (const file of [entry, path.join(out, "entry.mjs"), emitted]) {
     assert.deepEqual(observeModule(file), expected);
   }
   // The call phase needs the getter's effect even though it imports no value from it.
-  assert.deepEqual(observeModule(emitted, path.join(split, "call.mjs")), expected);
+  assert.deepEqual(observeModule(emitted, path.join(split.out, "main", "call.mjs")), expected);
 });
 
 test("advancing the call across the getter observes the old method", () => {
-  const { entry, operation, out } = stageMove(program(), [...definitions, 5], movedLeaf);
-  const refused = refuseStagedSchedule([entry, operation, out]);
-  const { units } = refused.refusal.scheduleFailure;
-  assert.deepEqual(units.map((unit) => unit.id).toSorted(), [4, 5]);
-  const early = path.join(path.dirname(entry), "early.mjs");
+  const spec = stageSpec(program(), [...definitions, binding("result")]);
+  const refused = strictRefusal(specArgs(spec));
+  assert.ok(refused.refusal.scheduleFailure, refused.reason);
+  const early = path.join(path.dirname(spec.entry), "early.mjs");
   writeFileSync(early, program({ early: true }));
   assert.deepEqual(observeModule(early), { output: "", exports: { distinct: true, shared: true, result: 1 } });
 });
@@ -97,10 +94,9 @@ test("the getter and factory compete to throw first", () => {
     [false, "GetterFailure"],
     [true, "FactoryFailure"],
   ]) {
-    const { entry, operation, out } = stageMove(program({ early, throwing: true }), definitions, movedLeaf);
-    const verdict = strictRefusal([entry, operation, out]);
+    const spec = stageSpec(program({ early, throwing: true }), definitions);
+    const verdict = strictRefusal(specArgs(spec));
     assert.equal(verdict.reference.end, "threw");
-    assert.equal(verdict.reference.ordinal, 4);
-    assert.deepEqual(observeModule(entry), { output: "", error });
+    assert.deepEqual(observeModule(spec.entry), { output: "", error });
   }
 });

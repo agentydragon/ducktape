@@ -2,7 +2,7 @@ module
 
 import Cli.Application.Run
 public import Cli.Args
-import OperationLog.Fields
+import Checker.Spec.Fields
 
 public section
 
@@ -38,7 +38,7 @@ private def decodeReplTry (json : Json) (snapshot : String) : Except String Repl
     config := spec, modulesRoot := modules, modulesManifest := manifest.map System.FilePath.mk, chunks } }
 
 private def replSettingsAllowed (flagged : Flags) : Bool :=
-  flagged.goal != .preview && !flagged.frameMap && !flagged.keepGoing &&
+  flagged.goal != .preview && !flagged.frameMap &&
     flagged.deployment.isNone &&
     flagged.freshGlobals.isEmpty && flagged.absentGlobals.isEmpty && flagged.errorRealm.isNone &&
     !flagged.allowCompilation && flagged.maxImportDepth.isNone

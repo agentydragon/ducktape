@@ -75,8 +75,8 @@ annotations:
 - **`comment`** is printed above what it describes ([rules](../SPEC.md#comments)). Use it for intent and invariants.
 - **`note`** stays in the YAML. Use it for provenance and [selector debt](selectors.md#selector-debt).
 
-Readable names are printed only with [`--renames=on`](../cli/README.md#renaming-bindings). To rename a binding that stays in
-the entry, use an operation log.
+Readable names for moved bindings are printed only with [`--renames=on`](../cli/README.md#renaming-bindings). A binding
+that stays in the entry keeps its source spelling.
 
 To disable a module, give its file another suffix, such as `plugins.yaml.disabled`. Only `.yaml` files are read, and
 `.yml` is an error.

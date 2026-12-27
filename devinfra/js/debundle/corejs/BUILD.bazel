@@ -8,7 +8,6 @@ package(default_visibility = ["//devinfra/js/debundle/corejs:corejs_consumers"])
 package_group(
     name = "corejs_consumers",
     packages = [
-        "-//devinfra/js/debundle/operation_log/...",
         "-//devinfra/js/debundle/split_plan/...",
         "//devinfra/js/debundle/...",
     ],

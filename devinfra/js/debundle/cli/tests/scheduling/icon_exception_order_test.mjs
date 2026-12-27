@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle } from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 function write(name, source) {
@@ -13,24 +13,29 @@ function write(name, source) {
 
 const setup = "const cache = {}; cache.options = 1;";
 const build = 'const icon = (0, runtime.group)((0, runtime.child)({ type: "path" }));';
-const entry = write("entry.mjs", [setup, build, "export { icon };"].join("\n"));
+const source = [setup, build, "export { icon };"].join("\n");
 const early = write("early.mjs", [build, setup, "export { icon };"].join("\n"));
 
-function split(name, units, status) {
-  const move = write(
-    name + ".json",
-    JSON.stringify([
-      { source: "entry.mjs", target: "icons.mjs", units, importOrder: [], imports: { "entry.mjs": ["icons.mjs"] } },
-    ])
-  );
-  const out = path.join(tmp, name);
-  return debundle(["--placement-only", entry, move, out], status);
-}
-
-const ordered = split("ordered", [0, 1, 2], 0);
-assert.deepEqual(ordered.modules.toSorted(), ["entry.mjs", "icons.mjs"]);
-const emitted = path.join(tmp, "ordered", "entry.mjs");
-assert.equal(split("advanced", [2], 1).refusal.scheduleFailure.candidate.unit, 2);
+const { entry, out, verdict } = runSelectorSpec({
+  source,
+  mode: "placement_only",
+  owners: [
+    {
+      name: "icons",
+      bindings: ["cache", "icon"],
+      sourceMatches: [{ match: "cache.options = 1;", claimStatement: true }],
+    },
+  ],
+});
+assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/icons.mjs"]);
+const emitted = path.join(out, "entry.mjs");
+const advanced = runSelectorSpec({
+  source,
+  mode: "placement_only",
+  owners: [{ name: "icons", bindings: ["icon"] }],
+  expectedExit: 1,
+});
+assert.equal(advanced.verdict.refusal.scheduleFailure.candidate.unit, 2);
 
 // The callee's forwarded getter runs before evaluation of its child argument.
 const runtime = write(

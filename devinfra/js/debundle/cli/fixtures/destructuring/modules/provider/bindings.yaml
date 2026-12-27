@@ -1,0 +1,8 @@
+members:
+  - selector: { binding: { name: log } }
+  - selector: { binding: { name: source } }
+  - selector: { binding: { name: first } }
+  - selector: { binding: { name: second } }
+  - selector: { binding: { name: third } }
+  - selector: { binding: { name: missing } }
+imports: []

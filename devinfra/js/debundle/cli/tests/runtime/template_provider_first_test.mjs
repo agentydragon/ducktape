@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { debundle } from "../../check_move.mjs";
+import { runSpec } from "../../cli_fixture.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/template_provider_first");
 
@@ -23,9 +23,8 @@ function observe(tree) {
 // Every tagged template site leaves the entry. The untouched provider of the tag
 // is an opaque stand-in, and the model's template objects still run first.
 test("move every tagged template site out of the entry", () => {
-  const out = path.join(process.env.TEST_TMPDIR, "split");
-  const verdict = debundle([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out]);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "templates.mjs", "vendor.js"]);
+  const { out, verdict } = runSpec("template_provider_first", { chunks: ["vendor=vendor.js"] });
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/templates.mjs", "vendor.js"]);
   const original = observe(fixture);
   assert.equal(original, "a|b:1 c|d:2\n");
   assert.equal(observe(out), original);

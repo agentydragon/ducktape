@@ -1,36 +1,26 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { runDebundle } from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
-function run(first, second, importOrder) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "allocation-"));
-  const source = path.join(dir, "entry.mjs");
-  const ops = path.join(dir, "ops.json");
-  const out = path.join(dir, "out");
-  writeFileSync(source, `export const a = ${first}; export const b = ${second}; export const same = a === b;`);
-  writeFileSync(
-    ops,
-    JSON.stringify([
-      { source: "entry.mjs", target: "b.mjs", units: [1], importOrder, imports: { "entry.mjs": ["b.mjs"] } },
-    ])
-  );
-  const result = runDebundle([source, ops, out]);
-  const v = JSON.parse(result.stdout);
-  return { result, v, out, source };
+function run(first, second, imports = []) {
+  return runSelectorSpec({
+    source: `export const a = ${first}; export const b = ${second}; export const same = a === b;`,
+    owners: [{ name: "b", bindings: ["b"], imports }],
+    expectedExit: imports.length ? 1 : 0,
+  });
 }
+
 function observe(entry) {
   const consumer = path.join(path.dirname(entry), "consumer.mjs");
   writeFileSync(
     consumer,
-    `
-    import { a, b, same } from "./entry.mjs";
-    export const before = [b.length, 0 in b, 1 in b, b[2], same, a === b];
-    b[0] = 7;
-    export const changed = [b[0], a[0] === 7];
-  `
+    `import { a, b, same } from "./entry.mjs";
+export const before = [b.length, 0 in b, 1 in b, b[2], same, a === b];
+b[0] = 7;
+export const changed = [b[0], a[0] === 7];\n`
   );
   return observeModule(consumer);
 }
@@ -41,19 +31,18 @@ for (const [a, b] of [
   ["[,,3]", "[,,3]"],
 ]) {
   test(a + " / " + b, () => {
-    const { result, v, out, source } = run(a, b, []);
-    assert.equal(result.status, 0, JSON.stringify({ reason: v.reason, status: v.status, level: v.guarantee }));
-    assert.equal(v.guarantee, "all_outcomes");
-    assert.equal(v.certificateStartup.candidateCertifiedNormal, true);
-    assert.ok(existsSync(path.join(out, "b.mjs")));
-    const original = observe(source);
+    const { entry, out, verdict } = run(a, b);
+    assert.equal(verdict.guarantee, "all_outcomes");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    const original = observe(entry);
     assert.deepEqual(original.exports, { before: [3, false, false, 3, false, false], changed: [7, false] });
     assert.deepEqual(observe(path.join(out, "entry.mjs")), original);
   });
 }
+
 test("refuse a sparse literal that reads the allocation it would cross", () => {
-  const { result, v, out } = run("[1]", "[,a]", ["entry.mjs"]);
-  assert.equal(result.status, 1);
-  assert.equal(v.status, "rejected");
+  const { out, verdict } = run("[1]", "[,a]", [{ chunk: "main" }]);
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });

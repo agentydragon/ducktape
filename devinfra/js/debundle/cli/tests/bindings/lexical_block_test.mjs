@@ -1,36 +1,30 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { certifyMove, debundle, strictRefusal } from "../../check_move.mjs";
+import { certifyStartup, debundle, strictRefusal } from "../../check_move.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
-function stage(source, units) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "block-"));
-  const entry = path.join(dir, "entry.mjs");
-  const recipe = path.join(dir, "move.json");
-  writeFileSync(entry, source);
-  writeFileSync(
-    recipe,
-    JSON.stringify([
-      { source: "entry.mjs", target: "state.mjs", units, importOrder: [], imports: { "entry.mjs": ["state.mjs"] } },
-    ])
-  );
-  return [entry, recipe, path.join(dir, "out")];
+function stage(source, members, sourceMatches = []) {
+  return stageSelectorSpec(source, [{ id: "state", members, sourceMatches }]);
 }
 
-function check(source, units, expected) {
-  const [entry, recipe, out] = stage(source, units);
-  const original = observeModule(entry);
+function check(source, members, expected, sourceMatches = []) {
+  const staged = stage(source, members, sourceMatches);
+  const original = observeModule(staged.entry);
   assert.deepEqual(original, { output: "", exports: expected });
-  certifyMove(entry, recipe, out);
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  certifyStartup(staged.args);
+  assert.deepEqual(observeModule(path.join(staged.out, "entry.mjs")), original);
 }
 
 test("move a block with its array before the next write", () => {
-  check('const trace = []; { trace.push("block", 2); } trace.push("after"); export { trace };', [0, 1], {
-    trace: ["block", 2, "after"],
-  });
+  check(
+    'const trace = []; { trace.push("block", 2); } trace.push("after"); export { trace };',
+    ["trace"],
+    { trace: ["block", 2, "after"] },
+    [{ match: '{ trace.push("block", 2); }', claimStatement: true }]
+  );
 });
 
 test("a block updates its local and reads the moved binding again outside", () => {
@@ -40,7 +34,7 @@ test("a block updates its local and reads the moved binding again outside", () =
     { let tag = 1; tag++; trace.push(tag); }
     trace.push(tag);
     export { trace };`,
-    [0],
+    ["tag"],
     { trace: [7, 2, 7] }
   );
 });
@@ -53,8 +47,9 @@ test("escaped closures keep the same nested cell after the block moves", () => {
        { callbacks.push(() => ++n, () => n); }
      }
      export const result = [callbacks[0](), callbacks[1](), n];`,
-    [0, 1, 2],
-    { result: [2, 2, 7] }
+    ["n", "callbacks"],
+    { result: [2, 2, 7] },
+    [{ match: "{ let n = 1; { callbacks.push(() => ++n, () => n); } }", claimStatement: true }]
   );
 });
 
@@ -66,7 +61,7 @@ test("catch and finally keep separate bindings for escaping readers", () => {
      catch (n) { readers.push(() => n); }
      finally { readers.push(() => n); }
      export const result = [readers[0](), readers[1]()];`,
-    [0],
+    ["n"],
     { result: [3, 7] }
   );
 });
@@ -80,7 +75,7 @@ test("each iteration captures its own loop and body cells", () => {
        readers.push(() => [i, n]);
      }
      export const result = [readers[0](), readers[1](), i];`,
-    [0],
+    ["i"],
     { result: [[0, 10], [1, 11], 7] }
   );
 });
@@ -93,15 +88,15 @@ for (const kind of ["const", "let"]) {
        const src = { a: 1, b: 2 };
        for (${kind} key in src) readers.push(() => key);
        export const result = [readers[0](), readers[1](), key];`,
-      [0],
+      ["key"],
       { result: ["a", "b", "outer"] }
     );
   });
 
   test(`the ${kind} head shadows the outer name while evaluating the for-in source`, () => {
-    const args = stage(`const key = { a: 1 }; for (${kind} key in key) {} export { key };`, [0]);
-    assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
-    assert.equal(strictRefusal(args).reference.cause, "engine_error");
+    const staged = stage(`const key = { a: 1 }; for (${kind} key in key) {} export { key };`, ["key"]);
+    assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+    assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
   });
 }
 
@@ -117,8 +112,11 @@ test("a moved for-in shares one hoisted var with earlier and later readers", () 
      key = "after";
      trace.push(readers[1]());
      export { trace, key };`,
-    [0, 1, 2, 3, 4, 5],
-    { trace: [true, "a", "b", "b", "b", "b", "after"], key: "after" }
+    ["trace", "readers", "key"],
+    { trace: [true, "a", "b", "b", "b", "b", "after"], key: "after" },
+    ["trace.push(readers[0](), readers[1](), readers[2]());", 'key = "after";', "trace.push(readers[1]());"].map(
+      (match) => ({ match, claimStatement: true })
+    )
   );
 });
 
@@ -130,22 +128,22 @@ test("empty for-in preserves an early write and a redeclared var sees its previo
      var key = { a: 1 };
      for (var key in key) {}
      export { empty, key };`,
-    [0],
+    ["src"],
     { empty: "before", key: "a" }
   );
 });
 
 test("retain a for-in whose nested var initializer writes a catch parameter", () => {
-  const args = stage(
+  const staged = stage(
     `const seen = [];
      for (var key in { a: 1 }) {
        try { throw 1; } catch (x) { var x = key; seen.push(x); }
      }
      seen.push(x === undefined); export { seen };`,
-    [0]
+    ["seen"]
   );
-  assert.deepEqual(observeModule(args[0]).exports, { seen: ["a", true] });
-  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+  assert.deepEqual(observeModule(staged.entry).exports, { seen: ["a", true] });
+  assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
 });
 
 test("for-in reads its source once before assigning the existing key outside the body scope", () => {
@@ -158,29 +156,29 @@ test("for-in reads its source once before assigning the existing key outside the
        trace.push(key, read());
      }
      export { trace, key };`,
-    [0],
+    ["trace"],
     { trace: ["source", "local", "a", "local", "b"], key: "b" }
   );
 });
 
 test("for-in assigns a constant only when enumeration produces a key", () => {
   const source = (src) => `const src = ${src}; const key = "before"; for (key in src) {} export { key };`;
-  check(source("{}"), [0], { key: "before" });
-  const args = stage(source("{ a: 1 }"), [0]);
-  assert.deepEqual(observeModule(args[0]), { output: "", error: "TypeError" });
-  assert.equal(strictRefusal(args).reference.cause, "engine_error");
+  check(source("{}"), ["src"], { key: "before" });
+  const staged = stage(source("{ a: 1 }"), ["src"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "TypeError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
 });
 
 test("refuse to separate a for-in assignment from its writable binding", () => {
-  const args = stage('let key = ""; for (key in { a: 1 }) {} export { key };', [0]);
-  assert.deepEqual(observeModule(args[0]).exports, { key: "a" });
-  assert.match(strictRefusal(args).reason, /assignment to imported binding key/);
+  const staged = stage('let key = ""; for (key in { a: 1 }) {} export { key };', ["key"]);
+  assert.deepEqual(observeModule(staged.entry).exports, { key: "a" });
+  assert.match(strictRefusal(staged.args).reason, /assignment to imported binding key/);
 });
 
 test("retain a for-in assignment to an unresolved identifier", () => {
-  const args = stage("const src = { a: 1 }; for (missing in src) {}", [0]);
-  assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
-  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+  const staged = stage("const src = { a: 1 }; for (missing in src) {}", ["src"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
 });
 
 test("a for-in key can be reassigned only with a mutable binding", () => {
@@ -188,22 +186,22 @@ test("a for-in key can be reassigned only with a mutable binding", () => {
     let seen = "";
     for (${kind} key in src) { key = "changed"; seen = key; }
     export { seen };`;
-  check(source("let"), [0], { seen: "changed" });
-  const args = stage(source("const"), [0]);
-  assert.deepEqual(observeModule(args[0]), { output: "", error: "TypeError" });
-  assert.equal(strictRefusal(args).reference.cause, "engine_error");
+  check(source("let"), ["src"], { seen: "changed" });
+  const staged = stage(source("const"), ["src"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "TypeError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
 });
 
 test("a closure invoked before the local declaration cannot read the outer binding", () => {
-  const args = stage("const n = 7; { const read = () => n; { read(); } let n = 1; } export { n };", [0]);
-  assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
-  assert.equal(strictRefusal(args).reference.cause, "engine_error");
+  const staged = stage("const n = 7; { const read = () => n; { read(); } let n = 1; } export { n };", ["n"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
 });
 
 test("a premature read sees the uninitialized local, not the moved binding", () => {
-  const args = stage("const tag = 7; { tag; let tag = 1; } export { tag };", [0]);
-  assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
-  const verdict = strictRefusal(args);
+  const staged = stage("const tag = 7; { tag; let tag = 1; } export { tag };", ["tag"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+  const verdict = strictRefusal(staged.args);
   assert.equal(verdict.reference.cause, "engine_error");
   assert.match(verdict.reason, /uncaught engine error/);
 });
@@ -211,13 +209,17 @@ test("a premature read sees the uninitialized local, not the moved binding", () 
 test("refuse to move a block past an earlier write to the same array", () => {
   const before = 'trace.push("before");';
   const block = '{ trace.push("block"); }';
-  const args = stage("const trace = [];" + before + block + "export { trace };", [0, 2]);
-  const verdict = strictRefusal(args);
+  const staged = stage(
+    "const trace = [];" + before + block + "export { trace };",
+    ["trace"],
+    [{ match: block, claimStatement: true }]
+  );
+  const verdict = strictRefusal(staged.args);
   assert.equal(verdict.refusal.operation, 1);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
-  assert.deepEqual(observeModule(args[0]).exports, { trace: ["before", "block"] });
-  writeFileSync(args[0], "const trace = [];" + block + before + "export { trace };");
-  assert.deepEqual(observeModule(args[0]).exports, { trace: ["block", "before"] });
+  assert.deepEqual(observeModule(staged.entry).exports, { trace: ["before", "block"] });
+  writeFileSync(staged.entry, "const trace = [];" + block + before + "export { trace };");
+  assert.deepEqual(observeModule(staged.entry).exports, { trace: ["block", "before"] });
 });
 
 test("a moved block sees its hoisted var, then initializes it in order", () => {
@@ -225,56 +227,56 @@ test("a moved block sees its hoisted var, then initializes it in order", () => {
     `const trace = [x === undefined];
     { let n = 2; var x = n; trace.push(x); }
     export { trace, x };`,
-    [0, 1],
+    ["trace", "x"],
     { trace: [true, 2], x: 2 }
   );
 });
 
 test("a skipped branch still declares its var and a bare var preserves an early write", () => {
-  check(
+  const staged = stageSelectorSpec(
     `x = 3; { var x; } if (false) { var y = 1; }
     export const result = [x, y === undefined];`,
-    [0, 1, 2],
-    { result: [3, true] }
+    [{ id: "state", members: ["x", "y"], sourceMatches: [{ match: "x = 3;", claimStatement: true }] }]
   );
+  const original = observeModule(staged.entry);
+  assert.deepEqual(original, { output: "", exports: { result: [3, true] } });
+  certifyStartup(staged.args);
+  assert.deepEqual(observeModule(path.join(staged.out, "entry.mjs")), original);
 });
 
 test("refuse to move the block away from its var writer", () => {
-  const args = stage("{ var x = 1; } x++; export { x };", [0]);
-  assert.deepEqual(observeModule(args[0]).exports, { x: 2 });
-  const verdict = strictRefusal(args);
+  const staged = stage("{ var x = 1; } x++; export { x };", ["x"]);
+  assert.deepEqual(observeModule(staged.entry).exports, { x: 2 });
+  const verdict = strictRefusal(staged.args);
   assert.equal(verdict.refusal.operation, 1);
   assert.match(verdict.reason, /assignment to imported binding x/);
 });
 
 test("a catch parameter redirects the initializer write away from the module cell", () => {
-  const args = stage(
+  const staged = stage(
     `const trace=[];
     try { throw 4; } catch (x) { var x=5; trace.push(x); }
     trace.push(x === undefined); export {trace};`,
-    [0]
+    ["trace", "x"]
   );
-  assert.deepEqual(observeModule(args[0]).exports, { trace: [5, true] });
-  const verdict = strictRefusal(args);
+  assert.deepEqual(observeModule(staged.entry).exports, { trace: [5, true] });
+  const verdict = strictRefusal(staged.args);
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.reason, "opaque code");
 });
 
 for (const block of ["{ { var x = 1; } }", "{ function f() {} f(); }"]) {
   test("retain unsupported block: " + block, () => {
-    const verdict = strictRefusal(stage("const tag = 7; " + block + " export { tag };", [0]));
+    const verdict = strictRefusal(stage("const tag = 7; " + block + " export { tag };", ["tag"]).args);
     assert.equal(verdict.reference.end, "stopped");
     assert.equal(verdict.reference.reason, "opaque code");
   });
 }
 
 function stageRename(source) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "block-rename-"));
-  const entry = path.join(dir, "entry.mjs");
-  const recipe = path.join(dir, "rename.json");
-  writeFileSync(entry, source);
-  writeFileSync(recipe, JSON.stringify([{ op: "rename", module: "entry.mjs", binding: "f", to: "g" }]));
-  return [entry, recipe, path.join(dir, "out")];
+  return stageSelectorSpec(source, [{ id: "worker", members: [{ name: "f", readableName: "g" }] }], {
+    flags: ["--renames=on"],
+  });
 }
 
 for (const [kind, body] of [
@@ -284,24 +286,24 @@ for (const [kind, body] of [
 ]) {
   test("refuse to change the inferred name of a block " + kind, () => {
     const source = (name) => body(name) + ` export const result = ${name}.name;`;
-    const args = stageRename(source("f"));
-    const verdict = strictRefusal(args);
+    const staged = stageRename(source("f"));
+    const verdict = strictRefusal(staged.args);
     assert.match(verdict.reason, /opaque code makes/);
-    assert.deepEqual(observeModule(args[0]).exports, { result: "f" });
-    writeFileSync(args[0], source("g"));
-    assert.deepEqual(observeModule(args[0]).exports, { result: "g" });
+    assert.deepEqual(observeModule(staged.entry).exports, { result: "f" });
+    writeFileSync(staged.entry, source("g"));
+    assert.deepEqual(observeModule(staged.entry).exports, { result: "g" });
   });
 }
 
 test("a block var rename preserves an explicit function name", () => {
-  const [entry, recipe, out] = stageRename("if (true) { var f = function fixed() {}; } export const result = f.name;");
-  const verdict = debundle([entry, recipe, out]);
+  const staged = stageRename("if (true) { var f = function fixed() {}; } export const result = f.name;");
+  const verdict = debundle(staged.args);
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /var g = function fixed/);
-  const original = observeModule(entry);
+  assert.match(readFileSync(path.join(staged.out, "main", "worker.mjs"), "utf8"), /var g = function fixed/);
+  const original = observeModule(staged.entry);
   assert.deepEqual(original, { output: "", exports: { result: "fixed" } });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  assert.deepEqual(observeModule(path.join(staged.out, "entry.mjs")), original);
 });

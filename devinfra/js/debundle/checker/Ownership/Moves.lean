@@ -14,7 +14,7 @@ open Debundle.Request
 /-!
 # Moves from authored selector ownership
 
-Freeze one step per chunk. The author supplies the final entry row, so
+Freeze one plan per chunk. The author supplies the final entry row, so
 moving only a prefix of its owners would require inventing intermediate
 rows. Check all chunks together in one batch.
 -/
@@ -37,19 +37,13 @@ def Move.toJson (move : Move) : Json :=
   let op := move.operation
   Json.mkObj [
     ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
-    ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder.order),
+    ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder),
     ("members", Json.mkObj (move.members.map fun (unit, names) =>
       (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
 
-structure Step where
+structure ChunkPlan where
   moves : List Move
-  imports : List (String × List String)
-
-def Step.toJson (step : Step) : Json :=
-  match step.moves with
-  | [move] => move.toJson
-  | moves => Json.mkObj [("moves", .arr (moves.map Move.toJson).toArray),
-      ("imports", Json.mkObj (step.imports.map fun (m, order) => (m, Lean.toJson order)))]
+  imports : String × List String
 
 /-- A rename of a moved binding to the authored readable name. -/
 structure Rename where
@@ -151,7 +145,7 @@ def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Exce
     return { chunk := c.chunk, file := c.file, ownership := c.placement.ownership,
              members := c.placement.members, requests, owners }
 
-def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List Step) := do
+def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List ChunkPlan) := do
   let mut result := #[]
   let sources := input.sourceIndex
   for placement in layout do
@@ -198,14 +192,14 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
       moves := moves.push ({
         chunk, owner
         operation := { source := file, target := moduleTarget file chunk owner, units := selected,
-                       importOrder := .declared row.requests }
+                       importOrder := row.requests }
         members := claims
       } : Move)
-    result := result.push ({ moves := moves.toList, imports := [(file, placement.requests)] } : Step)
+    result := result.push ({ moves := moves.toList, imports := (file, placement.requests) } : ChunkPlan)
   return result.toList
 
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
-    Except String (List Step) := do
+    Except String (List ChunkPlan) := do
   planSteps input (← complete chunks bindings)
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
@@ -258,8 +252,8 @@ def explainRefusal (chunks : List ChunkPlacement) (moves : List Move)
     missingDependencies := some rows }
 
 /-- Chunk rows and target rows have distinct authors. Never override either. -/
-def Step.batch (steps : List Step) : Operation :=
-  .batch (steps.flatMap fun step => step.moves.map (·.operation)) (steps.flatMap (·.imports))
+@[expose] def ChunkPlan.layout (plans : List ChunkPlan) : Layout :=
+  ⟨plans.flatMap fun plan => plan.moves.map (·.operation), plans.map (·.imports)⟩
 
 end Debundle.Checker.Resolved
 

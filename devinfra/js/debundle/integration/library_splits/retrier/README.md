@@ -12,23 +12,24 @@ bbr test --test_output=all //devinfra/js/debundle/integration/library_splits:ret
 
 ## Debundle split
 
-The [operations file](move_limits.json) extracts the three leading retry limits
-into `retry-limits.mjs`. The ordinary functions, `RetryTask`, `Retrier` and
-its public export stay in the entry. The same test checks the worker exports
-and compares the original and published split in Node. Both fulfill a
-simple task with 42. The queue control holds one task at an explicit promise
-with concurrency one. The held task writes before throwing. The retry
-predicate sees the same error and declines it. The next job starts, writes,
-and completes with 7. Both queues and the working count end at zero.
-An observed replacement for `shift` receives the original queue and the
-pending count drops before the returned callback runs.
+The baseline test writes an authored YAML spec that selects the three leading
+retry-limit bindings and extracts them into `retry-limits.mjs`. The ordinary
+functions, `RetryTask`, `Retrier` and its public export stay in the entry. The
+same test checks the worker exports and compares the original and published
+split in Node. Both fulfill a simple task with 42. The queue control holds one
+task at an explicit promise with concurrency one. The held task writes before
+throwing. The retry predicate sees the same error and declines it. The next
+job starts, writes, and completes with 7. Both queues and the working count
+end at zero. An observed replacement for `shift` receives the original queue
+and the pending count drops before the returned callback runs.
 
 ## Independent regression fixtures
 
-The [class test](../retrytask_class_test.mjs) moves a class ahead of setup.
-A deterministic clock records the field lookup, draw and timestamp for each
-new instance in the original and emitted modules. With a static field the
-draw runs at class definition, so Debundle refuses the same move.
+The [class test](../retrytask_class_test.mjs) uses the full YAML spec CLI to
+move a class ahead of setup. A deterministic clock records the field lookup,
+draw and timestamp for each new instance in the original and emitted modules.
+With a static field the draw runs at class definition, so Debundle refuses the
+same move.
 
 The [queue test](../retrier_pending_test.mjs) moves a worker class and
 checks the original and emitted jobs in Node. A detached job keeps the

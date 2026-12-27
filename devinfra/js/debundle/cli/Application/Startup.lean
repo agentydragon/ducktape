@@ -24,9 +24,9 @@ open Lean (Json)
 
 namespace Debundle.Cli
 
-/-- Record a refused operation in `refusal` before failing. -/
-def ofLog (refusal : LogRefusal → IO Unit) (finding : String → Json → IO Unit := fun _ _ => pure ()) :
-    Except LogRefusal α → IO α
+/-- Record a refused layout check in `refusal` before failing. -/
+def ofCheck (refusal : IndexedRefusal → IO Unit) (finding : String → Json → IO Unit := fun _ _ => pure ()) :
+    Except IndexedRefusal α → IO α
   | .ok value => pure value
   | .error refused => do
     refusal refused
@@ -180,17 +180,15 @@ structure ReportedGraph (context : CheckContext) where
   property : GraphReport context val
   source : Option (SourceRun context val)
 
-/-- Report what is proved about the accepted operations, and run the original
+/-- Report what is proved about the accepted layout, and run the original
 once unless only the comparison was asked for. -/
-def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : ReportSink)
-    (accepted : List (Nat × Operation)) :
+def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : ReportSink) :
     IO (PLift (GraphReport sink.toCheckContext state) × Option (SourceRun sink.toCheckContext state)) := do
-  let moved := movedOperations accepted
   let hostEntries := state.hostEntries sink.host (sink.goal != .equivalence)
   sink.warnUnused hostEntries
   let report : Report := {
     entry := state.installed.entry, promised := state.layout.promised, hostEntries
-    proved := moved.map fun (operation, _) => { operation, coverage := .unknown } }
+    coverage := .unknown }
   sink.report.set (some report)
   sink.emitFinding "proof" (Json.mkObj [("hostPromisesUsed", .bool state.layout.promised)])
   if equivalence : sink.goal = .equivalence then
@@ -200,7 +198,7 @@ def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : Repor
   let missing := run.ending.unanswered?.bind (Relational.answeringLines? state.promises)
   let reference := run.toJson state.locate sink.toCheckContext.worldName
   sink.report.set (some { report with
-    proved := moved.map fun (operation, moves) => { operation, coverage := coverageOf run state.unitIds moves }
+    coverage := coverageOf run state.unitIds state.layout.moves
     reference := some <| match missing with
       | some lines => reference.setObjVal! "missingHostLines" lines.toJson
       | none => reference })

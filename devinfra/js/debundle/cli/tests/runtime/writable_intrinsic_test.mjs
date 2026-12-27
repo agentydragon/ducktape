@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { runDebundle, standardBuiltins } from "../../check_move.mjs";
+import { runDebundle } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 // A fresh process for each import: each fixture mutates its realm's Object.
 function observe(entry) {
@@ -22,8 +23,22 @@ for (const name of process.env.FIXTURES.split(",")) {
   const entry = path.join(fixture, "entry.mjs");
   const expected = observe(entry);
   assert.equal(expected, 7);
-  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "writable-intrinsic-")), "split");
-  const cli = runDebundle([...standardBuiltins, entry, path.join(fixture, "operations.json"), out]);
+  const selectors = {
+    direct: ["marker"],
+    snapshot: ["saved"],
+    alias: ["saved"],
+    opaque: ["O", "saved"],
+  }[name];
+  const spec = stageSpec(
+    readFileSync(entry, "utf8"),
+    selectors.map((bindingName) => binding(bindingName)),
+    {
+      owner: "worker",
+      host: { builtins: ["ecmascript"] },
+    }
+  );
+  const { out } = spec;
+  const cli = runDebundle(specArgs(spec));
   const verdict = JSON.parse(cli.stdout);
   if (verdict.status === "rejected") {
     assert.equal(cli.status, 1, cli.stderr);

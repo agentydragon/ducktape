@@ -1,9 +1,0 @@
-[
-  {
-    "source": "entry.mjs",
-    "target": "worker.mjs",
-    "units": [0],
-    "importOrder": [],
-    "imports": { "entry.mjs": ["worker.mjs"] }
-  }
-]

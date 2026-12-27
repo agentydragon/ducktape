@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { debundle } from "../../check_move.mjs";
@@ -43,29 +43,47 @@ assert.equal(before.collision, true);
 assert.equal(observe(work, before.sampled.line).lineBranch, true);
 
 function split(units) {
-  const ops = path.join(work, "moves.json");
+  const modules = path.join(work, "modules");
+  const moduleRoot = path.join(modules, "library");
+  const config = path.join(work, "config.yaml");
   const out = path.join(work, "out-" + units.join("-"));
+  const entries = units.map((name) => `  - selector: { binding: { name: ${name}, kind: function_declaration } }`);
+  mkdirSync(moduleRoot, { recursive: true });
+  writeFileSync(path.join(moduleRoot, "worker.yaml"), `imports: []\nmembers:\n${entries.join("\n")}\n`);
+  writeFileSync(path.join(work, "js-files.txt"), "entry.mjs\n");
   writeFileSync(
-    ops,
-    JSON.stringify([
-      { source: "entry.mjs", target: "worker.mjs", units, importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } },
-    ])
+    config,
+    `main_chunk_id: main\ninputs: { root: ${JSON.stringify(work)}, js_list_path: ${JSON.stringify(path.join(work, "js-files.txt"))} }\nchunks:\n  main:\n    module_roots: [library]\n    unassigned_mode: { kind: inline_in_entry }\n    import_order: [worker]\n    imports: [{ module: worker }]\nhost: { builtins: [ecmascript] }\n`
   );
-  const verdict = debundle([base, ops, out]);
+  const verdict = debundle([
+    "--spec-config",
+    config,
+    "--modules-root",
+    modules,
+    "--chunk",
+    "main=entry.mjs",
+    base,
+    out,
+  ]);
   assert.equal(verdict.status, "accepted");
   // Install exactly the published modules at their original deployment root.
-  for (const name of verdict.modules) writeFileSync(path.join(work, name), readFileSync(path.join(out, name)));
+  for (const name of verdict.modules) {
+    const destination = path.join(work, name);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    writeFileSync(destination, readFileSync(path.join(out, name)));
+  }
   try {
     return observe(work, before.sampled.line);
   } finally {
-    unlinkSync(path.join(work, "worker.mjs"));
+    unlinkSync(path.join(work, "main", "worker.mjs"));
+    rmSync(path.join(work, "main"), { recursive: true, force: true });
     writeFileSync(base, original);
   }
 }
 
 // All three sites relocate together. Lookup and overwrite order survive;
 // an ordinary branch on the original frame URL would still distinguish them.
-const together = split([0, 1, 2]);
+const together = split(["first", "second", "sample"]);
 assert.notDeepEqual(together.raw, before.raw);
 assert.deepEqual(together.ids, before.ids);
 assert.equal(together.attachment, before.attachment);
@@ -73,7 +91,7 @@ assert.notEqual(together.sampled.url, before.sampled.url);
 
 // Both registrations still have distinct keys and the same enumerated values.
 // Moving only the reporting site makes the filename lookup miss.
-const apart = split([2]);
+const apart = split(["sample"]);
 assert.deepEqual(apart.ids, before.ids);
 assert.equal(apart.attachment, null);
 assert.equal(apart.lineBranch, false);

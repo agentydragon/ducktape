@@ -1,9 +1,0 @@
-[
-  {
-    "source": "provider.js",
-    "target": "seed.mjs",
-    "units": [0],
-    "importOrder": [],
-    "imports": { "provider.js": ["seed.mjs"], "entry.js": ["provider.js"] }
-  }
-]

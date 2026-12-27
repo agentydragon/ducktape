@@ -545,7 +545,7 @@ test("binding guards distinguish object assignments from shadowing declarations"
   }
 });
 
-test("interleaved owners keep a checked exchange when exact startup order is impossible", async () => {
+test("interleaved owners keep checked layouts under either import priority", async () => {
   const source = "const a = 2; const b = 3; const c = 9; export const result = a + b + c;";
   const pair = `imports: []
 members:
@@ -554,7 +554,7 @@ members:
   - name: last
     selector: {binding: {name: c, kind: variable_declarator}}
 `;
-  const { entry, out, status, verdict } = await runSpec(
+  const { out, status, verdict } = await runSpec(
     "interleaved",
     source,
     [["pair", pair], pin(["middle", "b", "second"])],
@@ -573,21 +573,15 @@ members:
   assert.deepEqual(await read("main/pair.mjs"), { first: 2, last: 9 });
   assert.deepEqual(await read("main/middle.mjs"), { second: 3 });
 
-  // The same ownership has no exact order. Do not split the pair or silently
-  // relax the constraint to the legal exchange used by the selector batch.
-  const log = path.join(path.dirname(entry), "exact.json");
-  const fixed = path.join(path.dirname(entry), "exact");
-  const phases = [
-    { target: "main/pair.mjs", units: [0, 2], importOrder: [] },
-    { target: "main/middle.mjs", units: [1], importOrder: [] },
-  ];
-  const imports = { "main.mjs": ["main/pair.mjs", "main/middle.mjs"] };
-  writeFileSync(log, JSON.stringify([{ op: "phases", source: "main.mjs", phases, imports }]));
-  const result = runDebundle([entry, log, fixed]);
-  rejected(
-    { out: fixed, status: result.status, verdict: JSON.parse(result.stdout) },
-    /phases change startup order at position 1: expected main\.mjs unit 1, found main\.mjs unit 2/
-  );
+  // Reverse the authored import order. The YAML selectors still move the same
+  // owners atomically and the emitted entry keeps the public value.
+  const reversed = await runSpec("interleaved-reversed", source, [["pair", pair], pin(["middle", "b", "second"])], [], {
+    chunkImports: modulesOf("middle", "pair"),
+    order: ["middle", "pair"],
+  });
+  assert.equal(reversed.status, 0, JSON.stringify(reversed.verdict));
+  assert.equal(reversed.verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await import(pathToFileURL(path.join(reversed.out, "main.mjs")))).result, 14);
 });
 
 test("a strict alias collision must not report refused or unattempted renames", async () => {
@@ -794,48 +788,23 @@ test("two owners cannot claim the same declaration under different aliases", asy
   assert.equal(result.verdict.moves, undefined);
 });
 
-test("a nested move keeps the original ordinal of the authored binding", async () => {
-  const { entry, status, verdict } = await run(
+test("a YAML binding pin preserves its original declaration identity", async () => {
+  const { entry, out, status, verdict } = await run(
     "nested",
     "const b = 7, a = 7; export const result = a + b;",
     modulesOf("left"),
     [pins[0]]
   );
   assert.equal(status, 0, JSON.stringify(verdict));
-  const [{ source, target, units }] = verdict.moves;
+  const [{ target, units }] = verdict.moves;
   assert.deepEqual(units, [1]);
-  // The generated file has a single declaration. Index 0 still belongs to b in the entry.
-  for (const ordinal of [1, 0]) {
-    const requests = [
-      { source, target, units, importOrder: [], imports: { [source]: [target] } },
-      {
-        source: target,
-        target: "inner.mjs",
-        units: [ordinal],
-        importOrder: [],
-        imports: { [target]: ["inner.mjs"], [source]: [target, "inner.mjs"] },
-      },
-    ];
-    const out = path.join(path.dirname(entry), "move-" + ordinal);
-    const log = out + ".json";
-    writeFileSync(log, JSON.stringify(requests));
-    const result = runDebundle([entry, log, out]);
-    const response = JSON.parse(result.stdout);
-    assert.equal(response.mode, "certified_startup");
-    if (ordinal === 0) {
-      rejected(
-        { out, status: result.status, verdict: response },
-        /source unit 0 belongs to .main\.mjs., not .main\/left\.mjs./
-      );
-    } else {
-      assert.equal(result.status, 0, result.stdout);
-      assert.equal(response.certificateStartup.candidateCertifiedNormal, true);
-      const emitted = await import(pathToFileURL(path.join(out, "main.mjs")));
-      assert.deepEqual({ ...emitted }, { result: 14 });
-      const inner = await import(pathToFileURL(path.join(out, "inner.mjs")));
-      assert.deepEqual({ ...inner }, { a: 7 });
-    }
-  }
+  assert.equal(target, "main/left.mjs");
+  const original = await import(pathToFileURL(entry));
+  const emitted = await import(pathToFileURL(path.join(out, "main.mjs")));
+  const moved = await import(pathToFileURL(path.join(out, target)));
+  assert.equal(original.result, 14);
+  assert.equal(emitted.result, 14);
+  assert.deepEqual({ ...moved }, { first: 7 });
 });
 
 test("a nested parameter in an unrelated unit can share a moved binding's display name", async () => {

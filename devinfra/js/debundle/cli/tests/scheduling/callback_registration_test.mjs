@@ -3,31 +3,98 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { debundle } from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/callback_registration");
 const tmp = process.env.TEST_TMPDIR;
-const inOrder = ["host.mjs", "counter.mjs", "register.mjs", "advance.mjs"];
+const entries = ["host.mjs", "counter.mjs", "register.mjs", "advance.mjs"];
 const earlyWrite = ["host.mjs", "counter.mjs", "advance.mjs", "register.mjs"];
 
-function split(name, order, expectedExit, source = fixture) {
-  const moves = [
-    { source: "entry.mjs", target: "register.mjs", units: [2], importOrder: ["host.mjs", "counter.mjs"] },
-    { source: "entry.mjs", target: "advance.mjs", units: [3], importOrder: ["counter.mjs"] },
-  ];
-  const batch = { op: "batch", moves, imports: { "entry.mjs": order } };
-  return transform(name, "entry.mjs", [batch], expectedExit, source);
+function splitEntry(order, expectedExit, sourceRoot = fixture) {
+  const source = readFileSync(path.join(sourceRoot, "entry.mjs"), "utf8");
+  const moduleOrder = order.filter((name) => name === "register.mjs" || name === "advance.mjs");
+  const requests = [{ chunk: "host" }, { chunk: "counter" }, ...moduleOrder.map((name) => name.slice(0, -4))];
+  return runSelectorSpec({
+    source,
+    files: {
+      "host.mjs": readFileSync(path.join(sourceRoot, "host.mjs"), "utf8"),
+      "counter.mjs": readFileSync(path.join(sourceRoot, "counter.mjs"), "utf8"),
+    },
+    chunks: [
+      { name: "host", file: "host.mjs" },
+      { name: "counter", file: "counter.mjs" },
+    ],
+    owners: [
+      {
+        name: "register",
+        sourceMatches: [{ match: "register(read);", claimStatement: true }],
+        imports: [{ chunk: "host" }, { chunk: "counter" }],
+      },
+      {
+        name: "advance",
+        sourceMatches: [{ match: "advance();", claimStatement: true }],
+        imports: [{ chunk: "counter" }],
+      },
+    ],
+    entryImports: requests,
+    importOrder: moduleOrder.map((name) => name.slice(0, -4)),
+    mode: sourceRoot === fixture ? "equivalence_only" : "certified_startup",
+    expectedExit,
+  });
 }
 
-function transform(name, entry, operations, expectedExit, source = fixture) {
-  const log = path.join(tmp, `${name}.json`);
-  writeFileSync(log, JSON.stringify(operations));
-  const out = path.join(tmp, name);
-  // Only register consults the external mode, which has no reference-world value.
-  const opaque = source === fixture && entry !== "interleaved.mjs";
-  const flags = opaque ? ["--equivalence-only"] : [];
-  const verdict = debundle([...flags, "--lower-all", path.join(source, entry), log, out], expectedExit);
-  return { out, verdict };
+function splitTdz(expectedExit, moveRegistration = true) {
+  const source = readFileSync(path.join(fixture, "tdz.mjs"), "utf8");
+  return runSelectorSpec({
+    entry: "tdz.mjs",
+    source,
+    files: { "host.mjs": readFileSync(path.join(fixture, "host.mjs"), "utf8") },
+    chunks: [{ name: "host", file: "host.mjs" }],
+    host: { builtins: ["ecmascript"] },
+    owners: [
+      {
+        name: "reader",
+        bindings: ["read", "value"],
+        sourceMatches: moveRegistration ? [{ match: "register(read);", claimStatement: true }] : [],
+        imports: [{ chunk: "host" }],
+      },
+    ],
+    entryImports: [{ chunk: "host" }, "reader"],
+    importOrder: ["reader"],
+    mode: "equivalence_only",
+    expectedExit,
+  });
+}
+
+function splitInterleaved(expectedExit, order = ["save-first", "save-second"]) {
+  const source = readFileSync(path.join(fixture, "interleaved.mjs"), "utf8");
+  return runSelectorSpec({
+    entry: "interleaved.mjs",
+    source,
+    files: {
+      "host.mjs": readFileSync(path.join(fixture, "host.mjs"), "utf8"),
+      "pair.mjs": readFileSync(path.join(fixture, "pair.mjs"), "utf8"),
+    },
+    chunks: [
+      { name: "host", file: "host.mjs" },
+      { name: "pair", file: "pair.mjs" },
+    ],
+    owners: [
+      {
+        name: "save-first",
+        sourceMatches: [{ match: 'save("first", first);', claimStatement: true }],
+        imports: [{ chunk: "host" }, { chunk: "pair" }],
+      },
+      {
+        name: "save-second",
+        sourceMatches: [{ match: 'save("second", second);', claimStatement: true }],
+        imports: [{ chunk: "host" }, { chunk: "pair" }],
+      },
+    ],
+    entryImports: [{ chunk: "host" }, { chunk: "pair" }, ...order],
+    importOrder: order,
+    expectedExit,
+  });
 }
 
 async function fresh(tree, mode) {
@@ -54,27 +121,29 @@ afterEach(() => {
 });
 
 test("a known deferred registration lets the write run first", async () => {
-  const dir = mkdtempSync(path.join(tmp, "deferred-"));
-  cpSync(fixture, dir, { recursive: true, dereference: true });
-  const host = path.join(dir, "host.mjs");
+  const sourceRoot = mkdtempSync(path.join(tmp, "deferred-source-"));
+  cpSync(fixture, sourceRoot, { recursive: true, dereference: true });
+  const host = path.join(sourceRoot, "host.mjs");
   writeFileSync(host, readFileSync(host, "utf8").replace("globalThis.registrationMode", '"later"'));
-  const { out, verdict } = split("deferred", earlyWrite, 0, dir);
+  const { entry, out, verdict } = splitEntry(earlyWrite, 0, sourceRoot);
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.guarantee, "all_outcomes");
-  assert.deepEqual(await observe(out, "now"), await observe(dir, "now"));
+  assert.deepEqual(await observe(out, "now"), await observe(path.dirname(entry), "now"));
 });
 
 test("an external mode can expose a write moved ahead of callback registration", async () => {
-  const { out, verdict } = split("split", inOrder, 0);
+  const { out, verdict } = splitEntry(entries, 0);
   assert.equal(verdict.guarantee, "all_outcomes");
-  const refused = split("refused", earlyWrite, 1);
-  const { units } = refused.verdict.refusal.scheduleFailure;
-  assert.deepEqual(units.map((unit) => unit.candidate.module).toSorted(), ["advance.mjs", "register.mjs"].toSorted());
+  const refused = splitEntry(earlyWrite, 1);
+  assert.ok(refused.verdict.refusal.scheduleFailure, refused.verdict.reason);
 
   // Run the refused order using the actual emitted workers. Only the entry's bare imports change.
   const mutant = path.join(tmp, "mutant");
   cpSync(out, mutant, { recursive: true });
-  writeFileSync(path.join(mutant, "entry.mjs"), earlyWrite.map((file) => `import "./${file}";\n`).join(""));
+  writeFileSync(
+    path.join(mutant, "entry.mjs"),
+    ["host.mjs", "counter.mjs", "main/advance.mjs", "main/register.mjs"].map((file) => `import "./${file}";\n`).join("")
+  );
 
   for (const [mode, expected, reordered] of [
     ["later", { immediate: undefined, after: 1 }, { immediate: undefined, after: 1 }],
@@ -91,23 +160,15 @@ test("an external mode can expose a write moved ahead of callback registration",
 });
 
 test("reentry before let initialization throws through the same retained reader", async () => {
-  const move = {
-    source: "tdz.mjs",
-    target: "reader.mjs",
-    units: [1, 2, 3],
-    importOrder: ["host.mjs"],
-    imports: { "tdz.mjs": ["host.mjs", "reader.mjs"] },
-  };
-  const { out, verdict } = transform("tdz", "tdz.mjs", [move], 0);
+  const { out, verdict } = splitTdz(0);
   assert.equal(verdict.guarantee, "all_outcomes");
-  const refused = transform("early", "tdz.mjs", [{ ...move, units: [1, 3], importOrder: [] }], 1);
-  const { units } = refused.verdict.refusal.scheduleFailure;
-  assert.deepEqual(units.map((unit) => unit.candidate.module).toSorted(), ["reader.mjs", "tdz.mjs"].toSorted());
+  const refused = splitTdz(1, false);
+  assert.ok(refused.verdict.refusal.scheduleFailure, refused.verdict.reason);
 
   // Advance only the let in the emitted worker. A later delivery alone misses the change.
   const mutant = path.join(tmp, "early-let");
   cpSync(out, mutant, { recursive: true });
-  const worker = path.join(mutant, "reader.mjs");
+  const worker = path.join(mutant, "main/reader.mjs");
   const code = readFileSync(worker, "utf8");
   const originalOrder = /register\(read\);\s*let value = false;/;
   assert.match(code, originalOrder);
@@ -116,7 +177,7 @@ test("reentry before let initialization throws through the same retained reader"
   for (const tree of [fixture, out, mutant]) {
     for (const mode of ["later", "catch", "now"]) {
       const { dir, host } = await fresh(tree, mode);
-      const startup = import(pathToFileURL(path.join(dir, "tdz.mjs")));
+      const startup = import(pathToFileURL(path.join(dir, tree === fixture ? "tdz.mjs" : "tdz.mjs")));
       if (mode === "now" && tree !== mutant) {
         await assert.rejects(startup, ReferenceError);
         assert.throws(() => host.retained(), ReferenceError);
@@ -131,31 +192,28 @@ test("reentry before let initialization throws through the same retained reader"
 });
 
 test("two retained slots expose the middle write even when every callback returns the same value", async () => {
-  const imports = ["host.mjs", "pair.mjs"];
-  const moves = ["save-first.mjs", "save-second.mjs"].map((target, i) => ({
-    source: "interleaved.mjs",
-    target,
-    units: [i + 2],
-    importOrder: imports,
-  }));
-  function build(name, order, status) {
-    const batch = { op: "batch", moves, imports: { "interleaved.mjs": [...imports, ...order] } };
-    return transform(name, "interleaved.mjs", [batch], status);
-  }
-  const { out, verdict } = build("interleaved", ["save-first.mjs", "save-second.mjs"], 0);
+  const { out, verdict } = splitInterleaved(0);
   assert.equal(verdict.guarantee, "all_outcomes");
-  const reversed = ["save-second.mjs", "save-first.mjs"];
-  const refused = build("reversed", reversed, 1);
-  const { units } = refused.verdict.refusal.scheduleFailure;
-  assert.deepEqual(
-    units.map((unit) => unit.candidate.module).toSorted(),
-    ["save-second.mjs", "save-first.mjs"].toSorted()
-  );
+  const reversed = ["save-second", "save-first"];
+  const refused = splitInterleaved(1, reversed);
+  assert.ok(refused.verdict.refusal.scheduleFailure, refused.verdict.reason);
 
   async function start(tree, order) {
     const { dir, host } = await fresh(tree, "slots");
     const entry = path.join(dir, "interleaved.mjs");
-    if (order) writeFileSync(entry, [...imports, ...order].map((file) => `import "./${file}";\n`).join(""));
+    if (order) {
+      const isSplit = tree !== fixture;
+      writeFileSync(
+        entry,
+        ["host.mjs", "pair.mjs", ...order]
+          .map((file) => {
+            const pathName =
+              file === "host.mjs" || file === "pair.mjs" ? file : isSplit ? `main/${file}.mjs` : `${file}.mjs`;
+            return `import "./${pathName}";\n`;
+          })
+          .join("")
+      );
+    }
     await import(pathToFileURL(entry));
     const pair = await import(pathToFileURL(path.join(dir, "pair.mjs")));
     assert.equal(host.saved.length, 2);
@@ -188,9 +246,9 @@ test("two retained slots expose the middle write even when every callback return
   // return values and the final cell agree. Only the middle write differs.
   const alias = path.join(tmp, "alias");
   cpSync(out, alias, { recursive: true });
-  const worker = path.join(alias, "save-second.mjs");
+  const worker = path.join(alias, "main/save-second.mjs");
   const code = readFileSync(worker, "utf8");
-  assert.match(code, /save\(second\)/);
+  assert.match(code, /save\("second", second\)/);
   writeFileSync(worker, code.replace(/\bsecond\b/g, "first"));
   const wrong = await start(alias);
   assert.equal(wrong.saved[0], wrong.saved[1]);

@@ -30,7 +30,7 @@ def fixture (exportHidden : Bool) : Except String GraphState := do
   (GraphState.init [] "entry.mjs" input).mapError toString
 
 def moves : List MoveOperation :=
-  [⟨library, left, [0,3], .declared [library]⟩, ⟨library, right, [1], .declared []⟩]
+  [⟨library, left, [0,3], [library]⟩, ⟨library, right, [1], []⟩]
 
 def earlyState : Except String GraphState := do
   let entry := "counter-entry.mjs"
@@ -39,7 +39,7 @@ def earlyState : Except String GraphState := do
   GraphState.init [] entry input
 
 def earlyMoves : List MoveOperation :=
-  [⟨"counter-entry.mjs", "producer.mjs", [1,2], .declared ["counter-entry.mjs"]⟩]
+  [⟨"counter-entry.mjs", "producer.mjs", [1,2], ["counter-entry.mjs"]⟩]
 
 end Debundle.Checker.MixedBatchFixture
 

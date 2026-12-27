@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
 
 // The importer checks the moved initializer's result inside certified startup.
 // Node separately executes the original and any published graph.
 async function checkMove(body, expected, stop) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "resources-"));
   const entry = path.join(root, "entry.mjs");
-  const log = path.join(root, "move.json");
+  const modules = path.join(root, "modules");
+  const moduleRoot = path.join(modules, "library");
+  mkdirSync(moduleRoot, { recursive: true });
+  const config = path.join(root, "config.yaml");
   const out = path.join(root, "out");
   writeFileSync(path.join(root, "provider.mjs"), `export const result = (() => { ${body} })();`);
   writeFileSync(
@@ -20,18 +23,29 @@ async function checkMove(body, expected, stop) {
     export { result };`
   );
   writeFileSync(
-    log,
-    JSON.stringify([
-      {
-        source: "provider.mjs",
-        target: "result.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "provider.mjs": ["result.mjs"], "entry.mjs": ["provider.mjs"] },
-      },
-    ])
+    path.join(moduleRoot, "result.yaml"),
+    "imports: []\nmembers: [{ selector: { binding: { name: result, kind: variable_declarator } } }]\n"
   );
-  const verdict = debundle([...standardBuiltins, entry, log, out], stop ? 1 : 0);
+  writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\nprovider.mjs\n");
+  writeFileSync(
+    config,
+    `main_chunk_id: main\ninputs: { root: ${JSON.stringify(root)}, js_list_path: ${JSON.stringify(path.join(root, "js-files.txt"))} }\nchunks:\n  main:\n    unassigned_mode: { kind: inline_in_entry }\n    imports: [{ chunk: provider }]\n  provider:\n    module_roots: [library]\n    unassigned_mode: { kind: inline_in_entry }\n    import_order: [result]\n    imports: [{ module: result }]\nhost: { builtins: [ecmascript] }\n`
+  );
+  const verdict = debundle(
+    [
+      "--spec-config",
+      config,
+      "--modules-root",
+      modules,
+      "--chunk",
+      "main=entry.mjs",
+      "--chunk",
+      "provider=provider.mjs",
+      entry,
+      out,
+    ],
+    stop ? 1 : 0
+  );
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.guarantee, "all_outcomes", verdict.reason);
   assert.equal((await import(pathToFileURL(entry))).result, expected);
@@ -47,14 +61,15 @@ async function checkMove(body, expected, stop) {
   assert.equal(verdict.reference.end, "normal");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "provider.mjs", "result.mjs"]);
+  const movedResult = verdict.modules.find((name) => name.endsWith("/result.mjs"));
+  assert.ok(movedResult, JSON.stringify(verdict.modules));
   assert.equal((await import(pathToFileURL(path.join(out, "entry.mjs")))).result, expected);
 
   // A copied provider and an unused result module would pass the API check.
   // Only change the moved binding, then require the importer to see it.
   const changed = path.join(root, "changed");
   cpSync(out, changed, { recursive: true });
-  writeFileSync(path.join(changed, "result.mjs"), "export const result = null;");
+  writeFileSync(path.join(changed, movedResult), "export const result = null;");
   await assert.rejects(import(pathToFileURL(path.join(changed, "entry.mjs"))), (error) => error === "wrong result");
 }
 

@@ -144,17 +144,12 @@ js_test(
 js_test(
     name = "acorn_location_setup_test",
     size = "medium",
-    args = [
-        "$(rootpath :real_bundles/acorn.mjs)",
-        "$(rootpath acorn/location_setup.json)",
-        "$(rootpath acorn/location_without_setup.json)",
-    ],
+    args = ["$(rootpath :real_bundles/acorn.mjs)"],
     data = [
-        "acorn/location_setup.json",
-        "acorn/location_without_setup.json",
+        "authored_spec.mjs",
+        ":node_modules/acorn",
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle",
-        "//devinfra/js/debundle/cli:check_move",
     ],
     entry_point = "acorn_location_setup_test.mjs",
     env = {
@@ -187,9 +182,10 @@ js_test(
     name = "vm_global_probe_test",
     size = "small",
     data = [
+        "authored_spec.mjs",
         "entry_graph.mjs",
+        ":node_modules/acorn",
         "//devinfra/js/debundle",
-        "//devinfra/js/debundle/cli:check_move",
     ],
     entry_point = "vm_global_probe_test.mjs",
     env = {
@@ -202,9 +198,10 @@ js_test(
     name = "native_source_test",
     size = "small",
     data = [
+        "authored_spec.mjs",
         "entry_graph.mjs",
+        ":node_modules/acorn",
         "//devinfra/js/debundle",
-        "//devinfra/js/debundle/cli:check_move",
     ],
     entry_point = "native_source_test.mjs",
     env = {
@@ -217,6 +214,8 @@ js_test(
     name = "retrier_pending_test",
     size = "small",
     data = [
+        "authored_spec.mjs",
+        ":node_modules/acorn",
         ":retrier_pending_test_runner",
         "//devinfra/js/debundle",
     ],
@@ -232,7 +231,8 @@ js_test(
     size = "small",
     args = ["$(rootpath //:pinned_retrier_package)"],
     data = [
-        "retrier/move_limits.json",
+        "authored_spec.mjs",
+        ":node_modules/acorn",
         "//:pinned_retrier_package",
         "//devinfra/js/debundle",
     ],
@@ -245,9 +245,17 @@ js_test(
 js_test(
     name = "retrytask_class_test",
     size = "small",
-    data = ["//devinfra/js/debundle"],
+    data = [
+        "authored_spec.mjs",
+        "entry_graph.mjs",
+        ":node_modules/acorn",
+        "//devinfra/js/debundle",
+    ],
     entry_point = "retrytask_class_test.mjs",
-    env = {"DEBUNDLE": "$(rootpath //devinfra/js/debundle)"},
+    env = {
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
+        "NODE_OPTIONS": "--experimental-vm-modules",
+    },
 )
 
 _OWNERSHIP_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]

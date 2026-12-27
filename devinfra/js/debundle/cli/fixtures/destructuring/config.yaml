@@ -1,0 +1,13 @@
+main_chunk_id: main
+inputs: { root: ., js_list_path: js-files.txt }
+chunks:
+  main:
+    module_roots: [consumer]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: []
+    imports: [{ chunk: provider }]
+  provider:
+    module_roots: [provider]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [bindings]
+    imports: [{ module: bindings }]

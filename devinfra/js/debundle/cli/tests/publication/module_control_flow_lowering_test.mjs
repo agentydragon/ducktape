@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync } from "node:fs";
+import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle } from "../../check_move.mjs";
+import { runSpec } from "../../cli_fixture.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "module_control_flow");
 
 test("concretely run a module-level if, try and for without module-scoped vars", () => {
-  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "module-control-flow-")), "out");
-  const verdict = debundle([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out]);
+  const { out, verdict } = runSpec("module_control_flow");
 
-  assert.deepEqual(verdict.modules.toSorted(), ["control.mjs", "entry.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/control.mjs"]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantees[0].coverage, "covered");
 

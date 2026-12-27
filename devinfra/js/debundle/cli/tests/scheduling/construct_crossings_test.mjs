@@ -3,30 +3,40 @@ import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { movedLeaf, runDebundle, stageMove, standardBuiltins } from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
+
+const standardBuiltins = { builtins: ["ecmascript"] };
 
 // Move the prefix and the array together. Only the array crosses the statement.
 // Run each order in a fresh Node process, even when the checker publishes nothing.
 function compare(prefix, statement, element, result, before, after, mustAccept = false, flags = []) {
   const array = `const moved = [${element}];`;
   const expose = `export const observed = [moved, ${result}];`;
-  const units = [...prefix.keys(), prefix.length + 1];
-  const { entry, operation, out } = stageMove([...prefix, statement, array, expose].join("\n"), units, movedLeaf);
+  const source = [...prefix, statement, array, expose].join("\n");
+  const selected = [...prefix, array].map((text) => {
+    const declaration = text.match(/^\s*(?:const|let|var|class|function)\s+([\w$]+)/);
+    const bindings = declaration ? [declaration[1]] : [];
+    bindings.push(...[...text.matchAll(/,\s*([\w$]+)\s*=/g)].map((match) => match[1]));
+    return { match: text, bindings, ...(bindings.length ? {} : { claimStatement: true }) };
+  });
+  const { entry, out, verdict } = runSelectorSpec({
+    source,
+    owners: [{ name: "moved", sourceMatches: selected }],
+    host: flags?.builtins ? flags : undefined,
+    mode: "equivalence_only",
+    expectedExit: mustAccept ? 0 : 1,
+  });
   const reordered = path.join(path.dirname(entry), "early.mjs");
   writeFileSync(reordered, [...prefix, array, statement, expose].join("\n"));
   const original = observeModule(entry);
   assert.deepEqual(original, before);
   assert.deepEqual(observeModule(reordered), after);
 
-  const run = runDebundle(["--equivalence-only", ...flags, entry, operation, out]);
-  const verdict = JSON.parse(run.stdout);
-  if (mustAccept) assert.equal(run.status, 0, verdict.reason);
-  if (run.status === 0) {
+  if (mustAccept) {
     assert.deepEqual(original, after);
     assert.equal(verdict.guarantee, "all_outcomes");
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   } else {
-    assert.equal(run.status, 1, run.stderr);
     assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
     assert.equal(existsSync(out), false);
   }

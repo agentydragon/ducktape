@@ -150,13 +150,14 @@ theorem GraphState.rename_checked {state next : GraphState} {facts : GraphModule
 /-- A rename keeps the installation and records no moves. -/
 theorem GraphState.rename_invariant {state next : GraphState} {facts : GraphModule → RenameFacts}
     {op : RenameOperation} (result : state.rename facts op = .ok next) :
-    state.TransitionInvariant next ∧ state.Advances next [] := by
+    state.TransitionInvariant next ∧ (state.Installed → next.Installed) ∧
+      next.layout.moves = state.layout.moves ∧ next.widths = state.widths := by
   simp only [GraphState.rename, bind, Except.bind] at result
   repeat' first | contradiction | split at result
   cases result
   have index := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some (by assumption))
   simp at index
-  refine ⟨⟨rfl, rfl, rfl, sourceRows_set index rfl⟩, ?_, (List.append_nil _).symm, rfl⟩
+  refine ⟨⟨rfl, rfl, rfl, sourceRows_set index rfl⟩, ?_, rfl, rfl⟩
   simp only [Installed, checked, together]
   rw [modules_set (by assumption)]
   exact id

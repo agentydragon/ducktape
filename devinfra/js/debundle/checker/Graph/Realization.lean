@@ -189,28 +189,19 @@ def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
 
 /-- Placement, physical locations and reinstallation all concern one
 decoder result and the exact moves retained from this run. -/
-structure Realized (input : GraphInput) (initial final : GraphState) (accepted : List Operation)
+structure Realized (input : GraphInput) (initial final : GraphState) (accepted : List MoveOperation)
     (tree : Readback) : Prop extends Checked input initial final tree where
   placement : PlacementIntent.Realizes initial.before input.widths
-    (accepted.flatMap Operation.moveOps) final.checked.program
+    accepted final.checked.program
   installed : reinstall (decode input final tree) final.templates =
     .ok final.layout.installed
-
-theorem Checked.strict {ps entry input initial final ops existing tree}
-    (physical : Checked input initial final tree)
-    (initialized : GraphState.init ps entry input = .ok initial)
-    (accepted : applyAll (·.apply · existing) initial ops = .ok final) :
-    Realized input initial final ops tree := by
-  refine ⟨physical, GraphState.applyAll_placement initialized accepted, ?_⟩
-  rw [physical.decoded]
-  exact GraphState.applyAll_installation initialized accepted
 
 /-- Follow a replayed assignment through its decoded statement to a
 specific slot in a specific reread file. -/
 theorem Realized.atOwner {input initial final accepted tree assignment id owner stmt}
     (proof : Realized input initial final accepted tree)
     (replayed : PlacementIntent.replay initial.before input.widths
-      (accepted.flatMap Operation.moveOps) = .ok assignment)
+      accepted = .ok assignment)
     (assigned : (id, owner) ∈ assignment)
     (original : (id, stmt) ∈ initial.before.modules.flatMap (·.body)) :
     ∃ m ∈ final.checked.program.modules, m.name = owner ∧

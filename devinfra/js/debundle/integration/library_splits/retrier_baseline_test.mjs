@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { authoredArgs, memberModule, writeAuthoredSpec } from "./authored_spec.mjs";
 
 const packageRoot = process.argv[2];
 const { name, version, type, exports } = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
@@ -30,10 +31,20 @@ async function observe(entry) {
   return retrier.retry(async () => 42);
 }
 
-const operation = fileURLToPath(new URL("./retrier/move_limits.json", import.meta.url));
-const split = path.join(process.env.TEST_TMPDIR, "operations");
-const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, [source, operation, split]));
+const tmp = process.env.TEST_TMPDIR;
+const entry = path.join(tmp, "entry.mjs");
+copyFileSync(source, entry);
+const spec = writeAuthoredSpec(tmp, entry, {
+  owner: "retry-limits",
+  module: memberModule("MAX_TASK_TIMEOUT", "MAX_TASK_DELAY", "MAX_CONCURRENCY"),
+});
+const split = path.join(tmp, "operations");
+const verdict = JSON.parse(
+  execFileSync(process.env.DEBUNDLE, authoredArgs(spec, spec.entry, split), { encoding: "utf8" })
+);
 assert.equal(verdict.status, "accepted");
+assert.equal(verdict.mode, "certified_startup");
+assert.equal(verdict.guarantee, "all_outcomes");
 assert.ok(verdict.modules.length > 1);
 const original = await observe(source);
 assert.equal(original, 42);

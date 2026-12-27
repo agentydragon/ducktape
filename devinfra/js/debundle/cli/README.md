@@ -36,12 +36,10 @@ The other binding and the snapshot taken at startup stay at zero.
 
 ```sh
 debundle [FLAGS] --spec-config CONFIG.yaml --modules-root DIR [--chunk ID=MODULE]... ENTRY.js OUT
-debundle [FLAGS] SOURCE.js OPERATIONS.json OUT
-debundle [FLAGS] AST.json OPERATIONS.json
 ```
 
-The first form reads a [selector spec](#moves-from-authored-selector-ownership) and is the one for real bundles. The
-second reads an [operation log](#operation-logs). The third checks one annotated ESTree file and publishes nothing.
+The command reads a [YAML selector spec](#moves-from-authored-selector-ownership). Trials can check the same spec without
+an output directory. `--host FILE.yaml` and `--graph-root DIR` are available only with [`--repl`](#try-layouts-interactively).
 Flags come first. The binary is `//devinfra/js/debundle`; run it with `bb run "//devinfra/js/debundle" -- …`. The Bazel
 rule is [`lean_debundle`](materialize.bzl).
 
@@ -69,8 +67,8 @@ An accepted `--equivalence-only` verdict means that there is [no observable diff
 original and the output in any CoreJS world that keeps the assumptions in the [`host` section](#host-section). That
 includes throws and stops. Two programs that are equal can both fail to start, so run the emitted entry too.
 
-This mode needs an output directory or a [trial](#trials). It refuses `--deployment`, `--keep-going` and every
-`--reference-*` flag except `--reference-budget-ms`.
+This mode needs an output directory or a [trial](#trials). It refuses `--deployment` and every `--reference-*` flag except
+`--reference-budget-ms`.
 
 ### Uncaught exceptions
 
@@ -102,8 +100,8 @@ never chooses between candidates, and it
   from both. The path is relative to the [graph root](#entry-in-a-subdirectory).
 - **Files.** The owner `view/widget` of chunk `main` becomes `main/view/widget.mjs` in the chunk's directory. Owner
   paths are lowercased.
-- **One step.** All owners of a chunk move together, in the order of `import_order`. If one is refused, nothing is
-  published. To check a smaller split, write a spec for it.
+- **One layout.** All owners selected by the spec form one complete layout, with modules ordered by `import_order`. The
+  layout is checked as a whole. If it is refused, nothing is published. To check a smaller split, write a spec for it.
 - **Import lists.** Every emitted owner and every chunk entry needs an [`imports` list](#import-order), `[]` if empty.
   `import_order` lists owners and does not supply imports. An owner without units has no output file, so it may not
   list imports.
@@ -188,56 +186,6 @@ export a private binding for it. If the chunk already exports the binding, the s
 | `chunk`, `module`, `declaringUnit`           | where the binding stays                                   |
 | `status`, `owner`                            | `unclaimed` (a gap in the spec), or `owned` by that owner |
 
-For an operation log the rows have only `module`, `publicName`, `binding`, `declaringUnits` and `readers`.
-
-## Operation logs
-
-A log is a nonempty JSON array of operations, applied in order. The whole log is decoded first, and an unknown or
-misplaced field refuses it.
-
-```json
-[
-  {
-    "source": "entry.mjs",
-    "target": "elements.mjs",
-    "units": [0],
-    "importOrder": [],
-    "imports": { "entry.mjs": ["elements.mjs"] }
-  }
-]
-```
-
-```sh
-fixture="$PWD/devinfra/js/debundle/cli/fixtures/simple_move"
-bb run "//devinfra/js/debundle" -- --equivalence-only "$fixture/entry.mjs" "$fixture/operations.json" "$PWD/split-output"
-```
-
-The [ledger example](examples/ledger/README.md) has moves and renames.
-
-### Individual operations
-
-`op` is `move` if omitted.
-
-- **`move`** takes `units` out of their current module `source` into the new module `target`. Units are ordinals from 0
-  of the top-level statements in the _original_ file. Each declarator of a declaration list counts, and so do imports
-  and export lists. A unit keeps its number when it moves again. Targets must end in `.mjs`.
-- **`batch`** (`moves`, `imports`) applies several moves as one step. Only its last layout is checked, so it may pass
-  through layouts that would be refused. It declares `imports` itself, not on its moves.
-- **`phases`** (`source`, `phases`, `imports`) is a batch that must keep the exact order in which all units run. A
-  phase has `target`, `units` and `importOrder`. Even an exchange of two literals is refused
-  ([test](tests/runtime/factory_order_test.mjs)).
-- **`rename`** (`module`, `binding`, `to`) [respells a binding](#renaming-bindings).
-
-Every step is compared with the original program, not with the step before it.
-
-### Keep going past refusals
-
-`--keep-going` skips each refused operation of a log. It needs an output directory and is not available with a spec or
-with `--equivalence-only`. The verdict lists operation numbers from 1 in `accepted`, and `operation`, `request` and
-`reason` in `refused`. An operation that depends on a skipped one is refused too. Running only the accepted operations
-gives the same result ([proof](../checker/Graph/Transition.lean), `applyKeepGoing_replay`), if the refused ones did not
-decide which files are [stand-ins](#untouched-modules-as-opaque-stand-ins).
-
 ## Input graph
 
 Debundle follows the static imports of the entry. It takes side-effect, named and default imports of `.js` and `.mjs`
@@ -247,19 +195,20 @@ host must load every file as an ES module, for example under `"type": "module"`.
 A graph can have import cycles, in the input or in the output. A cycle that reads a binding too early is refused like
 any other reordering. A new module can read a binding of an original module only if that module exports it.
 
-**Facade.** If functions read private bindings that stay behind, first move the whole movable body into a new module,
-say `main.mjs`. Then split that module. Its exports are free, so the original module gains none
+**Facade.** To keep private bindings out of the entry's exports, assign them to a new owner and put the functions
+that use them in another owner in the same spec. For example, `main` can own `label` and `count`, and `describe` can
+import them from `main`. Both owners select declarations from the original entry
 ([fixture](fixtures/import_cycles/facade/)).
 
 ### Entry in a subdirectory
 
 All module names are relative to the graph root, and imports of files above it are refused. With a spec, the root
-follows from the main chunk's path: `workers/entry.mjs` puts it above `workers/`. For a log it is the entry's directory,
-unless `--graph-root DIR` names one above it ([test](tests/publication/graph_root_test.mjs)).
+follows from the main chunk's path: `workers/entry.mjs` puts it above `workers/`. A REPL can set an explicit root with
+`--graph-root DIR` ([test](tests/publication/graph_root_test.mjs)).
 
 ### Untouched modules as opaque stand-ins
 
-In `--placement-only` mode, a dependency that no operation names is not lowered. It enters as one unknown statement with
+In `--placement-only` mode, a dependency untouched by the spec is not lowered. It enters as one unknown statement with
 the cells that it declares and imports ([`StandIn.lean`](../corejs/Opaque/StandIn.lean)). Providers of esbuild's
 public-field helper are an exception: the helper's initializers are lowered. A module with a direct `eval` is refused.
 
@@ -315,8 +264,8 @@ host:
 | `modules`                                   | The host supplies [these modules](#host-modules).                                                                                                                       |
 | `root_url`                                  | The host serves the graph root [at this path](#absolute-import-paths).                                                                                                  |
 
-Any other key or value is an error. For an operation log, `--host FILE.yaml` reads the same section from a file. It is
-refused beside a spec. [Parser](../checker/Spec/Host.lean),
+Any other key or value is an error. In a REPL, `--host FILE.yaml` loads the shared host section from a spec config; it
+must match the `host` section in each trial. [Parser](../checker/Spec/Host.lean),
 [test](tests/selectors/host_section_test.mjs)
 
 ### Host promises
@@ -394,15 +343,14 @@ synchronously, without throwing. The verdict records `importMetaResolve: by_path
 
 ## Import order
 
-A module's static imports, in order, are part of the layout, because they decide the order in which modules run. A
-spec's `imports` lists and a log's `importOrder` (for the target) and `imports` (for modules that exist already) declare
-them. Each list:
+A module's static imports, in order, are part of the layout, because they decide the order in which modules run. The
+spec's `imports` lists and `import_order` declare them. Each list:
 
-- is required, `[]` if empty. A log needs a row for the entry and for each existing source in every operation;
+- is required, `[]` if empty, for the entry and every emitted owner;
 - may name a module from which nothing is read. That becomes a bare `import "./x.mjs"`;
 - is never extended, reordered or repaired. A layout that needs a module missing from the list is refused, and so are
   duplicates, unknown modules and the module itself;
-- stays with its module until an operation declares it again.
+- stays with its module as part of the resolved layout.
 
 To run modules of a cycle in a chosen order, choose where the walk enters it. If `a` and `b` import each other, the
 entry's list `[b, a]` enters at `b`, whose first import is `a`, so `a` runs first ([import cycles](../docs/import_cycles.md),
@@ -414,7 +362,7 @@ entry's list `[b, a]` enters at `b`, whose first import is `a`, so `a` runs firs
 on the linker's stack at once. A cycle of N modules in a chosen order
 [needs depth N or more](../docs/import_cycles.md#depth).
 
-`--max-import-depth N` checks the final graph in both file and annotated AST mode. It refuses a deeper graph
+`--max-import-depth N` checks the final graph. It refuses a deeper graph
 and names the deepest chain. It is off by default. Measured for a cyclic
 chain ([probe](../debug/module_depth/)):
 
@@ -427,9 +375,8 @@ Use about 2000 for browsers. Node needs `--stack-size=4000` to load 2,000. Firef
 
 ## Renaming bindings
 
-`--renames=on` gives each moved binding the readable name from its spec. It is off by default. A log uses
-`{"op": "rename", "module": "entry.mjs", "binding": "b", "to": "count"}`, where `binding` is the current spelling. Public
-export names never change: the printer writes `export { count as b }`.
+`--renames=on` gives each moved binding the readable name from its spec. It is off by default. Public export names never
+change: the printer writes `export { count as b }`.
 
 A rename changes presentation, not the checked program. JavaScript shows a spelling in the `name` of a function or class,
 in its source text and in engine error messages. The output behaves like the input _written with the new names_
@@ -452,16 +399,17 @@ One refused rename refuses the whole run. A rename is refused if
 
 The verdict is one JSON object on stdout.
 
-| Exit | `status`                    | Meaning                                                      |
-| ---- | --------------------------- | ------------------------------------------------------------ |
-| 0    | `accepted` or `provisional` | published, or a trial that passed                            |
-| 2    | `partial`                   | published without the operations that `--keep-going` skipped |
-| 1    | `rejected`                  | nothing published; see `reason`                              |
+| Exit | `status`                    | Meaning                           |
+| ---- | --------------------------- | --------------------------------- |
+| 0    | `accepted` or `provisional` | published, or a trial that passed |
+| 1    | `rejected`                  | nothing published; see `reason`   |
 
-- `mode` is `equivalence_only`, `certified_startup` or `placement_only`. `scope` is `files`, `ast`, `layout` or
-  `selectors`. `guarantee` is always `all_outcomes`.
-- With a spec, `moves[]` lists each owner's `units` and `members`, a map from unit to the original and readable names,
-  and `renames[]` the renames. `checks[]` has the operations as they were checked.
+- `mode` is `equivalence_only`, `certified_startup` or `placement_only`. `scope` is `files`, `layout` or `selectors`.
+  A published verdict's `guarantee` is `all_outcomes`.
+- `moves[]` reports the complete layout resolved from the YAML, including each owner's `units` and `members`, a map from
+  unit to original and readable names. `renames[]` reports the ordered renames derived from
+  those member names. `checks[]` reports the checks for the resolved layout, and `guarantees[]` reports per-unit startup
+  coverage when the selected mode runs a startup witness.
 - `warnings[]` names statements after which promises no longer hold, and unused host lines.
 
 A refusal has:
@@ -472,9 +420,9 @@ A refusal has:
 | `refusal.blocker`             | `export_mismatch` (public names or cells would change), `schedule_proof` (the orders are not proved equal), or absent |
 | `refusal.missingDependencies` | [bindings left behind](#no-back-edges)                                                                                |
 | `refusal.scheduleFailure`     | [which statements swapped and how the programs could differ](ALGORITHM.md#refusals)                                   |
-| `refusal.implicated`          | positions from 1 of the batch's moves that the refusal names; a lead, not a complete list                             |
+| `refusal.implicated`          | positions from 1 of the YAML layout's moves that the refusal names; a lead, not a complete list                       |
 | `selectorFailure`             | [outcomes](../SPEC.md#outcomes) of the selectors that did not resolve, with `candidates`                              |
-| `batchCheck`, `batchMoves`    | the step of a spec that failed                                                                                        |
+| `batchCheck`, `batchMoves`    | the failed check and the resolved moves associated with it                                                            |
 
 To see a unit in a minified file, use `text.slice(...unit.source.range)` in JavaScript. Ranges are half-open UTF-16
 offsets in the original `unit.source.module`. A unit that Debundle made has none.

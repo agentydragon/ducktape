@@ -1,5 +1,6 @@
 module
 
+import Checker.Graph.Layout
 import Checker.Graph.Transition
 import Checker.Ownership.PlacementIntent
 import CoreJS.Modules.ConstructedOutput
@@ -16,7 +17,7 @@ private def add (input : GraphInput) (name text : String) : Except String GraphI
   input.push (← GraphModule.fromAST name parsed.program)
 
 private def move (graph : GraphState) (request : MoveOperation) : IO GraphState :=
-  IO.ofExcept ((graph.apply (.move request) []).mapError (·.reason))
+  IO.ofExcept ((GraphState.applyLayout graph { moves := [request], imports := [(request.source, [request.target])] } []).mapError (·.reason))
 
 private def entry := "entry.mjs"
 private def valuesFile := "values.mjs"
@@ -29,14 +30,13 @@ private def interleaved : IO Unit := do
   let input ← IO.ofExcept (add input lib
     "const a = 7; const b = 7; const c = 7; export const result = a + b + c;")
   let graph ← IO.ofExcept (GraphState.init [] entry input)
-  let first : MoveOperation := ⟨lib, valuesFile, [0, 2], .exact []⟩
-  let second : MoveOperation := ⟨valuesFile, "last.mjs", [2], .exact []⟩
-  let mid ← move graph first
-  let final ← move mid second
+  let first : MoveOperation := ⟨lib, valuesFile, [0], []⟩
+  let second : MoveOperation := ⟨lib, "last.mjs", [2], []⟩
+  let final ← IO.ofExcept ((GraphState.applyLayout graph
+    { moves := [first, second], imports := [(entry, [lib]), (lib, [valuesFile, "last.mjs"])] } []).mapError (·.reason))
   let verify := check graph.before [2, 4]
-  let _ ← IO.ofExcept (verify [first] mid.checked.program)
   let _ ← IO.ofExcept (verify [first, second] final.checked.program)
-  for bad in [{ second with units := [1] }, { second with source := lib }] do
+  for bad in [{ second with units := [0] }, { second with source := valuesFile }] do
     if (replay graph.before [2, 4] [first, bad]).isOk then
       throw (IO.userError "accepted a renumbered statement or stale source module")
 
@@ -47,14 +47,15 @@ private def wrongOwner : IO Unit := do
   match initResult : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok graph =>
-    let intended : MoveOperation := ⟨entry, valuesFile, [0], .exact []⟩
+    let intended : MoveOperation := ⟨entry, valuesFile, [0], []⟩
     let other := { intended with units := [0, 1] }
+    let .error _ := GraphState.applyLayout graph
+        { moves := [other, intended], imports := [(entry, [valuesFile])] } [] |
+      throw (IO.userError "accepted two moves to the same target")
     let requested ← move graph intended
-    let ops := [Operation.move other, .move intended]
-    match run : applyKeepGoing (·.apply · []) graph ops with
-    | (substituted, refused) =>
-      unless refused.map (·.operation) == [2] do
-        throw (IO.userError "expected only the repeated target to be refused")
+    match accepted : GraphState.applyLayout graph { moves := [other], imports := [(entry, [valuesFile])] } [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok substituted =>
       let verify := check graph.before [3]
       let _ ← IO.ofExcept (verify [intended] requested.checked.program)
       let files : ESTree.Files := .ofList [
@@ -64,7 +65,7 @@ private def wrongOwner : IO Unit := do
           "const a = 7; const b = 7; export { a, b };")).program)]
       let expected := substituted.checked.program
       let ⟨read⟩ ← IO.ofExcept (ConstructedOutput.checkConstructedOutput files expected)
-      have _verified := (GraphState.applyKeepGoing_placement (existing := []) initResult run).readback read
+      have _verified := (GraphState.applyLayout_placement (existing := []) initResult accepted).readback read
       let actual ← IO.ofExcept (ConstructedOutput.decodeConstructedOutput files expected)
       let _ ← IO.ofExcept (verify [other] actual)
       if (verify [intended] actual).isOk then

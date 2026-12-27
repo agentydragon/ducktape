@@ -156,7 +156,6 @@ lean_library(
     module_system = True,
     deps = [
         ":graph_identity",
-        ":graph_replay",
         ":refusal_evidence",
     ],
 )
@@ -187,9 +186,17 @@ lean_library(
 )
 
 lean_library(
-    name = "graph_replay",
+    name = "spec_fields",
     testonly = False,
-    srcs = ["Graph/Replay.lean"],
+    srcs = ["Spec/Fields.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+)
+
+lean_library(
+    name = "graph_layout",
+    testonly = False,
+    srcs = ["Graph/Layout.lean"],
     import_prefix = "Checker",
     module_system = True,
 )
@@ -225,12 +232,12 @@ lean_library(
     ],
     deps = [
         ":graph_identity",
+        ":graph_layout",
         ":graph_module",
         ":graph_move",
         ":graph_rename",
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/estree:units",
-        "//devinfra/js/debundle/operation_log:operation",
     ],
 )
 
@@ -250,13 +257,13 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_layout",
         ":graph_pinned_unit",
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/corejs:syntax_fragment",
         "//devinfra/js/debundle/corejs:syntax_primitive_rhs",
         "//devinfra/js/debundle/corejs:syntax_statement_summary",
         "//devinfra/js/debundle/estree:scan",
-        "//devinfra/js/debundle/operation_log:operation",
         "//devinfra/js/debundle/split_plan:module_path",
     ],
 )
@@ -268,12 +275,12 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_layout",
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/estree:class_self",
         "//devinfra/js/debundle/estree:map",
         "//devinfra/js/debundle/estree:node",
         "//devinfra/js/debundle/estree:pattern_bindings",
-        "//devinfra/js/debundle/operation_log:operation",
         "//devinfra/js/debundle/split_plan:emit",
     ],
 )
@@ -298,9 +305,8 @@ lean_proof_test(
         "Checker.Ownership.PlacementIntent",
     ],
     required_theorems = [
-        "Debundle.Checker.GraphState.applyAll_invariant",
-        "Debundle.Checker.GraphState.applyAll_placement",
-        "Debundle.Checker.GraphState.applyKeepGoing_placement",
+        "Debundle.Checker.GraphState.applyLayout_invariant",
+        "Debundle.Checker.GraphState.applyLayout_placement",
         "Debundle.Checker.PlacementIntent.check",
         "Debundle.Checker.PlacementIntent.check_sound",
         "Debundle.Checker.PlacementIntent.Realizes.atOwner",
@@ -343,6 +349,7 @@ lean_library(
         ":compare_certify",
         ":graph_identity",
         ":graph_input",
+        ":graph_layout",
         ":graph_module",
         ":graph_move",
         ":graph_plan",
@@ -355,7 +362,6 @@ lean_library(
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/corejs:opaque_stand_in",
         "//devinfra/js/debundle/estree:units",
-        "//devinfra/js/debundle/operation_log:operation",
     ],
 )
 
@@ -380,7 +386,6 @@ lean_library(
     private_deps = ["//devinfra/js/debundle/corejs:split_program"],
     deps = [
         ":graph_rename_state",
-        ":graph_replay",
         ":refusal",
         ":refusal_evidence",
     ],
@@ -399,11 +404,14 @@ lean_library(
 )
 
 executable_test(
-    name = "graph_mixed_batch_refusal_test",
-    src = "Graph/MixedBatchRefusalTest.lean",
+    name = "graph_layout_refusal_test",
+    src = "Graph/LayoutRefusalTest.lean",
     import_prefix = "Checker",
     module_system = True,
-    deps = [":graph_mixed_batch_fixture"],
+    deps = [
+        ":graph_layout",
+        ":graph_mixed_batch_fixture",
+    ],
 )
 
 executable_test(
@@ -411,15 +419,19 @@ executable_test(
     src = "Graph/MotionBoundaryTest.lean",
     import_prefix = "Checker",
     module_system = True,
-    deps = [":graph_mixed_batch_fixture"],
+    deps = [
+        ":graph_layout",
+        ":graph_mixed_batch_fixture",
+    ],
 )
 
 executable_test(
-    name = "graph_batch_attempt_test",
-    src = "Graph/BatchAttemptTest.lean",
+    name = "graph_layout_safety_test",
+    src = "Graph/LayoutSafetyTest.lean",
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_layout",
         ":graph_transition",
         "//devinfra/js/debundle/native_js:input",
     ],
@@ -432,14 +444,14 @@ lean_proof_test(
         "Checker.Graph.Realization",
     ],
     required_theorems = [
-        "Debundle.Checker.GraphState.applyAll_installation",
-        "Debundle.Checker.GraphState.applyAll_preservesPublicExports",
-        "Debundle.Checker.GraphState.apply_batch_installation",
+        "Debundle.Checker.GraphState.applyLayout_context",
+        "Debundle.Checker.GraphState.applyLayout_invariant",
+        "Debundle.Checker.GraphState.applyLayout_installation",
+        "Debundle.Checker.GraphState.applyLayout_placement",
         "Debundle.Checker.GraphRealization.check",
         "Debundle.Checker.GraphRealization.verifyDecode",
         "Debundle.Checker.GraphRealization.checkSites",
         "Debundle.Checker.GraphRealization.locate",
-        "Debundle.Checker.GraphRealization.Checked.strict",
     ],
     deps = [
         ":graph_realization",
@@ -510,8 +522,7 @@ lean_proof_test(
         "Debundle.Checker.GraphState.init_decoded",
         "Debundle.Checker.GraphState.noStandIns_iff",
         "Debundle.Checker.GraphState.checkDeploymentStartup_fullLayout",
-        "Debundle.Checker.GraphState.apply_move_sources",
-        "Debundle.Checker.GraphState.applyKeepGoing_sources",
+        "Debundle.Checker.GraphState.applyLayout_invariant",
     ],
     deps = [
         ":graph_state",
@@ -526,6 +537,7 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_layout",
         ":graph_transition",
         ":startup_deployment_startup",
         "//devinfra/js/debundle/corejs:machine",
@@ -910,6 +922,7 @@ executable_test(
     module_system = True,
     deps = [
         ":graph_emit",
+        ":graph_layout",
         ":graph_rename",
         ":graph_transition",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
@@ -1016,8 +1029,7 @@ lean_proof_test(
     required_theorems = [
         "Debundle.Checker.GraphState.init_promises",
         "Debundle.Checker.GraphState.init_installation",
-        "Debundle.Checker.GraphState.applyKeepGoing_baseline",
-        "Debundle.Checker.GraphState.applyKeepGoing_context",
+        "Debundle.Checker.GraphState.applyLayout_context",
     ],
     deps = [
         ":graph_state",
@@ -1368,8 +1380,8 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     private_deps = [
+        ":spec_fields",
         "//devinfra/js/debundle/corejs:modules_program_link",
-        "//devinfra/js/debundle/operation_log:fields",
     ],
     deps = [
         "//devinfra/js/debundle/corejs:runtime_web_startup",
@@ -1480,6 +1492,7 @@ executable_test(
     module_system = True,
     deps = [
         ":graph_emit",
+        ":graph_layout",
         ":graph_trace",
         ":ownership_candidate",
         ":ownership_claims",
@@ -1501,6 +1514,7 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_layout",
         ":graph_transition",
         ":ownership_placement_intent",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
@@ -1514,6 +1528,7 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_layout",
         ":graph_transition",
         ":ordered_execution",
         "//devinfra/js/debundle/corejs:machine",
@@ -1529,8 +1544,8 @@ lean_proof_test(
         "Checker.Graph.Transition",
     ],
     required_theorems = [
-        "Debundle.Checker.GraphState.apply_batch_frame",
-        "Debundle.Checker.GraphState.applyKeepGoing_baseline",
+        "Debundle.Checker.GraphState.applyLayout_invariant",
+        "Debundle.Checker.GraphState.applyLayout_context",
         "Debundle.Checker.GraphState.init_promises",
     ],
     deps = [
@@ -1548,6 +1563,7 @@ test_runner(
         "//devinfra/js/debundle/model:__pkg__",
     ],
     deps = [
+        ":graph_layout",
         ":graph_transition",
         ":startup_reference",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
@@ -1693,14 +1709,14 @@ assert_no_deps(
 )
 
 assert_no_deps(
-    name = "replay_no_checker_test",
+    name = "layout_no_checker_test",
     forbidden = [
         "//devinfra/js/debundle/checker:compare_",
         "//devinfra/js/debundle/checker:graph_transition$",
         "//devinfra/js/debundle/checker:refusal",
         "//devinfra/js/debundle/corejs:",
     ],
-    targets = ["//devinfra/js/debundle/checker:graph_replay"],
+    targets = ["//devinfra/js/debundle/checker:graph_layout"],
 )
 
 filegroup(
@@ -1713,6 +1729,7 @@ lean_proof_test(
     allow_empty = True,
     modules = [
         "Checker.Startup.DeploymentStartup",
+        "Checker.Graph.Layout",
         "Checker.Graph.State",
         "Checker.Graph.RenameState",
         "Checker.Graph.Transition",
@@ -1734,9 +1751,12 @@ lean_proof_test(
         "Debundle.Checker.traceWith_bind",
         "Debundle.Checker.GraphTrace.normal_iff",
         "Debundle.Checker.GraphTrace.throw_iff",
-        "Debundle.Checker.GraphState.apply",
+        "Debundle.Checker.GraphState.applyLayout",
+        "Debundle.Checker.GraphState.applyLayout_invariant",
+        "Debundle.Checker.GraphState.applyLayout_context",
+        "Debundle.Checker.GraphState.applyLayout_placement",
+        "Debundle.Checker.GraphState.applyLayout_installation",
         "Debundle.Checker.GraphState.checkInstallation",
-        "Debundle.Checker.GraphState.applyBatch_preservesOrder",
         "Debundle.Checker.GraphState.preservesPublicExports",
         "Debundle.Checker.GraphState.readback",
         "Debundle.Checker.GraphState.rename_invariant",
@@ -1759,10 +1779,9 @@ lean_proof_test(
         "Debundle.Checker.Renames.stale",
         "Debundle.Request.RenameOperation.emits_target",
         "Debundle.Checker.RenameFacts.omitted_shorthand_preserved",
-        "Debundle.Checker.applyKeepGoing_append",
-        "Debundle.Checker.applyKeepGoing_replay",
     ],
     deps = [
+        ":graph_layout",
         ":graph_move",
         ":graph_rename",
         ":graph_rename_state",

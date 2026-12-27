@@ -1,29 +1,28 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
+import { stageExistingSelectorSpec } from "./spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "object_super");
 
-function splitAndObserve(operations) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "object-super-"));
-  const log = path.join(root, "operations.json");
-  writeFileSync(log, JSON.stringify(operations));
-  const out = path.join(root, "out");
-  const verdict = debundle([...standardBuiltins, path.join(fixture, "entry.mjs"), log, out]);
+function splitAndObserve(modules) {
+  const staged = stageExistingSelectorSpec(path.join(fixture, "entry.mjs"), modules, {
+    host: { builtins: ["ecmascript"] },
+  });
+  const verdict = debundle(staged.args);
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
+  copyFileSync(path.join(fixture, "consumer.mjs"), path.join(staged.out, "consumer.mjs"));
   return {
     modules: verdict.modules.toSorted(),
-    observed: observeModule(path.join(out, "consumer.mjs")),
+    observed: observeModule(path.join(staged.out, "consumer.mjs")),
   };
 }
 
 const original = observeModule(path.join(fixture, "consumer.mjs"));
-const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 
 test("object-literal methods look up super from their home object's current prototype", () => {
   assert.deepEqual(original, {
@@ -40,13 +39,16 @@ test("object-literal methods look up super from their home object's current prot
 });
 
 test("an object literal using super stays in place while its prototype object moves", () => {
-  const { modules, observed } = splitAndObserve(operations.slice(0, 1));
-  assert.deepEqual(modules, ["base.mjs", "entry.mjs"]);
+  const { modules, observed } = splitAndObserve([{ id: "base", members: ["base"] }]);
+  assert.deepEqual(modules, ["entry.mjs", "main/base.mjs"]);
   assert.deepEqual(observed, original);
 });
 
 test("move the prototype object, then the object literal whose methods use super", () => {
-  const { modules, observed } = splitAndObserve(operations);
-  assert.deepEqual(modules, ["base.mjs", "child.mjs", "entry.mjs"]);
+  const { modules, observed } = splitAndObserve([
+    { id: "base", members: ["base"] },
+    { id: "child", members: ["child"] },
+  ]);
+  assert.deepEqual(modules, ["entry.mjs", "main/base.mjs", "main/child.mjs"]);
   assert.deepEqual(observed, original);
 });

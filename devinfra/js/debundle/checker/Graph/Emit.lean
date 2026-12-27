@@ -117,8 +117,7 @@ def coreProgramsPlaced (program : CoreJS.Program) (nodes : Array TopLevel) (sour
 /-- Adapt the constructor's actual CoreJS modules to the existing ESTree
 printer. No plan is reconstructed here. With `origin`, every unit comes from the original module at that path,
 and a moved unit's `import()` specifiers are rewritten to request the same module paths; otherwise the units keep their
-specifiers. `display` spells the bindings of the original module's lexical scope
-(`Approaches.Operations.Renames`). -/
+specifiers. `display` spells the bindings of the original module's lexical scope. -/
 def corePrograms (program : CoreJS.Program) (nodes : Array TopLevel) (source : String) (origin : Option String)
     (display : String → String := id) (staticResolve := false) : Except String Files :=
   (·.1) <$> coreProgramsPlaced program nodes source origin display staticResolve

@@ -23,8 +23,6 @@ py_binary(
         "BUILD.bazel",
         "//devinfra/js/debundle/checker:BUILD.bazel",
         "//devinfra/js/debundle/checker:proof_sources",
-        "//devinfra/js/debundle/operation_log:BUILD.bazel",
-        "//devinfra/js/debundle/operation_log:proof_sources",
     ] + glob([
         "*.lean",
         "Application/*.lean",
@@ -102,6 +100,8 @@ js_library(
         "cli_fixture.mjs",
         "host_promise_expectations.mjs",
         "moved_result.mjs",
+        "tests/bindings/spec_helpers.mjs",
+        "tests/runtime/selector_spec.mjs",
     ],
     data = ["fixtures/deployment.json"],
     deps = [
@@ -204,10 +204,6 @@ cli_test(
 cli_test(
     name = "rename_binding_test",
     src = "tests/bindings/rename_binding_test.mjs",
-    fixtures = [
-        "rename_binding",
-        "rename_named",
-    ],
 )
 
 cli_test(
@@ -428,6 +424,7 @@ cli_test(
 cli_test(
     name = "base_url_test",
     src = "tests/publication/base_url_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
 )
 
 cli_test(
@@ -439,45 +436,53 @@ cli_test(
 cli_test(
     name = "deployment_test",
     src = "tests/publication/deployment_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
 )
 
 cli_test(
     name = "dynamic_import_request_test",
     src = "tests/publication/dynamic_import_request_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["dynamic_import_request"],
 )
 
 cli_test(
     name = "dynamic_import_test",
     src = "tests/publication/dynamic_import_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["dynamic_import"],
 )
 
 cli_test(
     name = "graph_root_test",
     src = "tests/publication/graph_root_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
 )
 
 cli_test(
     name = "host_modules_test",
     src = "tests/publication/host_modules_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
 )
 
 cli_test(
     name = "import_cycles_test",
     src = "tests/publication/import_cycles_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["import_cycles"],
 )
 
 cli_test(
     name = "import_meta_env_test",
     src = "tests/publication/import_meta_env_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["import_meta_env"],
 )
 
 cli_test(
     name = "import_meta_require_test",
     src = "tests/publication/import_meta_require_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["import_meta_require"],
 )
 
@@ -490,12 +495,14 @@ cli_test(
 cli_test(
     name = "module_url_test",
     src = "tests/publication/module_url_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["module_url"],
 )
 
 cli_test(
     name = "move_bundle_test",
     src = "tests/publication/move_bundle_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = [
         "ordered_calls",
         "simple_move",
@@ -506,22 +513,12 @@ cli_test(
 cli_test(
     name = "static_graph_test",
     src = "tests/publication/static_graph_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = [
         "js_graph",
         "stand_in",
         "static_graph",
     ],
-)
-
-cli_test(
-    name = "unresolved_dynamic_import_test",
-    src = "tests/publication/unresolved_dynamic_import_test.mjs",
-)
-
-cli_test(
-    name = "keep_going_test",
-    src = "tests/reporting/keep_going_test.mjs",
-    fixtures = ["keep_going"],
 )
 
 cli_test(
@@ -801,33 +798,32 @@ cli_test(
 cli_test(
     name = "adjacent_exchange_test",
     src = "tests/scheduling/adjacent_exchange_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "all_outcomes_crossing_test",
     src = "tests/scheduling/all_outcomes_crossing_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "allocation_exchange_test",
     src = "tests/scheduling/allocation_exchange_test.mjs",
-)
-
-cli_test(
-    name = "batch_move_test",
-    src = "tests/scheduling/batch_move_test.mjs",
-    fixtures = ["batch_moves"],
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "callback_registration_test",
     src = "tests/scheduling/callback_registration_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["callback_registration"],
 )
 
 cli_test(
     name = "computed_initializer_test",
     src = "tests/scheduling/computed_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = [
         "computed_initializer",
         "initializer_exchange",
@@ -837,6 +833,7 @@ cli_test(
 cli_test(
     name = "const_initializer_test",
     src = "tests/scheduling/const_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = [
         "const_initializer",
         "const_member_read",
@@ -852,39 +849,47 @@ cli_test(
 cli_test(
     name = "early_initializer_test",
     src = "tests/scheduling/early_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "effect_exchange_test",
     src = "tests/scheduling/effect_exchange_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "graph_exchange_test",
     src = "tests/scheduling/graph_exchange_test.mjs",
-    fixtures = ["graph_exchange"],
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "icon_exception_order_test",
     src = "tests/scheduling/icon_exception_order_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
+)
+
+cli_test(
+    name = "icon_jsx_footprint_test",
+    src = "tests/scheduling/icon_jsx_footprint_test.mjs",
+    data = [
+        "tests/scheduling/icon_jsx_fixture.mjs",
+        "tests/scheduling/yaml_spec_helpers.mjs",
+    ],
 )
 
 cli_test(
     name = "icon_same_site_initializer_test",
     src = "tests/scheduling/icon_same_site_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "initializer_effects_test",
     src = "tests/scheduling/initializer_effects_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["array_spread"],
-)
-
-cli_test(
-    name = "initializer_phases_test",
-    src = "tests/scheduling/initializer_phases_test.mjs",
-    fixtures = ["initializer_phases"],
 )
 
 cli_test(
@@ -895,55 +900,65 @@ cli_test(
 cli_test(
     name = "lazy_cycles_test",
     src = "tests/scheduling/lazy_cycles_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["lazy_cycles"],
 )
 
 cli_test(
     name = "lazy_factory_test",
     src = "tests/scheduling/lazy_factory_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["lazy_factory"],
 )
 
 cli_test(
     name = "construct_crossings_test",
     src = "tests/scheduling/construct_crossings_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "machine_exchange_test",
     src = "tests/scheduling/machine_exchange_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "move_differential_test",
     src = "tests/scheduling/move_differential_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "opaque_initializer_test",
     src = "tests/scheduling/opaque_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["opaque_initializer"],
 )
 
 cli_test(
-    name = "prefix_outcomes_node_test",
+    name = "prefix_outcomes_test",
     src = "tests/scheduling/prefix_outcomes_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "promise_warning_test",
     src = "tests/scheduling/promise_warning_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "staged_registration_test",
     src = "tests/scheduling/staged_registration_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["staged_registration"],
 )
 
 cli_test(
     name = "standard_builtins_test",
     src = "tests/scheduling/standard_builtins_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
@@ -1009,17 +1024,11 @@ cli_test(
 cli_test(
     name = "exchanged_export_read_test",
     src = "tests/scheduling/exchanged_export_read_test.mjs",
-    data = ["tests/scheduling/exchanged_export_read_test.mjs"],
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = [
         "certified_exchanged_export_read",
         "exchanged_export_read",
     ],
-)
-
-cli_test(
-    name = "icon_jsx_footprint_test",
-    src = "tests/scheduling/icon_jsx_footprint_test.mjs",
-    data = ["tests/scheduling/icon_jsx_fixture.mjs"],
 )
 
 cli_test(
@@ -1160,9 +1169,9 @@ lean_library(
     deps = [
         ":reporting_refusal",
         "//devinfra/js/debundle/checker:graph_host_use",
+        "//devinfra/js/debundle/checker:graph_layout",
         "//devinfra/js/debundle/checker:startup_reference",
         "//devinfra/js/debundle/corejs:host_contract_promise",
-        "//devinfra/js/debundle/operation_log:operation",
     ],
 )
 
@@ -1233,28 +1242,12 @@ lean_library(
     deps = [
         ":application_publish",
         ":application_startup",
+        "//devinfra/js/debundle/checker:graph_layout",
         "//devinfra/js/debundle/checker:graph_output",
         "//devinfra/js/debundle/checker:graph_realization",
         "//devinfra/js/debundle/checker:graph_trace",
         "//devinfra/js/debundle/checker:graph_unit_trace",
         "//devinfra/js/debundle/checker:spec_comment_placement",
-    ],
-)
-
-lean_library(
-    name = "application_run_log",
-    testonly = False,
-    srcs = ["Application/RunLog.lean"],
-    import_prefix = "Cli",
-    module_system = True,
-    private_deps = [":application_profile"],
-    deps = [
-        ":application_publish_graph",
-        "//devinfra/js/debundle/checker:graph_discover",
-        "//devinfra/js/debundle/checker:spec_host",
-        "//devinfra/js/debundle/estree:units",
-        "//devinfra/js/debundle/operation_log:parse",
-        "//devinfra/js/debundle/split_plan:module_files",
     ],
 )
 
@@ -1316,11 +1309,10 @@ lean_library(
     srcs = ["Application/Run.lean"],
     import_prefix = "Cli",
     module_system = True,
-    private_deps = [
-        ":application_run_log",
-        "//devinfra/js/debundle/operation_log:parse",
+    deps = [
+        ":args",
+        ":reporting_verdict",
     ],
-    deps = [":reporting_verdict"],
 )
 
 lean_library(
@@ -1331,7 +1323,7 @@ lean_library(
     module_system = True,
     private_deps = [
         ":application_run",
-        "//devinfra/js/debundle/operation_log:fields",
+        "//devinfra/js/debundle/checker:spec_fields",
     ],
     deps = [":args"],
 )
@@ -1354,16 +1346,6 @@ assert_no_deps(
         "//devinfra/js/debundle/checker:startup_deployment_startup",
         "//devinfra/js/debundle/cli:main",
     ],
-)
-
-assert_no_deps(
-    name = "operation_log_no_selector_publication_test",
-    forbidden = [
-        "//devinfra/js/debundle/checker:spec_comments$",
-        "//devinfra/js/debundle/checker:ownership_realization$",
-        "//devinfra/js/debundle/checker:ownership_claims$",
-    ],
-    targets = ["//devinfra/js/debundle/cli:application_run_log"],
 )
 
 assert_no_deps(

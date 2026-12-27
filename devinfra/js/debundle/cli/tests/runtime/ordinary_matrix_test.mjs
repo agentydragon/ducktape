@@ -4,14 +4,14 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { seededRandom } from "../../../testing/seeded_random.mjs";
-import { movedLeaf, certify, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyStartup, strictRefusal } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 // No ambient observations. Node loads independent files as a consumer, including
 // calls after startup that the CLI's synchronous certificate does not cover.
 const deployment = { version: 1, profile: "standalone_ecmascript" };
 const config = path.join(process.env.TEST_TMPDIR, "ordinary.json");
 writeFileSync(config, JSON.stringify(deployment));
-const flags = ["--deployment", config];
 
 const readers = {
   hoisted: "function read() { return current; }",
@@ -48,8 +48,17 @@ function* programs(seed) {
           "function adjust(amount) { current += amount; return current; }",
           "export { current, current as mirror, read, saved, seen, adjust };",
         ],
-        move: [0, 1, 2, 3],
-        early: [0, 1, 2, 4, 5],
+        controlLines: [
+          reader,
+          save,
+          "function sample() { try { return saved(); } catch (error) { return error; } }",
+          cell,
+          "function adjust(amount) { current += amount; return current; }",
+          "const seen = sample();",
+          "export { current, current as mirror, read, saved, seen, adjust };",
+        ],
+        moveSelectors: ["read", "saved", "sample", "seen"].map((name) => binding(name)),
+        earlySelectors: ["read", "saved", "sample", "current", "adjust"].map((name) => binding(name)),
         cycle: true,
         live: initial,
         seen: kind === "let" ? "ReferenceError" : undefined,
@@ -83,8 +92,20 @@ function* programs(seed) {
             "const seen = saved();",
             "export { current, current as mirror, read, saved, seen, adjust, reply };",
           ],
-          move: [0, 1, 2, 3, 4, 6],
-          early: [0, 1, 2, 3, 4, 6, 8],
+          controlLines: [
+            cell,
+            reader,
+            save,
+            "function adjust(n, fail) { try { current += n; if (fail) throw { written: current, read }; return current; } finally { current += fee; } }",
+            "function attempt(n) { try { return adjust(n, true); } catch (error) { return error.read() - error.written; } }",
+            `const fee = ${cleanup};`,
+            "const seen = saved();",
+            `const amount = ${delta};`,
+            `const reply = ${call};`,
+            "export { current, current as mirror, read, saved, seen, adjust, reply };",
+          ],
+          moveSelectors: ["current", "read", "saved", "adjust", "attempt", "fee"].map((name) => binding(name)),
+          earlySelectors: ["current", "read", "saved", "adjust", "attempt", "fee", "seen"].map((name) => binding(name)),
           throws: exit === "throw",
           reply: exit === "catch" ? cleanup : initial + delta,
           live: initial + delta + cleanup,
@@ -132,50 +153,39 @@ async function checkConsumer(file, example, expectedSeen) {
 }
 
 async function publish(example, control = false) {
-  const { lines, move, early, cycle } = example;
-  // A rejection publishes nothing. Materialize that schedule independently
-  // by making its evaluation order the *input* of a second checked split.
-  const source = control ? [...early.map((i) => lines[i]), ...lines.filter((_, i) => !early.includes(i))] : lines;
-  const units = control ? early.map((_, i) => i) : move;
-  const { entry, operation, out } = stageMove(source.join("\n"), units, movedLeaf);
-  if (cycle && !control) {
-    writeFileSync(
-      operation,
-      JSON.stringify([
-        {
-          source: "entry.mjs",
-          target: "moved.mjs",
-          units,
-          importOrder: ["entry.mjs"],
-          imports: { "entry.mjs": ["moved.mjs"] },
-        },
-      ])
-    );
-  }
-  const verdict = certify(entry, operation, out, flags);
+  const { lines, cycle } = example;
+  const source = control ? example.controlLines : lines;
+  const selectors = control ? example.earlySelectors : example.moveSelectors;
+  const spec = stageSpec(source.join("\n"), selectors, {
+    owner: "moved",
+    ownerImports: cycle && !control ? [{ chunk: "main" }] : [],
+  });
+  const { entry, out } = spec;
+  const verdict = certifyStartup(specArgs(spec, ["--deployment", config]));
   assert.deepEqual(verdict.deployment, deployment);
   assert.equal(verdict.certificateStartup.world, "deployment");
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/moved.mjs"]);
   const seen = control ? example.earlySeen : example.seen;
   await checkConsumer(entry, example, seen);
   const api = await checkConsumer(path.join(out, "entry.mjs"), example, seen);
-  const provider = await import(pathToFileURL(path.join(out, "moved.mjs")));
+  const provider = await import(pathToFileURL(path.join(out, "main/moved.mjs")));
   assert.equal(provider.read, api.read);
   counts[control ? "certifiedControls" : "certified"]++;
 }
 
-function refuseEarly({ lines, early }) {
-  const { entry, operation, out } = stageMove(lines.join("\n"), early, movedLeaf);
-  const verdict = strictRefusal([...flags, entry, operation, out]);
+function refuseEarly({ lines, earlySelectors }) {
+  const spec = stageSpec(lines.join("\n"), earlySelectors, { owner: "moved" });
+  const verdict = strictRefusal(specArgs(spec, ["--deployment", config]));
   assert.equal(verdict.refusal?.operation, 1, verdict.reason);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(verdict.refusal.scheduleFailure.binding, "seen");
   counts.scheduleRefusals++;
 }
 
-async function refuseThrow({ lines, move, reply, live }) {
-  const { entry, operation, out } = stageMove(lines.join("\n"), move, movedLeaf);
-  const verdict = strictRefusal([...flags, entry, operation, out]);
+async function refuseThrow({ lines, moveSelectors, reply, live }) {
+  const spec = stageSpec(lines.join("\n"), moveSelectors, { owner: "moved" });
+  const { entry } = spec;
+  const verdict = strictRefusal(specArgs(spec, ["--deployment", config]));
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "threw");
   assert.equal(verdict.reference.world, "deployment");
@@ -215,10 +225,14 @@ for (const kind of ["let", "var"]) {
     const source = [...writer, ...call, cell, ...entryBody].join("\n");
 
     // Both safe splits move the writer with its cell. The reader stays in the entry.
-    async function check(text, units, initialized) {
-      const { entry, operation, out } = stageMove(text, units, movedLeaf);
-      const verdict = certify(entry, operation, out, flags);
-      assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    async function check(text, initialized) {
+      const selectors = initialized
+        ? [binding("makeWriter"), binding("saved"), binding("current")]
+        : [binding("makeWriter"), binding("saved"), binding("attempt"), binding("early"), binding("current")];
+      const spec = stageSpec(text, selectors, { owner: "moved" });
+      const { entry, out } = spec;
+      const verdict = certifyStartup(specArgs(spec, ["--deployment", config]));
+      assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/moved.mjs"]);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
         const api = await import(pathToFileURL(file));
         if (!initialized && kind === "let") assert.ok(api.early instanceof ReferenceError);
@@ -230,12 +244,12 @@ for (const kind of ["let", "var"]) {
       }
     }
 
-    await check(source, [0, 1, 2, 3, 4], false);
+    await check(source, false);
     // Advancing only the initializer past the call suppresses the let TDZ
     // or prevents the var initializer from overwriting the early write.
-    const { entry, operation, out } = stageMove(source, [0, 1, 4], movedLeaf);
-    const refused = strictRefusal([...flags, entry, operation, out]);
+    const spec = stageSpec(source, [binding("makeWriter"), binding("saved"), binding("current")], { owner: "moved" });
+    const refused = strictRefusal(specArgs(spec, ["--deployment", config]));
     assert.ok(refused.refusal?.scheduleFailure, refused.reason);
-    await check([...writer, cell, ...call, ...entryBody].join("\n"), [0, 1, 2], true);
+    await check([...writer, cell, ...call, ...entryBody].join("\n"), true);
   });
 }

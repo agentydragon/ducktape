@@ -4,7 +4,8 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { hostFlags, pageBuiltins, runDebundle, standardBuiltins } from "../../check_move.mjs";
+import { runDebundle } from "../../check_move.mjs";
+import { moduleImport, writePublicationSpec } from "./spec_helper.mjs";
 
 const entry = `
   const marker = [1];
@@ -44,28 +45,28 @@ const second = {
   features: { clipboard: true, topLevel: false, openFilePicker: true },
 };
 
-function split(deployment, flags = [], sourceText = entry) {
+function split(deployment, options = [], sourceText = entry, ownership = {}) {
+  const { host, flags = [] } = Array.isArray(options) ? { flags: options } : options;
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "window-deployment-"));
   const source = path.join(root, "entry.mjs");
-  const ops = path.join(root, "operations.json");
   const config = path.join(root, "deployment.json");
   const out = path.join(root, "out");
   writeFileSync(source, sourceText);
-  writeFileSync(
-    ops,
-    JSON.stringify([
+  const authored = writePublicationSpec(root, {
+    host,
+    chunks: [{ id: "main", file: "entry.mjs", roots: [], importOrder: ["marker"], imports: [moduleImport("marker")] }],
+    modules: [
       {
-        source: "entry.mjs",
-        target: "marker.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["marker.mjs"] },
+        name: "marker",
+        members: ownership.members ?? ["marker"],
+        sourceMatches: ownership.sourceMatches ?? [],
+        imports: [],
       },
-    ])
-  );
+    ],
+  });
   if (deployment) writeFileSync(config, JSON.stringify(deployment));
   const profile = deployment ? ["--deployment", config] : [];
-  const run = runDebundle([...flags, ...profile, source, ops, out]);
+  const run = runDebundle([...flags, ...profile, ...authored.args(out)]);
   return { status: run.status, verdict: JSON.parse(run.stdout), out, source };
 }
 
@@ -84,7 +85,7 @@ test("Window startup preserves argument order and local effects across the split
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(verdict.hostPromises, undefined);
-  assert.ok(existsSync(path.join(out, "marker.mjs")));
+  assert.ok(existsSync(path.join(out, "main/marker.mjs")));
   const original = observeModule(source);
   assert.deepEqual(original, { output: "", exports: { observed: [7, 1, 2], result: true } });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
@@ -93,7 +94,7 @@ test("Window startup preserves argument order and local effects across the split
 test("a Window has a console, but calling its methods is not modeled", () => {
   for (const [deployment, flags, world] of [
     [first, [], "deployment"],
-    [undefined, hostFlags({ builtins: ["window"] }), "reference"],
+    [undefined, { host: { builtins: ["window"] } }, "reference"],
   ]) {
     for (const receiver of ["console", "window.console"]) {
       const { status, verdict, out } = split(deployment, flags, `const marker = 7; ${receiver}.log(marker);`);
@@ -120,13 +121,16 @@ test("the same bundle completes in two configured Windows", () => {
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(verdict.deployment, deployment);
     assert.equal(verdict.hostPromises, undefined);
-    assert.ok(existsSync(path.join(out, "marker.mjs")));
+    assert.ok(existsSync(path.join(out, "main/marker.mjs")));
   }
 });
 
 test("the bare global object cannot replace Window aliases, even in dead code", () => {
-  for (const flags of [standardBuiltins, ["--reference-string-compilation", ...standardBuiltins]]) {
-    const { status, verdict, out } = split(first, flags, "const marker = 1; export { marker };");
+  for (const options of [
+    { host: { builtins: ["ecmascript"] } },
+    { host: { builtins: ["ecmascript"] }, flags: ["--reference-string-compilation"] },
+  ]) {
+    const { status, verdict, out } = split(first, options, "const marker = 1; export { marker };");
     assert.equal(status, 1);
     assert.match(verdict.reason, /a Window deployment needs `window`/);
     assert.equal(verdict.reference, undefined);
@@ -320,7 +324,7 @@ test("Window startup interleaves reactions and callbacks, including nested jobs"
   const source = checkpoint(false);
   const native = nativeCheckpoint(source);
   assert.deepEqual(native, ["abcde", []]);
-  const { status, verdict } = split(first, pageBuiltins, source);
+  const { status, verdict } = split(first, { host: { builtins: ["ecmascript", "window"] } }, source);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
@@ -328,7 +332,7 @@ test("Window startup interleaves reactions and callbacks, including nested jobs"
   // that the final nested check actually ran, even on the candidate path.
   const wrong = checkpoint(false, "acbde");
   assert.deepEqual(nativeCheckpoint(wrong), ["abcde", [5]]);
-  const refused = split(first, pageBuiltins, wrong);
+  const refused = split(first, { host: { builtins: ["ecmascript", "window"] } }, wrong);
   assert.equal(refused.status, 1);
   assert.match(refused.verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
   assert.equal(existsSync(refused.out), false);
@@ -355,13 +359,13 @@ test("Window callbacks bracket the thenable job before its reaction", () => {
   `;
   const source = program("gabcde");
   assert.deepEqual(nativeCheckpoint(source), ["gabcde", []]);
-  const run = split(first, pageBuiltins, source);
+  const run = split(first, { host: { builtins: ["ecmascript", "window"] } }, source);
   assert.equal(run.status, 0, JSON.stringify(run.verdict));
   assert.equal(run.verdict.certificateStartup.candidateCertifiedNormal, true);
 
   const earlyReaction = program("gabced");
   assert.deepEqual(nativeCheckpoint(earlyReaction), ["gabcde", [6]]);
-  const refused = split(first, pageBuiltins, earlyReaction);
+  const refused = split(first, { host: { builtins: ["ecmascript", "window"] } }, earlyReaction);
   assert.equal(refused.status, 1);
   assert.match(refused.verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
   assert.equal(existsSync(refused.out), false);
@@ -370,7 +374,7 @@ test("Window callbacks bracket the thenable job before its reaction", () => {
 test("an uncaught microtask exception cannot certify a normal deployment", () => {
   const source = checkpoint(true);
   assert.deepEqual(nativeCheckpoint(source), ["abcde", [7]]);
-  const { status, verdict, out } = split(first, pageBuiltins, source);
+  const { status, verdict, out } = split(first, { host: { builtins: ["ecmascript", "window"] } }, source);
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.reference.end, "stopped");
   assert.match(verdict.reference.reason, /uncaught exception in queueMicrotask callback/);
@@ -512,7 +516,7 @@ test("an omitted navigator string leaves only that read unanswered", () => {
 });
 
 test("startup data and equivalence assumptions have distinct verdict fields", () => {
-  const { status, verdict } = split(first, hostFlags({ builtins: ["ecmascript", "window"] }));
+  const { status, verdict } = split(first, { host: { builtins: ["ecmascript", "window"] } });
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.deepEqual(verdict.deployment, first);
   assert.ok(verdict.hostPromises.some(({ id }) => id === "window_startup"));
@@ -626,7 +630,13 @@ test("feature probes and DOM interfaces must agree on presence and global type",
   const control = split(
     { version: 1, profile: "window", features, dom: interfaces("Worker") },
     [],
-    'if (typeof Worker !== "function" || "ClipboardItem" in window) throw 1; export const marker = 1;'
+    'if (typeof Worker !== "function" || "ClipboardItem" in window) throw 1; export const marker = 1;',
+    {
+      members: [],
+      sourceMatches: [
+        { match: 'if (typeof Worker !== "function" || "ClipboardItem" in window) throw 1;', claim_statement: true },
+      ],
+    }
   );
   assert.equal(control.status, 0, JSON.stringify(control.verdict));
 });
@@ -659,14 +669,14 @@ test("a stock Window allocates detached images and accepts SVG sources", () => {
 });
 
 test("host promises cannot override deployment observations, even before a probe runs", () => {
-  const picker = hostFlags({ globals: { showSaveFilePicker: "absent" } });
+  const picker = { host: { globals: { showSaveFilePicker: "absent" } } };
   const probe = 'const marker = 1; if (typeof showSaveFilePicker !== "undefined") throw 1; export { marker };';
   const dead = "const marker = 1; export { marker };";
   for (const [deployment, flags, program, reason] of [
-    [second, hostFlags({ globals: { Worker: "absent" } }), dead, /typeof Worker/],
-    [second, ["--placement-only", ...hostFlags({ globals: { Worker: "absent" } })], dead, /typeof Worker/],
-    [second, hostFlags({ builtins: ["window"], globals: { devicePixelRatio: "absent" } }), dead, /devicePixelRatio/],
-    [first, hostFlags({ globals: { document: "absent" } }), dead, /typeof document/],
+    [second, { host: { globals: { Worker: "absent" } } }, dead, /typeof Worker/],
+    [second, { host: { globals: { Worker: "absent" } }, flags: ["--placement-only"] }, dead, /typeof Worker/],
+    [second, { host: { builtins: ["window"], globals: { devicePixelRatio: "absent" } } }, dead, /devicePixelRatio/],
+    [first, { host: { globals: { document: "absent" } } }, dead, /typeof document/],
     [{ ...first, features: { windowPresence: { devicePixelRatio: false } } }, [], dead, /devicePixelRatio/],
   ]) {
     const { status, verdict, out } = split(deployment, flags, program);
@@ -692,7 +702,7 @@ function compile(stringCompilation, body) {
   const features = stringCompilation ? { stringCompilation } : {};
   return split(
     { version: 1, profile: "window", features },
-    pageBuiltins,
+    { host: { builtins: ["ecmascript", "window"] } },
     `const marker = 7;\nconst F = Function;\n${body}`
   );
 }

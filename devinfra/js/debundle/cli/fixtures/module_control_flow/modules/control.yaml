@@ -1,0 +1,10 @@
+members:
+  - selector: { binding: { name: total } }
+source_matches:
+  - match: "if (total === 0) { STMT_LIST; }"
+    claim_statement: true
+  - match: "try { STMT_LIST; } finally { STMT_LIST; }"
+    claim_statement: true
+  - match: "for (let index = 0; index < 2; index++) { STMT_LIST; }"
+    claim_statement: true
+imports: []
