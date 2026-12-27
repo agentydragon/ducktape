@@ -52,7 +52,7 @@ _DIFFERENTIAL_DATA = [
     "//devinfra/js/debundle/frontend:parser",
     "//devinfra/js/debundle/model/gen:program_generator",
     "//devinfra/js/debundle/corejs",
-    "//devinfra/js/debundle/x/es_order:evalorder",
+    "//devinfra/js/debundle/model/es_order:evalorder",
 ]
 
 js_test(
@@ -64,7 +64,7 @@ js_test(
 _DIFFERENTIAL_ENV = {
     "HOST_NAMES": "$(rootpath :host_names)",
     "COREJS": "$(rootpath //devinfra/js/debundle/corejs)",
-    "EVALORDER": "$(rootpath //devinfra/js/debundle/x/es_order:evalorder)",
+    "EVALORDER": "$(rootpath //devinfra/js/debundle/model/es_order:evalorder)",
 }
 
 _TEST262_SUITES = {
