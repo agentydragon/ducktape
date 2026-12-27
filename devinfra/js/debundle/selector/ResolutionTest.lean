@@ -54,6 +54,36 @@ def main : IO Unit := do
   match (settle #[base, conflict])[1]! with
   | .error (.conflict names) => check (names == #["Anchor"]) "wrong conflict witness"
   | _ => throw (IO.userError "inconsistent reference did not conflict")
+  let conflictEntities := #[base, conflict]
+  let conflictResults := settle conflictEntities
+  let explanation := propagationExplanation conflictEntities conflictResults 1
+  check (explanation == #[{
+    entity := 1, reference := "Anchor", targetEntity := 0, binding := "a", eliminatedRows := 1
+  }]) "reference propagation did not explain the eliminated candidate"
+  let mut chainEntities : Array Entity := #[{
+    columns := #[.named "E0"]
+    rows := #[row 0 "v0"]
+  }]
+  for index in [1:10] do
+    let previous := index - 1
+    let previousName := s!"E{previous}"
+    let previousBinding := s!"v{previous}"
+    chainEntities := chainEntities.push {
+      columns := #[.named s!"E{index}"]
+      rows := #[
+        row ⟨index * 2⟩ s!"v{index}" [(previousName, previousBinding)],
+        row ⟨index * 2 + 1⟩ s!"other{index}" [(previousName, "other")]
+      ]
+      references := #[{ name := previousName, referent := .projected previous 0 }]
+    }
+  chainEntities := chainEntities.push {
+    columns := #[.named "Last"]
+    rows := #[row 30 "last" [("E9", "other")]]
+    references := #[{ name := "E9", referent := .projected 9 0 }]
+  }
+  let chainResults := settle chainEntities
+  let bounded := propagationExplanation chainEntities chainResults 10
+  check (bounded.size == 8) "propagation explanation exceeded or missed its eight-step cap"
   let pin := { base with distinct := false }
   let other := { base with columns := #[.named "Other"] }
   let same := #[base, other, pin, other]

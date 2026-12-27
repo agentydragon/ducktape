@@ -194,6 +194,11 @@ in the decoded `match` text and original chunk: use `text.slice(span.start, span
 When the first differing statement matches structurally from a fresh alpha state but conflicts with
 the bindings established by the matched prefix, `incompatible_binding` gives the first conflicting
 identifier as `{template, source}`. Structural or literal mismatches do not include this field.
+When a selector is rejected because projected references eliminate all of its candidates,
+`selectorFailure.propagation_chain` identifies the reference and settled target binding at each step
+that narrowed the chain. It contains at most eight steps; each step reports the number of candidate
+rows that binding eliminated. The field is absent when no projected-reference chain explains a
+conflict.
 
 For a single top-level `STMT_LIST`, `gap.template_index` counts the gap as one template item.
 The half-open interval `[gap.body_start, gap.body_end)` identifies the source statements skipped

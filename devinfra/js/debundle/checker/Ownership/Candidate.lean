@@ -444,6 +444,29 @@ private def firstMismatch? (settled : SettledChunk) : Option Json := do
       ("source_span", range sourceSpan)] ++ bindingFields ++ gapFields
   none
 
+/-- Explain one reference-conflicted selector through the settled projected
+references that narrowed its targets. Resolution caps each chain at eight steps. -/
+private def firstPropagation? (settled : SettledChunk) : Option Json := do
+  for (candidate, i) in settled.candidates.entities.zipIdx do
+    let .error (.conflict _) := settled.sourceResults[i]! | continue
+    let chain := Selector.Resolution.propagationExplanation settled.sourceEntities settled.sourceResults i
+    if chain.isEmpty then continue
+    let steps ← chain.mapM fun step => do
+      let some source := settled.candidates.entities[step.entity]? | none
+      let some target := settled.candidates.entities[step.targetEntity]? | none
+      pure <| Json.mkObj [
+        ("logical_module", .str source.identity.modulePath),
+        ("selector_index", Lean.toJson source.identity.selectorIndex),
+        ("reference", .str step.reference),
+        ("target_module", .str target.identity.modulePath),
+        ("target_selector_index", Lean.toJson target.identity.selectorIndex),
+        ("binding", .str step.binding), ("eliminated_rows", Lean.toJson step.eliminatedRows)]
+    return Json.mkObj [
+      ("logical_module", .str candidate.identity.modulePath),
+      ("selector_index", Lean.toJson candidate.identity.selectorIndex),
+      ("steps", .arr steps)]
+  none
+
 private def withDiagnostics (settled : SettledChunk) (refusal : SelectorRefusal) : SelectorRefusal :=
   let conflicts := conflictingClaims settled
   let selectorFailure := match firstConflictingCapture? settled conflicts with
@@ -452,9 +475,12 @@ private def withDiagnostics (settled : SettledChunk) (refusal : SelectorRefusal)
       let report := refusal.selectorFailure.getD (Json.mkObj [("counts", Json.mkObj []), ("outcomes", .arr #[])])
       some (report.setObjVal! "first_conflicting_capture" capture)
   let selectorFailure := selectorFailure.map fun report =>
-    match firstMismatch? settled with
+    let report := match firstMismatch? settled with
+      | none => report
+      | some hint => report.setObjVal! "first_mismatch" hint
+    match firstPropagation? settled with
     | none => report
-    | some hint => report.setObjVal! "first_mismatch" hint
+    | some chain => report.setObjVal! "propagation_chain" chain
   { refusal with conflicts, selectorFailure }
 
 /-- Build selector diagnostics independently from canonical placement. A

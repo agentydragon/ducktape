@@ -921,6 +921,13 @@ def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := Selector.Matc
     if indexedSettled.size != exhaustiveSettled.size ||
         !(indexedSettled.zip exhaustiveSettled).all (fun (a, b) => sameResult a b) then
       throw s!"indexed settled candidates differ from exhaustive matching in chunk {indexedChunk.chunk}"
+    let entities := indexedChunk.entities.map (·.entity)
+    let exhaustiveEntities := exhaustiveChunk.entities.map (·.entity)
+    for index in [:entities.size] do
+      let indexedChain := Selector.Resolution.propagationExplanation entities indexedSettled index
+      let exhaustiveChain := Selector.Resolution.propagationExplanation exhaustiveEntities exhaustiveSettled index
+      if indexedChain != exhaustiveChain then
+        throw s!"indexed propagation explanations differ from exhaustive matching in chunk {indexedChunk.chunk}"
 
 end Debundle.Checker.SelectorCandidates
 
