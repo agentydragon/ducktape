@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { extract } from "./extract.mjs";
-import { leanModule } from "./lean.mjs";
+import { catalog, leanModule } from "./lean.mjs";
 import { compare } from "./reflect.mjs";
 
 const realm = extract(readFileSync(process.argv[2], "utf8"));
@@ -61,4 +61,16 @@ test("the Lean generator rejects unresolved intrinsic references before emission
     () => leanModule(malformed),
     /generated intrinsic reference "%MissingIntrinsic%" from .* has no table row/
   );
+});
+
+test("the intrinsic catalog emits closed IDs and rejects duplicate rows", () => {
+  const generated = catalog(realm);
+  assert.match(generated, /inductive IntrinsicId where/);
+  assert.match(generated, /def handle : IntrinsicId/);
+  assert.match(generated, /def ofHandle\? \(name : String\) : Option IntrinsicId/);
+  assert.ok(generated.includes("«%StringIteratorPrototype%»"));
+
+  const duplicate = structuredClone(realm);
+  duplicate.objects.push(structuredClone(duplicate.objects[0]));
+  assert.throws(() => catalog(duplicate), /generated intrinsic IDs must be unique/);
 });
