@@ -275,7 +275,12 @@ private def profilePublicationStage {α : Type} (name : String) (action : IO α)
     let elapsed := (← IO.monoNanosNow) - start
     IO.eprintln s!"debundle-profile publish-{name} {elapsed} ns"
 
-/-- Verify every staged module before publishing the directory by rename. -/
+/-- Return zero on success or the platform error code. A destination created
+during verification must survive even when it is an empty directory. -/
+@[extern "debundle_promote_exclusive"]
+private opaque promoteExclusive (stage out : @& String) : IO UInt32
+
+/-- Verify every staged module before publishing the directory by exclusive rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
     (check : Readback → IO (Except String α))
     (collectConstructorOffsets := false) :
@@ -327,7 +332,9 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     let readback ← profilePublicationStage "readback" <| compareDirectory originals stage collectConstructorOffsets
     let result ← profilePublicationStage "verify" <| check readback
     if result.isOk then
-      IO.FS.rename stage out
+      let error ← promoteExclusive stage.toString out.toString
+      unless error == 0 do
+        throw (IO.userError s!"cannot publish to {out} without replacing an existing path (OS error {error})")
       promoted.set true
     return result
   finally
