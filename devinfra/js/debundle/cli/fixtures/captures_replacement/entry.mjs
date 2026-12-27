@@ -1,4 +1,4 @@
-let transform = (value) => value;
+export let transform = (value) => value;
 export const original = transform;
 
 export function replace(offset) {
