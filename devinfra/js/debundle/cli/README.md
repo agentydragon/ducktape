@@ -414,14 +414,14 @@ The verdict is one JSON object on stdout.
   A published verdict's `guarantee` is `all_outcomes`.
 - `presentation: "common_display"` means both sides use the same spellings. Read `comparisonBasis` alongside
   the guarantee: `original_binding_spellings` means the names stayed the same, even if renaming was enabled.
-  `input_with_output_spellings` compares against the input with [renames](#renaming-bindings) applied.
+  `input_with_output_spellings` compares against the input with [renames](#renaming-bindings) applied
+  and adds a `renamed_bindings` warning to `warnings[]`.
   The basis also appears on provisional layouts, in the `proof` finding and on later refusals such as failed startup.
 - `moves[]` reports the complete layout resolved from the YAML, including each owner's `units` and `members`, a map from
   unit to original and readable names. `renames[]` reports the ordered renames derived from
   those member names. `checks[]` reports the checks for the resolved layout, and `guarantees[]` reports per-unit startup
   coverage when the selected mode runs a startup witness.
-- `warnings[]` reports changed binding spellings (`renamed_bindings`), statements after which promises no
-  longer hold, and unused host lines.
+- `warnings[]` names statements after which the checker cannot reuse entry answers, and unused host lines.
 
 A refusal has:
 
