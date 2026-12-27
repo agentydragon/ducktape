@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+
 	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
@@ -268,7 +270,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		}),
 	)...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
-	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc); err != nil {
+	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc, &environmentpb.EnvironmentService_ServiceDesc); err != nil {
 		return err
 	}
 	dispatcherpb.RegisterJournalAuthorizationServiceServer(server, dispatcher.JournalAuthorization{Store: queueStore})

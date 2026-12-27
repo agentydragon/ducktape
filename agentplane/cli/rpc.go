@@ -17,8 +17,8 @@ import (
 func (a *app) rpcCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "rpc SERVICE [METHOD [JSON|@FILE|-]]",
-		Short: "Discover or call unary RPCs on sessions or threads",
-		Long:  "Pass a service to list unary RPCs, add a method for its request fields, or supply a ProtoJSON request ({} for empty) to invoke it. Calls print the full ProtoJSON response. Uses the configured service credentials.",
+		Short: "Discover and call unary RPCs",
+		Long:  "Choose actions, egress, environments, history, sessions or threads to list unary RPCs, add a method for its request fields, or supply a ProtoJSON request ({} for empty) to invoke it. Calls print the full ProtoJSON response. Uses the configured service credentials.",
 		Args:  cobra.RangeArgs(1, 3),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return a.runRPC(args)
@@ -39,16 +39,26 @@ func helpLine(label, help string) string {
 }
 
 func (a *app) runRPC(args []string) error {
+	group := strings.ToUpper(args[0])
 	var name protoreflect.FullName
 	switch args[0] {
+	case "actions":
+		name = "agentplane.action_service.ActionService"
+	case "history":
+		name = "agentplane.history_service.HistoryService"
+	case "environments":
+		name = "agentplane.environments.v1.EnvironmentService"
+	case "egress":
+		group = "EGRESS_GRPC"
+		name = "agentplane.egress.EgressRulesService"
 	case "sessions":
 		name = "agentplane.runner_gateway.dispatcher.SessionDispatcherService"
 	case "threads":
 		name = "agentplane.thread_service.api.threads.ThreadService"
 	default:
-		return invocation.UsageFailure("expected sessions or threads")
+		return invocation.UsageFailure("expected actions, egress, environments, history, sessions or threads")
 	}
-	cc, err := a.ConnectGRPC(strings.ToUpper(args[0]))
+	cc, err := a.ConnectGRPC(group)
 	if err != nil {
 		return err
 	}

@@ -70,8 +70,8 @@ async def test_pod_cli_reaches_sessions_and_environments(cluster: Cluster, nativ
     async with native_trust_pod() as view:
         pod = view.kubernetes_diagnostics.pod.name
         args = ("exec", pod, "-c", "environment-runtime", "--", CLI)
-        await cluster.kubectl(*args, "session-dispatcher", "list", "--limit", "1")
-        await cluster.kubectl(*args, "environments", "list", "--limit", "1")
+        await cluster.kubectl(*args, "rpc", "sessions", "ListSessions", '{"limit":1}')
+        await cluster.kubectl(*args, "rpc", "environments", "ListEnvironments", '{"limit":1}')
         try:
             guide = await cluster.kubectl(*args, "guide", "/actions/index.md")
             assert "# Agentplane Actions" in guide

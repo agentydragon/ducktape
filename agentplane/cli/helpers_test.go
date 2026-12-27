@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -186,6 +188,9 @@ func newActionFake(t *testing.T) (*actionFake, string) {
 	server := grpc.NewServer()
 	fake := &actionFake{}
 	action_servicepb.RegisterActionServiceServer(server, fake)
+	if err := discovery.Register(server, &action_servicepb.ActionService_ServiceDesc); err != nil {
+		t.Fatal(err)
+	}
 	address := grpcserver.Serve(t, server)
 	return fake, "http://" + address
 }

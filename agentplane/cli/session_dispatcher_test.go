@@ -36,44 +36,6 @@ func TestCreateSessionRefusesExplicitEmptyPins(t *testing.T) {
 	}
 }
 
-func TestSessionListOmitsAuthorizationMetadataWithoutBearerConfiguration(t *testing.T) {
-	for _, asJSON := range []bool{true, false} {
-		fixture := &sessionListFixture{}
-		server := fixture.newServer()
-		dispatcherpb.RegisterSessionDispatcherServiceServer(server, fixture)
-		address := grpcserver.Serve(t, server)
-		env := map[string]string{
-			"AGENTPLANE_SESSIONS_URL": "http://" + address,
-		}
-		args := []string{"session-dispatcher", "list", "--limit", "1", "--after", "previous-page"}
-		if asJSON {
-			args = append([]string{"--json"}, args...)
-		}
-		code, stdout, stderr := invoke(env, args...)
-		if code != 0 {
-			t.Fatalf("session-dispatcher list: exit %d, stdout %q, stderr %q", code, stdout, stderr)
-		}
-		request := onlyRequest[*dispatcherpb.ListSessionsRequest](t, &fixture.unaryLog)
-		if authorization := fixture.authorization(); len(authorization) != 0 {
-			t.Fatalf("Authorization metadata = %v; want no bearer when Sessions credential is unset", authorization)
-		}
-		if request.GetLimit() != 1 || request.GetPageToken() != "previous-page" {
-			t.Fatalf("list request: %v", request)
-		}
-		if asJSON {
-			page := &dispatcherpb.ListSessionsResponse{}
-			if err := protojson.Unmarshal([]byte(stdout), page); err != nil {
-				t.Fatal(err)
-			}
-			if len(page.GetSessions()) != 1 || page.GetSessions()[0].GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_WAITING || page.GetNextPageToken() != "next-page" || stderr != "" {
-				t.Fatalf("list JSON page: %v, stderr %q", page, stderr)
-			}
-		} else if !strings.Contains(stdout, "58cae82c-453d-4de7-ae5b-17a8f7596077") || !strings.Contains(stdout, "waiting") || !strings.Contains(stderr, "--after next-page") {
-			t.Fatalf("list text: stdout %q, stderr %q", stdout, stderr)
-		}
-	}
-}
-
 type sessionListFixture struct {
 	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	unaryLog

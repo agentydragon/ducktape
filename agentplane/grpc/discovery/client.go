@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"google.golang.org/grpc/metadata"
+
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	v1 "google.golang.org/grpc/reflection/grpc_reflection_v1"
@@ -14,11 +16,16 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 )
 
+// RouteHeader selects an existing service prefix when several services
+// share a sidecar listener. Reflection itself has the same path for all of them.
+const RouteHeader = "agentplane-reflection-service"
+
 // Service resolves an API and its transitive imports on a fresh stream.
 // Keep the peer's definitions isolated from compiled-in descriptor versions.
 func Service(ctx context.Context, cc grpc.ClientConnInterface, name protoreflect.FullName) (protoreflect.ServiceDescriptor, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, RouteHeader, string(name))
 	stream, err := v1.NewServerReflectionClient(cc).ServerReflectionInfo(ctx)
 	if err != nil {
 		return nil, err

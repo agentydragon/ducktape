@@ -6,12 +6,12 @@ For MCP clients, use tool discovery and `get_action` to read the live argument s
 ## Discover and check access
 
 1. Find the operation with `agentplane actions list`. Fetch its current argument schema and validation status with
-   `agentplane actions show GROUP/ACTION`; do not guess arguments. The show output also lists the Action's
-   accepted execution profile IDs. Use `agentplane actions profiles` and `agentplane actions profile ID` to
+   `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`; do not guess arguments. The show output also lists the Action's
+   accepted execution profile IDs. Use `agentplane rpc actions ListExecutionProfiles '{}'` and `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` to
    inspect their profile descriptions, which explain the authority and authorization basis.
-   `agentplane actions groups --json` includes
+   `agentplane rpc actions ListActionGroups '{}'` includes
    group health and tool validation status.
-2. Inspect `agentplane actions policy`: if `synced` is true, match the exact Action group/name and
+2. Inspect `agentplane rpc actions GetActionPolicy '{}'`: if `synced` is true, match the exact Action group/name and
    intended arguments against `auto_approve_if`. Check argument-schema constraints,
    owner/repository constraints, and any server-side repository visibility requirement.
 3. For a profiled Action, the rule must name the selected profile ID. A rule without a selector only matches unprofiled requests. A confirmed match is expected to auto-approve. No match, or `synced: false`, requires operator

@@ -61,7 +61,7 @@ Use `get_action` to check the Action's `allowed_profiles` in this deployment. Om
 for an unprofiled Action; a sole allowed profile is implicit. For a multi-profile Action, inspect
 the allowed IDs with `get_execution_profile` and pass one as `request.execution_profile_id` to
 `request_action` (CLI: `agentplane actions submit GROUP/ACTION --profile ID`). Check the
-corresponding rule in `get_action_policy` or `agentplane actions policy`. With caller Identity
+corresponding rule in `get_action_policy` or `agentplane rpc actions GetActionPolicy '{}'`. With caller Identity
 delegation, the destination checks your Identity even after the Action is approved.
 
 A direct MCP tool with a pinned profile names it in its description. Use that tool for the
@@ -69,12 +69,12 @@ caller-scoped operation. To select another allowed authority, use generic `reque
 the profile ID. For Session provisioning, inspect `orchestration_v1/launch_sandbox`: creating an
 Identity and assigning grants requires the broker. `list_launch_presets` reads static configuration.
 
-For shell clients, use `agentplane --json environments list`, `agentplane environments get` with the
-returned namespace/name/UID, and `agentplane actions show environments/list`. Use
+For shell clients, use `agentplane --json rpc environments ListEnvironments '{"limit":50}'`, `agentplane environments get` with the
+returned namespace/name/UID, and `agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"list"}'`. Use
 `agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
 configured. Use Action-backed Session reads as described below.
 
-Start with `environments__list` (or `agentplane environments list`). Its MCP input is:
+Start with `environments__list` (or `agentplane rpc environments ListEnvironments '{"limit":50}'`). Its MCP input is:
 
 ```json
 { "limit": 20 }
@@ -107,7 +107,7 @@ Sandbox lookup. Approval allows the Action to use its service
 principal; the backend still enforces that principal's grants and the request's target and filters.
 
 For a retained thread whose Session UUID you already have, first inspect
-`agentplane actions show history/list_session_turns`. If it offers an `action_service` profile with
+`agentplane rpc actions GetAction '{"groupKey":"history","actionKey":"list_session_turns"}'`. If it offers an `action_service` profile with
 ID `action_service`, a scoped request for its newest turns is:
 
 ```sh
@@ -302,7 +302,7 @@ when interpreting partial reads.
 ## CLI equivalent
 
 The CLI submits these same operations through Actions. Discover each schema with
-`agentplane actions show GROUP/ACTION`, then supply the same JSON inputs as the MCP recipe:
+`agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`, then supply the same JSON inputs as the MCP recipe:
 
 ```sh
 agentplane actions submit sessions/create --title 'Open a task Session' --arguments @create-session.json

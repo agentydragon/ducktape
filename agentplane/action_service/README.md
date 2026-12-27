@@ -136,7 +136,7 @@ authenticated caller. In `action_service` mode Actions uses its workload SVID.
 For either mode, the caller's bound auto-approval rule must match the **resolved profile ID**, the
 Action and its arguments. A null or omitted `policy.executionProfileId` matches only unprofiled requests.
 A request without a matching rule waits for the operator, or is refused when submitted as
-`decided_only`. Use `agentplane actions policy` or MCP `get_action_policy` to inspect the caller's
+`decided_only`. Use `agentplane rpc actions GetActionPolicy '{}'` or MCP `get_action_policy` to inspect the caller's
 effective rules.
 
 For example, an executor-generated Action can receive a profile allowlist without duplicating its

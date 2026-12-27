@@ -32,10 +32,10 @@ task needs a missing verb repeatedly, request a temporary binding to another Kub
 
 The `kubernetes_admin` group performs operations under linked operator authority. Its presence
 in the catalog does not grant an alternate ServiceAccount or establish auto-approval. Discover the
-chosen operation with `agentplane actions show kubernetes_admin/ACTION`. Examples
+chosen operation with `agentplane rpc actions GetAction '{"groupKey":"kubernetes_admin","actionKey":"ACTION"}'`. Examples
 include `pods_log`, `pods_exec`, and `resources_get`.
 
-Check `agentplane actions policy` against the exact operation and arguments. If manual approval is
+Check `agentplane rpc actions GetActionPolicy '{}'` against the exact operation and arguments. If manual approval is
 needed, explain why your own RBAC and other available routes cannot perform it, and submit only
 the missing operation/scope using `/actions/action_lifecycle.md`. For a database
 migration check, prefer a read-only query in the named database Pod over an administrative
@@ -88,7 +88,7 @@ Keep `subject`, `policySets` and `expiresAt` under `spec.forProvider`.
 Flat fields under `spec` cannot grant access.
 
 Approval is not a live grant. After execution succeeds, confirm effective access with
-`agentplane actions policy`, `agentplane egress rules`, or the exact `kubectl auth can-i` check.
+`agentplane rpc actions GetActionPolicy '{}'`, `agentplane egress rules`, or the exact `kubectl auth can-i` check.
 For egress, use the rules output to make a harmless request through your own proxy before
 depending on the grant. Policy changes can take a moment to reach the proxy. An operator can
 inspect missing or invalid sets in the app's Policies view. The Policy Controller deletes the

@@ -193,7 +193,7 @@ Use the API to inspect the durable record:
    Verify the response header `x-agentplane-harness-host-session-version` is `1`.
    Inspect `central_sampler_v1.blocked` for the cause and detail. Confirm the Session is still blocked.
 2. With separate [History read access](../../history_service/README.md#read-and-follow-one-session),
-   run `agentplane history read-session-events SESSION_ID --after 0 --limit 100`.
+   run `agentplane rpc history ReadSessionEvents '{"sessionId":"SESSION_ID","afterCursor":"0","limit":100}'`.
    Resume after the final entry of each full page. On a short page, record the reviewed
    `last_cursor`. Check `settlements` and `removed` for gaps. History may lag Sampler.
 3. Inspect command and turn failures, `ExecutionProgress` and linked `BoundaryRecord` entries

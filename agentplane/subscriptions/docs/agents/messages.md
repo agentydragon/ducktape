@@ -67,7 +67,7 @@ woke the parent.
 
 ## Follow a message
 
-`agentplane notifications message ID` answers for your own messages, with
+`agentplane rpc sessions GetMailboxMessage '{"messageId":"ID"}'` answers for your own messages, with
 independent facts:
 
 - `covered`: a notice named the message to the recipient Session. It says nothing of whether the agent

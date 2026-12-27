@@ -23,7 +23,7 @@ For combined Dispatcher and History reads, use agentplane guide /actions/session
 
 func (a *commands) dispatcherCommand() *cobra.Command {
 	return invocation.Group("session-dispatcher", "Call the Session Dispatcher", dispatcherHelp,
-		a.createSessionCommand(), a.listSessionsCommand())
+		a.createSessionCommand())
 }
 
 func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherServiceClient, []string) error) func(*cobra.Command, []string) error {
@@ -185,42 +185,6 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 		identity.Name = name
 	}
 	return nil
-}
-
-func (a *commands) listSessionsCommand() *cobra.Command {
-	var limit uint32
-	var pageToken string
-	command := &cobra.Command{
-		Use:   "list [--limit N] [--after TOKEN]",
-		Short: "Discover current Dispatcher Sessions",
-		Long: `Lists one bounded page in Session ID order, including waiting and failed Sessions.
-This reads the Dispatcher only: the environment and History may be unavailable or have no record yet.
-The caller sees only records authorized by its retained owner identity or configured backend authority.
-This is not retained History or environment-free central Session discovery.`,
-		Args: cobra.NoArgs,
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, _ []string) error {
-			if limit < 1 || limit > 100 {
-				return invocation.UsageFailure("--limit must be between 1 and 100")
-			}
-			response, err := client.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{Limit: limit, PageToken: pageToken})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			if a.JSON() {
-				return invocation.ShowProto(a.Invocation, []*dispatcherpb.ListSessionsResponse{response}, nil, protojson.MarshalOptions{})
-			}
-			if err := invocation.ShowProto(a.Invocation, response.GetSessions(), sessionLine, protojson.MarshalOptions{}); err != nil {
-				return err
-			}
-			if response.GetNextPageToken() != "" {
-				fmt.Fprintf(a.Stderr(), "more may follow: --after %s\n", response.GetNextPageToken())
-			}
-			return nil
-		}),
-	}
-	command.Flags().Uint32Var(&limit, "limit", 50, "maximum Sessions returned (1-100)")
-	command.Flags().StringVar(&pageToken, "after", "", "continue with the previous page's nextPageToken")
-	return command
 }
 
 func (a *commands) readSessionSpec(source, additionalInstructions string) (*sessionpb.SessionSpec, error) {

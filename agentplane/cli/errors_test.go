@@ -141,7 +141,7 @@ func runProxyChildWithProxies(t *testing.T, testName, endpoint, httpProxyURL, ht
 
 func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
+		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "list", "--json")
 		if code != 0 || stdout != "" || stderr != "" {
 			t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 		}
@@ -212,7 +212,7 @@ func TestGRPCClientUsesHTTPSProxyCONNECTForH2C(t *testing.T) {
 
 func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
+		code, stdout, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "list", "--json")
 		got := errorOf(t, stderr)
 		if code != invocation.ExitTransient || stdout != "" || got.Source != "grpc" || !strings.Contains(got.Message, "no-rule") {
 			t.Fatalf("exit %d, stdout %q, error %+v; want the egress CONNECT refusal", code, stdout, got)
@@ -241,7 +241,7 @@ func TestGRPCConnectRefusalPreservesProxySourceAndReason(t *testing.T) {
 
 func TestGRPCConnectRefusalShowsEgressDetailInTransportMessage(t *testing.T) {
 	if os.Getenv("AGENTPLANE_CLI_PROXY_CHILD") == "1" {
-		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "groups", "--json")
+		code, _, stderr := invoke(actionsEnv(os.Getenv("AGENTPLANE_ACTIONS_URL")), "actions", "list", "--json")
 		got := errorOf(t, stderr)
 		if code != invocation.ExitTransient || got.Source != "grpc" || (!strings.Contains(got.Message, diagnostics.DestinationConnect) || !strings.Contains(got.Message, diagnostics.ConnectionRefused)) {
 			t.Fatalf("exit %d, error %+v; want CONNECT detail in transport message", code, got)
@@ -279,9 +279,9 @@ func TestEachGroupNeedsItsOwnConfiguration(t *testing.T) {
 		args    []string
 		missing string
 	}{
-		{[]string{"actions", "groups"}, "AGENTPLANE_ACTIONS_URL"},
-		{[]string{"session-dispatcher", "list"}, "AGENTPLANE_SESSIONS_URL"},
-		{[]string{"history", "get-session-summary", "session-id"}, "AGENTPLANE_HISTORY_URL"},
+		{[]string{"actions", "list"}, "AGENTPLANE_ACTIONS_URL"},
+		{[]string{"rpc", "sessions"}, "AGENTPLANE_SESSIONS_URL"},
+		{[]string{"rpc", "history"}, "AGENTPLANE_HISTORY_URL"},
 		{[]string{"notifications", "subscriptions"}, "AGENTPLANE_SESSIONS_URL"},
 		{[]string{"egress", "rules"}, "AGENTPLANE_EGRESS_GRPC_URL"},
 	}

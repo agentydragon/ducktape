@@ -12,6 +12,7 @@ go_library(
     deps = [
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/grpc/actionstatus",
+        "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
         "//agentplane/history_service:config_go_proto",
