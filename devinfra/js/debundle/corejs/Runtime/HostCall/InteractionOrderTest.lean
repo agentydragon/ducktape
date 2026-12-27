@@ -89,7 +89,28 @@ private def checkReentry : IO Unit := do
       throw (IO.userError "a forged callback ran or erased the host's entry effect")
   | _ => throw (IO.userError "the host called a function it was never handed")
 
+/-- The same intrinsic answers a primitive locally but must hand an opaque
+argument to the host, along with the original receiver and extra arguments. -/
+private def checkFallback : IO Unit := do
+  let world : World := {
+    σ := List HostEvent
+    init := []
+    step := hostEventWorld.step
+    talk := fun
+      | .host Array.isArrayHandle (.host "receiver") [.host "opaque", .prim (.str "extra")] false, events =>
+        (.done (.prim (.bool true)), events ++ [.enter])
+      | _, events => (.unknown "unexpected conversation", events) }
+  let invoke (v : Val) : M world Val :=
+    Machine.call 12 (.host Array.isArrayHandle) (.host "receiver") [v, .str "extra"]
+  let .ok (.bool false) s := invoke .null (initialState world 0 [])
+    | throw (IO.userError "expected a local array test")
+  let .ok (.bool true) t := invoke (.host "opaque") s
+    | throw (IO.userError "expected the host to answer for its object")
+  unless (show List HostEvent from t.world.state) == [.enter] do
+    throw (IO.userError "expected exactly one conversation")
+
 def main : IO Unit := do
+  checkFallback
   checkReentry
   unless preservesInteractionOrder do
     throw (IO.userError "the evaluator did not preserve property, host-call, and throw order")
