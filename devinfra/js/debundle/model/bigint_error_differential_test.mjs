@@ -15,6 +15,8 @@ const operations = [
   ["remainder", () => 42n % 0n, "RangeError", "Division by zero"],
   ["negative exponent", () => 2n ** -1n, "RangeError", "undefined must be positive"],
   ["unsigned right shift", () => 42n >>> 0n, "TypeError", "BigInts have no unsigned right shift, use >> instead"],
+  ["BigInt plus Number", () => 42n + 1, "TypeError", "Cannot mix BigInt and other types, use explicit conversions"],
+  ["Number minus BigInt", () => 1 - 42n, "TypeError", "Cannot mix BigInt and other types, use explicit conversions"],
 ];
 const native = operations.map(([name, fail, errorName, message]) => {
   const first = capture(fail);

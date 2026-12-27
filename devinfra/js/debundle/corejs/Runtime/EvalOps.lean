@@ -53,13 +53,15 @@ def objectAddition (op : BinOp) (x y : Val) : Bool :=
   ((x matches .obj _) || (y matches .obj _)) && op == .add
 
 /-- BigInt division or remainder by zero and negative exponents allocate
-RangeError; unsigned right shift allocates TypeError. Only the Node snapshot carries
+RangeError; unsigned right shift and mixed BigInt/Number arithmetic allocate
+TypeError. Only the Node snapshot carries
 verified message text; other snapshots keep it unobserved. -/
 def binaryUsesRealm (op : BinOp) (left right : Val) : Bool :=
   match op, left, right with
   | .div, .bigint _, .bigint 0 | .mod, .bigint _, .bigint 0 => true
   | .exp, .bigint _, .bigint exponent => exponent < 0
   | .ushr, .bigint _, .bigint _ => true
+  | op, .bigint _, .num _ | op, .num _, .bigint _ => !op.comparison
   | _, _, _ => false
 
 def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val) : M W Val :=
@@ -74,7 +76,10 @@ def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val)
       | _ => Error.raiseNative .range (.unobserved message)
     | .error (.error .type message) =>
       match W.errorRealm with
-      | some .node => Error.raiseNative .type "BigInts have no unsigned right shift, use >> instead"
+      | some .node =>
+        match left, right with
+        | .bigint _, .bigint _ => Error.raiseNative .type "BigInts have no unsigned right shift, use >> instead"
+        | _, _ => Error.raiseNative .type "Cannot mix BigInt and other types, use explicit conversions"
       | _ => Error.raiseNative .type (.unobserved message)
     | _ => lift result
   else lift result
