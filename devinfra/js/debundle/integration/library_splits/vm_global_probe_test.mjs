@@ -3,14 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
-import {
-  authoredArgs,
-  firstStatementModule,
-  hostFlags,
-  readHostFlags,
-  selectorsModule,
-  writeAuthoredSpec,
-} from "./authored_spec.mjs";
+import { authoredArgs, firstStatementModule, selectorsModule, writeAuthoredSpec } from "./authored_spec.mjs";
 import { entryGraph, nativeSource } from "./entry_graph.mjs";
 
 const absent = { optionalService: "absent" };
@@ -66,13 +59,13 @@ async function check(source, globals, expected, stop) {
   const before = original.observations;
   assert.equal(original.api.result, expected);
   writeFileSync(config, JSON.stringify(before.deployment));
-  const { host, args: flags } = readHostFlags(hostFlags({ builtins: ["ecmascript"], globals }));
+  const host = { builtins: ["ecmascript"], globals };
   const spec = writeAuthoredSpec(root, file, {
     owner: "marker",
     module: firstStatementModule(readFileSync(file, "utf8")),
     host,
   });
-  const args = authoredArgs(spec, file, out, ["--deployment", config, ...flags]);
+  const args = authoredArgs(spec, file, out, ["--deployment", config]);
   const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);

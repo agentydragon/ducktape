@@ -6,10 +6,10 @@ import { test } from "node:test";
 import { isArgumentsObject, isProxy } from "node:util/types";
 import { createContext, runInContext } from "node:vm";
 import { entryGraph, nativeSource, toStringCall, weakMapTag } from "./entry_graph.mjs";
-import { authoredArgs, firstStatementModule, hostFlags, readHostFlags, writeAuthoredSpec } from "./authored_spec.mjs";
+import { authoredArgs, firstStatementModule, writeAuthoredSpec } from "./authored_spec.mjs";
 
-const standardBuiltins = hostFlags({ builtins: ["ecmascript"] });
-const pageBuiltins = hostFlags({ builtins: ["ecmascript", "window"] });
+const standardBuiltins = { builtins: ["ecmascript"] };
+const pageBuiltins = { builtins: ["ecmascript", "window"] };
 const probe = `
   const inspect = Function.prototype.toString;
   export const result = inspect.call(Object.prototype.hasOwnProperty);
@@ -23,10 +23,10 @@ function input(source) {
   return file;
 }
 
-function move(file, deployment, expectedExit, promises = standardBuiltins) {
+function move(file, deployment, expectedExit, host = standardBuiltins, extra = []) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "native-move-"));
   const out = path.join(dir, "out");
-  const { host, args: flags } = readHostFlags(promises);
+  const flags = [...extra];
   const module = firstStatementModule(readFileSync(file, "utf8"));
   const spec = writeAuthoredSpec(dir, file, { owner: "inspect", module, host });
   if (deployment) {
@@ -96,13 +96,13 @@ test("profile mismatches fail before the reference run", () => {
     assert.match(verdict.reason, /exact pinned Node/);
     assert.equal(verdict.reference, undefined);
   }
-  const { verdict } = move(file, deployment, 1, hostFlags({ builtins: ["window"] }));
+  const { verdict } = move(file, deployment, 1, { builtins: ["window"] });
   assert.match(verdict.reason, /node_native_source conflicts with `window`/);
   assert.equal(verdict.reference, undefined);
 });
 
 test("the source observation alone supplies no bindings or string compilation", () => {
-  const missing = move(file, deployment, 1, []);
+  const missing = move(file, deployment, 1, null);
   assert.deepEqual(missing.verdict.reference.unansweredHostRef, { kind: "binding", name: "Function" });
   const compile = input('const make = Function; make("return this")();');
   assert.equal(move(compile, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
@@ -156,10 +156,10 @@ test("the standalone observations do not authorize the combined program", () => 
   const permit = "--reference-string-compilation";
   assert.equal(move(file, deployment, 1).verdict.reference.reason, "unimplemented host function %Function%");
   assert.equal(
-    move(file, undefined, 1, [...standardBuiltins, permit]).verdict.reference.reason,
+    move(file, undefined, 1, standardBuiltins, [permit]).verdict.reference.reason,
     missingSource("%Object.prototype.hasOwnProperty%")
   );
-  const { verdict } = move(file, deployment, 1, [...standardBuiltins, permit]);
+  const { verdict } = move(file, deployment, 1, standardBuiltins, [permit]);
   assert.match(verdict.reason, /node_native_source conflicts with --reference-string-compilation/);
   assert.equal(verdict.reference, undefined);
 });
@@ -192,8 +192,8 @@ test("the isolated VM requires its own permission, exact source and the built-in
     assert.match(verdict.reason, /node_isolated_vm requires/);
     assert.equal(verdict.reference, undefined);
   }
-  for (const flags of [[], pageBuiltins, [...standardBuiltins, "--reference-string-compilation"]]) {
-    const { verdict } = move(combined, vmProfile, 1, flags);
+  for (const [host, flags] of [[null], [pageBuiltins], [standardBuiltins, ["--reference-string-compilation"]]]) {
+    const { verdict } = move(combined, vmProfile, 1, host, flags);
     assert.match(verdict.reason, /node_isolated_vm/);
     assert.equal(verdict.reference, undefined);
   }
@@ -204,7 +204,7 @@ test("reference-only globals cannot augment a measured Node deployment", () => {
     ["--reference-fresh-global", "__cache"],
     ["--reference-absent-global", "navigator"],
   ]) {
-    const { verdict } = move(combined, vmProfile, 1, [...standardBuiltins, ...flags]);
+    const { verdict } = move(combined, vmProfile, 1, standardBuiltins, flags);
     assert.match(verdict.reason, /global observations require an isolated reference world/);
     assert.equal(verdict.reference, undefined);
   }
@@ -1363,10 +1363,12 @@ test("restoring an aliased intrinsic cannot authorize a temporary same-named rep
 // Only a fresh context may supply this observation. Check the actual
 // identifiers too. A script-level lexical need not be a global property.
 const loaderNames = ["exports", "module", "require"];
-const absentLoader = (names) =>
-  hostFlags({ builtins: ["ecmascript"], globals: Object.fromEntries(names.map((name) => [name, "absent"])) });
+const absentLoader = (names) => ({
+  builtins: ["ecmascript"],
+  globals: Object.fromEntries(names.map((name) => [name, "absent"])),
+});
 
-const loaderFlags = absentLoader(loaderNames);
+const loaderHost = absentLoader(loaderNames);
 
 function observeLoader(context, previous) {
   const vm = observeNodeVm(context, previous);
@@ -1428,7 +1430,7 @@ test("the isolated VM needs a separate observation for each ambient loader name"
     const { verdict } = move(file, deployment, 1, absentLoader(loaderNames.slice(0, i)));
     assert.equal(verdict.reference.reason, `typeof ${name}`);
   }
-  const { entry, verdict } = move(file, deployment, 0, loaderFlags);
+  const { entry, verdict } = move(file, deployment, 0, loaderHost);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeLoader });
   assert.ok(installed.modules.has("main/inspect.mjs"));
@@ -1443,18 +1445,18 @@ test("a loader type observation neither reads the value nor overrides a local bi
   `);
   const { api, observations } = await entryGraph(file, { observe: observeLoader });
   const { deployment } = observations;
-  const { entry } = move(file, deployment, 0, loaderFlags);
+  const { entry } = move(file, deployment, 0, loaderHost);
   assert.equal(api.result, "number");
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const direct = input("const read = () => exports; export const result = read();");
   await assert.rejects(entryGraph(direct), { name: "ReferenceError" });
-  assert.deepEqual(move(direct, deployment, 1, loaderFlags).verdict.reference.unansweredHostRef, {
+  assert.deepEqual(move(direct, deployment, 1, loaderHost).verdict.reference.unansweredHostRef, {
     kind: "binding",
     name: "exports",
   });
   const early = input("const marker = 1; export const result = typeof exports; let exports;");
   await assert.rejects(entryGraph(early), { name: "ReferenceError" });
-  const refused = move(early, deployment, 1, loaderFlags).verdict;
+  const refused = move(early, deployment, 1, loaderHost).verdict;
   assert.equal(refused.reference?.cause, "engine_error", refused.reason);
 });
 
@@ -1475,7 +1477,7 @@ test("temporary inherited bindings invalidate an isolated type observation befor
     `);
     const { api, observations } = await entryGraph(file, { observe: observeLoader });
     assert.equal(api.result, expected);
-    const { verdict } = move(file, observations.deployment, 1, loaderFlags);
+    const { verdict } = move(file, observations.deployment, 1, loaderHost);
     assert.equal(verdict.reference?.cause, "promise_violated", verdict.reason);
     assert.equal(verdict.reference.reason, "global_property_undefined:exports");
   }
@@ -1490,7 +1492,7 @@ test("an isolated type observation leaves unrelated keys writable and the global
   `);
   const { api, observations } = await entryGraph(safe, { observe: observeLoader });
   const { deployment } = observations;
-  const { entry } = move(safe, deployment, 0, loaderFlags);
+  const { entry } = move(safe, deployment, 0, loaderHost);
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const write = input(`
     const root = Function("return this")();
@@ -1499,7 +1501,7 @@ test("an isolated type observation leaves unrelated keys writable and the global
     delete root.exports;
   `);
   assert.equal((await entryGraph(write, { observe: observeLoader })).api.result, "number");
-  assert.match(move(write, deployment, 1, loaderFlags).verdict.reference.reason, /host value globalThis is written/);
+  assert.match(move(write, deployment, 1, loaderHost).verdict.reference.reason, /host value globalThis is written/);
 });
 
 test("only a global stated absent is guarded", async () => {

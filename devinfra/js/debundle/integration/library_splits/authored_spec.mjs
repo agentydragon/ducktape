@@ -2,19 +2,6 @@ import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parse } from "acorn";
 
-const HOST_SECTION = Symbol.for("debundle.integration.hostSection");
-
-export function hostFlags(section) {
-  return [{ [HOST_SECTION]: section }];
-}
-
-export function readHostFlags(flags) {
-  return {
-    host: flags.find((flag) => typeof flag === "object" && flag !== null && HOST_SECTION in flag)?.[HOST_SECTION],
-    args: flags.filter((flag) => typeof flag === "string"),
-  };
-}
-
 export function memberModule(...names) {
   return [
     "imports: []",
@@ -100,7 +87,7 @@ export function writeAuthoredSpec(directory, entry, { owner = "moved", module, h
     [
       "main_chunk_id: main",
       'inputs: { root: ".", js_list_path: "js-files.txt" }',
-      ...(host === undefined ? [] : [`host: ${JSON.stringify(host)}`]),
+      ...(host == null ? [] : [`host: ${JSON.stringify(host)}`]),
       "chunks:",
       "  main:",
       `    file: ${JSON.stringify(path.basename(entry))}`,
