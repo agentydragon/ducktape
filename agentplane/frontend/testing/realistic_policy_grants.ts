@@ -39,7 +39,7 @@ const definitions: [string, JsonValue[]][] = [
           actions: {
             environments: ["get", "list", "resume"],
             sessions: [
-              "cancel_input",
+              "cancel_dispatch",
               "create",
               "get_dispatch",
               "get_session",

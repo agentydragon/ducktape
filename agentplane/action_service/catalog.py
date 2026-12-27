@@ -21,7 +21,7 @@ SERVICE_PROFILE_PEERS_BY_GROUP: dict[str, dict[str, set[str]]] = {
                 "interrupt_turn",
                 "change_model",
                 "change_reasoning_effort",
-                "cancel_input",
+                "cancel_dispatch",
                 "get_session",
                 "list_sessions",
                 "get_dispatch",

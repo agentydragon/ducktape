@@ -9,10 +9,10 @@ const writesRequiringFullReview = new Set(["change_model", "change_reasoning_eff
 export const sessionNotificationFormatters: ReadonlyMap<string, ActionNotificationFormatter> = new Map([
   ["create", fixedActionNotification("Create Session")],
   ["submit_input", fixedActionNotification("Submit Session input")],
-  ["cancel_input", fixedActionNotification("Cancel Session input")],
+  ["cancel_dispatch", fixedActionNotification("Cancel Session command")],
   ["get_session", fixedActionNotification("Read Dispatcher Session")],
   ["list_sessions", fixedActionNotification("List Sessions")],
-  ["get_dispatch", fixedActionNotification("Read input delivery")],
+  ["get_dispatch", fixedActionNotification("Read command delivery")],
   ["interrupt_turn", fixedActionNotification("Interrupt Session turn")],
   ["change_model", fixedActionNotification("Change Session model")],
   ["change_reasoning_effort", fixedActionNotification("Change Session reasoning effort")],
