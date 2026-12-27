@@ -336,8 +336,8 @@ another transport. No per-Sandbox control Service is created.
 
 ### Rolling upgrade of Environment addresses
 
-1. Upgrade Runtime readers on all active and restartable Pod and VM images, including
-   Firecracker guests. Upgrade History ingress and the sampler's retained configuration reader
+1. Upgrade Runtime readers on all active and restartable Pod and KubeVirt images.
+   Upgrade History ingress and the sampler's retained configuration reader
    before switching either writer. Include recovery starts and retained checkpoints in this
    inventory. An old Runtime requires the old launch and executor fields.
 2. Enable the controller writer only when launch readers accept the control URI. The URI is
