@@ -460,11 +460,10 @@ func TestRetainedClaimsMountAndSurviveTeardown(t *testing.T) {
 	if pod == nil {
 		t.Fatal(getEnvironment(t, r).Status)
 	}
-	runtime := getRuntimePVC(t, c)
-	if runtime == nil {
-		t.Fatal("a Sandbox on a HarnessStore has no Runtime claim of its own")
+	if getRuntimePVC(t, c) != nil {
+		t.Fatal("unexpected Runtime claim alongside retained volumes")
 	}
-	for _, claim := range []*corev1.PersistentVolumeClaim{state, workspace, runtime} {
+	for _, claim := range []*corev1.PersistentVolumeClaim{state, workspace} {
 		if !slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
 			return v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claim.Name
 		}) {
@@ -482,9 +481,6 @@ func TestRetainedClaimsMountAndSurviveTeardown(t *testing.T) {
 		if err := c.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: pvc.Name}, pvc); err != nil || !pvc.DeletionTimestamp.IsZero() {
 			t.Fatalf("retained claim %s: %v", pvc.Name, err)
 		}
-	}
-	if getRuntimePVC(t, c) != nil {
-		t.Fatal("the Runtime claim outlived its Sandbox")
 	}
 }
 

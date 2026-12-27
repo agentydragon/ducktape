@@ -64,10 +64,10 @@ async def test_dispatcher_get_session_requires_workload_certificate(gateway_serv
         dial(gateway_service.target, channel_credentials=gateway_service.channel_credentials()) as anonymous,
     ):
         with pytest.raises(grpc.aio.AioRpcError) as absent_session:
-            await session_dispatcher_pb2_grpc.SessionDispatcherStub(app).GetSession(request, timeout=10)
+            await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(app).GetSession(request, timeout=10)
         assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
         with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
-            await session_dispatcher_pb2_grpc.SessionDispatcherStub(anonymous).GetSession(request, timeout=10)
+            await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(anonymous).GetSession(request, timeout=10)
         assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
 
 
@@ -90,7 +90,7 @@ async def test_workload_listener_requires_svid_and_refuses_bearer(
         )
         async with grpc.aio.secure_channel(gateway_service.target, credentials) as channel:
             metadata = (("authorization", f"Bearer {token}"),) if token is not None else ()
-            await session_dispatcher_pb2_grpc.SessionDispatcherStub(channel).ListSessions(
+            await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel).ListSessions(
                 session_dispatcher_pb2.ListSessionsRequest(), metadata=metadata, timeout=10
             )
 

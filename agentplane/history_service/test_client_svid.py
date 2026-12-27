@@ -30,7 +30,7 @@ class _Stream:
 
 
 async def test_history_unary_and_watch_send_no_bearer_for_service_svid(monkeypatch: pytest.MonkeyPatch) -> None:
-    unary = AsyncMock(return_value=history_service_pb2.SessionSummary())
+    unary = AsyncMock(return_value=history_service_pb2.GetSessionSummaryResponse())
     stream = _Stream()
     watch = Mock(return_value=stream)
     stub = type("Stub", (), {"GetSessionSummary": unary, "WatchSessionSummaries": watch})()

@@ -216,7 +216,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	if err != nil {
 		return err
 	}
-	methods[session_ingresspb.NativeJournalPlacement_TransferSealed_FullMethodName] = placementRule
+	methods[session_ingresspb.NativeJournalPlacementService_TransferSealed_FullMethodName] = placementRule
 	// Runner writes resolve a live workload SVID; central sampler writes use their exact service actor.
 	pushRule := auth.AnySubject(svids)
 	if sampler := ingressSettings.GetSamplerServiceActor(); sampler != "" {
@@ -224,8 +224,8 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		if err != nil {
 			return fmt.Errorf("configure Sampler journal maintenance caller: %w", err)
 		}
-		methods[session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName] = maintenance
-		methods[session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName] = maintenance
+		methods[session_ingresspb.SamplerJournalRetentionService_GetProtection_FullMethodName] = maintenance
+		methods[session_ingresspb.SamplerJournalRetentionService_ProtectPrefix_FullMethodName] = maintenance
 		if pushRule, err = pushRule.AllowServiceCallers([]string{sampler}); err != nil {
 			return fmt.Errorf("configure sampler service caller: %w", err)
 		}
@@ -265,13 +265,13 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
-	session_ingresspb.RegisterNativeJournalPlacementServer(server, &ingress.NativeJournalPlacement{
+	session_ingresspb.RegisterNativeJournalPlacementServiceServer(server, &ingress.NativeJournalPlacement{
 		History: ingressHistory, RequestTimeout: c.requestTimeout(),
 	})
-	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &ingress.SamplerJournalRetention{
+	session_ingresspb.RegisterSamplerJournalRetentionServiceServer(server, &ingress.SamplerJournalRetention{
 		History: ingressHistory, RequestTimeout: c.requestTimeout(), AllowProtect: ingressSettings.GetAllowSamplerProtection(),
 	})
-	var placement dispatcherpb.JournalAuthorizationClient
+	var placement dispatcherpb.JournalAuthorizationServiceClient
 	if cfg := c.settings.GetJournalPlacement(); cfg != nil {
 		tls := peertls.ClientTLSFromConfig(cfg.GetTls())
 		if tls == nil || tls.ServerURI != peertls.SessionDispatcherURI {
@@ -285,7 +285,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 			return err
 		}
 		defer conn.Close()
-		placement = dispatcherpb.NewJournalAuthorizationClient(conn)
+		placement = dispatcherpb.NewJournalAuthorizationServiceClient(conn)
 	}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
 		Placement:           placement,

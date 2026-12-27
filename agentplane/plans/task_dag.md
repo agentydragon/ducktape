@@ -808,9 +808,9 @@ coding Session.
 
 ### `RUNTIME_STATE_EXPOSURE_DESIGN` — which processes see which Runtime and harness state
 
-**Unscheduled decision (operator, 2026-12-17).** The isolated Pod executor mounts
-neither state nor Runtime. Claude tools in `environment-runtime` can read and write `/state` and `/runtime`,
-including journals, both COSI stores, `CODEX_HOME` and every Session's Claude config. Claude
+**Unscheduled decision (operator, 2026-12-17).** The isolated Pod executor mounts the
+workspace and cannot access the state claim. Claude tools in `environment-runtime` can read
+and write `/state`, including journals, the COSI store, `CODEX_HOME` and every Session's Claude config. Claude
 Sessions and the shared Codex app-server see sibling state. Guest homes also sit on `/state`.
 
 Choose whether to route Claude tools through the executor, give harnesses private mount
@@ -1567,7 +1567,7 @@ This gates neither Sandbox ownership nor the workspace layout contract. Moving d
 
 **Deferred until `STATE_VOLUME_BLOCK` is active and old workloads are gone.** Verify Pod and VM
 persistence first. Remove only obsolete state mounts, UID workarounds, template paths, tests and
-docs. Preserve other virtiofs users, including the Runtime claim. Any data drops need a separate cutoff PR.
+docs. Preserve other virtiofs users, including the credential mounts. Any data drops need a separate cutoff PR.
 
 ### `VOLUME_LAYOUT_CONVERSION` — explicit offline volume conversion
 
@@ -1588,7 +1588,7 @@ affinity. Keep other users of the template unchanged. [Moving data](#workspace_n
 
 **Unscheduled, operator 2026-10-13 PDT.** Allow an explicit template or Pod/VM kind change in
 the app only while suspended. Before replacing the workload, reject incompatible retained
-[state, Runtime and workspace layouts](../controlplane/environments/docs/sandbox_storage.md). Preserve compatible volumes and
+[state and workspace layouts](../controlplane/environments/docs/sandbox_storage.md). Preserve compatible volumes and
 keep the preset label accurate. No dependency on `VOLUME_LAYOUT_CONVERSION`.
 
 ### `WORKSPACE_NODE_PORTABILITY` — move a workspace between nodes

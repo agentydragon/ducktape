@@ -39,7 +39,7 @@ func TestSessionListOmitsAuthorizationMetadataWithoutBearerConfiguration(t *test
 	for _, asJSON := range []bool{true, false} {
 		fixture := &sessionListFixture{}
 		server := fixture.newServer()
-		dispatcherpb.RegisterSessionDispatcherServer(server, fixture)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, fixture)
 		address := grpcserver.Serve(t, server)
 		env := map[string]string{
 			"AGENTPLANE_SESSIONS_URL": "http://" + address,
@@ -74,7 +74,7 @@ func TestSessionListOmitsAuthorizationMetadataWithoutBearerConfiguration(t *test
 }
 
 type sessionListFixture struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	unaryLog
 }
 
@@ -89,7 +89,7 @@ func (f *sessionListFixture) ListSessions(_ context.Context, _ *dispatcherpb.Lis
 }
 
 type createSessionFixture struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	unaryLog
 	createErr error
 }
@@ -108,7 +108,7 @@ func (f *createSessionFixture) CreateSession(_ context.Context, request *dispatc
 func sessionCreateEndpoint(t *testing.T, fixture *createSessionFixture) string {
 	t.Helper()
 	server := fixture.newServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, fixture)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, fixture)
 	return "http://" + grpcserver.Serve(t, server)
 }
 

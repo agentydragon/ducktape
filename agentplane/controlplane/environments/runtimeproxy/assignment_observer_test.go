@@ -83,10 +83,10 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 		t.Fatalf("authenticated assignment: %v", err)
 	}
 	gateway := NewGatewayProxy(observer)
-	client := environmentruntimepb.NewGatewayLifecycleClient(serveServer(t, server, gateway.RegisterGateway))
+	client := environmentruntimepb.NewGatewayLifecycleServiceClient(serveServer(t, server, gateway.RegisterGateway))
 	ctx, cancel := context.WithTimeout(f.callerContext(peertls.SandboxControllerURI), 5*time.Second)
 	defer cancel()
-	pin := &environmentruntimepb.GatewayLifecycleObserveRequest{
+	pin := &environmentruntimepb.GatewayLifecycleServiceObserveRequest{
 		EnvironmentUid: uid, IncarnationUid: assignment.IncarnationUid, ExpectedPeerUri: assignment.ExpectedPeerUri,
 		Host: host, BootId: "old-boot",
 	}

@@ -538,7 +538,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 dispatch = await succeeded("sessions", "get_dispatch", command_id=command_id)
                 assert dispatch["dispatch"]["session_id"] == child
                 summary = await succeeded("history", "get_session_summary", session_id=child)
-                assert summary["session_id"] == child
+                assert summary["summary"]["session_id"] == child
                 expected.append(answer)
                 inputs.append((child_input, command_id))
                 listed = await list_turns(child)

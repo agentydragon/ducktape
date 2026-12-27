@@ -19,7 +19,7 @@ from agentplane.testing.tls import issue_leaf, make_ca
 # gazelle:include_dep @pypi//protobuf
 
 
-class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
+class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServiceServicer):
     def __init__(self) -> None:
         self.requests: list[session_dispatcher_pb2.SubmitInputRequest] = []
         self.failure: grpc.StatusCode | None = None
@@ -88,7 +88,7 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
 async def dispatcher() -> AsyncIterator[tuple[Dispatcher, SessionDispatcherClient]]:
     backend = Dispatcher()
     server = grpc.aio.server()
-    session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(backend, server)
+    session_dispatcher_pb2_grpc.add_SessionDispatcherServiceServicer_to_server(backend, server)
     async with (
         serving(server, "127.0.0.1:0", grace_s=0) as port,
         SessionDispatcherClient.connect(f"127.0.0.1:{port}", request_timeout_s=5) as client,
@@ -149,7 +149,7 @@ async def test_native_client_verifies_tls_through_a_port_forward(tmp_path: Path)
     certificate, key = issue_leaf(ca, "localhost", tmp_path)
     backend = Dispatcher()
     server = grpc.aio.server()
-    session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(backend, server)
+    session_dispatcher_pb2_grpc.add_SessionDispatcherServiceServicer_to_server(backend, server)
     port = server.add_secure_port(
         "127.0.0.1:0", grpc.ssl_server_credentials([(key.read_bytes(), certificate.read_bytes())])
     )

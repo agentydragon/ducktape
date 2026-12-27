@@ -39,10 +39,7 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Select an Environment by UID.
-  // The agentplane CLI in running Sandboxes decodes the bare descriptor.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
+  rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse) {
     option (agentplane.proto.action) = {
       effect: READ
       legacy_name: "get"
@@ -51,10 +48,7 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Discovers a live, caller-visible Environment by name. Use the returned UID for exact requests.
-  // The agentplane CLI in running Sandboxes decodes the bare descriptor.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetEnvironmentByName(GetEnvironmentByNameRequest) returns (EnvironmentDescriptor) {
+  rpc GetEnvironmentByName(GetEnvironmentByNameRequest) returns (GetEnvironmentByNameResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
@@ -116,16 +110,10 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Direct Environment managers only. Each Volume has its own storage request.
-  // The agentplane CLI in running Sandboxes decodes the bare Volume.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc CreateVolume(CreateVolumeRequest) returns (Volume) {
+  rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // The agentplane CLI in running Sandboxes decodes the bare Volume.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetVolume(GetVolumeRequest) returns (Volume) {
+  rpc GetVolume(GetVolumeRequest) returns (GetVolumeResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
@@ -297,6 +285,10 @@ message GetEnvironmentRequest {
   string environment_uid = 3 [(buf.validate.field).string.min_len = 1];
 }
 
+message GetEnvironmentResponse {
+  EnvironmentDescriptor environment = 1;
+}
+
 message WatchEnvironmentResourcesRequest {
   string environment_uid = 3;
 }
@@ -311,6 +303,10 @@ message WatchEnvironmentIdentityRecordRequest {
 
 message GetEnvironmentByNameRequest {
   string name = 1;
+}
+
+message GetEnvironmentByNameResponse {
+  EnvironmentDescriptor environment = 1;
 }
 
 message GetRuntimeDiagnosticsRequest {
@@ -683,7 +679,7 @@ message EnvironmentTemplate {
   string name = 1;
   string uid = 2;
   // A `EnvironmentTemplateSpec` (agentplane/controlplane/environments/templatespec) as JSON: exactly one of `pod` or `vm`, its
-  // `stateVolume`, a `runtimeVolume` (optional only for `pod`) and an optional `workspaceVolume`. Unknown fields are refused.
+  // `stateVolume` and an optional `workspaceVolume`. Unknown fields are refused.
   google.protobuf.Struct spec = 3;
 }
 
@@ -738,7 +734,9 @@ message Volume {
   bool deleting = 8;
 }
 
+message CreateVolumeResponse { Volume volume = 1; }
 message GetVolumeRequest { string uid = 1; }
+message GetVolumeResponse { Volume volume = 1; }
 message ListVolumesRequest { string after_uid = 1; }
 message ListVolumesResponse {
   repeated Volume volumes = 1;

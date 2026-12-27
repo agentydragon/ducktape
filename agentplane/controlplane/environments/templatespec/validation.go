@@ -27,45 +27,29 @@ func ClaimMode(spec corev1.PersistentVolumeClaimSpec) corev1.PersistentVolumeMod
 	return *spec.VolumeMode
 }
 
-// ValidateTemplateSpec checks what a template must hold to start a Sandbox: exactly one of Pod or VM,
-// and state, Runtime and workspace volumes whose layouts that kind can attach. It returns a TemplateInvalidError or a
+// ValidateTemplateSpec checks what a template must hold to start an Environment: exactly one of Pod or VM,
+// and state and workspace volumes whose layouts that kind can attach. It returns a TemplateInvalidError or a
 // VolumeLayoutError.
 func ValidateTemplateSpec(spec *EnvironmentTemplateSpec) error {
-	kinds := 0
-	for _, set := range []bool{spec.Pod != nil, spec.VM != nil} {
-		if set {
-			kinds++
-		}
-	}
-	if kinds != 1 {
+	if (spec.Pod == nil) == (spec.VM == nil) {
 		return &TemplateInvalidError{Message: "must set exactly one of pod or vm"}
 	}
-	if err := validateRetainedVolume(spec, "state", spec.StateVolume); err != nil {
+	if err := validateStateVolume(spec.StateVolume); err != nil {
 		return err
-	}
-	if runtime := spec.RuntimeVolume; runtime != nil {
-		if err := validateRetainedVolume(spec, "Runtime", *runtime); err != nil {
-			return err
-		}
-		if runtime.Name == spec.StateVolume.Name {
-			return layoutMismatch("Runtime volume name conflicts with the state volume")
-		}
-	} else if spec.Pod == nil {
-		return layoutMismatch("VM templates require a Runtime volume")
 	}
 	return validateWorkspace(spec)
 }
 
-func validateRetainedVolume(spec *EnvironmentTemplateSpec, role string, volume StateVolume) error {
+func validateStateVolume(volume StateVolume) error {
 	if volume.Name == "" {
-		return layoutMismatch(role + " volume name is empty")
+		return layoutMismatch("state volume name is empty")
 	}
 	layout := volume.Layout
 	if ClaimMode(volume.Claim) != corev1.PersistentVolumeFilesystem {
-		return layoutMismatch(role + " volume requires a Filesystem claim")
+		return layoutMismatch("state volume requires a Filesystem claim")
 	}
 	if layout.Type != DirectoryTree || layout.Filesystem != "" {
-		return layoutMismatch("Pod and VM " + role + " volumes require DirectoryTree")
+		return layoutMismatch("Pod and VM state volumes require DirectoryTree")
 	}
 	return nil
 }
@@ -75,8 +59,8 @@ func validateWorkspace(spec *EnvironmentTemplateSpec) error {
 	if w == nil {
 		return nil
 	}
-	if w.Name == "" || w.Name == spec.StateVolume.Name || (spec.RuntimeVolume != nil && w.Name == spec.RuntimeVolume.Name) {
-		return layoutMismatch("workspace volume name is empty or conflicts with the state or Runtime volume")
+	if w.Name == "" || w.Name == spec.StateVolume.Name {
+		return layoutMismatch("workspace volume name is empty or conflicts with the state volume")
 	}
 	switch w.Layout.Type {
 	case DirectoryTree:

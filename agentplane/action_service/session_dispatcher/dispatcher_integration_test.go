@@ -137,7 +137,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(append(served.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, recording)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, recording)
 	serverAddr := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
 	connection, err := workloadgrpc.DialDelegated(serverAddr, 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
@@ -151,8 +151,8 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = appConnection.Close() })
-	app := dispatcherpb.NewSessionDispatcherClient(appConnection)
-	executor, err := NewExecutor(serviceexec.Peers{Dispatcher: dispatcherpb.NewSessionDispatcherClient(connection)}, serviceexec.Peers{}, time.Second)
+	app := dispatcherpb.NewSessionDispatcherServiceClient(appConnection)
+	executor, err := NewExecutor(serviceexec.Peers{Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(connection)}, serviceexec.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

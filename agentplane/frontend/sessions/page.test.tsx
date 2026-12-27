@@ -49,7 +49,7 @@ import {
   BatchGetDispatchesResponse_ResultSchema,
   ListSessionDispatchesResponseSchema,
   DeliveryState,
-  SessionDispatcher,
+  SessionDispatcherService,
   type Dispatch,
   DispatchSchema,
   type DispatchWorksetSchema,
@@ -155,7 +155,7 @@ let inventoryDrops = false;
 let sharedFeed: FeedStatus = FeedStatus.ACTIVE;
 let sharedThread: ThreadViewInit = {};
 let inventoryWatches: ServedRpcWatch<typeof EnvironmentService.method.watchEnvironments>[];
-let mailboxWatches: ServedRpcWatch<typeof SessionDispatcher.method.watchMailboxStatus>[];
+let mailboxWatches: ServedRpcWatch<typeof SessionDispatcherService.method.watchMailboxStatus>[];
 const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
   grafanaBaseUrl: "https://grafana.test.invalid",
   tempoDatasourceUid: "tempo-test",
@@ -164,7 +164,7 @@ const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
 let traceSearchSettings: TraceSearch | null = TRACE_SEARCH_SETTINGS;
 let langfuseSearchSettings: LangfuseSearch | null = LANGFUSE_SEARCH_SETTINGS;
 // The Dispatcher watches the page opened, which a test answers itself.
-let dispatchWatches: ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>[] = [];
+let dispatchWatches: ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>[] = [];
 let sendWorksetOnOpen: boolean;
 let threadRows: ThreadView[] | null = null;
 let noticeInboxes: Array<{ inboxId: string; sessionId: string; queued: number; unacknowledged: number }> = [];
@@ -280,7 +280,7 @@ beforeEach(async () => {
   for (const operation of [submitInput, changeModel, changeReasoningEffort, interruptTurn]) {
     vi.mocked(operation).mockReturnValue(new Promise(() => {}));
   }
-  const mailboxRoute = rpcWatchRoute(SessionDispatcher.method.watchMailboxStatus, (watch) => {
+  const mailboxRoute = rpcWatchRoute(SessionDispatcherService.method.watchMailboxStatus, (watch) => {
     const notice = noticeInboxes.find((item) => item.sessionId === watch.request.sessionId);
     watch.send({
       frame: {
@@ -305,7 +305,7 @@ beforeEach(async () => {
     sessions: dispatcherSnapshotThreads,
     historical: () => threadRows ?? [],
   });
-  const dispatchRoute = rpcWatchRoute(SessionDispatcher.method.watchDispatches, (watch) => {
+  const dispatchRoute = rpcWatchRoute(SessionDispatcherService.method.watchDispatches, (watch) => {
     const worksetSession = watch.request.worksetSessionId;
     if (worksetSession && sendWorksetOnOpen)
       watch.send({
@@ -335,8 +335,8 @@ beforeEach(async () => {
         batchGetAcknowledgements(request, signal)
       ),
       rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (request) => listAcknowledgements(request)),
-      rpcRoute(SessionDispatcher.method.listSubscriptions, () => ({ subscriptions: [] })),
-      rpcRoute(SessionDispatcher.method.batchGetDispatches, (request) => {
+      rpcRoute(SessionDispatcherService.method.listSubscriptions, () => ({ subscriptions: [] })),
+      rpcRoute(SessionDispatcherService.method.batchGetDispatches, (request) => {
         receiptBatchRequests.push(request);
         const sessionId = request.sessionId || THREAD.metadata.threadId;
         const results = request.commandIds.map((commandId) => {
@@ -352,7 +352,7 @@ beforeEach(async () => {
             result: { case: "dispatch", value: receipt },
           });
         });
-        return create(SessionDispatcher.method.batchGetDispatches.output, { results });
+        return create(SessionDispatcherService.method.batchGetDispatches.output, { results });
       }),
     ])
   );
@@ -1648,7 +1648,7 @@ function dispatchReceipt(
   });
 }
 
-async function openedWatch(): Promise<ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>> {
+async function openedWatch(): Promise<ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>> {
   return vi.waitFor(() => {
     const watch = dispatchWatches.find(({ request }) => request.filter?.commandIds.length);
     if (!watch) throw new Error("No command-ID Dispatcher watch");
@@ -1663,7 +1663,7 @@ function worksetFrame({
   workset: MessageInitShape<typeof DispatchWorksetSchema>;
   resumeToken: string;
 }) {
-  return create(SessionDispatcher.method.watchDispatches.output, {
+  return create(SessionDispatcherService.method.watchDispatches.output, {
     frame: { case: "workset", value: workset },
     resumeToken,
   });
@@ -1681,8 +1681,8 @@ async function sendDispatches(rows: Dispatch[]): Promise<void> {
 }
 
 function selectedWorksetWatch(
-  previous?: ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>
-): Promise<ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>> {
+  previous?: ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>
+): Promise<ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>> {
   return vi.waitFor(() => {
     const watch = dispatchWatches.find(
       ({ request, signal }) => request.worksetSessionId === THREAD.metadata.threadId && !signal.aborted
@@ -1968,7 +1968,7 @@ function issueReceipt(commandId: string, receiptVersion: bigint, reason = "Deliv
 }
 
 async function showIssues(
-  watch: ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>,
+  watch: ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>,
   ...recentIssues: Array<ReturnType<typeof issueReceipt>>
 ) {
   await act(async () => {

@@ -41,10 +41,10 @@ func (a *commands) summaryCommand() *cobra.Command {
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			if response == nil {
-				return invocation.InvalidResponse("GetSessionSummary returned no response")
+			if response.GetSummary() == nil {
+				return invocation.InvalidResponse("GetSessionSummary returned no summary")
 			}
-			return display(a, response)
+			return display(a, response.GetSummary())
 		}),
 	}
 }

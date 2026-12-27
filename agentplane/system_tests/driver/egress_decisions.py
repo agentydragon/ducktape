@@ -16,7 +16,7 @@ from agentplane.system_tests.driver.tls import service_svid_credentials
 
 
 @asynccontextmanager
-async def watch_client(cluster: Cluster, *, svid_secret: str) -> AsyncIterator[rpc.EgressAdminAsyncStub]:
+async def watch_client(cluster: Cluster, *, svid_secret: str) -> AsyncIterator[rpc.EgressAdminServiceAsyncStub]:
     """Read decisions over mTLS as the service identity in `svid_secret`."""
     credentials = await service_svid_credentials(cluster, svid_secret)
     async with (
@@ -25,15 +25,15 @@ async def watch_client(cluster: Cluster, *, svid_secret: str) -> AsyncIterator[r
             target, channel_credentials=credentials, server_name=f"egress-admin.{cluster.namespace}.svc.cluster.local"
         ) as channel,
     ):
-        stub: rpc.EgressAdminAsyncStub = rpc.EgressAdminStub(channel)
+        stub: rpc.EgressAdminServiceAsyncStub = rpc.EgressAdminServiceStub(channel)
         yield stub
 
 
-async def snapshot_exact_identity(stub: rpc.EgressAdminAsyncStub, identity_uid: str) -> list[pb.Decision]:
+async def snapshot_exact_identity(stub: rpc.EgressAdminServiceAsyncStub, identity_uid: str) -> list[pb.Decision]:
     return await _snapshot(stub, pb.DecisionFilter(identity_uid=identity_uid))
 
 
-async def _snapshot(stub: rpc.EgressAdminAsyncStub, decision_filter: pb.DecisionFilter) -> list[pb.Decision]:
+async def _snapshot(stub: rpc.EgressAdminServiceAsyncStub, decision_filter: pb.DecisionFilter) -> list[pb.Decision]:
     """The retained window: the watch's opening upserts through its first caught_up."""
     stream = stub.WatchDecisions(pb.WatchDecisionsRequest(filter=decision_filter))
     try:

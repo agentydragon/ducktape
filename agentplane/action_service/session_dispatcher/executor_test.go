@@ -168,7 +168,7 @@ func TestAnIdentityCallersRequestIsDelegatedAsItsIdentity(t *testing.T) {
 }
 
 type serviceProfileBackend struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	command *dispatcherpb.ChangeModelRequest
 }
 
@@ -180,10 +180,10 @@ func (b *serviceProfileBackend) ChangeModel(_ context.Context, request *dispatch
 func TestServiceProfileDispatchesBySessionWithoutEnvironment(t *testing.T) {
 	backend := &serviceProfileBackend{}
 	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	conn := grpcserver.ConnectInMemory(t, server)
 	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-		Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn),
+		Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(conn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +249,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 
 func TestExecutorOffersOnlySessionActions(t *testing.T) {
 	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-		Dispatcher: dispatcherpb.NewSessionDispatcherClient(nil),
+		Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(nil),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -284,7 +284,7 @@ func TestExecutorOffersOnlySessionActions(t *testing.T) {
 }
 
 type observationClient struct {
-	readspb.GitHubObservationsClient
+	readspb.GitHubObservationsServiceClient
 	calls int
 }
 

@@ -98,7 +98,9 @@ def test_staging_catalog_and_presets_use_rendered_templates(staging_manifests: l
 def test_staging_pod_templates_offer_local_ssd_for_new_claims(staging_manifests: list[dict[str, Any]]) -> None:
     hdd = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)["spec"]["forProvider"]
     ssd = find_resource(staging_manifests, "EnvironmentTemplate", staging.SSD_POD_TEMPLATE)["spec"]["forProvider"]
-    for volume in ("stateVolume", "runtimeVolume", "workspaceVolume"):
+    assert "runtimeVolume" not in hdd
+    assert "runtimeVolume" not in ssd
+    for volume in ("stateVolume", "workspaceVolume"):
         assert hdd[volume]["claim"]["storageClassName"] == "piraeus-hdd-local"
         assert ssd[volume] == {
             **hdd[volume],
@@ -144,7 +146,8 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     executor_mounts = {mount["mountPath"]: mount["name"] for mount in executor["volumeMounts"]}
     # Runtime and harness state (journals, CODEX_HOME, Claude config) stays out of reach of commands.
     assert runner_mounts["/state"] == "state"
-    assert runner_mounts[config["runtime_dir"]] == "runtime"
+    assert config["runtime_dir"] == "/runtime"  # Older runners still validate the path on restart.
+    assert "/runtime" not in runner_mounts
     assert {"state", "runtime"}.isdisjoint(executor_mounts.values())
     for path in (
         "/state/workspaces",

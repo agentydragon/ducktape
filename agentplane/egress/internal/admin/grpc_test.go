@@ -88,7 +88,7 @@ func followOnTicks(ticks <-chan []uuid.UUID, settled chan<- struct{}) fakeChange
 	}
 }
 
-func serveGRPC(t *testing.T, options ServiceOptions) (egressadminpb.EgressAdminClient, *Service) {
+func serveGRPC(t *testing.T, options ServiceOptions) (egressadminpb.EgressAdminServiceClient, *Service) {
 	t.Helper()
 	service := NewService(options)
 	methods, err := Methods([]string{peertls.AppURI})
@@ -96,9 +96,9 @@ func serveGRPC(t *testing.T, options ServiceOptions) (egressadminpb.EgressAdminC
 		t.Fatal(err)
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, func(server *grpc.Server) {
-		egressadminpb.RegisterEgressAdminServer(server, service)
+		egressadminpb.RegisterEgressAdminServiceServer(server, service)
 	}, peertls.AppURI)
-	return egressadminpb.NewEgressAdminClient(grpcmethods.AsCaller(connection, peertls.AppURI)), service
+	return egressadminpb.NewEgressAdminServiceClient(grpcmethods.AsCaller(connection, peertls.AppURI)), service
 }
 
 func ofSubject(namespace, name string) *egressadminpb.DecisionFilter {
@@ -121,10 +121,10 @@ func TestEveryRPCAdmitsOnlyAllowedCallers(t *testing.T) {
 		t.Fatal(err)
 	}
 	register := func(server *grpc.Server) {
-		egressadminpb.RegisterEgressAdminServer(server, egressadminpb.UnimplementedEgressAdminServer{})
+		egressadminpb.RegisterEgressAdminServiceServer(server, egressadminpb.UnimplementedEgressAdminServiceServer{})
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.EgressProxyURI, methods, register, peertls.AppURI, peertls.GitHubObserverURI)
-	for _, method := range grpcmethods.Of(egressadminpb.EgressAdmin_ServiceDesc) {
+	for _, method := range grpcmethods.Of(egressadminpb.EgressAdminService_ServiceDesc) {
 		t.Run(method.Name, func(t *testing.T) {
 			// The stand-in servicer answers Unimplemented to a call the policy admitted.
 			for _, test := range []struct {

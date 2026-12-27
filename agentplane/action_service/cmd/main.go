@@ -488,7 +488,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	var orchestrationEnvironment environmentpb.EnvironmentServiceClient
-	var orchestrationDispatcher dispatcherpb.SessionDispatcherClient
+	var orchestrationDispatcher dispatcherpb.SessionDispatcherServiceClient
 	if c.settings.GetSessionDispatcher() != nil {
 		dispatcher, err := dial(c.settings.GetSessionDispatcher())
 		if err != nil {
@@ -504,7 +504,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			defer environmentConnection.Close()
 		}
 		orchestrationEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConnection)
-		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherClient(dispatcher)
+		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherServiceClient(dispatcher)
 	}
 	profilePeers := serviceexec.Peers{}
 	if c.serviceProfileRequirements().Environment {
@@ -521,7 +521,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial service-principal Session Dispatcher: %w", err)
 		}
 		defer conn.Close()
-		profilePeers.Dispatcher = dispatcherpb.NewSessionDispatcherClient(conn)
+		profilePeers.Dispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
 	}
 	if c.settings.GetSessionServiceHistory() != nil {
 		conn, err := dial(c.settings.GetSessionServiceHistory())
@@ -538,7 +538,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated Session Dispatcher: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.Dispatcher = dispatcherpb.NewSessionDispatcherClient(conn)
+		callerPeers.Dispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
 		if c.settings.GetEnvironmentService() == nil {
 			callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
 		}
@@ -568,7 +568,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		callerPeers.Threads = threadspb.NewThreadServiceClient(conn)
 	}
 	var visibility policies.ObserverVisibility
-	var hintClient readspb.GitHubHintsClient
+	var hintClient readspb.GitHubHintsServiceClient
 	var hints githubHints
 	if peer := c.settings.GetGithubObserver(); peer != nil {
 		conn, err := dial(peer)
@@ -576,10 +576,10 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("GitHub Observer: %w", err)
 		}
 		defer conn.Close()
-		visibility.Client = readspb.NewGitHubReadsClient(conn)
-		hintClient = readspb.NewGitHubHintsClient(conn)
+		visibility.Client = readspb.NewGitHubReadsServiceClient(conn)
+		hintClient = readspb.NewGitHubHintsServiceClient(conn)
 		hints = make(githubHints, 1)
-		callerPeers.Observations = readspb.NewGitHubObservationsClient(conn)
+		callerPeers.Observations = readspb.NewGitHubObservationsServiceClient(conn)
 	}
 	native, err := serviceExecutors(c.actionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
 	if err != nil {

@@ -188,10 +188,10 @@ func ReadExact(ctx context.Context, client environmentpb.EnvironmentServiceClien
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)
 	}
-	if !matchesExactTarget(response, target) {
+	if !matchesExactTarget(response.GetEnvironment(), target) {
 		return nil, invocation.InvalidResponse("GetEnvironment returned an incomplete or different target")
 	}
-	return response, nil
+	return response.GetEnvironment(), nil
 }
 
 func LookupByName(ctx context.Context, client environmentpb.EnvironmentServiceClient, name string) (*environmentpb.EnvironmentDescriptor, error) {
@@ -199,10 +199,11 @@ func LookupByName(ctx context.Context, client environmentpb.EnvironmentServiceCl
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)
 	}
-	if response.GetName() != name || response.GetUid() == "" {
+	environment := response.GetEnvironment()
+	if environment.GetName() != name || environment.GetUid() == "" {
 		return nil, invocation.InvalidResponse("GetEnvironmentByName returned an incomplete or different target")
 	}
-	return response, nil
+	return environment, nil
 }
 
 func (a *commands) showEnvironmentPage(response *environmentpb.ListEnvironmentsResponse) error {

@@ -13,7 +13,7 @@ type Visibility interface {
 }
 
 type ObserverVisibility struct {
-	Client readspb.GitHubReadsClient
+	Client readspb.GitHubReadsServiceClient
 }
 
 func (o ObserverVisibility) IsPublic(ctx context.Context, owner, repo string) (bool, error) {

@@ -63,17 +63,6 @@ func scanTemplate(row sqlcdb.TemplateField, err error) (Template, error) {
 	if err := json.Unmarshal(row.StateClaim, &t.Spec.StateVolume.Claim); err != nil {
 		return t, err
 	}
-	if row.RuntimeName != nil {
-		r := &templatespec.StateVolume{Name: *row.RuntimeName}
-		r.Layout.Type = templatespec.VolumeLayoutType(*row.RuntimeLayout)
-		if row.RuntimeFilesystem != nil {
-			r.Layout.Filesystem = *row.RuntimeFilesystem
-		}
-		if err := json.Unmarshal(row.RuntimeClaim, &r.Claim); err != nil {
-			return t, err
-		}
-		t.Spec.RuntimeVolume = r
-	}
 	if row.WorkspaceName != nil {
 		w := &templatespec.WorkspaceVolume{Name: *row.WorkspaceName}
 		w.Layout.Type = templatespec.VolumeLayoutType(*row.WorkspaceLayout)
@@ -148,17 +137,6 @@ func templateFields(name string, uid uuid.UUID, spec *templatespec.EnvironmentTe
 	var err error
 	if row.StateClaim, err = json.Marshal(state.Claim); err != nil {
 		return row, err
-	}
-	if r := spec.RuntimeVolume; r != nil {
-		layout := string(r.Layout.Type)
-		row.RuntimeName = &r.Name
-		row.RuntimeLayout = &layout
-		if r.Layout.Filesystem != "" {
-			row.RuntimeFilesystem = &r.Layout.Filesystem
-		}
-		if row.RuntimeClaim, err = json.Marshal(r.Claim); err != nil {
-			return row, err
-		}
 	}
 	if w := spec.WorkspaceVolume; w != nil {
 		layout := string(w.Layout.Type)

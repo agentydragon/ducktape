@@ -36,7 +36,7 @@ def egress_rules(namespace: str) -> Route:
         "egress-rules",
         egress.admin(namespace),
         RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=EGRESS_PROXY_URI)),
-        ("/agentplane.egress.EgressRules/",),
+        ("/agentplane.egress.EgressRulesService/",),
     )
 
 

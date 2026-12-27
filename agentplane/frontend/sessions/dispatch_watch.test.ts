@@ -9,7 +9,7 @@ import { CommandSchema, type Command } from "../../proto/command_pb";
 import {
   DeliveryState,
   DispatchSchema,
-  SessionDispatcher,
+  SessionDispatcherService,
   type Dispatch,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type ServedRpcWatch, stubRpcWatchFetch } from "../testing/rpc_watch";
@@ -21,7 +21,7 @@ const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" 
 
 let fetchMock: {
   fetch: Mock;
-  served: ServedRpcWatch<typeof SessionDispatcher.method.watchDispatches>[];
+  served: ServedRpcWatch<typeof SessionDispatcherService.method.watchDispatches>[];
 };
 let stop: () => void = () => undefined;
 
@@ -29,7 +29,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  const watchFetch = stubRpcWatchFetch(SessionDispatcher.method.watchDispatches);
+  const watchFetch = stubRpcWatchFetch(SessionDispatcherService.method.watchDispatches);
   const fetch = vi.fn(watchFetch.fetch);
   vi.stubGlobal("fetch", fetch);
   fetchMock = { ...watchFetch, fetch };

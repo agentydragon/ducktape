@@ -222,7 +222,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	}
 	subscriptionID := dispatcher.watch(t, request.Source)
 	peers := peertlstesting.NewCA(t)
-	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
+	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServiceServer(server, dispatcher) })
 	tune := func(c *config) {
 		c.githubApp = apiSettings
 		c.githubPrivateKey = fixture.KeyPEM()

@@ -279,7 +279,7 @@ async def gateway_stack(
                         policy_controller,
                         central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls),
                         actions_delegation=actions_delegation(
-                            "/agentplane.runner_gateway.dispatcher.SessionDispatcher",
+                            "/agentplane.runner_gateway.dispatcher.SessionDispatcherService",
                             "CreateSession",
                             "GetSession",
                             "SubmitInput",

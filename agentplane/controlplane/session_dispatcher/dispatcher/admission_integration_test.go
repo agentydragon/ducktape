@@ -49,10 +49,10 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	methods := Methods(rule)
 	maps.Copy(methods, AdmissionMethods(appOnly, appOnly))
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, peertls.AppURI, peertls.GitHubObserverURI)
-	app := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
-	notifications := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.GitHubObserverURI))
+	app := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connection, peertls.AppURI))
+	notifications := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connection, peertls.GitHubObserverURI))
 	ctx := t.Context()
 	event := &dispatcherpb.AppendMailboxEventRequest{SessionId: session, Event: &dispatcherpb.MailboxEvent{Provider: "github", SourceEventKey: "delivery-1", Payload: []byte("p")}}
 

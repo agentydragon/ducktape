@@ -93,10 +93,7 @@ type Reconciler struct {
 // StateVolumeName is the Sandbox's state PVC.
 func StateVolumeName(environment string) string { return environment + "-state" }
 
-// RuntimeVolumeName is the Sandbox's Runtime PVC.
-func RuntimeVolumeName(environment string) string { return environment + "-runtime" }
-
-// WorkspaceVolumeName is the Sandbox's retained workspace PVC.
+// WorkspaceVolumeName is the Environment's retained workspace PVC.
 func WorkspaceVolumeName(environment string) string { return environment + "-workspace" }
 
 // unready is why the Sandbox cannot run; its reason and message go on the Running condition.
@@ -192,11 +189,6 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, environment *environmen
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if blocked == nil {
-		if blocked, err = r.ensureRuntimeVolume(ctx, environment, &w); err != nil {
-			return ctrl.Result{}, err
-		}
-	}
 	gate := credentialGate
 	if identityGate != nil {
 		gate = identityGate
@@ -272,11 +264,8 @@ func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.E
 				return w, blocked, err
 			}
 		}
-		if blocked, err := r.ensureRuntimeVolume(ctx, environment, &w); blocked != nil || err != nil {
-			return w, blocked, err
-		}
-		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Session Dispatcher
-		// refuses every new Session and command for a deleting Sandbox.
+		// Only a running Environment Runtime seals, so a stopped Environment runs once more; the Session Dispatcher
+		// refuses every new Session and command for a deleting Environment.
 		w, credentialGate, err := r.reconcileComputeCredentials(ctx, environment, w, true)
 		if err != nil {
 			return w, nil, err
@@ -586,9 +575,6 @@ func render(environment *environmentapi.Environment, template *recordstore.Templ
 	spec := podTemplate.Spec.DeepCopy()
 	type managedVolume struct{ name, claim string }
 	managed := []managedVolume{{template.Spec.StateVolume.Name, stateClaimName(environment)}}
-	if runtime := template.Spec.RuntimeVolume; runtime != nil {
-		managed = append(managed, managedVolume{runtime.Name, RuntimeVolumeName(environment.Name)})
-	}
 	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
 		managed = append(managed, managedVolume{workspace.Name, workspaceClaimName(environment)})
 	}

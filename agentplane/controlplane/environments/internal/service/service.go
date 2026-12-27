@@ -345,16 +345,24 @@ func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnviro
 	return response, nil
 }
 
-func (s *Service) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
+func (s *Service) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.GetEnvironmentResponse, error) {
+	descriptor, err := s.environmentDescriptor(ctx, request.GetEnvironmentUid())
+	if err != nil {
+		return nil, err
+	}
+	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
+}
+
+func (s *Service) environmentDescriptor(ctx context.Context, uid string) (*environmentpb.EnvironmentDescriptor, error) {
 	identity, err := environmentSubject(ctx)
 	if err != nil {
 		return nil, err
 	}
-	descriptor, _, err := s.getEnvironment(ctx, request, identity)
+	descriptor, _, err := s.getEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid}, identity)
 	return descriptor, err
 }
 
-func (s *Service) GetEnvironmentByName(ctx context.Context, request *environmentpb.GetEnvironmentByNameRequest) (*environmentpb.EnvironmentDescriptor, error) {
+func (s *Service) GetEnvironmentByName(ctx context.Context, request *environmentpb.GetEnvironmentByNameRequest) (*environmentpb.GetEnvironmentByNameResponse, error) {
 	identity, err := environmentSubject(ctx)
 	if err != nil {
 		return nil, err
@@ -363,11 +371,14 @@ func (s *Service) GetEnvironmentByName(ctx context.Context, request *environment
 		return nil, status.Error(codes.InvalidArgument, "environment name is required")
 	}
 	descriptor, _, err := s.readEnvironment(ctx, request.GetName(), "", identity)
-	return descriptor, err
+	if err != nil {
+		return nil, err
+	}
+	return &environmentpb.GetEnvironmentByNameResponse{Environment: descriptor}, nil
 }
 
 func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentIdentityRecordRequest) (*environmentpb.GetEnvironmentIdentityRecordResponse, error) {
-	descriptor, err := s.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
+	descriptor, err := s.environmentDescriptor(ctx, request.GetEnvironmentUid())
 	if err != nil {
 		return nil, err
 	}
@@ -664,8 +675,7 @@ func (s *Service) requestTarget(ctx context.Context, request environmentRequest)
 // WatchEnvironmentIdentityRecord projects only the subject owned by this exact Environment.
 func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.WatchEnvironmentIdentityRecordRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentIdentityRecordResponse]) error {
 	ctx := stream.Context()
-	target := &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()}
-	environment, err := s.GetEnvironment(ctx, target)
+	environment, err := s.environmentDescriptor(ctx, request.GetEnvironmentUid())
 	if err != nil {
 		return err
 	}
@@ -682,7 +692,7 @@ func (s *Service) WatchEnvironmentIdentityRecord(request *environmentpb.WatchEnv
 		if err != nil {
 			return watchFailure(ctx, err)
 		}
-		if _, err := s.GetEnvironment(ctx, target); err != nil {
+		if _, err := s.environmentDescriptor(ctx, request.GetEnvironmentUid()); err != nil {
 			return err
 		}
 		if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentIdentityRecordResponse{Identity: record.Subject}); err != nil {

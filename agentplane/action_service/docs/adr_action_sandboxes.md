@@ -13,8 +13,8 @@ The operator's words, 2026-12-26: unify Action boxes "with machinery that makes 
 agentplane - or at least from similar legos", so that Environments and Action-Service-launched boxes
 "have a single interface for both of them eventually". A box-style Environment "could totally still
 run a runtime. we would just do execution via its exec server, the one sampler uses to run work in
-the same place." Quiesce would not apply to it. It could run without a harness data volume, keeping
-only its Runtime volume. Approval and the Action outcome stay with Actions, and command approval
+the same place." Quiesce would not apply to it. It could run without persistent
+storage. Approval and the Action outcome stay with Actions, and command approval
 follows the Environment's acting Identity
 ([Environment authority](../../docs/adr_environment_rules.md#decisions)).
 
@@ -49,7 +49,7 @@ They differ in everything else:
 | Records   | rows in the Environments database                          | none; the Pod's labels and annotations       |
 | Templates | Environment templates in the Environments database         | core `PodTemplate`s the Action config offers |
 | Runtime   | Environment Runtime; commands through its Executor         | none; commands arrive by `pods/exec`         |
-| Storage   | retained Runtime and state volumes                         | none beyond the Pod (an emptyDir build home) |
+| Storage   | retained state and workspace volumes                       | none beyond the Pod (an emptyDir build home) |
 | Lifecycle | suspend, resume, quiesce; seal every Session before delete | create, exec, dispose                        |
 | Backends  | Pod, KubeVirt VM                                           | Pod                                          |
 
@@ -64,7 +64,7 @@ cdk8s library, not a service API.
 Rejected in 2026-10: **one sandbox API with an agent and a caller workload.** Every Session host
 feature (retained state, runner and control channel, pause and image swap, VM backend) was one a
 caller box would refuse. The replacement direction answers this with an Environment that runs a
-Runtime but no harness, keeps only its Runtime volume and skips quiesce.
+Runtime without a harness and skips quiesce.
 
 ### 2. Two template catalogs; no template is valid for both
 

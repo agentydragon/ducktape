@@ -102,7 +102,7 @@ func (openingDispatcher) ListSubscriptions(context.Context, *dispatcherpb.ListSu
 }
 
 type openingDispatcher struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 }
 
 func (openingDispatcher) GetSession(ctx context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {

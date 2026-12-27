@@ -77,7 +77,7 @@ func healthHandler(socket string) http.Handler {
 			return
 		}
 		defer connection.Close()
-		response, err := controlpb.NewCompanionControlClient(connection).Inspect(ctx, &controlpb.InspectRequest{})
+		response, err := controlpb.NewCompanionControlServiceClient(connection).Inspect(ctx, &controlpb.InspectRequest{})
 		if err != nil || response.GetGeneration() == "" {
 			http.Error(w, "companion control unavailable", http.StatusServiceUnavailable)
 			return
@@ -137,12 +137,12 @@ func serve(ctx context.Context, config Config, supervisor *supervision.Superviso
 	}
 	go state.fenceLoop(lifetime, cancel, supervisor)
 	controlServer := grpc.NewServer(grpc.MaxRecvMsgSize(1 << 20))
-	controlpb.RegisterCompanionControlServer(controlServer, &companionControl{
+	controlpb.RegisterCompanionControlServiceServer(controlServer, &companionControl{
 		lifetime: lifetime, cancel: cancel, state: state, config: config, supervisor: supervisor,
 		executor: executor, healthAddress: healthListener.Addr().String(),
 	})
 	healthServerGRPC := health.NewServer()
-	healthServerGRPC.SetServingStatus(controlpb.CompanionControl_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	healthServerGRPC.SetServingStatus(controlpb.CompanionControlService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(controlServer, healthServerGRPC)
 	healthServer := &http.Server{
 		Handler:           healthHandler(socket),
@@ -178,7 +178,7 @@ type companionStatus struct {
 }
 
 type companionControl struct {
-	controlpb.UnimplementedCompanionControlServer
+	controlpb.UnimplementedCompanionControlServiceServer
 	lifetime   context.Context
 	cancel     context.CancelFunc
 	state      *companionOwnership

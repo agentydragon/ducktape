@@ -577,7 +577,7 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 	storeID := uuid.New()
 	var protected atomic.Uint64
 	protected.Store(2)
-	ingresspb.RegisterSamplerJournalRetentionServer(server, protectionServer{get: func(b *ingresspb.SamplerJournalBinding) (*ingresspb.SamplerJournalProtection, error) {
+	ingresspb.RegisterSamplerJournalRetentionServiceServer(server, protectionServer{get: func(b *ingresspb.SamplerJournalBinding) (*ingresspb.SamplerJournalProtection, error) {
 		history.mu.Lock()
 		defer history.mu.Unlock()
 		var snapshotCursor uint64

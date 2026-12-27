@@ -27,7 +27,7 @@ func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Durati
 		}
 		return githubWatch(ctx, peers, args)
 	})
-	return serviceexec.AddBindings(base, patternBudget, bindings, func(p serviceexec.SelectedPeers) dispatcherpb.SessionDispatcherClient { return p.Dispatcher })
+	return serviceexec.AddBindings(base, patternBudget, bindings, func(p serviceexec.SelectedPeers) dispatcherpb.SessionDispatcherServiceClient { return p.Dispatcher })
 }
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
@@ -42,10 +42,11 @@ func githubWatch(ctx context.Context, peers serviceexec.SelectedPeers, args cont
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "GitHub watch reads require caller delegation and GitHub Observer")
 	}
 	id := args.SubscriptionID.String()
-	sub, err := peers.Dispatcher.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: args.SessionID, SubscriptionId: id})
+	read, err := peers.Dispatcher.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: args.SessionID, SubscriptionId: id})
 	if err != nil {
 		return serviceexec.RPCReadResult("Session Dispatcher", nil, err)
 	}
+	sub := read.GetSubscription()
 	if sub.GetSessionId() != args.SessionID || sub.GetSubscriptionId() != id || sub.GetCancelled() || !sub.GetAccepted() || !sub.GetExpiresAt().AsTime().After(time.Now()) {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "no active watch")
 	}

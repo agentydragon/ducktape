@@ -6,5 +6,8 @@ sqlc_go_library(
     name = "legacy",
     db_types = {"uuid": "string"},
     schema = "//agentplane/controlplane/environments/migrations:legacy_schema",
-    visibility = ["//agentplane/controlplane/environments/internal/recordstore:__pkg__"],
+    visibility = [
+        "//agentplane/controlplane/environments/internal/recordstore:__pkg__",
+        "//agentplane/controlplane/environments/internal/sqlcdb:__pkg__",
+    ],
 )

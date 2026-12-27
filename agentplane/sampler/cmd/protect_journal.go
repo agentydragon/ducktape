@@ -77,7 +77,7 @@ func runJournalMaintenance(ctx context.Context, command string, args []string) e
 	defer db.Close()
 
 	store := sessionstore.New(db, settings.DatabaseOperationTimeout(), &settings)
-	client := ingresspb.NewSamplerJournalRetentionClient(conn)
+	client := ingresspb.NewSamplerJournalRetentionServiceClient(conn)
 	if command == "reclaim-journal" {
 		options.ExpectedFloor = uint64(floor)
 		result, err := store.ReclaimJournalPrefix(ctx, client, *session, destination, options)

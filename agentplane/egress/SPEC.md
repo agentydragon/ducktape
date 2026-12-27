@@ -212,7 +212,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 ## Upstream address
 
 - **A sandbox can read its effective egress rules** with `agentplane egress rules`. The CLI calls
-  `EgressRules.GetRules` through the local sidecar gRPC route on shared platform port 3130 (the launcher relay for
+  `EgressRulesService.GetRules` through the local sidecar gRPC route on shared platform port 3130 (the launcher relay for
   VM guests). The shared gRPC listener uses the forward listener's authentication policy,
   certificate and trust roots. The sidecar establishes destination
   TLS through an exact opaque CONNECT route; the destination verifies the actual peer and live
@@ -296,7 +296,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   removals include expiry and capacity eviction. A quiet, healthy history feed repeats `caught_up`;
   a lost feed or failed history read ends the stream with `UNAVAILABLE`, and a drain ends it with
   `reconnect_required`. A reconnect starts with a fresh window, not a replay cursor.
-- The `EgressAdmin` gRPC service, when enabled, serves `ListDecisions`, `WatchDecisions`,
+- The `EgressAdminService` gRPC service, when enabled, serves `ListDecisions`, `WatchDecisions`,
   `WatchCredentials`, and `GetHealth`. A nonempty `admin_grpc_service_callers` enables the API and
   admits only those exact service SPIFFE IDs over mTLS. It requires the forward listener's TLS and
   SPIFFE client CA. Service callers gain no Rules, Identity or ServiceAccount authority. Bearers

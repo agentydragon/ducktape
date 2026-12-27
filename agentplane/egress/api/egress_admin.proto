@@ -9,7 +9,7 @@ import "agentplane/egress/api/egress_rules.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/browser_access.proto";
 
-service EgressAdmin {
+service EgressAdminService {
   // The decisions the proxy retains for the filter, oldest first, bounded by its history window.
   rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse);
   // The retained window on subscribing, then changes to that window; quiet streams repeat caught_up.

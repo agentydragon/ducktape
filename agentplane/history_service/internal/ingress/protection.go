@@ -15,7 +15,7 @@ import (
 )
 
 type NativeJournalPlacement struct {
-	ingresspb.UnimplementedNativeJournalPlacementServer
+	ingresspb.UnimplementedNativeJournalPlacementServiceServer
 	History        *storage.Store
 	RequestTimeout time.Duration
 }
@@ -56,7 +56,7 @@ func (s *NativeJournalPlacement) TransferSealed(ctx context.Context, req *ingres
 }
 
 type SamplerJournalRetention struct {
-	ingresspb.UnimplementedSamplerJournalRetentionServer
+	ingresspb.UnimplementedSamplerJournalRetentionServiceServer
 	History        *storage.Store
 	RequestTimeout time.Duration
 	AllowProtect   bool

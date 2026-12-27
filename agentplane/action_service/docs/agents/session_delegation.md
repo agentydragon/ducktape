@@ -9,6 +9,26 @@ Explicit resume is available only when the receiving backend allows the authenti
 caller under the target's current policy; it grants no authority to another caller or a new
 environment. Automatic wake-on-send remains a separate backend policy.
 
+## Follow worker progress
+
+From a workload Session, subscribe as soon as you create or take over a worker. Use the
+worker's Session ID so status changes arrive in your own inbox:
+
+```bash
+agentplane notifications subscribe session WORKER_SESSION_ID
+agentplane notifications subscription SUBSCRIPTION_ID
+```
+
+Keep the returned subscription ID and confirm acceptance and the initial snapshot. Work on
+other tasks while you wait. On a notice, follow `/notifications/inbox_handling.md`. A lost
+stream makes activity unknown. Even an observed idle worker may have failed, and short
+turns can pass between snapshots. Verify the task result from the worker's reply, History
+or the requested artifact.
+
+Cancel with `agentplane notifications cancel SUBSCRIPTION_ID` when you stop managing the
+worker. See `/notifications/subscriptions.md` for access, renewal and recovery. If you
+have no receiving Session or cannot subscribe, use the bounded History wait below.
+
 ## Already have a worker Session?
 
 From a workload shell, prefer the inbox for follow-up tasks, corrections and results

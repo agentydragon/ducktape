@@ -58,11 +58,11 @@ func TestQuiesceResultTreatsOnlyQuiescedAsFinal(t *testing.T) {
 }
 
 type lostReplyGateway struct {
-	environmentruntimepb.UnimplementedGatewayLifecycleServer
+	environmentruntimepb.UnimplementedGatewayLifecycleServiceServer
 	calls atomic.Int32
 }
 
-func (g *lostReplyGateway) Quiesce(_ context.Context, req *environmentruntimepb.GatewayLifecycleQuiesceRequest) (*environmentruntimepb.GatewayLifecycleQuiesceResponse, error) {
+func (g *lostReplyGateway) Quiesce(_ context.Context, req *environmentruntimepb.GatewayLifecycleServiceQuiesceRequest) (*environmentruntimepb.GatewayLifecycleServiceQuiesceResponse, error) {
 	g.calls.Add(1)
 	if req.GetFence().GetHolder() != "owner" || req.EnvironmentUid != "uid" || req.IncarnationUid != "pod" || req.AssignmentGeneration != 7 ||
 		req.AcceptedBootId != "boot" || req.Request.GetIfIdleSince().GetSeconds() != 42 {
@@ -79,7 +79,7 @@ func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 	}
 	server := grpc.NewServer(grpc.Creds(credentials))
 	g := &lostReplyGateway{}
-	environmentruntimepb.RegisterGatewayLifecycleServer(server, g)
+	environmentruntimepb.RegisterGatewayLifecycleServiceServer(server, g)
 	client, err := NewLifecycleGateway(grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner")
 	if err != nil {
 		t.Fatal(err)

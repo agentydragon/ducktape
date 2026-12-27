@@ -7,6 +7,8 @@ import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
+// Runtimes in running Sandboxes serve this name; renaming it would break them.
+// buf:lint:ignore SERVICE_SUFFIX
 service HarnessHost {
   // Durably reserve or confirm immutable Session creation configuration, before native readiness.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);

@@ -10,6 +10,8 @@ import "google/protobuf/timestamp.proto";
 
 // Served beside HarnessHost over the Runtime control transport. Process startup, native readiness
 // and reconciliation are owned by the environment services.
+// Runtimes in running Sandboxes serve this name; renaming it would break them.
+// buf:lint:ignore SERVICE_SUFFIX
 service EnvironmentRuntime {
   // The Controller's authenticated observe_only watch binds the workload incarnation once
   // per Runtime process, before publishing facts. Gateway watches must match that binding.
@@ -28,13 +30,13 @@ service EnvironmentRuntime {
 
 // Served only by the Runtime Gateway. The controller names the exact draining
 // assignment; the gateway forwards only the inner request to EnvironmentRuntime.
-service GatewayLifecycle {
+service GatewayLifecycleService {
   // Only after the controller has bound this boot over its own authenticated connection.
-  rpc Observe(GatewayLifecycleObserveRequest) returns (stream GatewayLifecycleObserveResponse);
-  rpc Quiesce(GatewayLifecycleQuiesceRequest) returns (GatewayLifecycleQuiesceResponse);
+  rpc Observe(GatewayLifecycleServiceObserveRequest) returns (stream GatewayLifecycleServiceObserveResponse);
+  rpc Quiesce(GatewayLifecycleServiceQuiesceRequest) returns (GatewayLifecycleServiceQuiesceResponse);
 }
 
-message GatewayLifecycleObserveRequest {
+message GatewayLifecycleServiceObserveRequest {
   string environment_uid = 1;
   string incarnation_uid = 2;
   string boot_id = 3;
@@ -42,7 +44,7 @@ message GatewayLifecycleObserveRequest {
   string host = 5;
 }
 
-message GatewayLifecycleQuiesceRequest {
+message GatewayLifecycleServiceQuiesceRequest {
   string environment_uid = 1;
   uint64 assignment_generation = 2;
   string incarnation_uid = 3;
@@ -52,25 +54,25 @@ message GatewayLifecycleQuiesceRequest {
 }
 
 // The bound Runtime's WatchState frames, forwarded as received.
-message GatewayLifecycleObserveResponse {
+message GatewayLifecycleServiceObserveResponse {
   WatchStateResponse state = 1;
 }
 
-message GatewayLifecycleQuiesceResponse {
+message GatewayLifecycleServiceQuiesceResponse {
   agentplane.proto.QuiesceResponse response = 1;
 }
 
 // Environments checks this proof against the current record and Kubernetes
 // election Lease on behalf of the gateway. Neither input is a credential.
-service LifecycleAuthority {
-  rpc Check(LifecycleAuthorityCheckRequest) returns (LifecycleAuthorityCheckResponse);
+service LifecycleAuthorityService {
+  rpc Check(LifecycleAuthorityServiceCheckRequest) returns (LifecycleAuthorityServiceCheckResponse);
 }
 
-message LifecycleAuthorityCheckRequest {
+message LifecycleAuthorityServiceCheckRequest {
   LifecycleFence fence = 1;
 }
 
-message LifecycleAuthorityCheckResponse {}
+message LifecycleAuthorityServiceCheckResponse {}
 
 message LifecycleFence {
   string holder = 1;

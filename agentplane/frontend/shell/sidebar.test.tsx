@@ -23,7 +23,10 @@ import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { AppService } from "../../app/api/app_service_pb";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { FeedStatus } from "../../history_service/api/history_service_pb";
-import { SessionDispatcher, DeliveryState } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import {
+  SessionDispatcherService,
+  DeliveryState,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { HarnessState, LaunchOutcome, SetupState, Harness } from "../../proto/session_pb";
 import { RoutedThreadsLiveProvider } from "../sessions/live";
@@ -42,7 +45,7 @@ import {
 
 type ThreadView = ThreadClientModule.ThreadView;
 
-const dispatcher = SessionDispatcher.method;
+const dispatcher = SessionDispatcherService.method;
 type SubscriptionList = MessageInitShape<typeof dispatcher.listSubscriptions.output>;
 const listSubscriptions = vi.fn<() => Promise<SubscriptionList>>(async () => ({ subscriptions: [] }));
 const archiveSession = vi.fn((_request: MessageInitShape<typeof dispatcher.archiveSession.input>) => ({}));

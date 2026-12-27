@@ -1,6 +1,6 @@
 # Sandbox Controller
 
-Reconciles each Sandbox, a row of the Environments database, into a Pod or KubeVirt VirtualMachine, and its state and Runtime PVCs. A Sandbox is its state,
+Reconciles each Sandbox, a row of the Environments database, into a Pod or KubeVirt VirtualMachine, and its state and optional workspace PVCs. A Sandbox is its state,
 running or not; an **incarnation** is one Pod, or one run of the VM. The template UID it pins, a record in the
 Environments database, sets exactly one of `pod` or `vm`.
 
@@ -114,13 +114,10 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
 - By default a Sandbox gets `<sandbox>-state`, created from its template's `stateVolume` claim when
   the Sandbox is created, whether or not it is running. A HarnessStore Volume can fill this slot
   instead.
-- A declared `runtimeVolume` gives the Sandbox its own `<sandbox>-runtime` claim. KubeVirt requires it. A native Pod can omit it when no container needs retained Runtime storage.
-  Then the controller provisions and attaches no Runtime claim. A previous claim and its UID binding
-  survive the template change until Sandbox deletion. A later declaration must match that binding.
-- Each declared state or Runtime volume requires a layout and a `Filesystem` claim. Pods and KubeVirt
+- The state volume requires a layout and a `Filesystem` claim. Pods and KubeVirt
   use `DirectoryTree`.
   The controller records the layout on each PVC and pins the claim's name, UID and layout in
-  `status.volumes.state` and `status.volumes.runtime` before attaching it. An existing PVC without a creation record is rejected, including a controller-owned claim.
+  `status.volumes.state` before attaching it. An existing PVC without a creation record is rejected, including a controller-owned claim.
   A missing or changed claim, foreign PVC, lost or unsupported record, changed layout, or changed UID blocks workload
   start without replacing the retained PVC.
 - The PVC carries the Sandbox's UID label and no owner reference, so the Pod going away or stopping
@@ -234,7 +231,7 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
 - Each Pod and VM carries the spec rendered from the template when it started
   (`agentplane.allegedly.works/rendered-spec`), for diffing against what the template renders now.
 - A template that does not exist, sets none or multiple kinds, has an incompatible workspace layout, or
-  defines its state, Runtime or workspace volume itself, starts nothing.
+  defines its state or workspace volume itself, starts nothing.
 
 ## VMs
 
@@ -244,8 +241,7 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   is set its run strategy is `Always`, so KubeVirt replaces a VMI that ends; clearing it sets
   `Halted`. Stopping keeps the VM and its disks.
 - Each start of a halted VM sets its spec from the template as it is then; its disks stay.
-- The guest gets the state and Runtime PVCs as virtiofs filesystems named after the template's
-  state and Runtime volumes.
+- The guest gets the state PVC via virtiofs under the template's state volume name.
 - The runner TLS Secret is a separate virtiofs config volume under a root-only guest directory.
   The runner reads its certificate and private key there; the guest's unprivileged native-agent
   account cannot traverse that directory. The KubeVirt launcher relay receives a projection of this
@@ -266,7 +262,7 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
 - Optional `workspaceVolume` declares a retained workspace's name, claim and required layout:
   `DirectoryTree`, `RawDiskImage` or `BlockFilesystem`. Directory trees mount in Pods or reach VMs
   through virtiofs; disk layouts attach to VMs and require explicit `ext4`.
-  The layout and claim mode must agree. Pod and VM state and Runtime PVCs remain `DirectoryTree`.
+  The layout and claim mode must agree. Pod and VM state PVCs remain `DirectoryTree`.
 - The Sandbox owns `<sandbox>-workspace`, which survives suspension and compatible kind changes.
   The PVC's creation record persists its layout and claim declaration, and `status.volumes.workspace`
   pins its name, UID and layout. A restart recovers a recorded claim, never adopts unrecorded contents.
@@ -351,7 +347,7 @@ another transport. No per-Sandbox control Service is created.
   are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
   the controller revokes the Sandbox's WorkloadCredential, whose Certificates and Secrets go with it,
   and removes the Sandbox's row. An object another controller owns, such as a virt-launcher Pod, is waited for,
-  not deleted. A PVC with the name of a pinned state, Runtime or workspace claim but a different UID
+  not deleted. A PVC with the name of a pinned claim (including a retired Runtime claim) but a different UID
   is a replacement, even if it copied the Sandbox UID label. Teardown neither deletes it nor waits for it.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
 - Nothing forces a seal: a Sandbox whose seal cannot complete stays recorded.

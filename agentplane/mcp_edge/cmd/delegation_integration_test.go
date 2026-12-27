@@ -49,7 +49,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	inventoryClient := environmentpb.NewEnvironmentServiceClient(dialSVID(t, environments, ca, peertls.ActionsURI, peertls.SandboxControllerURI))
 	dispatcherAddress := delegation.Start(t, integrationDatabase.Clone(t), policy.View(), ca,
 		delegation.Inventory{Client: inventoryClient, Target: created, Identity: foreignIdentity})
-	sessionReader := dispatcherpb.NewSessionDispatcherClient(dialSVID(t, dispatcherAddress, ca, peertls.AppURI, peertls.SessionDispatcherURI))
+	sessionReader := dispatcherpb.NewSessionDispatcherServiceClient(dialSVID(t, dispatcherAddress, ca, peertls.AppURI, peertls.SessionDispatcherURI))
 
 	actions := startActionsBinary(t, ca, policy, "sessions", "create",
 		func(settings map[string]any, leaf peertls.Config) {

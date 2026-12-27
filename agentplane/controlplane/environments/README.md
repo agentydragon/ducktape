@@ -13,7 +13,7 @@ The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHo
 [`client/`](client/) holds the packages other components import: `reference` (the names and metadata that refer to an
 Environment), `access` (environment lifecycle rules) and `observedstate` (the descriptor's suspension values).
 
-The controller reconciles each Sandbox record into state, Runtime and optional workspace
+The controller reconciles each Sandbox record into state and optional workspace
 PVCs. While the Sandbox runs, its template selects a Pod or KubeVirt VM running as the Identity named in the spec.
 Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
 controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
@@ -22,7 +22,7 @@ use the egress sidecar's platform routes. The Sandbox's identity reaches its run
 through the Sandbox's launch ConfigMap (a Pod mounts it, a VM gets it as a disk). Session launch
 defaults live in the app's preset catalog and are resolved before an opening reaches the Dispatcher.
 Deletion first has the runner seal every
-Session: the controller calls `GatewayLifecycle.Quiesce` through the Runtime Gateway and sets the
+Session: the controller calls `GatewayLifecycleService.Quiesce` through the Runtime Gateway and sets the
 `Quiesced` condition. Suspension seals the same way before the Pod stops, recorded as
 `status.quiescedIncarnation`. The controller uses `lifecycle_gateway_target` with the client certificate
 from `runner_gateway_tls`.
@@ -52,7 +52,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
   against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
   generate deep-copy methods from declared inputs.
 - [`controller.go`](internal/controller/controller.go): one reconcile per `Sandbox`. Its VM, VMI, ConfigMap,
-  Pods and state and Runtime PVCs (by the Sandbox label) map back to it; a template's record store notice
+  Pods and state and workspace PVCs (by the Sandbox label) map back to it; a template's record store notice
   ([`templates.go`](internal/controller/templates.go)) retries the Sandboxes naming it, and an Identity change
   retries every Sandbox. A start waiting for its credential retries until PolicyService reports it issued.
   Every object the controller makes for a Sandbox also carries the Sandbox's UID label (`agentplane.allegedly.works/sandbox-uid`), which names its
@@ -94,14 +94,19 @@ Roll out Environments before replacing Runtime images. An old controller with a 
 waits for a result that a new Runtime never sends. During the rollout, an exact retry can still
 recover the original creation receipt. New requests carrying the retired field fail validation.
 
-Reconciliation removes the old `Bootstrapped` condition, including terminal failures. Check any
-previously failed Environments before relying on their workspace contents. The next write of the
-Environment spec clears the legacy script column. Runtime ignores the old launch field and leaves
-`runtime-resources.db` untouched. Session setup, journals and volume bindings are unchanged.
+[Goose 36](migrations/00036_default_retired_bootstrap.sql) gives `environment_spec.bootstrap_utf8`
+an empty default. New writers omit the column. Older writers still name it when replacing
+the spec, even on a status write. Both work with this schema. Only the historical
+[object backfill](internal/recordstore/legacy/object.sql) needs to supply the old value
+before the default exists. Keep the immutable creation receipt for exact retries.
 
-For rollback, revert the Runtime images before the controller, then restore the earlier preset
-settings. Check `Ready` and Session startup after each step. Reverting binaries does not restore
-scripts already cleared from Environment records.
+Roll out this writer to every Sessions replica before dropping the column. The migration
+lock serializes startup migrations, but serving replicas can keep writing. Keep condition
+cleanup and accept the old blocker until all legacy Runtimes have finished their work.
+Check previously failed Environments before relying on their workspace contents.
+
+For rollback while the column exists, the preceding controller still works with its default.
+Reverting binaries cannot restore scripts already cleared from Environment records.
 
 ## Sandbox records
 

@@ -55,7 +55,7 @@ type environments struct {
 	reader environmentpb.EnvironmentServiceClient
 }
 
-func (e *environments) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest, options ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
+func (e *environments) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest, options ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error) {
 	e.mu.Lock()
 	reader := e.reader
 	e.mu.Unlock()

@@ -11,6 +11,7 @@ filegroup(
 
 sqlc_go_library(
     name = "sqlcdb",
+    srcs = ["legacy.go"],
     column_types = {
         "environment_template.pod": "[]byte",
         "environment_template.runtime_claim": "[]byte",
@@ -31,4 +32,5 @@ sqlc_go_library(
     },
     db_types = {"uuid": "string"},
     schema = ":schema",
+    deps = ["//agentplane/controlplane/environments/internal/recordstore/legacy"],
 )

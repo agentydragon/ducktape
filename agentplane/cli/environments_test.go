@@ -31,16 +31,20 @@ type environmentFixture struct {
 func (f *environmentFixture) GetEnvironmentByName(
 	ctx context.Context,
 	request *environmentpb.GetEnvironmentByNameRequest,
-) (*environmentpb.EnvironmentDescriptor, error) {
-	return f.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
+) (*environmentpb.GetEnvironmentByNameResponse, error) {
+	response, err := f.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
 		EnvironmentUid: "sandbox-uid-1",
 	})
+	if err != nil {
+		return nil, err
+	}
+	return &environmentpb.GetEnvironmentByNameResponse{Environment: response.GetEnvironment()}, nil
 }
 
 func (f *environmentFixture) GetEnvironment(
 	_ context.Context,
 	request *environmentpb.GetEnvironmentRequest,
-) (*environmentpb.EnvironmentDescriptor, error) {
+) (*environmentpb.GetEnvironmentResponse, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
@@ -55,7 +59,7 @@ func (f *environmentFixture) GetEnvironment(
 		descriptor.IdentityName = &f.actingIdentity.Name
 		descriptor.IdentityUid = &f.actingIdentity.Uid
 	}
-	return descriptor, nil
+	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
 }
 
 func (f *environmentFixture) ResumeEnvironment(_ context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {

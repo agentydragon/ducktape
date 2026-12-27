@@ -45,7 +45,8 @@ def test_virtiofs_mount_matches_guest_contract(volume: str) -> None:
 
 
 def test_guest_boot_needs_no_runtime_claim() -> None:
-    _, fstab_entries = _contract_and_fstab()
+    contract, fstab_entries = _contract_and_fstab()
+    assert "runtime_volume" not in contract
     assert "/runtime" not in {entry[1] for entry in fstab_entries}
 
 

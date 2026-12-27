@@ -57,7 +57,7 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
     (listed,) = [row for row in environments if row.name == "test-runner"]
     environment_response = await rpc(http, "environments", "GetEnvironment", {"environmentUid": str(listed.uid)})
     assert environment_response.status_code == 200, environment_response.text
-    environment = ParseDict(environment_response.json(), environment_service_pb2.EnvironmentDescriptor())
+    environment = ParseDict(environment_response.json(), environment_service_pb2.GetEnvironmentResponse()).environment
     assert (environment.name, environment.uid) == (listed.name, listed.uid)
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.kubernetes_diagnostics.HasField("pod")

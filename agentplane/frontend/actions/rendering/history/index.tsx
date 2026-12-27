@@ -57,11 +57,13 @@ const sessionLookup = definePreview(historyReads.get_session_summary, ({ args })
 
 const sessionSummary = defineResultPreview(
   z.object({
-    session_id: name,
-    committed_cursor: z.string().optional(),
-    last_turn_status: z.string().optional(),
+    summary: z.object({
+      session_id: name,
+      committed_cursor: z.string().optional(),
+      last_turn_status: z.string().optional(),
+    }),
   }),
-  ({ result }) => (
+  ({ result: { summary: result } }) => (
     <Stack gap={4}>
       <SessionLink id={result.session_id} />
       {result.last_turn_status && (

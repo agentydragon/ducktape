@@ -91,7 +91,7 @@ const environmentRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     compactSessionRead(
       "Inspect environment",
       environmentInspect,
-      defineResultPreview(environment, ({ result }) => <Environment value={result} />)
+      defineResultPreview(z.object({ environment }), ({ result }) => <Environment value={result.environment} />)
     ),
   ],
   [

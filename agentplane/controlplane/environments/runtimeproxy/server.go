@@ -104,7 +104,7 @@ func (g *Server) Methods() (auth.Methods, error) {
 
 // Gateway forwards calls only over connections admitted by the controller's assignments.
 type Gateway struct {
-	Authority environmentruntimepb.LifecycleAuthorityClient
+	Authority environmentruntimepb.LifecycleAuthorityServiceClient
 	observer  *AssignmentObserver
 	timeout   time.Duration
 }
@@ -127,34 +127,34 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	return auth.Methods{
-		environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName:   controller,
-		environmentruntimepb.GatewayLifecycle_Observe_FullMethodName:   controller,
-		harnesshostpb.HarnessHost_ListSessions_FullMethodName:          dispatcher,
-		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:        dispatcher,
-		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:        dispatcher,
-		harnesshostpb.HarnessHost_FenceSession_FullMethodName:          dispatcher,
-		harnesshostpb.HarnessHost_CreateSession_FullMethodName:         dispatcher,
-		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:           dispatcher,
-		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:           dispatcher,
-		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName: dispatcher,
-		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:         dispatcher,
-		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:         dispatcher,
-		executorpb.Executor_OpenSession_FullMethodName:                 executors,
-		executorpb.Executor_StartProcess_FullMethodName:                executors,
-		executorpb.Executor_ReadProcess_FullMethodName:                 executors,
-		executorpb.Executor_WriteProcess_FullMethodName:                executors,
-		executorpb.Executor_SignalProcess_FullMethodName:               executors,
-		executorpb.Executor_TerminateProcess_FullMethodName:            executors,
-		executorpb.Executor_GetFileMetadata_FullMethodName:             executors,
-		executorpb.Executor_OpenFile_FullMethodName:                    executors,
-		executorpb.Executor_ReadFile_FullMethodName:                    executors,
-		executorpb.Executor_CloseFile_FullMethodName:                   executors,
+		environmentruntimepb.GatewayLifecycleService_Quiesce_FullMethodName: controller,
+		environmentruntimepb.GatewayLifecycleService_Observe_FullMethodName: controller,
+		harnesshostpb.HarnessHost_ListSessions_FullMethodName:               dispatcher,
+		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:             dispatcher,
+		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:             dispatcher,
+		harnesshostpb.HarnessHost_FenceSession_FullMethodName:               dispatcher,
+		harnesshostpb.HarnessHost_CreateSession_FullMethodName:              dispatcher,
+		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:                dispatcher,
+		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:                dispatcher,
+		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName:      dispatcher,
+		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:              dispatcher,
+		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:              dispatcher,
+		executorpb.Executor_OpenSession_FullMethodName:                      executors,
+		executorpb.Executor_StartProcess_FullMethodName:                     executors,
+		executorpb.Executor_ReadProcess_FullMethodName:                      executors,
+		executorpb.Executor_WriteProcess_FullMethodName:                     executors,
+		executorpb.Executor_SignalProcess_FullMethodName:                    executors,
+		executorpb.Executor_TerminateProcess_FullMethodName:                 executors,
+		executorpb.Executor_GetFileMetadata_FullMethodName:                  executors,
+		executorpb.Executor_OpenFile_FullMethodName:                         executors,
+		executorpb.Executor_ReadFile_FullMethodName:                         executors,
+		executorpb.Executor_CloseFile_FullMethodName:                        executors,
 	}, nil
 }
 
 // RegisterGateway installs assignment-backed forwarding. Environments owns binding.
 func (g *Gateway) RegisterGateway(server *grpc.Server) {
-	environmentruntimepb.RegisterGatewayLifecycleServer(server, &gatewayLifecycle{gateway: g})
+	environmentruntimepb.RegisterGatewayLifecycleServiceServer(server, &gatewayLifecycle{gateway: g})
 	harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
 	executorpb.RegisterExecutorServer(server, &executorServer{server: g})
 }

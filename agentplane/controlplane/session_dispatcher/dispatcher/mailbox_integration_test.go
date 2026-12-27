@@ -40,9 +40,9 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, peertls.AppURI)
-	client := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
+	client := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connection, peertls.AppURI))
 	ctx := t.Context()
 	const session = "test-mailbox-session"
 
@@ -186,9 +186,9 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, peertls.AppURI)
-	client := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
+	client := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connection, peertls.AppURI))
 	stream, err := client.WatchMailboxStatus(t.Context(), &dispatcherpb.WatchMailboxStatusRequest{SessionId: session})
 	if err != nil {
 		t.Fatal(err)

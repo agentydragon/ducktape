@@ -57,7 +57,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   annotations:
-    description: "Archives each finished UTC day of Langfuse raw OTel events into a Borg repository, then deletes archived days older than 30 days from the bucket. Suspended: runs only when triggered by hand."
+    description: Archives each finished UTC day of Langfuse raw OTel events into a Borg repository, then deletes archived days older than 30 days from the bucket.
   labels:
     app.kubernetes.io/name: langfuse-archive
   name: langfuse-archive
@@ -154,7 +154,7 @@ spec:
               name: tmp
   schedule: 0 2 * * *
   successfulJobsHistoryLimit: 3
-  suspend: true
+  suspend: false
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

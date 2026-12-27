@@ -62,7 +62,8 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 			if _, err := plane.App.WakeEnvironment(ctx, &environmentpb.WakeEnvironmentRequest{EnvironmentUid: seeded.GetUid(), ExpectedWakeGeneration: generation, Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: peertls.AppURI}}); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("App executing a wake: %v", err)
 			}
-			before, err := plane.Remote.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: seeded.GetUid()})
+			beforeResponse, err := plane.Remote.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: seeded.GetUid()})
+			before := beforeResponse.GetEnvironment()
 			if err != nil || before.GetActions().GetWakeGeneration() != generation {
 				t.Fatalf("after denied wake: %v %v", before, err)
 			}

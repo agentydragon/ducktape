@@ -3,7 +3,7 @@
 ## HarnessHost
 
 The authenticated sampler listener serves `agentplane.harness_host.HarnessHost` and
-`SamplerAdmin`. Creation and the four commands use the same admission, immutable configuration,
+`SamplerAdminService`. Creation and the four commands use the same admission, immutable configuration,
 service owner, command idempotency and turn fencing. HarnessHost creation requires the configured
 `environment_namespace`; its four request fields are `session_id`, `spec`, `setup_script`, and
 `execution_identity`.
@@ -55,7 +55,7 @@ to a bearer. During the Runtime proxy cutover, `gateway.tls.server_uri` may pin
 (Environments). Each connection verifies only its configured identity; it never falls back between
 receivers. Staging selects the Environments receiver at `environments.<namespace>.svc:8082`.
 The Dispatcher uses its one configured central sampler target; callers select the V1 placement. Model and effort must be server-configured. HarnessHost RPCs require a verified client
-service SVID in the exact `service_callers` allowlist. `SamplerAdmin` compaction and recovery RPCs
+service SVID in the exact `service_callers` allowlist. `SamplerAdminService` compaction and recovery RPCs
 use the separate `admin_service_callers` allowlist; those callers use the same verified service-SVID
 admission and retain their exact SPIFFE ID as the Session owner key. The receiver does not use bearer tokens,
 ServiceAccount admission or TokenReview. The admitted service SPIFFE ID is the owner key; it is
@@ -82,7 +82,7 @@ admission nor the continuation database.
 separate plaintext `health_listen` listener defaults to `:8081` and serves only gRPC health, so
 kubelet probes do not require TLS. There is no plaintext application RPC listener.
 
-`SamplerAdmin` owns `RecoverSession` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
+`SamplerAdminService` owns `RecoverSession` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
 owns Session creation, control and current status, including `ListSessions` and `WatchSessions`.
 
 `spec.instructions` is the caller's briefing. Callers that expose an additive
@@ -915,7 +915,7 @@ rejects the transaction. HarnessHost reports persistent blocks in `central_sampl
 A block that only a provider sampling request keeps settles at the next claim (see host loss above).
 
 An authenticated caller for the same account can
-call `SamplerAdmin.RecoverSession` with the reviewed History cursor and an operator note
+call `SamplerAdminService.RecoverSession` with the reviewed History cursor and an operator note
 to abandon a blocked cell/runtime or provider-sampling failure. Its transaction locks the conversation
 before its session and requires an expired owner lease and an exact cursor match. It supports
 unresolved cell, nested tool, and executor intents or lost live cells/processes. It also supports one

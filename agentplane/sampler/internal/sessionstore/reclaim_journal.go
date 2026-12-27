@@ -29,7 +29,7 @@ type JournalReclaimResult struct {
 
 // ReclaimJournalPrefix removes at most one already-protected page. The caller
 // must re-read the floor after an ambiguous commit before requesting another.
-func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.SamplerJournalRetentionClient, sessionID, destination string, options JournalReclaimOptions) (JournalReclaimResult, error) {
+func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.SamplerJournalRetentionServiceClient, sessionID, destination string, options JournalReclaimOptions) (JournalReclaimResult, error) {
 	var result JournalReclaimResult
 	id, err := uuid.Parse(sessionID)
 	if err != nil || id == uuid.Nil || id.String() != sessionID || destination == "" || client == nil || options.RecentTail == 0 {

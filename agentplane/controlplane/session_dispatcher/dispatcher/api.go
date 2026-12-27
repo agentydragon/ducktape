@@ -86,7 +86,7 @@ type SessionCommandDelivery interface {
 }
 
 type Service struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	Store              *store.Store
 	Host               *HarnessHostClient
 	History            NativeHistory
@@ -134,36 +134,36 @@ const maxFilterCommands = 1000
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
 func Methods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_CreateSubscription_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_GetSubscription_FullMethodName:       rule,
-		dispatcherpb.SessionDispatcher_ListSubscriptions_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_RenewSubscription_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_CancelSubscription_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_WatchSubscriptions_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_InterruptTurn_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_AttachSession_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:            rule,
-		dispatcherpb.SessionDispatcher_ListSessions_FullMethodName:          rule,
-		dispatcherpb.SessionDispatcher_WatchSessions_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName:       rule,
-		dispatcherpb.SessionDispatcher_ListDispatches_FullMethodName:        rule,
-		dispatcherpb.SessionDispatcher_BatchGetDispatches_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_CancelInput_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_CancelDispatch_FullMethodName:        rule,
-		dispatcherpb.SessionDispatcher_ReadMailbox_FullMethodName:           rule,
-		dispatcherpb.SessionDispatcher_FollowMailbox_FullMethodName:         rule,
-		dispatcherpb.SessionDispatcher_AcknowledgeMailbox_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_WatchMailboxStatus_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_GetMailboxStatus_FullMethodName:      rule,
-		dispatcherpb.SessionDispatcher_GetMailboxMessage_FullMethodName:     rule,
-		dispatcherpb.SessionDispatcher_AppendMailboxEvent_FullMethodName:    rule,
-		dispatcherpb.SessionDispatcher_AppendMailboxMessage_FullMethodName:  rule,
+		dispatcherpb.SessionDispatcherService_CreateSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_GetSubscription_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcherService_ListSubscriptions_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_RenewSubscription_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_CancelSubscription_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_WatchSubscriptions_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_SubmitInput_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_ChangeModel_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_ChangeReasoningEffort_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_InterruptTurn_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_AttachSession_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_GetSession_FullMethodName:            rule,
+		dispatcherpb.SessionDispatcherService_ListSessions_FullMethodName:          rule,
+		dispatcherpb.SessionDispatcherService_WatchSessions_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_GetDispatch_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName:       rule,
+		dispatcherpb.SessionDispatcherService_ListDispatches_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcherService_BatchGetDispatches_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_CancelInput_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_CancelDispatch_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcherService_ReadMailbox_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcherService_FollowMailbox_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcherService_AcknowledgeMailbox_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_WatchMailboxStatus_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_GetMailboxStatus_FullMethodName:      rule,
+		dispatcherpb.SessionDispatcherService_GetMailboxMessage_FullMethodName:     rule,
+		dispatcherpb.SessionDispatcherService_AppendMailboxEvent_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_AppendMailboxMessage_FullMethodName:  rule,
 	}
 }
 

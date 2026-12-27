@@ -53,8 +53,8 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 		&historypb.GetSessionSummaryRequest{SessionId: serviceexectest.SessionID}) {
 		t.Fatalf("summary outcome=%+v error=%v request=%v", summary, err, backend.GotSummary)
 	}
-	var gotSummary historypb.SessionSummary
-	if err := protojson.Unmarshal(summary.Result, &gotSummary); err != nil || !proto.Equal(&gotSummary, backend.Summary) {
+	var gotSummary historypb.GetSessionSummaryResponse
+	if err := protojson.Unmarshal(summary.Result, &gotSummary); err != nil || !proto.Equal(gotSummary.GetSummary(), backend.Summary) {
 		t.Fatalf("summary result = %s, parsed = %v, err = %v", summary.Result, &gotSummary, err)
 	}
 

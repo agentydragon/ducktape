@@ -9,6 +9,8 @@ import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
+// Runtimes in running Sandboxes call this name; renaming it would break them.
+// buf:lint:ignore SERVICE_SUFFIX
 service SessionJournalIngress {
   // Each call carries one Session; concurrent calls may copy the same immutable journal.
   // The first response answers `announce`.
@@ -17,7 +19,7 @@ service SessionJournalIngress {
 
 // The Dispatcher alone may commit a native writer handoff after validating
 // termination and destination storage. Does not itself reopen a journal.
-service NativeJournalPlacement {
+service NativeJournalPlacementService {
   rpc TransferSealed(TransferSealedRequest) returns (TransferSealedResponse);
 }
 
@@ -87,7 +89,7 @@ message Heartbeat {}
 
 // Direct Sampler service SVID only. Neither operation binds a writer, reopens a
 // seal, grants Push authority or requires a live execution Identity.
-service SamplerJournalRetention {
+service SamplerJournalRetentionService {
   rpc GetProtection(GetProtectionRequest) returns (GetProtectionResponse);
   rpc ProtectPrefix(ProtectPrefixRequest) returns (ProtectPrefixResponse);
 }

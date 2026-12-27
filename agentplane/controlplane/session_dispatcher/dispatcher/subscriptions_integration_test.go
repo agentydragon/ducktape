@@ -76,14 +76,15 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	if _, err := peers.component.CreateSubscription(ctx, req); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("component create: %v", err)
 	}
-	sub, err := client.CreateSubscription(ctx, req)
+	subResponse, err := client.CreateSubscription(ctx, req)
+	sub := subResponse.GetSubscription()
 	if err != nil || sub.Accepted != nil || sub.Version <= 0 {
 		t.Fatalf("pending: %v %v", sub, err)
 	}
 	ref := &dispatcherpb.SubscriptionRef{SessionId: req.SessionId, SubscriptionId: sub.SubscriptionId}
 	get := &dispatcherpb.GetSubscriptionRequest{SessionId: req.SessionId, SubscriptionId: sub.SubscriptionId}
 	cancel := &dispatcherpb.CancelSubscriptionRequest{SessionId: req.SessionId, SubscriptionId: sub.SubscriptionId}
-	if got, err := client.GetSubscription(ctx, get); err != nil || !proto.Equal(got, sub) {
+	if got, err := client.GetSubscription(ctx, get); err != nil || !proto.Equal(got.GetSubscription(), sub) {
 		t.Fatalf("get: %v %v", got, err)
 	}
 	if _, err := peers.otherIdentity.GetSubscription(ctx, get); status.Code(err) != codes.NotFound {
@@ -94,7 +95,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	}
 	retry := proto.CloneOf(req)
 	retry.LifetimeDays = new(int32(7))
-	if got, err := client.CreateSubscription(ctx, retry); err != nil || !proto.Equal(sub, got) {
+	if got, err := client.CreateSubscription(ctx, retry); err != nil || !proto.Equal(sub, got.GetSubscription()) {
 		t.Fatalf("retry: %v %v", got, err)
 	}
 	retry.LifetimeDays = new(int32(8))
@@ -176,24 +177,26 @@ func TestSubscriptionLifecycle(t *testing.T) {
 		t.Fatalf("stale renewal: %v", err)
 	}
 	renewal.Version = active.Version
-	renewed, err := client.RenewSubscription(ctx, renewal)
+	renewedResponse, err := client.RenewSubscription(ctx, renewal)
+	renewed := renewedResponse.GetSubscription()
 	if err != nil || !renewed.ExpiresAt.AsTime().After(active.ExpiresAt.AsTime()) {
 		t.Fatalf("renew: %v %v", renewed, err)
 	}
 	if f, err := stream.Recv(); err != nil || !proto.Equal(f.GetUpsert(), renewed) {
 		t.Fatalf("renewal frame: %v %v", f, err)
 	}
-	cancelled, err := client.CancelSubscription(ctx, cancel)
+	cancelledResponse, err := client.CancelSubscription(ctx, cancel)
+	cancelled := cancelledResponse.GetSubscription()
 	if err != nil || !cancelled.Cancelled {
 		t.Fatalf("cancel: %v %v", cancelled, err)
 	}
 	if f, err := stream.Recv(); err != nil || !proto.Equal(f.GetUpsert(), cancelled) {
 		t.Fatalf("cancel frame: %v %v", f, err)
 	}
-	if again, err := client.CancelSubscription(ctx, cancel); err != nil || !proto.Equal(again, cancelled) {
+	if again, err := client.CancelSubscription(ctx, cancel); err != nil || !proto.Equal(again.GetSubscription(), cancelled) {
 		t.Fatalf("repeat cancel: %v %v", again, err)
 	}
-	if got, err := client.CreateSubscription(ctx, req); err != nil || !proto.Equal(got, cancelled) {
+	if got, err := client.CreateSubscription(ctx, req); err != nil || !proto.Equal(got.GetSubscription(), cancelled) {
 		t.Fatalf("cancelled retry: %v %v", got, err)
 	}
 	if _, err := client.CreateSubscription(ctx, retry); err != nil {
@@ -228,13 +231,14 @@ func TestGitHubSubscriptionCreationKey(t *testing.T) {
 		Actions: []string{"edited", "created", "created"},
 	}
 	gh.Events = []*notificationspb.GitHubEventFilter{filter, filter}
-	sub, err := client.CreateSubscription(ctx, req)
+	subResponse, err := client.CreateSubscription(ctx, req)
+	sub := subResponse.GetSubscription()
 	if err != nil {
 		t.Fatal(err)
 	}
 	filter.Actions = []string{"created", "edited"}
 	gh.Events = []*notificationspb.GitHubEventFilter{filter}
-	if got, err := client.CreateSubscription(ctx, req); err != nil || !proto.Equal(got, sub) {
+	if got, err := client.CreateSubscription(ctx, req); err != nil || !proto.Equal(got.GetSubscription(), sub) {
 		t.Fatalf("equivalent filters: %v %v", got, err)
 	}
 	gh.Subject.GetPullRequest().Number++
@@ -251,9 +255,9 @@ func TestSubscriptionReadsUnavailableWhileDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, peertls.AppURI)
-	app := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.AppURI))
+	app := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(conn, peertls.AppURI))
 	list := &dispatcherpb.ListSubscriptionsRequest{SessionId: "test-legacy-session"}
 	if _, err := app.ListSubscriptions(t.Context(), list); status.Code(err) != codes.Unavailable {
 		t.Fatalf("list: %v", err)

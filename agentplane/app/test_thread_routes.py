@@ -49,7 +49,7 @@ async def test_history_openings_do_not_create_app_thread_metadata(
                 history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id)),
             )
             assert summary.status_code == 200, summary.text
-            assert summary.json()["environmentName"] == ENVIRONMENT
+            assert summary.json()["summary"]["environmentName"] == ENVIRONMENT
     metadata = await rpc(
         http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id))
     )
@@ -110,8 +110,11 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
                 history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id)),
             )
             assert summary.status_code == 200, summary.text
-            assert summary.json()["sessionId"] == str(session_id)
-            assert (summary.json()["environmentName"], summary.json()["environmentUid"]) == (ENVIRONMENT, sandbox_uid)
+            assert summary.json()["summary"]["sessionId"] == str(session_id)
+            assert (summary.json()["summary"]["environmentName"], summary.json()["summary"]["environmentUid"]) == (
+                ENVIRONMENT,
+                sandbox_uid,
+            )
 
 
 if __name__ == "__main__":
