@@ -35,7 +35,7 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group, action, err := c.Resolve("test-group", "test-action")
+	group, action, err := c.Resolve(t.Context(), "test-group", "test-action")
 	if err != nil || group.Title != "t" || action.Description != "the offered Action" {
 		t.Errorf("Resolve = %+v, %+v, %v", group, action, err)
 	}
@@ -48,7 +48,7 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 		{"test-offline", "test-action", ErrUnavailable},
 		{"test-offline", "test-unknown", ErrUnavailable},
 	} {
-		if _, _, err := c.Resolve(unresolved.group, unresolved.action); !errors.Is(err, unresolved.want) {
+		if _, _, err := c.Resolve(t.Context(), unresolved.group, unresolved.action); !errors.Is(err, unresolved.want) {
 			t.Errorf("Resolve(%s, %s) = %v, want %v", unresolved.group, unresolved.action, err, unresolved.want)
 		}
 	}
@@ -100,7 +100,7 @@ func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group, _, err := c.Resolve("sessions", "create")
+	group, _, err := c.Resolve(t.Context(), "sessions", "create")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestAnUpdateReplacesTheGroupAndWakesTheReadersWaitingForIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := c.Changed()
-	held, _, err := c.Resolve("test-group", "test-action")
+	held, _, err := c.Resolve(t.Context(), "test-group", "test-action")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestAnUpdateReplacesTheGroupAndWakesTheReadersWaitingForIt(t *testing.T) {
 	if !held.Available {
 		t.Error("the group a reader held changed under it")
 	}
-	if _, _, err := c.Resolve("test-group", "test-action"); !errors.Is(err, ErrUnavailable) {
+	if _, _, err := c.Resolve(t.Context(), "test-group", "test-action"); !errors.Is(err, ErrUnavailable) {
 		t.Errorf("Resolve after the Update = %v, want %v", err, ErrUnavailable)
 	}
 	select {

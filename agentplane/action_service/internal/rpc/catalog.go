@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
@@ -112,10 +113,24 @@ func groupView(key string, group *catalog.Group, healthDetail bool) (*action_ser
 }
 
 // groupViews are the catalog's groups in key order.
-func groupViews(groups *catalog.Catalog, healthDetail bool) ([]*action_servicepb.ActionGroup, error) {
-	var views []*action_servicepb.ActionGroup
+func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail bool) ([]*action_servicepb.ActionGroup, error) {
+	type entry struct {
+		key   string
+		group *catalog.Group
+	}
+	var entries []*entry
+	var wg sync.WaitGroup
 	for key, group := range groups.Groups() {
-		view, err := groupView(key, group, healthDetail)
+		item := &entry{key, group}
+		entries = append(entries, item)
+		if group.Discover != nil {
+			wg.Go(func() { item.group = group.Current(ctx) })
+		}
+	}
+	wg.Wait()
+	var views []*action_servicepb.ActionGroup
+	for _, item := range entries {
+		view, err := groupView(item.key, item.group, healthDetail)
 		if err != nil {
 			return nil, err
 		}
@@ -125,16 +140,16 @@ func groupViews(groups *catalog.Catalog, healthDetail bool) ([]*action_servicepb
 }
 
 func (s *Service) ListActionGroups(ctx context.Context, _ *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error) {
-	views, err := groupViews(s.catalog, showsHealthDetail(ctx))
+	views, err := groupViews(ctx, s.catalog, showsHealthDetail(ctx))
 	if err != nil {
 		return nil, err
 	}
 	return &action_servicepb.ListActionGroupsResponse{ActionGroups: views}, nil
 }
 
-func (s *Service) GetAction(_ context.Context, request *action_servicepb.GetActionRequest) (*action_servicepb.GetActionResponse, error) {
+func (s *Service) GetAction(ctx context.Context, request *action_servicepb.GetActionRequest) (*action_servicepb.GetActionResponse, error) {
 	group, name := request.GetGroupKey(), request.GetActionKey()
-	resolvedGroup, definition, err := s.catalog.Resolve(group, name)
+	resolvedGroup, definition, err := s.catalog.Resolve(ctx, group, name)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +209,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 	var shown map[string]*action_servicepb.ActionGroup
 	for {
 		changed := s.catalog.Changed()
-		views, err := groupViews(s.catalog, healthDetail)
+		views, err := groupViews(ctx, s.catalog, healthDetail)
 		if err != nil {
 			return err
 		}

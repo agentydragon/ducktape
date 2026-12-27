@@ -17,6 +17,7 @@ go_library(
         "//agentplane/controlplane/environments/lifecycle",
         "//agentplane/controlplane/environments/runtimeconfig",
         "//agentplane/grpc/actionstatus",
+        "//agentplane/grpc/discovery",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

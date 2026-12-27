@@ -21,7 +21,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 
@@ -168,6 +170,12 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 	if !bound {
 		return nil, false
 	}
+	// Route also runs under the claim transaction. Reflected executors
+	// resolve individual actions under the lease, outside that transaction.
+	if _, live := executor.(*schemaCache); live {
+		group, ok := e.catalog.Group(action.Group)
+		return executor, ok && group.Available
+	}
 	switch _, _, err := e.catalog.ResolveForExecution(action.Group, action.Name); {
 	case errors.Is(err, catalog.ErrUnavailable):
 		return executor, false
@@ -287,68 +295,111 @@ var serviceFactories = map[string]struct {
 	catalog.History:           {historyactions.NewExecutor, historyactions.RequiredServicePeers},
 }
 
-func serviceExecutors(
-	groups *catalog.Catalog,
-	delegated, service serviceexec.Peers,
-	patternBudget time.Duration,
-) (map[string]worker.Executor, error) {
-	return declaredExecutors(groups, func(_ string, binding catalog.ServiceBinding) (declaredExecutor, error) {
-		return serviceFactories[binding.Kind].newExecutor(delegated, service, patternBudget)
-	})
+func (c config) reflectionPeer(kind string) (*grpc.ServiceDesc, *actionconfig.ServicePeer) {
+	switch kind {
+	case catalog.Environments:
+		peer := c.settings.GetEnvironmentService()
+		if peer == nil {
+			peer = c.settings.GetSessionDelegationDispatcher()
+		}
+		return &environmentpb.EnvironmentService_ServiceDesc, peer
+	case catalog.Threads:
+		return &threadspb.ThreadService_ServiceDesc, c.settings.GetThreadService()
+	case catalog.History:
+		return &historypb.HistoryService_ServiceDesc, c.settings.GetSessionDelegationHistory()
+	case catalog.SessionDispatcher:
+		return &dispatcherpb.SessionDispatcherService_ServiceDesc, c.settings.GetSessionDelegationDispatcher()
+	default:
+		return nil, nil
+	}
 }
 
-// Discover once per startup, before publishing the immutable Action catalog.
-// Reflection uses the Action Service SVID. The connection cannot execute Actions;
-// invocation still selects and authenticates the request's admitted profile.
-// TODO: During a rollout, an Action may reach a replica serving a different API
-// than the catalog describes. Execution is not pinned to the reflected revision.
-func discoverAPIs(ctx context.Context, c config) map[protoreflect.FullName]protoreflect.ServiceDescriptor {
-	settings := c.settings
-	needs := c.delegatedPeerRequirements()
-	apis := map[*grpc.ServiceDesc]*actionconfig.ServicePeer{
-		&threadspb.ThreadService_ServiceDesc:               settings.GetThreadService(),
-		&dispatcherpb.SessionDispatcherService_ServiceDesc: settings.GetSessionDelegationDispatcher(),
-		&historypb.HistoryService_ServiceDesc:              settings.GetSessionDelegationHistory(),
-	}
-	if needs.Environment {
-		peer := settings.GetEnvironmentService()
-		if peer == nil {
-			peer = settings.GetSessionDelegationDispatcher()
-		}
-		apis[&environmentpb.EnvironmentService_ServiceDesc] = peer
-	}
-	found := make(map[protoreflect.FullName]protoreflect.ServiceDescriptor)
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for api, peer := range apis {
-		if peer == nil {
-			continue
-		}
-		wg.Go(func() {
-			name := protoreflect.FullName(api.ServiceName)
-			svc, err := discoverAPI(ctx, peer, name)
+func newSchemaCache(c config, key string, group *catalog.Group, binding catalog.ServiceBinding, delegated, service serviceexec.Peers, cc grpc.ClientConnInterface, api *grpc.ServiceDesc, peer *actionconfig.ServicePeer) *schemaCache {
+	name := protoreflect.FullName(api.ServiceName)
+	return &schemaCache{
+		group: key,
+		fetch: func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
+			ctx, cancel := context.WithTimeout(ctx, requestTimeout(peer))
+			defer cancel()
+			return discovery.Files(ctx, cc, name)
+		},
+		build: func(files *descriptorpb.FileDescriptorSet) (*serviceSnapshot, error) {
+			svc, err := discovery.Resolve(files, name)
 			if err != nil {
-				slog.WarnContext(ctx, "Reflection unavailable, using linked service descriptor", "service", name, "error", err)
-				return
+				return nil, err
 			}
-			mu.Lock()
-			found[name] = svc
-			mu.Unlock()
-		})
+			peers := delegated
+			peers.Descriptors = map[protoreflect.FullName]protoreflect.ServiceDescriptor{name: svc}
+			executor, err := serviceFactories[binding.Kind].newExecutor(peers, service, c.argumentPatternBudget())
+			if err != nil {
+				return nil, err
+			}
+			current := *group
+			if err := offer(key, &current, executor, c.actionGroups); err != nil {
+				return nil, err
+			}
+			return &serviceSnapshot{actions: current.Actions, executor: executor}, nil
+		},
 	}
-	wg.Wait()
-	return found
 }
 
-func discoverAPI(ctx context.Context, peer *actionconfig.ServicePeer, name protoreflect.FullName) (protoreflect.ServiceDescriptor, error) {
-	cc, err := dial(peer)
+type serviceSnapshot struct {
+	files    *descriptorpb.FileDescriptorSet
+	actions  map[string]catalog.ActionDefinition
+	executor *serviceexec.Executor
+}
+
+// TODO: Measure whether caching saves enough validator construction to justify it.
+// Always fetch before consulting last, including after a failed discovery.
+type schemaCache struct {
+	group string
+	fetch func(context.Context) (*descriptorpb.FileDescriptorSet, error)
+	build func(*descriptorpb.FileDescriptorSet) (*serviceSnapshot, error)
+	mu    sync.Mutex
+	last  *serviceSnapshot
+}
+
+func (s *schemaCache) current(ctx context.Context) (*serviceSnapshot, error) {
+	files, err := s.fetch(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer cc.Close()
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout(peer))
-	defer cancel()
-	return discovery.Service(ctx, cc, name)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last != nil && proto.Equal(s.last.files, files) {
+		return s.last, nil
+	}
+	next, err := s.build(files)
+	if err != nil {
+		return nil, err
+	}
+	next.files = files
+	s.last = next
+	return next, nil
+}
+
+func (s *schemaCache) discover(ctx context.Context) (map[string]catalog.ActionDefinition, error) {
+	snapshot, err := s.current(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "Action discovery failed", "group", s.group, "error", err)
+		return nil, err
+	}
+	return snapshot.actions, nil
+}
+
+// TODO: During a rollout, an Action may reach a replica serving a different API
+// than the catalog describes. Execution is not pinned to the reflected revision.
+func (s *schemaCache) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
+	return worker.Hold(ctx, lease, func(ctx context.Context) (store.ExecutionOutcome, error) {
+		snapshot, err := s.current(ctx)
+		if err != nil {
+			return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service discovery failed"), nil
+		}
+		if _, ok := snapshot.actions[request.Action.Name]; !ok {
+			return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown service action"), nil
+		}
+		return snapshot.executor.Attempt(ctx, request)
+	})
 }
 
 func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
@@ -640,12 +691,26 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		hints = make(githubHints, 1)
 		callerPeers.Observations = readspb.NewGitHubObservationsServiceClient(conn)
 	}
-	callerPeers.Descriptors = discoverAPIs(ctx, c)
-	native, err := serviceExecutors(c.actionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
-	if err != nil {
-		return err
+	// Use the service's SVID for reflection, independent of the authority
+	// selected for each invocation. Reuse the connection across reads.
+	for key, group := range c.actionGroups.Groups() {
+		binding, ok := group.Executor.(catalog.ServiceBinding)
+		if !ok {
+			continue
+		}
+		api, peer := c.reflectionPeer(binding.Kind)
+		if peer == nil {
+			return fmt.Errorf("ActionGroup %s: missing reflection peer", key)
+		}
+		conn, err := dial(peer)
+		if err != nil {
+			return fmt.Errorf("ActionGroup %s: %w", key, err)
+		}
+		defer conn.Close()
+		cache := newSchemaCache(c, key, group, binding, callerPeers, profilePeers, conn, api, peer)
+		group.Discover = cache.discover
+		byGroup[key] = cache
 	}
-	maps.Copy(byGroup, native)
 	if c.settings.GetSessionDispatcher() != nil {
 		orchestrators, err := orchestrationExecutors(c.actionGroups, policyClient,
 			orchestrationEnvironment, c.directWait(), c.argumentPatternBudget())

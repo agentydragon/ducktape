@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
@@ -57,8 +59,16 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, handler)
+	// The external Actions fixture also uses this endpoint for History discovery.
+	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc, &historypb.HistoryService_ServiceDesc); err != nil {
+		t.Fatal(err)
+	}
 	return grpcserver.Serve(t, server)
 }
 
