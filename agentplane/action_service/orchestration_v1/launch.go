@@ -21,7 +21,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
-	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -167,7 +166,7 @@ func (e *Executor) launchIdentity(ctx context.Context, launcher string, args con
 		return identity, nil
 	}
 	if _, err := e.policy.GrantIdentityPolicyBinding(ctx, &policypb.GrantIdentityPolicyBindingRequest{
-		IdentityName: identity.GetIdentity().GetName(), IdentityUid: identity.GetIdentity().GetUid(), PolicySets: sets, IdempotencyKey: grantKey,
+		IdentityUid: identity.GetIdentity().GetUid(), PolicySets: sets, IdempotencyKey: grantKey,
 	}); err != nil {
 		return nil, policyError("granting Identity "+args.Name+" its PolicySets", err, action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_LAUNCHER_GRANT_EXISTS)
 	}
@@ -240,7 +239,6 @@ func (e *Executor) grant(ctx context.Context, caller *identitypb.Identity, targe
 	}
 	request := &policypb.PutSandboxLauncherGrantRequest{
 		EnvironmentUid: target.GetUid(), Grants: grants, ExecutionIdentityUid: executionUID,
-		Subject:     &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.GetName()}},
 		IdentityUid: caller.GetUid(),
 	}
 	if _, err := e.policy.PutSandboxLauncherGrant(ctx, request); err != nil {

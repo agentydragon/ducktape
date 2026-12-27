@@ -86,12 +86,13 @@ func TestSyncOpensStreamBeforeListing(t *testing.T) {
 }
 
 func TestSyncChunksEndsWithLastAndReturnsGone(t *testing.T) {
-	s := &stub{opened: make(chan struct{}), gone: []*policypb.IdentityClaim{{IdentityName: "agent", IdentityUid: someIdentity.UID, ClaimKey: "k0"}}}
+	s := &stub{opened: make(chan struct{}), gone: []*policypb.IdentityClaim{{IdentityUid: someIdentity.UID, ClaimKey: "k0"}}}
 	client := clientOf(t, s)
 	var claims []Claim
 	for range 2*chunkSize + 1 {
 		claims = append(claims, Claim{Identity: someIdentity, Key: "k"})
 	}
+	claims[0].Key = "k0"
 	gone, err := client.Sync(t.Context(), func(context.Context) ([]Claim, error) { return claims, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +104,11 @@ func TestSyncChunksEndsWithLastAndReturnsGone(t *testing.T) {
 	var sizes []int
 	for i, chunk := range chunks {
 		sizes = append(sizes, len(chunk.GetClaims()))
+		for _, claim := range chunk.GetClaims() {
+			if claim.GetIdentityName() != "" || claim.GetIdentityUid() != someIdentity.UID {
+				t.Fatalf("unexpected claim reference: %v", claim)
+			}
+		}
 		if chunk.GetLast() != (i == len(chunks)-1) {
 			t.Fatalf("chunk %d last = %v", i, chunk.GetLast())
 		}

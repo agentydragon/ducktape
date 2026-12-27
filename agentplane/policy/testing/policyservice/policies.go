@@ -98,7 +98,7 @@ func (f *Fixture) ReportBindingCondition(t *testing.T, name string, condition *r
 	t.Helper()
 	binding := f.DatabasePolicyBinding(t, name)
 	if _, err := f.policy.ReportPolicyBindingCondition(t.Context(), &policypb.ReportPolicyBindingConditionRequest{
-		Name: name, Uid: binding.GetIdentity().GetUid(), Generation: binding.GetGeneration(), Condition: condition,
+		Uid: binding.GetIdentity().GetUid(), Generation: binding.GetGeneration(), Condition: condition,
 	}); err != nil {
 		t.Fatal(err)
 	}

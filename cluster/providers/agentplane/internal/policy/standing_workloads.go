@@ -94,7 +94,7 @@ func (o standingWorkloads) Create(ctx context.Context, cr *v1alpha1.StandingWork
 		return managed.ExternalCreation{}, err
 	}
 	response, err := o.service.EnsureStandingWorkloadRegistration(ctx, &policypb.EnsureStandingWorkloadRegistrationRequest{
-		Owner: declarationOwner(cr), IdentityName: cr.Spec.ForProvider.IdentityName, IdentityUid: identityUID,
+		Owner: declarationOwner(cr), IdentityUid: identityUID,
 	})
 	if err != nil {
 		return managed.ExternalCreation{}, err
@@ -127,8 +127,7 @@ func (o standingWorkloads) Update(ctx context.Context, cr *v1alpha1.StandingWork
 		return managed.ExternalUpdate{}, err
 	}
 	updated, err := o.service.EnsureStandingWorkloadRegistration(ctx, &policypb.EnsureStandingWorkloadRegistrationRequest{
-		Owner: declarationOwner(cr), IdentityName: cr.Spec.ForProvider.IdentityName,
-		IdentityUid: identityUID, RecordUid: cr.Status.AtProvider.UID,
+		Owner: declarationOwner(cr), IdentityUid: identityUID, RecordUid: cr.Status.AtProvider.UID,
 	})
 	if err != nil {
 		return managed.ExternalUpdate{}, err
@@ -155,6 +154,18 @@ func desiredStandingIdentityUID(ctx context.Context, service policypb.PolicyServ
 		}
 		if observedUID != "" && observedUID != explicitUID {
 			return "", fmt.Errorf("registration is pinned to Identity UID %q; changing to %q requires replacing this declaration", observedUID, explicitUID)
+		}
+		// The declaration specifies both fields. On creation, verify the
+		// authored name before sending just the UID. Existing records have
+		// already been checked against both fields during observation.
+		if observedUID == "" {
+			live, err := identityUID(service)(ctx, cr.Spec.ForProvider.IdentityName)
+			if err != nil {
+				return "", fmt.Errorf("resolve standing Identity: %w", err)
+			}
+			if live != explicitUID {
+				return "", fmt.Errorf("Identity %q does not match the declared UID", cr.Spec.ForProvider.IdentityName)
+			}
 		}
 		return explicitUID, nil
 	}

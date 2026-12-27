@@ -128,6 +128,19 @@ The Crossplane provider uses ordinary reader and writer permissions. It keys `Cr
 by its object's UID and passes the recorded Identity UID to `DeleteIdentity`. The same deletion
 checks apply to every authorized writer.
 
+### UID-only client rollout
+
+Upgrade every PolicyService replica before switching Actions, the condition reporters,
+claim owners and the Crossplane provider to UID-only requests. During rollback, restore the
+previous clients first. Older servers require names on some of these calls. A rejected
+claim sync leaves the previous claims in place, and Action box cleanup must keep using
+the exact registration, Pod and credential IDs.
+
+PolicyService checks any supplied legacy name against the selected UID. It retains
+registration names and namespaces for Kubernetes lookups and resolves Identity names from
+live records for new registrations. A standing declaration that supplies both an Identity
+name and an explicit UID must match the same live record before creation.
+
 ### Identity claims
 
 `claim_owner_kinds` maps exact service SPIFFE IDs to the claim kind they own (`CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`); only

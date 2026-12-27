@@ -141,9 +141,10 @@ func TestTheConditionIsNotWrittenBeforeEveryKindHasListed(t *testing.T) {
 	release()
 	f.eventuallyCondition("test-grant", func(*resourcepb.Condition) bool { return true })
 
+	uid := f.binding("test-grant").GetIdentity().GetUid()
 	f.faults.mu.Lock()
 	defer f.faults.mu.Unlock()
-	if reports := f.faults.reports["test-grant"]; len(reports) == 0 || reports[0] != conditionTrue {
+	if reports := f.faults.reports[uid]; len(reports) == 0 || reports[0] != conditionTrue {
 		t.Errorf("condition reports = %v; want the first report to be True", reports)
 	}
 }
@@ -160,7 +161,8 @@ func TestTheConditionIsNotRewrittenWhenUnchanged(t *testing.T) {
 		binding := f.index.bindings["test-first"]
 		return testConditionOf(binding) != nil
 	})
-	written := f.faults.reportCount("test-first")
+	uid := f.binding("test-first").GetIdentity().GetUid()
+	written := f.faults.reportCount(uid)
 
 	// The queue is in order, so the second binding is judged after the first is judged again.
 	set := f.policy.DatabasePolicySet(t, "test-set")
@@ -173,7 +175,7 @@ func TestTheConditionIsNotRewrittenWhenUnchanged(t *testing.T) {
 	f.create(f.policyBinding("test-second", "test-set"))
 	f.eventuallyCondition("test-second", func(c *resourcepb.Condition) bool { return c.Status == conditionTrue })
 
-	if got := f.faults.reportCount("test-first"); got != written {
+	if got := f.faults.reportCount(uid); got != written {
 		t.Errorf("a binding already carrying its condition was written %d more times", got-written)
 	}
 }
