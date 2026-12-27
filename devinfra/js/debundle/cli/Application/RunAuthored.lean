@@ -333,7 +333,7 @@ def prepareAuthoredInput (source : EntryFile)
   return fun boundSources => do
     let files ← timedStage "discover" fun _ => discover entry deps root standIns boundSources
       (CoreJS.HostPromise.sharedMeta promises) host.modules host.rootUrl staticResolve collectConstructorOffsets
-      profile
+      profile parsed.usedBaseUrl
     let files := { files with repeatSelections := true }
     return { parsed, files, byFile := indexSources files, host, promises, name }
 

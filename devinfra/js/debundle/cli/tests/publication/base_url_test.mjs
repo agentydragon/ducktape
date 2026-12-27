@@ -128,6 +128,32 @@ test("refuse a new module at a path that an absolute import() requests", () => {
 
 const app = hostFlags({ root_url: "/app/" });
 
+for (const [provider, used] of [
+  ["/* /app/ */", false],
+  ['import "/a\\x70p/new.mjs";', true],
+  ['export const load = () => import("/a\\x70p/new.mjs");', true],
+  ['export const load = () => import("./new.mjs");', false],
+  ['export const load = () => import("file:///a%70p/new.mjs");', true],
+  ['export function load() { return import.meta.require("/a\\x70p/new.mjs"); }', true],
+]) {
+  test(`report root_url resolution with and without a stand-in: ${provider}`, () => {
+    const { entry, operation, out } = stage(
+      'import "./provider.mjs"; export const a = 1;',
+      [1],
+      { imports: { "entry.mjs": ["provider.mjs", "moved.mjs"] } },
+      { "provider.mjs": provider, "new.mjs": "" }
+    );
+    for (const flags of [[], ["--placement-only"]]) {
+      const { hostEntries, warnings = [] } = debundle([...app, ...flags, entry, operation, out + flags.length]);
+      assert.deepEqual(hostEntries, [{ key: "root_url", entry: "/app/", used }]);
+      assert.equal(
+        warnings.some(({ kind }) => kind === "host_lines_unused"),
+        !used
+      );
+    }
+  });
+}
+
 for (const [request, status, target = "part.mjs"] of [
   ['import("//localhost/app/new.mjs")', 1, "new.mjs"],
   ['import("///app/new.mjs")', 1, "new.mjs"],

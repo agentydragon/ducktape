@@ -91,7 +91,7 @@ def runSource (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : Sy
   let entry := { entry with name }
   IO.ofExcept (SplitPlan.validateModulePaths [name])
   let files ← timedStage "discover" fun _ => discover entry deps root standIns (requests.flatMap (·.modules))
-    sharedMeta host.modules host.rootUrl staticResolve guarantees.frameMap.isSome profile
+    sharedMeta host.modules host.rootUrl staticResolve guarantees.frameMap.isSome profile parsed.usedBaseUrl
   let ⟨initial, graph, refused, initialized, applied⟩ ←
     timedStage "log" fun _ => checkedGraphLog promises name files requests existing keepGoing refusal guarantees record
   let accepted := if keepGoing then acceptedOperations requests refused else requests

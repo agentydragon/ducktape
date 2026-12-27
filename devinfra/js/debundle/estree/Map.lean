@@ -14,7 +14,7 @@ as `Node.children` does, so a hook that numbers nodes numbers them as the JSON-b
 
 namespace ESTree.Map
 
-structure Hooks (m : Type → Type) where
+structure Hooks (m : Type → Type) [Pure m] where
   span : Option Span → Option Span := id
   identifier : Identifier → Identifier := id
   literal : Literal → Literal := id
@@ -27,7 +27,7 @@ structure Hooks (m : Type → Type) where
   /-- Runs on the quasi of a tagged template, before the quasi and the tag are rebuilt. -/
   taggedQuasi : TemplateLiteral → m TemplateLiteral
   /-- Runs on the string literal specifier of an `import()` without options, before `literal`. -/
-  importSpecifier : Literal → Literal := id
+  importSpecifier : Literal → m Literal := pure
 
 variable {m : Type → Type} [Monad m] (h : Hooks m)
 
@@ -81,9 +81,9 @@ partial def exprRaw : Expr → m Expr
   | .await argument => .await <$> expr argument
   | .chain expression => .chain <$> expr expression
   | .importCall source options => do
-    let source := match source, options with
-      | .literal l, none => .literal (h.importSpecifier l)
-      | _, _ => source
+    let source ← match source, options with
+      | .literal l, none => Expr.literal <$> h.importSpecifier l
+      | _, _ => pure source
     let options ← options.mapM expr
     return .importCall (← expr source) options
   | .metaProperty meta_ property => pure (.metaProperty (h.identifier meta_) (h.identifier property))
