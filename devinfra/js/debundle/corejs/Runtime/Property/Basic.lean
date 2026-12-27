@@ -72,6 +72,11 @@ def integerIndex : PropertyKey → IntegerIndex
       let i := n.toUInt64.toNat
       if Float.ofNat i == n then .candidate i else .invalid
 
+/-- Classify strict deletion from one object and key. -/
+def Obj.ownDeleteDecision (o : Obj) (key : PropertyKey) : OwnDeleteDecision :=
+  if o.integerView.isSome && (integerIndex key).isCanonical then .integerIndex
+  else Property.ownDeleteDecision (o.props.lookup key)
+
 /-- [IsValidIntegerIndex](https://tc39.es/ecma262/#sec-isvalidintegerindex)
 for a modeled fixed-length view, after `integerIndex` has classified a
 canonical numeric key. Storage availability is checked separately. -/
@@ -724,18 +729,15 @@ def deleteProp (base key : Val) : M W Val := do
   | .obj a =>
     let k ← toKey key
     let o ← getNonProxyObj a
-    if o.integerView.isSome && (integerIndex k).isCanonical then
-      unknown "deleting an integer-indexed property of a typed array"
-    else match o.props.lookup k with
-    | none =>
+    match o.ownDeleteDecision k with
+    | .absent =>
       pure (.bool true)
-    | some .unobserved => unknown "deleting an unobserved own property"
-    | some p =>
-      if p.configurable then
-        writeObj a fun o => { o with props := o.props.filter (·.1 != k) }
-        pure (.bool true)
-      else
-        throwErr .type s!"cannot delete property {k}"
+    | .integerIndex => unknown "deleting an integer-indexed property of a typed array"
+    | .unobserved => unknown "deleting an unobserved own property"
+    | .remove =>
+      writeObj a fun o => { o with props := o.props.filter (·.1 != k) }
+      pure (.bool true)
+    | .reject => throwErr .type s!"cannot delete property {k}"
   | .str s =>
     let k ← toKey key
     if (stringOwn s k).isSome then

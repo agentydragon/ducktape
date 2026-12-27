@@ -157,7 +157,7 @@ private def checkSymbolIdentity : IO Unit := do
   unless Footprint.closedVal (.host (.embedder hostName)) && !Footprint.closedVal (.checkerSymbol id.step id.binding) do
     throw (IO.userError "host and checker symbol closedness was conflated")
 
-private def checkCallableKinds : IO Unit := do
+private def checkSharedOperatorDecisions : IO Unit := do
   let initial := { initialState World.probe 1 [] with region := 1 }
   let .ok target s := alloc { proto := none, props := [] } initial
     | throw (IO.userError "cannot allocate proxy target")
@@ -171,6 +171,18 @@ private def checkCallableKinds : IO Unit := do
   let .ok ordinaryFunction s := alloc
       { proto := none, props := [], code := some (.host (.embedder "callable test function")) } s
     | throw (IO.userError "cannot allocate ordinary function")
+  let fixedKey := PropertyKey.str "fixed"
+  let .ok lockedObject s := alloc
+      { proto := none, props := [(fixedKey, .data (.num 1) true true false)] } s
+    | throw (IO.userError "cannot allocate non-configurable property owner")
+  let .ok removableObject s := alloc
+      { proto := none, props := [(fixedKey, .data (.num 2) true true true)] } s
+    | throw (IO.userError "cannot allocate configurable property owner")
+  let .ok unobservedObject s := alloc
+      { proto := none, props := [(fixedKey, .unobserved)] } s
+    | throw (IO.userError "cannot allocate unobserved property owner")
+  let .ok absentObject s := alloc { proto := none, props := [] } s
+    | throw (IO.userError "cannot allocate absent property owner")
   let probe := Footprint.Probe.of s
   for (address, expected) in [(callableProxy, true), (ordinaryProxy, false), (ordinaryFunction, true)] do
     unless isCallable s (.obj address) == expected do
@@ -184,6 +196,30 @@ private def checkCallableKinds : IO Unit := do
     have _agrees := Footprint.isCallable_object_agrees (s := probe) (a := address)
       (t := probe.state) same
     pure ()
+  for (address, expected) in [
+      (absentObject, OwnDeleteDecision.absent),
+      (unobservedObject, .unobserved),
+      (removableObject, .remove),
+      (lockedObject, .reject)] do
+    let same := Footprint.Alike.refl [.object address] probe.state
+    have _decisionAgrees := Footprint.ownDeleteDecision_object_agrees (s := probe)
+      (a := address) (k := fixedKey) (t := probe.state) same
+    unless (probe.state.objAt address).map (·.ownDeleteDecision fixedKey) == some expected do
+      throw (IO.userError "strict delete selected the wrong own-property decision")
+  match CoreJS.deleteProp (.obj removableObject) (.str "fixed") s with
+  | .ok (.bool true) after =>
+    unless (after.objAt removableObject).any (fun obj => obj.props.lookup fixedKey == none) do
+      throw (IO.userError "strict deletion did not remove a configurable property")
+  | _ => throw (IO.userError "strict deletion failed for a configurable property")
+  match CoreJS.deleteProp (.obj absentObject) (.str "fixed") s with
+  | .ok (.bool true) _ => pure ()
+  | _ => throw (IO.userError "strict deletion failed for an absent property")
+  match CoreJS.deleteProp (.obj unobservedObject) (.str "fixed") s with
+  | .unknown _ _ => pure ()
+  | _ => throw (IO.userError "strict deletion observed an unobserved property")
+  match CoreJS.deleteProp (.obj lockedObject) (.str "fixed") s with
+  | .throw (.error .type _) _ => pure ()
+  | _ => throw (IO.userError "strict deletion did not throw for a non-configurable property")
 
 private def checkBinaryRealmGuards : IO Unit := do
   let cases := [
@@ -210,7 +246,7 @@ private def checkBinaryRealmGuards : IO Unit := do
 
 public def main : IO Unit := do
   checkSymbolIdentity
-  checkCallableKinds
+  checkSharedOperatorDecisions
   checkBinaryRealmGuards
   checkFinally
   checkIntegerViewWrites

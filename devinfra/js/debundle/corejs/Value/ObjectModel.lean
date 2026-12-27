@@ -113,6 +113,17 @@ def Property.configurable : Property → Bool
   | .data _ _ _ c | .accessor _ _ _ c | .named _ _ _ c => c
   | .unobserved => false
 
+/-- The own-property outcome of strict deletion. Keep unsupported integer
+indices distinct from properties with unobserved descriptors. -/
+inductive OwnDeleteDecision where
+  | absent | unobserved | integerIndex | remove | reject
+  deriving DecidableEq, Repr
+
+def Property.ownDeleteDecision : Option Property → OwnDeleteDecision
+  | none => .absent
+  | some .unobserved => .unobserved
+  | some property => if property.configurable then .remove else .reject
+
 /-- A presentation: the display name of each renamed module-scope binding. Every other binding displays its
 original spelling. A list, so that states stay comparable. -/
 abbrev Display :=
