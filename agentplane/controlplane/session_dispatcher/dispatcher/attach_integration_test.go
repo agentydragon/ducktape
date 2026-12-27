@@ -98,6 +98,11 @@ func TestAttachRetryKeepsDestinationAndGeneration(t *testing.T) {
 	if _, err := createSession(queue, ctx, id, "host", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
+	attachWithRestoreRetry(t, ctx, queue, id)
+}
+
+func attachWithRestoreRetry(t *testing.T, ctx context.Context, queue *store.Store, id string) *dispatcherpb.Session {
+	t.Helper()
 	pin := &harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"}
 	data, err := store.Wire(pin)
 	if err != nil {
@@ -134,13 +139,16 @@ func TestAttachRetryKeepsDestinationAndGeneration(t *testing.T) {
 	if _, err := service.AttachSession(ctx, redirect); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("redirected pending transfer: %v", err)
 	}
+	var attached *dispatcherpb.Session
 	for range 2 {
 		result, err := service.AttachSession(ctx, req)
 		if err != nil || result.GetSession().GetPlacementGeneration() != 2 || result.GetSession().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != destination.UID {
 			t.Fatalf("retry: %v, %v", result, err)
 		}
+		attached = result.GetSession()
 	}
 	if peer.inspections.Load() != 1 || peer.transfers.Load() != 1 || peer.restores.Load() != 2 {
 		t.Fatal("retry replayed completed handoff steps")
 	}
+	return attached
 }
