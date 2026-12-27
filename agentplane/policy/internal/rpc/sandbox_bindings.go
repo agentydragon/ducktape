@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -116,7 +115,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if request.GetEnvironmentUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Environment UID is required")
 	}
-	target := &identitypb.EnvironmentTarget{Namespace: s.namespace, Uid: request.GetEnvironmentUid()}
+	var environmentName string
 	if request.GetBindingUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "PolicyBinding UID is required")
 	}
@@ -147,19 +146,19 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 		if owner.GetController() {
 			return nil, status.Error(codes.Aborted, "PolicyBinding is owned by the Sandbox controller")
 		}
-		if owner.GetApiVersion() != reference.EnvironmentAPIVersion || (target.Name != "" && owner.GetName() != target.Name) || owner.GetUid() != target.Uid {
+		if owner.GetApiVersion() != reference.EnvironmentAPIVersion || (environmentName != "" && owner.GetName() != environmentName) || owner.GetUid() != request.GetEnvironmentUid() {
 			return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
 		}
-		target.Name = owner.GetName()
+		environmentName = owner.GetName()
 		ownedByEnvironment = true
 	}
 	if !ownedByEnvironment {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not this Sandbox's grant")
 	}
-	if err := validEnvironmentName(target.Name); err != nil {
+	if err := validEnvironmentName(environmentName); err != nil {
 		return nil, err
 	}
-	identity, err := s.environmentIdentity(ctx, target)
+	identity, err := s.environmentIdentity(ctx, environmentName, request.GetEnvironmentUid())
 	if err != nil {
 		return nil, err
 	}
@@ -181,12 +180,12 @@ func validEnvironmentName(name string) error {
 
 // environmentIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
 // spec.identity names. An operator grant on a Sandbox binds that Identity.
-func (s *Service) environmentIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identitystore.Record, error) {
-	environment, err := s.environment(ctx, target.GetUid())
+func (s *Service) environmentIdentity(ctx context.Context, name, uid string) (identitystore.Record, error) {
+	environment, err := s.environment(ctx, uid)
 	if err != nil {
 		return identitystore.Record{}, err
 	}
-	if environment.name != target.GetName() {
+	if environment.name != name {
 		return identitystore.Record{}, errEnvironmentNotFound
 	}
 	if environment.deleting {

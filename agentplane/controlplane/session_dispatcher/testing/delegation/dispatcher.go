@@ -72,11 +72,11 @@ func (i Inventory) GetEnvironmentSnapshot(ctx context.Context, name string) (dis
 	if err != nil {
 		return dispatcher.EnvironmentSnapshot{}, false, err
 	}
-	return dispatcher.EnvironmentSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
+	return dispatcher.EnvironmentSnapshot{Name: record.GetName(), UID: record.GetUid()}, true, nil
 }
 
 func (i Inventory) GetExecutionIdentity(ctx context.Context, environment dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
-	if environment.UID != i.Target.Uid || environment.Name != i.Target.Name || environment.Namespace != i.Target.Namespace {
+	if environment.UID != i.Target.Uid || environment.Name != i.Target.Name {
 		return nil, false, nil
 	}
 	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})

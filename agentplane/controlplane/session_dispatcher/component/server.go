@@ -127,7 +127,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	if err != nil {
 		return err
 	}
-	catalog, err := environmentinventory.NewSource(local, s.GetSandboxNamespace(), identities)
+	catalog, err := environmentinventory.NewSource(local, identities)
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		GatewayTLS:     c.runtimeGatewayTLS(),
 		TargetTemplate: s.GetRunnerControlTargetTemplate(),
 	}
-	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: catalog, Client: host, Hub: hub, Namespace: s.GetSandboxNamespace()}
+	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: catalog, Client: host, Hub: hub}
 	if sampler := s.GetCentralSampler(); sampler != nil {
 		activity.Sampler = &dispatcher.CentralActivityClient{Target: sampler, Timeout: runnerTimeout}
 	}

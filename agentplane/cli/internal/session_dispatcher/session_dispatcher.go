@@ -190,7 +190,7 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 	if target.GetUid() == "" {
 		descriptor, err = environments.LookupByName(ctx, client, target.GetName())
 	} else {
-		descriptor, err = environments.ReadExact(ctx, client, &identitypb.EnvironmentTarget{Name: target.GetName(), Uid: target.GetUid()})
+		descriptor, err = environments.ReadExact(ctx, client, target)
 	}
 	if err != nil {
 		return err

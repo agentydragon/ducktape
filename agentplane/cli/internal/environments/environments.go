@@ -9,7 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -34,7 +34,7 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 	resume := a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, args []string) error {
 		target := exactTarget(args)
 		request := &environmentpb.ResumeEnvironmentRequest{ResumeToken: resumeToken}
-		if target.GetName() != "" || target.GetNamespace() != "" {
+		if target.GetName() != "" {
 			if _, err := ReadExact(ctx, client, target); err != nil {
 				return err
 			}
@@ -170,19 +170,19 @@ Use the returned UID for follow-up operations on the same Sandbox.`,
 	return cmd
 }
 
-func exactTarget(args []string) *identitypb.EnvironmentTarget {
+func exactTarget(args []string) *sessionpb.ExactEnvironment {
 	if len(args) == 1 {
-		return &identitypb.EnvironmentTarget{Uid: args[0]}
+		return &sessionpb.ExactEnvironment{Uid: args[0]}
 	}
-	return &identitypb.EnvironmentTarget{Name: args[0], Uid: args[1]}
+	return &sessionpb.ExactEnvironment{Name: args[0], Uid: args[1]}
 }
 
-func matchesExactTarget(actual *environmentpb.EnvironmentDescriptor, requested *identitypb.EnvironmentTarget) bool {
+func matchesExactTarget(actual *environmentpb.EnvironmentDescriptor, requested *sessionpb.ExactEnvironment) bool {
 	return actual.GetUid() != "" && actual.GetName() != "" && (requested.GetName() == "" || actual.GetName() == requested.GetName()) &&
 		actual.GetUid() == requested.GetUid()
 }
 
-func ReadExact(ctx context.Context, client environmentpb.EnvironmentServiceClient, target *identitypb.EnvironmentTarget) (*environmentpb.EnvironmentDescriptor, error) {
+func ReadExact(ctx context.Context, client environmentpb.EnvironmentServiceClient, target *sessionpb.ExactEnvironment) (*environmentpb.EnvironmentDescriptor, error) {
 	request := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
 	response, err := client.GetEnvironment(ctx, request)
 	if err != nil {

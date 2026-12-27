@@ -51,7 +51,7 @@ type claimsFixture struct {
 func newClaimsFixture(t *testing.T, client identityclaims.Claims, identity auth.Identity) *claimsFixture {
 	t.Helper()
 	queueStore := testStore(t, 3)
-	environment := EnvironmentSnapshot{Name: "claims-target", Namespace: caller.Namespace, UID: uuid.NewString()}
+	environment := EnvironmentSnapshot{Name: "claims-target", UID: uuid.NewString()}
 	inventory := &authorityInventory{snapshot: environment, identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
 	observed := &observingClaims{Claims: client}
 	claims := NewSessionClaims(observed, queueStore, claimTimeout, claimTimeout)

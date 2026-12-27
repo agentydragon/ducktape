@@ -31,7 +31,6 @@ const listPage = 25
 // its stream reconnects, and a new stream's snapshot replaces that view.
 type Inventory struct {
 	environments Source
-	namespace    string
 	identities   auth.IdentityUIDReader
 
 	synced     chan struct{}
@@ -80,12 +79,12 @@ func (r Remote) Follow(ctx context.Context, send func(*environmentpb.WatchEnviro
 	}
 }
 
-func NewSource(environments Source, namespace string, identities auth.IdentityUIDReader) (*Inventory, error) {
-	if environments == nil || namespace == "" || identities == nil {
-		return nil, errors.New("EnvironmentService client, namespace and Identity reader are required")
+func NewSource(environments Source, identities auth.IdentityUIDReader) (*Inventory, error) {
+	if environments == nil || identities == nil {
+		return nil, errors.New("EnvironmentService client and Identity reader are required")
 	}
 	return &Inventory{
-		environments: environments, namespace: namespace, identities: identities,
+		environments: environments, identities: identities,
 		synced:  make(chan struct{}),
 		current: map[string]*environmentpb.EnvironmentDescriptor{}, handlers: map[int]func(dispatcher.EnvironmentKey){},
 	}, nil
@@ -281,8 +280,8 @@ func (i *Inventory) ListEnvironments(context.Context) ([]dispatcher.EnvironmentS
 // GetEnvironment reads the exact live Environment, uncached, so authorization never rests on a watched snapshot.
 // Only EnvironmentService's NotFound reports absence; any other failure is an error.
 func (i *Inventory) GetEnvironment(ctx context.Context, snapshot dispatcher.EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
-	if snapshot.Namespace != i.namespace || snapshot.Name == "" || snapshot.UID == "" {
-		return nil, false, fmt.Errorf("Environment %q/%q is outside namespace %q or has no UID", snapshot.Namespace, snapshot.Name, i.namespace)
+	if snapshot.Name == "" || snapshot.UID == "" {
+		return nil, false, errors.New("Environment name and UID are required")
 	}
 	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: snapshot.UID})
 	if status.Code(err) == codes.NotFound {
@@ -299,7 +298,7 @@ func (i *Inventory) GetEnvironment(ctx context.Context, snapshot dispatcher.Envi
 
 // EnvironmentExists answers from EnvironmentService, never from the watched view: cached absence cannot end Sessions.
 func (i *Inventory) EnvironmentExists(ctx context.Context, environment dispatcher.EnvironmentKey) (bool, error) {
-	_, found, err := i.GetEnvironment(ctx, dispatcher.EnvironmentSnapshot{Namespace: i.namespace, Name: environment.Name, UID: environment.UID})
+	_, found, err := i.GetEnvironment(ctx, dispatcher.EnvironmentSnapshot{Name: environment.Name, UID: environment.UID})
 	return found, err
 }
 
@@ -315,8 +314,7 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, snapshot dispatche
 	if environment.GetIdentityUid() == "" {
 		return nil, false, nil
 	}
-	// The binding names an Identity in the Sandbox's namespace, while identities serves the configured policy
-	// namespace. Assumption: the two are the same namespace, as staging renders them; name and UID still match exactly.
+	// Resolve the live Identity and fence a same-name replacement by UID.
 	name := environment.GetIdentityName()
 	uid, found, err := i.identities.GetIdentityUID(ctx, name)
 	if err != nil {
@@ -361,7 +359,7 @@ func (i *Inventory) environmentSnapshot(environment *environmentpb.EnvironmentDe
 	state := environment.GetObservedState()
 	readiness := state.GetReadiness()
 	view := dispatcher.EnvironmentSnapshot{
-		Name: environment.GetName(), Namespace: i.namespace, UID: environment.GetUid(),
+		Name: environment.GetName(), UID: environment.GetUid(),
 		Deleting:       state.GetDeletionRequestedAt() != nil,
 		WakeOnSend:     environment.GetConfiguration().GetWakeOnSend(),
 		WakeGeneration: environment.GetActions().GetWakeGeneration(),

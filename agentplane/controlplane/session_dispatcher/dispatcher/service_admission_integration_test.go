@@ -35,7 +35,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	owner := &identitypb.Identity{Name: "owner", Uid: uuid.NewString()}
 	other := &identitypb.Identity{Name: "other", Uid: uuid.NewString()}
 	queueStore := testStore(t, 10)
-	environment := EnvironmentSnapshot{Name: "service-target", Namespace: "test", UID: uuid.NewString()}
+	environment := EnvironmentSnapshot{Name: "service-target", UID: uuid.NewString()}
 	inventory := &authorityInventory{snapshot: environment, identity: owner}
 	seed := func(identity *identitypb.Identity) string {
 		t.Helper()

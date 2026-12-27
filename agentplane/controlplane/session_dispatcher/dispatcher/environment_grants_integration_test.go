@@ -101,7 +101,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	policy := policyservicetesting.New(t, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "native-bind-session-owner")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	snapshot := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
+	snapshot := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: snapshot, identity: ownerIdentity}
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
@@ -236,7 +236,7 @@ func TestIdentityNativeCreateRechecksTargetAfterEnvironmentLock(t *testing.T) {
 	policy := policyservicetesting.New(t, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "native-bind-session-lock-owner")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	environment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
+	environment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: environment, identity: ownerIdentity}
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
@@ -275,7 +275,7 @@ func TestIdentityNativeCreateHidesEnvironmentDeletedWhileWaitingForLock(t *testi
 	policy := policyservicetesting.New(t, environmentGrantPolicyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "native-bind-session-deleted-owner")
 	identity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	environment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
+	environment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: environment, identity: identity}
 	rules := access.NewIndex()
 	rules.PutIdentity(owner.Identity)
