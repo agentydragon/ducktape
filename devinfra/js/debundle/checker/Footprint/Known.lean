@@ -40,13 +40,10 @@ variable {ps : List HostPromise} {ready : State World.probe} {pre : List LinkedU
 /-- The value each symbol has in one run of `us`: what its binding holds after
 the number of statements it names. -/
 @[expose] def history (ready : State World.probe) (us : List LinkedUnit) (w : World) (d : Display) (fuel : Nat) :
-    Valuation := fun name =>
-  match symbolOf? name with
-  | none => .host name
-  | some (step, a) =>
-    match Machine.runUnits fuel (us.take step) (linkState w d ready) with
-    | .ok () t => ((t.cellAt a).bind (·.value)).getD .undef
-    | _ => .undef
+    Valuation := fun id =>
+  match Machine.runUnits fuel (us.take id.step) (linkState w d ready) with
+  | .ok () t => ((t.cellAt id.binding).bind (·.value)).getD .undef
+  | _ => .undef
 
 /-- The points whose probe view is known. The table decides each point written
 since `base`, so a query does not walk the statements in between. -/
@@ -187,7 +184,7 @@ symbols whose values lie among them. Every other region is known. -/
 structure Frontier (ps : List HostPromise) (ready : State World.probe) (pre : List LinkedUnit) (used : Bool)
     (facts : Facts) where
   visible : Std.TreeSet Nat
-  names : Std.HashSet String
+  names : Std.HashSet SymbolId
   exact : ∀ p r, p.region? = some r → r ∉ visible → facts.holds p = true
   closed : ∀ w, Domain ps used w → ∀ d fuel (t : State w), Machine.runUnits fuel pre (linkState w d ready) = .ok () t →
     Closed visible t
@@ -288,7 +285,7 @@ theorem Known.agree (k : Known ps ready pre) {needs : List Point} (held : k.cove
   cases link : k.linked with
   | some h =>
     have reached := h.down w (k.before hw) d fuel t ran
-    refine ⟨Val.host, fun p _ => ?_, ?_⟩
+    refine ⟨Valuation.identity, fun p _ => ?_, ?_⟩
     · rw [reached, view_link, View.fill_same]
     · rw [reached]; exact k.answered_linked held (by simp [link]) hw d
   | none =>
@@ -380,7 +377,7 @@ private def Known.advance (k : Known ps ready pre) {u : LinkedUnit} (x : Summary
     have reached w (hw : Domain ps (k.uses x.needs) w) d fuel (t : State w) (ran : Machine.runUnits fuel (pre ++ [u]) (linkState w d ready) = .ok () t) :
         t = linkState w d next.state := by
       obtain ⟨mid, first, last⟩ := split_last ran
-      have agree : Agree Val.host x.needs k.state.state mid := fun p _ => by
+      have agree : Agree Valuation.identity x.needs k.state.state mid := fun p _ => by
         rw [same w (k.before hw) d fuel mid first, view_link, View.fill_same]
       have host : Answered x.needs mid := by
         rw [same w (k.before hw) d fuel mid first]; exact k.answered_linked held (by simp [link]) hw d
@@ -437,17 +434,17 @@ slot shows that it is initialized. -/
 private def Known.name? (k : Known ps ready pre) (a : Addr) : Option (Known ps ready pre) :=
   match here : k.state.cellAt a with
   | some ⟨_, true⟩ =>
-    let name := symbolName k.count a
-    if ok : writableAt ready a = true ∧ symbolOf? name = some (k.count, a) then
+    let name : SymbolId := ⟨k.count, a⟩
+    if ok : writableAt ready a = true then
       have value {w : World} {d : Display} {fuel : Nat} {t : State w}
           (ran : Machine.runUnits fuel pre (linkState w d ready) = .ok () t) (rest : List LinkedUnit) :
           t.cellAt a = some ⟨some (history ready (pre ++ rest) w d fuel name), true⟩ := by
         obtain ⟨v, live⟩ := Machine.runUnits_writable ran
-          (writable_of_writableAt (s := linkState w d ready) ok.1)
+          (writable_of_writableAt (s := linkState w d ready) ok)
         rw [live]
-        simp only [history, ok.2, k.counted, List.take_left', ran, live, Option.bind_some, Option.getD_some]
+        simp [history, name, k.counted, ran, live]
       some {
-        state := k.state.run (.assign a (.host name))
+        state := k.state.run (.assign a (.checkerSymbol name.step name.binding))
         count := k.count
         counted := k.counted
         facts := k.facts.decide [.binding a] fun _ => true
@@ -458,9 +455,9 @@ private def Known.name? (k : Known ps ready pre) (a : Addr) : Option (Known ps r
           · subst at_a
             simp only [Probe.run_state, Edit.run, Point.view, State.cellAt_assign_self, Probe.state_cellAt, here,
               value ran rest, View.fill, Option.map_some]
-            simp only [fill, Option.map_some, fillVal, ok.2, Option.isSome_some, ↓reduceIte]
+            simp only [fill, Option.map_some, fillVal]
           · have held : k.facts.holds p = true := by simpa [Facts.holds_decide, at_a] using known
-            have kept := Edit.frame (e := .assign a (.host name)) (t := k.state.state) trivial
+            have kept := Edit.frame (e := .assign a (.checkerSymbol name.step name.binding)) (t := k.state.state) trivial
               (p := p) (by simpa [Edit.writes] using at_a)
             exact (k.agrees w hw d fuel t ran rest p held).trans (congrArg _ (k.state.run_state _ ▸ kept.symm))
         frontier := k.frontier.bind fun f =>
@@ -537,7 +534,7 @@ private def Known.track (k : Known ps ready pre) : Known ps ready pre :=
 /-- What an opaque statement can reach, and what it therefore keeps. -/
 private structure Reach (k : Known ps ready pre) (u : LinkedUnit) where
   visible : Std.TreeSet Nat
-  names : Std.HashSet String
+  names : Std.HashSet SymbolId
   own : u.id+1 ∈ visible
   exact : ∀ p r, p.region? = some r → r ∉ visible → k.facts.holds p = true
   known : ∀ w, Domain ps k.used w → ∀ d fuel (t : State w), Machine.runUnits fuel pre (linkState w d ready) = .ok () t →

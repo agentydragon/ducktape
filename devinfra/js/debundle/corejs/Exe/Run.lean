@@ -456,6 +456,7 @@ def describe {W : World} (s : State W) : Val → String
   | .symbol (.wellKnown sym) => s!"symbol:Symbol({sym.description})"
   | .symbol (.fresh _) => "symbol"
   | .symbol (.registered key) => s!"symbol:Symbol({key})"
+  | .checkerSymbol _ _ => "checker-symbol"
   | .obj a => if isCallable s (.obj a) then "function" else "object"
   | .error .type _ => "TypeError"
   | .error .reference _ => "ReferenceError"

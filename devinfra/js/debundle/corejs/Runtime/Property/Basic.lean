@@ -743,6 +743,7 @@ def deleteProp (base key : Val) : M W Val := do
       pure (.bool true)
   | .bigint _ | .num _ | .bool _ | .symbol _ =>
     unknown "a property of a primitive is deleted"
+  | .checkerSymbol _ _ => unknown "a property of a checker symbol is deleted"
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>
@@ -867,6 +868,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
     for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
       createData target (toString i) (.str (JSString.ofUnits [unit]))
   | .host name => unknown s!"object spread inspects host value {name}"
+  | .checkerSymbol _ _ => unknown "object spread inspects a checker symbol"
   | .error .. => unknown "object spread inspects an engine error"
 
 def proxyObject (target handler : Addr) (callable : Bool) : Obj :=

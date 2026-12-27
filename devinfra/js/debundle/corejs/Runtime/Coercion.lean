@@ -50,6 +50,7 @@ def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fu
   | .num n => pure (!(n == 0.0 || n.isNaN))
   | .str s => pure (!s.isEmpty)
   | .symbol _ | .obj _ | .error .. => pure true
+  | .checkerSymbol _ _ => .error (.unknown "truthiness of a checker symbol")
   | .host name =>
     if isIntrinsicFunction name then pure true else
     match hostObject name with
@@ -64,6 +65,7 @@ def toNumber : Val → Except Abort Float
   | .num n => pure n
   | .str s => pure ((Num.ofString <$> s.toString?).getD Num.nan)
   | .symbol _ => .error (.error .type "cannot convert a symbol to a number")
+  | .checkerSymbol _ _ => .error (.unknown "numeric conversion of a checker symbol")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 
@@ -88,6 +90,7 @@ def toStr : Val → Except Abort JSString
   | .num n => pure (Num.toString n : String)
   | .str s => pure s
   | .symbol _ => .error (.error .type "cannot convert a symbol to a string")
+  | .checkerSymbol _ _ => .error (.unknown "string conversion of a checker symbol")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 

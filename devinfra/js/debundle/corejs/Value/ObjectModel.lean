@@ -48,6 +48,10 @@ inductive Val where
   | num (n : Float)
   | str (s : JSString)
   | symbol (id : SymbolId)
+  /-- A checker-only unknown binding value. JavaScript execution never creates
+  this constructor; it is distinct from host identities so checker symbols
+  cannot be mistaken for host lookups. -/
+  | checkerSymbol (step : Nat) (binding : Addr)
   | obj (a : Addr)
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)
@@ -682,7 +686,7 @@ def Val.primitive? : Val → Option Primitive
   | .bigint n => some (.bigint n)
   | .num n => some (.num n)
   | .str s => some (.str s)
-  | .symbol _ | .obj _ | .error .. | .host _ => none
+  | .symbol _ | .checkerSymbol _ _ | .obj _ | .error .. | .host _ => none
 
 /-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
 for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/

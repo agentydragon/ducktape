@@ -145,8 +145,21 @@ private def checkFinally : IO Unit := do
   unless result.reads.isEmpty && result.edits.isEmpty && (result.outcome matches .throw (.str "reason")) do
     throw (IO.userError "expected the original throw without store effects")
 
+private def checkSymbolIdentity : IO Unit := do
+  let id : Footprint.SymbolId := ⟨4, ⟨2, 7⟩⟩
+  let hostName := "\x00.4.2.7"
+  let replacement := Val.obj ⟨9, 3⟩
+  let valuation : Footprint.Valuation := fun _ => replacement
+  unless Footprint.fillVal valuation (.host hostName) == .host hostName do
+    throw (IO.userError "a host identity was mistaken for a checker symbol")
+  unless Footprint.fillVal valuation (.checkerSymbol id.step id.binding) == replacement do
+    throw (IO.userError "a checker symbol did not use its typed valuation")
+  unless Footprint.closedVal (.host hostName) && !Footprint.closedVal (.checkerSymbol id.step id.binding) do
+    throw (IO.userError "host and checker symbol closedness was conflated")
+
 public def main : IO Unit := do
   checkFinally
+  checkSymbolIdentity
   checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource

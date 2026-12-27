@@ -41,7 +41,7 @@ def Effect.nil (s : Probe) : Effect s [] :=
 theorem Effect.nil_needs (s : Probe) : (Effect.nil s).needs = [] := by rfl
 
 theorem Effect.fits (x : Effect s us) (root : s.region = 0) : FitsAll x.edits s.state := by
-  have := (x.runs _ Val.host s.state root (.refl _ _)).1
+  have := (x.runs _ Valuation.identity s.state root (.refl _ _)).1
   rwa [fillAll_same] at this
 
 private theorem finish_ne {w : World} (stop : Option (Val × Nat)) (t : State w) : finish stop t ≠ .fuel := by

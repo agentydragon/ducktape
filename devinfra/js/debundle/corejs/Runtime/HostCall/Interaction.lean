@@ -175,6 +175,7 @@ def toW (v : Val) : M W WVal :=
   | .bigint n => pure (.prim (.bigint n))
   | .num n => pure (.prim (.num n))
   | .str x => pure (.prim (.str x))
+  | .checkerSymbol _ _ => unknown "a checker symbol crossed the opaque host boundary"
   | .symbol (.wellKnown sym) => unknown s!"{sym.description} crosses the opaque host boundary"
   | .symbol (.fresh _) => unknown "a fresh symbol crosses the opaque host boundary"
   | .symbol (.registered _) => unknown "a registered symbol crosses the opaque host boundary"
