@@ -117,7 +117,9 @@ misses and lookups through typed arrays. The setter receives the original receiv
 assigned value as its argument. The checker tracks its effects, including writes before a throw.
 On success the assignment yields the assigned value without replacing the accessor or creating a
 data property. A getter-only descriptor blocks assignment even if a setter exists farther up the
-chain. The checker declines these assignments and calls it cannot summarize.
+chain. For read-only data, missing setters and attempts to create properties on non-extensible
+objects, the checker tracks the strict assignment TypeError and preserves preceding effects.
+A setter call it cannot follow still prevents a summary.
 
 Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
 enumerability again before reading each key: a previous getter can have changed it. Array patterns and

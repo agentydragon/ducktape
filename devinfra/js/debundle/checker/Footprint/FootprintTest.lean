@@ -218,7 +218,8 @@ public def main : IO Unit := do
     throw (IO.userError "assignment must return the RHS and leave the inherited setter visible")
   check "inherited setter writes before throwing" .keep
     [counter, setter [capture, .throw (.num 7)], .tryCatch (put 2) none (.block []), seen]
-  check "inherited getter without setter" .opaque [counter, inheritedRead, put 2, label]
+  unless (← lastSummary [counter, inheritedRead, put 2]) matches some (some true) do
+    throw (IO.userError "inherited getter-only assignment must throw")
   let getV := PropDef.getter (.str "v") (.mk (.fixed "get v") .method false [] [.throw .undef] none)
   let ownSetter := const "box" (.obj [getV, setV store, .init (.str "own") (.num 0)])
   check "own setter beside a literal" .swap [counter, ownSetter, put 2, label]
@@ -234,8 +235,9 @@ public def main : IO Unit := do
     throw (IO.userError "own setter throw must propagate")
   check "own setter writes before throwing" .keep
     [counter, throwingSetter, .tryCatch (put 2) none (.block []), seen]
-  check "own getter blocks inherited setter" .opaque
-    [counter, const "box" (.obj [.proto (.obj [setV store]), getV]), put 2, label]
+  let shadow := const "box" (.obj [.proto (.obj [setV store]), getV])
+  unless (← lastSummary [counter, shadow, put 2]) matches some (some true) do
+    throw (IO.userError "own getter must block the inherited setter")
   check "own setter reaching the host" .opaque [const "box" (.obj [setV [.expr (host)]]), put 2, label]
   let parent := const "parent" (record 1)
   let receiver := const "box" (.obj [.proto (.var "parent")])
@@ -267,10 +269,23 @@ public def main : IO Unit := do
       throw (IO.userError s!"{kind} setter must update the non-extensible receiver")
   check "inherited setter writes before throwing on a non-extensible receiver" .keep
     [counter, setter [capture, .throw (.num 7)], prevent, .tryCatch (put 2) none (.block []), seen] (ps := [.ecmascript])
-  check "non-extensible receiver blocks creation" .opaque
-    [const "box" (.obj [.proto (.obj [])]), prevent, put 2, label] (ps := [.ecmascript])
-  check "non-extensible receiver with a getter only" .opaque
-    [counter, inheritedRead, prevent, put 2, label] (ps := [.ecmascript])
+  let empty := const "box" (.obj [.proto (.obj [])])
+  let readOnly := Stmt.expr (.prim .defineProperty [.var "parent", .str "v",
+    .obj [.init (.str "writable") (.bool false)]])
+  for (kind, prefixStmts) in [("non-extensible", [empty, prevent]),
+      ("non-extensible shadow", [parent, receiver, prevent]),
+      ("closed getter", [counter, inheritedRead, prevent]),
+      ("own read-only", [parent, readOnly, const "box" (.var "parent")]),
+      ("inherited read-only", [parent, readOnly, receiver])] do
+    unless (← lastSummary (prefixStmts ++ [put 2]) [.ecmascript]) matches some (some true) do
+      throw (IO.userError s!"{kind} assignment must throw")
+  let rhs := Stmt.expr (.assign (.member (.var "box") (.str "v")) (.assign (.var "calls") (.num 2)))
+  let caught := Stmt.tryCatch rhs none (.block [])
+  check "read-only rejection keeps RHS effects" .keep
+    [counter, parent, readOnly, receiver, caught, seen] (ps := [.ecmascript])
+  unless (← lastSummary [counter, parent, readOnly, receiver, .block [caught,
+      expect (read "box") (.num 1), expect (.var "calls") (.num 2)]] [.ecmascript]) matches some (some false) do
+    throw (IO.userError "catch must see the RHS write without a new own property")
   check "fresh write after prototype miss" .swap [const "box" (.obj [.proto (.obj [])]), put 2, label]
   let inherited := const "box" (.obj [.proto (.obj [.setter (.str "v")
     (.mk (.fixed "set v") .method false ["x"] [.expr (host)] none)])])
