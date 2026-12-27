@@ -311,8 +311,6 @@ _ONBOARDING_SETTINGS_CONTENT = {
         trusted_proxies=["127.0.0.1/32"],
         login_attempts_threshold=-1,
         ip_ban_enabled=True,
-        # HA's no-certificate default. Omit once the pinned onboarding image accepts its absence.
-        ssl_profile="intermediate_v6",
         use_x_frame_options=True,
     ),
     "core_config": onboarding.CoreConfig(time_zone="America/Los_Angeles"),
