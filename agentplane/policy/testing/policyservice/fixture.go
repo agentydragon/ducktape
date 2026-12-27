@@ -146,8 +146,8 @@ func startFixture(
 	for uri, kind := range claimOwners {
 		owners[uri] = policyrpc.ClaimOwnerKind(kind)
 	}
-	sandboxes := &environments{}
-	peers := serve(t, namespace, records, sandboxes, serviceURIs, owners, ca, lookup)
+	envs := &environments{}
+	peers := serve(t, namespace, records, envs, serviceURIs, owners, ca, lookup)
 	dial := func(uri string) policypb.PolicyServiceClient {
 		t.Helper()
 		connection, err := peers[uri].Dial()
@@ -161,7 +161,7 @@ func startFixture(
 	return &Fixture{
 		t: t, namespace: namespace, peer: peers[primary], peers: peers,
 		policy: dial(primary), manager: dial(peertls.CrossplaneProviderAgentplaneURI),
-		records: records, databaseURL: databaseURL, environments: sandboxes,
+		records: records, databaseURL: databaseURL, environments: envs,
 	}
 }
 
@@ -376,7 +376,7 @@ func (f *Fixture) waitAll(t *testing.T, observation identitycache.Observation) {
 	}
 }
 
-// NewWithSandboxWriter allows the controller to inspect registrations in its test namespace.
-func NewWithSandboxWriter(t *testing.T, namespace string) *Fixture {
-	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.SandboxControllerURI}, nil, peertesting.NewCA(t), workloadResolution{sandboxes: []string{namespace}})
+// NewWithEnvironmentWriter allows the controller to inspect registrations in its test namespace.
+func NewWithEnvironmentWriter(t *testing.T, namespace string) *Fixture {
+	return startFixture(t, cloneDatabase(t), namespace, []string{peertls.SandboxControllerURI}, nil, peertesting.NewCA(t), workloadResolution{environments: []string{namespace}})
 }

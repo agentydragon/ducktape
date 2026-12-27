@@ -122,7 +122,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	}
 	// API-only controllers cannot verify Sandbox ownership, even for a known binding.
 	if s.environments == nil {
-		return nil, errSandboxEvidenceUnavailable
+		return nil, errEnvironmentEvidenceUnavailable
 	}
 	name, err := s.recordName(ctx, identitystore.Binding, request.GetBindingName(), request.GetBindingUid())
 	if err != nil {
@@ -139,7 +139,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
 	// Only the legacy operator grant for this Sandbox incarnation: its one non-controller Sandbox owner reference.
-	ownedBySandbox := false
+	ownedByEnvironment := false
 	for _, owner := range binding.GetOwnerReferences() {
 		if owner.GetKind() != reference.SandboxKind {
 			continue
@@ -151,15 +151,15 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 			return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
 		}
 		target.Name = owner.GetName()
-		ownedBySandbox = true
+		ownedByEnvironment = true
 	}
-	if !ownedBySandbox {
+	if !ownedByEnvironment {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not this Sandbox's grant")
 	}
-	if err := validSandboxName(target.Name); err != nil {
+	if err := validEnvironmentName(target.Name); err != nil {
 		return nil, err
 	}
-	identity, err := s.sandboxIdentity(ctx, target)
+	identity, err := s.environmentIdentity(ctx, target)
 	if err != nil {
 		return nil, err
 	}
@@ -172,30 +172,30 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
 }
 
-func validSandboxName(name string) error {
+func validEnvironmentName(name string) error {
 	if !reference.IsValidSandboxName(name) {
 		return status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
 	return nil
 }
 
-// sandboxIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
+// environmentIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
 // spec.identity names. An operator grant on a Sandbox binds that Identity.
-func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identitystore.Record, error) {
-	sandbox, err := s.sandbox(ctx, target.GetUid())
+func (s *Service) environmentIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identitystore.Record, error) {
+	environment, err := s.environment(ctx, target.GetUid())
 	if err != nil {
 		return identitystore.Record{}, err
 	}
-	if sandbox.name != target.GetName() {
-		return identitystore.Record{}, errSandboxNotFound
+	if environment.name != target.GetName() {
+		return identitystore.Record{}, errEnvironmentNotFound
 	}
-	if sandbox.deleting {
-		return identitystore.Record{}, errSandboxNotFound
+	if environment.deleting {
+		return identitystore.Record{}, errEnvironmentNotFound
 	}
-	if sandbox.identity == "" {
+	if environment.identity == "" {
 		return identitystore.Record{}, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")
 	}
-	return s.getIdentity(ctx, sandbox.identity, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
+	return s.getIdentity(ctx, environment.identity, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
 }
 
 func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {

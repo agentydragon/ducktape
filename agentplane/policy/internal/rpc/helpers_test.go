@@ -35,8 +35,8 @@ func refusalViolations(err error) []string {
 	return named
 }
 
-// sandboxRecord is one Sandbox incarnation as EnvironmentService describes it to the Sandbox checks.
-type sandboxRecord struct {
+// environmentRecord is one Sandbox incarnation as EnvironmentService describes it to the Sandbox checks.
+type environmentRecord struct {
 	namespace, name, uid string
 	// identity is the Identity the Sandbox acts as; empty when it names none.
 	identity string
@@ -44,33 +44,33 @@ type sandboxRecord struct {
 
 // testEnvironments is EnvironmentService's GetEnvironment over the Sandboxes a test records.
 type testEnvironments struct {
-	mu        sync.Mutex
-	sandboxes map[types.NamespacedName]sandboxRecord
-	deleting  map[types.NamespacedName]time.Time
+	mu           sync.Mutex
+	environments map[types.NamespacedName]environmentRecord
+	deleting     map[types.NamespacedName]time.Time
 }
 
-func newTestEnvironments(sandboxes ...*sandboxRecord) *testEnvironments {
-	e := &testEnvironments{sandboxes: map[types.NamespacedName]sandboxRecord{}, deleting: map[types.NamespacedName]time.Time{}}
-	for _, sandbox := range sandboxes {
-		e.record(sandbox)
+func newTestEnvironments(environments ...*environmentRecord) *testEnvironments {
+	e := &testEnvironments{environments: map[types.NamespacedName]environmentRecord{}, deleting: map[types.NamespacedName]time.Time{}}
+	for _, environment := range environments {
+		e.record(environment)
 	}
 	return e
 }
 
 // record makes sandbox the incarnation of its name.
-func (e *testEnvironments) record(sandbox *sandboxRecord) {
+func (e *testEnvironments) record(environment *environmentRecord) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	key := types.NamespacedName{Namespace: sandbox.namespace, Name: sandbox.name}
-	e.sandboxes[key] = *sandbox
+	key := types.NamespacedName{Namespace: environment.namespace, Name: environment.name}
+	e.environments[key] = *environment
 	delete(e.deleting, key)
 }
 
 // requestDeletion marks sandbox deleting, as EnvironmentService describes a Sandbox until its teardown ends.
-func (e *testEnvironments) requestDeletion(sandbox *sandboxRecord) {
+func (e *testEnvironments) requestDeletion(environment *environmentRecord) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.deleting[types.NamespacedName{Namespace: sandbox.namespace, Name: sandbox.name}] = time.Now()
+	e.deleting[types.NamespacedName{Namespace: environment.namespace, Name: environment.name}] = time.Now()
 }
 
 func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
@@ -78,19 +78,19 @@ func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmen
 	defer e.mu.Unlock()
 	uid := request.GetEnvironmentUid()
 	var key types.NamespacedName
-	var sandbox sandboxRecord
-	for k, candidate := range e.sandboxes {
+	var environment environmentRecord
+	for k, candidate := range e.environments {
 		if candidate.uid == uid {
-			key, sandbox = k, candidate
+			key, environment = k, candidate
 			break
 		}
 	}
-	if uid == "" || sandbox.uid != uid {
+	if uid == "" || environment.uid != uid {
 		return nil, status.Error(codes.NotFound, "environment not found")
 	}
 	descriptor := &environmentpb.EnvironmentDescriptor{Name: key.Name, Uid: uid, ObservedState: &environmentpb.EnvironmentObservedState{}}
-	if sandbox.identity != "" {
-		descriptor.IdentityName = proto.String(sandbox.identity)
+	if environment.identity != "" {
+		descriptor.IdentityName = proto.String(environment.identity)
 	}
 	if requested, deleting := e.deleting[key]; deleting {
 		descriptor.ObservedState.DeletionRequestedAt = timestamppb.New(requested)

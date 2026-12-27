@@ -212,7 +212,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	sandboxWorkloadWriter, err := s.sandboxWorkloadWriterRule()
+	environmentWorkloadWriter, err := s.environmentWorkloadWriterRule()
 	if err != nil {
 		return nil, err
 	}
@@ -234,9 +234,9 @@ func (s *Service) Methods() (auth.Methods, error) {
 		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName:  standingWriter,
 		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName:  standingWriter,
 		policypb.PolicyService_InspectWorkloadRegistration_FullMethodName:         workloadWriter,
-		policypb.PolicyService_WatchSandboxWorkloadIdentity_FullMethodName:        sandboxWorkloadWriter,
+		policypb.PolicyService_WatchSandboxWorkloadIdentity_FullMethodName:        environmentWorkloadWriter,
 		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:          workloadWriter,
-		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          sandboxWorkloadWriter,
+		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:          environmentWorkloadWriter,
 		policypb.PolicyService_RevokeActionBoxWorkloadRegistration_FullMethodName: actionWorkloadWriter,
 	}
 	for _, method := range readerServiceMethods {
@@ -287,7 +287,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 	return methods, nil
 }
 
-var errSandboxEvidenceUnavailable = status.Error(codes.Unavailable, "live Sandbox evidence is unavailable")
+var errEnvironmentEvidenceUnavailable = status.Error(codes.Unavailable, "live Sandbox evidence is unavailable")
 
 func (s *Service) requireReader(ctx context.Context) error {
 	admitted, err := auth.Admitted(ctx)

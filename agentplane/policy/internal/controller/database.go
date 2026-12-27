@@ -203,7 +203,7 @@ func (r *OwnerCleanup) ownersLive(ctx context.Context, refs []*kubernetespb.Owne
 	for _, ref := range refs {
 		switch ref.GetKind() {
 		case reference.SandboxKind:
-			live, err := r.sandboxLive(ctx, ref)
+			live, err := r.environmentLive(ctx, ref)
 			if err != nil || live {
 				return live, err
 			}
@@ -214,8 +214,8 @@ func (r *OwnerCleanup) ownersLive(ctx context.Context, refs []*kubernetespb.Owne
 	return false, nil
 }
 
-// sandboxLive asks EnvironmentService whether the Sandbox incarnation ref names is recorded, a deleting one included.
-func (r *OwnerCleanup) sandboxLive(ctx context.Context, ref *kubernetespb.OwnerReference) (bool, error) {
+// environmentLive asks EnvironmentService whether the Sandbox incarnation ref names is recorded, a deleting one included.
+func (r *OwnerCleanup) environmentLive(ctx context.Context, ref *kubernetespb.OwnerReference) (bool, error) {
 	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
 		EnvironmentUid: ref.GetUid(),
 	})

@@ -108,6 +108,6 @@ func (c config) workloadReaderNamespaces() map[string][]string {
 func (c config) workloadWriterNamespaces() policyrpc.WorkloadWriterNamespaces {
 	writers := c.settings.GetWorkloadWriterNamespaces()
 	return policyrpc.WorkloadWriterNamespaces{
-		Sandboxes: writers.GetSandboxController(), Actions: writers.GetActions(), Standing: writers.GetStanding(),
+		Environments: writers.GetSandboxController(), Actions: writers.GetActions(), Standing: writers.GetStanding(),
 	}
 }
