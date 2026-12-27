@@ -53,7 +53,7 @@ func (g *LifecycleGateway) Close() error { return g.conn.Close() }
 func (g *LifecycleGateway) fence(sb *environmentapi.Environment, op environmentruntimepb.LifecycleFence_Operation) *environmentruntimepb.LifecycleFence {
 	return &environmentruntimepb.LifecycleFence{
 		IncarnationUid: sb.Status.RuntimeAssignment.IncarnationUID, AcceptedBootId: sb.Status.RuntimeAssignment.AcceptedBootID,
-		Holder: g.holder, EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID),
+		Holder: g.holder, EnvironmentUid: string(sb.UID),
 		ResourceVersion: sb.Revision, AssignmentGeneration: uint64(sb.Status.RuntimeAssignment.Generation), Operation: op,
 	}
 }

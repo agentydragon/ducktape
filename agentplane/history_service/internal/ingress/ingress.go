@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -249,7 +250,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		if c.service == nil || c.service.Placement == nil {
 			return status.Error(codes.Unavailable, "native placement authorization unavailable")
 		}
-		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: announce.ExecutionIdentity, EnvironmentUid: environmentUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
+		c.exporter = &dispatcherpb.CheckJournalExporterRequest{SessionId: announce.SessionId, ExecutionIdentity: &identitypb.Identity{Uid: announce.GetExecutionIdentity().GetUid()}, EnvironmentUid: environmentUID, HarnessStoreUid: announce.HarnessStoreUid, PlacementGeneration: announce.ExporterGeneration}
 	}
 	var checkpoint storage.Checkpoint
 	if err := c.revalidateStream(ctx); err != nil {
