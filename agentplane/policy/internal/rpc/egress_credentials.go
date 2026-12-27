@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"google.golang.org/grpc"
@@ -84,7 +85,7 @@ func (s *Service) UpdateEgressCredential(ctx context.Context, req *policypb.Upda
 	}
 	desired := &recordspb.EgressCredential{Spec: proto.CloneOf(req.GetSpec())}
 	record, err := updatePolicy(ctx, s, identitystore.Credential, name, req.GetRecordUid(), desired, func(current *recordspb.EgressCredential) (bool, error) {
-		if len(current.GetOwnerReferences()) != 0 {
+		if resolution.HasOwner(current) {
 			return false, errOwnedCredential
 		}
 		changed := !proto.Equal(current.GetSpec(), desired.GetSpec())
@@ -125,7 +126,7 @@ func (s *Service) DeleteEgressCredential(ctx context.Context, req *policypb.Dele
 		if err != nil {
 			return rpcerror.Fail(ctx, codes.Internal, "invalid stored credential definition", err)
 		}
-		if len(stored.GetOwnerReferences()) != 0 {
+		if resolution.HasOwner(stored) {
 			return errOwnedCredential
 		}
 		return tx.Delete(record)

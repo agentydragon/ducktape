@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
-
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -46,6 +46,19 @@ type PolicyRecord struct {
 	IdentityOwned bool
 }
 
+// Never treat an invalid typed owner as an unowned record. Legacy owner lists
+// are preserved verbatim, including kinds that only their original readers know.
+func (p PolicyRecord) checkOwner() error {
+	record, ok := p.Proto.(resolution.Ownership)
+	if !ok {
+		return fmt.Errorf("%s %q has no ownership fields", p.Kind, p.Name)
+	}
+	if !resolution.ValidOwnership(record) {
+		return fmt.Errorf("%s %q has invalid or mixed Environment ownership", p.Kind, p.Name)
+	}
+	return nil
+}
+
 // recordMessage is an empty `records.proto` message of kind.
 func recordMessage(kind PolicyKind) (proto.Message, error) {
 	switch kind {
@@ -68,6 +81,9 @@ func (p PolicyRecord) storedProto() ([]byte, error) {
 	}
 	if p.Proto == nil || p.Proto.ProtoReflect().Descriptor() != want.ProtoReflect().Descriptor() {
 		return nil, fmt.Errorf("store %s %q: record proto is %T", p.Kind, p.Name, p.Proto)
+	}
+	if err := p.checkOwner(); err != nil {
+		return nil, err
 	}
 	return proto.Marshal(p.Proto)
 }
@@ -100,6 +116,9 @@ func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.Poli
 	}
 	if err := proto.Unmarshal(row.Record, p.Proto); err != nil {
 		return PolicyRecord{}, fmt.Errorf("read %s %q: %w", p.Kind, p.Name, err)
+	}
+	if err := p.checkOwner(); err != nil {
+		return PolicyRecord{}, err
 	}
 	return p, nil
 }

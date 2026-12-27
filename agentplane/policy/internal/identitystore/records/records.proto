@@ -10,6 +10,8 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/policy/internal
 
 // The stored form of a `policy_object` row's `record` column. Kind, name, UID, revision and the
 // subject Identity UID are the row's own columns, so these messages leave them out.
+// Store either legacy owner_references or environment_owner, never both.
+// All readers must understand environment_owner before writers switch.
 
 message PolicyBinding {
   int64 generation = 1;
@@ -20,6 +22,7 @@ message PolicyBinding {
   // The keyed GrantIdentityPolicyBinding request that created the binding. A retry with the same
   // key returns the binding only when its digest matches.
   KeyedRequest grant = 6;
+  agentplane.policy.v1.PolicyEnvironmentOwner environment_owner = 7;
 }
 
 message KeyedRequest {
@@ -31,10 +34,12 @@ message PolicySet {
   int64 generation = 1;
   repeated agentplane.proto.OwnerReference owner_references = 2;
   agentplane.policy.resource.v1.PolicySetSpec spec = 3;
+  agentplane.policy.v1.PolicyEnvironmentOwner environment_owner = 4;
 }
 
 message EgressCredential {
   int64 generation = 1;
   repeated agentplane.proto.OwnerReference owner_references = 2;
   agentplane.policy.v1.EgressCredentialSpec spec = 3;
+  agentplane.policy.v1.PolicyEnvironmentOwner environment_owner = 4;
 }

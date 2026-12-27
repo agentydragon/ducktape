@@ -3,8 +3,10 @@ package identitystore
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/google/uuid"
 )
 
@@ -66,5 +68,24 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		if _, err := record.checkBinding(); err == nil {
 			t.Errorf("%s: stored %v", name, record.Proto)
 		}
+	}
+}
+
+func TestPolicyEnvironmentOwnerRequiresOneCanonicalUID(t *testing.T) {
+	record := identityBinding()
+	binding := record.Proto.(*recordspb.PolicyBinding)
+	for _, uid := range []string{"", uuid.Nil.String(), "sandbox", "2222222A-2222-4222-8222-222222222222"} {
+		binding.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uid}
+		if _, err := record.storedProto(); err == nil {
+			t.Errorf("accepted owner UID %q", uid)
+		}
+	}
+	binding.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
+	if _, err := record.storedProto(); err != nil {
+		t.Fatal(err)
+	}
+	binding.OwnerReferences = []*kubernetespb.OwnerReference{{Kind: "Sandbox", Uid: binding.EnvironmentOwner.Uid}}
+	if _, err := record.storedProto(); err == nil {
+		t.Fatal("accepted both owner formats")
 	}
 }

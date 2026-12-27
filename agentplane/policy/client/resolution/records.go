@@ -4,7 +4,10 @@ import (
 	"regexp"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -24,6 +27,23 @@ const (
 	// ActionAutoApproveRuleType is the rule type of an Action auto-approval rule.
 	ActionAutoApproveRuleType = "action_auto_approve"
 )
+
+// Ownership is shared by stored sets, bindings and credential definitions.
+type Ownership interface {
+	GetOwnerReferences() []*kubernetespb.OwnerReference
+	GetEnvironmentOwner() *policypb.PolicyEnvironmentOwner
+}
+
+func HasOwner(record Ownership) bool {
+	return record.GetEnvironmentOwner() != nil || len(record.GetOwnerReferences()) != 0
+}
+
+// ValidOwnership rejects ambiguous owner encodings and malformed Environment
+// pins. Legacy owners retain their kind-specific checks.
+func ValidOwnership(record Ownership) bool {
+	owner := record.GetEnvironmentOwner()
+	return owner == nil || (len(record.GetOwnerReferences()) == 0 && canonicaluuid.Valid(owner.GetUid()))
+}
 
 // MatchesUID reports whether a pinned UID names the live incarnation. The zero UID pins nothing.
 func MatchesUID(pin, live string) bool {

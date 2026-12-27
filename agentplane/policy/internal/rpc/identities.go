@@ -286,7 +286,7 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
 	if !ownedByIdentity(binding, identity.UID) || !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), identity.Name, uid) ||
-		len(binding.GetOwnerReferences()) != 0 {
+		resolution.HasOwner(binding) {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
 	}
 	if err := s.removeBinding(ctx, record); err != nil {

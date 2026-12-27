@@ -88,7 +88,24 @@ exact Identity incarnation. The service checks the live Identity by name and UID
 that creates the binding, which also records the Identity's foreign key. Deleting an Identity deletes
 its owned grants in one transaction. Other bindings referencing the Identity block its deletion.
 PolicyBinding responses carry the `identity-uid` label so readers can verify the incarnation while
-composing effective grants. They pass through stored Kubernetes owner references.
+composing effective grants. Environment ownership is independent of this Identity pin.
+
+A stored PolicyBinding, PolicySet or EgressCredential can carry an `environment_owner` with
+the exact Environment UID and a flag for controller management. PolicyBinding responses
+expose the stored ownership. Readers also accept legacy `owner_references`, retaining their
+kind, name, UID and controller checks. An invalid typed UID or both formats on one record
+fails validation. Only an operator grant can be revoked through the Sandbox operation.
+Cleanup removes Environment-owned bindings and sets only after EnvironmentService reports
+the exact UID absent and the transaction confirms the same record UID and revision.
+An unavailable service or a deletion in progress leaves the grant in place.
+
+Roll out the readers before switching launcher writes or converting any stored owners.
+Until every PolicyService replica, cleanup controller and rollback image understands typed
+ownership, keep legacy writes. An old replica could treat a typed grant or credential as
+unowned. Upgrade the UI and watch consumers before serving typed bindings. Leave historical
+records readable and convert only unambiguous owners. Workload credential verification
+already requests exact typed proof and keeps the legacy reply for older verifiers. Pod,
+VMI, Certificate and Secret coordinates retain their Kubernetes meaning.
 
 `RevokeIdentityPolicyBinding` removes an Identity-owned grant, after checking the live Identity UID,
 the observed binding UID and revision, its subject and ownership. It refuses Flux-managed records
