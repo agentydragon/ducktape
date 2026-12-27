@@ -18,6 +18,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// TODO: If Sessions can rebind Identities, decide whether a change on either side
+// should invalidate existing watches or restrict access to previously queued snapshots.
+
 // The recipient is the execution Identity recorded on the receiving Session.
 // The internal provider's own privileges never enter the access check.
 func (s *Service) canWatchSession(recipient, target *identitypb.Identity) bool {
