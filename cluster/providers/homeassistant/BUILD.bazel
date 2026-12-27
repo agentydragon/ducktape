@@ -1,0 +1,46 @@
+load("//cluster/providers:crossplane_provider.bzl", "crossplane_provider_image")
+load("//devinfra/python:defs.bzl", "py_binary", "py_test")
+
+exports_files([
+    "go.mod",
+    "go.sum",
+])
+
+crossplane_provider_image(
+    name = "image",
+    binary = "//cluster/providers/homeassistant/cmd/provider",
+    crds = "//cluster/providers/homeassistant/apis/v1alpha1:crds",
+    license_dir = "provider-homeassistant",
+    visibility = ["//visibility:public"],
+)
+
+py_binary(
+    name = "ha",
+    testonly = True,
+    main_module = "homeassistant.__main__",
+    deps = ["@pypi_homeassistant//homeassistant"],
+)
+
+py_test(
+    name = "test_installation",
+    size = "large",
+    srcs = ["test_installation.py"],
+    data = [
+        ":ha",
+        "//cluster/providers/homeassistant/apis/v1alpha1:crds",
+        "//cluster/providers/homeassistant/cmd/provider",
+    ],
+    env = {
+        "HA_BIN": "$(rootpath :ha)",
+        "PROVIDER_BIN": "$(rootpath //cluster/providers/homeassistant/cmd/provider)",
+        "HA_CRDS": "$(rootpath //cluster/providers/homeassistant/apis/v1alpha1:crds)",
+    },
+    deps = [
+        "//:conftest",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//devinfra/testing:undeclared_outputs",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+    ],
+)
