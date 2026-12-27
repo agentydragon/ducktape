@@ -17,6 +17,12 @@ structure TrialRequest where
   options : ResolvedArgs
   entry : String
 
+/-- Parsed command-line arguments keep publication's destination attached to
+the mode that requires it. -/
+private inductive ParsedRun : Bool → Type where
+  | trial (request : TrialRequest) : ParsedRun true
+  | publish (request : TrialRequest) (out : String) : ParsedRun false
+
 inductive TrialOrigin where
   | commandLine
   | session
@@ -27,16 +33,23 @@ private structure AuthoredInput where
   out : Option String
   tree : AuthoredSpec.Tree
 
-private def parseAuthored (args : List String) (trial : Bool) : Except String (TrialRequest × Option String) := do
-  let (rawOptions, rest) ← resolvedArgs {} args
-  let (entry, out) ← match rest, trial with
-    | [entry, out], false => pure (entry, some out)
-    | [entry], true => pure (entry, none)
-    | _, _ => throw usage
-  return (⟨← ResolvedArgs.validate rawOptions, entry⟩, out)
+private def parseAuthored (args : List String) : (trial : Bool) → Except String (ParsedRun trial)
+  | true => do
+    let (rawOptions, rest) ← resolvedArgs {} args
+    let [entry] := rest | throw usage
+    let options ← ResolvedArgs.validate rawOptions
+    return .trial ⟨options, entry⟩
+  | false => do
+    let (rawOptions, rest) ← resolvedArgs {} args
+    let [entry, out] := rest | throw usage
+    let options ← ResolvedArgs.validate rawOptions
+    return .publish ⟨options, entry⟩ out
 
-private def readAuthored (request : Except String (TrialRequest × Option String)) : IO AuthoredInput := do
-  let (⟨options, entry⟩, out) ← IO.ofExcept request
+private def readAuthored {trial : Bool} (parsed : Except String (ParsedRun trial)) : IO AuthoredInput := do
+  let parsed ← IO.ofExcept parsed
+  let (⟨options, entry⟩, out) ← match trial, parsed with
+    | true, .trial request => pure (request, none)
+    | false, .publish request out => pure (request, some out)
   return { options, entry, out, tree := ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest }
 
 /-- The host that a run assumes. A REPL session loads its graph under the host on the command line, so there
@@ -61,7 +74,7 @@ Exit codes: 0 when the authored spec is accepted, 1 when it is refused.
 An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
-private def runOne (flagged : Flags) (request : Except String (TrialRequest × Option String))
+private def runOne (flagged : Flags) (request : Except String (ParsedRun trial))
     (mode : AuthoredMode trial)
     (proposalIndex : Option Nat := none) (origin : TrialOrigin := .commandLine) : IO (RunResult trial) := do
   let session := origin matches .session
@@ -185,7 +198,8 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
 host at startup; a command-line trial derives them from the authored spec. -/
 def runTrial (flagged : Flags) (request : TrialRequest) (cache : IO.Ref (Option TrialInput))
     (origin : TrialOrigin := .commandLine) (proposalIndex : Option Nat := none) : IO TrialResult := do
-  runOne flagged (.ok (request, none)) (.trial cache) proposalIndex origin
+  runOne flagged (.ok (ParsedRun.trial request) : Except String (ParsedRun true))
+    (.trial cache) proposalIndex origin
 
 def runCli (flagged : Flags) (args : List String) (mode : AuthoredMode trial)
     (index : Option Nat := none) : IO (RunResult trial) := do
