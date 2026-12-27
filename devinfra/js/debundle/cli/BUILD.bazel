@@ -1,5 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_library")
+load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 load(":cli_test.bzl", "cli_test")
@@ -7,10 +9,7 @@ load(":materialize.bzl", "lean_debundle")
 
 package(
     default_testonly = True,
-    default_visibility = [
-        "//devinfra/js/debundle:__pkg__",
-        "//devinfra/js/debundle:__subpackages__",
-    ],
+    default_visibility = ["//visibility:private"],
 )
 
 py_library(
@@ -1064,6 +1063,10 @@ cli_test(
 js_library(
     name = "check_move",
     srcs = ["check_move.mjs"],
+    visibility = [
+        "//devinfra/js/debundle/integration/library_splits:__pkg__",
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
 )
 
 js_library(
@@ -1095,6 +1098,10 @@ filegroup(
         "fixtures/**/*.js",
         "fixtures/**/*.mjs",
     ]),
+    visibility = [
+        "//devinfra/js/debundle/integration/lowering_census:__pkg__",
+        "//devinfra/js/debundle/native_js:__pkg__",
+    ],
 )
 
 js_library(
@@ -1280,6 +1287,11 @@ lean_library(
     module_system = True,
 )
 
+build_test(
+    name = "runtime_guard_build_test",
+    targets = [":runtime_guard_test"],
+)
+
 lean_library(
     name = "main",
     testonly = False,
@@ -1298,8 +1310,37 @@ lean_library(
         "//devinfra/js/debundle/operation_log:parse",
         "//devinfra/js/debundle/split_plan:module_files",
     ],
+    visibility = ["//devinfra/js/debundle:__pkg__"],
     deps = [
         ":application_run_authored",
         ":args",
     ],
+)
+
+assert_no_deps(
+    name = "main_no_corejs_run_test",
+    forbidden = ["//devinfra/js/debundle/corejs:exe_run$"],
+    targets = [
+        "//devinfra/js/debundle/checker:startup_deployment_startup",
+        "//devinfra/js/debundle/cli:main",
+    ],
+)
+
+assert_no_deps(
+    name = "operation_log_no_selector_publication_test",
+    forbidden = [
+        "//devinfra/js/debundle/checker:spec_comments$",
+        "//devinfra/js/debundle/checker:ownership_realization$",
+        "//devinfra/js/debundle/checker:ownership_claims$",
+    ],
+    targets = ["//devinfra/js/debundle/cli:application_run_log"],
+)
+
+assert_no_deps(
+    name = "args_no_planner_test",
+    forbidden = [
+        "//devinfra/js/debundle/checker:compare_",
+        "//devinfra/js/debundle/checker:graph_transition$",
+    ],
+    targets = ["//devinfra/js/debundle/cli:args"],
 )
