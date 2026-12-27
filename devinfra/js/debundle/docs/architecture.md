@@ -27,6 +27,17 @@ checks it, and publishes only after output readback succeeds.
 The JSON verdict reports the resolved `moves`, ordered `renames`, `checks`, and, when startup runs, per-unit `guarantees`.
 A refused layout publishes nothing. Trial modes report provisional checks and never publish files.
 
+## Checking for shared frontend mistakes
+
+[UnitMatchTest](../corejs/Equivalence/UnitMatchTest.lean) compares the compiled indexed linker with a run that gives
+each statement its entire module scope, including when initializing hoisted functions. Both runs still share lowering,
+module lookup and closure capture. Hand-computed values and throws check each run separately. For closures that never
+run, the test redirects individual bindings in hand-built CoreJS and checks which changes the matcher detects.
+
+[Fresh Node clients](../cli/tests/corpus/corpus_saved_closure_test.mjs) exercise the original and published files in
+separate processes. They check live exports after calls and throws, including writes to cells that start equal. These
+checks cover the exercised paths; they do not prove that lowering preserves all JavaScript behavior.
+
 ## Where to add a semantic rule
 
 [Lowering](../corejs/Lowering/) translates typed ESTree input. [Runtime](../corejs/Runtime/) owns shared ECMAScript

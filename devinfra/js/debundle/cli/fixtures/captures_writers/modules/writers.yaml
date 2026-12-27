@@ -1,0 +1,9 @@
+members:
+  - name: first
+    selector: { binding: { name: x } }
+  - name: second
+    selector: { binding: { name: y } }
+  - selector: { binding: { name: make } }
+  - selector: { binding: { name: fail } }
+  - selector: { binding: { name: shadow } }
+imports: []

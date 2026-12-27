@@ -393,6 +393,7 @@ cli_test(
     src = "tests/corpus/corpus_saved_closure_test.mjs",
     fixtures = [
         "captures_replacement",
+        "captures_writers",
         "saved_closure",
     ],
 )
