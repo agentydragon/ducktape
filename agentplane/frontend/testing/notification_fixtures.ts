@@ -5,6 +5,7 @@ import { rpcRoute, UNANSWERED, type Route } from "./fetch_mock";
 import { HOUR, timestampAgo } from "./clock";
 import {
   ACTION_REQUEST_ID,
+  ARCHIVED_THREAD,
   DELIVERY_FAILED_THREAD,
   IDLE_THREAD,
   ONE_UNPROCESSED_THREAD,
@@ -364,8 +365,14 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
               frame: {
                 case: "upsert" as const,
                 value: {
-                  source: { provider: { case: "threads" as const, value: { threadId: "demo" } } },
+                  source: {
+                    provider: {
+                      case: "threads" as const,
+                      value: { threadId: input.sessionId === ARCHIVED_THREAD ? "past" : "demo" },
+                    },
+                  },
                   accepted: true,
+                  cancelled: input.sessionId === ARCHIVED_THREAD,
                 },
               },
             },

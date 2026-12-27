@@ -12,7 +12,7 @@ import { MAX_DISPATCH_BATCH } from "./client";
 import { readDispatchReceipts } from "./dispatch_workset";
 import type { LocalCommandSnapshot } from "./local_commands";
 
-import { useDraftPresence } from "./draft_presence";
+import { authoredDraftKey, useDraftPresence } from "./draft_presence";
 
 interface Draft {
   revisionId: string;
@@ -113,8 +113,8 @@ export class ComposerDrafts extends Listeners {
     }
   }
 
-  private get scope(): string {
-    return this.attachment.target.case === "authoredThreadId" ? "authored:" + this.threadId : this.threadId;
+  get scope(): string {
+    return this.attachment.target.case === "authoredThreadId" ? authoredDraftKey(this.threadId) : this.threadId;
   }
 
   private restorePartition(account: string): void {
@@ -581,30 +581,30 @@ export function useComposerDrafts(threadId: string, local: LocalCommandSnapshot 
       const { drafts, editor, pendingSync } = store.getSnapshot();
       const account = store.getAccount();
       if (!account) return;
-      presence?.observe(threadId, {
+      presence?.observe(store.scope, {
         account,
         any: countUnsentDrafts(drafts, null) > 0,
         other: countUnsentDrafts(drafts, editor) > 0,
         pending: pendingSync !== null,
       });
     };
-    const unsubscribe = kind === "session" ? store.subscribe(publish) : null;
+    const unsubscribe = store.subscribe(publish);
     store.restoreOffline();
-    if (kind === "session") publish(); // A revisited Session already has a selection on its first render.
+    publish();
     store.refresh();
     window.addEventListener("storage", store.externalUpdate);
     window.addEventListener("focus", store.refresh);
     window.addEventListener("online", store.refresh);
     const stop = store.follow();
     return () => {
-      unsubscribe?.();
-      if (kind === "session") presence?.leave(threadId);
+      unsubscribe();
+      presence?.leave(store.scope);
       window.removeEventListener("storage", store.externalUpdate);
       window.removeEventListener("focus", store.refresh);
       window.removeEventListener("online", store.refresh);
       stop();
     };
-  }, [store, presence, threadId, kind]);
+  }, [store, presence]);
   return {
     ...snapshot,
     verified: !!store.getAccount(),

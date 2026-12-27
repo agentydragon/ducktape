@@ -42,6 +42,10 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThread
 		}
 		result.ThreadIds = append(result.ThreadIds, id)
 	}
+	result.AuthoredThreadIds, err = h.store.DraftThreads(ctx, threadstore.Operator{Subject: result.AccountKey})
+	if err != nil {
+		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not list authored draft presence", err)
+	}
 	return result, nil
 }
 
