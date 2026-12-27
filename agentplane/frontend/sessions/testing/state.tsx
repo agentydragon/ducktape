@@ -275,6 +275,7 @@ export function viewState({
 
 export function threadState({
   rows = [viewState()],
+  held = rows,
   caughtUp = true,
   catchingUpFor = 0,
   reconnectingFor = null,
@@ -282,6 +283,7 @@ export function threadState({
   error = null,
 }: {
   rows?: ThreadEntity[];
+  held?: ThreadEntity[];
   caughtUp?: boolean;
   /** How long a window that has not caught up has been catching up, when its reads are not failing. */
   catchingUpFor?: number;
@@ -293,6 +295,7 @@ export function threadState({
   return {
     window: {
       rows,
+      held,
       caughtUp,
       olderAvailable: false,
       loadingOlderSince: null,
