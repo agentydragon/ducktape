@@ -64,11 +64,11 @@ def ModulePlan.find (P : ModulePlan) (m : ModName) : Option PlannedModule :=
   P.mods.find? (·.name == m)
 
 def ModulePlan.visit (P : ModulePlan) :
-    Nat → ModName → List ModName × List ModName → List ModName × List ModName :=
+    Nat → ModName → VisitState → VisitState :=
   visitImports fun m => ((P.find m).map fun md => md.imports.map (·.1)).getD []
 
 def ModulePlan.evalOrder (P : ModulePlan) : List ModName :=
-  (P.visit (P.mods.length + 1) P.entry ([], [])).2
+  (P.visit (P.mods.length + 1) P.entry {}).postorder
 
 /-- The order in which the split program runs bundle statements. -/
 def ModulePlan.execOrder (P : ModulePlan) : List Nat :=

@@ -22,6 +22,14 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "module_order_test",
+    src = "ModuleOrderTest.lean",
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [":module_order"],
+)
+
 lean_library(
     name = "bundle",
     srcs = ["Bundle.lean"],
