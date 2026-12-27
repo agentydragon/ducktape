@@ -657,7 +657,6 @@ func TestActionLauncherOriginRequiresExactlyOneCompleteCaller(t *testing.T) {
 	for name, origin := range map[string]*environmentpb.EnvironmentLaunchOrigin{
 		"both":           {Caller: &identitypb.ServiceAccount{Namespace: discoveryNamespace, Name: "test-launcher"}, CallerIdentity: &identitypb.Identity{Name: "test-launcher", Uid: "test-launcher-uid"}, ActionGroup: "orchestration_v1"},
 		"missing UID":    {CallerIdentity: &identitypb.Identity{Name: "test-launcher"}, ActionGroup: "orchestration_v1"},
-		"missing name":   {CallerIdentity: &identitypb.Identity{Uid: "test-launcher-uid"}, ActionGroup: "orchestration_v1"},
 		"missing caller": {ActionGroup: "orchestration_v1"},
 	} {
 		t.Run(name, func(t *testing.T) {

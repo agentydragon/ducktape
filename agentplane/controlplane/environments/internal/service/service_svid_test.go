@@ -102,6 +102,8 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	if err != nil || created.GetUid() != string(createdEnvironment.UID) {
 		t.Fatalf("service launcher create = %v, %v", created, err)
 	}
+	// The old writer included the caller name. A UID-only retry recovers its receipt.
+	launchRequest.LaunchOrigin.CallerIdentity.Name = ""
 	retried, err := launcher.CreateEnvironment(t.Context(), launchRequest)
 	if err != nil || !proto.Equal(created, retried) {
 		t.Fatalf("service launcher retry = %v, %v; want exact original target %v", retried, err, created)
