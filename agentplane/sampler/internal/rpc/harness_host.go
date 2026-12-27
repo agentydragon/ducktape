@@ -45,7 +45,7 @@ func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 	if admissionErr != nil {
 		return admissionErr
 	}
-	changed, unsubscribe, err := s.Wakeups.Subscribe(sessionstore.OutboxChannel, sessionstore.WorkChannel)
+	changed, unsubscribe, err := s.Wakeups.Subscribe(sessionstore.ActivityChannel)
 	if err != nil {
 		return samplerError(stream.Context(), err)
 	}
@@ -98,9 +98,8 @@ func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 	}
 }
 
-// The first snapshot needs a checkpoint even when empty. Later outbox wakeups
-// (e.g. streamed text) often change no Session status. A checkpoint for each
-// would queue Dispatcher reconciliation work ahead of real turn changes.
+// The first snapshot needs a checkpoint even when empty. Later activity wakeups
+// may affect only a different caller's Sessions or leave visible status unchanged.
 func sendSessionChanges(previous map[string]*harnesshostpb.Session, sessions []*harnesshostpb.Session, send func(*harnesshostpb.WatchSessionsResponse) error) error {
 	checkpoint := previous == nil
 	for _, session := range sessions {
