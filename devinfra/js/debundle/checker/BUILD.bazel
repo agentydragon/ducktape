@@ -897,8 +897,8 @@ lean_library(
 assert_no_deps(
     name = "startup_checkpoint_no_eval_test",
     forbidden = [
+        "//devinfra/js/debundle/checker:compare_",
         "//devinfra/js/debundle/checker:graph_transition$",
-        "//devinfra/js/debundle/checker:checker_relational_",
     ],
     targets = ["//devinfra/js/debundle/checker:startup_checkpoint"],
 )
@@ -1629,8 +1629,7 @@ executable_test(
 assert_no_deps(
     name = "operation_log_no_checker_test",
     forbidden = [
-        "//devinfra/js/debundle/checker:graph_transition$",
-        "//devinfra/js/debundle/checker:checker_relational_",
+        "//devinfra/js/debundle/checker:",
         "//devinfra/js/debundle/corejs:",
     ],
     targets = ["//devinfra/js/debundle/operation_log:parse"],
@@ -1639,8 +1638,8 @@ assert_no_deps(
 assert_no_deps(
     name = "input_no_planner_test",
     forbidden = [
+        "//devinfra/js/debundle/checker:compare_",
         "//devinfra/js/debundle/checker:graph_transition$",
-        "//devinfra/js/debundle/checker:checker_relational_",
     ],
     targets = [
         "//devinfra/js/debundle/checker:graph_discover",
@@ -1664,10 +1663,8 @@ assert_no_deps(
 assert_no_deps(
     name = "graph_no_application_test",
     forbidden = [
-        "//devinfra/js/debundle/cli:cli_application_",
-        "//devinfra/js/debundle/cli:cli_",
         "//devinfra/js/debundle/checker:graph_output$",
-        "//devinfra/js/debundle/cli:cli_reporting_",
+        "//devinfra/js/debundle/cli:",
     ],
     targets = ["//devinfra/js/debundle/checker:graph_transition"],
 )
@@ -1675,10 +1672,10 @@ assert_no_deps(
 assert_no_deps(
     name = "replay_no_checker_test",
     forbidden = [
+        "//devinfra/js/debundle/checker:compare_",
+        "//devinfra/js/debundle/checker:graph_transition$",
+        "//devinfra/js/debundle/checker:refusal",
         "//devinfra/js/debundle/corejs:",
-        "//devinfra/js/debundle/checker:checker_diagnostics_",
-        "//devinfra/js/debundle/checker:graph_transition",
-        "//devinfra/js/debundle/checker:checker_relational_",
     ],
     targets = ["//devinfra/js/debundle/checker:graph_replay"],
 )
