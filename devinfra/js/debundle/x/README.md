@@ -2,8 +2,8 @@
 
 Most results here describe prototypes that predate the current Debundle CLI.
 They are evidence about those experiments, not guarantees of the current tool.
-The current [CLI contract](../../cli/SPEC.md), [proof outline](../../cli/ALGORITHM.md)
-and [CoreJS tests](../../model/README.md) are the maintained references.
+The current [CLI contract](../cli/SPEC.md), [proof outline](../cli/ALGORITHM.md)
+and [CoreJS tests](../model/README.md) are the maintained references.
 The [translation validator](https://github.com/agentydragon/ducktape/tree/9495228163/devinfra/js/debundle/translation) and its [footprint analysis](https://github.com/agentydragon/ducktape/tree/9495228163/devinfra/js/debundle/effects)
 were removed; the links lead to their last revision.
 [`lowersplit`, `split_diagnostic` and `ordered_plan_move_census` were retired](https://github.com/agentydragon/ducktape/pull/22924).
@@ -15,7 +15,7 @@ with indexed tables, then proved those algorithms equivalent to their simple
 specifications. Its measurements are archived in [the experiment results at
 commit `cc87e42`](https://github.com/agentydragon/ducktape/tree/cc87e424504d47d294eebf0541f431171deac525/devinfra/js/debundle/lean/experiments).
 They do not measure the current CLI. Current scaling work belongs in the
-[Debundle plan](../../plans/checker_steps.md).
+[Debundle plan](../plans/checker_steps.md).
 
 ## Library placement sweep
 
@@ -43,8 +43,8 @@ the current CLI.
 
 The comparison found two soundness gaps in the old front end, both fixed: a
 `var` nested in a top-level block, and an entry export colliding with a glue
-export. Current checks cover [block bindings](../../cli/tests/bindings/lexical_block_test.mjs)
-and [entry export identity](../../cli/tests/corpus/corpus_emission_test.mjs).
+export. Current checks cover [block bindings](../cli/tests/bindings/lexical_block_test.mjs)
+and [entry export identity](../cli/tests/corpus/corpus_emission_test.mjs).
 The original corpus and adapter are in [Git history](https://github.com/agentydragon/ducktape/tree/606c71be8a/devinfra/js/debundle/cases).
 
 ## Historical ESTree and footprint measurements
@@ -70,7 +70,7 @@ from a declaration list.
 Those runs represented 98.9–99.6% of units as modeled or opaque. The refusals
 were `import()` (41, 179, 183) and `import.meta` (0, 2, 195). These counts came
 from an older frontend and do not describe current linked lowering; see the
-[current model coverage](../../model/README.md).
+[current model coverage](../model/README.md).
 
 A separate retired `corejs --footprints` check passed on 9,708 statements
 after blanking the bundle's import line. Its 41 opaque `import()` units were
@@ -129,7 +129,7 @@ condition from JavaScript footprints, so they certified no extra real-bundle
 moves: a callback reachable through an escaped object can still touch a
 protected binding. The source-only diagnostic also did not prove that emitted
 files matched the plan it checked. The current CLI's stronger guarantee and
-its trust boundary are in the [maintained proof outline](../../cli/ALGORITHM.md#what-an-accepted-split-guarantees).
+its trust boundary are in the [maintained proof outline](../cli/ALGORITHM.md#what-an-accepted-split-guarantees).
 
 ## Related work
 
@@ -141,4 +141,4 @@ JaVerT) but did not find module semantics; that survey was not rechecked.
 code property graph, a different goal. The [CompCert validator paper](https://xavierleroy.org/bibrefs/Tristan-Leroy-scheduling.html)
 and [verified hash-consing work](https://hal.archives-ouvertes.fr/hal-03200774)
 were references for the checker architecture. Current ECMAScript test coverage
-is described in [CoreJS differential coverage](../../model/README.md#test262-execution).
+is described in [CoreJS differential coverage](../model/README.md#test262-execution).
