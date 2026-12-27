@@ -260,13 +260,27 @@ func TestRunnerPausesWhileSlotRetainsWAL(t *testing.T) {
 	}
 	var calls []*itemCursor
 	set := testSet(New("upper", upperItems(1, &calls)))
+	checkStatus := func(wantPaused bool) {
+		t.Helper()
+		got, err := set.Status(t.Context(), db, runner.options.MaxRetainedWAL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.Pause != nil) != wantPaused {
+			t.Fatalf("status %+v under WAL pressure, want paused=%t", got, wantPaused)
+		}
+	}
+	checkStatus(false)
 	enqueue(t, admin, set, "upper")
+	checkStatus(true)
 	if err := set.RequireFinished("upper", runner.options)(t.Context(), db); !errors.Is(err, errPaused) {
 		t.Fatalf("startup under WAL pressure: %v, want a replication pause", err)
 	}
 	if got := readProgress(t, db, "upper"); len(calls) != 0 || got.finished || got.converted != 0 {
 		t.Fatalf("startup ran %d batches under WAL pressure: %+v", len(calls), got)
 	}
+	testpostgres.Exec(t, admin, "UPDATE "+testTable+" SET finished_at=now() WHERE name='upper'")
+	checkStatus(false)
 }
 
 func TestRunnerPausesWhileSlotLosesWAL(t *testing.T) {
