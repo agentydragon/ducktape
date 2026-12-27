@@ -20,7 +20,7 @@ structure Selection where
   units : List Nat
   deriving DecidableEq
 
-def selection (move : MoveOperation) : Selection := ⟨move.source, move.target, move.units⟩
+def selection (move : MoveOperation) : Selection := ⟨move.source, move.target, move.units.map (·.toNat)⟩
 
 /-- Replay only ownership. Each source starts with a disjoint range of original
 top-level ordinals, including the gaps for imports and export lists. The target
@@ -46,10 +46,10 @@ private def replaySelections (source : Program) (widths : List Nat) (moves : Lis
       throw s!"placement: unknown source {move.source}"
     if ranges.contains move.target then throw s!"placement: repeated target {move.target}"
     if move.units.isEmpty then throw s!"placement: no units selected for {move.target}"
-    for ordinal in move.units do
-      let id := start + ordinal
-      unless ordinal < width && owners[id]? == some move.source do
-        throw s!"placement: {move.source} does not own original unit {ordinal}"
+    for localOrdinal in move.units do
+      let id := start + localOrdinal
+      unless localOrdinal < width && owners[id]? == some move.source do
+        throw s!"placement: {move.source} does not own original unit {localOrdinal}"
       owners := owners.insert id move.target
     ranges := ranges.insert move.target (start, width)
   return owners.toList

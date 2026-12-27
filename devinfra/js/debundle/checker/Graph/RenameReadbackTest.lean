@@ -30,6 +30,14 @@ private def check : Except String Unit := do
   let graph := state.checked
   let [part] := graph.parts | throw "expected one original module"
   let planned ← Debundle.Checker.GraphEmit.corePrograms graph.program graph.nodes source (some file.name) part.renames.display
+  let (_, printed) ← Debundle.Checker.GraphEmit.coreProgramsPlaced graph.program graph.nodes source
+    (some file.name) part.renames.display
+  let firstSourceUnit := printed.toList.flatMap Prod.snd |>.find? (·.bodyIndex > 0)
+  let some firstSourceUnit := firstSourceUnit | throw "missing printed source unit after a printer header"
+  unless firstSourceUnit.bodyIndex > 0 do throw "printer header shift was not included in the body index"
+  let site := firstSourceUnit.collectionSite "left"
+  unless site.position == firstSourceUnit.bodyIndex && site.unit == firstSourceUnit.unit && site.binding == "left" do
+    throw "collection site lost its printed position or source identity"
   let original ← ESTree.OutputCheck.original source part.renames
   let mut files : ESTree.Files := ∅
   for (name, ast) in planned.toList do

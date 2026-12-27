@@ -12,7 +12,7 @@ open Lean (Json)
 
 private def moveJson (move : MoveOperation) : Json :=
   Json.mkObj [("source", .str move.source), ("target", .str move.target),
-    ("units", Lean.toJson move.units), ("importOrder", Lean.toJson move.importOrder)]
+    ("units", Lean.toJson (move.units.map (·.toNat))), ("importOrder", Lean.toJson move.importOrder)]
 
 private def layoutJson (layout : Layout) : Json :=
   Json.mkObj [("op", .str "batch"), ("moves", Lean.toJson (layout.moves.map moveJson)),

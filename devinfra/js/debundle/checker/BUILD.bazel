@@ -142,6 +142,7 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_identity",
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/estree:units",
@@ -200,6 +201,7 @@ lean_library(
     srcs = ["Graph/Layout.lean"],
     import_prefix = "Checker",
     module_system = True,
+    deps = [":graph_identity"],
 )
 
 lean_library(
@@ -472,6 +474,7 @@ lean_library(
         "//devinfra/js/debundle/split_plan:module_path",
     ],
     deps = [
+        ":graph_identity",
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/corejs:syntax",
         "//devinfra/js/debundle/estree:scan",

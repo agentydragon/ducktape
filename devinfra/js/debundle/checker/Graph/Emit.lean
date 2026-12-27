@@ -2,6 +2,7 @@ module
 
 public import CoreJS.Modules.ModuleInput
 public import CoreJS.Syntax.Basic
+public import Checker.Graph.Identity
 public import ESTree.Scan
 import ESTree.Map
 import SplitPlan.Emit
@@ -12,6 +13,22 @@ public section
 open ESTree SplitPlan SplitPlan.Emit
 
 namespace Debundle.Checker.GraphEmit
+
+/-- A source unit's location after the printer has inserted module headers. -/
+structure PrintedUnit where
+  unit : GraphUnitId
+  bodyIndex : Nat
+  deriving Repr, BEq, DecidableEq
+
+/-- A binding collected from one source unit at its printed module position. -/
+structure CollectionSite where
+  position : Nat
+  unit : GraphUnitId
+  binding : String
+  deriving Repr, BEq, DecidableEq
+
+def PrintedUnit.collectionSite (printed : PrintedUnit) (binding : String) : CollectionSite :=
+  { position := printed.bodyIndex, unit := printed.unit, binding }
 
 private def coreIdentifier (name : String) : Except String Identifier := do
   unless SplitPlan.Emit.printableBinding name do
@@ -66,7 +83,7 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
 others follow `display`; other modules keep their public names. -/
 private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Option String)
     (hashbang : Option String) (display : String → String) (worker : String → Bool) (staticResolve : Bool) :
-    Except String (Program × List (Nat × Nat)) := do
+    Except String (Program × List PrintedUnit) := do
   let imports ←
     m.imports.mapM fun req => do
         let specs ←
@@ -95,7 +112,8 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Op
     pure (before, after)
   else pure ([], m.exports)
   let header := (imports ++ (← exportList before)).map unit
-  let placed := m.body.zipIdx.map fun ((id, _), k) => (id, header.length + k)
+  let placed := m.body.zipIdx.map fun ((id, _), k) =>
+    { unit := GraphUnitId.ofNat id, bodyIndex := header.length + k }
   return ({
     body := (header ++ body ++ (← exportList after).map unit).toArray,
     sourceType := .module, hashbang }, placed)
@@ -103,7 +121,7 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Op
 /-- `corePrograms`, with the body index each module prints each source unit at, as `(unit, index)`. -/
 def coreProgramsPlaced (program : CoreJS.Program) (nodes : Array TopLevel) (source : String)
     (origin : Option String) (display : String → String := id) (staticResolve := false) :
-    Except String (Files × Std.TreeMap String (List (Nat × Nat))) := do
+    Except String (Files × Std.TreeMap String (List PrintedUnit)) := do
   let names := program.modules.map (·.name)
   validateModulePaths names
   unless names.Nodup && names.contains program.entry do

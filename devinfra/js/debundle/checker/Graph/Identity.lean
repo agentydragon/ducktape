@@ -23,7 +23,7 @@ instance (value : Nat) : OfNat FileUnitOrdinal value where
 /-- A source-unit identity in the flattened graph passed to CoreJS. -/
 structure GraphUnitId where
   value : Nat
-  deriving Repr, BEq, Hashable, Inhabited
+  deriving Repr, BEq, DecidableEq, Hashable, Inhabited
 
 def GraphUnitId.ofNat (value : Nat) : GraphUnitId := ⟨value⟩
 

@@ -32,7 +32,7 @@ public def main : IO Unit := do
       for move in moves do
         let some owner := part.modules.find? (·.name == move.target)
           | throw (IO.userError s!"missing owner {move.target}")
-        unless owner.body.map Prod.fst == move.units && part.declared[move.target]? == some [] do
+        unless owner.body.map Prod.fst == move.units.map (·.toNat) && part.declared[move.target]? == some [] do
           throw (IO.userError s!"wrong units or imports for {move.target}")
       let some root := next.layout.installed.find entry | throw (IO.userError "missing entry")
       unless (root.imports.map (·.source)).eraseDups == names do

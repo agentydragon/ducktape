@@ -1,13 +1,17 @@
 module
 
+public import Checker.Graph.Identity
+
 public section
+
+open Debundle.Checker
 
 namespace Debundle.Request
 
 structure MoveOperation where
   source : String
   target : String
-  units : List Nat
+  units : List FileUnitOrdinal
   importOrder : List String
   deriving Repr, DecidableEq
 

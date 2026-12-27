@@ -82,6 +82,23 @@ private def retainedProvider : IO Unit := do
     | throw (IO.userError "moved from the summarized provider")
   unless refused.reason.contains "opaque stand-in" do throw (IO.userError refused.reason)
 
+/-- File-local ordinal zero in two sources becomes two different graph IDs. -/
+private def overlappingFileOrdinals : IO Unit := do
+  let entry := "entry.mjs"
+  let other := "other.mjs"
+  let firstParsed ← IO.ofExcept (NativeJS.resolveSource "const first = 1;")
+  let secondParsed ← IO.ofExcept (NativeJS.resolveSource "const second = 2;")
+  let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry firstParsed.program)))
+  let input ← IO.ofExcept (input.push (← IO.ofExcept (GraphModule.fromAST other secondParsed.program)))
+  let some entrySource := input.files[0]? | throw (IO.userError "missing first source")
+  let some _otherSource := input.files[1]? | throw (IO.userError "missing second source")
+  let firstBase := GraphUnitId.ofNat 0
+  let otherBase := firstBase.advance entrySource.1.nodes.size
+  let first := GraphUnitId.forOrdinal firstBase (FileUnitOrdinal.ofNat 0)
+  let second := GraphUnitId.forOrdinal otherBase (FileUnitOrdinal.ofNat 0)
+  unless first != second && first.toNat == 0 && second.toNat == entrySource.1.nodes.size do
+    throw (IO.userError "overlapping file ordinals were conflated in graph-wide move units")
+
 private def decode (input : GraphInput) (name source : String) : Except String GraphInput := do
   let parsed ← NativeJS.resolveSource source
   input.push (← GraphModule.fromAST name parsed.program (some parsed.writtenImports.toList))
@@ -159,5 +176,6 @@ def main : IO Unit := do
   providerOrigin "export const field = 1;" false
   retainedProvider
   atomicLayout
+  overlappingFileOrdinals
 
 end

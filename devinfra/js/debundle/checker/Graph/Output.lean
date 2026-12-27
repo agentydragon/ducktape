@@ -78,7 +78,8 @@ def graphOutputParts (state : GraphState)
     -- graph unit is that node before printing the comment above it.
     if comments.units.any (·.1 == file.name) then
       for (_, units) in placed.toList do
-        for (id, _) in units do
+        for printed in units do
+          let id := printed.unit.toNat
           unless id ≥ offset && graph.nodes[id]? == file.nodes[id - offset]? do
             throw s!"{file.name}: unit {id} is not ordinal {id - offset} of its source"
     let leading := placed.foldl (init := {}) fun acc name units =>
