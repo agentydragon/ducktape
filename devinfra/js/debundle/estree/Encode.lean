@@ -47,6 +47,15 @@ def identifier (id : Identifier) : Json :=
 def privateName (name : String) : Json :=
   node "PrivateIdentifier" [("name", .str name)]
 
+def literalKey : LiteralKey → String
+  | .null => "null"
+  | .bool b => s!"b:{b}"
+  | .number n => "n:" ++ n
+  | .bigint n => s!"bi:{n}"
+  | .string s => "s:" ++ s
+  | .illFormed points => "s16:" ++ String.intercalate "," (points.map fun cp => String.ofList (Nat.toDigits 16 cp))
+  | .regex r => "r:" ++ r.pattern ++ "/" ++ r.flags
+
 def literal (l : Literal) : Json :=
   let value : List (String × Json) :=
     match l.value with
@@ -56,7 +65,7 @@ def literal (l : Literal) : Json :=
     | some (.number n) => [("value", .num n)]
     | some (.string s) => [("value", .str s)]
   withSpan l.span <| node "Literal"
-    ((l.key.toList.map fun k => ("lit", .str k)) ++ (l.raw.toList.map fun r => ("raw", .str r)) ++ value ++
+    ((l.key.toList.map fun k => ("lit", .str (literalKey k))) ++ (l.raw.toList.map fun r => ("raw", .str r)) ++ value ++
       (l.regex.toList.map fun r => ("regex", Json.mkObj [("pattern", .str r.pattern), ("flags", .str r.flags)])) ++
       (l.bigint.toList.map fun b => ("bigint", .str b)))
 

@@ -1,6 +1,7 @@
 module
 
 public import ESTree.Syntax
+public import CoreJS.Value.Number
 
 @[expose] public section
 
@@ -153,6 +154,50 @@ def privateName (j : Json) : D String := do
   unless t == "PrivateIdentifier" do fail s!"expected a PrivateIdentifier, found {t}"
   string j "name"
 
+def illFormedPoints (text : String) : D (List Nat) := do
+  let mut points := []
+  let mut isolated := false
+  let mut high := false
+  for hex in text.splitOn "," do
+    let some cp := CoreJS.Num.natOf 16 hex.toList | fail "invalid string code point"
+    unless cp ≤ 0x10ffff && hex == String.ofList (Nat.toDigits 16 cp) do
+      fail "invalid string code point"
+    if high && 0xdc00 ≤ cp && cp ≤ 0xdfff then fail "surrogate pair must be a single code point"
+    high := 0xd800 ≤ cp && cp ≤ 0xdbff
+    isolated := isolated || (0xd800 ≤ cp && cp ≤ 0xdfff)
+    points := cp :: points
+  unless isolated do fail "expected an isolated surrogate"
+  return points.reverse
+
+/-- Decode the dumper annotation independently of the raw source and redundant
+ESTree fields. Legacy dumps contain only this key. -/
+def literalKey (key : String) : D LiteralKey := do
+  match key with
+  | "null" => return .null
+  | "b:true" => return .bool true
+  | "b:false" => return .bool false
+  | _ =>
+    if let some payload := key.dropPrefix? "s:" then return .string payload.toString
+    if let some payload := key.dropPrefix? "s16:" then return .illFormed (← illFormedPoints payload.toString)
+    if let some payload := key.dropPrefix? "bi:" then
+      let some n := payload.toString.toNat? | fail "invalid BigInt literal"
+      unless toString n == payload.toString do fail "noncanonical BigInt literal"
+      return .bigint n
+    if let some payload := key.dropPrefix? "n:" then
+      let text := payload.toString
+      let n := CoreJS.Num.ofString text
+      unless !n.isNaN && CoreJS.Num.toString n == text do fail "invalid numeric literal"
+      return .number text
+    if let some payload := key.dropPrefix? "r:" then
+      -- A slash inside the pattern (for example in a character class) is not the delimiter.
+      let flags :: parts := (payload.toString.splitOn "/").reverse | fail "missing regular expression flags"
+      let pattern := String.intercalate "/" parts.reverse
+      if pattern.isEmpty || !flags.toList.all (fun c => "dgimsuvy".toList.contains c) ||
+          flags.toList.eraseDups != flags.toList || (flags.contains 'u' && flags.contains 'v') then
+        fail "invalid regular expression annotation"
+      return .regex ⟨pattern, flags⟩
+    fail "unknown literal annotation"
+
 def literal (j : Json) : D Literal := do
   let t ← typeOf j
   unless t == "Literal" do fail s!"expected a Literal, found {t}"
@@ -164,7 +209,7 @@ def literal (j : Json) : D Literal := do
     | some (.num n) => pure (some (.number n))
     | some (.str s) => pure (some (.string s))
     | some _ => fail "Literal: field \"value\" is not a scalar"
-  let key ← optString j "lit"
+  let key ← inField "lit" ((← optString j "lit").mapM literalKey)
   if key.isNone && value.isNone then fail "Literal: neither \"lit\" nor \"value\""
   let regex ←
     match optional j "regex" with

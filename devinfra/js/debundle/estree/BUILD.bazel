@@ -21,7 +21,10 @@ lean_library(
     import_prefix = "ESTree",
     module_system = True,
     visibility = ["//devinfra/js/debundle:__subpackages__"],
-    deps = [":syntax"],
+    deps = [
+        ":syntax",
+        "//devinfra/js/debundle/corejs:value_number",
+    ],
 )
 
 lean_library(

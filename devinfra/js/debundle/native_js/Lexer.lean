@@ -212,9 +212,8 @@ private def codePointList (codePoints : List Nat) : String :=
 private def stringLiteral (c : Cursor) (quote : Char) : Except String (ESTree.Literal × Cursor) := do
   let (codePoints, stop) ← stringBody (c.advance quote) quote
   let cooked := unicodeText codePoints
-  let key :=
-    if codePoints.any isSurrogate then "s16:" ++ codePointList codePoints
-    else "s:" ++ cooked
+  let key : ESTree.LiteralKey :=
+    if codePoints.any isSurrogate then .illFormed codePoints else .string cooked
   return ({ key := some key, raw := some (c.slice stop), value := some (.string cooked) }, stop)
 
 private partial def templateBody (c : Cursor) (codePoints : Option (List Nat) := some []) :
@@ -315,10 +314,10 @@ private def numericLiteral (c : Cursor) : Except String (ESTree.Literal × Curso
       let digits := if base == 10 then clean.toList else clean.toList.drop 2
       let some value := CoreJS.Num.natOf base digits | c.fail "invalid BigInt literal"
       let text := toString value
-      return ({ key := some ("bi:" ++ text), raw := some raw, value := some (.string text), bigint := some text }, stop)
+      return ({ key := some (.bigint value), raw := some raw, value := some (.string text), bigint := some text }, stop)
     else
       let key := CoreJS.Num.toString (CoreJS.Num.ofString clean)
-      return ({ key := some ("n:" ++ key), raw := some raw, value := some (numberValue key) }, stop)
+      return ({ key := some (.number key), raw := some raw, value := some (numberValue key) }, stop)
 
 private partial def regexpBody (c : Cursor) (inClass := false) (escaped := false) : Except String Cursor := do
   let some ch := c.peek | c.fail "unterminated regular expression"
@@ -350,7 +349,7 @@ private def regexpLiteral (c : Cursor) : Except String (ESTree.Literal × Cursor
   | .error message => c.fail message
   | .ok () => pure ()
   let lit : ESTree.Literal := {
-    key := some ("r:" ++ pattern ++ "/" ++ flags)
+    key := some (.regex ⟨pattern, flags⟩)
     raw := some (c.slice stop)
     regex := some ⟨pattern, flags⟩
     value := some .null

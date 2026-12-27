@@ -93,6 +93,10 @@ def main : IO Unit := do
   let some _ ← projectMatch "const selected = /asset-[0-9]+/i;"
       "const target = /asset-[0-9]+/i;" |
     throw (IO.userError "regular-expression literal tags were not projected")
+  let overflow ← projectMatch "const selected = 1e400;" "const target = 'Infinity';"
+  check overflow.isNone "overflowing numeric literal matched the string Infinity"
+  check (failed (Selector.Project.literalValue { key := some (.illFormed [0xd800]), value := some (.string "�") }))
+    "isolated surrogate was projected as the JSON replacement character"
   let bigintMismatch ← projectMatch "const selected = 1n;" "const target = 0x1n;"
   check bigintMismatch.isNone "bigint literal raw forms were not kept distinct"
 
