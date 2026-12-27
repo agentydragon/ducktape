@@ -519,11 +519,13 @@ async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(inv
             "200 OK",
             ParseDict(
                 {
-                    "environmentUid": "sandbox-uid",
-                    "incarnationUid": "fixture-incarnation",
-                    "observedAt": "2026-01-01T00:00:00Z",
-                    "status": {"environmentRuntimeBootId": "boot-1"},
-                    **invalid,
+                    "diagnostics": {
+                        "environmentUid": "sandbox-uid",
+                        "incarnationUid": "fixture-incarnation",
+                        "observedAt": "2026-01-01T00:00:00Z",
+                        "status": {"environmentRuntimeBootId": "boot-1"},
+                        **invalid,
+                    }
                 },
                 environment_service_pb2.GetRuntimeDiagnosticsResponse(),
             ).SerializeToString(),
