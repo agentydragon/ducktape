@@ -33,6 +33,8 @@ export interface VirtualizedHistoryProps<T> {
   renderRow: (value: T) => ReactNode;
   label: string;
   showJumpToLatest: boolean;
+  /** While the tail is missing, prefetch within one screen of the end and keep the reading anchor. */
+  loadNewer?: () => void;
   position?: ReadingPosition;
   /** `load` runs whenever the reader nears the oldest row, possibly again before `loading` renders,
    * so it must ignore calls while a page is in flight. While earlier rows exist or load, `placeholder`
@@ -66,6 +68,7 @@ function HistoryViewportView<T>({
   renderRow,
   label,
   showJumpToLatest,
+  loadNewer,
   position,
   earlier,
   tail,
@@ -123,7 +126,7 @@ function HistoryViewportView<T>({
     };
   }, [controller, viewId, diagnostics]);
   useLayoutEffect(() => {
-    controller.commit(plan, entities, presentations);
+    controller.commit(plan, entities, presentations, loadNewer);
   });
   useEffect(() => {
     diagnostics?.mark({

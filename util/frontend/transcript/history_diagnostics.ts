@@ -1,5 +1,6 @@
 /** Why the history started or stopped following the tail. */
 export type FollowReason =
+  | "reading-forward"
   | "jump-to-latest"
   | "returned-to-previous-bottom"
   | "scrolled-to-bottom"

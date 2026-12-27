@@ -591,3 +591,79 @@ it("keeps disjoint ranges across a reload and forgets cleaned-up snapshots", () 
   expect(view.previousRows).toBeNull();
   expect(shown(view)).toContain("item/latest");
 });
+
+it("reads forward only through the gap while live updates keep arriving", async () => {
+  const { history, view } = returning(1000);
+  await vi.waitFor(() => expect(history.streams).toHaveLength(2));
+  history.caughtUp(1002);
+  view.togglePrevious();
+  history.page = () => ({ entries: Array.from({ length: 300 }, (_, i) => started(i + 3, "gap-" + i)) });
+  view.loadNewer();
+  view.loadNewer();
+  await vi.waitFor(() => expect(view.newerSince).toBeNull());
+  expect(history.reads).toHaveLength(2);
+  expect(history.reads[1].select).toEqual({ case: "afterCursor", value: 2n });
+  expect(view.previousRows?.some((row) => row.entityId === "gap-299")).toBe(true);
+  history.entries(1003, [started(1003, "live")]);
+  expect(view.previousRows?.some((row) => row.entityId === "live")).toBe(false);
+  history.page = () => ({ entries: [started(650, "filtered"), started(703, "recent-0")] });
+  view.loadNewer();
+  await vi.waitFor(() => expect(view.newerSince).toBeNull());
+  expect(history.reads[2].select).toEqual({ case: "afterCursor", value: 302n });
+  expect(view.leftAt).toBe(2n);
+  expect(view.hasPrevious).toBe(false);
+  expect(shown(view)).toEqual(expect.arrayContaining(["item/original", "item/filtered", "item/recent-0", "item/live"]));
+  expect(shown(view).filter((row) => row === "item/recent-0")).toHaveLength(1);
+});
+
+it("can retry a forward read or leave its failure behind", async () => {
+  const { history, view } = returning(500);
+  await vi.waitFor(() => expect(history.streams).toHaveLength(2));
+  view.togglePrevious();
+  const read = vi.spyOn(history, "readSessionEvents").mockRejectedValue(new Error("offline"));
+  view.loadNewer();
+  await vi.waitFor(() => expect(view.getState().error).toContain("offline"));
+  view.retry();
+  await vi.waitFor(() => expect(view.getState().error).toContain("offline"));
+  expect(read).toHaveBeenCalledTimes(2);
+  view.togglePrevious();
+  expect(view.getState().error).toBeNull();
+});
+
+it("ignores a page that arrives after jumping back to latest", async () => {
+  const { history, view } = returning(500);
+  await vi.waitFor(() => expect(history.streams).toHaveLength(2));
+  view.togglePrevious();
+  history.page = () => ({ entries: [started(3, "late")] });
+  view.loadNewer();
+  view.togglePrevious();
+  await vi.waitFor(() => expect(view.newerSince).toBeNull());
+  expect(view.leftAt).toBeUndefined();
+  expect(view.hasPrevious).toBe(true);
+  expect(shown(view)).not.toContain("item/late");
+});
+
+it("expands a cut completion in the earlier range without inserting it in the live range", async () => {
+  const { history, view } = open();
+  history.entries(2, [started(1, "before"), completed(2, "before", "Test")], [textCut(2, 4, 11)]);
+  history.caughtUp(2);
+  const ref = textOf(view, "before");
+  view.suspend();
+  vi.spyOn(history, "listSessionTurns").mockResolvedValue({
+    listing: create(ListSessionTurnsResponseSchema, { throughCursor: 502n }),
+    cacheAccount: null,
+  });
+  history.page = () => ({ entries: Array.from({ length: 300 }, (_, i) => started(203 + i, "recent-" + i)) });
+  view.resume(true);
+  await vi.waitFor(() => expect(view.hasPrevious).toBe(true));
+  view.togglePrevious();
+  history.bodies = () =>
+    Promise.resolve(
+      create(ReadEventBodiesResponseSchema, {
+        bodies: [{ cursor: 2n, field: BodyField.TEXT, offset: 4n, text: " answer", fullBytes: 11n }],
+      })
+    );
+  view.want(ref);
+  await vi.waitFor(() => expect(view.payload(ref).body).toBe("Test answer"));
+  expect(view.getState().held.some((row) => row.entityId === "before")).toBe(false);
+});

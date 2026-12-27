@@ -1,3 +1,4 @@
+import { Divider } from "@mantine/core";
 import { type JSX, type ReactNode, memo, useCallback } from "react";
 import { VirtualizedHistory as History } from "../../../util/frontend/transcript/virtualized_history";
 import type { ThreadEntity } from "../../history_service/api/history_service_pb";
@@ -22,7 +23,7 @@ export interface VirtualizedHistoryProps {
   activeTurn: string | null;
   history: Pick<
     ThreadWindow,
-    "olderAvailable" | "loadingOlderSince" | "loadOlder" | "connection" | "position" | "previous"
+    "olderAvailable" | "loadingOlderSince" | "loadOlder" | "connection" | "position" | "previous" | "leftAt"
   >;
 }
 
@@ -41,11 +42,15 @@ export function VirtualizedHistory({
     (entity: ThreadEntity) => running && threadEntityTurnId(entity) === activeTurn,
     [running, activeTurn]
   );
+  const boundary = history.leftAt;
+  const firstNew = boundary === undefined ? -1 : rows.findIndex((row) => row.entities[0].cursor > boundary);
+  const lastRead = boundary === undefined ? undefined : firstNew < 0 ? rows.at(-1) : rows[firstNew - 1];
   return (
     <History
       scopeId={threadId}
       label="Session history"
-      position={history.previous?.rows ? undefined : history.position}
+      position={history.position}
+      loadNewer={history.previous?.rows ? history.previous.loadNewer : undefined}
       showJumpToLatest={!history.previous?.rows && (running || !!history.position)}
       earlier={{
         available: !history.previous?.rows && history.olderAvailable,
@@ -61,7 +66,7 @@ export function VirtualizedHistory({
       rows={rows.map((row) => ({
         key: rowKey(row),
         revision:
-          `${row.kind}:` +
+          `${row.kind}:${row === lastRead}:` +
           row.entities
             .map(
               (entity) =>
@@ -76,14 +81,17 @@ export function VirtualizedHistory({
         presentation: { kind: row.kind, entityCount: row.entities.length },
       }))}
       renderRow={(row) => (
-        <MemoizedHistoryRowView
-          threadId={threadId}
-          row={row}
-          live={live}
-          inputEchoes={inputEchoes}
-          deliveryProgress={projectedProgress?.get(row.entities[0].entityId)}
-          onInputEchoLoaded={onInputEchoLoaded}
-        />
+        <>
+          <MemoizedHistoryRowView
+            threadId={threadId}
+            row={row}
+            live={live}
+            inputEchoes={inputEchoes}
+            deliveryProgress={projectedProgress?.get(row.entities[0].entityId)}
+            onInputEchoLoaded={onInputEchoLoaded}
+          />
+          {row === lastRead && <Divider my="xs" color="blue" label="New since your last visit" />}
+        </>
       )}
     />
   );

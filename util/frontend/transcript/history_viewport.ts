@@ -65,6 +65,7 @@ export class HistoryViewport {
   width = 0;
   height = 0;
   endVisible = true;
+  private loadNewer: (() => void) | undefined;
 
   constructor(
     private readonly scopeId: string,
@@ -177,8 +178,10 @@ export class HistoryViewport {
   commit(
     plan: LayoutPlan,
     entities: ReadonlyMap<string, string>,
-    presentations: ReadonlyMap<string, { kind: string; entityCount: number }>
+    presentations: ReadonlyMap<string, { kind: string; entityCount: number }>,
+    loadNewer?: () => void
   ): void {
+    this.loadNewer = loadNewer;
     // React handled the requested redraw. A ResizeObserver refresh between the request and
     // this commit goes through verify() directly, so the request stays queued until here.
     this.requested = false;
@@ -275,6 +278,12 @@ export class HistoryViewport {
       const busy = content.querySelector('[aria-busy="true"]') !== null;
       this.setSettled(!busy && !this.requested);
       this.maybeLoadOlder();
+      // The bottom of a partial page is a reading position, not the live tail.
+      if (this.settled && this.loadNewer && this.lastMaximum - element.scrollTop < element.clientHeight) {
+        if (this.intent.kind === "following" && this.lastAnchor)
+          this.setIntent({ kind: "reading", anchor: this.lastAnchor }, "reading-forward");
+        this.loadNewer();
+      }
     } finally {
       this.inCommit = false;
     }
@@ -401,7 +410,7 @@ export class HistoryViewport {
     if (this.lastAnchor) this.lastAnchor = { ...this.lastAnchor, offset: this.lastAnchor.offset - (top - previous) };
     // An unowned downward return uses this view's last committed extent. Unlike an arbitrary
     // historical bottom, it requires actual movement and cannot override an upward gesture.
-    if (!movedUp && !gestureUp && (maximum - top <= 24 || close(top, this.lastMaximum))) {
+    if (!this.loadNewer && !movedUp && !gestureUp && (maximum - top <= 24 || close(top, this.lastMaximum))) {
       this.setIntent({ kind: "following" }, "scrolled-to-bottom");
       return true;
     }

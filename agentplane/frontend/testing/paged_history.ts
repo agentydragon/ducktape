@@ -77,11 +77,14 @@ export function pagedHistory(
       return () => {};
     },
     async readSessionEvents({ select, limit }, signal) {
-      if (select?.case !== "beforeCursor" || limit === undefined || limit < 1)
-        throw new Error("the fixture only reads limited earlier pages");
+      if ((select?.case !== "beforeCursor" && select?.case !== "afterCursor") || limit === undefined || limit < 1)
+        throw new Error("the fixture only reads limited cursor pages");
       await gate;
       signal.throwIfAborted();
-      const selected = entries.filter((entry) => entry.cursor < select.value).slice(-limit);
+      const selected =
+        select.case === "beforeCursor"
+          ? entries.filter((entry) => entry.cursor < select.value).slice(-limit)
+          : entries.filter((entry) => entry.cursor > select.value).slice(0, limit);
       return create(ReadSessionEventsResponseSchema, { lastCursor: throughCursor, entries: selected });
     },
     readEventBodies: () => {

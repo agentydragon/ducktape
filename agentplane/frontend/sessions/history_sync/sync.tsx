@@ -237,7 +237,15 @@ function useThread(): ThreadState {
         ? null
         : {
             position: shown.position,
-            previous: shown.hasPrevious ? { rows: shown.previousRows, toggle: shown.togglePrevious } : undefined,
+            leftAt: shown.leftAt,
+            previous: shown.hasPrevious
+              ? {
+                  rows: shown.previousRows,
+                  toggle: shown.togglePrevious,
+                  loadNewer: shown.loadNewer,
+                  newerSince: shown.newerSince,
+                }
+              : undefined,
             rows: state.rows as ThreadEntity[],
             confirmedIds,
             caughtUp: state.caughtUp,
