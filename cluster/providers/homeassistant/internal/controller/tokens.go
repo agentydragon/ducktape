@@ -29,7 +29,7 @@ type tokenClient struct{ *external }
 func (e *tokenClient) Observe(ctx context.Context, cr *v1alpha1.LongLivedAccessToken) (managed.ExternalObservation, error) {
 	obs := managed.ExternalObservation{ResourceExists: true}
 	if !cr.DeletionTimestamp.IsZero() {
-		return obs, nil
+		return managed.ExternalObservation{}, nil
 	}
 	cr.Status.SetConditions(xpv2.Unavailable())
 	p := cr.Spec.ForProvider
@@ -63,7 +63,7 @@ func (e *tokenClient) Observe(ctx context.Context, cr *v1alpha1.LongLivedAccessT
 		if !user.DeletionTimestamp.IsZero() || !reflect.DeepEqual(user.Spec.ProviderConfigReference, cr.Spec.ProviderConfigReference) {
 			return obs, errors.New("expected a live User with the same provider config")
 		}
-		reader, err = e.reader(ctx, user.Spec.ForProvider.Username)
+		reader, err = e.reader(ctx, &user)
 		if err != nil {
 			return obs, err
 		}

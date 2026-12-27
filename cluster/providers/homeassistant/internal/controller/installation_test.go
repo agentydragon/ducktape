@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,7 +33,7 @@ func TestRejectsConflictingReader(t *testing.T) {
 		{{ID: "user2", Username: "reader", Owner: true, Active: true}},
 		{{ID: "user2", Username: "reader", System: true, Active: true}},
 	} {
-		if _, err := readerAccount(users, "reader"); err == nil {
+		if _, err := readerAccount(users, "reader", ""); err == nil {
 			t.Fatal("expected conflicting identity to block credential changes")
 		}
 	}
@@ -97,7 +98,7 @@ func TestOwnerMismatch(t *testing.T) {
 func TestPendingHTTPAcrossRestart(t *testing.T) {
 	desired := &v1alpha1.HTTPSettings{ServerHost: &[]string{"127.0.0.1"}, ServerPort: new(int32(8124)), LoginAttemptsThreshold: new(int32(-1))}
 	config := object{"server_host": []string{"127.0.0.1"}, "server_port": 8124, "trusted_proxies": nil, "cors_allowed_origins": nil, "use_x_forwarded_for": false, "use_x_frame_options": false, "login_attempts_threshold": -1, "ip_ban_enabled": false, "ssl_profile": "intermediate_v6"}
-	for _, state := range []string{"stable", "pending", "conflict"} {
+	for _, state := range []string{"stable", "pending", "conflict", "mixed"} {
 		t.Run(state, func(t *testing.T) {
 			writes := make(chan string, 2)
 			e := external{owner: fakeWS(t, func(kind string, args object) any {
@@ -111,14 +112,19 @@ func TestPendingHTTPAcrossRestart(t *testing.T) {
 				if state == "conflict" {
 					return object{"stable": config, "pending": object{"server_port": 9000}, "active_config_type": "pending"}
 				}
-				return object{"stable": object{}, "pending": config, "active_config_type": "pending"}
+				stable := maps.Clone(config)
+				stable["server_port"] = 8123
+				if state == "mixed" {
+					stable["ssl_profile"] = "other"
+				}
+				return object{"stable": stable, "pending": config, "active_config_type": "pending"}
 			})}
 			obs := &v1alpha1.InstallationObservation{}
 			err := e.planHTTP(t.Context(), desired, obs)
 			if len(writes) != 0 {
 				t.Fatal("observation mutated HA")
 			}
-			if (err != nil) != (state == "conflict") {
+			if (err != nil) != (state == "conflict" || state == "mixed") {
 				t.Fatalf("unexpected error %v", err)
 			}
 			if state == "pending" {
@@ -176,5 +182,32 @@ func TestPartialConfiguration(t *testing.T) {
 		}
 	default:
 		t.Fatal("explicit false and empty array were ignored")
+	}
+}
+
+func TestLeaveUnmanagedPendingHTTPAlone(t *testing.T) {
+	e := external{owner: fakeWS(t, func(kind string, _ object) any {
+		if kind != "http/config" {
+			t.Errorf("unexpected command: %s", kind)
+		}
+		return object{"stable": object{"server_port": 8123, "ip_ban_enabled": true}, "pending": object{"server_port": 8888, "ip_ban_enabled": true}, "active_config_type": "pending"}
+	})}
+	obs := &v1alpha1.InstallationObservation{}
+	err := e.planHTTP(t.Context(), &v1alpha1.HTTPSettings{IPBanEnabled: new(true)}, obs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.apply != nil {
+		t.Fatalf("planned %v although only unmanaged port differs", obs.Drift)
+	}
+}
+
+func TestInterruptedReaderCreationRequiresRecordedID(t *testing.T) {
+	anonymous := account{ID: "unknown", Name: "reader", Active: true, Local: true, Groups: []string{readOnly}}
+	if _, err := readerAccount([]account{anonymous}, "reader", ""); err == nil {
+		t.Error("matched account without username or previously observed ID")
+	}
+	if got, err := readerAccount([]account{anonymous}, "reader", anonymous.ID); err != nil || got.ID != anonymous.ID {
+		t.Errorf("failed to resume recorded reader: %v", err)
 	}
 }

@@ -33,6 +33,11 @@ type connector[M resource.ModernManaged] struct {
 }
 
 func (c *connector[M]) Connect(ctx context.Context, cr M) (managed.TypedExternalClient[M], error) {
+	// All three resources orphan on removal. Let Crossplane release the finalizer
+	// even when HA, its provider config or its credentials are gone.
+	if !cr.GetDeletionTimestamp().IsZero() {
+		return c.wrap(&external{}), nil
+	}
 	if err := c.usage.Track(ctx, cr); err != nil {
 		return nil, fmt.Errorf("track provider config usage: %w", err)
 	}
@@ -101,6 +106,9 @@ func setupResource[M resource.ModernManaged](mgr ctrl.Manager, o controller.Opti
 		mgr, resource.ManagedKind(kind),
 		managed.WithTypedExternalConnector[M](&connector[M]{wrap: wrap, kube: mgr.GetClient(), usage: resource.NewProviderConfigUsageTracker(mgr.GetClient(), &v1alpha1.ProviderConfigUsage{})}),
 		managed.WithPollInterval(o.PollInterval),
+		// HA creates synchronously. A deletion immediately after creation must
+		// release the finalizer instead of waiting for eventual consistency.
+		managed.WithCreationGracePeriod(0),
 		managed.WithManagementPolicies(),
 	)
 	return ctrl.NewControllerManagedBy(mgr).Named("homeassistant-" + strings.ToLower(kind.Kind)).WithOptions(o.ForControllerRuntime()).For(cr).Complete(r)
@@ -123,7 +131,7 @@ func (e *external) Delete(context.Context, *v1alpha1.Installation) (managed.Exte
 func (e *external) Observe(ctx context.Context, cr *v1alpha1.Installation) (managed.ExternalObservation, error) {
 	exists := managed.ExternalObservation{ResourceExists: true}
 	if !cr.DeletionTimestamp.IsZero() {
-		return exists, nil
+		return managed.ExternalObservation{}, nil
 	}
 	cr.Status.SetConditions(xpv2.Unavailable())
 	p := cr.Spec.ForProvider
@@ -245,6 +253,15 @@ func matches(remote, wanted object) bool {
 	return true
 }
 
+// Exclude HA's runtime metadata from comparisons and writes.
+func httpSettings(document object) object {
+	config := maps.Clone(document)
+	for _, key := range []string{"created_at", "error", "error_message"} {
+		delete(config, key)
+	}
+	return config
+}
+
 func (e *external) planHTTP(ctx context.Context, h *v1alpha1.HTTPSettings, obs *v1alpha1.InstallationObservation) error {
 	// Normalize typed lists and integers to the representation decoded from JSON.
 	data, err := json.Marshal(object{
@@ -278,8 +295,15 @@ func (e *external) planHTTP(ctx context.Context, h *v1alpha1.HTTPSettings, obs *
 	if current.Stable == nil {
 		return errors.New("missing stable HTTP config")
 	}
+	// HA promotes the entire document. Only promote a change from the stable
+	// settings to exactly the configuration we would have submitted.
+	config := httpSettings(current.Stable)
+	maps.Copy(config, wanted)
 	if current.Pending != nil {
-		if !matches(current.Pending, wanted) {
+		if matches(current.Stable, wanted) && matches(current.Pending, wanted) {
+			return nil
+		}
+		if !reflect.DeepEqual(httpSettings(current.Pending), config) {
 			return errors.New("conflicting pending HTTP configuration; refusing to overwrite")
 		}
 		if current.Active != "pending" {
@@ -288,11 +312,6 @@ func (e *external) planHTTP(ctx context.Context, h *v1alpha1.HTTPSettings, obs *
 		e.plan(obs, "http/promote", func(ctx context.Context) error { return e.owner.command(ctx, "http/config/promote", nil, nil) })
 	} else if !matches(current.Stable, wanted) {
 		// HA replaces the entire HTTP document. Preserve unmanaged fields.
-		config := maps.Clone(current.Stable)
-		for _, key := range []string{"created_at", "error", "error_message"} {
-			delete(config, key)
-		}
-		maps.Copy(config, wanted)
 		e.plan(obs, "http/configure", func(ctx context.Context) error {
 			return e.owner.command(ctx, "http/config/configure", object{"config": config}, nil)
 		})

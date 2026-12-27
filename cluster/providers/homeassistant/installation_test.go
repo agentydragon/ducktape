@@ -158,7 +158,9 @@ func TestInstallation(t *testing.T) {
 		for i, r := range resources {
 			spec := r.Object["spec"].(object)
 			spec["providerConfigRef"] = object{"name": "ha", "kind": "ProviderConfig"}
-			spec["managementPolicies"] = policies
+			if len(policies) > 0 {
+				spec["managementPolicies"] = policies
+			}
 			if err := c.Create(t.Context(), r); err != nil {
 				t.Fatal(err)
 			}
@@ -190,13 +192,13 @@ func TestInstallation(t *testing.T) {
 			return apierrors.IsNotFound(err), client.IgnoreNotFound(err)
 		})
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v finalizers=%v policies=%v status=%v", r.GetKind(), err, r.GetFinalizers(), r.Object["spec"].(object)["managementPolicies"], r.Object["status"])
 		}
 	}
 	var owner, reader string
 	var versions [2]string
 	if !t.Run("Provision", func(t *testing.T) {
-		resources := reconcile(t, "Observe", "Create", "Update")
+		resources := reconcile(t)
 		owner = readyID(t, c, resources[0])
 		reader = readyID(t, c, resources[1])
 		before := tokenVersions(t, c)

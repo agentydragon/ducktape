@@ -27,13 +27,14 @@ type account struct {
 
 // Only adopt the requested local login. An interrupted create can also leave
 // a user without credentials; never attach a login to an unrelated account.
-func readerAccount(accounts []account, name string) (account, error) {
+func readerAccount(accounts []account, name, recordedID string) (account, error) {
 	var user account
 	for _, a := range accounts {
 		if !strings.EqualFold(a.Username, name) && a.Name != name {
 			continue
 		}
-		if user.ID != "" || a.ID == "" || a.Owner || a.System || !a.Active || (a.Username != name && !(a.Username == "" && len(a.Credentials) == 0 && a.Local && slices.Equal(a.Groups, []string{readOnly}))) {
+		recovering := a.ID == recordedID && a.Username == "" && len(a.Credentials) == 0 && a.confined()
+		if user.ID != "" || a.ID == "" || a.Owner || a.System || !a.Active || (a.Username != name && !recovering) {
 			return account{}, fmt.Errorf("conflicting or inactive read-only account %q", name)
 		}
 		user = a
@@ -57,12 +58,12 @@ func (e *external) loginOwner(ctx context.Context) (string, error) {
 	return me.ID, nil
 }
 
-func (e *external) reader(ctx context.Context, username string) (account, error) {
+func (e *external) reader(ctx context.Context, cr *v1alpha1.User) (account, error) {
 	var accounts []account
 	if err := e.owner.command(ctx, "config/auth/list", nil, &accounts); err != nil {
 		return account{}, err
 	}
-	return readerAccount(accounts, username)
+	return readerAccount(accounts, cr.Spec.ForProvider.Username, cr.Status.AtProvider.UserID)
 }
 
 func (a account) confined() bool {
@@ -72,13 +73,13 @@ func (a account) confined() bool {
 func (e *userClient) Observe(ctx context.Context, cr *v1alpha1.User) (managed.ExternalObservation, error) {
 	obs := managed.ExternalObservation{ResourceExists: true}
 	if !cr.DeletionTimestamp.IsZero() {
-		return obs, nil
+		return managed.ExternalObservation{}, nil
 	}
 	cr.Status.SetConditions(xpv2.Unavailable())
 	if _, err := e.loginOwner(ctx); err != nil {
 		return obs, err
 	}
-	user, err := e.reader(ctx, cr.Spec.ForProvider.Username)
+	user, err := e.reader(ctx, cr)
 	if err != nil {
 		return obs, err
 	}
