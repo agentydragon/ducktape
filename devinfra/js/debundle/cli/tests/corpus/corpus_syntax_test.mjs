@@ -90,3 +90,22 @@ test("an explicit literal key cannot be a property-list wildcard", () => {
   const { verdict } = runSpec("syntax_members", { config: "invalid.yaml", expected: 1 });
   assert.match(verdict.reason, /selector hole ANYTHING is not supported in literal identifier position/);
 });
+
+test("a nested call pins one action and its property distinguishes the ambiguous pair", async () => {
+  const { importOutput } = runSpec("syntax_calls");
+  const { start, stop } = await importOutput();
+  const api = { tools: { open: (n) => n + 1, close: (n) => n - 1 } };
+  assert.equal(start(api), 2);
+  assert.equal(stop(api), 0);
+
+  const { verdict } = runSpec("syntax_calls", { config: "ambiguous.yaml", expected: 1 });
+  const [{ outcome }] = verdict.selectorFailure.outcomes;
+  assert.equal(outcome.kind, "ambiguous");
+  assert.deepEqual(
+    outcome.differentiators.map(({ anchor }) => anchor),
+    [
+      { kind: "member_property", value: "open" },
+      { kind: "member_property", value: "close" },
+    ]
+  );
+});

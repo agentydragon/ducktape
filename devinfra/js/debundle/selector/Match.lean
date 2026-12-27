@@ -3,23 +3,20 @@ module
 public import Selector.Align
 public import Selector.Alpha
 public import Selector.Regex
+public import Selector.Shape
 
 @[expose] public section
 
 /-!
 # Structural selector matching
 
-The syntax adapter represents nodes with a kind, invariant labels, and ordered
+The syntax adapter represents nodes with a typed shape and ordered
 children. Lists are explicit nodes so a gap can absorb only siblings of the
 same syntactic list. Identifier roles distinguish declarations, references and
 literal property names. Unsupported syntax must be rejected by the adapter.
 -/
 
 namespace Selector.Match
-
-inductive Category where
-  | expression | statement | pattern | property | classMember | declarator | other
-  deriving Repr, BEq, Hashable, Inhabited
 
 inductive IdentifierRole where
   | reference | binding | literal
@@ -41,7 +38,7 @@ inductive Literal where
 inductive Subject where
   | literal (value : Literal)
   | identifier (role : IdentifierRole) (name : String) (anchorEligible : Bool := false)
-  | node (category : Category) (kind : String) (labels : List String) (children : Array Subject)
+  | node (shape : Shape) (children : Array Subject)
   deriving Inhabited
 
 def Subject.category : Subject → Category
@@ -49,7 +46,7 @@ def Subject.category : Subject → Category
   | .literal _ => .expression
   | .identifier .binding _ _ => .pattern
   | .identifier .. => .expression
-  | .node category .. => category
+  | .node shape _ => shape.category
 
 /-- The payload changes once, when all authored anchors have settled.
 Every child, including a list guard's inner pattern, shares that phase. -/
@@ -64,11 +61,7 @@ inductive Pattern (α : Type) where
   /-- A compiled `STR_LITERAL_MATCHING_RE` predicate. -/
   | stringRegex (pattern : Debundle.SelectorRegex.Compiled)
   | identifier (role : IdentifierRole) (name : String)
-  /-- A node may open a lexical frame or set the var-declaration state while
-  its children are matched. `resetVar` applies to nested function/class nodes. -/
-  | node (category : Category) (kind : String) (labels : List String)
-      (frame : Option Alpha.FrameKind) (varDeclaration : Option Bool) (resetVar : Bool)
-      (children : Array (Align.Part (Pattern α)))
+  | node (shape : Shape) (children : Array (Align.Part (Pattern α)))
   deriving Inhabited
 
 structure ResolvedAnchor where
@@ -82,7 +75,7 @@ abbrev ResolvedPattern := Pattern ResolvedAnchor
 partial def containsString (subject : Subject) (expected : String) : Bool :=
   match subject with
   | .literal (.string value) | .literal (.templateQuasi value) => value == expected
-  | .node _ _ _ children => children.any (containsString · expected)
+  | .node _ children => children.any (containsString · expected)
   | _ => false
 
 /-- Anchors settle within one chunk, where a name denotes at most one module
@@ -91,7 +84,7 @@ witness that identity, even under a hole that skips their declarations. -/
 partial def containsReference (subject : Subject) (name : String) : Bool :=
   match subject with
   | .identifier .reference value true => value == name
-  | .node _ _ _ children => children.any (containsReference · name)
+  | .node _ children => children.any (containsReference · name)
   | _ => false
 
 def addAnchor (anchors : Array String) (anchor : String) : Array String :=
@@ -103,7 +96,7 @@ partial def bindingAnchors (pattern : PendingPattern) : Array String := Id.run d
   let anchors := match pattern with
     | .containsBinding _ anchor => #[anchor]
     | .listContainsBinding anchor inner => #[anchor] ++ bindingAnchors inner
-    | .node _ _ _ _ _ _ children => children.foldl (fun found part =>
+    | .node _ children => children.foldl (fun found part =>
         match part with
         | Align.Part.gap => found
         | Align.Part.item child | Align.Part.floating child => found ++ bindingAnchors child) #[]
@@ -127,9 +120,9 @@ partial def bindAnchors (pattern : PendingPattern) (bindings : List (String × S
     return .containsBinding category (← settledBinding bindings anchor)
   | .listContainsBinding anchor inner =>
     return .listContainsBinding (← settledBinding bindings anchor) (← bindAnchors inner bindings)
-  | .node category kind labels frame varDeclaration resetVar children =>
+  | .node shape children =>
     let children ← bindPartAnchors children bindings
-    return .node category kind labels frame varDeclaration resetVar children
+    return .node shape children
   | .any category => return .any category
   | .literal value => return .literal value
   | .containsString value => return .containsString value
@@ -157,7 +150,7 @@ partial def matchTreeM (pattern : ResolvedPattern) (subject : Subject)
   | .containsBinding category ⟨anchor, binding⟩, _ =>
     if subject.category != category || !containsReference subject binding then return none
     return Alpha.reference state anchor binding .alpha
-  | .listContainsBinding ⟨anchor, binding⟩ inner, .node .other _ _ subjects =>
+  | .listContainsBinding ⟨anchor, binding⟩ inner, .node (.list _) subjects =>
     if !subjects.any (containsReference · binding) then return none
     let some state := Alpha.reference state anchor binding .alpha | return none
     matchTreeM inner subject mode state
@@ -169,15 +162,12 @@ partial def matchTreeM (pattern : ResolvedPattern) (subject : Subject)
       | .literal => if name == value then some state else none
       | .reference => Alpha.reference state name value mode
       | .binding => Alpha.binding state name value mode
-  | .node category kind labels frame varDeclaration resetVar children,
-    .node otherCategory otherKind otherLabels subjects =>
-    if category != otherCategory || kind != otherKind || labels != otherLabels then return none
+  | .node shape children, .node actual subjects =>
+    if shape != actual then return none
     let oldVar := state.inVar
+    let frame := shape.frame
     let state := if mode == .alpha then
-      let state := match varDeclaration with
-        | some inVar => { state with inVar }
-        | none => state
-      let state := if resetVar then { state with inVar := false } else state
+      let state := { state with inVar := shape.inVar oldVar }
       match frame with
       | some kind => Alpha.push state kind
       | none => state
