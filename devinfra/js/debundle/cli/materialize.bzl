@@ -32,6 +32,7 @@ def _lean_debundle_impl(ctx):
     args.add("--modules-root", modules)
     args.add("--modules-manifest", manifest)
     args.add("--out", tree.path)
+    args.add("--bazel-tree-artifact")
     args.add("--report", ctx.outputs.report)
     args.add("--renames", "on" if ctx.attr.rename_members else "off")
     if ctx.attr.frame_map:

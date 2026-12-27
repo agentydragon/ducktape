@@ -75,6 +75,22 @@ members:
     return entry, out, report
 
 
+def test_bazel_tree_placeholder(
+    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry, out, report = authored_materialization
+    entry.write_text("const answer = 42; export { answer };")
+    monkeypatch.setattr(sys, "argv", [*sys.argv, "--bazel-tree-artifact"])
+    out.mkdir()
+    main()
+    published = out / "main" / "answer.mjs"
+    original = published.read_bytes()
+    with pytest.raises(OSError, match="not empty"):
+        main()
+    assert published.read_bytes() == original
+    assert not report.exists()
+
+
 def test_materialize_certified_program(authored_materialization: tuple[Path, Path, Path]) -> None:
     entry, out, report = authored_materialization
     entry.write_text("const answer = 42; export { answer };")

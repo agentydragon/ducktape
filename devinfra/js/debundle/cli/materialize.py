@@ -3,6 +3,7 @@
 import argparse
 import json
 import subprocess
+from contextlib import suppress
 from pathlib import Path
 
 
@@ -25,6 +26,7 @@ def main() -> None:
     parser.add_argument("--modules-root", type=Path, required=True)
     parser.add_argument("--modules-manifest", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--bazel-tree-artifact", action="store_true")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--chunk", nargs=2, action="append", metavar=("ID", "PATH"), required=True)
     parser.add_argument("--source-aliases", type=Path)
@@ -52,6 +54,11 @@ def main() -> None:
     aliases = source_aliases(args.source_aliases)
     for chunk, path in args.chunk:
         command.extend(["--chunk", f"{chunk}={aliases.get(path, path)}"])
+    if args.bazel_tree_artifact:
+        # Executors may pre-create the declared tree. Remove only an empty
+        # placeholder; Debundle still publishes with an exclusive rename.
+        with suppress(FileNotFoundError):
+            args.out.rmdir()
     result = subprocess.run([*command, args.entry, args.out], stdout=subprocess.PIPE, check=False)
     if result.returncode != 0:
         raise RuntimeError(f"Debundle exited {result.returncode}\n{result.stdout.decode(errors='replace')}")
