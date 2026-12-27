@@ -76,7 +76,6 @@ class CentralSampler(Construct):
         self.history_ingress = history_service.service(namespace)
 
         settings = config_pb2.Settings(
-            environment_namespace=namespace,
             health_listen=f"0.0.0.0:{central_sampler.HEALTH_PORT}",
             rpc=workload_tls.service_listener(self.service.pod_port),
             connections=dict(props.connections),

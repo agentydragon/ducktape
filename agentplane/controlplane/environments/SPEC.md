@@ -347,8 +347,8 @@ another transport. No per-Sandbox control Service is created.
 3. Enable the sampler writer once every execution and journal reader accepts exact name and UID.
    The gateway checks the live assignment before returning a replacement incarnation. Runtime
    also checks the destination and incarnation. Old destinations must carry both the namespace
-   and a matching owner. Neither selects an Identity. Retain the old sampler setting while old
-   binaries still need it. Python `EnvironmentControlClient` callers must supply resolved
+   and a matching owner. Neither selects an Identity. Roll back only to samplers that can start without
+   `environment_namespace` (#28424 or later). Python `EnvironmentControlClient` callers must supply resolved
    proxy endpoints. Resolve any `{namespace}` template from deployment settings before
    constructing the client. Destinations never select the endpoint.
 4. To roll back, stop the new writers first. Keep dual readers until new launches are regenerated
