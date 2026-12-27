@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -34,6 +33,13 @@ import (
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/types"
 )
+
+func checkLauncherOwner(t *testing.T, what string, uid types.UID, owner *policypb.PolicyEnvironmentOwner, legacy []*kubernetespb.OwnerReference) {
+	t.Helper()
+	if uid == "" || owner.GetUid() != string(uid) || owner.GetControllerManaged() || len(legacy) != 0 {
+		t.Errorf("%s owner = %v, legacy references = %v, want only non-controller Environment %s", what, owner, legacy, uid)
+	}
+}
 
 func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T) {
 	f := newFixture(t)
@@ -71,22 +77,19 @@ func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T)
 	subject, refs := grant.GetSpec().GetSubject().GetIdentity(), grant.GetSpec().GetPolicySetRefs()
 	if subject == nil || subject.GetName() != "" || subject.GetUid() != identity.UID ||
 		len(refs) != 1 || refs[0].GetName() != "" || refs[0].GetUid() != f.policySet(t, testExtraPolicy).UID ||
-		len(grant.GetOwnerReferences()) != 0 || grant.GetLabels()[resolution.IdentityUIDLabel] != identity.UID {
+		resolution.HasOwner(grant) || grant.GetLabels()[resolution.IdentityUIDLabel] != identity.UID {
 		t.Errorf("the Identity grant is %v", grant)
 	}
 
 	binding := f.policyBinding(t, "test-worker.launcher")
+	set := f.policySet(t, "test-worker.launcher")
 	subject, refs = binding.GetSpec().GetSubject().GetIdentity(), binding.GetSpec().GetPolicySetRefs()
 	if subject == nil || subject.GetName() != "" || subject.GetUid() != f.caller.Identity.UID ||
-		len(refs) != 1 || refs[0].GetName() != "" || refs[0].GetUid() == "" {
+		len(refs) != 1 || refs[0].GetName() != "" || refs[0].GetUid() != set.UID {
 		t.Errorf("the launcher grant binds %v", binding.GetSpec())
 	}
-	set := f.policySet(t, "test-worker.launcher")
-	for name, owners := range map[string][]*kubernetespb.OwnerReference{"binding": binding.GetOwnerReferences(), "set": set.OwnerReferences} {
-		if len(owners) != 1 || owners[0].GetUid() != string(uid) {
-			t.Errorf("the launcher %s is owned by %v, want the Sandbox alone", name, owners)
-		}
-	}
+	checkLauncherOwner(t, "launcher binding", uid, binding.GetEnvironmentOwner(), binding.GetOwnerReferences())
+	checkLauncherOwner(t, "launcher set", uid, set.EnvironmentOwner, set.OwnerReferences)
 
 	var inbox, actions *resourcepb.Rule
 	for _, rule := range set.Spec.GetRules() {
@@ -148,9 +151,9 @@ func TestLauncherGrantsFollowTheEnvironmentThroughDatabasePolicies(t *testing.T)
 	if len(grants) != 1 || len(grants[0].GetSpec().GetPolicySetRefs()) != 1 || grants[0].GetSpec().GetPolicySetRefs()[0].GetUid() != launcher.GetIdentity().GetUid() {
 		t.Fatalf("launcher's bindings = %v, want one binding of test-worker.launcher", grants)
 	}
-	owners := grants[0].GetOwnerReferences()
-	if len(owners) != 1 || owners[0].GetKind() != reference.SandboxKind || owners[0].GetUid() != string(first.UID) {
-		t.Fatalf("launcher binding owners = %v, want the Sandbox %s", owners, first.UID)
+	checkLauncherOwner(t, "watched launcher binding", first.UID, grants[0].GetEnvironmentOwner(), grants[0].GetOwnerReferences())
+	if got := grants[0].GetLabels()[resolution.IdentityUIDLabel]; got != f.caller.Identity.UID {
+		t.Errorf("watched launcher Identity UID = %q, want %q", got, f.caller.Identity.UID)
 	}
 }
 
@@ -183,9 +186,9 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 		subject.GetNamespace() != "" || subject.GetName() != "" {
 		t.Fatalf("launcher grant subject = %v", subject)
 	}
-	if owners := binding.GetOwnerReferences(); len(owners) != 1 || owners[0].GetKind() != reference.SandboxKind || owners[0].GetUid() != string(first.Environment.UID) ||
-		binding.GetLabels()[resolution.IdentityUIDLabel] != string(launcher.UID) {
-		t.Fatalf("launcher grant owners = %v, labels %v", owners, binding.GetLabels())
+	checkLauncherOwner(t, "retried launcher binding", first.Environment.UID, binding.GetEnvironmentOwner(), binding.GetOwnerReferences())
+	if got := binding.GetLabels()[resolution.IdentityUIDLabel]; got != string(launcher.UID) {
+		t.Fatalf("launcher Identity UID = %q, want %q", got, launcher.UID)
 	}
 	actor, intent := f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})
 	origin := intent.GetLaunchOrigin()
