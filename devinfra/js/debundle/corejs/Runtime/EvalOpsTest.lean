@@ -40,8 +40,9 @@ def main : IO Unit := do
     | throw <| IO.userError "BigInt remainder error was not retained in the heap"
   unless remainderObject.proto == some (errorFamilyProto true (some .range)) do
     throw <| IO.userError "BigInt remainder error has the wrong realm prototype"
-  let .unknown (.model _) _ := readOwnProperty first (.str "message") afterSecond
-    | throw <| IO.userError "unverified RangeError message became observable"
+  let .ok (some (.data (.str "Division by zero") true false true)) _ :=
+      readOwnProperty first (.str "message") afterSecond
+    | throw <| IO.userError "Node RangeError message or descriptor changed"
   let .ok () afterMutation := setOnReceiver (.obj first) (.str "marker") (.str "changed") afterSecond
     | throw <| IO.userError "could not mutate the fresh RangeError"
   let .ok (.error (.obj rethrown)) afterRethrow :=

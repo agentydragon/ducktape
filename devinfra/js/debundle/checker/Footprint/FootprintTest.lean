@@ -185,9 +185,23 @@ private def checkCallableKinds : IO Unit := do
       (t := probe.state) same
     pure ()
 
+private def checkBinaryRealmGuards : IO Unit := do
+  let cases := [
+    ("BigInt division by zero", BinOp.div, Val.bigint 42, Val.bigint 0, true),
+    ("BigInt remainder by zero", BinOp.mod, Val.bigint 42, Val.bigint 0, true),
+    ("BigInt negative exponent", BinOp.exp, Val.bigint 2, Val.bigint (-1), true),
+    ("BigInt positive exponent", BinOp.exp, Val.bigint 2, Val.bigint 3, false),
+    ("BigInt division by nonzero", BinOp.div, Val.bigint 42, Val.bigint 2, false),
+  ]
+  for (name, op, left, right, expected) in cases do
+    unless CoreJS.binaryUsesRealm op left right == expected &&
+        Footprint.plainOperands op left right == !expected do
+      throw (IO.userError s!"runtime/checker binary realm guard disagrees for {name}")
+
 public def main : IO Unit := do
   checkSymbolIdentity
   checkCallableKinds
+  checkBinaryRealmGuards
   checkFinally
   checkIntegerViewWrites
   checkDescriptorBudget
