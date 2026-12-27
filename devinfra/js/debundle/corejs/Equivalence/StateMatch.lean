@@ -96,6 +96,18 @@ def objMatch : MatchEq Obj
     let ⟨keys⟩ ← scalarEq snapshot snapshot'
     return ⟨p ▸ ps ▸ c ▸ k ▸ f ▸ rev ▸ keys ▸ rfl⟩
 
+/-- State matching must witness actual equality, including the saved queue
+representation. Comparing just the FIFO contents suffices for observations
+but cannot justify substituting one state for another. -/
+def jobsMatch : MatchEq JobQueue
+  | .empty, .empty => some ⟨rfl⟩
+  | .next first ⟨back, front⟩, .next first' ⟨back', front'⟩ => do
+    let ⟨h⟩ ← scalarEq first first'
+    let ⟨b⟩ ← scalarEq back back'
+    let ⟨f⟩ ← scalarEq front front'
+    return ⟨h ▸ b ▸ f ▸ rfl⟩
+  | _, _ => none
+
 /- Match a complete state, including heap addresses, objects, the host state,
 and the world's handed handles. -/
 def state {w : World} [DecidableEq w.σ] : MatchEq (State w)
@@ -105,7 +117,7 @@ def state {w : World} [DecidableEq w.σ] : MatchEq (State w)
     let ⟨c⟩ ← scalarEq cells cells'
     let ⟨r⟩ ← scalarEq region region'
     let ⟨o⟩ ← scalarEq out out'
-    let ⟨j⟩ ← scalarEq jobs jobs'
+    let ⟨j⟩ ← jobsMatch jobs jobs'
     let ⟨e⟩ ← scalarEq errors errors'
     let ⟨w⟩ ← scalarEq worldState worldState'
     let ⟨i⟩ ← scalarEq handed handed'

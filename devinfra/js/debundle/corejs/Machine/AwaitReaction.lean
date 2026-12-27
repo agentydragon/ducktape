@@ -42,44 +42,44 @@ theorem call_saved {s : State W} {handler promise : Addr} {frames : List Machine
 tail already installed. It reports the handler's normal return, even
 when the body itself threw and rejected the outer promise. -/
 theorem stepJob_iff {fuel : Nat} {s final : State W} {handler promise : Addr} {frames : List Machine.Frame}
-    {kind : ReactionType} {argument : Val} {later : List Job} {job : Job} {result : Machine.ReactionResult W}
-    (fifo : s.jobs.toList = .reaction kind none (some (.obj handler)) argument :: later)
+    {kind : ReactionType} {argument : Val} {later : Std.Queue Job} {job : Job} {result : Machine.ReactionResult W}
+    (fifo : s.jobs = .next (.reaction kind none (some (.obj handler)) argument) later)
     (saved : (s.objAt handler).bind Obj.code = some (.awaitContinuation frames promise (kind == .reject))) :
     Machine.stepJob (fuel + 1) s = .ok (some (job, result)) final ↔
       .reaction kind none (some (.obj handler)) argument = job ∧
       ∃ answer, Machine.asyncActivation (Machine.call fuel) (Machine.run fuel) promise
-          (config kind argument frames) { s with jobs := later.toArray } = .ok answer final ∧
+          (config kind argument frames) { s with jobs := .advance later } = .ok answer final ∧
         result = ⟨.ok answer, final, none⟩ := by
   rw [Machine.stepJob_noCapability_iff fifo]
-  simp only [call_saved (s := { s with jobs := later.toArray }) (kind := kind)
+  simp only [call_saved (s := { s with jobs := .advance later }) (kind := kind)
     (handler := handler) (frames := frames) (promise := promise) saved]
 
 /-- Inspect the raw body outcome before resolution. Require a plain
 handler of the matching kind and a still-pending outer promise. Never
 search past an unsupported head. -/
 def resume (fuel : Nat) (s : State W) : Option (Addr × Res W Machine.Ret) := do
-  let .reaction kind none (some (.obj handler)) argument :: later := s.jobs.toList | none
+  let .next (.reaction kind none (some (.obj handler)) argument) later := s.jobs | none
   let o ← s.objAt handler
   guard o.proxy.isNone
   let some (.awaitContinuation frames promise rejected) := o.code | none
   if rejected = (kind == .reject) then
     let some (.pending _) := (s.objAt promise).bind Obj.promise | none
-    return (promise, Machine.run fuel (config kind argument frames) { s with jobs := later.toArray })
+    return (promise, Machine.run fuel (config kind argument frames) { s with jobs := .advance later })
   else none
 
 theorem capability_blocks {s : State W} {kind capability handler argument later}
-    (fifo : s.jobs.toList = .reaction kind (some capability) handler argument :: later) (fuel : Nat) :
+    (fifo : s.jobs = .next (.reaction kind (some capability) handler argument) later) (fuel : Nat) :
     resume fuel s = none := by
   simp [resume, fifo]
 
 theorem resume_head {s : State W} {handler promise : Addr} {kind : ReactionType} {argument : Val}
-    {later : List Job} {frames : List Machine.Frame} {o : Obj} {reactions : List PromiseReaction}
-    (fifo : s.jobs.toList = .reaction kind none (some (.obj handler)) argument :: later)
+    {later : Std.Queue Job} {frames : List Machine.Frame} {o : Obj} {reactions : List PromiseReaction}
+    (fifo : s.jobs = .next (.reaction kind none (some (.obj handler)) argument) later)
     (found : s.objAt handler = some o) (plain : o.proxy = none)
     (saved : o.code = some (.awaitContinuation frames promise (kind == .reject)))
     (pending : (s.objAt promise).bind Obj.promise = some (.pending reactions)) (fuel : Nat) :
     resume fuel s = some (promise,
-      Machine.run fuel (config kind argument frames) { s with jobs := later.toArray }) := by
+      Machine.run fuel (config kind argument frames) { s with jobs := .advance later }) := by
   simp [resume, fifo, found, plain, saved, guard, pending]
 
 /-- Only a finished body supplies a value for resolution or a reason for
@@ -122,22 +122,22 @@ theorem stepJob_complete_iff {fuel : Nat} {s returned final : State W} {promise 
   subst promise
   have code : (s.objAt handler).bind Obj.code = some (.awaitContinuation frames outer (kind == .reject)) := by
     rw [found, Option.bind_some, saved]
-  rw [stepJob_iff fifo code, fifo, List.head?_cons, Option.some.injEq]
+  rw [stepJob_iff fifo code, fifo, JobQueue.toList, List.head?_cons, Option.some.injEq]
   simp only [done.activation ran outer]
 
 /-- A continuation that returns a variable observes the live binding.
 It leaves the entire remaining queue, heap and pending outer promise intact. -/
 theorem return_live {s : State W} {handler promise cell : Addr} {argument value : Val}
-    {later : List Job} {o : Obj} {env : Env} {x : Name} {mutable : Bool} {reactions : List PromiseReaction}
-    (fifo : s.jobs.toList = .reaction .fulfill none (some (.obj handler)) argument :: later)
+    {later : Std.Queue Job} {o : Obj} {env : Env} {x : Name} {mutable : Bool} {reactions : List PromiseReaction}
+    (fifo : s.jobs = .next (.reaction .fulfill none (some (.obj handler)) argument) later)
     (found : s.objAt handler = some o) (plain : o.proxy = none)
     (saved : o.code = some (.awaitContinuation [.exprStmt, .stmtsRest env [.ret (.var x)]] promise false))
     (pending : (s.objAt promise).bind Obj.promise = some (.pending reactions))
     (capture : env.vars.lookup x = some cell) (bound : s.cellAt cell = some ⟨some value, mutable⟩)
     (n : Nat) :
-    resume (n + 8) s = some (promise, .ok (.flow (.ret value)) { s with jobs := later.toArray }) := by
+    resume (n + 8) s = some (promise, .ok (.flow (.ret value)) { s with jobs := .advance later }) := by
   rw [resume_head fifo found plain saved pending]
-  let t := { s with jobs := later.toArray }
+  let t := { s with jobs := .advance later }
   have read : readVar env x t = .ok value t := by
     have found : t.cellAt cell = some ⟨some value, mutable⟩ := bound
     simp only [readVar, capture, M.bind_apply, getState, found]
