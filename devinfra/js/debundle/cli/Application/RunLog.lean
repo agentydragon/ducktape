@@ -39,7 +39,7 @@ structure CheckedLog (context : CheckContext) (ps : List CoreJS.HostPromise) (en
     (if keepGoing then acceptedOperations requests refused else requests) = .ok graph.val
 
 def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
-    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
+    (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : LogRefusal → IO Unit)
     (guarantees : ReportSink) (record : List LogRefusal → IO Unit := fun _ => pure ()) :
     IO (CheckedLog guarantees.toCheckContext promises entry input requests existing keepGoing) := do
   IO.ofExcept (Operation.checkEntry entry requests)
@@ -72,7 +72,7 @@ def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 def runSource (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
-    (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
+    (refusal : LogRefusal → IO Unit) (guarantees : ReportSink)
     (record : List LogRefusal → IO Unit) : IO (Completion guarantees.toCheckContext true) := do
   let promises := host.promises.given
   let staticResolve := host.resolveByPath
