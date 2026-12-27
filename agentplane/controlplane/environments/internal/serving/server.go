@@ -334,7 +334,8 @@ type lifecycleAuthority struct {
 	records   *recordstore.Store
 }
 
-func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
+func (a *lifecycleAuthority) Check(ctx context.Context, request *environmentruntimepb.LifecycleAuthorityCheckRequest) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
+	f := request.GetFence()
 	if f.GetHolder() == "" || f.EnvironmentName == "" || f.ResourceVersion == "" || f.EnvironmentUid == "" || f.AssignmentGeneration == 0 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle fence")
 	}

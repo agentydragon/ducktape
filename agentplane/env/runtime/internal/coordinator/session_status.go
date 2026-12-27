@@ -49,11 +49,11 @@ func (r *Runtime) sessionInventory(ctx context.Context) ([]*session.Session, err
 	return r.sessions.Inventory(), nil
 }
 
-func (r *Runtime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (r *Runtime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	if err := r.authorizeSessionRead(ctx); err != nil {
 		return nil, err
 	}
-	result := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: r.bootID}
+	result := &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: r.bootID}
 	for _, s := range r.sessions.Inventory() {
 		process := s.ProcessStatus()
 		if process != nil {

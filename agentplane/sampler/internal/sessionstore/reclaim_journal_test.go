@@ -30,7 +30,7 @@ type reclaimHistory struct {
 	offline     bool
 }
 
-func (h *reclaimHistory) GetProtection(_ context.Context, b *ingresspb.SamplerJournalBinding, _ ...grpc.CallOption) (*ingresspb.SamplerJournalProtection, error) {
+func (h *reclaimHistory) GetProtection(_ context.Context, request *ingresspb.GetProtectionRequest, _ ...grpc.CallOption) (*ingresspb.GetProtectionResponse, error) {
 	if h.offline {
 		return nil, status.Error(codes.Unavailable, "History offline")
 	}
@@ -38,7 +38,7 @@ func (h *reclaimHistory) GetProtection(_ context.Context, b *ingresspb.SamplerJo
 	if lastCursor == 0 {
 		lastCursor = 8
 	}
-	return &ingresspb.SamplerJournalProtection{StoreId: h.storeID.String(), WriterServiceUri: peertls.CentralSamplerURI, Binding: b, LastCursor: lastCursor, ProtectedThrough: h.protected}, nil
+	return &ingresspb.GetProtectionResponse{Protection: &ingresspb.SamplerJournalProtection{StoreId: h.storeID.String(), WriterServiceUri: peertls.CentralSamplerURI, Binding: request.GetBinding(), LastCursor: lastCursor, ProtectedThrough: h.protected}}, nil
 }
 
 func (h *reclaimHistory) ProtectPrefix(ctx context.Context, req *ingresspb.ProtectPrefixRequest, _ ...grpc.CallOption) (*ingresspb.ProtectPrefixResponse, error) {
@@ -53,8 +53,8 @@ func (h *reclaimHistory) ProtectPrefix(ctx context.Context, req *ingresspb.Prote
 		verified--
 	}
 	h.protected = max(h.protected, verified)
-	p, _ := h.GetProtection(ctx, req.GetBinding())
-	return &ingresspb.ProtectPrefixResponse{After: req.GetAfter(), VerifiedThrough: verified, Protection: p}, nil
+	p, _ := h.GetProtection(ctx, &ingresspb.GetProtectionRequest{Binding: req.GetBinding()})
+	return &ingresspb.ProtectPrefixResponse{After: req.GetAfter(), VerifiedThrough: verified, Protection: p.GetProtection()}, nil
 }
 
 func TestReclaimWholeProtectedRecords(t *testing.T) {

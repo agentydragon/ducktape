@@ -32,7 +32,7 @@ type testAuthority struct {
 	err error
 }
 
-func (a *testAuthority) Check(context.Context, *environmentruntimepb.LifecycleFence, ...grpc.CallOption) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
+func (a *testAuthority) Check(context.Context, *environmentruntimepb.LifecycleAuthorityCheckRequest, ...grpc.CallOption) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
 	return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, a.err
 }
 
@@ -102,7 +102,7 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 		t.Fatalf("invalid requests reached Runtime %d times", runtime.calls)
 	}
 	response, err := service.Quiesce(t.Context(), req)
-	if err != nil || response.GetStage() != sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING {
+	if err != nil || response.GetResponse().GetStage() != sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING {
 		t.Fatalf("forwarding with idle guard: %v, %v", response, err)
 	}
 	runtime.beforeReply = func() { a.Generation++ }

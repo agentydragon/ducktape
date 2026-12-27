@@ -35,7 +35,7 @@ before and after the Runtime call; same-name replacement is `NOT_FOUND`, and a c
 incarnation is `ABORTED`.
 
 The response includes that target, the workload Pod UID, completion observation time and the live
-`EnvironmentRuntimeStatus` process/lifecycle snapshot, including its boot ID and excluding per-Session
+`GetStatusResponse` process/lifecycle snapshot, including its boot ID and excluding per-Session
 rows even when an older Runtime still supplies them. The replica uses its existing fenced
 Runtime connection and requires the snapshot's boot ID to match the authenticated watch. Watch
 loss, an offline/unready/suspended Runtime or an absent transport returns `UNAVAILABLE`, never an

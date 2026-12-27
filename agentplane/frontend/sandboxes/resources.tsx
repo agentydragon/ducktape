@@ -6,7 +6,7 @@ import {
   ResourceStatus,
   EnvironmentResourceWarning_Reason,
   type EnvironmentResourceSummary,
-  type GetEnvironmentResourcesResponse,
+  type WatchEnvironmentResourcesResponse,
   type ResourceReading,
   type EnvironmentResourceWarning,
 } from "../../controlplane/environments/api/environment_service_pb";
@@ -227,11 +227,11 @@ function useSandboxResources(target: EnvironmentRef, active: boolean) {
   const stream = useOptionalStreamStatus("Sandbox resources", active ? connection : null);
   const [state, setState] = useState<{
     uid: string;
-    resources: GetEnvironmentResourcesResponse | null;
+    resources: WatchEnvironmentResourcesResponse | null;
     stale: Set<string>;
   }>();
   const receive = useCallback(
-    (value: GetEnvironmentResourcesResponse | null) => {
+    (value: WatchEnvironmentResourcesResponse | null) => {
       setState((old) => {
         const prior = old?.uid === target.uid ? (old.resources?.readings ?? []) : [];
         const terminal = value?.status === ResourceStatus.NOT_FOUND || value?.status === ResourceStatus.NOT_CONFIGURED;

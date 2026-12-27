@@ -89,7 +89,7 @@ func (c *Client) pushOnce(ctx context.Context, source Source) (bool, error) {
 		return false, err
 	}
 	type receivedAck struct {
-		ack *ingresspb.Acknowledgement
+		ack *ingresspb.PushResponse
 		err error
 	}
 	received := make(chan receivedAck, 1)

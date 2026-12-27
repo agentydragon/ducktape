@@ -6,10 +6,14 @@ import "google/protobuf/timestamp.proto";
 
 // Read-only aggregate over the receiving service's own journal.
 service JournalStatsService {
-  rpc Measure(MeasureRequest) returns (JournalStats);
+  rpc Measure(MeasureRequest) returns (MeasureResponse);
 }
 
 message MeasureRequest {}
+
+message MeasureResponse {
+  JournalStats stats = 1;
+}
 
 message JournalStats {
   google.protobuf.Timestamp measured_at = 1;

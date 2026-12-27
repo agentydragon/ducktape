@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"google.golang.org/protobuf/types/known/emptypb"
-
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
@@ -23,7 +21,7 @@ type JournalAuthorization struct {
 	Store *store.Store
 }
 
-func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dispatcherpb.CheckJournalExporterRequest) (*emptypb.Empty, error) {
+func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dispatcherpb.CheckJournalExporterRequest) (*dispatcherpb.CheckJournalExporterResponse, error) {
 	if !canonicaluuid.Valid(req.GetSessionId()) || req.GetEnvironmentUid() == "" || req.GetHarnessStoreUid() == "" || req.GetPlacementGeneration() < 1 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete native journal placement")
 	}
@@ -34,7 +32,7 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dis
 	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.EnvironmentUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity) || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
 		return nil, status.Error(codes.PermissionDenied, "native journal placement changed")
 	}
-	return &emptypb.Empty{}, nil
+	return &dispatcherpb.CheckJournalExporterResponse{}, nil
 }
 
 type NativeHistory = ingress.NativeJournalPlacementClient

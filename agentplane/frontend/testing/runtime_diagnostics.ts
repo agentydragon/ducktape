@@ -2,8 +2,8 @@ import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 import {
-  type GetRuntimeDiagnosticsResponse,
-  GetRuntimeDiagnosticsResponseSchema,
+  type RuntimeDiagnostics,
+  RuntimeDiagnosticsSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
 
 import {
@@ -11,7 +11,7 @@ import {
   EnvironmentRuntimeLifecycleMode,
   EnvironmentRuntimeLifecycleStage,
   type EnvironmentRuntimeLifecycleStatusSchema,
-  EnvironmentRuntimeStatusSchema,
+  GetStatusResponseSchema,
 } from "../../proto/session_pb";
 
 type AcknowledgedQuiescingLifecycle = {
@@ -55,12 +55,12 @@ export function acknowledgedQuiescingLifecycleFixture(
 
 export function runtimeDiagnosticsFixture(
   environmentUid: string,
-  status: MessageInitShape<typeof EnvironmentRuntimeStatusSchema>
-): GetRuntimeDiagnosticsResponse {
-  return create(GetRuntimeDiagnosticsResponseSchema, {
+  status: MessageInitShape<typeof GetStatusResponseSchema>
+): RuntimeDiagnostics {
+  return create(RuntimeDiagnosticsSchema, {
     environmentUid,
     incarnationUid: "fixture-incarnation",
     observedAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
-    status: create(EnvironmentRuntimeStatusSchema, status),
+    status: create(GetStatusResponseSchema, status),
   });
 }

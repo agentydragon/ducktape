@@ -292,7 +292,7 @@ func sealedHistoryConfig(t *testing.T) (runtimeTestConfig, heldHistorySeal) {
 	sealSeen := make(chan struct{})
 	releaseSeal := make(chan struct{})
 	history := &acknowledgingHistory{
-		acks: map[string]*ingresspb.Acknowledgement{}, sealSeen: sealSeen, releaseSeal: releaseSeal,
+		acks: map[string]*ingresspb.PushResponse{}, sealSeen: sealSeen, releaseSeal: releaseSeal,
 	}
 	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startHistoryService(t, history))}

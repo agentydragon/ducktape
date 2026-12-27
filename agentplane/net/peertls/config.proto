@@ -7,8 +7,6 @@ package agentplane.net.peertls;
 import "agentplane/net/peertls/service_id.proto";
 import "buf/validate/validate.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig";
-
 // Verifies a backend SVID, optionally authenticating with the caller's service SVID.
 message ClientTLS {
   option (buf.validate.message).cel = {

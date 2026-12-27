@@ -269,21 +269,22 @@ func githubWatch(ctx context.Context, peers serviceexec.SelectedPeers, args cont
 	}
 	source := sub.GetSource().GetGithub()
 	subject := source.GetSubject()
-	watch := &readspb.Watch{SubscriptionId: id}
 	switch {
 	case subject.GetPullRequest() != nil:
-		pr, err := peers.Observations.GetPullRequest(ctx, watch)
+		observed, err := peers.Observations.GetPullRequest(ctx, &readspb.GetPullRequestRequest{SubscriptionId: id})
 		if err != nil {
 			return serviceexec.RPCReadResult("GitHub Observer", nil, err)
 		}
+		pr := observed.GetPullRequest()
 		if strings.EqualFold(pr.GetRepository(), source.GetRepository()) && pr.GetNumber() == int64(subject.GetPullRequest().GetNumber()) {
 			return serviceexec.ProtoEnvelope("pull_request", pr)
 		}
 	case subject.GetBranch() != nil:
-		branch, err := peers.Observations.GetBranch(ctx, watch)
+		observed, err := peers.Observations.GetBranch(ctx, &readspb.GetBranchRequest{SubscriptionId: id})
 		if err != nil {
 			return serviceexec.RPCReadResult("GitHub Observer", nil, err)
 		}
+		branch := observed.GetBranch()
 		if strings.EqualFold(branch.GetRepository(), source.GetRepository()) && branch.GetBranch() == subject.GetBranch().GetName() {
 			return serviceexec.ProtoEnvelope("branch", branch)
 		}

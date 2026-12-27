@@ -101,7 +101,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
                 http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id))
             )
             assert metadata.status_code == 200, metadata.text
-            assert metadata.json()["threadId"] == str(session_id)
+            assert metadata.json()["metadata"]["threadId"] == str(session_id)
 
             summary = await rpc(
                 http,

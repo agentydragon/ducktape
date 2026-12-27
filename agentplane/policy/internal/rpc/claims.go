@@ -65,7 +65,7 @@ func (s *Service) RegisterIdentityClaim(ctx context.Context, request *policypb.R
 	return s.registerClaim(ctx, kind, request)
 }
 
-func (s *Service) GetClaimedIdentity(ctx context.Context, request *policypb.GetClaimedIdentityRequest) (*identitypb.Identity, error) {
+func (s *Service) GetClaimedIdentity(ctx context.Context, request *policypb.GetClaimedIdentityRequest) (*policypb.GetClaimedIdentityResponse, error) {
 	kind, err := s.callerClaimKind(ctx)
 	if err != nil {
 		return nil, err
@@ -78,7 +78,7 @@ func (s *Service) GetClaimedIdentity(ctx context.Context, request *policypb.GetC
 	if err != nil {
 		return nil, err
 	}
-	return &identitypb.Identity{Name: name, Uid: uid}, nil
+	return &policypb.GetClaimedIdentityResponse{Identity: &identitypb.Identity{Name: name, Uid: uid}}, nil
 }
 
 func (s *Service) ReleaseIdentityClaim(ctx context.Context, request *policypb.ReleaseIdentityClaimRequest) (*policypb.ReleaseIdentityClaimResponse, error) {

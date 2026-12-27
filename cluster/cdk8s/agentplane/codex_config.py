@@ -13,6 +13,10 @@ CodexConfigValue = CodexScalar | list[CodexScalar]
 PRODUCTION_CONFIG: Mapping[str, CodexConfigValue] = {
     "model_providers.agentplane.request_max_retries": 10,
     "model_providers.agentplane.stream_max_retries": 10,
+    # Responses WebSocket mode: each call after a thread's first names `previous_response_id` and sends only
+    # the new input, instead of the whole history over HTTP. Needs LLM ingress to relay sandbox sockets.
+    # A refused handshake makes Codex fall back to HTTP for the Session after its reconnect attempts.
+    "model_providers.agentplane.supports_websockets": True,
 }
 
 

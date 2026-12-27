@@ -376,11 +376,11 @@ sequenceDiagram
     participant C as Direct archive reader
     R->>HS: Push {announce:Attached}, E1..E80
     HS->>DB: INSERT E1..E80 and checkpoint=80, COMMIT
-    HS-->>R: Acknowledgement {cursor:80}
+    HS-->>R: PushResponse {cursor:80}
     Note over R,HS: Push call breaks
     R->>R: Keep running, persist E81 through E90
     R->>HS: Push {announce:Attached{last_cursor:90}}, any replica
-    HS-->>R: Acknowledgement {cursor:80}
+    HS-->>R: PushResponse {cursor:80}
     R->>HS: E81..E90
     HS->>DB: INSERT E81..E90 and checkpoint=90, COMMIT
     C->>A: Connect ReadSessionEvents for T<br/>after_cursor=75, limit=100
@@ -452,7 +452,7 @@ sequenceDiagram
     R2->>S: Obtain exclusive ownership, recover journal and Event prefix
     R2->>S: Append observed loss/recovery Events after N
     R2->>HS: Push {announce:Attached{last_cursor:N+loss-events}}
-    HS-->>R2: Acknowledgement {cursor:K}
+    HS-->>R2: PushResponse {cursor:K}
     R2->>HS: E(K+1) onward
     A->>SD: SubmitInput {session_id:T, command_id:C}
     SD->>G: Deliver admitted command C

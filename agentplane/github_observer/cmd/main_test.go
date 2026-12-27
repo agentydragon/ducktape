@@ -286,8 +286,8 @@ func TestOnlyActionsCanRequestVisibilityOrNudge(t *testing.T) {
 	// A malformed target distinguishes reaching the handler from rejection by
 	// the admission interceptor without contacting GitHub.
 	for caller, conn := range service.callers {
-		_, err := readspb.NewGitHubReadsClient(conn).GetRepositoryVisibility(t.Context(), &readspb.Repository{}, grpc.WaitForReady(true))
-		_, hintErr := readspb.NewGitHubHintsClient(conn).Nudge(t.Context(), &readspb.RefreshHint{})
+		_, err := readspb.NewGitHubReadsClient(conn).GetRepositoryVisibility(t.Context(), &readspb.GetRepositoryVisibilityRequest{}, grpc.WaitForReady(true))
+		_, hintErr := readspb.NewGitHubHintsClient(conn).Nudge(t.Context(), &readspb.NudgeRequest{})
 		for _, err := range []error{err, hintErr} {
 			code := status.Code(err)
 			if caller == "actions" {
