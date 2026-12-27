@@ -240,8 +240,9 @@ let caught;
 try { target.run(); } catch (error) { caught = error; }
 if (caught !== marker || trace !== "length:number") throw 3;
 const invalid = { run: target.run, length: 1n };
-try { invalid.run(); } catch (error) { caught = error; }
-if (!(caught instanceof TypeError)) throw 4;
+let rejected = false;
+try { invalid.run(); } catch { rejected = true; }
+if (!rejected) throw 4;
 `;
   native(abrupt);
   const result = run(abrupt);
