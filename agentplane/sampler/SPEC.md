@@ -20,7 +20,9 @@ the operator.
 
 A watch subscribes to `central_sampler_activity` before taking its consistent database snapshot.
 Postgres triggers wake it on changes to Session status, queue membership and possible blocking
-causes. Streaming text alone wakes History export without making the watch reread the inventory.
+causes. Notifications identify affected Sessions. The watch batches distinct IDs and rereads only
+those rows in a fresh owner-scoped snapshot. Notifications during that read form the next batch.
+Streaming text alone wakes History export without making the watch reread the inventory.
 It sends snapshot upserts and `CaughtUp` even for an empty snapshot. Later wakeups send
 only changed upserts followed by `CaughtUp`; a wakeup with no visible changes sends nothing.
 There is no database polling, event replay or resume token.
