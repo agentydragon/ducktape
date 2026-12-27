@@ -74,8 +74,8 @@ private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignmen
     (priority : Option (String → List String)) : Except String (List CoreJS.Module) := do
   let providers := ImportProviders.index part.original.imports
   let rows ← part.sourceRows.get
-  let (bundle, plan) := SplitPlan.planFile rows.summaries part.original.exports spec
-  let rowsOf := bundle.toArray
+  let rowsOf := rows.summaries
+  let plan := SplitPlan.planFile rowsOf part.original.exports spec
   let lookup (id : Nat) := rows.statements[FileUnitOrdinal.ofNat id]?
   let modules ← plan.mods.mapM fun planned => do
     let m := moduleOfIndexed lookup rowsOf plan planned

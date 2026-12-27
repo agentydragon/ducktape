@@ -124,7 +124,8 @@ def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List Pla
 
 /-- The actual plan and the map of names consumed by its import edges, before
 adding import-only orphan edges. The latter have no names. -/
-def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan × Std.TreeMap ModName (List Name) :=
+def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name)) :
+    ModulePlan × Std.TreeMap ModName (List Name) :=
   let arr := B.toArray
   let decl := B.declIdx
   let picked := S.picked B.length
@@ -138,13 +139,14 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan ×
   let first (m : ModName) : Nat := (stmtsOf.getD m []).headD 0
   let ordered := !S.order.isEmpty
   let rank (m : ModName) : Nat := if ordered then S.order.idxOf m else first m
+  let publicBindings (m : ModName) := if m == S.entry then entryExports else []
   -- what `m` imports for the names it mentions: one entry per module that holds one, by rank
   let named (m : ModName) : List (ModName × List Name) :=
-    let uses :=
-      dedup
-        ((stmtsOf.getD m []).flatMap fun i =>
-          let s := arr.getD i default;
-          s.eager ++ s.lazy)
+    let bodyUses := (stmtsOf.getD m []).flatMap fun i =>
+      let s := arr.getD i default
+      s.eager ++ s.lazy
+    -- Preserve first use order: body references precede export-only imports.
+    let uses := dedup (bodyUses ++ (publicBindings m).map Prod.snd)
     let needs : List (ModName × Name) :=
       uses.filterMap fun u => ((owner u).bind fun k => modOf[k]?).filter (· != m) |>.map (·, u)
     let byName : Std.TreeMap ModName (List Name) :=
@@ -181,13 +183,14 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan ×
       else named m
   let base : List PlannedModule :=
     S.modules.map fun (m, _) =>
-      { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [] }
+      { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [],
+        entryExports := publicBindings m }
   finishPlan arr S base rank
 
 /-- Places statements as the spec says, derives glue from the consumed names,
 and orders imports by where their source first appeared. -/
 def mkPlan (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan :=
-  (mkPlanWithImports B S).1
+  (mkPlanWithImports B S []).1
 
 end SplitPlan
 
