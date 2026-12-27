@@ -19,6 +19,11 @@ abbrev Table := Std.HashMap Id Addr
 def resolves (table : Table) (id : Id) (a : Addr) : Bool :=
   table.get? id == some a && (aliases.lookup id).getD a == a
 
+/-- Every generated link must resolve before any row is materialized. Keep the
+checked ID with its address so consumers need not perform a string lookup again. -/
+def referencesResolve (table : Table) (rows : List Object) : Bool :=
+  rows.all fun row => (resolveReferences table row).isOk
+
 def reservedOwner (a : Addr) : Option Id :=
   (aliases.map Prod.swap).lookup a
 
@@ -29,20 +34,22 @@ def check (table : Table) : Bool :=
   aliases.all (fun (id, a) =>
     ids.contains id && a.region == 0 && decide (a.index < freshBase) &&
       reservedOwner a == some id && resolves table id a) &&
-  fresh.zipIdx.all (fun (o, i) => resolves table o.id ⟨0, freshBase + i⟩)
+  fresh.zipIdx.all (fun (o, i) => resolves table o.id ⟨0, freshBase + i⟩) &&
+  referencesResolve table objects
 
 variable {table : Table} {o : Object} {a : Addr} {id : Id} {i : Nat}
 
 theorem reserved (ok : check table) (mem : (id, a) ∈ aliases) :
     id ∈ objects.map Object.id ∧ a.region = 0 ∧ a.index < freshBase ∧
     reservedOwner a = some id ∧ resolves table id a := by
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 (id, a) mem
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1 (id, a) mem
   simpa only [Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq, decide_eq_true_eq,
     and_assoc] using h
 
 theorem placed (ok : check table) (row : fresh[i]? = some o) :
     resolves table o.id ⟨0, freshBase + i⟩ :=
-  List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).2 (o, i) (List.mem_zipIdx_iff_getElem?.2 row)
+  List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).2
+    (o, i) (List.mem_zipIdx_iff_getElem?.2 row)
 
 theorem resolve (h : resolves addresses id a) :
     addresses.get? id = some a ∧ addr id = a := by
