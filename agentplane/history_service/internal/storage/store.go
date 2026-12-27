@@ -829,6 +829,11 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 				return err
 			}
 		}
+		// A resumed exporter can send an older encoding after the backfill.
+		p := next.GetAttached().GetSpec().GetPlacement()
+		if p != nil && !sessionplacement.SetTargetUID(p, sessionplacement.TargetUID(p)) {
+			return conflict("invalid attachment placement")
+		}
 		serialized, err := marshal(next)
 		if err != nil {
 			return err
