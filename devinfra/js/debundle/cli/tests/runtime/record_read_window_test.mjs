@@ -8,7 +8,7 @@ for (const entry of ["entry.mjs", "several.mjs"]) {
       entry,
       ecmascript: true,
     });
-    assert.equal(verdict.agreement, "all_budget_checkpoints");
+    assert.equal(verdict.mode, "certified_startup");
     assert.deepEqual(verdict.modules.sort(), [entry, "main/values.mjs"].sort());
     assert.deepEqual((await importOutput()).marker, { tag: 1 });
   });

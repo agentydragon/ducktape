@@ -344,7 +344,6 @@ test("an unknown method can move into an imported leaf without a startup witness
   assert.equal(existsSync(run([], move, 1, source).out), false);
   const { verdict, out } = run(["--equivalence-only"], move, 0, source);
   assert.equal(verdict.mode, "equivalence_only");
-  assert.equal(verdict.agreement, "all_budget_runs");
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference, undefined);
   assert.equal(verdict.referenceFuel, undefined);

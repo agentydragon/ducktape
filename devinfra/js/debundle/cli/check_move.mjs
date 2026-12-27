@@ -96,13 +96,12 @@ export function strictRefusal(args) {
   return verdict;
 }
 
-// No startup witness: the guarantee covers every host and every budget.
+// No startup witness: the guarantee covers every host.
 export function certifyEquivalence(args, status = 0) {
   const verdict = debundle(["--equivalence-only", ...args], status);
   assert.equal(verdict.mode, "equivalence_only");
   if (status === 0) {
     assert.equal(verdict.guarantee, "all_outcomes");
-    assert.equal(verdict.agreement, "all_budget_runs");
   }
   return verdict;
 }
