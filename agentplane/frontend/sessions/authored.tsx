@@ -13,11 +13,12 @@ import {
   VisuallyHidden,
 } from "@mantine/core";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { type JSX, useState, useEffect, useRef } from "react";
+import { type JSX, useCallback, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
 import { VirtualizedHistory } from "../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../thread_service/api/threads_pb";
+import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -96,6 +97,50 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
   );
 }
 
+// One watch per candidate Session, independent of how many loaded Threads share its Identity.
+function SessionLinks({
+  session,
+  report,
+}: {
+  session: string;
+  report: (session: string, items: MailboxSubscription[] | null) => void;
+}): null {
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
+  useEffect(() => {
+    const subscriptions = new Map<string, MailboxSubscription>();
+    let timer: number | undefined;
+    function publishLinks() {
+      window.clearTimeout(timer);
+      let next = Infinity;
+      for (const sub of subscriptions.values()) {
+        if (sub.expiresAt && !deliveryStopped(sub)) next = Math.min(next, Number(sub.expiresAt.seconds) * 1000);
+      }
+      report(session, [...subscriptions.values()]);
+      if (Number.isFinite(next)) timer = window.setTimeout(publishLinks, Math.min(2147483647, next - Date.now()));
+    }
+    const stop = followDispatcherSubscriptions(
+      session,
+      (sub) => {
+        if (!attachedID(sub)) return;
+        subscriptions.set(sub.subscriptionId, sub);
+        publishLinks();
+      },
+      () => {
+        subscriptions.clear();
+        publishLinks();
+      },
+      setConnection
+    );
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      report(session, null);
+    };
+  }, [session, report]);
+  useOptionalStreamStatus("Thread attachments", connection);
+  return null;
+}
+
 export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
   const [search, setSearch] = useState("");
   const location = useLocation();
@@ -140,15 +185,16 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   const live = useRequiredThreadsLive();
   const identities = new Set(items.map(({ thread }) => thread.agent?.uid).filter(Boolean));
   const candidates = (live.snapshot?.threads ?? []).filter((t) => identities.has(t.session?.identity?.uid));
-  const links = useQueries({
-    queries: candidates.map(({ metadata }) => ({
-      queryKey: ["authored-links", metadata.threadId],
-      enabled: active,
-      queryFn: ({ signal }: { signal: AbortSignal }) => attachments(metadata.threadId, signal),
-      staleTime: 30000,
-      gcTime: 60000,
-    })),
-  });
+  const [subscriptions, setSubscriptions] = useState(new Map<string, MailboxSubscription[]>());
+  const report = useCallback((session: string, items: MailboxSubscription[] | null) => {
+    setSubscriptions((old) => {
+      const next = new Map(old);
+      if (items) next.set(session, items);
+      else next.delete(session);
+      return next;
+    });
+  }, []);
+  const links = candidates.map(({ metadata }) => ({ data: subscriptions.get(metadata.threadId) }));
   function indicators(id: string) {
     return candidates.map((candidate, index) => {
       if (!links[index]?.data?.some((sub) => attachedID(sub) === id && !deliveryStopped(sub) && sub.accepted !== false))
@@ -164,6 +210,10 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   }
   const rows = (
     <>
+      {active &&
+        candidates.map(({ metadata }) => (
+          <SessionLinks key={metadata.threadId} session={metadata.threadId} report={report} />
+        ))}
       {items
         .filter(({ thread, preview }) =>
           [thread.threadId, threadStates?.get(thread.threadId)?.title, thread.agent?.name, preview]
