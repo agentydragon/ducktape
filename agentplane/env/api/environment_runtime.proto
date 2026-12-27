@@ -79,10 +79,10 @@ message LifecycleFence {
   string resource_version = 4;
   uint64 assignment_generation = 5;
   enum Operation {
-    UNSPECIFIED = 0;
-    QUIESCE = 1;
-    PREPARE = 2;
-    RESUME = 3;
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_QUIESCE = 1;
+    OPERATION_PREPARE = 2;
+    OPERATION_RESUME = 3;
   }
   Operation operation = 6;
   string incarnation_uid = 7;
