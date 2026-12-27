@@ -116,6 +116,17 @@ executable_test(
 )
 
 lean_library(
+    name = "shape",
+    srcs = ["Shape.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":alpha",
+        "//devinfra/js/debundle/estree:syntax",
+    ],
+)
+
+lean_library(
     name = "match",
     srcs = ["Match.lean"],
     import_prefix = "Selector",
@@ -124,6 +135,7 @@ lean_library(
         ":align",
         ":alpha",
         ":regex",
+        ":shape",
     ],
 )
 

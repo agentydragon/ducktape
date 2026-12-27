@@ -165,7 +165,7 @@ structure UnitInfo where
 formatting documents for every node in both the source and the pattern. -/
 inductive Feature where
   | category (value : Selector.Match.Category)
-  | node (category : Selector.Match.Category) (kind : String) (labels : List String)
+  | node (shape : Selector.Match.Shape)
   | literal (value : Selector.Match.Literal)
   | role (value : Selector.Match.IdentifierRole)
   | reference (name : String)
@@ -190,8 +190,8 @@ private partial def addSubjectFeatures (subject : Selector.Match.Subject)
     | .reference => result := result.insert (.reference name)
     | .literal => result := result.insert (.literalIdentifier name)
     | .binding => pure ()
-  | .node category kind labels children =>
-    result := result.insert (.node category kind labels)
+  | .node shape children =>
+    result := result.insert (.node shape)
     for child in children do result := addSubjectFeatures child result
   return result
 
@@ -208,8 +208,8 @@ private partial def addPatternFeatures (pattern : Selector.Match.ResolvedPattern
   | .identifier role name =>
     result := result.insert (.role role)
     if role == .literal then result := result.insert (.literalIdentifier name)
-  | .node category kind labels _ _ _ children =>
-    result := result.insert (.node category kind labels)
+  | .node shape children =>
+    result := result.insert (.node shape)
     for part in children do
       match part with
       | .gap => pure ()
@@ -391,7 +391,7 @@ private partial def patternRoles (pattern : Selector.Match.PendingPattern) : Arr
   | .listContainsBinding anchor inner =>
     #[(.reference, anchor)] ++ patternRoles inner
   | .identifier role name => #[(role, name)]
-  | .node _ _ _ _ _ _ children => Id.run do
+  | .node _ children => Id.run do
     let mut out := #[]
     for child in children do
       match child with

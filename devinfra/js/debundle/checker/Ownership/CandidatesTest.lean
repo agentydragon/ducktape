@@ -103,6 +103,24 @@ public def main : IO Unit := do
       repeated.entities[0]!.entity.rows.map (·.places[0]!.binding) == #[some "a", some "b", some "d"])
     "indexed repeated-literal candidates differ from exhaustive source order"
 
+  -- Both optional chains have the same callee and arguments. The optional
+  -- step belongs to a different node, even inside a split declaration.
+  let chains ← mkInput "main"
+    "const a = api?.open(1), b = api.open?.(1); const c = api.open?.(2);"
+    #[moduleSpec "chains" { sourceMatches := #[bindingMatch "const selected = obj.open?.(ARGS);" "selected"] }]
+  let indexedChains ← onlyChunk chains
+  let allChains ← onlyChunk chains false
+  check (indexedChains.entities.map (·.entity) == allChains.entities.map (·.entity) &&
+      indexedChains.entities[0]!.entity.rows.map (·.places[0]!.binding) == #[some "b", some "c"])
+    "indexed optional calls differed from exhaustive matching or included an optional member"
+  let optionalCall := Feature.node (.call true)
+  let optionalMember := Feature.node (.member true)
+  check (indexedChains.context.subjectPositions.byFeature[optionalCall]? == some #[0, 1] &&
+      indexedChains.context.unitSubjectPositions.byFeature[optionalCall]? == some #[1, 2] &&
+      indexedChains.context.subjectPositions.byFeature[optionalMember]? == some #[0] &&
+      indexedChains.context.unitSubjectPositions.byFeature[optionalMember]? == some #[0])
+    "optional chain steps lost their distinct statement and declarator postings"
+
   -- An unchanged statement after a split export has different statement and unit
   -- positions. Its selector must still land on the original unit ordinal.
   let afterSplitInput ← mkInput "main" "export const first = 1, second = 2; const third = 3;"

@@ -1,0 +1,8 @@
+inputs: { root: ., js_list_path: js-files.txt }
+main_chunk_id: main
+chunks:
+  main:
+    module_roots: [ambiguous]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [actions]
+    imports: [{ module: actions }]
