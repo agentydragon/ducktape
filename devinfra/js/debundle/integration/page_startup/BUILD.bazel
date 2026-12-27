@@ -1,6 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
-load("//devinfra/js/debundle/test_support:executable_test.bzl", "executable_test", "test_runner")
+load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 package(default_testonly = True)

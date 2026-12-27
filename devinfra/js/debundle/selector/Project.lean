@@ -24,7 +24,7 @@ mutual
     | any (category : Category)
     | literal (value : Selector.Match.Literal)
     | containsString (value : String)
-    | containsBindingPending (anchor : String)
+    | containsBinding (anchor : String)
     | stringRegex (compiled : Debundle.SelectorRegex.Compiled)
     | identifier (role : IdentifierRole) (name : String) (anchorEligible : Bool := false)
     | node (category : Category) (kind : String) (labels : List String)
@@ -130,23 +130,23 @@ def listHole (mode : Mode) (runHole : String) (id : Identifier) :
   | some keyword => throw s!"selector hole {keyword} is invalid in this list"
 
 def literalValue (literal : ESTree.Literal) : Except String Selector.Match.Literal := do
-  if let some regexp := literal.regex then return .regex regexp.pattern regexp.flags
-  if let some bigint := literal.bigint then return .bigint (literal.raw.getD bigint)
-  match literal.value with
-  | some .null => return .null
-  | some (.bool value) => return .bool value
-  | some (.number value) => return .number (literal.raw.getD s!"{value}")
+  match literal.key with
+  | some (.illFormed _) => throw "unsupported ill-formed UTF-16 string literal"
   | some (.string value) => return .string value
-  | none => pure ()
-  if let some value := literal.string? then return .string value
-  let key := literal.key.getD "<missing>"
-  if key.startsWith "s16:" then throw "unsupported ill-formed UTF-16 string literal"
-  if key.startsWith "n:" then return .number (key.drop 2 |>.toString)
-  if key.startsWith "bi:" then return .bigint (key.drop 3 |>.toString)
-  if key == "b:true" then return .bool true
-  if key == "b:false" then return .bool false
-  if key == "null" then return .null
-  throw s!"unsupported ESTree literal with key {key}"
+  | some (.number decimal) => return .number (literal.raw.getD decimal)
+  | some (.bigint n) => return .bigint (literal.raw.getD (toString n))
+  | some (.regex r) => return .regex r.pattern r.flags
+  | some (.bool b) => return .bool b
+  | some .null => return .null
+  | none =>
+    if let some regexp := literal.regex then return .regex regexp.pattern regexp.flags
+    if let some bigint := literal.bigint then return .bigint (literal.raw.getD bigint)
+    match literal.value with
+    | some .null => return .null
+    | some (.bool value) => return .bool value
+    | some (.number value) => return .number (literal.raw.getD s!"{value}")
+    | some (.string value) => return .string value
+    | none => throw "missing ESTree literal"
 
 def literalTree (literal : ESTree.Literal) : Except String Tree := do
   return .literal (← literalValue literal)
@@ -597,7 +597,7 @@ partial def exprTree (mode : Mode) (expression : Expr) : Except String Tree := d
         | _ => throw "STR_LITERAL_MATCHING_RE requires exactly one string literal argument"
       if mode == .pattern && id.name == "AST_CONTAINS_BINDING" then
         match ← bindingPredicateAnchor mode id arguments optional with
-        | some anchor => return .containsBindingPending anchor
+        | some anchor => return .containsBinding anchor
         | none => pure ()
     return node .expression "CallExpression" #[item (← exprTree mode callee),
       item (← elementList mode "arguments" "ARGS" arguments)] [boolLabel optional]
@@ -654,7 +654,7 @@ partial def treeToSubject : Tree → Except String Subject
   | .any _ => throw "cannot project a selector hole into a subject tree"
   | .literal value => pure (.literal value)
   | .containsString _ => throw "cannot project a selector predicate into a subject tree"
-  | .containsBindingPending _ => throw "cannot project a selector predicate into a subject tree"
+  | .containsBinding _ => throw "cannot project a selector predicate into a subject tree"
   | .stringRegex _ => throw "cannot project a selector predicate into a subject tree"
   | .identifier role name anchorEligible => pure (.identifier role name anchorEligible)
   | .node category kind labels _ _ _ children => do
@@ -667,14 +667,11 @@ partial def treeToSubject : Tree → Except String Subject
       | .item tree => result := result.push (← treeToSubject tree)
     return .node category kind labels result
 
-def pushUniqueAnchor (anchors : Array String) (anchor : String) : Array String :=
-  if anchors.contains anchor then anchors else anchors.push anchor
-
-partial def treeToPattern : Tree → Except String Selector.Match.Pattern
+partial def treeToPattern : Tree → Except String PendingPattern
   | .any category => pure (.any category)
   | .literal value => pure (.literal value)
   | .containsString value => pure (.containsString value)
-  | .containsBindingPending anchor => pure (.containsBindingPending .expression anchor)
+  | .containsBinding anchor => pure (.containsBinding .expression anchor)
   | .stringRegex compiled => pure (.stringRegex compiled)
   | .identifier role name _ => pure (.identifier role name)
   | .node category kind labels frame varDeclaration resetVar children => do
@@ -686,13 +683,13 @@ partial def treeToPattern : Tree → Except String Selector.Match.Pattern
       | .floating tree => result := result.push (.floating (← treeToPattern tree))
       | .bindingGap anchor =>
         result := result.push .gap
-        bindingAnchors := pushUniqueAnchor bindingAnchors anchor
+        bindingAnchors := addAnchor bindingAnchors anchor
       | .item tree => result := result.push (.item (← treeToPattern tree))
     if !bindingAnchors.isEmpty && (category != .other || kind != "List") then
       throw "AST_CONTAINS_BINDING statement carrier escaped a selector list"
     let mut pattern := Selector.Match.Pattern.node category kind labels frame varDeclaration resetVar result
     for anchor in bindingAnchors.reverse do
-      pattern := .listContainsBindingPending anchor pattern
+      pattern := .listContainsBinding anchor pattern
     return pattern
 
 /-- Project one resolved or parsed module item as the actual selector subject. -/
@@ -724,39 +721,32 @@ def subjectWindow (topLevels : Array TopLevel) : Except String Subject := do
     children := children.push (item tree)
   treeToSubject (node .other "StatementWindow" #[item (listNode "body" children)])
 
-/-- Project an ordered source-match window. A top-level `STMT_LIST` is a gap
-over the remaining statements in this window. -/
-def patternWindow (topLevels : Array TopLevel) : Except String Selector.Match.Pattern := do
-  let mut children := #[]
-  for (topLevel, index) in topLevels.zipIdx do
-    match topLevel.item with
-    | .statement statement =>
-      if (stmtListHole .pattern statement).isSome then
-        children := children.push TreePart.gap
-      else
-        let tree ← (stmtTree .pattern statement).mapError fun error =>
-          s!"window item {index}: {error}"
-        children := children.push (item tree)
-    | _ =>
-      let tree ← (topLevelTree .pattern topLevel).mapError fun error =>
-        s!"window item {index}: {error}"
-      children := children.push (item tree)
-  let tree := node .other "StatementWindow" #[item (listNode "body" children)]
-  treeToPattern tree
-
 /-- Project one source-match template statement, interpreting supported holes. -/
-def pattern (topLevel : TopLevel) : Except String Selector.Match.Pattern := do
+def pattern (topLevel : TopLevel) : Except String PendingPattern := do
   topLevelTree .pattern topLevel >>= treeToPattern
 
-/-- Named entities whose bindings must settle before this pattern is matched. -/
-def bindingAnchors (pattern : Selector.Match.Pattern) : Array String :=
-  Selector.Match.bindingAnchors pattern
+/-- One alignment part per authored top-level item, including run holes. -/
+structure PatternWindow where
+  parts : Array (Align.Part PendingPattern)
+  deriving Inhabited
 
-/-- Bind every delayed `AST_CONTAINS_BINDING` predicate after the resolver has
-settled its named entities. Missing or duplicate settled values are errors. -/
-def bindAnchors (pattern : Selector.Match.Pattern) (bindings : List (String × String)) :
-    Except String Selector.Match.Pattern :=
-  Selector.Match.bindAnchors pattern bindings
+/-- Wrap the parts for structural matching against a whole `subjectWindow`. -/
+def PatternWindow.toPattern (window : PatternWindow) : PendingPattern :=
+  .node .other "StatementWindow" [] none none false #[
+    .item (.node .other "List" ["body"] none none false window.parts)]
+
+/-- Project an ordered source-match window. A top-level `STMT_LIST` is a gap
+over the remaining statements in this window. -/
+def patternWindow (topLevels : Array TopLevel) : Except String PatternWindow := do
+  let mut parts := #[]
+  for (topLevel, index) in topLevels.zipIdx do
+    if let .statement statement := topLevel.item then
+      if (stmtListHole .pattern statement).isSome then
+        parts := parts.push Align.Part.gap
+        continue
+    let projected ← (pattern topLevel).mapError fun error => s!"window item {index}: {error}"
+    parts := parts.push (.item projected)
+  return { parts }
 
 end Selector.Project
 

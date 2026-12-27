@@ -57,11 +57,32 @@ private def pairing : IO Unit := do
   check (!(projectAll [a] [ea] [rb]).isOk) "accepted the other candidate's result"
   check (!(projectAll [a] [eb] [rb]).isOk) "accepted the other entity with its own result"
   check (!(projectAll [a] [ea] []).isOk) "dropped a missing decision group"
-  check (!(projectAll [a] [{ ea with exports := #[] }] [ra]).isOk) "truncated decisions"
-  check (!(projectAll [a] [{ ea with exports := #["changed"] }] [ra]).isOk) "changed alias"
+  check (!(projectAll [a] [{ ea with columns := #[] }] [ra]).isOk) "truncated decisions"
+  check (!(projectAll [a] [{ ea with columns := #[.named "changed"] }] [ra]).isOk) "changed alias"
+
+private def mixedClaims : IO Unit := do
+  let input ← mkInput "1; const x = 2; 3; 4;" #[
+    moduleSpec "first" { sourceMatches := #[
+      statementClaim "1;", sourceBinding "const selected = 2;" "selected", statementClaim "3;"] },
+    moduleSpec "second" { sourceMatches := #[statementClaim "4;"] }]
+  let output ← IO.ofExcept (resolveOutput input)
+  check (output.placement.units.map (·.owner) == #[some "first", some "first", some "first", some "second"])
+    "mixed claims lost their owners"
+  check (output.placement.units.map (·.members.size) == #[0, 1, 0, 0])
+    "anonymous statements contributed member names"
+  let claims := output.outcomes.outcomes.filter (·.selectorKind == .anonymousStatement)
+  check (claims.map (·.entity) == #[.anonymousStatement 0, .anonymousStatement 1, .anonymousStatement 0])
+    "anonymous ordinals should count claims per module"
+  let #[chunk] ← IO.ofExcept (generate #[input]) | throw (IO.userError "expected one chunk")
+  let (entities, results) ← IO.ofExcept (settleWithEntities chunk)
+  let first := chunk.entities[0]!
+  let other := { entities[0]! with columns := entities[3]!.columns }
+  check (!(projectAll [first] [other] [results[0]!]).isOk)
+    "accepted another owner's claim zero for the same row"
 
 public def main : IO Unit := do
   pairing
+  mixedClaims
   -- A resolved source match plus a later name pin claim the same
   -- binding across separate logical owners and distinct `var`
   -- source-unit ordinals; matching the second declaration must not make the

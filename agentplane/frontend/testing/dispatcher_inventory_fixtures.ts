@@ -255,7 +255,7 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
         sessionId: thread.metadata.threadId,
         placementGeneration: 1n,
         identity:
-          flags.has("authoredThreads") && thread.metadata.threadId === IDLE_THREAD
+          flags.has("authoredThreads") && [IDLE_THREAD, ARCHIVED_THREAD].includes(thread.metadata.threadId)
             ? { name: "public-coder", uid: "demo-coder" }
             : thread.metadata.threadId === DELETED_SANDBOX_THREAD
               ? { name: "sandbox-policy-identity", uid: "identity-sandbox-policy-identity" }

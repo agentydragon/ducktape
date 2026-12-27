@@ -41,7 +41,7 @@ private def unitSyntax (item : ESTree.ModuleItem)
     span := fun _ => none
     importSpecifier := fun l =>
       match importer.bind (ModuleInput.literalImportTarget · (.importCall (.literal l) none)) with
-      | some target => { key := some ("s:" ++ target), value := some (.string target) }
+      | some target => { key := some (.string target), value := some (.string target) }
       | none => l
     identifier := fun id =>
       { id with span := none, binder := none, binding := if id.binding == some .imported then some .module else id.binding }

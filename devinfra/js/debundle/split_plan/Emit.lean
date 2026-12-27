@@ -78,7 +78,8 @@ private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option
   let elsewhere := imports.filter fun (i, _) => !held.contains i
   let mut duplicated := #[]
   unless elsewhere.isEmpty do
-    let uses := Std.HashSet.ofList (m.stmts.flatMap fun i => (B.stmt i).eager ++ (B.stmt i).lazy)
+    let bodyUses := m.stmts.flatMap fun i => (B.stmt i).eager ++ (B.stmt i).lazy
+    let uses := Std.HashSet.ofList (bodyUses ++ m.entryExports.map Prod.snd)
     for (_, span, decl) in elsewhere do
       let used :=
         decl.specifiers.filter fun
@@ -96,7 +97,7 @@ private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option
   let requests ← requests.mapM fun s => return { s with item := ← rebase fromFile m.name s.item }
   let output :=
     directives ++ requests ++ duplicated.toList ++ (glueImports exportsByModule m).map unit ++ body ++
-      (exportList m.exports).map unit
+      (exportList (m.exports ++ m.entryExports)).map unit
   return { body := output.toArray, sourceType := .module, hashbang := if m.name == P.entry then hashbang else none }
 
 /-- The `#!` line of a module source. -/

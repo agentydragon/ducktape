@@ -56,7 +56,7 @@ private def relativeRequests (baseUrl : Option String) (name : String) (program 
     match source.string?.bind (underBaseUrl? baseUrl) with
     | some target =>
       let request := relativeUrlSpecifier name target
-      { key := some ("s:" ++ request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
+      { key := some (.string request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
         span := source.span }
     | none => source
   let dynamic : ESTree.Map.Hooks Id := { importSpecifier := relative, function := pure, taggedQuasi := pure }

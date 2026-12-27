@@ -188,14 +188,45 @@ structure SelectionInput where
 structure TrialInput extends SelectionInput where
   initial : Task (Except String { s // GraphState.init promises name files = .ok s })
 
-inductive AuthoredMode where
-  | publish
-  | trial (cache : IO.Ref (Option TrialInput))
-  | selectors (cache : IO.Ref (Option SelectionInput))
+/-- The index distinguishes paths that can publish from trials. -/
+inductive AuthoredMode : Bool → Type where
+  | publish : AuthoredMode false
+  | trial (cache : IO.Ref (Option TrialInput)) : AuthoredMode true
+  | selectors (cache : IO.Ref (Option SelectionInput)) : AuthoredMode true
 
-def AuthoredMode.isTrial : AuthoredMode → Bool
-  | .publish => false
-  | .trial _ | .selectors _ => true
+inductive SelectionKind where
+  | member
+  | sourceMatch
+
+structure SelectionRow where
+  chunk : String
+  file : String
+  owner : String
+  kind : SelectionKind
+  selectorIndex : Nat
+  unit : Nat
+  binding : Option String
+  name : Option String
+
+inductive AuthoredResult (context : CheckContext) : Bool → Type where
+  | selected (rows : List SelectionRow) : AuthoredResult context true
+  | provisional : AuthoredResult context true
+  | published (receipt : Completion context true) : AuthoredResult context false
+
+private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (Completion context true)) :
+    IO (AuthoredResult context trial) :=
+  match trial with
+  | true => pure .provisional
+  | false => AuthoredResult.published <$> publish
+
+/-- Retain the last completed check if a later operation fails. -/
+structure RunProgress where
+  history : Receipt.History := {}
+  refusal : Option LogRefusal := none
+  selectorFailure : Option SelectorOutput.SelectorRefusal := none
+
+def RunProgress.refuse (progress : IO.Ref RunProgress) (r : LogRefusal) : IO Unit :=
+  progress.modify fun p => { p with refusal := some r }
 
 /-- Start the link before resolving any selectors. The link stage in
 `applyResolved` measures only the wait for this task on each layout. -/
@@ -213,11 +244,12 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     (sources : List (CertifiedChunk loaded input.files))
     (chunkModules : List Resolved.ChunkModule)
     (maxImportDepth : Option Nat) (renameMembers : Bool)
-    (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) (trial : Bool) : IO (Option (Completion guarantees.toCheckContext true)) := do
+    (progress : IO.Ref RunProgress)
+    (guarantees : ReportSink) (trial : Bool) : IO (AuthoredResult guarantees.toCheckContext trial) := do
   let files := input.files
   let decisions := layoutDecisions sources
-  let record (history : Receipt.History) := report.set { history with layoutDecisions := some decisions }
+  let record (history : Receipt.History) :=
+    progress.modify fun p => { p with history := { history with layoutDecisions := some decisions } }
   record {}
   let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
@@ -273,14 +305,13 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     record { moves := batch.moves, rejected := batch.check }
-  let run ← ofLog refusal guarantees.finding result
+  let run ← ofLog (RunProgress.refuse progress) guarantees.finding result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.
-  let plan ← ofLog refusal guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
+  let plan ← ofLog (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
-  if trial then return none
-  return some (← publish run plan)
+  finishLayout trial (publish run plan)
 
 /-- Prepare the input graph independently of any one layout. A REPL can load
 the entry and its dependencies before it receives the first proposal. -/
@@ -307,14 +338,14 @@ def prepareAuthoredInput (source : EntryFile)
     return { parsed, files, byFile := indexSources files, host, promises, name }
 
 private def selectChunks (input : SelectionInput) (tree : AuthoredSpec.Tree) (sources : List String)
-    (bindings : Std.HashMap String String) (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) :
+    (bindings : Std.HashMap String String) (progress : IO.Ref RunProgress) (guarantees : ReportSink) :
     IO (List (CertifiedChunk tree input.files)) := do
   let files := input.files
   let fromSelector {α : Type} (chunk : String) (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with
     | .ok x => return x
     | .error failure =>
-      selectorFailure.set failure.selectorFailure
+      progress.modify fun p => { p with selectorFailure := some failure }
       for claims in failure.conflicts do
         guarantees.finding "duplicate_unit_claim" (.arr (claims.map fun claim => Json.mkObj [
           ("chunk", .str chunk), ("unit", Lean.toJson claim.unit), ("owner", .str claim.owner),
@@ -348,47 +379,28 @@ private def selectChunks (input : SelectionInput) (tree : AuthoredSpec.Tree) (so
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
   return certified.reverse
 
-private def selectionJson {tree files} (certified : List (CertifiedChunk tree files)) : Json :=
-  let rows := certified.flatMap fun chunk => Id.run do
+private def selectionRows {tree files} (certified : List (CertifiedChunk tree files)) : List SelectionRow :=
+  certified.flatMap fun chunk =>
     let checked := chunk.origin.checked
-    let mut rows := checked.modules.toList.flatMap fun module =>
+    let members := checked.modules.toList.flatMap fun module =>
       module.spec.members.toList.zipIdx.filterMap fun (member, index) => do
         let [unit] := checked.index.getD member.binding.name [] | none
         guard (chunk.origin.taken.contains unit)
-        some (Json.mkObj [
-          ("chunk", .str chunk.spec.chunk),
-          ("file", .str chunk.file),
-          ("owner", .str (module.canonicalPath.getD module.path)),
-          ("kind", .str "member"),
-          ("selectorIndex", Lean.toJson index),
-          ("unit", Lean.toJson unit),
-          ("binding", .str member.binding.name),
-          ("name", Lean.toJson (member.name.getD member.binding.name)),
-        ])
-    rows := rows ++ checked.receipt.hits.filterMap fun hit => do
+        return (⟨chunk.spec.chunk, chunk.file, module.canonicalPath.getD module.path, .member, index,
+          unit, some member.binding.name, some (member.name.getD member.binding.name)⟩ : SelectionRow)
+    members ++ checked.receipt.hits.filterMap fun hit => do
       guard (chunk.origin.taken.contains hit.ordinal)
-      some (Json.mkObj [
-        ("chunk", .str chunk.spec.chunk),
-        ("file", .str chunk.file),
-        ("owner", .str hit.target.owner),
-        ("kind", .str "source_match"),
-        ("selectorIndex", Lean.toJson hit.target.selectorIndex),
-        ("unit", Lean.toJson hit.ordinal),
-        ("binding", Lean.toJson hit.binding),
-        ("name", Lean.toJson (hit.target.names.map Prod.snd)),
-      ])
-    return rows
-  .arr rows.toArray
+      return ⟨chunk.spec.chunk, chunk.file, hit.target.owner, .sourceMatch, hit.target.selectorIndex,
+        hit.ordinal, hit.binding, hit.target.names.map Prod.snd⟩
 
 /-- Resolve authored selectors against the very same ASTs used by Operations.
 The resulting placements stay in memory throughout the matching and move path. -/
 def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
     (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
-    (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (selectorFailure : IO.Ref (Option Json)) (selectorSelection : IO.Ref (Option Json))
+    (progress : IO.Ref RunProgress)
     (guarantees : ReportSink)
-    (mode : AuthoredMode) : IO (Option (Completion guarantees.toCheckContext true)) := do
+    (mode : AuthoredMode trial) : IO (AuthoredResult guarantees.toCheckContext trial) := do
   let { name, root, .. } := source
   let sources := declaredChunks tree
   -- First binding wins, as in ChunkModule.lookup.
@@ -425,20 +437,21 @@ def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : 
     let input ← start (← load)
     cache.set (some input)
     return input
-  let select (input : SelectionInput) := selectChunks input tree sources bindings selectorFailure guarantees
-  let layout (input : TrialInput) := do
+  let select (input : SelectionInput) := selectChunks input tree sources bindings progress guarantees
+  let layout (input : TrialInput) (checking : Bool) : IO (AuthoredResult guarantees.toCheckContext checking) := do
     let certified ← select input.toSelectionInput
     -- The process ends soon after publication, so freeing the original graph is wasted time.
-    unless mode.isTrial do Runtime.forget input
+    unless checking do Runtime.forget input
     applyResolved input root out work tree certified chunkModules
-      maxImportDepth renameMembers report refusal guarantees mode.isTrial
-  match mode with
-  | .publish => layout (← (← load).startLink)
-  | .trial cache => layout (← cached cache TrialInput.toSelectionInput SelectionInput.startLink)
-  | .selectors cache =>
-    let input ← cached cache id pure
-    selectorSelection.set (some (selectionJson (← select input)))
-    return none
+      maxImportDepth renameMembers progress guarantees checking
+  let dispatch {b : Bool} (action : AuthoredMode b) : IO (AuthoredResult guarantees.toCheckContext b) :=
+    match action with
+    | .publish => do layout (← (← load).startLink) false
+    | .trial cache => do layout (← cached cache TrialInput.toSelectionInput SelectionInput.startLink) true
+    | .selectors cache => do
+      let input ← cached cache id pure
+      return .selected (selectionRows (← select input))
+  dispatch mode
 
 end Debundle.Cli
 

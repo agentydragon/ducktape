@@ -283,41 +283,67 @@ func appendMailboxEvent(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mail
 // AppendMailboxMessage appends a direct message from a verified sender. A retry under the same
 // sender and idempotency key with the same body and label returns the existing entry.
 func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, message MailboxMessage, limits MailboxLimits, caller Caller) (*MailboxEntry, error) {
+	return s.AppendMailboxMessageWithLookup(ctx, sessionID, message, limits, caller, nil)
+}
+
+// AppendMailboxMessageWithLookup resolves labels for new service messages only.
+// The lookup must be local because it runs under the same lock as replay and quota checks.
+// A workload already has both labels from its authenticated credential.
+func (s *Store) AppendMailboxMessageWithLookup(ctx context.Context, sessionID string, message MailboxMessage, limits MailboxLimits, caller Caller, lookup func() (string, string, error)) (*MailboxEntry, error) {
 	if err := requireServiceCaller(caller); err != nil {
 		return nil, err
 	}
 	if err := limits.validate(); err != nil {
 		return nil, err
 	}
-	if message.SenderIdentityName == "" || message.SenderIdentityUID == "" || message.SenderEnvironmentName == "" || message.IdempotencyKey == "" {
+	if message.SenderIdentityUID == "" || message.IdempotencyKey == "" || (message.SenderEnvironmentName == "" && message.SenderEnvironmentUID == "") {
 		return nil, errors.New("mailbox message requires a sender Identity, sender Sandbox and idempotency key")
 	}
 	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
 		return nil, ErrMailboxMessageBodyInvalid
 	}
 	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mailbox *Mailbox) (*MailboxEntry, error) {
-		row, err := q.MailboxMessageByKey(ctx, sqlcdb.MailboxMessageByKeyParams{
-			SessionID: sessionID, Kind: mailboxMessageKind, SenderIdentityName: message.SenderIdentityName,
+		rows, err := q.MailboxMessageByKey(ctx, sqlcdb.MailboxMessageByKeyParams{
+			SessionID: sessionID, Kind: mailboxMessageKind,
 			SenderIdentityUID: message.SenderIdentityUID, IdempotencyKey: message.IdempotencyKey,
 		})
-		if err == nil {
-			existing, err := mailboxEntryFrom(row)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 1 {
+			return nil, ErrMailboxEntryConflict
+		}
+		if len(rows) == 1 {
+			existing, err := mailboxEntryFrom(rows[0])
 			if err != nil {
 				return nil, err
 			}
 			stored := existing.Content.(MailboxMessage)
+			// Another Environment of the same Identity may retry. A name
+			// attached to the original UID must still agree with its label.
+			if (message.SenderIdentityName != "" && stored.SenderIdentityName != message.SenderIdentityName) ||
+				(message.SenderEnvironmentUID != "" && message.SenderEnvironmentUID == stored.SenderEnvironmentUID &&
+					message.SenderEnvironmentName != "" && stored.SenderEnvironmentName != message.SenderEnvironmentName) {
+				return nil, ErrMailboxEntryConflict
+			}
 			if stored.Body != message.Body || (stored.FromSession == nil) != (message.FromSession == nil) ||
 				stored.FromSession != nil && *stored.FromSession != *message.FromSession {
 				return nil, ErrMailboxEntryConflict
 			}
 			return existing, nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
+		if lookup != nil {
+			message.SenderIdentityName, message.SenderEnvironmentName, err = lookup()
+			if err != nil {
+				return nil, err
+			}
+		}
+		if message.SenderIdentityName == "" || message.SenderEnvironmentName == "" {
+			return nil, errors.New("missing verified sender labels")
 		}
 		pending, err := q.CountPendingSenderMessages(ctx, sqlcdb.CountPendingSenderMessagesParams{
 			SessionID: sessionID, Kind: mailboxMessageKind, Acknowledged: mailbox.Acknowledged,
-			SenderIdentityName: message.SenderIdentityName, SenderIdentityUID: message.SenderIdentityUID,
+			SenderIdentityUID: message.SenderIdentityUID,
 		})
 		if err != nil {
 			return nil, err

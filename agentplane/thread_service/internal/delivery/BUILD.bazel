@@ -8,6 +8,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
+        "//agentplane/identity/auth",
         "//agentplane/postgres",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/subscriptions/api:notifications_go_proto",

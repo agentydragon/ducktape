@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { observeModule } from "../../../test_support/observe_module.mjs";
+import { observeModule } from "../../../testing/observe_module.mjs";
 import { certifyEquivalence, movedLeaf, stageConsumer, stageMove, standardBuiltins } from "../../check_move.mjs";
 
 const ecmascript = standardBuiltins;

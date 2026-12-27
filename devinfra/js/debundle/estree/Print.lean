@@ -67,7 +67,7 @@ private def statement (original : Original) (range : Option Span) (stmt : Stmt) 
   | .declaration (.class_ c) => slice original c.span (.stmt stmt)
   | .expression (.literal literal) none => do
     let text ← slice original range (.stmt stmt)
-    if literal.string?.isSome || literal.key.any (·.startsWith "s16:") then
+    if literal.string?.isSome || literal.key matches some (.illFormed _) then
       -- Parentheses keep a string expression from becoming a directive in its destination.
       let expression := if text.endsWith ";" then (text.dropEnd 1).toString else text
       return "(" ++ expression ++ ");"

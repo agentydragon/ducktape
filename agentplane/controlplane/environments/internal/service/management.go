@@ -48,7 +48,7 @@ func (s *Service) managementAccess(ctx context.Context, origin *environmentpb.En
 func validateLaunchOrigin(origin *environmentpb.EnvironmentLaunchOrigin) error {
 	account, identity := origin.GetCaller(), origin.GetCallerIdentity()
 	validAccount := account != nil && account.GetNamespace() != "" && account.GetName() != ""
-	validIdentity := identity != nil && identity.GetName() != "" && identity.GetUid() != ""
+	validIdentity := identity.GetUid() != ""
 	if origin.GetActionGroup() == "" || !(validAccount && identity == nil || validIdentity && account == nil) {
 		return status.Error(codes.InvalidArgument, "launch origin requires exactly one complete caller and Action group")
 	}

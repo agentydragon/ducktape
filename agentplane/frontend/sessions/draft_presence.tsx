@@ -3,6 +3,8 @@ import { followConnect } from "../transport/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { Listeners } from "../transport/listeners";
 
+export const authoredDraftKey = (id: string): string => "authored:" + id;
+
 type Observation = { account: string; any: boolean; other: boolean; pending: boolean };
 
 class DraftPresence extends Listeners {
@@ -60,7 +62,7 @@ class DraftPresence extends Listeners {
         const summary = await appServiceClient.listDraftThreads({}, { signal: controller.signal });
         if (controller.signal.aborted || !summary.accountKey) return;
         this.setAccount(summary.accountKey);
-        this.remote = new Set(summary.threadIds);
+        this.remote = new Set([...summary.threadIds, ...summary.authoredThreadIds.map(authoredDraftKey)]);
         for (const [thread, obs] of before) {
           if (
             this.observations.get(thread) === obs &&

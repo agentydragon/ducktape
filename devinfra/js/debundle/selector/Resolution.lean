@@ -40,9 +40,17 @@ structure Reference where
   referent : Referent
   deriving Repr, BEq, Inhabited
 
+/-- A claim occupies one place in every row, but has no exported name.
+Its selector position identifies the authored claim; its ordinal counts
+only anonymous statements in that module for diagnostics. -/
+inductive Column where
+  | named (name : String)
+  | anonymous (chunk owner : String) (selectorIndex ordinal : Nat)
+  deriving Repr, DecidableEq, BEq, Inhabited
+
 structure Entity where
-  /-- Exported names in the same order as each row's places. -/
-  exports : Array String
+  /-- One column per place, in row order. -/
+  columns : Array Column
   rows : Array Row
   references : Array Reference := #[]
   /-- Globals must retain their literal spelling. -/
@@ -136,8 +144,8 @@ def classifyIndexed (name module : String) (exports : ExportIndex)
 preference and global shadowing) and projected every matcher result to places. -/
 def narrow (entity : Entity) : Result := do
   if entity.rows.isEmpty then throw .noMatch
-  if entity.rows.any (fun row => row.places.size != entity.exports.size) then
-    throw (.invalid "candidate row and export counts differ")
+  if entity.rows.any (fun row => row.places.size != entity.columns.size) then
+    throw (.invalid "candidate row and column counts differ")
   let candidates := entity.rows.filter fun row =>
     entity.globals.all fun name => freeBinding row name == some name
   let before := (unique (candidates.map (·.places))).size
@@ -174,7 +182,7 @@ def agrees (stable : Array (Array (Option String))) (row : Row) (reference : Ref
 cannot affect the outcome. Each changing round removes at least one row. -/
 def round (entities : Array Entity) (results : Array Result) : Array Result :=
   let stable := entities.mapIdx fun index entity =>
-    entity.exports.mapIdx fun position _ => settled results index position
+    entity.columns.mapIdx fun position _ => settled results index position
   results.mapIdx fun index result => do
     let narrowed ← result
     let some entity := entities[index]? | throw (.invalid "missing entity")
@@ -198,11 +206,11 @@ def settle (entities : Array Entity) : Array Result := Id.run do
     if entity.references.any (fun reference =>
       match reference.referent with
       | .projected index position =>
-        match entities[index]? with
-        | none => true
-        | some target => position >= target.exports.size
+        match entities[index]?.bind (fun target => target.columns[position]?) with
+        | some (.named _) => false
+        | _ => true
       | _ => false) then
-      .error (.invalid "reference points outside the projected targets")
+      .error (.invalid "reference does not identify a named target")
     else narrow entity
   let fuel := 1 + entities.foldl (fun count entity => count + entity.rows.size) 0
   for _ in [0:fuel] do
@@ -221,9 +229,9 @@ inductive Decision where
 /-- Each member in a grouped template is decided from its own distinct places. -/
 def decisions (entity : Entity) (result : Result) : Array Decision :=
   match result with
-  | .error reason => entity.exports.map (fun _ => .rejected reason)
+  | .error reason => entity.columns.map (fun _ => .rejected reason)
   | .ok narrowed =>
-    let places := entity.exports.mapIdx fun position _ =>
+    let places := entity.columns.mapIdx fun position _ =>
       unique (narrowed.rows.filterMap fun row => row.places[position]?)
     let byReferences := narrowed.unreferencedRows > 1 && !entity.references.isEmpty &&
       places.all (fun candidates => candidates.size == 1)

@@ -108,7 +108,7 @@ service SessionDispatcherService {
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      legacy_name: "create"
+      name: "create"
       description: "Create a Session with an explicit identity UID and initial spec including placement. Supply your own identity UID even for self. Submit input separately."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -117,7 +117,7 @@ service SessionDispatcherService {
   rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      legacy_name: "attach"
+      name: "attach"
       description: "Attach a detached Session to an Environment by UID. Retry only the same generation and UID after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -183,11 +183,11 @@ service SessionDispatcherService {
   rpc ListSessionDispatches(ListSessionDispatchesRequest) returns (ListSessionDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Cancel a queued command by ID. Requires control of the command's Session.
-  // QUEUED alone is insufficient: a lost reply or recovery can requeue an attempted
-  // command. Cancellation after possible forwarding fails FAILED_PRECONDITION.
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
-    option (agentplane.proto.action) = { effect: EFFECT_WRITE };
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Cancel a queued command by ID. Requires control of the command's Session. QUEUED alone is insufficient: a lost reply or recovery can requeue an attempted command. Cancellation after possible forwarding fails FAILED_PRECONDITION."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Report safe diagnostic fields for an accepted assignment.
@@ -238,7 +238,8 @@ service SessionDispatcherService {
   // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
   // Identity without a grant; any other Identity needs a `session_inbox_access` rule allowing
   // `send_message` to the Session's Sandbox, else `PERMISSION_DENIED`. A Dispatcher service caller
-  // names an already verified sender instead.
+  // supplies an already verified sender UID. Names, when supplied with UIDs,
+  // are checked labels. A retry retains the first message's attribution.
   rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
 }
 
@@ -495,7 +496,10 @@ message SetupThreadSubscriptionResponse {
 
 message CreateSessionRequest {
   // Caller-minted canonical lowercase nonzero UUID; never deliberately reuse it after deletion.
-  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  string session_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Mint a fresh lowercase, nonzero UUID. Never reuse it after deletion."
+  ];
   reserved 2, 5;
   reserved "sandbox", "sandbox_uid";
   agentplane.proto.SessionSpec spec = 3 [(buf.validate.field).required = true];
@@ -506,7 +510,10 @@ message CreateSessionRequest {
   // Identity on creation and the retained Identity on retry. A mismatch fails creation
   // (FAILED_PRECONDITION) or conflicts with an authorized retry (ALREADY_EXISTS).
   // Naming the Identity does not authorize creation.
-  agentplane.proto.Identity identity = 9 [(buf.validate.field).required = true];
+  agentplane.proto.Identity identity = 9 [
+    (buf.validate.field).required = true,
+    (agentplane.proto.agent_field_description) = "Supply the execution Identity UID even for yourself. The name is optional."
+  ];
 }
 
 // The current materialization of a Session by its placement owner. Acceptance is durable owner
@@ -679,9 +686,12 @@ message GetSessionResponse {
 
 message ListSessionsRequest {
   // Maximum returned Sessions, 1-100; zero selects 50.
-  uint32 limit = 1 [(buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
+  uint32 limit = 1 [
+    (buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (agentplane.proto.agent_field_description) = "Zero or omitted selects 50."
+  ];
   // Opaque continuation from a previous page. Carries no authority.
-  string page_token = 2;
+  string page_token = 2 [(agentplane.proto.agent_field_description) = "Copy next_page_token from the previous page."];
 }
 
 message ListSessionsResponse {
@@ -859,7 +869,9 @@ message MailboxMessage {
   agentplane.proto.Identity sender = 2;
   reserved 3, 7;
   reserved "sender_sandbox", "sender_sandbox_uid";
-  // The sender's Environment name at append time.
+  // The sender's Environment name at append time. A service may omit this
+  // label when it supplies sender_environment_uid. Legacy name-only provenance
+  // carries no Environment authority.
   string sender_environment_name = 8;
   // Optional credential owner UID at append time. Never resolve a missing UID by name.
   // Identity callers must leave every Environment field unset.

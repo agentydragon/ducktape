@@ -2,7 +2,7 @@ load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
-load("//devinfra/js/debundle/test_support:executable_test.bzl", "executable_test", "test_runner")
+load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test", "test_runner")
 
 package(
     default_testonly = True,

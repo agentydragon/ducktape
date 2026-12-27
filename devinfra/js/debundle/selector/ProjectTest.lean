@@ -35,7 +35,8 @@ private def projectMatch (patternSource subjectSource : String) : IO (Option Sel
   let subjectProgram ← parseProgram subjectSource
   let pattern ← IO.ofExcept (Selector.Project.pattern (← firstTop patternProgram))
   let subject ← IO.ofExcept (Selector.Project.subject (← firstTop subjectProgram))
-  IO.ofExcept (Selector.Match.matchTree pattern subject .alpha {})
+  let resolved ← IO.ofExcept (bindAnchors pattern [])
+  IO.ofExcept (Selector.Match.matchTree resolved subject .alpha {})
 
 private partial def hasReference (subject : Subject) (name : String) : Bool :=
   match subject with
@@ -93,6 +94,10 @@ def main : IO Unit := do
   let some _ ← projectMatch "const selected = /asset-[0-9]+/i;"
       "const target = /asset-[0-9]+/i;" |
     throw (IO.userError "regular-expression literal tags were not projected")
+  let overflow ← projectMatch "const selected = 1e400;" "const target = 'Infinity';"
+  check overflow.isNone "overflowing numeric literal matched the string Infinity"
+  check (failed (Selector.Project.literalValue { key := some (.illFormed [0xd800]), value := some (.string "�") }))
+    "isolated surrogate was projected as the JSON replacement character"
   let bigintMismatch ← projectMatch "const selected = 1n;" "const target = 0x1n;"
   check bigintMismatch.isNone "bigint literal raw forms were not kept distinct"
 
@@ -162,7 +167,8 @@ def main : IO Unit := do
   let subjectWindow ← parseProgram "const a = 1; log(); const b = 2;"
   let windowPattern ← IO.ofExcept (Selector.Project.patternWindow selectedWindow.body)
   let windowSubject ← IO.ofExcept (Selector.Project.subjectWindow subjectWindow.body)
-  let some _ ← IO.ofExcept (Selector.Match.matchTree windowPattern windowSubject .alpha {}) |
+  let resolvedWindow ← IO.ofExcept (bindAnchors windowPattern.toPattern [])
+  let some _ ← IO.ofExcept (Selector.Match.matchTree resolvedWindow windowSubject .alpha {}) |
     throw (IO.userError "top-level STMT_LIST window did not align")
 
   let arrayHole ← parseProgram "const [ARRAY_ELEMENTS] = value;"
@@ -181,14 +187,11 @@ def main : IO Unit := do
 
   let bindingSource ← parseProgram "const selected = AST_CONTAINS_BINDING(Anchor);"
   let bindingPattern ← IO.ofExcept (Selector.Project.pattern (← firstTop bindingSource))
-  check (Selector.Project.bindingAnchors bindingPattern == #["Anchor"])
+  check (bindingAnchors bindingPattern == #["Anchor"])
     "AST_CONTAINS_BINDING did not expose its unresolved anchor"
-  check (failed (Selector.Project.bindAnchors bindingPattern []))
+  check (failed (bindAnchors bindingPattern []))
     "unsettled AST_CONTAINS_BINDING anchor was accepted"
-  check (failed (Selector.Match.matchTree bindingPattern (.literal (.string "q")) .alpha
-      { free := ["Anchor"] }))
-    "matcher treated an unresolved binding guard as a normal match"
-  let boundPattern ← IO.ofExcept (Selector.Project.bindAnchors bindingPattern [("Anchor", "q")])
+  let boundPattern ← IO.ofExcept (bindAnchors bindingPattern [("Anchor", "q")])
   let referencedProgram ← parseProgram "const actual = wrap(() => q, r);"
   let unresolved ← IO.ofExcept (Selector.Project.subject (← firstTop referencedProgram))
   let unchecked ← IO.ofExcept (Selector.Match.matchTree boundPattern unresolved .alpha { free := ["Anchor"] })
@@ -206,22 +209,25 @@ def main : IO Unit := do
   let mismatch ← IO.ofExcept (Selector.Match.matchTree boundPattern unrelated .alpha
     { free := ["Anchor"] })
   check mismatch.isNone "settled binding guard chose an unrelated subject reference"
-  check (failed (Selector.Project.bindAnchors bindingPattern [("Anchor", "q"), ("Anchor", "r")]))
-    "duplicate settled values let AST_CONTAINS_BINDING choose an arbitrary anchor binding"
-  let mixedPattern := Selector.Match.Pattern.listContainsBinding "AlreadyBound" "existing" bindingPattern
-  check (Selector.Project.bindingAnchors mixedPattern == #["Anchor"])
-    "anchor discovery skipped a deferred guard inside an already-bound list guard"
-  let mixedBound ← IO.ofExcept (Selector.Project.bindAnchors mixedPattern [("Anchor", "q")])
-  let .listContainsBinding outerAnchor outerBinding inner := mixedBound
-    | throw (IO.userError "binding a nested deferred guard dropped its already-bound list wrapper")
-  check (outerAnchor == "AlreadyBound" && outerBinding == "existing")
-    "binding a nested deferred guard failed to preserve its already-bound list wrapper"
+  let .error duplicate := bindAnchors bindingPattern [("Anchor", "q"), ("Anchor", "r")] |
+    throw (IO.userError "a duplicate anchor binding was accepted")
+  check (duplicate.contains "multiple" && duplicate.contains "Anchor") "missing duplicate anchor diagnostic"
+  let nested : PendingPattern := .listContainsBinding "Outer" bindingPattern
+  check (bindingAnchors nested == #["Outer", "Anchor"])
+    "anchor discovery skipped a nested guard"
+  let .error missing := bindAnchors nested [("Outer", "existing")] |
+    throw (IO.userError "binding only the outer guard succeeded")
+  check (missing.contains "Anchor") "missing inner anchor name"
+  let bound ← IO.ofExcept (bindAnchors nested [("Outer", "existing"), ("Anchor", "q")])
+  let .listContainsBinding outer inner := bound |
+    throw (IO.userError "binding a nested guard dropped its list wrapper")
+  check (outer.name == "Outer" && outer.binding == "existing") "wrong outer binding"
   let some _ ← IO.ofExcept (Selector.Match.matchTree inner referenced .alpha { free := ["Anchor"] })
     | throw (IO.userError "binding a nested deferred guard did not resolve its inner predicate")
 
   let listSource ← parseProgram "function selected() { setup(); AST_CONTAINS_BINDING(Anchor); }"
   let listPattern ← IO.ofExcept (Selector.Project.pattern (← firstTop listSource))
-  let listBound ← IO.ofExcept (Selector.Project.bindAnchors listPattern [("Anchor", "q")])
+  let listBound ← IO.ofExcept (bindAnchors listPattern [("Anchor", "q")])
   let listSubjectProgram ← parseProgram "function actual() { setup(); call(() => q); tail(); }"
   let listSubject ← resolvedSubject listSubjectProgram
   let some listResult ← IO.ofExcept (Selector.Match.matchTree listBound listSubject .alpha

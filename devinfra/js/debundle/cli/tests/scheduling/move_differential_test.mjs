@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { observeModule } from "../../../test_support/observe_module.mjs";
+import { observeModule } from "../../../testing/observe_module.mjs";
 import { certifyEquivalence, movedLeaf, movedReadingEntry, stageConsumer, stageMove } from "../../check_move.mjs";
 
 test("swapping prototype additions changes own key order", () => {

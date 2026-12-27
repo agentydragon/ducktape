@@ -26,6 +26,9 @@ export const draftRoutes: RpcRoute[] = [
     threadIds: [...visualDrafts]
       .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
       .map(([id]) => id),
+    authoredThreadIds: [...authoredDrafts]
+      .filter(([, drafts]) => [...drafts.values()].some((draft) => draft.text.trim()))
+      .map(([id]) => id),
   })),
   rpcRoute(AppService.method.listThreadDrafts, (input) => {
     requireOnline();
