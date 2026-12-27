@@ -9,7 +9,11 @@ readback and certification. Separate cold builds, spec-only edits and
 
 [Profiling tools](../debug/operations_perf/README.md)
 
-## Choose from the measured costs
+## Choose an experiment from a fresh profile
+
+Vary shared prefix length, crossings and live objects one at a time.
+Record the commit, workload and baseline with each profile. Use the
+following experiments only if the corresponding cost dominates.
 
 - **Move checks.** Attribute free-name scans to callers.
   Test incremental linking only if unchanged regions dominate. Bind
@@ -18,7 +22,9 @@ readback and certification. Separate cold builds, spec-only edits and
 - **Selector matching.** Measure posting lengths and full matches after
   [`candidatePositions`](../checker/Ownership/Candidates.lean)
   picks the rarest feature. Compare intersecting postings on selector-heavy specs.
-- **Parsing.** Profile repeated lookahead before caching tokens or changing
+- **Parsing.** The [parser](../native_js/Parser.lean) caches the current token
+  and one token of lookahead. Measure rescans after backtracking or a change
+  of lexical goal before extending the cache or changing
   [punctuation dispatch](../native_js/Lexer.lean). Test longest
   matches and optional chaining before digits against the parser corpus.
 
