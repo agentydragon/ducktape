@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -1030,6 +1031,17 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	}
 	if retried.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != environmentUID {
 		t.Fatalf("central retry changed placement: %v", retried.GetSession())
+	}
+	retry.Spec = legacy
+	if _, err := service.CreateSession(ctx, retry); err != nil {
+		t.Fatalf("replay with original retired fields: %v", err)
+	}
+	if !bytes.Equal(legacy.ProtoReflect().GetUnknown(), []byte{0x32, 0}) {
+		t.Fatal("mutated retry")
+	}
+	retry.Spec.ProtoReflect().SetUnknown([]byte{0x32, 0, 0xa0, 0x06, 1})
+	if _, err := service.CreateSession(ctx, retry); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("ignored unrelated field: %v", err)
 	}
 	service.CentralTarget = nil
 	request.SessionId = uuid.NewString()

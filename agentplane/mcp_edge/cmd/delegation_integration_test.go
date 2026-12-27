@@ -105,7 +105,6 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		t.Fatalf("caller inventory = %s, want empty inventory: %v", data, err)
 	}
 
-	target := map[string]string{"name": created.Name, "uid": created.Uid}
 	hidden := delegationTool(t, ctx, session, "environments__get", map[string]any{"environment_uid": created.Uid})
 	content, _ := hidden.StructuredContent.(map[string]any)
 	rpcError, _ := content["rpc_error"].(map[string]any)
@@ -115,7 +114,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	sessionID := uuid.NewString()
 	denied := delegationTool(t, ctx, session, "sessions__create", map[string]any{
 		"identity": map[string]string{"uid": foreignIdentity.GetUid()}, "session_id": sessionID,
-		"spec": map[string]any{"placement": map[string]any{"environment_hosted": map[string]any{"environment": target, "harness": "HARNESS_CODEX"}}, "model": "test-model", "cwd": "/workspace", "reasoning_effort": "low"},
+		"spec": map[string]any{"placement": map[string]any{"environment_hosted": map[string]any{"environment_uid": created.Uid, "harness": "HARNESS_CODEX"}}, "model": "test-model", "cwd": "/workspace", "reasoning_effort": "low"},
 	})
 	content, _ = denied.StructuredContent.(map[string]any)
 	rpcError, _ = content["rpc_error"].(map[string]any)

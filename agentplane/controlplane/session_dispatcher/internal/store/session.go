@@ -232,6 +232,10 @@ func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
 	if !sessionplacement.SetTargetUID(spec.Placement, sessionplacement.TargetUID(spec.Placement)) {
 		return nil, errors.New("invalid stored Session placement")
 	}
+	return normalizeSpec(spec)
+}
+
+func normalizeSpec(spec *sessionpb.SessionSpec) (*sessionpb.SessionSpec, error) {
 	// Ignore only reserved SessionSpec fields (including old sampler metadata).
 	// Keep other unknown fields in the immutable receipt and across handoffs.
 	msg := spec.ProtoReflect()
@@ -265,6 +269,10 @@ func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *i
 	spec = proto.CloneOf(spec)
 	if !sessionplacement.SetTargetUID(spec.Placement, sessionplacement.TargetUID(spec.Placement)) {
 		return ErrSessionConflict
+	}
+	spec, err := normalizeSpec(spec)
+	if err != nil {
+		return err
 	}
 	oldBytes, err := Wire(original)
 	if err != nil {
