@@ -268,8 +268,10 @@ statement gap consumes zero or several source statements. -/
 structure WindowMismatch where
   start : Nat
   templateIndex : Nat
+  itemIndex : Nat
   bodyIndex : Nat
   gapWidth : Nat
+  state : Selector.Alpha.State
   deriving Inhabited
 
 private def UnmatchedWindow.shift (window : UnmatchedWindow) (offset width : Nat) : Nat :=
@@ -316,7 +318,10 @@ def UnmatchedWindow.locate (window : UnmatchedWindow) (context : SourceContext) 
           | continue
       let templateIndex := window.shift offset 1
       if best.all (·.templateIndex < templateIndex) then
-        best := some ⟨start, templateIndex, start + window.shift offset width, width⟩
+        best := some {
+          start, templateIndex, itemIndex := offset, bodyIndex := start + window.shift offset width,
+          gapWidth := width, state
+        }
       -- No gap width changes a mismatch strictly before the gap.
       if window.gap.any (offset < ·) then break
   return best

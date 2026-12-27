@@ -69,6 +69,11 @@ structure ResolvedAnchor where
   binding : String
   deriving Inhabited
 
+structure BindingMismatch where
+  template : String
+  source : String
+  deriving Repr, BEq
+
 abbrev PendingPattern := Pattern String
 abbrev ResolvedPattern := Pattern ResolvedAnchor
 
@@ -185,6 +190,41 @@ def defaultBudget := 100000
 def matchTree (pattern : ResolvedPattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
   (matchTreeM pattern subject mode state).run' defaultBudget
+
+mutual
+partial def firstBindingMismatchM (pattern : ResolvedPattern) (subject : Subject)
+    (state : Alpha.State) : Option BindingMismatch := Id.run do
+  match pattern, subject with
+  | .identifier .reference name, .identifier .reference value _ =>
+    if (Alpha.reference state name value .alpha).isNone then return some ⟨name, value⟩ else return none
+  | .identifier .binding name, .identifier .binding value _ =>
+    if (Alpha.binding state name value .alpha).isNone then return some ⟨name, value⟩ else return none
+  | .node shape children, .node actual subjects =>
+    if shape != actual then return none
+    let oldVar := state.inVar
+    let state := { state with inVar := shape.inVar oldVar }
+    let state := (shape.frame.map (Alpha.push state)).getD state
+    let mismatch := firstBindingMismatchPartsM state children subjects
+    return mismatch
+  | _, _ => return none
+
+partial def firstBindingMismatchPartsM (state : Alpha.State)
+    (patterns : Array (Align.Part ResolvedPattern)) (subjects : Array Subject) : Option BindingMismatch := Id.run do
+  if patterns.size != subjects.size then return none
+  for (part, subject) in patterns.zip subjects do
+    let .item pattern := part | return none
+    if let some mismatch := firstBindingMismatchM pattern subject state then return some mismatch
+    -- This diagnostic only reports a name pair when the aligned children are
+    -- fixed. Gap alignment has several possible correspondences.
+  return none
+end
+
+/-- Explain an alpha-only failure in a statement, retaining the first
+incompatible identifier pair. Structural and literal mismatches have no hint. -/
+def firstBindingMismatch (pattern : ResolvedPattern) (subject : Subject) (state : Alpha.State) :
+    Except String (Option BindingMismatch) := do
+  let some _ ← matchTree pattern subject .alpha { free := state.free } | return none
+  return firstBindingMismatchM pattern subject state
 
 /-- Match a fixed contiguous top-level window, keeping free-name and lexical
 correspondence across all statements in the window. -/

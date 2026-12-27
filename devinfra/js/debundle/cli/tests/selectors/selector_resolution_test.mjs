@@ -718,6 +718,7 @@ test("nearby windows preserve alpha bindings and favor the longest matching pref
   rejected(first, /noMatch/);
   assert.equal(first.verdict.selectorFailure.first_mismatch.template_index, 0);
   assert.equal(first.verdict.selectorFailure.first_mismatch.body_index, 2);
+  assert.equal(first.verdict.selectorFailure.first_mismatch.incompatible_binding, undefined);
   const unrelated = await attempt("no-near-window", "const start = 42; void 55;");
   rejected(unrelated, /noMatch/);
   assert.equal(unrelated.verdict.selectorFailure.first_mismatch, undefined);
@@ -746,6 +747,7 @@ test("a gap skips statements without losing the prefix binding or either mismatc
     assert.equal(hint.template_index, 3);
     assert.equal(hint.body_index, 3 + skipped.length);
     assert.deepEqual(hint.gap, { template_index: 1, body_start: 2, body_end: 2 + skipped.length });
+    assert.deepEqual(hint.incompatible_binding, { template: "start", source: "b" });
     assert.equal(template.slice(hint.template_span.start, hint.template_span.end), "void start;");
     assert.equal(source.slice(hint.source_span.start, hint.source_span.end), "void b;");
     const two = await attempt("two", template.replace("void 1;", "void 1; STMT_LIST_more;"));

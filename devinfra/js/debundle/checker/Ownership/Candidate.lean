@@ -426,17 +426,22 @@ private def firstMismatch? (settled : SettledChunk) : Option Json := do
     let bodyIndex := miss.bodyIndex
     let templateSpan ← window.spans[miss.templateIndex]?.join
     let sourceSpan ← (← settled.candidates.program.body[bodyIndex]?).span
+    let some pattern := window.items[miss.itemIndex]? | none
+    let some subject := settled.candidates.context.subjects[bodyIndex]? | none
+    let binding? := (Selector.Match.firstBindingMismatch pattern subject miss.state).toOption.join
     let range (span : ESTree.Span) := Json.mkObj [
       ("start", Lean.toJson span.start), ("end", Lean.toJson span.stop)]
+    let bindingFields := binding?.toList.map fun mismatch => ("incompatible_binding", Json.mkObj [
+      ("template", .str mismatch.template), ("source", .str mismatch.source)])
+    let gapFields := window.gap.toList.map fun index => ("gap", Json.mkObj [
+      ("template_index", Lean.toJson index), ("body_start", Lean.toJson (miss.start + index)),
+      ("body_end", Lean.toJson (miss.start + index + miss.gapWidth))])
     return Json.mkObj <| [
       ("chunk", .str candidate.identity.chunk), ("logical_module", .str candidate.identity.modulePath),
       ("selector_index", Lean.toJson candidate.identity.selectorIndex),
       ("window_start", Lean.toJson miss.start), ("template_index", Lean.toJson miss.templateIndex),
       ("body_index", Lean.toJson bodyIndex), ("template_span", range templateSpan),
-      ("source_span", range sourceSpan)] ++
-      window.gap.toList.map fun index => ("gap", Json.mkObj [
-        ("template_index", Lean.toJson index), ("body_start", Lean.toJson (miss.start + index)),
-        ("body_end", Lean.toJson (miss.start + index + miss.gapWidth))])
+      ("source_span", range sourceSpan)] ++ bindingFields ++ gapFields
   none
 
 private def withDiagnostics (settled : SettledChunk) (refusal : SelectorRefusal) : SelectorRefusal :=
