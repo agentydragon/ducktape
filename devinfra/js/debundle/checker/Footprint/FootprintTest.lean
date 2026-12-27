@@ -182,6 +182,17 @@ public def main : IO Unit := do
   check "installed getter writes a captured cell" .keep
     [counter, box, saved, accessors, .expr (read "box"), seen] (ps := [.ecmascript])
   check "assignment invokes a setter" .opaque [counter, box, saved, accessors, put 2, seen] (ps := [.ecmascript])
+  let inheritedRead := const "box" (.obj [.proto (.obj [.getter (.str "v")
+    (.mk (.fixed "get v") .method false [] [assign 1, .ret (.get .this (.str "own"))] none)]),
+    .init (.str "own") (.num 7)])
+  unless (← lastSummary [counter, inheritedRead, .ite (.binary .strictEq (read "box") (.num 7))
+      (.block []) (.throw .undef)]) matches some (some false) do
+    throw (IO.userError "inherited getter must see the receiver's own property")
+  check "inherited getter writes a captured cell" .keep [counter, inheritedRead, .expr (read "box"), seen]
+  let localSetter := const "box" (.obj [.proto (.obj [.setter (.str "v")
+    (.mk (.fixed "set v") .method false ["x"] [assign 1] none)])])
+  check "inherited local setter blocks creation" .opaque [counter, localSetter, put 2, seen]
+  check "fresh write after prototype miss" .swap [const "box" (.obj [.proto (.obj [])]), put 2, label]
   let inherited := const "box" (.obj [.proto (.obj [.setter (.str "v")
     (.mk (.fixed "set v") .method false ["x"] [.expr (host)] none)])])
   let data := PropDef.init (.str "v") (.obj [.init (.str "value") (.num 3)])
