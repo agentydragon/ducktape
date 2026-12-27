@@ -13,6 +13,11 @@ See [retirement checks](retirement.md) before rolling back to a broker with Sess
 for `sessions/create`. `launch_sandbox` provisions an Environment, Identity and grants with
 service authority following an Action decision. The caller must explicitly request each grant.
 
+Roll out UID-aware EnvironmentService readers before this broker. The launch origin sends
+only the authenticated caller Identity UID. EnvironmentService retains the resolved name
+in the creation receipt. The broker keeps the verified name and UID for the existing
+PolicyService grant and launch retry keys.
+
 **Launcher grants.** The executor requests the grants from PolicyService, which persists a PolicySet and a PolicyBinding
 named `<sandbox>.launcher` in its database with the Sandbox as owner. Launcher grants require an
 authenticated Identity caller. The executor checks this before creating any launch resources.

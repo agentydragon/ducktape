@@ -32,7 +32,7 @@ func policyOwner(owner Owner) (*policypb.WorkloadRegistrationOwner, error) {
 	case registration.Environment:
 		msg.EnvironmentUid = string(holder.UID)
 	case registration.ActionBox:
-		msg.Subject = &identitypb.Identity{Name: holder.Caller.Name, Uid: string(holder.Caller.UID)}
+		msg.Subject = &identitypb.Identity{Uid: string(holder.Caller.UID)}
 	default:
 		return nil, fmt.Errorf("PolicyService registers no %T workloads through this requester", owner.Holder)
 	}
@@ -78,7 +78,7 @@ func (r *policyServiceRequester) Ensure(ctx context.Context, request Request) (C
 		Owner: owner, ExpectedRecordUid: string(request.Owner.ExpectedUID),
 		ExpectedCredentialId: request.ExpectedCredentialID, ExpectedResourceVersion: request.Owner.ExpectedVersion, RequireAbsent: request.RequireAbsent,
 	}
-	msg.Owner.Subject = &identitypb.Identity{Name: request.Subject.Name, Uid: string(request.Subject.UID)}
+	msg.Owner.Subject = &identitypb.Identity{Uid: string(request.Subject.UID)}
 	switch binding := request.Binding.(type) {
 	case registration.Pod:
 		msg.Binding = &policypb.EnsureWorkloadRegistrationRequest_PodUid{PodUid: string(binding.UID)}

@@ -97,7 +97,7 @@ func (r *rules[R]) apply(ctx context.Context, name string) error {
 		}
 	}
 	_, err := r.watches.policy.ReportPolicyBindingCondition(ctx, &policypb.ReportPolicyBindingConditionRequest{
-		Name: binding.GetIdentity().GetName(), Uid: binding.GetIdentity().GetUid(), Generation: binding.GetGeneration(), Condition: condition,
+		Uid: binding.GetIdentity().GetUid(), Generation: binding.GetGeneration(), Condition: condition,
 	})
 	// An update or removal has its own watch event. A condition for the old binding can be forgotten.
 	switch status.Code(err) {

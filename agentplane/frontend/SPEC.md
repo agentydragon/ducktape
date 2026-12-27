@@ -11,7 +11,9 @@ Sessions starts with the authored option unchecked.
 
 When enabled, a central sampler launch offers an authored Thread option checked by default. The app
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
-and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
+and subscription setup. Both calls pin the Session Identity by UID. Thread Service supplies
+the agent name for attribution. Every Thread server must accept UID-only creation before this
+client rolls out. A tab remembers navigation IDs, never the setup script or instructions.
 
 The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expands the window of
 recent Threads. A post or edit can bring an older Thread to the top even if it wasn't loaded.

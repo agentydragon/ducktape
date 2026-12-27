@@ -68,7 +68,7 @@ func NewClient(policy policypb.PolicyServiceClient) *Client { return &Client{pol
 
 func (c *Client) Register(ctx context.Context, identity auth.Identity, claimKey string) error {
 	_, err := c.policy.RegisterIdentityClaim(ctx, &policypb.RegisterIdentityClaimRequest{
-		IdentityName: identity.Name, IdentityUid: identity.UID, ClaimKey: claimKey,
+		IdentityUid: identity.UID, ClaimKey: claimKey,
 	})
 	if status.Code(err) == codes.NotFound {
 		return fmt.Errorf("register claim %q on Identity %+v: %w: %w", claimKey, identity, ErrIdentityGone, err)
@@ -109,16 +109,17 @@ func (c *Client) Sync(ctx context.Context, list func(ctx context.Context) ([]Cla
 	if err != nil {
 		return nil, fmt.Errorf("open claim sync: %w", classify(err))
 	}
-	claims, err := list(ctx)
+	listed, err := list(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list claimed objects: %w", err)
 	}
+	claims := listed
 	for {
 		chunk := claims[:min(chunkSize, len(claims))]
 		claims = claims[len(chunk):]
 		request := &policypb.SyncIdentityClaimsRequest{Last: len(claims) == 0}
 		for _, claim := range chunk {
-			request.Claims = append(request.Claims, &policypb.IdentityClaim{IdentityName: claim.Identity.Name, IdentityUid: claim.Identity.UID, ClaimKey: claim.Key})
+			request.Claims = append(request.Claims, &policypb.IdentityClaim{IdentityUid: claim.Identity.UID, ClaimKey: claim.Key})
 		}
 		if err := stream.Send(request); err != nil {
 			// The server's status is only visible from the receive side.
@@ -135,9 +136,20 @@ func (c *Client) Sync(ctx context.Context, list func(ctx context.Context) ([]Cla
 	if err != nil {
 		return nil, fmt.Errorf("complete claim sync: %w", classify(err))
 	}
+	if len(response.GetGone()) == 0 {
+		return nil, nil
+	}
+	// Gone echoes the wire reference. Restore labels from the owner's
+	// snapshot, even after the Identity is deleted and its name reused.
+	type ref struct{ uid, key string }
+	labels := make(map[ref]string, len(listed))
+	for _, claim := range listed {
+		labels[ref{claim.Identity.UID, claim.Key}] = claim.Identity.Name
+	}
 	var gone []Claim
 	for _, claim := range response.GetGone() {
-		gone = append(gone, Claim{Identity: auth.Identity{Name: claim.GetIdentityName(), UID: claim.GetIdentityUid()}, Key: claim.GetClaimKey()})
+		id := ref{claim.GetIdentityUid(), claim.GetClaimKey()}
+		gone = append(gone, Claim{Identity: auth.Identity{Name: labels[id], UID: id.uid}, Key: id.key})
 	}
 	return gone, nil
 }

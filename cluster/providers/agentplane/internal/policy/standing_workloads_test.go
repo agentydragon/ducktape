@@ -46,7 +46,7 @@ func (s *standingWorkloadService) EnsureStandingWorkloadRegistration(_ context.C
 	if s.view == nil {
 		s.view = &policypb.GetStandingWorkloadRegistrationResponse{
 			Registration: &policypb.PolicyResourceIdentity{Namespace: in.GetOwner().GetNamespace(), Name: in.GetOwner().GetName(), Uid: "registration-uid"},
-			IdentityName: in.GetIdentityName(), Ready: true,
+			IdentityName: "agent", Ready: true,
 		}
 	}
 	if in.GetRecordUid() != "" && in.GetRecordUid() != s.view.GetRegistration().GetUid() {
@@ -96,11 +96,24 @@ func TestStandingWorkloadCreateResolvesAndVerifiesIdentityPin(t *testing.T) {
 	if _, err := (standingWorkloads{service}).Create(context.Background(), standingWorkloadCR()); err != nil {
 		t.Fatal(err)
 	}
-	if service.lastEnsure == nil || service.lastEnsure.GetIdentityUid() != "identity-uid" {
+	if service.lastEnsure == nil || service.lastEnsure.GetIdentityName() != "" || service.lastEnsure.GetIdentityUid() != "identity-uid" {
 		t.Fatalf("Ensure request = %v, want identity UID pin", service.lastEnsure)
 	}
 	if service.lastEnsure.GetRecordUid() != "" {
 		t.Fatalf("Create sent record UID %q", service.lastEnsure.GetRecordUid())
+	}
+}
+
+func TestStandingWorkloadCreateChecksExplicitUIDAgainstName(t *testing.T) {
+	service := &standingWorkloadService{identityUID: "current"}
+	cr := standingWorkloadCR()
+	cr.Spec.ForProvider.IdentityUID = "other"
+	if _, err := (standingWorkloads{service}).Create(t.Context(), cr); err == nil || service.lastEnsure != nil {
+		t.Fatalf("mismatched Identity reached registration: %v, %v", service.lastEnsure, err)
+	}
+	cr.Spec.ForProvider.IdentityUID = "current"
+	if _, err := (standingWorkloads{service}).Create(t.Context(), cr); err != nil || service.lastEnsure.GetIdentityUid() != "current" || service.lastEnsure.GetIdentityName() != "" {
+		t.Fatalf("explicit UID creation: %v, %v", service.lastEnsure, err)
 	}
 }
 
@@ -130,7 +143,7 @@ func TestStandingWorkloadUpdateUsesObservedIdentityPin(t *testing.T) {
 	if service.getIdentity != 0 {
 		t.Fatalf("Update resolved the Identity name %d times, want it to retain the observed UID", service.getIdentity)
 	}
-	if service.lastEnsure == nil || service.lastEnsure.GetRecordUid() != "registration-uid" || service.lastEnsure.GetIdentityUid() != "original-uid" {
+	if service.lastEnsure == nil || service.lastEnsure.GetIdentityName() != "" || service.lastEnsure.GetRecordUid() != "registration-uid" || service.lastEnsure.GetIdentityUid() != "original-uid" {
 		t.Fatalf("Update request = %v, want the observed registration and Identity UIDs", service.lastEnsure)
 	}
 }
