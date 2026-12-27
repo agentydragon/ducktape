@@ -104,8 +104,6 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 ## Other work
 
-- **Reserve local file URL aliases.** [`reservedResource?`](checker/Graph/Module.lean) skips every request starting with `//`. Before changing it, reproduce a collision with an emitted `new.mjs` under `file:///app/`: literal imports of `//localhost/app/new.mjs` and `///app/new.mjs` should reserve that file. Keep `//app/new.mjs` as a nonlocal control (host `app`).
-
 - **Report actual `root_url` use.** [Host diagnostics](checker/Graph/HostUse.lean) search raw source for the root. With `root_url: /app/`, a comment containing `/app/` can count as a use while `import "/a\x70p/new.mjs"` can be missed. Test both and derive usage from resolution decisions on decoded specifiers.
 
 - **Name the conflicting CLI flag.** For `--equivalence-only --keep-going`, [the CLI](cli/Application/Run.lean) gives different refusal reasons on stderr and stdout. Emit the same reason naming `--keep-going` in both and check that `--equivalence-only --host` still works with a valid host file and no spec.
