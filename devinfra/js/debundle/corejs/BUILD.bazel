@@ -1473,7 +1473,7 @@ lean_library(
 # The rows of the spec realm, read from the pinned ECMA-262 text (intrinsics/README.md).
 genrule(
     name = "runtime_ecmascript_spec_realm_table_source",
-    srcs = ["@ecma262_spec//file"],
+    srcs = ["@ecma262_spec//:spec.html"],
     outs = ["Runtime/ECMAScript/SpecRealm/Table.lean"],
     # The js_binary launcher changes to the bin directory, so the spec path is absolute.
     cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/intrinsics:lean) \"$$PWD/$<\" > $@",

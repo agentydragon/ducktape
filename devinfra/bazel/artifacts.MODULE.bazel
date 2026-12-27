@@ -1148,27 +1148,21 @@ http_archive(
 )
 
 # ECMAScript 2025 (tag es2025): realm objects and the tables imported by UnicodeMatchProperty.
-ecma262_base = "https://raw.githubusercontent.com/tc39/ecma262/84b38ad852ff426795fa29cebc06949027336c64/"
+ecma262_commit = "84b38ad852ff426795fa29cebc06949027336c64"
 
-http_file(
+http_archive(
     name = "ecma262_spec",
-    downloaded_file_path = "spec.html",
-    sha256 = "525626fffc5737ad2eab8898f36e2a29189ada2d31316cc5beffeea1b4122321",
-    urls = [ecma262_base + "spec.html"],
-)
-
-http_file(
-    name = "ecma262_binary_properties",
-    downloaded_file_path = "table-binary-unicode-properties.html",
-    sha256 = "a839144ad1c169dbb94d103f94652214d1d680559dacd429f69e570124ce66fb",
-    urls = [ecma262_base + "table-binary-unicode-properties.html"],
-)
-
-http_file(
-    name = "ecma262_string_properties",
-    downloaded_file_path = "table-binary-unicode-properties-of-strings.html",
-    sha256 = "d438f691783b01b1c0c45111df3cc06c0a127c3bde9da5b0262745b4d45b2a33",
-    urls = [ecma262_base + "table-binary-unicode-properties-of-strings.html"],
+    build_file_content = """
+exports_files([
+    "spec.html",
+    "table-binary-unicode-properties.html",
+    "table-binary-unicode-properties-of-strings.html",
+])
+""",
+    sha256 = "605387e4376ade738a3dbe53b21ab674fee4dbe8b734860fa720474760dc8930",
+    strip_prefix = "ecma262-" + ecma262_commit,
+    type = "tar.gz",
+    urls = ["https://codeload.github.com/tc39/ecma262/tar.gz/" + ecma262_commit],
 )
 
 # Unicode 18.0.0 identifier ranges and property value aliases for the Lean JS parser.

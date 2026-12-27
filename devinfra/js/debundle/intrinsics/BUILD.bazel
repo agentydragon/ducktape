@@ -46,12 +46,12 @@ genrule(
 
 js_test(
     name = "extract_test",
-    args = ["$(rootpath @ecma262_spec//file)"],
+    args = ["$(rootpath @ecma262_spec//:spec.html)"],
     copy_data_to_bin = False,
     data = [
         "reflect.mjs",
         ":extract",
-        "@ecma262_spec//file",
+        "@ecma262_spec//:spec.html",
     ],
     entry_point = "extract_test.mjs",
 )
