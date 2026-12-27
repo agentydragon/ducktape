@@ -77,7 +77,7 @@ Convert the value before checking whether the canonical integer index is
 valid. An invalid index is then a successful no-op; a valid index writes
 through the view's backing store. `[[DefineOwnProperty]]` has separate
 descriptor checks and does not use this path. -/
-def IntegerView.setElement (view : IntegerView) (index : Option Nat) (value : Val) : M W Unit := do
+def IntegerView.setElement (view : IntegerView) (index : IntegerIndex) (value : Val) : M W Unit := do
   let n ← lift (toNumber value)
   if let some i := view.validIntegerIndex? index then
     discard (writeHostProperty view.backing (toString i) (.prim (.num n)))
@@ -94,9 +94,8 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
     | none =>
       let o ← getNonProxyObj a
       match o.integerView, integerIndex k with
-      | some view, some index =>
-        view.setElement index v
-      | _, _ => setFromWith call a base k v
+      | none, _ | _, .ordinary => setFromWith call a base k v
+      | some view, index => view.setElement index v
   | .str s =>
     let k ← toKey key
     if (stringOwn s k).isSome then

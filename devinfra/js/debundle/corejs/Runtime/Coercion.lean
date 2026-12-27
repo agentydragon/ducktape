@@ -2,6 +2,12 @@ module
 
 public import CoreJS.Value.Number
 public import CoreJS.State.Basic
+public import CoreJS.Runtime.HostCall.Interaction
+public import CoreJS.Runtime.ECMAScript.Collections.Intrinsics
+public import CoreJS.Runtime.ECMAScript.Error.Basic
+public import CoreJS.Runtime.ECMAScript.Promise.Intrinsics
+public import CoreJS.Runtime.ECMAScript.Array.Prototype
+public import CoreJS.Runtime.ECMAScript.Object.Prototype
 
 @[expose] public section
 
@@ -15,6 +21,27 @@ def needsPrimitive {α : Type} : Except Abort α :=
 def inspectsHost {α : Type} (name : String) : Except Abort α :=
   .error (.unknown s!"host value {name} is inspected")
 
+/-- Type of a known intrinsic identity, independent of which binding or
+property produced it. Opaque identities still require a world observation. -/
+def intrinsicType? : String → Option TypeofTag
+  | "%Number%" | "%String%" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
+  | IntrinsicName.array | Array.isArrayHandle | IntrinsicName.regExp
+  | IntrinsicName.function | IntrinsicName.object | Object.createHandle
+  | Object.definePropertiesHandle | Object.definePropertyHandle | Object.freezeHandle | Object.hasOwnHandle
+  | Object.getOwnPropertyDescriptorsHandle | Object.getOwnPropertyNamesHandle
+  | Object.getOwnPropertySymbolsHandle | IntrinsicName.reflectOwnKeys
+  | Object.isExtensibleHandle | Object.isFrozenHandle | Object.isSealedHandle
+  | Object.preventExtensionsHandle | Object.sealHandle
+  | IntrinsicName.reflectIsExtensible | IntrinsicName.reflectPreventExtensions
+  | "%Set.prototype.add%" | "%Set.prototype.has%"
+  | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
+  | IntrinsicName.math | IntrinsicName.reflect => some .object
+  | id => if staticFunctionIdentities.contains id then some .function
+    else (CollectionKind.ofHostHandle? id).map fun _ => .function
+
+def isIntrinsicFunction (name : String) : Bool :=
+  decide (intrinsicType? name = some .function)
+
 def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) : Except Abort Bool :=
   match v with
   | .undef | .null => pure false
@@ -24,6 +51,7 @@ def toBoolean (v : Val) (hostObject : String → Option HostObjectIdentity := fu
   | .str s => pure (!s.isEmpty)
   | .symbol _ | .obj _ | .error .. => pure true
   | .host name =>
+    if isIntrinsicFunction name then pure true else
     match hostObject name with
     | some object => pure (!object.htmlDda)
     | none => inspectsHost name

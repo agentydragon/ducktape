@@ -9,6 +9,7 @@ go_library(
         "handler.go",
         "notices.go",
         "routes.go",
+        "seen.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/threads",
     deps = [

@@ -46,6 +46,11 @@ service AppService {
   // Paginated acknowledgements of Dispatcher receipts or History failures for Delivery history.
   rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse);
 
+  // Private titles and read positions for the authenticated operator's authored conversations.
+  rpc WatchOperatorThreadStates(WatchOperatorThreadStatesRequest) returns (stream WatchOperatorThreadStatesResponse);
+  rpc SetThreadTitle(SetThreadTitleRequest) returns (SetThreadTitleResponse);
+  rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
+
   // Private composer drafts for the authenticated operator.
   // Presence only: the sidebar never needs the contents of another Session's drafts.
   // Initial and subsequent invalidations scoped to the authenticated operator.
@@ -261,6 +266,38 @@ message CreateSessionRequest {
 message CreateSessionResponse {
   agentplane.runner_gateway.dispatcher.Session session = 1;
 }
+
+message WatchOperatorThreadStatesRequest {}
+
+// A fresh snapshot on each connection, then changed rows. No removals: clearing
+// a title upserts the same row. Even an empty snapshot ends with caught_up.
+message WatchOperatorThreadStatesResponse {
+  oneof frame {
+    OperatorThreadState upsert = 1;
+    google.protobuf.Empty caught_up = 2;
+    google.protobuf.Empty reconnect_required = 3;
+  }
+}
+
+// Private state for one Thread. The app derives the operator from the authenticated request.
+message OperatorThreadState {
+  string thread_id = 1;
+  int64 seen_change = 2;
+  string title = 3;
+}
+
+message SetThreadTitleRequest {
+  string thread_id = 1;
+  string title = 2; // Empty clears this operator's title.
+}
+message SetThreadTitleResponse {
+}
+
+message MarkThreadSeenRequest {
+  string thread_id = 1;
+  int64 seen_change = 2; // Thread.last_change at the rendered checkpoint.
+}
+message MarkThreadSeenResponse {}
 
 // A draft is a visible revision. Editing it replaces that revision; two edits from the same
 // revision leave two visible successors. A tab opening a draft pins the revision it saw.

@@ -154,6 +154,7 @@ lean_library(
     srcs = ["ModuleFiles.lean"],
     import_prefix = "SplitPlan",
     module_system = True,
+    native_srcs = ["promote.c"],
     private_deps = ["//devinfra/js/debundle/estree:map"],
     deps = [
         ":module_path",
@@ -164,6 +165,14 @@ lean_library(
         "//devinfra/js/debundle/estree:units",
         "//devinfra/js/debundle/native_js:input",
     ],
+)
+
+executable_test(
+    name = "module_files_test",
+    src = "ModuleFilesTest.lean",
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [":module_files"],
 )
 
 lean_library(

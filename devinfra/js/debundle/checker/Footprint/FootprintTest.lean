@@ -84,7 +84,25 @@ private def checkRegExpSource : IO Unit := do
     | throw (IO.userError "cannot replace RegExp source")
   check replaced true
 
+/-- With no prototypes, six descriptor fields need one set of three guarded
+walks each. Repeating the search for the present fields exceeds this budget. -/
+private def checkDescriptorBudget : IO Unit := do
+  let initial := { initialState World.probe 1 [] with region := 1 }
+  let .ok target s := alloc { proto := none, props := [] } initial
+    | throw (IO.userError "cannot allocate target")
+  let .ok desc t := alloc { proto := none, props := [
+      ("value", .data (.num 7) true true true), ("writable", .data (.bool true) true true true)] } s
+    | throw (IO.userError "cannot allocate descriptor")
+  let search := Footprint.defineProperty? (s := Footprint.Probe.of t) 10 (fun _ _ _ _ => failure)
+    [.obj target, .str "v", .obj desc]
+  let some result := search.run' 18 | throw (IO.userError "repeated descriptor lookup")
+  let after := (Footprint.Probe.of t).runAll result.edits
+  let some (.data (.num value) true false false) := (after.objAt target).bind (fun o => o.props.lookup (.str "v"))
+    | throw (IO.userError "missing descriptor write")
+  unless value == 7 do throw (IO.userError "wrong descriptor value")
+
 public def main : IO Unit := do
+  checkDescriptorBudget
   checkRegExpSource
   checkIteratorGuards
   let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) (ps : List HostPromise := []) := do
@@ -127,6 +145,16 @@ public def main : IO Unit := do
   check "read after a caught getter throw" .keep
     [counter, getter (.throw (.num 2)), .tryCatch getV none (.block []), seen]
   check "getter reaching the host" .opaque [counter, getter (.ret (host)), getV, seen]
+  let define (body : List Stmt) := Expr.prim .defineProperty [.var "box", .str "v",
+    .obj [.proto (.obj [.getter (.str "enumerable") (.mk (.fixed "get enumerable") .method false [] body none)]),
+      .init (.str "value") (.num 0)]]
+  let changed := define [.expr (.assign (.member .this (.str "value")) (.num 7)), .ret (.bool true)]
+  unless (← lastSummary [box, .ite (.binary .strictEq (.get changed (.str "v")) (.num 7))
+      (.block []) (.throw .undef)]) matches some (some false) do
+    throw (IO.userError "inherited getter must change the receiver before the value field is read")
+  check "descriptor getter throws after a write" .keep
+    [counter, box, .tryCatch (.expr (define [assign 1, .throw .undef])) none (.block []), seen]
+  check "descriptor getter reaching the host" .opaque [box, .expr (define [.ret (host)]), label]
   let makeInstance (name : Name) := const "instance" (.new (.var name) [])
   check "static block" .swap [counter, base [block [assign 1]], label]
   check "static block writes a captured binding" .keep [counter, base [block [assign 1]], seen]
@@ -340,6 +368,18 @@ public def main : IO Unit := do
     check s!"typeof {name}" (if answered then .swap else .opaque) [const "kind" (.prim (.globalTypeof name) []), label]
       (ps := ps)
   check "typeof of an absent global after a host call" .opaque [start, kind, label] (ps := absent)
+  let fallback (x : Expr) := const "chosen" (.logical .or x (host []))
+  for (owner, key) in [("Object", "hasOwn"), ("Array", "isArray")] do
+    let choose := fallback (member owner key)
+    check s!"{owner}.{key} skips fallback" .swap [choose, label] (ps := [.ecmascript])
+    check s!"{owner}.{key} without a promise" .opaque [choose, label]
+    check s!"{owner}.{key} after host effects" .opaque [start, choose, label] (ps := [.ecmascript])
+    let write := Stmt.expr (.assign (.member (global owner) (.str key)) (.bool false))
+    check s!"{owner}.{key} after overwrite" .opaque [write, choose, label] (ps := [.ecmascript])
+    let both := const "both" (.logical .and (member owner key) (host []))
+    check s!"{owner}.{key} evaluates right operand of &&" .opaque [both, label] (ps := [.ecmascript])
+  check "opaque host function" .opaque [fallback (.host "external"), label]
+  check "HTMLDDA" .opaque [fallback (.host "document.all"), label]
   let realm := const "realm" (global "Math")
   check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]
     (ps := promises)

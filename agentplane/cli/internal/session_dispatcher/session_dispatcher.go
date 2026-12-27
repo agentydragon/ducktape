@@ -288,6 +288,9 @@ func (a *commands) getDispatchCommand() *cobra.Command {
 	}
 }
 
+// TODO: Align cancel-input with the CancelInput Action: require the Session ID and
+// command ID so the Dispatcher checks both ownership and command kind. Reserve the
+// broader CancelDispatch RPC for explicitly cancelling arbitrary dispatches.
 func (a *commands) cancelInputCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "cancel-input COMMAND_ID",

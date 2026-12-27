@@ -21,6 +21,10 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	httpapi.RegisterUnary(server, apppb.AppService_AcknowledgeCommandNotice_FullMethodName, h.AcknowledgeCommandNotice, true)
 	httpapi.RegisterUnary(server, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName, h.BatchGetCommandNoticeAcknowledgements, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, h.ListCommandNoticeAcknowledgements, true)
+	const threadStates = apppb.AppService_WatchOperatorThreadStates_FullMethodName
+	server.RegisterRawRoute("POST /upstream/app"+threadStates, connect.NewServerStreamHandler(threadStates, h.watchOperatorThreadStates), true)
+	httpapi.RegisterUnary(server, apppb.AppService_MarkThreadSeen_FullMethodName, h.MarkThreadSeen, true)
+	httpapi.RegisterUnary(server, apppb.AppService_SetThreadTitle_FullMethodName, h.SetThreadTitle, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListDraftThreads_FullMethodName, h.ListDraftThreads, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListThreadDrafts_FullMethodName, h.ListThreadDrafts, true)
 	httpapi.RegisterUnary(server, apppb.AppService_WriteThreadDraft_FullMethodName, h.WriteThreadDraft, true)
@@ -90,7 +94,7 @@ func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[appp
 	if err != nil {
 		return httpapi.ConnectError(err)
 	}
-	key := threadstore.DraftAccountKey(op)
+	key := threadstore.OperatorKey(op)
 	if a := request.Msg.GetAttachment(); a != nil {
 		scope, _, err := h.draftScope(ctx, a)
 		if err != nil {
@@ -118,6 +122,52 @@ func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[appp
 			return ctx.Err()
 		case <-h.drainDone:
 			return nil
+		case <-changes:
+		}
+	}
+}
+
+func (h *Handler) watchOperatorThreadStates(ctx context.Context, _ *connect.Request[apppb.WatchOperatorThreadStatesRequest], stream *connect.ServerStream[apppb.WatchOperatorThreadStatesResponse]) error {
+	op, err := verifiedOperator(ctx)
+	if err != nil {
+		return httpapi.ConnectError(err)
+	}
+	if h.updates == nil {
+		return httpapi.ConnectError(status.Error(codes.Unavailable, "Operator thread state changes unavailable"))
+	}
+	// Subscribe before the snapshot so commits during the read wake the next pass.
+	changes, stop, err := h.updates.SubscribeKey(threadstore.OperatorThreadStateChannel, threadstore.OperatorKey(op))
+	if err != nil {
+		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Subscribe to Operator thread state", err))
+	}
+	defer stop()
+	var shown map[string]threadstore.OperatorThreadState
+	for {
+		if !h.updates.Connected() {
+			return httpapi.ConnectError(status.Error(codes.Unavailable, "Operator thread state listener disconnected"))
+		}
+		threadStates, err := h.store.OperatorThreadStates(ctx, op)
+		if err != nil {
+			return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Read Operator thread state", err))
+		}
+		for id, state := range threadStates {
+			if prev, ok := shown[id]; ok && prev == state {
+				continue
+			}
+			row := &apppb.OperatorThreadState{ThreadId: id, SeenChange: state.SeenChange, Title: state.Title}
+			if err := stream.Send(&apppb.WatchOperatorThreadStatesResponse{Frame: &apppb.WatchOperatorThreadStatesResponse_Upsert{Upsert: row}}); err != nil {
+				return err
+			}
+		}
+		shown = threadStates
+		if err := stream.Send(&apppb.WatchOperatorThreadStatesResponse{Frame: &apppb.WatchOperatorThreadStatesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-h.drainDone:
+			return stream.Send(&apppb.WatchOperatorThreadStatesResponse{Frame: &apppb.WatchOperatorThreadStatesResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
 		case <-changes:
 		}
 	}

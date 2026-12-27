@@ -8,7 +8,11 @@ def _actions(ctx):
         fail("expected one service proto")
     out = ctx.actions.declare_file(ctx.label.name + ".go")
     roots = ["-I" + r for r in info.transitive_proto_path.to_list() if r != "."]
-    mappings = [
+
+    # The service proto's Go package comes from its go_proto_library, not a `go_package` option: buf
+    # lint wants one `go_package` per proto package, and Bazel splits some proto packages across Go
+    # packages.
+    mappings = ["M{}={}".format(info.direct_sources[0].path, ctx.attr.importpath)] + [
         "M{}={}".format(src.path, src.path)
         for src in info.transitive_sources.to_list()
         if not src.path.startswith("external/") and src not in info.direct_sources
@@ -32,6 +36,8 @@ def _actions(ctx):
 action_bindings = rule(
     implementation = _actions,
     attrs = {
+        # The `importpath` of the service proto's go_proto_library.
+        "importpath": attr.string(mandatory = True),
         "proto": attr.label(providers = [ProtoInfo], mandatory = True),
         "_plugin": attr.label(default = Label(":protoc_gen_actions"), executable = True, cfg = "exec"),
         "_protoc": attr.label(default = Label("//devinfra/python:protoc"), executable = True, cfg = "exec"),

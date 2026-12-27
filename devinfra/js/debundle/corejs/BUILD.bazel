@@ -594,7 +594,7 @@ lean_library(
     srcs = ["Runtime/ECMAScript/Array/Sequence.lean"],
     import_prefix = "CoreJS",
     module_system = True,
-    deps = [":runtime_dispatch"],
+    deps = [":runtime_ecmascript_length_of_array_like"],
 )
 
 lean_library(
@@ -1384,6 +1384,12 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [
+        ":runtime_ecmascript_array_prototype",
+        ":runtime_ecmascript_collections_intrinsics",
+        ":runtime_ecmascript_error",
+        ":runtime_ecmascript_object_prototype",
+        ":runtime_ecmascript_promise_intrinsics",
+        ":runtime_host_call_interaction",
         ":state",
         ":value_number",
     ],
@@ -1427,13 +1433,7 @@ lean_library(
     module_system = True,
     deps = [
         ":runtime_coercion",
-        ":runtime_ecmascript_array_prototype",
         ":runtime_ecmascript_bigint",
-        ":runtime_ecmascript_collections_intrinsics",
-        ":runtime_ecmascript_error",
-        ":runtime_ecmascript_object_prototype",
-        ":runtime_ecmascript_promise_intrinsics",
-        ":runtime_host_call_interaction",
     ],
 )
 

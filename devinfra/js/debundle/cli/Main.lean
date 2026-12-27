@@ -1,5 +1,6 @@
 module
 
+import Cli.Application.Publish
 import Cli.Application.RunAuthored
 import Cli.Application.RunLog
 import Cli.Args
@@ -173,10 +174,10 @@ private def runOne (flagged : Flags) (args : List String)
             ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++
           (if hostEntries.isEmpty then [] else [("hostEntries", .arr (hostEntries.map (·.toJson)).toArray)]) ++ reference.toList.map (("reference", ·))
     return fields
-  let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
+  let finish {physical} (done : Completion guarantees.toCheckContext physical) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let scope := if physical then "files" else "ast"
-    let fields := extra ++ [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
+    let fields := [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
         !SplitPlan.hostModuleName name)),
       ("scope", .str scope), ("presentation", .str "common_display")]
     let fields := if guarantees.goal == .equivalence then fields else
@@ -230,7 +231,7 @@ private def runOne (flagged : Flags) (args : List String)
       match done with
       | some result =>
         Runtime.forget result
-        return ← finish result []
+        return ← finish result
       | none =>
         emit (verdict "provisional" (← report [("scope", .str (if selectorsOnly then "selectors" else "layout"))]))
         return 0
@@ -268,16 +269,14 @@ private def runOne (flagged : Flags) (args : List String)
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
         let ⟨_, graph, _, _, _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
+        IO.ofExcept (checkImportDepth graph.val.checked.program flagged.maxImportDepth)
         return ⟨graph.val.checked.program, nofun, fun strict =>
           ⟨guarantees.toCheckContext.normalStartup, .ast graph (graph.property strict)⟩⟩
       | some path => do
         let out ← IO.ofExcept (outputDirectory path)
         runSource host (← EntryFile.locate sourcePath flagged.graphRoot) out work requests standIns keepGoing
           flagged.maxImportDepth refusal guarantees record
-    let single := match requests with
-      | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
-      | _ => []
-    finish done single
+    finish done
   catch e =>
     if (← refusal.get).isNone then
       guarantees.finding "refusal" (Json.mkObj [("reason", .str e.toString)])

@@ -16,7 +16,9 @@ Flags come first. The binary is `//devinfra/js/debundle`; run it with `bb run "/
 rule is [`lean_debundle`](materialize.bzl).
 
 `OUT` must be a new path. Debundle writes to a staging directory, parses the staged files again, checks that they mean the
-program that it proved equal, and only then renames the directory to `OUT`. A refusal leaves no output. Untouched
+program that it proved equal, and only then renames the directory to `OUT`. Publication fails if `OUT` already exists,
+even if another process created an empty directory during verification. The filesystem must support an atomic
+no-replace rename. Debundle removes its staging directory on failure and leaves the existing path alone. Untouched
 modules are copied byte for byte. Changed statements keep their source text, apart from renames and rebased
 `import()` paths.
 
@@ -382,7 +384,8 @@ entry's list `[b, a]` enters at `b`, whose first import is `a`, so `a` runs firs
 on the linker's stack at once. A cycle of N modules in a chosen order
 [needs depth N or more](../docs/import_cycles.md#depth).
 
-`--max-import-depth N` refuses a deeper output and names the deepest chain. It is off by default. Measured for a cyclic
+`--max-import-depth N` checks the final graph in both file and annotated AST mode. It refuses a deeper graph
+and names the deepest chain. It is off by default. Measured for a cyclic
 chain ([probe](../debug/module_depth/)):
 
 | Host                         | Passes | Throws `RangeError` |

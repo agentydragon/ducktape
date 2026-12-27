@@ -706,6 +706,27 @@ async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneF
     await view.capture()
 
 
+async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app("/threads")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    unread = sidebar.get_by_role("img", name="Unread changes")
+    await expect(unread).to_be_visible()
+    await view.capture(name="unread-thread", target=sidebar)
+    await sidebar.get_by_role("link", name=re.compile("public-coder")).click()
+    await expect(unread).to_have_count(0)
+    title = page.get_by_role("textbox", name="Thread name", exact=True)
+    await title.fill("WAL investigation")
+    await title.press("Enter")
+    await expect(sidebar.get_by_role("link", name=re.compile("WAL investigation"))).to_be_visible()
+    await expect(unread).to_have_count(0)
+    await title.fill("Discard this change")
+    await title.press("Escape")
+    await expect(title).to_have_value("WAL investigation")
+    await view.capture(name="named-thread")
+
+
 async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
