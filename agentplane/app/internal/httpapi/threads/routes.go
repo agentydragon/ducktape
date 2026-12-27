@@ -21,8 +21,8 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	httpapi.RegisterUnary(server, apppb.AppService_AcknowledgeCommandNotice_FullMethodName, h.AcknowledgeCommandNotice, true)
 	httpapi.RegisterUnary(server, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName, h.BatchGetCommandNoticeAcknowledgements, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, h.ListCommandNoticeAcknowledgements, true)
-	const preferences = apppb.AppService_WatchThreadPreferences_FullMethodName
-	server.RegisterRawRoute("POST /upstream/app"+preferences, connect.NewServerStreamHandler(preferences, h.watchPreferences), true)
+	const threadStates = apppb.AppService_WatchOperatorThreadStates_FullMethodName
+	server.RegisterRawRoute("POST /upstream/app"+threadStates, connect.NewServerStreamHandler(threadStates, h.watchOperatorThreadStates), true)
 	httpapi.RegisterUnary(server, apppb.AppService_MarkThreadSeen_FullMethodName, h.MarkThreadSeen, true)
 	httpapi.RegisterUnary(server, apppb.AppService_SetThreadTitle_FullMethodName, h.SetThreadTitle, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListDraftThreads_FullMethodName, h.ListDraftThreads, true)
@@ -127,47 +127,47 @@ func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[appp
 	}
 }
 
-func (h *Handler) watchPreferences(ctx context.Context, _ *connect.Request[apppb.WatchThreadPreferencesRequest], stream *connect.ServerStream[apppb.WatchThreadPreferencesResponse]) error {
+func (h *Handler) watchOperatorThreadStates(ctx context.Context, _ *connect.Request[apppb.WatchOperatorThreadStatesRequest], stream *connect.ServerStream[apppb.WatchOperatorThreadStatesResponse]) error {
 	op, err := verifiedOperator(ctx)
 	if err != nil {
 		return httpapi.ConnectError(err)
 	}
 	if h.updates == nil {
-		return httpapi.ConnectError(status.Error(codes.Unavailable, "Thread preference changes unavailable"))
+		return httpapi.ConnectError(status.Error(codes.Unavailable, "Operator thread state changes unavailable"))
 	}
 	// Subscribe before the snapshot so commits during the read wake the next pass.
-	changes, stop, err := h.updates.SubscribeKey(threadstore.PreferenceChannel, threadstore.OperatorKey(op))
+	changes, stop, err := h.updates.SubscribeKey(threadstore.OperatorThreadStateChannel, threadstore.OperatorKey(op))
 	if err != nil {
-		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Subscribe to Thread preferences", err))
+		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Subscribe to Operator thread state", err))
 	}
 	defer stop()
-	var shown map[string]threadstore.ThreadPreference
+	var shown map[string]threadstore.OperatorThreadState
 	for {
 		if !h.updates.Connected() {
-			return httpapi.ConnectError(status.Error(codes.Unavailable, "Thread preference listener disconnected"))
+			return httpapi.ConnectError(status.Error(codes.Unavailable, "Operator thread state listener disconnected"))
 		}
-		prefs, err := h.store.ThreadPreferences(ctx, op)
+		threadStates, err := h.store.OperatorThreadStates(ctx, op)
 		if err != nil {
-			return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Read Thread preferences", err))
+			return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Read Operator thread state", err))
 		}
-		for id, pref := range prefs {
-			if prev, ok := shown[id]; ok && prev == pref {
+		for id, state := range threadStates {
+			if prev, ok := shown[id]; ok && prev == state {
 				continue
 			}
-			row := &apppb.ThreadPreference{ThreadId: id, SeenChange: pref.SeenChange, Title: pref.Title}
-			if err := stream.Send(&apppb.WatchThreadPreferencesResponse{Frame: &apppb.WatchThreadPreferencesResponse_Upsert{Upsert: row}}); err != nil {
+			row := &apppb.OperatorThreadState{ThreadId: id, SeenChange: state.SeenChange, Title: state.Title}
+			if err := stream.Send(&apppb.WatchOperatorThreadStatesResponse{Frame: &apppb.WatchOperatorThreadStatesResponse_Upsert{Upsert: row}}); err != nil {
 				return err
 			}
 		}
-		shown = prefs
-		if err := stream.Send(&apppb.WatchThreadPreferencesResponse{Frame: &apppb.WatchThreadPreferencesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
+		shown = threadStates
+		if err := stream.Send(&apppb.WatchOperatorThreadStatesResponse{Frame: &apppb.WatchOperatorThreadStatesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-h.drainDone:
-			return stream.Send(&apppb.WatchThreadPreferencesResponse{Frame: &apppb.WatchThreadPreferencesResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
+			return stream.Send(&apppb.WatchOperatorThreadStatesResponse{Frame: &apppb.WatchOperatorThreadStatesResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
 		case <-changes:
 		}
 	}

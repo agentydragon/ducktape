@@ -1,5 +1,5 @@
 -- +goose Up
-CREATE TABLE authored_thread_preference (
+CREATE TABLE operator_thread_state (
     operator_issuer text NOT NULL,
     operator_subject text NOT NULL,
     thread_id uuid NOT NULL,
@@ -18,9 +18,9 @@ CREATE TABLE authored_thread_title_revision (
     recorded_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (operator_issuer, operator_subject, thread_id, revision),
     FOREIGN KEY (operator_issuer, operator_subject, thread_id)
-        REFERENCES authored_thread_preference ON DELETE CASCADE
+        REFERENCES operator_thread_state ON DELETE CASCADE
 );
 
 -- +goose Down
 DROP TABLE authored_thread_title_revision;
-DROP TABLE authored_thread_preference;
+DROP TABLE operator_thread_state;

@@ -39,7 +39,7 @@ import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
-import { useThreadPreferences } from "./thread_preferences";
+import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredThreadsLive } from "./live";
 import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
 import { ThreadStatusIndicator } from "./thread_status_indicator";
@@ -128,10 +128,10 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     getNextPageParam: (page) => (page.length === THREAD_PAGE_SIZE ? page.at(-1)?.thread.threadId : undefined),
   });
   const items = data?.pages.flat() ?? [];
-  const { rows: preferences, status } = useThreadPreferences();
+  const { rows: threadStates, status } = useOperatorThreadStates();
   function unread(thread: Thread) {
-    const change = preferences?.get(thread.threadId)?.seenChange ?? 0n;
-    return preferences !== null && change < thread.lastChange ? (
+    const change = threadStates?.get(thread.threadId)?.seenChange ?? 0n;
+    return threadStates !== null && change < thread.lastChange ? (
       <span role="img" aria-label="Unread changes" className="authored-unread" />
     ) : null;
   }
@@ -174,7 +174,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     <>
       {items
         .filter(({ thread, preview }) =>
-          [thread.threadId, preferences?.get(thread.threadId)?.title, thread.agent?.name, preview]
+          [thread.threadId, threadStates?.get(thread.threadId)?.title, thread.agent?.name, preview]
             .join(" ")
             .toLowerCase()
             .includes(search.toLowerCase().trim())
@@ -196,7 +196,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
               {indicators(thread.threadId)}
               <div className="agentplane-thread-list-row-text">
                 <span className="agentplane-thread-list-row-name">
-                  {preferences?.get(thread.threadId)?.title ||
+                  {threadStates?.get(thread.threadId)?.title ||
                     `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
                 </span>
                 <Text component="div" c="dimmed" w="100%">
@@ -210,7 +210,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 {unread(thread)}
                 {indicators(thread.threadId)}
                 <Anchor component={Link} to={"/threads/" + thread.threadId}>
-                  {preferences?.get(thread.threadId)?.title ||
+                  {threadStates?.get(thread.threadId)?.title ||
                     `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
                 </Anchor>
               </Group>
@@ -250,7 +250,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     </>
   );
   const results =
-    status && preferences && status.standing !== "current" ? <LastSeen status={status}>{rows}</LastSeen> : rows;
+    status && threadStates && status.standing !== "current" ? <LastSeen status={status}>{rows}</LastSeen> : rows;
   return compact ? (
     <div className="agentplane-thread-list">
       <div className="agentplane-thread-list-filters">
@@ -460,7 +460,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     });
   }, [id, limit, ready]);
 
-  const preferences = useThreadPreferences();
+  const threadStates = useOperatorThreadStates();
   const changeTitle = itemMutation("authored-thread", id, "rename", "Rename Thread");
   const rename = useMutation({
     ...changeTitle,
@@ -514,10 +514,10 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           <InlineName
             className="agentplane-thread-title-name"
             label="Thread name"
-            name={preferences.rows?.get(id)?.title || null}
+            name={threadStates.rows?.get(id)?.title || null}
             placeholder={thread?.agent?.name || "Thread"}
             maxLength={200}
-            disabled={!thread || !preferences.current}
+            disabled={!thread || !threadStates.current}
             mark={<PendingMark mutationKey={changeTitle.mutationKey} />}
             onCommit={(name) => rename.mutate(name)}
           />

@@ -47,7 +47,7 @@ service AppService {
   rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse);
 
   // Private titles and read positions for the authenticated operator's authored conversations.
-  rpc WatchThreadPreferences(WatchThreadPreferencesRequest) returns (stream WatchThreadPreferencesResponse);
+  rpc WatchOperatorThreadStates(WatchOperatorThreadStatesRequest) returns (stream WatchOperatorThreadStatesResponse);
   rpc SetThreadTitle(SetThreadTitleRequest) returns (SetThreadTitleResponse);
   rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
 
@@ -267,19 +267,20 @@ message CreateSessionResponse {
   agentplane.runner_gateway.dispatcher.Session session = 1;
 }
 
-message WatchThreadPreferencesRequest {}
+message WatchOperatorThreadStatesRequest {}
 
 // A fresh snapshot on each connection, then changed rows. No removals: clearing
 // a title upserts the same row. Even an empty snapshot ends with caught_up.
-message WatchThreadPreferencesResponse {
+message WatchOperatorThreadStatesResponse {
   oneof frame {
-    ThreadPreference upsert = 1;
+    OperatorThreadState upsert = 1;
     google.protobuf.Empty caught_up = 2;
     google.protobuf.Empty reconnect_required = 3;
   }
 }
 
-message ThreadPreference {
+// Private state for one Thread. The app derives the operator from the authenticated request.
+message OperatorThreadState {
   string thread_id = 1;
   int64 seen_change = 2;
   string title = 3;

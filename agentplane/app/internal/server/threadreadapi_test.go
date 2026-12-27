@@ -28,7 +28,7 @@ import (
 type threadReadStoreFake struct {
 	threadhttp.NoticeStore
 	threadhttp.DraftStore
-	threadhttp.PreferenceStore
+	threadhttp.OperatorThreadStateStore
 	mu sync.Mutex
 	// rows are in listing order, newest first.
 	rows []threads.Thread
@@ -318,7 +318,7 @@ func TestOperatorPreferencesRequireBrowserLogin(t *testing.T) {
 	handler := server.Handler(fixture.Auth)
 	for _, procedure := range []string{
 		apppb.AppService_AcknowledgeCommandNotice_FullMethodName, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName,
-		apppb.AppService_WatchThreadPreferences_FullMethodName, apppb.AppService_MarkThreadSeen_FullMethodName, apppb.AppService_SetThreadTitle_FullMethodName,
+		apppb.AppService_WatchOperatorThreadStates_FullMethodName, apppb.AppService_MarkThreadSeen_FullMethodName, apppb.AppService_SetThreadTitle_FullMethodName,
 		apppb.AppService_ListDraftThreads_FullMethodName, apppb.AppService_ListThreadDrafts_FullMethodName, apppb.AppService_WriteThreadDraft_FullMethodName,
 	} {
 		for _, authorized := range []bool{false, true} {

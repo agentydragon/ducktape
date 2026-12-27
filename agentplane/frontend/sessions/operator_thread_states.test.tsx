@@ -4,18 +4,18 @@ import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted } from "../../../util/frontend/testing/react";
 import {
-  WatchThreadPreferencesResponseSchema,
-  type WatchThreadPreferencesResponse,
+  WatchOperatorThreadStatesResponseSchema,
+  type WatchOperatorThreadStatesResponse,
 } from "../../app/api/app_service_pb";
 import { mountWithTopbar } from "../testing/topbar";
 import type * as ConnectModule from "../transport/connect";
 import type { CollectionWatchHandlers } from "../transport/watch_collection";
-import { ThreadPreferencesProvider, useThreadPreferences } from "./thread_preferences";
+import { OperatorThreadStatesProvider, useOperatorThreadStates } from "./operator_thread_states";
 
-const watches = vi.hoisted(() => [] as CollectionWatchHandlers<WatchThreadPreferencesResponse>[]);
+const watches = vi.hoisted(() => [] as CollectionWatchHandlers<WatchOperatorThreadStatesResponse>[]);
 vi.mock("../transport/connect", async (importOriginal) => ({
   ...(await importOriginal<typeof ConnectModule>()),
-  followConnect: (_open: unknown, handlers: CollectionWatchHandlers<WatchThreadPreferencesResponse>) => {
+  followConnect: (_open: unknown, handlers: CollectionWatchHandlers<WatchOperatorThreadStatesResponse>) => {
     watches.push(handlers);
     return () => {};
   },
@@ -23,7 +23,7 @@ vi.mock("../transport/connect", async (importOriginal) => ({
 afterEach(cleanupMounted);
 
 function Title() {
-  const { rows, current } = useThreadPreferences();
+  const { rows, current } = useOperatorThreadStates();
   return (
     <output>
       {current ? "live" : "waiting"}:{rows?.get("demo")?.title}
@@ -33,10 +33,10 @@ function Title() {
 
 it("shares a watch and keeps the last complete title through partial reconnects", async () => {
   const { container } = await mountWithTopbar(
-    <ThreadPreferencesProvider>
+    <OperatorThreadStatesProvider>
       <Title />
       <Title />
-    </ThreadPreferencesProvider>
+    </OperatorThreadStatesProvider>
   );
   expect(watches).toHaveLength(1);
   const watch = watches[0]!;
@@ -46,11 +46,15 @@ it("shares a watch and keeps the last complete title through partial reconnects"
       watch.onOpen();
       watch.onConnection({ phase: "live", since: 0 });
       watch.onFrame(
-        create(WatchThreadPreferencesResponseSchema, { frame: { case: "upsert", value: { threadId: "demo", title } } })
+        create(WatchOperatorThreadStatesResponseSchema, {
+          frame: { case: "upsert", value: { threadId: "demo", title } },
+        })
       );
     });
   const checkpoint = () =>
-    act(() => watch.onFrame(create(WatchThreadPreferencesResponseSchema, { frame: { case: "caughtUp", value: {} } })));
+    act(() =>
+      watch.onFrame(create(WatchOperatorThreadStatesResponseSchema, { frame: { case: "caughtUp", value: {} } }))
+    );
   opening("Before");
   checkpoint();
   expect(titles()).toEqual(["live:Before", "live:Before"]);

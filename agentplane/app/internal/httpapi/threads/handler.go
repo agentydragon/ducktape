@@ -22,9 +22,9 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-type PreferenceStore interface {
+type OperatorThreadStateStore interface {
 	AdvanceThreadSeen(context.Context, threadstore.OperatorScope, int64) error
-	ThreadPreferences(context.Context, threadstore.Operator) (map[string]threadstore.ThreadPreference, error)
+	OperatorThreadStates(context.Context, threadstore.Operator) (map[string]threadstore.OperatorThreadState, error)
 	SetThreadTitle(context.Context, threadstore.OperatorScope, string) error
 }
 
@@ -32,7 +32,7 @@ type PreferenceStore interface {
 type Store interface {
 	NoticeStore
 	DraftStore
-	PreferenceStore
+	OperatorThreadStateStore
 	GetThread(context.Context, uuid.UUID) (*threadstore.Thread, error)
 	ListPage(context.Context, int, *threadstore.PageCursor) (threadstore.Page, error)
 	Rename(context.Context, uuid.UUID, *string) (threadstore.Thread, error)

@@ -1,17 +1,17 @@
 -- name: AdvanceThreadSeen :execrows
-INSERT INTO authored_thread_preference (operator_issuer, operator_subject, thread_id, seen_change)
+INSERT INTO operator_thread_state (operator_issuer, operator_subject, thread_id, seen_change)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (operator_issuer, operator_subject, thread_id) DO UPDATE
 SET seen_change = EXCLUDED.seen_change
-WHERE authored_thread_preference.seen_change < EXCLUDED.seen_change;
+WHERE operator_thread_state.seen_change < EXCLUDED.seen_change;
 
--- name: ThreadPreferences :many
-SELECT thread_id, seen_change, title FROM authored_thread_preference
+-- name: OperatorThreadStates :many
+SELECT thread_id, seen_change, title FROM operator_thread_state
 WHERE operator_issuer = $1 AND operator_subject = $2;
 
 -- name: SetThreadTitle :execrows
 WITH renamed AS (
-    INSERT INTO authored_thread_preference AS p (operator_issuer, operator_subject, thread_id, title, title_revision)
+    INSERT INTO operator_thread_state AS p (operator_issuer, operator_subject, thread_id, title, title_revision)
     VALUES ($1, $2, $3, $4, 1)
     ON CONFLICT (operator_issuer, operator_subject, thread_id) DO UPDATE
     SET title = EXCLUDED.title, title_revision = p.title_revision + 1

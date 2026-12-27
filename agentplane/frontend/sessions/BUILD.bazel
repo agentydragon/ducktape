@@ -1305,10 +1305,10 @@ agentplane_vitest_test(
 )
 
 agentplane_vitest_test(
-    name = "thread_preferences_test",
-    srcs = ["thread_preferences.test.tsx"],
+    name = "operator_thread_states_test",
+    srcs = ["operator_thread_states.test.tsx"],
     deps = [
-        ":thread_preferences",
+        ":operator_thread_states",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -1322,8 +1322,8 @@ agentplane_vitest_test(
 )
 
 ts_library(
-    name = "thread_preferences",
-    srcs = ["thread_preferences.tsx"],
+    name = "operator_thread_states",
+    srcs = ["operator_thread_states.tsx"],
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@types/react",
@@ -1347,7 +1347,7 @@ ts_library(
         ":composer",
         ":composer_drafts",
         ":live",
-        ":thread_preferences",
+        ":operator_thread_states",
         ":thread_status",
         ":thread_status_indicator",
         ":thread_title_css",
