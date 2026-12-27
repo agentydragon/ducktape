@@ -41,6 +41,6 @@ export function threadDocumentTitle(
   threadId: string,
   status: ThreadTabTitleStatus
 ): string {
-  const identity = name?.trim() || `Thread ${threadId.slice(0, 8)}`;
+  const identity = name?.trim() || `Session ${threadId.slice(0, 8)}`;
   return `${status.closed ? "□ " : ""}${THREAD_STATUS_MARKS[status.kind].glyph} ${identity} · ${status.tabLabel} — ${DEFAULT_APP_TITLE}`;
 }

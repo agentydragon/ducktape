@@ -84,7 +84,7 @@ async function render() {
 }
 
 function home(): HTMLElement {
-  const found = container.querySelector<HTMLElement>('section[aria-label="Sandboxes and threads"]');
+  const found = container.querySelector<HTMLElement>('section[aria-label="Sandboxes and sessions"]');
   if (!found) throw new Error("missing Home");
   return found;
 }
@@ -104,7 +104,7 @@ function row(scope: HTMLElement, name: string): HTMLElement {
 }
 
 function searchBox(scope: HTMLElement): HTMLInputElement {
-  const found = scope.querySelector('input[aria-label="Search threads"]');
+  const found = scope.querySelector('input[aria-label="Search sessions"]');
   if (!(found instanceof HTMLInputElement)) throw new Error("missing search box");
   return found;
 }

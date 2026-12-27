@@ -21,7 +21,7 @@ export function sentence(value: string): string {
 
 export function SessionLink({ id, label = "Open Session" }: { id: string; label?: string }): ReactNode {
   return (
-    <Anchor component={Link} to={`/threads/${encodeURIComponent(id)}`} size="sm" style={{ overflowWrap: "anywhere" }}>
+    <Anchor component={Link} to={`/sessions/${encodeURIComponent(id)}`} size="sm" style={{ overflowWrap: "anywhere" }}>
       {label}
     </Anchor>
   );

@@ -107,9 +107,9 @@ async def test_delete_dialog_shows_the_dry_run_refusal(
 async def test_session_form_shows_the_selected_environment_identity(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.bind_sandbox_identity("ready-sandbox", "sandbox-policy-identity")
     await app.mount_app("/sandboxes/ready-sandbox")
-    await view.page.get_by_role("button", name="New thread", exact=True).click()
-    form = view.page.get_by_role("group", name="New thread")
-    settings = form.get_by_role("region", name="Thread settings")
+    await view.page.get_by_role("button", name="New session", exact=True).click()
+    form = view.page.get_by_role("group", name="New session")
+    settings = form.get_by_role("region", name="Session settings")
     for field in ("Harness", "Model", "Reasoning effort"):
         await expect(settings.get_by_role("combobox", name=field, exact=True)).to_be_visible()
     identity = form.get_by_role("region", name="Environment identity")

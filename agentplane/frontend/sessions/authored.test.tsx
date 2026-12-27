@@ -84,9 +84,9 @@ afterEach(async () => {
 async function render(): Promise<View> {
   return mountWithTopbar(
     <QueryClientProvider client={createAppQueryClient()}>
-      <MemoryRouter initialEntries={[`/t/${THREAD_ID}?session=${SESSION_ID}`]}>
+      <MemoryRouter initialEntries={[`/threads/${THREAD_ID}?session=${SESSION_ID}`]}>
         <Routes>
-          <Route path="/t/:id" element={<AuthoredRoute />} />
+          <Route path="/threads/:id" element={<AuthoredRoute />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>

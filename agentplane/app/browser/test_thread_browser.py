@@ -238,10 +238,10 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     await store.rename(thread_id, "Test archived thread")
     async with browser_app as (app, ingress):
         await app.login(page)
-        url = f"{ingress.url}/#/threads/{thread_id}"
+        url = f"{ingress.url}/#/sessions/{thread_id}"
         await page.goto(url)
         await expect_projected_cursor(page, thread_source.entries[-1].cursor)
-        await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value("Test archived thread")
+        await expect(page.get_by_role("textbox", name="Session name", exact=True)).to_have_value("Test archived thread")
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         async with asyncio.timeout(15):
             scope = await page.evaluate(
@@ -352,9 +352,9 @@ async def navigation(
 
 async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigation: Navigation) -> None:
     threads, _, ingress = navigation
-    await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
+    await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
     await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
-    await page.get_by_role("region", name="Thread history", exact=True).hover()
+    await page.get_by_role("region", name="Session history", exact=True).hover()
     # The opening holds message 40 (well up from the tail) but not the thread's start;
     # scrolling all the way up lands at the top of what's already loaded -- mounting message 40 --
     # and, being within a screen of that top, triggers the fetch for the page before it.
@@ -364,7 +364,7 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
     for number in (1, 0):
         async with page.expect_request(partial(opens_window, thread=threads[number])):
             await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
-        await expect(page.get_by_role("textbox", name="Thread name", exact=True)).to_have_value(
+        await expect(page.get_by_role("textbox", name="Session name", exact=True)).to_have_value(
             f"Test navigation thread {number}"
         )
         await page.get_by_text(f"Thread {number} message 129", exact=True).wait_for(state="visible")
@@ -377,7 +377,7 @@ async def test_returning_to_a_thread_lays_its_rows_out_at_the_heights_they_had(
     """The history lays an unmeasured row out at a flat guess; one it has read before, at the height
     it read. Rows read on a thread's first visit are laid out at those heights on the return."""
     threads, _, ingress = navigation
-    await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
+    await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible(timeout=30_000)
     for number in (1, 0):
         await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
@@ -427,7 +427,7 @@ async def cached_thread(
     async with browser_app as (app, ingress):
         await app.login(page)
         await install_cache_probe(page)
-        await page.goto(f"{ingress.url}/#/threads/{thread}")
+        await page.goto(f"{ingress.url}/#/sessions/{thread}")
         await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
         await wait_until_cached(page, thread, source.entries[-1].cursor)
         yield thread, ingress
@@ -468,7 +468,7 @@ async def test_reload_shows_the_saved_thread_and_follows_on_from_it(page: Page, 
 
     await route_once(page, HISTORY + "FollowSession", hold_follow)
     try:
-        await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
+        await page.goto(f"{ingress.url}/#/sessions/{thread}", wait_until="domcontentloaded")
         # The saved thread shows while History has sent nothing of it.
         await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
         await expect(page.locator("[data-thread-catchup]")).to_be_attached()
@@ -511,8 +511,8 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
         async with page.expect_request(partial(opens_window, thread=threads[number])):
             await page.locator(".agentplane-thread-list-row-name", has_text=f"Test navigation thread {number}").click()
 
-    region = page.get_by_role("region", name="Thread history", exact=True)
-    await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
+    region = page.get_by_role("region", name="Session history", exact=True)
+    await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
     await expect_projected_cursor(page, sources[0].entries[-1].cursor)
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
     await region.hover()
@@ -650,7 +650,7 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await app.login(page)
         opened = await source.opened.get()
         opened.replay.set()
-        await page.goto(f"{ingress.url}/#/threads/{thread}")
+        await page.goto(f"{ingress.url}/#/sessions/{thread}")
         await expect_projected_cursor(page, source.entries[-1].cursor)
         await expect(page.get_by_text("Projected browser prefix", exact=True)).to_be_visible()
         await expect(page.get_by_text("A newer browser item", exact=True)).to_be_visible()
@@ -1083,15 +1083,15 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     # filter is off.
     unarchive = sidebar.get_by_role("button", name="Unarchive Test rename from another replica", exact=True)
     await expect(unarchive).to_be_visible()
-    filters = sidebar.get_by_role("button", name="Thread filters")
+    filters = sidebar.get_by_role("button", name="Session filters")
     await filters.click()
-    archived_switch = sidebar.get_by_role("region", name="Thread filters").get_by_role(
-        "switch", name="Show archived threads", exact=True
+    archived_switch = sidebar.get_by_role("region", name="Session filters").get_by_role(
+        "switch", name="Show archived sessions", exact=True
     )
     await expect(archived_switch).to_be_visible()
     await expect(archived_switch).not_to_be_checked()
     await filters.click()
-    await expect(page).to_have_url(f"{thread_browser.ingress.url}/#/threads/{thread.id}")
+    await expect(page).to_have_url(f"{thread_browser.ingress.url}/#/sessions/{thread.id}")
     await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
 
 
@@ -1115,7 +1115,7 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     await archive.click()
     await expect(
         page.get_by_text(
-            "Thread archived. Showing retained thread history; sending and runtime controls are unavailable.",
+            "Thread archived. Showing retained Session history; sending and runtime controls are unavailable.",
             exact=True,
         )
     ).to_be_visible()
@@ -1167,8 +1167,8 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     )
     assert str(historical_id) not in {row.session_id for row in sessions.sessions}
     await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_hidden()
-    await page.goto(f"{thread_browser.ingress.url}/#/threads/{historical_id}")
-    await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
+    await page.goto(f"{thread_browser.ingress.url}/#/sessions/{historical_id}")
+    await expect(page.get_by_text("Historical transcript · read only", exact=True)).to_be_visible()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
     async with page.expect_response(

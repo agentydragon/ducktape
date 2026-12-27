@@ -106,7 +106,7 @@ it("gives historical Threads without a summary an explicit ownerless group", () 
 
   const groups = groupThreads([retained], { "sb-a": sandbox("sb-a") }, false, null);
 
-  expect(groups[0]).toMatchObject({ sandboxName: "Historical Threads", sandbox: null, historical: true });
+  expect(groups[0]).toMatchObject({ sandboxName: "Historical transcripts", sandbox: null, historical: true });
   expect(groups[0].threads).toEqual([retained]);
   expect(groups[1]).toMatchObject({ sandboxName: "sb-a", historical: false, threads: [] });
 });

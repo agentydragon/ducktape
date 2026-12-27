@@ -66,9 +66,9 @@ function sessionStateLabel(state: SessionStatus_Materialization | undefined): st
 }
 
 // The page's tabs, named in the URL (`?tab=`) so a tab can be linked to and survives a reload.
-const TABS = ["threads", "egress_log", "identity", "status", "console"] as const;
+const TABS = ["sessions", "egress_log", "identity", "status", "console"] as const;
 type Tab = (typeof TABS)[number];
-const DEFAULT_TAB: Tab = "threads";
+const DEFAULT_TAB: Tab = "sessions";
 
 function isTab(value: string | null): value is Tab {
   return TABS.includes(value as Tab);
@@ -102,7 +102,7 @@ export function SandboxRoute(): JSX.Element {
       onBack={() => void navigate("/sandboxes")}
       onOpenThread={(threadId) => {
         const pending = sessionStorage.getItem(pendingThread(threadId));
-        void navigate(pending ? threadPath(pending, threadId) : "/threads/" + encodeURIComponent(threadId));
+        void navigate(pending ? threadPath(pending, threadId) : "/sessions/" + encodeURIComponent(threadId));
       }}
     />
   );
@@ -129,10 +129,10 @@ export function SandboxPage({
     const threadId = sessionStorage.getItem(pendingCreateKey(name));
     return threadId ? { threadId } : null;
   });
-  // Creating a thread and checking its attempt run one at a time. Each reports its own outcome on the page; the
+  // Creating a session and checking its attempt run one at a time. Each reports its own outcome on the page; the
   // mutations only say that one is running.
-  const createChange = itemMutation("new-thread", name, "create", `Create a thread in ${name}`);
-  const checkChange = itemMutation("new-thread", name, "check", `Check the new thread in ${name}`);
+  const createChange = itemMutation("new-thread", name, "create", `Create a session in ${name}`);
+  const checkChange = itemMutation("new-thread", name, "check", `Check the new session in ${name}`);
   const creation = useMutation({
     ...createChange,
     mutationFn: ({ spec, setupScript, authored }: { spec: SessionSpec; setupScript: string; authored: boolean }) =>
@@ -153,7 +153,11 @@ export function SandboxPage({
     else sessionStorage.removeItem(pendingCreateKey(name));
     setPendingCreate(attempt);
   }
-  const [launching, setLaunching] = useState(false);
+  const launch = searchParams.get("launch");
+  const [launching, setLaunching] = useState(launch === "thread" || launch === "session");
+  useEffect(() => {
+    if (launch === "thread" || launch === "session") setLaunching(true);
+  }, [launch]);
   const [confirmingDelete, setConfirmingDelete] = useState<{
     target: EnvironmentRef;
     identityName: string;
@@ -218,14 +222,14 @@ export function SandboxPage({
   const ready = sandboxReady(sandbox);
   const canWakeForThread = sandboxSuspended(sandbox) && sandbox?.configuration?.wakeOnSend === true;
   const threadUnavailableReason = pendingCreate
-    ? "An earlier Session creation is unconfirmed. Check its status before creating another thread."
+    ? "An earlier Session creation is unconfirmed. Check its status before creating another session."
     : !sandbox
       ? deleted
         ? "This Sandbox no longer exists."
         : "Waiting for Sandbox status to load."
       : !ready && !canWakeForThread
         ? sandboxSuspended(sandbox)
-          ? "The Sandbox is suspended. Resume it or enable wake on send before creating a thread."
+          ? "The Sandbox is suspended. Resume it or enable wake on send before creating a session."
           : notReadyReason(sandbox)
         : null;
   useEffect(() => {
@@ -257,7 +261,7 @@ export function SandboxPage({
   async function createThread(spec: SessionSpec, setupScript: string, authored: boolean): Promise<void> {
     if (!sandbox || pendingCreate) return;
     if (!identityUid) {
-      setError("This Sandbox has no Identity. Assign one before creating a thread.");
+      setError("This Sandbox has no Identity. Assign one before creating a session.");
       return;
     }
     const threadId = crypto.randomUUID();
@@ -306,7 +310,7 @@ export function SandboxPage({
         const rejectedStatus = sessionCreateRejected(reason);
         finishSessionCreate(threadId, rejectedStatus ? "rejected" : "unknown");
       }
-      setError(`${displayableError(reason)} Check this attempt before creating another thread.`);
+      setError(`${displayableError(reason)} Check this attempt before creating another session.`);
     }
   }
 
@@ -496,8 +500,8 @@ export function SandboxPage({
         <Alert color="gray" role="status">
           Sandbox status: {sandboxSummary(sandbox).label}.{" "}
           {canWakeForThread
-            ? "Creating a thread will wake the Sandbox."
-            : "New threads need a ready Sandbox or a suspended Sandbox with wake on send enabled."}
+            ? "Creating a session will wake the Sandbox."
+            : "New sessions need a ready Sandbox or a suspended Sandbox with wake on send enabled."}
         </Alert>
       )}
       {pendingCreate && (
@@ -505,7 +509,7 @@ export function SandboxPage({
           <Stack gap="xs">
             <Text size="sm">
               Session {pendingCreate.threadId}: {sessionStateLabel(pendingCreate.state)}
-              {pendingCreate.reason ? ` — ${pendingCreate.reason}` : ""}. Check before creating another thread. An
+              {pendingCreate.reason ? ` — ${pendingCreate.reason}` : ""}. Check before creating another session. An
               unconfirmed attempt is never retried automatically.
             </Text>
             <Group gap="xs">
@@ -541,7 +545,7 @@ export function SandboxPage({
         }}
       >
         <Tabs.List>
-          <Tabs.Tab value="threads">Threads</Tabs.Tab>
+          <Tabs.Tab value="sessions">Sessions</Tabs.Tab>
           <Tabs.Tab value="egress_log">Egress log</Tabs.Tab>
           <Tabs.Tab value="identity">Identity</Tabs.Tab>
           <Tabs.Tab value="status">Status</Tabs.Tab>
@@ -628,11 +632,11 @@ export function SandboxPage({
             {tab === "console" && target && <SandboxConsole target={target} />}
           </Tabs.Panel>
         )}
-        <Tabs.Panel value="threads" pt="sm">
+        <Tabs.Panel value="sessions" pt="sm">
           <Stack>
             {threadsUnavailable && (
               <Alert color="red" role="alert">
-                History Thread summaries are unavailable ({threadsUnavailable}).
+                Session summaries are unavailable ({threadsUnavailable}).
               </Alert>
             )}
             <Group justify="space-between">
@@ -642,7 +646,7 @@ export function SandboxPage({
                 aria-expanded={launching}
                 onClick={() => setLaunching((open) => !open)}
               >
-                New thread
+                New session
               </Button>
               <Switch
                 size="md"
@@ -663,6 +667,7 @@ export function SandboxPage({
                 unavailableReason={threadUnavailableReason}
                 creating={creatingThread}
                 offerAuthored={frontendConfig?.authoredThreads}
+                launch={launch}
                 onCreate={(spec, setupScript, authored) => {
                   // The cache counts a change the moment it starts, before the form re-renders as held: a second
                   // click in between must not create a second Session.
@@ -676,7 +681,7 @@ export function SandboxPage({
             {currentThreads === null ? (
               !threadsUnavailable && <SandboxThreadsPlaceholder status={threadsSource} />
             ) : visibleThreads.length === 0 && !threadsUnavailable ? (
-              <Text c="dimmed">No threads yet.</Text>
+              <Text c="dimmed">No sessions yet.</Text>
             ) : (
               <SandboxThreadsTable
                 threads={visibleThreads}
@@ -687,7 +692,7 @@ export function SandboxPage({
             )}
             {currentThreads?.more && (
               <Button variant="subtle" onClick={() => setThreadLimit((limit) => limit + 200)}>
-                Load more threads
+                Load more sessions
               </Button>
             )}
           </Stack>

@@ -122,8 +122,8 @@ function ModelActivityHint({
       aria-label={`Last inferred model activity: ${age}${collapsedIdle ? " · idle" : ""}`}
       title={
         at && age !== "unknown"
-          ? `${isoTime(at)} · Inferred from model-originated Thread events, not a measured provider request or cache hit`
-          : "No model-originated Thread event observed; provider requests are not measured here"
+          ? `${isoTime(at)} · Inferred from model-originated Session events, not a measured provider request or cache hit`
+          : "No model-originated Session event observed; provider requests are not measured here"
       }
     >
       Model activity: {age}
@@ -169,7 +169,7 @@ function AutosuspendHint({
         {siblingId && (
           <>
             {"Sandbox in active use by "}
-            <Anchor component={Link} to={`/threads/${encodeURIComponent(siblingId)}`} size="xs">
+            <Anchor component={Link} to={`/sessions/${encodeURIComponent(siblingId)}`} size="xs">
               {sessionName(siblingId)}
             </Anchor>
             {" · "}
@@ -192,7 +192,7 @@ function AutosuspendHint({
                   {blocker.sessionId && (
                     <>
                       {" · "}
-                      <Anchor component={Link} to={`/threads/${encodeURIComponent(blocker.sessionId)}`} size="sm">
+                      <Anchor component={Link} to={`/sessions/${encodeURIComponent(blocker.sessionId)}`} size="sm">
                         {sessionName(blocker.sessionId)}
                       </Anchor>
                     </>
@@ -536,7 +536,7 @@ function ConversationBody({
       />
       {/* A window catching up with nothing saved waits under its skeleton; saved rows show under Last seen. */}
       {!history.caughtUp && !history.error && history.connection.phase !== "reconnecting" && entities.length === 0 && (
-        <Placeholder waitingFor="Thread" since={history.connection.since} shape="lines" count={6} />
+        <Placeholder waitingFor="Session" since={history.connection.since} shape="lines" count={6} />
       )}
       <Stack className="agentplane-thread-tail-activity" gap={0}>
         <AutosuspendHint threadId={threadId} hint={sandboxAutosuspend} className="agentplane-thread-tail-autosuspend" />
@@ -689,7 +689,7 @@ function ConversationBody({
                 </ActionIcon>
               </Menu.Target>
               <Menu.Dropdown>
-                <Menu.Label style={{ overflowWrap: "anywhere" }}>Thread ID: {threadId}</Menu.Label>
+                <Menu.Label style={{ overflowWrap: "anywhere" }}>Session ID: {threadId}</Menu.Label>
                 {thread.historical ? (
                   <Menu.Label>Historical record · no live Session</Menu.Label>
                 ) : (
@@ -737,7 +737,7 @@ function ConversationBody({
                     rel="noreferrer"
                     leftSection={<GrafanaIcon />}
                   >
-                    Thread traces Grafana
+                    Session traces Grafana
                   </Menu.Item>
                 )}
                 {langfuseTraceUrl && (
@@ -765,7 +765,7 @@ export function ThreadConversation(props: ThreadConversationProps): JSX.Element 
   const { drafts, delivery, onOpenDeliveryHistory } = props;
   const { window: shown, error } = useThreadSync().useThread();
   // A stopped window is not following the thread at all, and its alert says so.
-  const stream = useOptionalStreamStatus("Thread", shown !== null && shown.error === null ? shown.connection : null);
+  const stream = useOptionalStreamStatus("Session", shown !== null && shown.error === null ? shown.connection : null);
   const [waiting, setWaiting] = useState(() => ({ threadId: props.threadId, since: streamRegistry.now() }));
   if (waiting.threadId !== props.threadId) setWaiting({ threadId: props.threadId, since: streamRegistry.now() });
   if (!shown) {
@@ -773,9 +773,9 @@ export function ThreadConversation(props: ThreadConversationProps): JSX.Element 
       <>
         <DeliveryHistoryFallback onOpen={onOpenDeliveryHistory} />
         {error ? (
-          <p role="alert">Thread sync failed: {error}</p>
+          <p role="alert">Session sync failed: {error}</p>
         ) : (
-          <Placeholder waitingFor="Thread" since={waiting.since} shape="lines" count={6} />
+          <Placeholder waitingFor="Session" since={waiting.since} shape="lines" count={6} />
         )}
         <OutstandingDispatchCommands
           delivery={delivery}
@@ -788,10 +788,10 @@ export function ThreadConversation(props: ThreadConversationProps): JSX.Element 
   }
   return (
     <>
-      {error && <p role="alert">Thread sync failed: {error}; showing the current window and retrying.</p>}
+      {error && <p role="alert">Session sync failed: {error}; showing the current window and retrying.</p>}
       {shown.error && (
         <p role="alert">
-          Thread synchronization stopped: {shown.error}. Retrying automatically; the rows shown may be out of date.{" "}
+          Session synchronization stopped: {shown.error}. Retrying automatically; the rows shown may be out of date.{" "}
           <button onClick={shown.retry}>Retry now</button>
         </p>
       )}
