@@ -22,7 +22,7 @@ checked CoreJS program. A binding's identity is its spelling in the original
 module, which every split of that module shares as its lexical scope. Each
 original module has a display table (`Renames`) from identity to printed name.
 
-The printer spells each identity through the table (`SplitPlan.Emit.corePrograms`), and the
+The printer spells each identity through the table (`Debundle.Checker.GraphEmit.corePrograms`), and the
 output check maps each spelling back to its identity (`restoreProgram`)
 before it compares the reparsed files with the constructed program. The check
 therefore accepts only output whose scope analysis resolves every printed

@@ -1,13 +1,25 @@
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test")
 
-package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
+package_group(
+    name = "split_plan_consumers",
+    packages = [
+        "-//devinfra/js/debundle/corejs/...",
+        "//devinfra/js/debundle/...",
+    ],
+)
+
+package(default_visibility = [":split_plan_consumers"])
 
 lean_library(
     name = "module_order",
     srcs = ["ModuleOrder.lean"],
     import_prefix = "SplitPlan",
     module_system = True,
+    visibility = [
+        ":split_plan_consumers",
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
 )
 
 lean_library(
@@ -15,6 +27,10 @@ lean_library(
     srcs = ["Bundle.lean"],
     import_prefix = "SplitPlan",
     module_system = True,
+    visibility = [
+        ":split_plan_consumers",
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
 )
 
 lean_library(
@@ -22,6 +38,10 @@ lean_library(
     srcs = ["Plan.lean"],
     import_prefix = "SplitPlan",
     module_system = True,
+    visibility = [
+        ":split_plan_consumers",
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
     deps = [
         ":bundle",
         ":module_order",
@@ -152,11 +172,8 @@ lean_library(
     deps = [
         ":module_path",
         ":plan",
-        "//devinfra/js/debundle/corejs:modules_module_input",
-        "//devinfra/js/debundle/corejs:syntax",
         "//devinfra/js/debundle/estree:class_self",
         "//devinfra/js/debundle/estree:map",
-        "//devinfra/js/debundle/estree:scan",
     ],
 )
 
@@ -191,6 +208,10 @@ lean_library(
     srcs = ["LocalExportUnit.lean"],
     import_prefix = "SplitPlan",
     module_system = True,
+    visibility = [
+        ":split_plan_consumers",
+        "//devinfra/js/debundle/corejs:__pkg__",
+    ],
     deps = [":bundle"],
 )
 

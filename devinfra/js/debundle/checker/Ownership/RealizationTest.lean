@@ -1,6 +1,7 @@
 module
 
 import Checker.Ownership.Realization
+import Checker.Graph.Emit
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import NativeJS.Input
@@ -17,7 +18,7 @@ private def pin (path binding readable : String) : SelectorCandidates.ModuleSpec
 private def stage (root : System.FilePath) (label : String) (author : GraphState)
     (verify : Readback → IO (Except String Unit)) : IO (Except String Unit) := do
   let parts ← author.checked.parts.mapM fun part => do
-    let programs ← IO.ofExcept (SplitPlan.Emit.corePrograms ⟨part.file.name, part.modules⟩
+    let programs ← IO.ofExcept (Debundle.Checker.GraphEmit.corePrograms ⟨part.file.name, part.modules⟩
       author.nodes part.file.source (some part.file.name) part.renames.display)
     pure ({ programs, source := part.file.source, sourceNodes := part.file.nodes,
             renames := part.renames } : OutputPart)

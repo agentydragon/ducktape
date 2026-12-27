@@ -2,9 +2,9 @@ module
 
 public import Checker.Graph.Transition
 public import Checker.Graph.Realization
+public import Checker.Graph.Emit
 public import Checker.Spec.CommentPlacement
 public import CoreJS.Modules.LinkedInput
-public import SplitPlan.Emit
 public import SplitPlan.ModuleFiles
 
 open SplitPlan
@@ -67,7 +67,7 @@ def graphOutputParts (state : GraphState)
     (part, verbatim, Task.spawn fun _ =>
       if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast, {})
       else
-        SplitPlan.Emit.coreProgramsPlaced ⟨file.name, part.modules⟩ graph.nodes file.source
+        GraphEmit.coreProgramsPlaced ⟨file.name, part.modules⟩ graph.nodes file.source
           (some file.name) part.renames.display part.staticResolve)
   for (part, verbatim, planned) in planning do
     let file := part.file
