@@ -60,6 +60,20 @@ Both `b, a, start(a), c` and the original order reach `start(a)` with the same t
 though nobody knows what `start` does. Moving `c` ahead of `start(a)` is refused. If `start` throws, `c` is set in one
 program and not in the other.
 
+### Loops
+
+The checker follows the loop's test, body and update in execution order. It copies the initializer's `let`
+bindings into fresh cells before the first test and before each update. Closures can therefore keep a previous
+iteration's value. A loop that exceeds the checker's work bound gets no summary.
+
+### Property reads and binding
+
+An own data property supplies its value. For an own getter, the checker follows the call with the source object
+as `this`, including the call's reads, writes and possible throw. It still stops at a proxy, an inherited
+getter or a call it cannot follow. Object patterns read each property in order, evaluating defaults only for
+`undefined`. Logical assignment reads its reference once and follows the right-hand side and write only if
+the operator requires them.
+
 ### Allocation
 
 Each statement allocates in its own region, so an object has the same address in both orders. No renaming of addresses
