@@ -201,7 +201,7 @@ func openSessionForStore(t *testing.T, store *Store, setup string) *Session {
 func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configuration) {
 	t.Helper()
 	original := testsupport.SessionConfig("")
-	target := &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: "executor-uid"}
+	target := &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: uuid.NewString()}
 	original.Executor = &identitypb.SandboxDestination{
 		Target: target, Owner: &identitypb.ServiceAccount{Namespace: target.Namespace, Name: target.Name},
 	}
