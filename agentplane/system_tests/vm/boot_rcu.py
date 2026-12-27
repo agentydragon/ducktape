@@ -80,10 +80,11 @@ def _thread_state(path: Path) -> dict[str, object]:
     }
 
 
-def capture_readiness_failure(view: environment_service_pb2.EnvironmentDescriptor, artifact_root: Path) -> Path:
+def capture_readiness_failure(
+    view: environment_service_pb2.EnvironmentDescriptor, artifact_root: Path, *, namespace: str
+) -> Path:
     """Write one passive, exact-Pod-UID QEMU snapshot for a VM that missed readiness."""
     target = view
-    namespace = view.execution_account.account.namespace
     if not namespace or not target.name or not re.fullmatch(r"[A-Za-z0-9-]+", target.uid):
         raise ValueError("VM readiness snapshot requires a complete Sandbox identity")
 

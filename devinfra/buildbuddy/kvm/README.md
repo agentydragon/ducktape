@@ -57,9 +57,8 @@ Before starting K3s, the suite opens `/dev/kvm`, checks API version 12, and
 creates a temporary VM and vCPU.
 
 The manual `test_vm_kvm` starts and removes its stack in each action. In ordinary CI,
-[`test_vm` and `test_firecracker`](../../../agentplane/system_tests/suites/BUILD.bazel)
-opt into Docker runner recycling on separate keys. The former keeps the image
-store and starts K3s afresh. The latter can reuse a validated running baseline.
+[`test_vm`](../../../agentplane/system_tests/suites/BUILD.bazel)
+opts into Docker runner recycling. It keeps the image store and starts K3s afresh.
 Each worker admits one task at a time and allows 2 GiB total for paused runners. This is a trusted-code lane: the privileged action can access `/dev/kvm`,
 and root in the test can control its guest. It does not provide isolation
 between mutually hostile jobs.

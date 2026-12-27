@@ -275,11 +275,6 @@
       "test": "//cluster/tf_runner/...",
       "registries": ["ghcr"]
     },
-    "agentplane-firecracker-launcher": {
-      "target": "//agentplane/firecracker:image",
-      "test": "//agentplane/firecracker/...",
-      "registries": ["gitlab"]
-    },
     "llm-archive": {
       "target": "//llm_archive:image",
       "test": "//llm_archive/...",

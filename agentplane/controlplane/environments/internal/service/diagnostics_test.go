@@ -41,7 +41,7 @@ func (r *diagnosticRuntime) RuntimeStatus(_ context.Context, target *identitypb.
 func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "pod", UID: "pod-uid"}
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	snapshot := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
@@ -124,7 +124,7 @@ func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Spec.Running = false
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
 	methods, err := Callers{}.Methods(nil)
 	if err != nil {

@@ -1098,7 +1098,6 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
-        ":authored_client",
         ":client",
         ":harness_behavior",
         ":live",

@@ -74,8 +74,6 @@ def runtime_factory(request: pytest.FixtureRequest, stack_inputs: StackInputs) -
             return None
         case EnvironmentRuntime.KUBEVIRT:
             fixture_name = "kubevirt_runtime_factory"
-        case EnvironmentRuntime.FIRECRACKER:
-            fixture_name = "firecracker_runtime_factory"
     factory: RuntimeFactory = request.getfixturevalue(fixture_name)
     return factory
 

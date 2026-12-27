@@ -39,12 +39,9 @@ func specFields(s *sandboxapi.Sandbox) sqlcdb.ProjectSpecParams {
 	spec := s.Spec
 	fields := sqlcdb.ProjectSpecParams{
 		EnvironmentUID: string(s.UID), CreatedAt: instant(&s.CreationTimestamp), DeleteRequestedAt: instant(s.DeletionTimestamp),
-		SpecGeneration: s.Generation, TemplateName: spec.Template, DesiredRunning: spec.Running,
+		SpecGeneration: s.Generation, Preset: s.Preset, TemplateName: spec.Template, DesiredRunning: spec.Running,
 		WakeOnSend: spec.WakeOnSend, WakeGeneration: spec.WakeGeneration, ScopeRuntimeState: spec.ScopeRuntimeState,
 		AllowServiceAccountResume: spec.ResumePolicy != nil && spec.ResumePolicy.AllowOwnServiceAccount,
-	}
-	if preset, ok := s.Labels["agentplane.allegedly.works/preset"]; ok {
-		fields.Preset = &preset
 	}
 	if spec.Identity != nil {
 		fields.ClaimID = nonemptyText(spec.Identity.ClaimID)
@@ -86,13 +83,6 @@ func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandb
 	if c := status.RunnerCredential; c != nil {
 		if err := q.ProjectRunnerCredential(ctx, sqlcdb.ProjectRunnerCredentialParams{
 			EnvironmentUID: uid, PodUID: nonemptyText(c.PodUID), LastVmiUID: nonemptyText(c.LastVMIUID), IsVm: c.Kind == sandboxapi.RunnerCredentialKindVM,
-		}); err != nil {
-			return err
-		}
-	}
-	if f := status.FirecrackerSuspension; f != nil {
-		if err := q.ProjectFirecrackerSuspend(ctx, sqlcdb.ProjectFirecrackerSuspendParams{
-			EnvironmentUID: uid, Generation: f.Generation, IdleSince: f.IdleSince.Time, Step: sqlcdb.FirecrackerSuspendStep(f.Phase),
 		}); err != nil {
 			return err
 		}

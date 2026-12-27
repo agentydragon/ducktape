@@ -41,6 +41,7 @@ export function NewThreadForm({
   unavailableReason,
   creating,
   offerAuthored,
+  launch,
   onCreate,
   onClose,
   onError,
@@ -56,13 +57,14 @@ export function NewThreadForm({
   unavailableReason: ReactNode;
   creating: boolean;
   offerAuthored?: boolean;
+  launch?: string | null;
   onCreate: (spec: SessionSpec, setupScript: string, authored: boolean) => void;
   onClose: () => void;
   onError: (message: string) => void;
 }): JSX.Element {
   const [effort, setEffort] = useState("");
   const [effortSelectionModel, setEffortSelectionModel] = useState<string | null>(null);
-  const [authored, setAuthored] = useState(true);
+  const [authored, setAuthored] = useState(launch !== "session");
   const [instructions, setInstructions] = useState("");
   const [cwdTemplate, setCwdTemplate] = useState("/state/workspaces/{session_id}");
   const [setupScript, setSetupScript] = useState("");
@@ -70,6 +72,10 @@ export function NewThreadForm({
   const appliedPreset = useRef<string | null | undefined>(undefined);
   // Create-form offerings; existing threads retain their harness and model.
   const [harness, setHarness] = useState<Harness>(Harness.CLAUDE);
+  useEffect(() => {
+    if (launch === "thread") setHarness(Harness.CENTRAL_SAMPLER);
+    if (launch) setAuthored(launch === "thread");
+  }, [launch]);
   const [modelCatalog, setModelCatalog] = useState<ListModelsResponse | null>(null);
   const { models, data, labels, renderOption } = useMemo(
     () => modelPicker(modelCatalog, harness),
@@ -91,7 +97,7 @@ export function NewThreadForm({
   const applyPresetDefaults = useEffectEvent((preset: string | null, defaults: Partial<ThreadPreset>) => {
     appliedPreset.current = preset;
     setInheritsDefaults(preset !== null);
-    setHarness(defaults.harness ?? Harness.CLAUDE);
+    setHarness(launch === "thread" ? Harness.CENTRAL_SAMPLER : (defaults.harness ?? Harness.CLAUDE));
     setModel(defaults.model ?? null);
     setEffort(defaults.reasoningEffort ?? "");
     setEffortSelectionModel(defaults.reasoningEffort ? (defaults.model ?? null) : null);
@@ -151,21 +157,21 @@ export function NewThreadForm({
 
   const efforts = models.find((option) => option.model === model)?.reasoningEfforts ?? [];
   const disabledReason = creating
-    ? "A thread is being created. Wait for this attempt to finish."
+    ? "A session is being created. Wait for this attempt to finish."
     : (unavailableReason ??
       (!model
         ? modelCatalog === null
           ? "Waiting for the model catalog to load."
           : models.length === 0
             ? "No models are available for the selected harness."
-            : "Select a model before creating a thread."
+            : "Select a model before creating a session."
         : null));
 
   return (
-    <Paper withBorder p="md" radius="md" role="group" aria-label="New thread">
+    <Paper withBorder p="md" radius="md" role="group" aria-label="New session">
       <Stack>
-        <Stack component="section" aria-label="Thread settings">
-          <Title order={5}>Thread settings</Title>
+        <Stack component="section" aria-label="Session settings">
+          <Title order={5}>Session settings</Title>
           <Group align="flex-end">
             <Select
               label="Harness"
@@ -199,7 +205,7 @@ export function NewThreadForm({
           </Group>
           {offerAuthored && harness === Harness.CENTRAL_SAMPLER && (
             <Checkbox
-              label="Start with an authored Thread (experimental)"
+              label="Also create a Thread (experimental)"
               description="Only messages you and the agent post appear here. Inspect Session shows the agent’s work."
               checked={authored}
               onChange={(event) => setAuthored(event.currentTarget.checked)}
@@ -210,7 +216,7 @@ export function NewThreadForm({
               <Textarea
                 aria-label="Standing instructions"
                 description={
-                  inheritsDefaults ? "From this Sandbox's configured preset; editable for this thread" : undefined
+                  inheritsDefaults ? "From this Sandbox's configured preset; editable for this Session" : undefined
                 }
                 autosize
                 minRows={2}
@@ -221,14 +227,14 @@ export function NewThreadForm({
           </Disclosure>
           <TextInput
             label="Working directory"
-            description="{session_id} is replaced with this Thread's ID"
+            description="{session_id} is replaced with this Session's ID"
             value={cwdTemplate}
             onChange={(event) => setCwdTemplate(event.currentTarget.value)}
           />
-          <Disclosure summary="Thread setup script" keepMounted>
+          <Disclosure summary="Session setup script" keepMounted>
             <DisclosureBody>
               <Textarea
-                aria-label="Thread setup script"
+                aria-label="Session setup script"
                 description="Runs once in the resolved working directory before the harness starts"
                 autosize
                 minRows={2}
@@ -300,7 +306,7 @@ export function NewThreadForm({
                   )
                 }
               >
-                {creating ? "Creating thread…" : "Create thread"}
+                {creating ? "Creating session…" : "Create session"}
               </Button>
             </span>
           </Tooltip>

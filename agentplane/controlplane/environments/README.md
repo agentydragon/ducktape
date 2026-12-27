@@ -14,8 +14,7 @@ The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHo
 Environment), `access` (environment lifecycle rules) and `observedstate` (the descriptor's suspension values).
 
 The controller reconciles each Sandbox record into state, Runtime and optional workspace
-PVCs. While the Sandbox runs, its template selects a Pod, KubeVirt VM or Firecracker launcher
-Pod running as the Identity named in the spec.
+PVCs. While the Sandbox runs, its template selects a Pod or KubeVirt VM running as the Identity named in the spec.
 Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
 controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
 current incarnation using its per-incarnation certificate. The Sandbox owner binds the workload and boot directly with a narrow SVID, then uses [matching gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). Proxy watches cannot replace the binding. History and telemetry
@@ -67,8 +66,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
   and WorkloadCredential requests. It receives object snapshots and holds no Kubernetes client.
   The controller reads those objects and applies its closed outcomes, with VM writes in `vm.go`,
-  Pod replacement through the existing delete path and credential binding in the final status write
-  (the Firecracker launcher UID is persisted earlier for launcher-loss recovery).
+  Pod replacement through the existing delete path and credential binding in the final status write.
 - [`environment_runtime_credential.go`](internal/controller/environment_runtime_credential.go): credential mounts.
 - [`state_volume.go`](internal/controller/state_volume.go): the state layout contract, PVC creation record and identity binding.
 - [`workspace.go`](internal/controller/workspace.go): workspace layout validation, its PVC creation record and persisted claim binding.
@@ -113,8 +111,15 @@ Reverting binaries cannot restore scripts already cleared from Environment recor
 ## Sandbox records
 
 [Sandbox records](sandboxapi/types.go) live in the Environments database.
+The [record store](internal/recordstore/store.go) reads by namespace and name or exact UID,
+and lists pages in name order. The UID identifies one incarnation of a reusable name.
+The revision fences writes and ownership changes. The generation tracks desired state.
+The optional launch preset maps directly to the database column. Only the legacy JSON
+decoder reads it from a label. Kubernetes clients and schemes handle the actual workload objects.
+The database retains the existing metadata encoding for labels and annotations, and
+[migrations](internal/recordstore/environment_migration.go) decode older JSON records.
 The Sandbox Controller reconciles desired state and owns status. EnvironmentService reads
-[exact Sandbox identities and execution accounts](internal/sandboxreader/reader.go)
+[exact Sandbox incarnations and Identity bindings](internal/sandboxreader/reader.go)
 and serves the canonical `EnvironmentDescriptor` through get, list and watch.
 [Management RPCs](internal/service/management.go) provide template listing,
 idempotent creation and [guarded updates](internal/service/management/access.go)
@@ -202,10 +207,10 @@ In staging, [Sessions](../session_dispatcher/README.md#deployment) runs the cont
 Environments keeps its records in the Sessions database: startup
 checks publication and opens `environment_records`. Standalone fixtures can use a separate
 database. Each replica applies Environment migrations before the manager starts.
-Each `sandbox_record` row holds the Sandbox UID, namespace, name, pins and resource version.
+Each `sandbox_record` row holds the Sandbox UID, namespace, name, pins and revision.
 [Typed child records](internal/sqlcdb/store.sql) supply the rest of the snapshot.
 EnvironmentService enforces admission, including requiring a stop before an Identity change.
-Writers check name availability or the observed resource version. Each change notifies
+Writers check name availability or the observed revision. Each change notifies
 `sandbox_record_changes` with `namespace/name` in the same transaction. The controller updates
 status, removes records after teardown and relists on LISTEN reconnect.
 
@@ -291,7 +296,8 @@ resolve the name again. An unresolved reference stays unresolved if a template l
 At each start the controller reads the live spec by the recorded UID. In-place template edits take effect at the
 next start. A deleted template makes the next start report `TemplateNotFound`, even if its name is reused. An
 existing workload keeps its rendered spec. The controller uses the display name to route
-`environment_template_changes` notifications and retries those names after a LISTEN gap.
+`environment_template_changes` notifications. After a LISTEN gap it queues every Sandbox in one namespace scan, including
+those whose template disappeared during the gap.
 `ListEnvironmentTemplates` lists the live template names.
 
 A legacy backfill could only resolve names present at migration time. A pin from that backfill
@@ -313,14 +319,13 @@ older servers ignore the revision preconditions. Roll back in reverse order.
 
 Each Sandbox-owned Kubernetes create first reserves a unique attempt in
 `sandbox_child_create`. Recovery checks the live child's Sandbox UID and attempt.
-The reservation prevents finalization until confirmed. Firecracker launcher
-confirmation also requires a durable Pod UID. A throttle rejection can retry;
+The reservation prevents finalization until confirmed. A throttle rejection can retry;
 an uncertain create reports `ChildCreateUnconfirmed` when no matching object
 is found, incrementing `agentplane_sandbox_unconfirmed_create_total`. Independent volumes use
 their existing provisioning attempts. Deletes target exact UIDs. Quiescence
-and checkpoint requests retain their own persisted attempts and Runtime fences.
+requests retain their own persisted attempts and Runtime fences.
 
-For a blocked create, inspect `environment_records.sandbox_child_create` by Sandbox UID, name, attempt and `started_at`. Match the live object's Sandbox UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage and Firecracker checkpoints for inspection.
+For a blocked create, inspect `environment_records.sandbox_child_create` by Sandbox UID, name, attempt and `started_at`. Match the live object's Sandbox UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage for inspection.
 
 Each replica repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports
@@ -395,3 +400,12 @@ The browser reads runtime process and lifecycle evidence via
 `EnvironmentService.GetRuntimeDiagnostics` over Connect. App forwards the request over its
 existing gRPC connection with the App service SVID. The Controller needs no HTTP listener.
 See the [diagnostic contract](SPEC.md#live-runtime-diagnostics).
+
+## Retiring the experimental backend
+
+Before upgrading, stop submissions for Firecracker templates. Use the previous
+controller to retire their Environments, wait for launcher and storage teardown,
+then remove the templates. Verify there are no remaining templates with
+`backend = 'firecracker'` in `environment_template` before switching controllers.
+There is no cold-start conversion of a checkpoint to a Pod or VM. See the
+[archived design](../../x/firecracker/README.md) for the storage constraints.

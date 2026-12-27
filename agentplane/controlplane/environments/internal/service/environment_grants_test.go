@@ -22,7 +22,7 @@ import (
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-agent"}
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	sandbox.Spec.Identity.UID = identity.UID
@@ -81,7 +81,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 func TestDelegatedEnvironmentRead(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-agent"}
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	policy := newPolicy(t)
 	worker := policy.CreateIdentityAndWait(t, "test-agent")
 	identity := policy.CreateIdentityAndWait(t, "test-parent")
@@ -115,7 +115,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 			}
 			return
 		}
-		if err != nil || view.GetUid() != target.Uid || view.GetActions().GetResumeToken() != "" || view.GetExecutionAccount() != nil {
+		if err != nil || view.GetUid() != target.Uid || view.GetActions().GetResumeToken() != "" {
 			t.Fatalf("read-only get: %v %v", view, err)
 		}
 	}

@@ -110,16 +110,16 @@ def _shadow_case(
 
 def _observer_series(
     *,
-    pending: tuple[int | str, int | str] = (0, 0),
-    running: tuple[int | str, int | str] = (0, 0),
-    uncertain: tuple[int | str, int | str] = (0, 0),
-    oldest: tuple[int | str, int | str] = (0, 0),
+    pending: int | str = 0,
+    running: int | str = 0,
+    uncertain: int | str = 0,
+    oldest: int | str = 0,
     last_success: int | str = 240,
     scan_complete: int | str = 1,
-    missing: tuple[str, ...] = (),
+    missing: bool = False,
     duplicate_pending: bool = False,
     duplicate_last_success: bool = False,
-    mixed_pending_suite: str | None = None,
+    mixed_pending: bool = False,
 ) -> list[dict[str, str]]:
     observer_labels = 'pool="kvm-vm",namespace="buildbuddy-executor",pod="observer-a",instance="10.0.0.1:8080"'
     series: list[dict[str, str]] = [
@@ -134,26 +134,23 @@ def _observer_series(
                 last_success,
             )
         )
-    for index, suite in enumerate(("firecracker", "kubevirt")):
-        if suite in missing:
-            continue
-        labels = f'{observer_labels},suite="{suite}"'
-        for name, values in (
-            ("pending_executions", pending),
-            ("running_executions", running),
-            ("uncertain_executions", uncertain),
-            ("oldest_pending_seconds", oldest),
-        ):
-            state_labels = labels
-            if name == "pending_executions" and mixed_pending_suite == suite:
-                state_labels = labels.replace('pod="observer-a"', 'pod="observer-b"').replace(
-                    'instance="10.0.0.1:8080"', 'instance="10.0.0.2:8080"'
-                )
-            series.append(_series(f"buildbuddy_observer_{name}{{{state_labels}}}", values[index]))
-        if duplicate_pending and suite == "firecracker":
-            series.append(
-                _series(f'buildbuddy_observer_pending_executions{{{labels},source="duplicate"}}', pending[index])
+    if missing:
+        return series
+    labels = f'{observer_labels},suite="kubevirt"'
+    for name, values in (
+        ("pending_executions", pending),
+        ("running_executions", running),
+        ("uncertain_executions", uncertain),
+        ("oldest_pending_seconds", oldest),
+    ):
+        state_labels = labels
+        if name == "pending_executions" and mixed_pending:
+            state_labels = labels.replace('pod="observer-a"', 'pod="observer-b"').replace(
+                'instance="10.0.0.1:8080"', 'instance="10.0.0.2:8080"'
             )
+        series.append(_series(f"buildbuddy_observer_{name}{{{state_labels}}}", values))
+    if duplicate_pending:
+        series.append(_series(f'buildbuddy_observer_pending_executions{{{labels},source="duplicate"}}', pending))
     return series
 
 
@@ -334,28 +331,28 @@ def test_distinct_shadow_target(scratch_app: App, promtool: PromtoolRules) -> No
             _worker(2),
             desired=3,
             expected=2,
-            observer=_observer_series(running=(1, 0)),
+            observer=_observer_series(running=1),
         ),
         _distinct_case(
             "distinct pending and running executions request their total worker count",
             *[_worker(i, assigned_cpu=4_000) for i in range(3)],
             desired=3,
             expected=5,
-            observer=_observer_series(pending=(2, 1), running=(1, 1)),
+            observer=_observer_series(pending=3, running=2),
         ),
         _distinct_case(
             "distinct demand is capped at eight",
             *[_worker(i, assigned_cpu=4_000) for i in range(3)],
             desired=3,
             expected=8,
-            observer=_observer_series(pending=(10, 10)),
+            observer=_observer_series(pending=20),
         ),
         _distinct_case(
             "uncertain executions hold the current desired count",
             *[_worker(i) for i in range(4)],
             desired=4,
             expected=4,
-            observer=_observer_series(uncertain=(1, 0)),
+            observer=_observer_series(uncertain=1),
         ),
         _distinct_case("incomplete worker telemetry blocks downscale", _worker(0), _worker(1), desired=3, expected=3),
         _distinct_case(
@@ -364,14 +361,14 @@ def test_distinct_shadow_target(scratch_app: App, promtool: PromtoolRules) -> No
             _worker(1),
             desired=3,
             expected=4,
-            observer=_observer_series(pending=(3, 1)),
+            observer=_observer_series(pending=4),
         ),
         _distinct_case(
             "missing suite coverage holds desired",
             *[_worker(i) for i in range(3)],
             desired=3,
             expected=3,
-            observer=_observer_series(missing=("kubevirt",)),
+            observer=_observer_series(missing=True),
         ),
         _distinct_case(
             "duplicate suite series hold desired",
@@ -392,7 +389,7 @@ def test_distinct_shadow_target(scratch_app: App, promtool: PromtoolRules) -> No
             *[_worker(i) for i in range(3)],
             desired=3,
             expected=3,
-            observer=_observer_series(pending=(5, 0), mixed_pending_suite="kubevirt"),
+            observer=_observer_series(pending=5, mixed_pending=True),
         ),
         _distinct_case(
             "failed scan holds desired",
@@ -413,7 +410,7 @@ def test_distinct_shadow_target(scratch_app: App, promtool: PromtoolRules) -> No
             *[_worker(i) for i in range(3)],
             desired=3,
             expected=3,
-            observer=_observer_series(pending=(0, "0 0")),
+            observer=_observer_series(pending="0 0"),
         ),
     ]
     worker_rules = _worker_rules(scratch_app)

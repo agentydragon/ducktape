@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sethvargo/go-retry"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/kubeobserve"
@@ -21,17 +23,16 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
-	"github.com/sethvargo/go-retry"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
-	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
@@ -81,10 +82,6 @@ type Reconciler struct {
 	Claims *sandboxclaims.Owner
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
-	// FirecrackerStatus reads the launcher supervisor through the Kubernetes Pod proxy.
-	FirecrackerStatus FirecrackerStatusReader
-	// Suspender closes Runtime admission without sealing RAM-preserved Sessions.
-	Suspender RuntimeSuspender
 	// Rows holds the Sandbox records (records.go); required, listening, and with Namespace.
 	Rows *recordstore.Store
 	// Templates holds the templates Sandboxes name; required.
@@ -171,15 +168,12 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 	}
 	r.trackRuntime(sandbox, w)
 	if !sandbox.DeletionTimestamp.IsZero() {
-		r.idle.forget(client.ObjectKeyFromObject(sandbox))
+		r.idle.forget(sandbox.Key())
 		w, blocked, err := r.finalize(ctx, sandbox, w)
 		if err != nil || blocked == nil {
 			return ctrl.Result{}, err
 		}
 		return r.updateStatus(ctx, sandbox, w, blocked, nil)
-	}
-	if w.pod == nil && sandbox.HasRetainedLauncher() {
-		return r.updateStatus(ctx, sandbox, w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery", retryAfter: 5 * time.Second}, nil)
 	}
 	if changed, err := r.bindDefaults(ctx, sandbox); changed || err != nil {
 		return ctrl.Result{}, err
@@ -223,7 +217,7 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 			return ctrl.Result{}, err
 		}
 	}
-	if blocked == nil && (idle.lameduck || !sandboxRunning(sandbox) || sandboxQuiescing(sandbox)) && !isFirecrackerPod(w.pod) {
+	if blocked == nil && (idle.lameduck || !sandboxRunning(sandbox) || sandboxQuiescing(sandbox)) {
 		if blocked, err = r.quiesceBeforeStop(ctx, sandbox, w); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -253,9 +247,6 @@ func (r *KubernetesBackend) workload(ctx context.Context, sandbox *sandboxapi.Sa
 // Sandbox go. Each step's watch event runs the next. It returns why
 // the Sandbox is still there, or nil once its record is released.
 func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (workload, *unready, error) {
-	if w.pod == nil && !sandboxSessionsQuiesced(sandbox) && sandbox.HasRetainedLauncher() {
-		return w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving checkpoint during deletion", retryAfter: 5 * time.Second}, nil
-	}
 	pvc, err := r.Kube.stateVolume(ctx, sandbox)
 	if err != nil {
 		return w, nil, err
@@ -290,17 +281,9 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		if err != nil {
 			return w, nil, err
 		}
-		if isFirecrackerPod(w.pod) && credentialGate != nil {
-			return w, credentialGate, nil
-		}
 		w, blocked, err = r.reconcileCompute(ctx, sandbox, w, true, credentialGate)
 		if err != nil || blocked != nil {
 			return w, blocked, err
-		}
-		if isFirecrackerPod(w.pod) {
-			if ready := r.firecrackerQuiesceReady(sandbox, w.pod); ready != nil {
-				return w, ready, nil
-			}
 		}
 		if pod := w.incarnation(); pod != nil && string(pod.UID) != runtimeUID {
 			if !w.runtimeIncarnationPublished && credentialGate != nil {
@@ -354,7 +337,7 @@ func (r *Reconciler) trackRuntime(sandbox *sandboxapi.Sandbox, w workload) {
 		return
 	}
 	pod := w.incarnation()
-	if !previouslyPublishedRuntimeIncarnation(sandbox, w) || (isFirecrackerPod(pod) && pod.Annotations[FirecrackerRunningAnnotation] != "true") {
+	if !previouslyPublishedRuntimeIncarnation(sandbox, w) {
 		pod = nil
 	}
 	credentialID := ""
@@ -597,12 +580,7 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
-	var podTemplate *corev1.PodTemplateSpec
-	if template.Spec.Firecracker != nil {
-		podTemplate = &template.Spec.Firecracker.Pod
-	} else {
-		podTemplate = template.Spec.Pod
-	}
+	podTemplate := template.Spec.Pod
 	spec := podTemplate.Spec.DeepCopy()
 	type managedVolume struct{ name, claim string }
 	managed := []managedVolume{{template.Spec.StateVolume.Name, stateClaimName(sandbox)}}
@@ -625,11 +603,6 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	if blocked := withEnvironmentRuntimeTLS(template, spec, credential.SecretName); blocked != nil {
 		return nil, blocked
 	}
-	if template.Spec.Firecracker != nil {
-		if blocked := withFirecracker(sandbox, template, spec); blocked != nil {
-			return nil, blocked
-		}
-	}
 	for _, volume := range managed {
 		spec.Volumes = append(spec.Volumes, corev1.Volume{
 			Name: volume.name,
@@ -644,10 +617,6 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	}
 	annotations[RenderedSpecAnnotation] = renderedSpec(spec)
 	labels := withSandboxLabels(podTemplate.Labels, sandbox)
-	if template.Spec.Firecracker != nil {
-		annotations[FirecrackerRunningAnnotation] = "true"
-		labels[EnvironmentBackendLabel] = "firecracker"
-	}
 	labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -702,8 +671,6 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 	} else if sandbox.Status.Incarnation != nil && !sandboxQuiescedIncarnation(sandbox, sandbox.Status.Incarnation.UID) {
 		// Keep the last unsealed published UID when its Pod is gone. A later delete
 		// must recover the retained journals rather than infer an empty history.
-		status.Incarnation = sandbox.Status.Incarnation
-	} else if blocked != nil && blocked.reason == "FirecrackerLauncherLost" {
 		status.Incarnation = sandbox.Status.Incarnation
 	}
 	condition := metav1.Condition{Type: sandboxapi.ConditionRunning, Status: metav1.ConditionFalse, ObservedGeneration: sandbox.Generation}
@@ -897,22 +864,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Rows == nil || r.Namespace == "" {
 		return errors.New("the controller needs the Sandbox rows and their namespace")
 	}
-	// A template appearing or changing retries the Sandboxes that name it; one already running is
-	// unaffected until its next start.
-	byTemplate := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, template client.Object) []reconcile.Request {
-		var sandboxes sandboxapi.SandboxList
-		if err := r.sandboxes(r.Kube.client).List(ctx, &sandboxes, client.InNamespace(template.GetNamespace())); err != nil {
-			ctrl.LoggerFrom(ctx).Error(err, "listing the Sandboxes naming a changed template failed", "template", template.GetName())
-			return nil
-		}
-		var out []reconcile.Request
-		for _, s := range sandboxes.Items {
-			if s.Spec.Template == template.GetName() {
-				out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&s)})
-			}
-		}
-		return out
-	})
 	sandboxOfLabel := func(_ context.Context, obj client.Object) []reconcile.Request {
 		name, ok := obj.GetLabels()[reference.SandboxLabel]
 		if !ok {
@@ -944,15 +895,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		setup = setup.WatchesRawSource(r.credentialChanges())
 	}
 	if r.States != nil {
-		setup = setup.WatchesRawSource(source.Channel(r.States.Events, &handler.EnqueueRequestForObject{}))
+		setup = setup.WatchesRawSource(r.States.changes())
 	}
 	if r.Kube.kubeVirt {
 		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, bySandboxLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
-	}
-	// An Identity appearing or going retries every Sandbox, through the PolicyService view.
-	changes := make(chan event.GenericEvent)
-	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.sandboxes(r.Kube.client), namespace: r.Namespace, changes: changes}); err != nil {
-		return err
 	}
 	if r.Claims.Enabled() && r.Namespace == "" {
 		return errors.New("the Identity claim sync needs the Sandbox namespace")
@@ -960,52 +906,52 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := mgr.Add(claimSync{reconciler: r}); err != nil {
 		return err
 	}
-	setup = setup.WatchesRawSource(source.Channel(changes, &handler.EnqueueRequestForObject{}))
-	templateChanges := make(chan event.GenericEvent)
-	if err := mgr.Add(templateChangeSource{templates: r.Templates, namespace: r.Namespace, changes: templateChanges}); err != nil {
-		return err
-	}
-	setup = setup.WatchesRawSource(source.Channel(templateChanges, byTemplate))
-	return setup.Complete(r)
+	return setup.WatchesRawSource(r.identityChanges()).WatchesRawSource(templateChanges(r.Templates, r.Rows, r.Namespace)).Complete(r)
 }
 
-// identityChangeSource translates one PolicyService cache change into events for every Sandbox
-// naming an Identity. The manager owns the source lifetime and cancels it on shutdown.
-type identityChangeSource struct {
-	view    *identitycache.Cache
-	objects client.Reader
-	// namespace holds the Sandboxes.
-	namespace string
-	changes   chan<- event.GenericEvent
+type sandboxLister interface {
+	ListPage(context.Context, string, string, int64) ([]sandboxapi.Sandbox, string, error)
 }
 
-// Start enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
+func (r *Reconciler) identityChanges() source.Source {
+	return source.Func(func(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+		go watchIdentities(ctx, r.Identities, r.Rows, r.Namespace, queue.Add)
+		return nil
+	})
+}
+
+// enqueueSandboxes re-reads the namespace after a change. A blank template
+// selects all rows, including those whose template disappeared during a gap.
+func enqueueSandboxes(ctx context.Context, rows sandboxLister, namespace, template string, add func(reconcile.Request)) error {
+	return retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
+		sandboxes, _, err := rows.ListPage(ctx, namespace, "", 0)
+		if err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after a source change failed; retrying", "template", template)
+			return retry.RetryableError(err)
+		}
+		for i := range sandboxes {
+			sb := &sandboxes[i]
+			if template == "" || sb.Spec.Template == template {
+				add(reconcile.Request{NamespacedName: sb.Key()})
+			}
+		}
+		return nil
+	})
+}
+
+// watchIdentities enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
 // change landing before the first wait is not lost; WaitAfter coalesces bursts, and the view moving for a
 // change no Sandbox cares about only costs a requeue. A stale transition and the resync after it are both
 // versions, so a start held as IdentityUnknown is retried on recovery.
-func (s identityChangeSource) Start(ctx context.Context) error {
+func watchIdentities(ctx context.Context, view *identitycache.Cache, rows sandboxLister, namespace string, add func(reconcile.Request)) {
 	for version := uint64(0); ; {
-		snapshot, err := s.view.WaitAfter(ctx, version)
+		snapshot, err := view.WaitAfter(ctx, version)
 		if err != nil {
-			return nil // WaitAfter fails only when ctx ends: the manager is stopping.
+			return // WaitAfter fails only when ctx ends: the manager is stopping.
 		}
 		version = snapshot.Version
-		var sandboxes sandboxapi.SandboxList
-		if err := retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
-			err := s.objects.List(ctx, &sandboxes, client.InNamespace(s.namespace))
-			if err != nil {
-				ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after an Identity change failed; retrying")
-			}
-			return retry.RetryableError(err)
-		}); err != nil {
-			return nil // Every failure is retried, so only ctx ending stops it: the manager is stopping.
-		}
-		for i := range sandboxes.Items {
-			select {
-			case s.changes <- event.GenericEvent{Object: &sandboxes.Items[i]}:
-			case <-ctx.Done():
-				return nil
-			}
+		if err := enqueueSandboxes(ctx, rows, namespace, "", add); err != nil {
+			return
 		}
 	}
 }

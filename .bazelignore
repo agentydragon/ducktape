@@ -39,3 +39,6 @@ haku/shared
 devinfra/claude/web_env/re/environment_manager/src
 # Nix build results
 result
+
+# Archived Agentplane Firecracker backend
+agentplane/x/firecracker

@@ -325,7 +325,7 @@ export function ConfirmDelete({
                   <List.Item key={sessionId}>
                     <Anchor
                       size="sm"
-                      href={`/threads/${encodeURIComponent(sessionId)}`}
+                      href={`/sessions/${encodeURIComponent(sessionId)}`}
                       style={{ overflowWrap: "anywhere" }}
                     >
                       {sessionId}

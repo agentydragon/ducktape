@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
@@ -18,9 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 // watchServer serves each WatchIdentities call from the next session the test opens; closing a session breaks
@@ -152,29 +149,29 @@ func (v *controllableView) setStale(stale bool) {
 }
 
 // testSandboxes reads the named Sandboxes from their rows.
-func testSandboxes(t *testing.T, names ...string) client.Reader {
+func testSandboxes(t *testing.T, names ...string) sandboxLister {
 	t.Helper()
 	rows, _ := recordstoretesting.Listening(t)
 	for _, name := range names {
-		if err := rows.Create(t.Context(), &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}); err != nil {
+		if err := rows.Create(t.Context(), &sandboxapi.Sandbox{Namespace: namespace, Name: name}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return recordstore.Reader{Store: rows}
+	return rows
 }
 
 // listCounter counts List calls, so a test can tell the source has begun a round.
 type listCounter struct {
-	client.Reader
+	sandboxLister
 	mu    sync.Mutex
 	lists int
 }
 
-func (c *listCounter) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+func (c *listCounter) ListPage(ctx context.Context, namespace, after string, limit int64) ([]sandboxapi.Sandbox, string, error) {
 	c.mu.Lock()
 	c.lists++
 	c.mu.Unlock()
-	return c.Reader.List(ctx, list, opts...)
+	return c.sandboxLister.ListPage(ctx, namespace, after, limit)
 }
 
 func (c *listCounter) count() int {
@@ -185,52 +182,56 @@ func (c *listCounter) count() int {
 
 // failingLists fails as many Lists as failures holds, counting it down.
 type failingLists struct {
-	client.Reader
+	sandboxLister
 	mu       *sync.Mutex
 	failures *int
 }
 
-func (r *failingLists) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+func (r *failingLists) ListPage(ctx context.Context, namespace, after string, limit int64) ([]sandboxapi.Sandbox, string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if *r.failures > 0 {
 		*r.failures--
-		return errors.New("list unavailable")
+		return nil, "", errors.New("list unavailable")
 	}
-	return r.Reader.List(ctx, list, opts...)
+	return r.sandboxLister.ListPage(ctx, namespace, after, limit)
 }
 
 // startIdentityChangeSource runs the source until the test ends and returns the Sandboxes it enqueues, after the
 // round the source runs on start.
-func startIdentityChangeSource(t *testing.T, view *controllableView, objects client.Reader) <-chan event.GenericEvent {
+func startIdentityChangeSource(t *testing.T, view *controllableView, objects sandboxLister) <-chan reconcile.Request {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	changes := make(chan event.GenericEvent)
-	done := make(chan error)
+	changes := make(chan reconcile.Request)
+	done := make(chan struct{})
 	go func() {
-		done <- identityChangeSource{view: view.Cache, objects: objects, namespace: namespace, changes: changes}.Start(ctx)
+		defer close(done)
+		watchIdentities(ctx, view.Cache, objects, namespace, func(req reconcile.Request) {
+			select {
+			case changes <- req:
+			case <-ctx.Done():
+			}
+		})
 	}()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Error(err)
-		}
-	})
-	var sandboxes sandboxapi.SandboxList
-	if err := objects.List(ctx, &sandboxes, client.InNamespace(namespace)); err != nil {
+	t.Cleanup(func() { cancel(); <-done })
+	sandboxes, _, err := objects.ListPage(ctx, namespace, "", 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for range sandboxes.Items {
+	for range sandboxes {
 		receive(t, changes)
 	}
 	return changes
 }
 
-func receive(t *testing.T, changes <-chan event.GenericEvent) string {
+func receive(t *testing.T, changes <-chan reconcile.Request) string {
 	t.Helper()
 	select {
 	case e := <-changes:
-		return e.Object.GetName()
+		if e.Namespace != namespace {
+			t.Fatalf("wrong namespace %q", e.Namespace)
+		}
+		return e.Name
 	case <-time.After(10 * time.Second):
 		t.Fatal("no Sandbox enqueued")
 		return ""
@@ -252,7 +253,7 @@ func TestIdentityChangeEnqueuesEverySandbox(t *testing.T) {
 func TestIdentityChangeDuringEnqueueIsNotLost(t *testing.T) {
 	t.Parallel()
 	view := newControllableView(t)
-	objects := &listCounter{Reader: testSandboxes(t, "only")}
+	objects := &listCounter{sandboxLister: testSandboxes(t, "only")}
 	changes := startIdentityChangeSource(t, view, objects)
 	before := objects.count()
 	view.setIdentity("first", "uid-1")
@@ -273,7 +274,7 @@ func TestIdentityChangeRetriesAFailedList(t *testing.T) {
 	view := newControllableView(t)
 	var mu sync.Mutex
 	failures := 0
-	objects := &failingLists{Reader: testSandboxes(t, "only"), mu: &mu, failures: &failures}
+	objects := &failingLists{sandboxLister: testSandboxes(t, "only"), mu: &mu, failures: &failures}
 	changes := startIdentityChangeSource(t, view, objects)
 	mu.Lock()
 	failures = 1

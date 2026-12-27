@@ -9,29 +9,27 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"google.golang.org/protobuf/proto"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"k8s.io/apimachinery/pkg/types"
 )
 
-// Records is where EnvironmentService and resume read and write Sandboxes: Store's rows, with Objects for every other
-// kind. A write fails with the API server's error: Conflict when the record changed since the caller read it,
-// AlreadyExists when a create's name is taken.
+// Records applies service write policies to the Sandbox store.
 type Records struct {
 	// WakeDebit is set only on the request-local writer for an automatic wake.
 	WakeDebit                 func(context.Context, *sql.Tx) error
 	IndependentVolumeDefaults bool
-	// Objects reads and writes the API server, uncached.
-	Objects client.Client
 	// Store holds the rows.
 	Store *Store
 }
 
-// Reader reads Sandboxes where the writes go, and every other kind from Objects.
-func (r Records) Reader() client.Reader {
-	return Reader{Store: r.Store, Objects: r.Objects}
+func (r Records) Get(ctx context.Context, key types.NamespacedName) (*sandboxapi.Sandbox, error) {
+	return r.Store.Get(ctx, key)
 }
 
-// Create records a new Sandbox with sandbox's name, labels, annotations and spec, and sets sandbox to the record.
+// IsConflict identifies writes that can be retried after rereading the Sandbox.
+func IsConflict(err error) bool {
+	return errors.Is(err, ErrChanged) || errors.Is(err, ErrVolumeConflict)
+}
+
 // CreateWithReceipt commits the launch and its immutable retry evidence together.
 func (r Records) CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error {
 	original := proto.CloneOf(request)
@@ -43,18 +41,18 @@ func (r Records) CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sand
 	receipt := &sqlcdb.ProjectCreateReceiptParams{
 		CreatorSpiffeID: caller, InitialIdentityUID: request.GetActingIdentityUid(), RequestProto: wire,
 	}
-	return apiError(sandbox, r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults, receipt))
+	return r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults, receipt)
 }
 
 func (r Records) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return apiError(sandbox, r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults, nil))
+	return r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults, nil)
 }
 
 // WriteSpec applies change to the spec of sandbox as read, writes the spec over that record, and sets sandbox to the
 // result.
 func (r Records) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error {
 	change(&sandbox.Spec)
-	return apiError(sandbox, r.Store.writeSpec(ctx, sandbox, r.WakeDebit))
+	return r.Store.writeSpec(ctx, sandbox, r.WakeDebit)
 }
 
 // WriterKey uses the empty name for namespace-wide claim sync.
@@ -63,7 +61,7 @@ func WriterKey(namespace, name string) string { return "agentplane/sandbox/" + n
 // WriteBinding excludes a concurrent claim sync from the start of registration
 // until the new key is visible to its list. Independent binds can overlap.
 func (r Records) WriteBinding(ctx context.Context, sandbox *sandboxapi.Sandbox, register func(context.Context) error) error {
-	return apiError(sandbox, r.Store.writeSpec(ctx, sandbox, func(ctx context.Context, tx *sql.Tx) error {
+	return r.Store.writeSpec(ctx, sandbox, func(ctx context.Context, tx *sql.Tx) error {
 		acquired, err := r.Store.queries.WithTx(tx).TryBindingLock(ctx, WriterKey(sandbox.Namespace, ""))
 		if err != nil {
 			return err
@@ -72,24 +70,13 @@ func (r Records) WriteBinding(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 			return ErrChanged
 		}
 		return register(ctx)
-	}))
+	})
 }
 
 // RequestDeletion marks the record sandbox was read as deleted. The controller tears the Sandbox down, then removes
 // it.
 func (r Records) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return apiError(sandbox, r.Store.RequestDeletion(ctx, sandbox))
-}
-
-// apiError is the API server's error for a refused row write.
-func apiError(sandbox *sandboxapi.Sandbox, err error) error {
-	switch {
-	case errors.Is(err, ErrChanged), errors.Is(err, ErrVolumeConflict):
-		return apierrors.NewConflict(sandboxResource, sandbox.Name, err)
-	case errors.Is(err, ErrNameTaken):
-		return apierrors.NewAlreadyExists(sandboxResource, sandbox.Name)
-	}
-	return err
+	return r.Store.RequestDeletion(ctx, sandbox)
 }
 
 // MatchesCreation uses the immutable Environment UID, never a reusable name

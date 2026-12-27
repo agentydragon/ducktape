@@ -6,7 +6,6 @@ import {
   ReadinessState,
   type EnvironmentDescriptor,
 } from "../../controlplane/environments/api/environment_service_pb";
-import { testSandbox } from "./sandbox";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../proto/session_pb";
 import { HOUR, ago, timestampAgo } from "./clock";
@@ -17,8 +16,6 @@ function visualSandbox(
 ): EnvironmentDescriptor {
   const result = create(EnvironmentDescriptorSchema, init);
   if (!result.name || !result.uid) throw new Error("Visual Environment needs an exact target");
-  const base = testSandbox(result.name, result.uid, "agentplane-visual");
-  if (result.executionAccount && !result.executionAccount.uid) result.executionAccount.uid = base.executionAccount!.uid;
   result.observedState!.readiness ??= create(ReadinessSchema, {
     state: ready ? ReadinessState.READY : ReadinessState.NOT_READY,
     reason: ready ? "PodReady" : "NotReady",
@@ -103,7 +100,6 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
       operatingMode: OperatingMode.RUNNING,
       phase: EnvironmentPhase.RUNNING,
     },
-    executionAccount: { account: { namespace: "agentplane-visual", name: "pending-sandbox" } },
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {
       recordStatus: {
@@ -191,7 +187,6 @@ export const SANDBOXES: EnvironmentDescriptor[] = [
     },
     identityName: "referenced-identity",
     identityUid: "identity-referenced-identity",
-    executionAccount: { account: { namespace: "agentplane-visual", name: "suspended-sandbox" } },
     configuration: { wakeOnSend: false },
     kubernetesDiagnostics: {
       recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "Suspended" }] },
@@ -223,7 +218,6 @@ export function addSuspendedSandboxes(): void {
         suspendedBy: "Idle",
         phase: EnvironmentPhase.SUSPENDED,
       },
-      executionAccount: { account: { namespace: "agentplane-visual", name: "idle-suspended-sandbox" } },
       configuration: { wakeOnSend: true, idleSuspendAfter: { seconds: 1800n } },
       kubernetesDiagnostics: { recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "Stopped" }] } },
     }),
@@ -236,7 +230,6 @@ export function addSuspendedSandboxes(): void {
         suspendedBy: "Requested",
         phase: EnvironmentPhase.SUSPENDED,
       },
-      executionAccount: { account: { namespace: "agentplane-visual", name: "requested-suspended-sandbox" } },
       configuration: { wakeOnSend: false, idleSuspendAfter: { seconds: 7200n } },
       kubernetesDiagnostics: { recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "Stopped" }] } },
     })
@@ -253,7 +246,6 @@ export function addProvisioningSandbox(): void {
         operatingMode: OperatingMode.RUNNING,
         phase: EnvironmentPhase.CREATING,
       },
-      executionAccount: { account: { namespace: "agentplane-visual", name: "test-provisioning" } },
       configuration: { wakeOnSend: false },
       kubernetesDiagnostics: { recordStatus: {} },
     })

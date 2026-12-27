@@ -26,8 +26,6 @@ Unranked. Aim for reliable long-running agents with independently addressable ch
   Review allowed states and recovery during the Environment split. See
   [staging failures](../debug/2026_12_12_staging_wedges.md#one-off-cleanup).
   [Archive semantics](#session_archive_contract--what-archiving-a-session-means) can wait.
-- [Firecracker on the cluster](#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary).
-  Evaluate existing integrations before choosing privileged infrastructure or a dedicated launcher namespace.
 - [Central Sessions with zero to many Environments](#sandbox-free-central-sessions).
   Review creation, attachments and lifetimes against current Identity, setup and delivery.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
@@ -132,7 +130,6 @@ flowchart LR
     subgraph IDENTITY_TRACK[Identity and Sessions follow-up]
         SESSION_ACCESS_GROUPING_DESIGN[Review Session access grouping] --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox send target]
         SESSION_SUBAGENT_DELEGATION[Review parent-specific delegation]
-        SANDBOX_IDENTITY_CHANGE_CHECKPOINT[Deferred VM checkpoint transition]
     end
     THREAD_CREATE_AUTHORIZATION[Operator follow-up: delegation usability]
     SCHEDULED_AGENT_WAKE_DESIGN[Unscheduled proposal: persistent agents and scheduled wake] --> SCHEDULED_AGENT_WAKE
@@ -692,8 +689,6 @@ separate from command durability and the runner journal, whichever end initiates
 ```mermaid
 flowchart LR
     ENVIRONMENT_SUSPEND_MODES_DESIGN[Decision: distinct suspend and resume modes]
-    FIRECRACKER_INTEGRATION_DESIGN[Decision: Firecracker integration and privilege boundary]
-    FIRECRACKER_INTEGRATION_DESIGN -. related lifecycle contract .-> ENVIRONMENT_SUSPEND_MODES_DESIGN
     VM_RAM_SUSPEND[Unscheduled: suspend a VM to disk with its RAM]
     ENVIRONMENT_SUSPEND_MODES_DESIGN --> VM_RAM_SUSPEND
     VM_CONSOLE_DEFERRED_ATTACH[Unscheduled: attach the console when a starting VM becomes attachable]
@@ -702,17 +697,6 @@ flowchart LR
     STATE_VOLUME_BLOCK -. related .-> VM_RAM_SUSPEND
     LOCAL_BAZEL[Unscheduled: bounded local Bazel client in VM]
 ```
-
-### `FIRECRACKER_INTEGRATION_DESIGN` — choose Firecracker integration and privilege boundary
-
-**Unscheduled decision (operator, 2026-11-20).** Review the [privilege and restore options](firecracker_integration.md)
-for a dedicated namespace, admission exception, node helper or existing integration. Recommend
-a trust boundary, document gaps and run a disposable trial if needed. Coordinate with
-`ENVIRONMENT_SUSPEND_MODES_DESIGN`, `VM_RAM_SUSPEND` and `SANDBOX_QUIESCENCE_DESIGN` in parallel.
-
-**Rollout held.** After review, schedule implementation and a staging canary. The
-[KVM suite](../system_tests/firecracker/README.md) uses Debian. Staging must exercise admission
-and the published NixOS guest, including [checkpoint, credential and cleanup checks](../controlplane/environments/docs/firecracker_sandboxes.md#validation-boundaries).
 
 ### `VM_INTRA_SANDBOX_HARDENING` — optional process and state hardening inside one Sandbox
 
@@ -745,7 +729,6 @@ how a live harness and its journal resume before sealing. Compare KubeVirt dumps
 for actual RAM restore. Test compatibility with [both virtiofs mounts](../controlplane/environments/docs/vm_sandboxes.md#guest-and-storage)
 and any future `STATE_VOLUME_BLOCK` attachment. Check process and memory continuity, clock repair,
 runner control reconnect and credential refresh. Keep cold stop/start where unsupported.
-[Firecracker's same-Pod restore](../controlplane/environments/docs/firecracker_sandboxes.md#control-and-ram-suspension) is a separate mechanism.
 
 ### `VM_CONSOLE_DEFERRED_ATTACH` — attach after VM startup makes the console available
 
@@ -773,14 +756,14 @@ this acceptance.
 
 On 2026-12-17 the operator reported three Pod evictions on `optiplex` in 30 hours.
 Scratch checkouts filled the 20 GiB `/tmp` on the kubelet partition.
-Use one layout across Pod, KubeVirt and Firecracker. Keep harness state on its own
+Use one layout across Pod and KubeVirt. Keep harness state on its own
 claim, agent files in visible workspace directories, and ordinary temporary files in
 `/tmp`. No nested mounts or mounts at `/home`. Share only what each container needs.
 See [current paths](../controlplane/environments/docs/sandbox_storage.md#agent-paths-in-the-templates).
 
 ```mermaid
 flowchart LR
-    ENVIRONMENT_LAYOUT_DESIGN[Decision: one filesystem layout for Pod, VM and Firecracker]
+    ENVIRONMENT_LAYOUT_DESIGN[Decision: one filesystem layout for Pod and VM]
     WORKSPACE_MOUNT_UNNEST[Mount the workspace claim outside the state claim]
     HOME_AND_SCRATCH_LAYOUT[HOME and scratch on the workspace claim; small /tmp]
     RUNTIME_STATE_EXPOSURE_DESIGN[Decision: which processes see which Runtime and harness state]
@@ -791,37 +774,36 @@ flowchart LR
     STATE_VOLUME_BLOCK -. related attachment change .-> WORKSPACE_MOUNT_UNNEST
 ```
 
-### `ENVIRONMENT_LAYOUT_DESIGN` — one filesystem layout for Pod, VM and Firecracker
+### `ENVIRONMENT_LAYOUT_DESIGN` — one filesystem layout for Pod and VM
 
 **Operator decision.** Approve a path table per backend and a policy for retained Sessions.
 
-- Prefer `/workspaces` for all three. [Runtime](../env/runtime/session/manager.go) rejects
+- Prefer `/workspaces` for both backends. [Runtime](../env/runtime/session/manager.go) rejects
   retained working directories under the old `/state/workspaces` prefix after a move.
   Accept that loss of access for disposable staging Sessions (recommended) or map the
   prefix for one release. Preserve the [legacy VM hold](vm_block_storage.md#retained-legacy-vm).
 - Choose a visible workspace `HOME` per Sandbox or per Session. Locate harness directories,
   caches and credentials explicitly when moving guest homes off the state claim.
-- Size the Pod `emptyDir` (1–5 GiB suggested) and VM tmpfs. For Firecracker choose tmpfs,
-  rootfs or a disk. Decide whether to set `TMPDIR` to larger workspace scratch and how to clean it.
+- Size the Pod `emptyDir` (1–5 GiB suggested) and VM tmpfs. Decide whether to set `TMPDIR` to larger workspace scratch and how to clean it.
 
 ### `WORKSPACE_MOUNT_UNNEST` — mount the workspace claim outside the state claim
 
 **Blocked on `ENVIRONMENT_LAYOUT_DESIGN`.** Mount the workspace claim at the chosen path in Pod
-containers, the KubeVirt guest and the Firecracker guest contract, with no claim mounted inside
+containers and the KubeVirt guest, with no claim mounted inside
 another. Move `WORKSPACE_ROOT`, Runtime `workspace_root`, launch presets, the app catalog and system
 tests together. Apply the retained-Session choice.
-**Exit:** generated manifests and guest configuration show no nested claim mounts. Pod, VM and
-Firecracker system tests start Sessions under the new root.
+**Exit:** generated manifests and guest configuration show no nested claim mounts. Pod and VM
+system tests start Sessions under the new root.
 
 ### `HOME_AND_SCRATCH_LAYOUT` — agent home and scratch on the workspace claim
 
 **Blocked on `ENVIRONMENT_LAYOUT_DESIGN`; lands after `WORKSPACE_MOUNT_UNNEST` so paths move
 once.** Remove the `/home/runner` `emptyDir`. Set `HOME` (and `TMPDIR` if the decision keeps it) in
 both workload containers and the harness environment, to visible directories on the workspace
-claim. Shrink the Pod `/tmp` `emptyDir` to the chosen size; give VMs and Firecracker the chosen
+claim. Shrink the Pod `/tmp` `emptyDir` to the chosen size; give VMs the chosen
 `/tmp`. Supersedes #25649.
-**Exit:** large agent scratch (checkouts, Bazel output bases) lands on the workspace claim in all
-three kinds. A Pod's node ephemeral-storage use stays within the `/tmp` limit under an ordinary
+**Exit:** large agent scratch (checkouts, Bazel output bases) lands on the workspace claim in both
+backends. A Pod's node ephemeral-storage use stays within the `/tmp` limit under an ordinary
 coding Session.
 
 ### `RUNTIME_STATE_EXPOSURE_DESIGN` — which processes see which Runtime and harness state
@@ -1723,7 +1705,7 @@ Runtime, Execution and History. Coordinate with `CENTRAL_EXECUTOR_LIFECYCLE_DESI
 
 Require a testable migration that preserves current guarantees. Cover provably unused Sandboxes,
 deletion without starting a never-scheduled Pod and supported recovery or deletion when a Runtime
-cannot return. Identify durable proofs and race handling across Pod, KubeVirt and Firecracker.
+cannot return. Identify durable proofs and race handling across Pod and KubeVirt.
 Schedule implementation only after review.
 
 The [draft Dispatcher admission guard #27253](https://github.com/agentydragon/ducktape/pull/27253)
@@ -2581,7 +2563,6 @@ flowchart LR
 
     CROSS_IDENTITY_SESSION_BINDING[Deferred: binding a Session to another Identity's environment]
     WAKE_ON_DELIVERY_DESIGN[Deferred decision: send to a suspended Session, Session and Sandbox states, wakeOnSend]
-    SANDBOX_IDENTITY_CHANGE_CHECKPOINT[Deferred: restart after Identity change]
 ```
 
 ### `POLICY_WATCH_FRESHNESS` — decide how long services may use policy after losing their watch
@@ -2777,17 +2758,6 @@ before moving records. Choose service and process boundaries independently.
 **Exit.** Map each record to its owner and store. For every edge specify a transaction,
 fenced cascade, tombstone or outbox and the cleanup owner. Start with the [reference inventory](identity_ownership.md#follow-ups).
 Feed `KUBERNETES_DECOUPLING_DESIGN`.
-
-### `SANDBOX_IDENTITY_CHANGE_CHECKPOINT` — safely restart a VM after Identity change
-
-**Deferred; serving behavior remains fail-closed.** A suspended Firecracker launcher whose Sandbox
-Identity changes is held with its checkpoint as `RunnerCredentialMismatch`. The controller SPEC
-records that discarding the checkpoint and cold-starting under the new Identity is not implemented.
-Design and test a safe transition that cannot thaw old in-memory work as the new Identity and
-preserves the workspace and durable data. This task is independent of the completed workload
-Identity cutover and must retain the current hold until the transition is proven. **Exit:** the
-launcher discards only the old checkpoint, starts with the new credential, and coverage proves the
-old checkpoint is never resumed as the replacement Identity.
 
 ### `APP_IDENTITIES_UI` — identities in the app
 

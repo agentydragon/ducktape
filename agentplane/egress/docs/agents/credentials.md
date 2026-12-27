@@ -55,8 +55,7 @@ path or workload identity. Establish a supported authentication path for that ex
 ## PostgreSQL
 
 Connect to the local PostgreSQL relay, not the database directly. In a Pod Sandbox the relay is
-`127.0.0.1:15432`; KubeVirt guests use `10.0.2.1:15432` and Firecracker guests use
-`192.0.2.1:15432`. Use the rule's hostname as `host` so
+`127.0.0.1:15432`; KubeVirt guests use `10.0.2.1:15432`. Use the rule's hostname as `host` so
 TLS sends it as SNI, and its database and username unchanged. For example:
 
 ```sh

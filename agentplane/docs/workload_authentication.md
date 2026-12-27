@@ -270,7 +270,7 @@ The constraints that rejected the alternatives:
   owner's objects.
 - **An RPC issuing service** cannot be called by Flux, so a standing workload would enroll with a
   bearer or a pre-declared object, and it adds a serving dependency to every Sandbox start.
-- **SPIRE** attests only Pods; KubeVirt and Firecracker guests get their SVID through a launcher,
+- **SPIRE** attests only Pods; KubeVirt guests get their SVID through a launcher,
   it has no per-incarnation acceptance, and it adds a second CA and a node agent.
 - **Bearers for non-Sandbox callers** need a ServiceAccount per identity once Sandboxes stop
   creating them: a second subject model.

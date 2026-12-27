@@ -1,4 +1,4 @@
-# Shared KubeVirt and Firecracker guest. See README.md for the mount contracts and
+# KubeVirt guest. See README.md for the mount contracts and
 # release boundaries, and ../../controlplane/environments/docs/vm_sandboxes.md for KubeVirt storage ownership.
 {
   config,
@@ -7,21 +7,13 @@
   pkgsUnstable,
   preCommitPackages,
   repoBuildClients,
-  firecrackerGuest ? false,
   ...
 }:
 let
-  kubeVirtContract = builtins.fromJSON (builtins.readFile ./vm_guest_contract.json);
-  guestContract =
-    if firecrackerGuest then
-      builtins.fromJSON (builtins.readFile ./firecracker_guest_contract.json)
-    else
-      kubeVirtContract;
+  guestContract = builtins.fromJSON (builtins.readFile ./vm_guest_contract.json);
   inherit (guestContract) disks;
-  # KubeVirt passes the state and Runtime volumes as virtiofs tags. Firecracker attaches block devices.
-  stateDisk = if firecrackerGuest then disks.state else guestContract.state;
+  stateDisk = guestContract.state;
   stateDir = stateDisk.mount;
-  runtimeVolumeDisk = if firecrackerGuest then disks.runtime_volume else guestContract.runtime_volume;
   workspaceDir = disks.workspace.mount;
   runtimeDir = "/run/agentplane";
   environmentDir = disks.runtime.mount;
@@ -29,18 +21,14 @@ let
   runtimeConfigFile = "${configDir}/${guestContract.files.runtime_config}";
   runtimeTLS = guestContract.environment_runtime_tls;
   runtimeTrust = guestContract.environment_runtime_trust;
-  # Both guests prepare this directory. KubeVirt supplies the virtiofs mount.
-  runtimeWorkloadTrust = kubeVirtContract.environment_runtime_workload_trust;
+  runtimeWorkloadTrust = guestContract.environment_runtime_workload_trust;
   seedDisks = [
     disks.config
     disks.launch
     disks.egress_trust
   ];
-  diskDevice =
-    disk: if firecrackerGuest then disk.device else "/dev/disk/by-id/virtio-${disk.serial}";
-  stateDevice = if firecrackerGuest then stateDisk.device else stateDisk.volume_name;
-  runtimeVolumeDevice =
-    if firecrackerGuest then runtimeVolumeDisk.device else runtimeVolumeDisk.volume_name;
+  diskDevice = disk: "/dev/disk/by-id/virtio-${disk.serial}";
+  stateDevice = stateDisk.volume_name;
   writableOptions = [
     "noatime"
     "nodev"
@@ -52,7 +40,7 @@ let
     "nodev"
   ];
   # KubeVirt leaves missing disks to the services that require their mounts.
-  kubeVirtOptions = lib.optional (!firecrackerGuest) "nofail";
+  kubeVirtOptions = [ "nofail" ];
   seedMount =
     disk:
     lib.nameValuePair disk.mount {
@@ -78,7 +66,6 @@ let
     && config.fileSystems.${path}.fsType == fsType;
   kubeVirtMountsMatchContract =
     fileSystemMatches stateDir stateDevice stateDisk.filesystem
-    && fileSystemMatches runtimeVolumeDisk.mount runtimeVolumeDevice runtimeVolumeDisk.filesystem
     && fileSystemMatches workspaceDir disks.workspace.device disks.workspace.filesystem
     && fileSystemMatches environmentDir (diskDevice disks.runtime) disks.runtime.filesystem
     && fileSystemMatches runtimeTLS.private_mount runtimeTLS.volume_name runtimeTLS.filesystem
@@ -87,10 +74,6 @@ let
       fileSystemMatches runtimeWorkloadTrust.mount runtimeWorkloadTrust.volume_name
         runtimeWorkloadTrust.filesystem
     && lib.all (disk: fileSystemMatches disk.mount (diskDevice disk) disk.filesystem) seedDisks;
-  firecrackerMountsMatchContract =
-    lib.all (disk: fileSystemMatches disk.mount disk.device disk.filesystem) (builtins.attrValues disks)
-    && !(builtins.hasAttr runtimeTLS.private_mount config.fileSystems)
-    && !(builtins.hasAttr runtimeTrust.mount config.fileSystems);
   credentialPathsMatch =
     lib.elem "d ${builtins.dirOf runtimeTLS.private_mount} 0700 root root -" config.systemd.tmpfiles.rules
     && lib.elem "d ${runtimeTLS.private_mount} 0700 root root -" config.systemd.tmpfiles.rules
@@ -157,11 +140,8 @@ in
 {
   assertions = [
     {
-      assertion =
-        if firecrackerGuest then firecrackerMountsMatchContract else kubeVirtMountsMatchContract;
-      message = "Agentplane guest mounts must match the ${
-        if firecrackerGuest then "Firecracker" else "KubeVirt"
-      } guest contract";
+      assertion = kubeVirtMountsMatchContract;
+      message = "Agentplane guest mounts must match the KubeVirt guest contract";
     }
     {
       assertion = credentialPathsMatch;
@@ -169,13 +149,12 @@ in
     }
   ];
 
-  imports = lib.optionals (!firecrackerGuest) [ ./../../../nix/nixos/modules/vm-hardware.nix ];
+  imports = [ ./../../../nix/nixos/modules/vm-hardware.nix ];
 
-  networking.hostName = lib.mkIf (!firecrackerGuest) "agentplane-environment-vm";
+  networking.hostName = "agentplane-environment-vm";
   # The Runner Gateway initiates mTLS gRPC connections to the guest's runner listener.
   networking.firewall.allowedTCPPorts = [ 9090 ];
   services.openssh.enable = lib.mkForce false;
-  services.qemuGuest.enable = lib.mkIf firecrackerGuest (lib.mkForce false);
   systemd.packages = [ supervisionUnits ];
   # Native services share exec-server sockets and temporary files with their harnesses.
   boot.tmp.useTmpfs = true;
@@ -197,7 +176,7 @@ in
   # disk-image.nix cannot pass copyChannel, whose default puts a second nixpkgs source in the image.
   image.modules.qemu-efi =
     { config, pkgs, ... }:
-    lib.mkIf (!firecrackerGuest) {
+    {
       system.build.image = lib.mkForce (
         import (pkgs.path + "/nixos/lib/make-disk-image.nix") {
           inherit lib config pkgs;
@@ -208,18 +187,12 @@ in
         }
       );
     };
-  boot.kernelModules = lib.optionals (!firecrackerGuest) [ "virtiofs" ];
+  boot.kernelModules = [ "virtiofs" ];
   boot.kernelParams = [
     "console=ttyS0,115200n8"
     # The root disk is discarded at every stop and the workspace is a journalled ext4, so a boot-time
     # check has nothing to repair; it costs seconds of seek-bound reads on a cold node.
     "fsck.mode=skip"
-  ]
-  ++ lib.optionals firecrackerGuest [
-    "root=${disks.root.device}"
-    "rootfstype=${disks.root.filesystem}"
-    "rootwait"
-    "rw"
   ];
   # Nobody is at the boot menu; its countdown is the first seconds of every start.
   boot.loader.timeout = 0;
@@ -293,30 +266,14 @@ in
       noCheck = true;
       options = writableOptions;
     };
-    ${runtimeVolumeDisk.mount} = {
-      device = runtimeVolumeDevice;
-      fsType = runtimeVolumeDisk.filesystem;
-      noCheck = true;
-      options = writableOptions;
-    };
     ${workspaceDir} = {
       device = disks.workspace.device;
       fsType = disks.workspace.filesystem;
       options = writableOptions;
-    }
-    // (
-      if firecrackerGuest then
-        {
-          # The launcher prepares the ext4 workspace.
-          noCheck = true;
-        }
-      else
-        {
-          # KubeVirt may attach a blank disk.
-          autoFormat = true;
-          autoResize = false;
-        }
-    );
+      # KubeVirt may attach a blank disk.
+      autoFormat = true;
+      autoResize = false;
+    };
     # The Runtime disk carries executables. Keep noexec on the seed and credential mounts.
     ${environmentDir} = {
       device = diskDevice disks.runtime;
@@ -326,26 +283,14 @@ in
     };
   }
   // builtins.listToAttrs (map seedMount seedDisks)
-  // (
-    if firecrackerGuest then
-      {
-        ${disks.root.mount} = {
-          device = disks.root.device;
-          fsType = disks.root.filesystem;
-          noCheck = true;
-          options = [ "noatime" ];
-        };
-      }
-    else
-      {
-        # KubeVirt Secret virtiofs mounts do not expose defaultMode. Keep the TLS key behind
-        # a root-only parent directory so unprivileged harnesses cannot read it.
-        ${runtimeTLS.private_mount} = credentialMount runtimeTLS;
-        ${runtimeTrust.mount} = credentialMount runtimeTrust;
-        # The workload CA verifies the Gateway's client certificate. The Controller may omit it.
-        ${runtimeWorkloadTrust.mount} = credentialMount runtimeWorkloadTrust;
-      }
-  );
+  // {
+    # KubeVirt Secret virtiofs mounts do not expose defaultMode. Keep the TLS key behind
+    # a root-only parent directory so unprivileged harnesses cannot read it.
+    ${runtimeTLS.private_mount} = credentialMount runtimeTLS;
+    ${runtimeTrust.mount} = credentialMount runtimeTrust;
+    # The workload CA verifies the Gateway's client certificate. The Controller may omit it.
+    ${runtimeWorkloadTrust.mount} = credentialMount runtimeWorkloadTrust;
+  };
 
   # Ownership, the setgid mode and inherited harness access are persistent tmpfiles policy rather
   # than imperative chown/chmod/setfacl commands. The service below reapplies it after the mount.
@@ -410,53 +355,13 @@ in
     };
   };
 
-  systemd.services.agentplane-firecracker-thaw = lib.mkIf firecrackerGuest {
-    description = "Set guest time and Runtime credentials before enabling guest networking";
-    wantedBy = [ "network-pre.target" ];
-    before = [ "network-pre.target" ];
-    after = [
-      "local-fs.target"
-      "systemd-tmpfiles-setup.service"
-    ];
-    unitConfig.RequiresMountsFor = [
-      environmentDir
-    ];
-    serviceConfig = {
-      Type = "notify";
-      NotifyAccess = "main";
-      ExecStart = "${environmentDir}/bin/agentplane-firecracker-thaw-agent";
-      Restart = "on-failure";
-      RestartSec = 1;
-      User = "root";
-      UMask = "0077";
-      CapabilityBoundingSet = "CAP_SYS_TIME CAP_NET_BIND_SERVICE";
-      AmbientCapabilities = "CAP_SYS_TIME CAP_NET_BIND_SERVICE";
-      NoNewPrivileges = true;
-      ProtectSystem = "strict";
-      ProtectHome = "read-only";
-      ReadWritePaths = [ runtimeTLS.private_mount ];
-      RestrictAddressFamilies = [
-        "AF_UNIX"
-        "AF_VSOCK"
-      ];
-      LockPersonality = true;
-    };
-  };
-
   # The production guest and the real-manager test fixture consume the same Runtime unit policy.
   # Only the Nix store helper path and workspace preparation dependency need a drop-in.
   systemd.services.agentplane-environment-runtime = {
     overrideStrategy = "asDropin";
     wantedBy = [ "multi-user.target" ];
-    requires = [
-      "agentplane-home-prepare.service"
-    ]
-    ++ lib.optionals firecrackerGuest [ "agentplane-firecracker-thaw.service" ];
-    bindsTo = lib.optionals firecrackerGuest [ "agentplane-firecracker-thaw.service" ];
-    after = [
-      "agentplane-home-prepare.service"
-    ]
-    ++ lib.optionals firecrackerGuest [ "agentplane-firecracker-thaw.service" ];
+    requires = [ "agentplane-home-prepare.service" ];
+    after = [ "agentplane-home-prepare.service" ];
     path = [
       pkgs.coreutils
       pkgs.systemd

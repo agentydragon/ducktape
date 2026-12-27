@@ -57,7 +57,6 @@ import { mountWithTopbar } from "../testing/topbar";
 import { createAppQueryClient } from "../transport/query";
 
 import * as sandboxClient from "./client";
-import { ServiceAccountIdentitySchema } from "../../proto/identity_pb";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
 import type { Live } from "../transport/live";
@@ -157,7 +156,6 @@ vi.mock("../sessions/live", () => ({
 }));
 
 const readySandbox = makeReadySandbox("startup-test", "00000000-0000-4000-8000-000000000001");
-readySandbox.executionAccount = undefined;
 readySandbox.configuration!.preset = "test-preset";
 readySandbox.identityName = "test-identity";
 readySandbox.identityUid = "test-identity-uid";
@@ -254,7 +252,6 @@ afterEach(async () => {
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
   readySandbox.identityName = "test-identity";
   readySandbox.identityUid = "test-identity-uid";
-  readySandbox.executionAccount = undefined;
   readySandbox.uid = "00000000-0000-4000-8000-000000000001";
   mutableSnapshot.sandbox_uid = readySandbox.uid;
   inventory.snapshot = [readySandbox];
@@ -416,14 +413,14 @@ function tab(label: string): HTMLButtonElement {
 }
 
 function newThread(): HTMLButtonElement {
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New thread");
+  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New session");
   if (!button) throw new Error("Missing new thread button");
   return button;
 }
 
 function createThreadButton(): HTMLButtonElement {
   const button = [...container.querySelectorAll("button")].find((node) =>
-    /Create thread|Creating thread/.test(node.textContent ?? "")
+    /Create session|Creating session/.test(node.textContent ?? "")
   );
   if (!button) throw new Error("Missing create thread button");
   return button;
@@ -537,18 +534,13 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
   expect(container.textContent).toContain("resolves for egress");
 });
 
-it("does not fall back to a ServiceAccount when the bound Identity is missing", async () => {
+it("hides policy bindings when the bound Identity is missing", async () => {
   policyWatch.identities = [];
-  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
-    account: { namespace: "agentplane", name: "stale-fallback" },
-    uid: "stale-fallback-uid",
-  });
   await render();
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
   expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
-  expect(container.textContent).not.toContain("stale-fallback");
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 
@@ -585,12 +577,8 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
   expect(egressWatches[1]?.request.filter?.scope).toEqual({ case: "identityUid", value: replacedUid });
 });
 
-it("skips both policy watches even with a legacy execution account when no Identity is bound", async () => {
+it("skips both policy watches when no Identity is bound", async () => {
   readySandbox.identityName = undefined;
-  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
-    account: { namespace: "agentplane", name: "legacy-sandbox" },
-    uid: "legacy-account-uid",
-  });
   await render();
   await act(async () => tab("Identity").click());
 
@@ -599,9 +587,8 @@ it("skips both policy watches even with a legacy execution account when no Ident
   expect(container.textContent).toContain("This Sandbox has no Identity for policy bindings.");
 });
 
-it("explains when the Sandbox has neither an Identity nor a legacy execution account", async () => {
+it("explains when the Sandbox has no Identity", async () => {
   readySandbox.identityName = undefined;
-  readySandbox.executionAccount = undefined;
   policyWatch.identities = [];
   await render();
   await act(async () => tab("Identity").click());
@@ -883,7 +870,7 @@ it("waits for the Sandbox's threads under a placeholder, not an empty table", as
   live.snapshot.threads = [];
   await rerender();
   expect(container.querySelector('[aria-label="Waiting for Threads"]')).toBeNull();
-  expect(container.textContent).toContain("No threads yet.");
+  expect(container.textContent).toContain("No sessions yet.");
 });
 
 it("waits for resource readings under a placeholder until the first frame says there are none", async () => {
@@ -1161,7 +1148,7 @@ it("keeps retained History Threads visible through ready to suspended with no ru
     );
   expect(retainedRow()).toBeDefined();
   expect(sessionStatus("Previously active thread")).toBe("Environment down · Sandbox suspended");
-  expect(container.textContent).toContain("New threads need a ready Sandbox");
+  expect(container.textContent).toContain("New sessions need a ready Sandbox");
   expect(createThreadButton().disabled).toBe(true);
   expect((await createThreadTooltip())?.textContent).toContain("Resume it or enable wake on send");
   expect(listSessions).not.toHaveBeenCalled();
@@ -1170,7 +1157,7 @@ it("keeps retained History Threads visible through ready to suspended with no ru
 
   readySandbox.configuration!.wakeOnSend = true;
   await rerender();
-  expect(container.textContent).toContain("Creating a thread will wake the Sandbox.");
+  expect(container.textContent).toContain("Creating a session will wake the Sandbox.");
   expect(createThreadButton().disabled).toBe(false);
   expect(listSessions).not.toHaveBeenCalled();
   expect(readSession).not.toHaveBeenCalled();
@@ -1235,16 +1222,16 @@ it("shows creation progress, prevents duplicate clicks, and does not retry faile
   const sessions = vi.fn<CreateSession>(() => pending);
   const onOpenThread = await render({ createSession: sessions });
   await submitNewThread();
-  expect(createThreadButton().textContent).toContain("Creating thread");
+  expect(createThreadButton().textContent).toContain("Creating session");
   expect(createThreadButton().disabled).toBe(true);
-  expect((await createThreadTooltip())?.textContent).toContain("A thread is being created");
+  expect((await createThreadTooltip())?.textContent).toContain("A session is being created");
   await act(async () => createThreadButton().click());
   expect(sessions.mock.calls).toHaveLength(1);
   await act(async () => fail(new ConnectError("session refused", Code.InvalidArgument)));
   expect(createThreadButton().disabled).toBe(true);
   expect((await createThreadTooltip())?.textContent).toContain("Check its status");
   expect(container.textContent).toContain("session refused");
-  expect(container.textContent).toContain("Check this attempt before creating another thread.");
+  expect(container.textContent).toContain("Check this attempt before creating another session.");
   expect(onOpenThread).not.toHaveBeenCalled();
 });
 
@@ -1520,12 +1507,12 @@ it("reports a refused suspend from the topbar on the page", async () => {
   expect(suspend).toHaveBeenCalledWith(expect.objectContaining({ name: readySandbox.name, uid: readySandbox.uid }));
 });
 
-it("keeps lifecycle controls when History Thread summaries are unavailable", async () => {
+it("keeps lifecycle controls when Session summaries are unavailable", async () => {
   live.snapshot.threads = { kind: "unavailable", code: "UNAUTHENTICATED" };
   await render();
   expect(container.querySelector('[aria-label="Suspend"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="More Sandbox actions"]')).not.toBeNull();
-  expect(container.textContent).toContain("History Thread summaries are unavailable (UNAUTHENTICATED)");
+  expect(container.textContent).toContain("Session summaries are unavailable (UNAUTHENTICATED)");
 });
 
 it("keeps the creation form closed until asked, and keeps what was entered when it is closed again", async () => {
@@ -1550,7 +1537,7 @@ it("preserves the new Thread draft when switching Sandbox tabs", async () => {
 
   await act(async () => tab("Status").click());
   expect(tab("Status").getAttribute("aria-selected")).toBe("true");
-  await act(async () => tab("Threads").click());
+  await act(async () => tab("Sessions").click());
   expect(newThread().getAttribute("aria-expanded")).toBe("true");
   expect(labeledInput("Reasoning effort").value).toBe("medium");
 });
@@ -1611,7 +1598,7 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   await act(async () => sandboxMenuButton.click());
 
   await openThreadActionsMenu("existing-session");
-  const sessionLink = menuItem("Thread traces Grafana");
+  const sessionLink = menuItem("Session traces Grafana");
   expect(sessionLink).toBeInstanceOf(HTMLAnchorElement);
   expect((sessionLink as HTMLAnchorElement).target).toBe("_blank");
   expect(new URL((sessionLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
@@ -1661,7 +1648,7 @@ it("hides trace links when the app leaves trace search unconfigured", async () =
   await openThreadActionsMenu("existing-session");
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Thread traces Grafana")
+      node.textContent?.includes("Session traces Grafana")
     )
   ).toBe(false);
 });
@@ -1711,7 +1698,7 @@ it("launches a configured central sampler while preserving the native offerings"
   const sessions = failedCreate("Launch recorded", Code.Unavailable);
   await render({ createSession: sessions });
   expect(labeledInput("Harness").value).toBe("Central sampler");
-  expect((container.querySelector('[aria-label="Thread setup script"]') as HTMLTextAreaElement).value).toBe(
+  expect((container.querySelector('[aria-label="Session setup script"]') as HTMLTextAreaElement).value).toBe(
     "echo executor-setup"
   );
   await submitNewThread();

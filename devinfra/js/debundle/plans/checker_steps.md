@@ -41,34 +41,20 @@ The interpreter gives up on some code that makes no outside call. Examples are c
 wrappers around whole modules (`__commonJS`, `__toESM`). Every call that it follows lets other statements pass, with no
 new assumption. It must prove that the call returns and does not throw, and give its reads and writes.
 
-### Constructs the model runs but the checker does not
+### Remaining gaps in the interpreter
 
-The [footprint interpreter](../checker/Footprint/Interpreter.lean) is a second copy of the
-[evaluator](../corejs/Machine/Basic.lean) that covers only part of it. For each construct it needs its own case and proof.
-Where a case is missing, the checker treats the statement as unknown, although the model can run it. This only causes
-refusals, never a wrong acceptance.
+The [public split trials](../debug/construct_refusals.md) identify statements rather than the operations
+that caused refusals. Trace those operations before extending coverage further. In particular, distinguish a
+missing property rule from a receiver lost after an unknown call. Prototype reads account for six of the
+ten distinct unsummarized statements.
 
-On 2026-12-27 each construct below was put between a local constant and `const moved = [1];`, with no outside call. Moving
-`moved` ahead of it was refused with "The checker cannot summarize the effect of statement …":
+Array patterns and spread still stop at custom iterators. Top-level `while` and `for…of` have a different
+cause: lowering turns them into opaque code, which the model cannot run either.
 
-| Kind      | Constructs                                                                          |
-| --------- | ----------------------------------------------------------------------------------- |
-| Patterns  | `const [r] = [1]`                                                                   |
-| Spread    | `{ ...src }`, `[...[1]]`                                                            |
-| Operators | `"a" in src`, `delete src.a`, `src instanceof K`                                    |
-| Classes   | `new K()` for a local class, a derived class or one with a field, and static blocks |
-
-Arithmetic, `if`, `switch`, template literals, default parameters, calls of local functions and class declarations with
-methods are followed. `while` and `for…of` at the top level have a different cause: the lowering turns them into opaque
-code, which the model cannot run either.
-
-How often these cause a refusal in a real bundle is not measured. Do that first:
-
-1. On the specs in use, count the unknown statements by the construct that stopped the checker.
-2. Add the most frequent constructs to the interpreter.
-3. Before adding many, try to get footprints without a second interpreter. The proofs in
-   [`corejs/Preserve/`](../corejs/Preserve/Keeps.lean) already have one rule per evaluator operation. A footprint rule per
-   operation could cover every construct built from them. Nobody has tried this.
+The [footprint interpreter](../checker/Footprint/Interpreter.lean) still duplicates transitions of the
+[evaluator](../corejs/Machine/Basic.lean). Try deriving footprints from evaluator operations. The
+[existing preservation proofs](../corejs/Preserve/Keeps.lean) establish visibility and preservation;
+a footprint would also need reads, edits and a result on every agreeing state.
 
 ## Step 3: memory that differs at a synchronization point
 

@@ -11,7 +11,7 @@ import { PendingMark } from "../ui/pending_mark";
 import "./thread_title.css";
 
 function renameChange(threadId: string, name: string | null): ReturnType<typeof itemMutation> {
-  return itemMutation("thread", threadId, "rename", `Rename thread ${name ?? threadId}`);
+  return itemMutation("thread", threadId, "rename", `Rename session ${name ?? threadId}`);
 }
 
 /** The thread's name. The placeholder is the thread ID; a blank name clears it back to that. A refused rename shows
@@ -39,7 +39,7 @@ export function ThreadTitle({
     <Group className={className} gap="xs" wrap="nowrap">
       <InlineName
         className="agentplane-thread-title-name"
-        label="Thread name"
+        label="Session name"
         name={thread?.metadata.name ?? null}
         placeholder={threadId}
         maxLength={200}

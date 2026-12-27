@@ -1,4 +1,4 @@
-// Package management implements the EnvironmentService's Kubernetes mutations.
+// Package management implements the EnvironmentService's Sandbox mutations.
 package management
 
 import (
@@ -15,9 +15,9 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
@@ -29,7 +29,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/retry"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Access scopes Sandbox operations to one namespace and caller identity.
@@ -46,8 +45,7 @@ type Access struct {
 
 // Records reads and writes the Sandboxes, as recordstore.Records does.
 type Records interface {
-	// Reader reads the Sandboxes where the writes go.
-	Reader() client.Reader
+	sandboxreader.Records
 	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
 	WriteBinding(context.Context, *sandboxapi.Sandbox, func(context.Context) error) error
 	CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error
@@ -71,7 +69,7 @@ func New(
 	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
 		return nil, err
 	}
-	reader, err := sandboxreader.New(namespace, records.Reader(), identities)
+	reader, err := sandboxreader.New(namespace, records, identities)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +143,7 @@ func (a *Access) Suspend(ctx context.Context, name, uid string) error {
 // updateUnlessDeleting rechecks the UID and deletion state on each conflict retry.
 // A suspended Sandbox is still eligible for updates.
 func (a *Access) updateUnlessDeleting(ctx context.Context, name, uid string, update func(*sandboxapi.Sandbox) error) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
 			return err
@@ -313,13 +311,13 @@ func claimError(identity string, err error) error {
 // stopped is whether nothing runs as the Sandbox, as the controller last reported: it never reported, or the
 // workload stopped.
 func stopped(resource *sandboxapi.Sandbox) bool {
-	return !resource.HasRetainedLauncher() && (resource.Status.OperatingMode == "" || resource.Status.StopStage == observedstate.StopStageStopped)
+	return (resource.Status.OperatingMode == "" || resource.Status.StopStage == observedstate.StopStageStopped)
 }
 
 // deleteUnclaimed deletes a Sandbox just created whose Identity claim failed, as the controller may have changed it
 // since.
 func (a *Access) deleteUnclaimed(ctx context.Context, resource *sandboxapi.Sandbox) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		current, err := a.incarnation(ctx, resource.Name, string(resource.UID))
 		var missing *SandboxNotFoundError
 		if errors.As(err, &missing) {
@@ -328,7 +326,11 @@ func (a *Access) deleteUnclaimed(ctx context.Context, resource *sandboxapi.Sandb
 		if err != nil || current.DeletionTimestamp != nil {
 			return err
 		}
-		return client.IgnoreNotFound(a.records.RequestDeletion(ctx, current))
+		err = a.records.RequestDeletion(ctx, current)
+		if errors.Is(err, recordstore.ErrNotFound) {
+			return nil
+		}
+		return err
 	})
 }
 
@@ -338,7 +340,7 @@ func (a *Access) Delete(ctx context.Context, name, uid string) error {
 	if uid == "" {
 		return &InvalidSandboxError{Reason: "Sandbox UID is required"}
 	}
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
 			return err
@@ -443,24 +445,14 @@ func sandboxForCreate(
 	namespace string,
 	identity auth.Identity,
 ) *sandboxapi.Sandbox {
-	labels := map[string]string{}
-	if request.Preset != nil {
-		labels[view.PresetLabel] = request.GetPreset()
-	}
 	inboxTags := uniqueSorted(request.GetInboxTags())
 	resource := &sandboxapi.Sandbox{
-		TypeMeta: metav1.TypeMeta{APIVersion: sandboxapi.GroupVersion.String(), Kind: reference.SandboxKind},
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: request.GetName(),
-		},
+		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: sandboxapi.SandboxSpec{
 			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
 			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
 		},
-	}
-	if len(labels) > 0 {
-		resource.Labels = labels
 	}
 	if request.IdleSuspendAfter != nil {
 		resource.Spec.IdleSuspendAfter = &metav1.Duration{Duration: request.IdleSuspendAfter.AsDuration()}
@@ -479,8 +471,8 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdle
 	if request.GetActingIdentityUid() == "" {
 		return &InvalidSandboxError{Reason: "the exact Identity name and UID the Environment acts as are required"}
 	}
-	if request.Preset != nil && !validLabelValue(request.GetPreset()) {
-		return &InvalidSandboxError{Reason: "preset must be a valid label value"}
+	if request.Preset != nil && !validPreset(request.GetPreset()) {
+		return &InvalidSandboxError{Reason: "invalid preset name"}
 	}
 	if request.IdleSuspendAfter != nil {
 		if err := validateIdleSuspendAfter(request.IdleSuspendAfter, minimumIdleSuspend); err != nil {
@@ -498,7 +490,7 @@ func validateIdleSuspendAfter(value *durationpb.Duration, minimum time.Duration)
 	return nil
 }
 
-func validLabelValue(value string) bool {
+func validPreset(value string) bool {
 	if value == "" || len(value) > 63 {
 		return false
 	}

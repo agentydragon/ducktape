@@ -17,7 +17,7 @@ import (
 )
 
 func runtimeStateWorkload() (*sandboxapi.Sandbox, *corev1.Pod) {
-	return &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"}},
+	return &sandboxapi.Sandbox{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"},
 		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "runner", UID: "pod-uid"}, Status: corev1.PodStatus{PodIP: "10.1.2.3"}}
 }
 
@@ -72,7 +72,9 @@ func TestRuntimeStatesInitialSnapshotHeartbeatAndFreshness(t *testing.T) {
 		if !first.fresh(time.Now()) || first.Generation == 0 || first.Facts.IdleSince == nil {
 			t.Fatalf("first snapshot = %+v", first)
 		}
-		<-states.Events
+		if req := <-states.requests; req.Namespace != sandbox.Namespace || req.Name != sandbox.Name {
+			t.Fatalf("enqueued %v", req)
+		}
 		time.Sleep(10 * time.Second)
 		publishRuntimeState(t, attempt, response)
 		heartbeat := states.Snapshot(sandbox, string(pod.UID))
@@ -80,7 +82,7 @@ func TestRuntimeStatesInitialSnapshotHeartbeatAndFreshness(t *testing.T) {
 			t.Fatalf("heartbeat = %+v, first = %+v", heartbeat, first)
 		}
 		select {
-		case event := <-states.Events:
+		case event := <-states.requests:
 			t.Fatalf("unchanged heartbeat enqueued reconciliation: %v", event)
 		default:
 		}

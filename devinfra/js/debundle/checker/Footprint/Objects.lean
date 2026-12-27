@@ -2,6 +2,7 @@ module
 
 public import Checker.Footprint.Prototype
 public import Checker.Footprint.Symbolic
+import CoreJS.Runtime.GuardedPropertyWrite
 
 public section
 
@@ -67,6 +68,42 @@ private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
     rw [getFrom_of_noProxy _ _ info.1]
     simp only [getOrdinaryFromWith, M.bind_apply, info.2]
     exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
+
+/-- Full ordinary lookup after the symbolic own-property fast path. -/
+def readProperty? (n : Nat) (call : Invoke n) (a : Addr) (key : Val) :
+    Search (Run s (fun w => (getProp (Machine.call n) (.obj a) key : M w Val))) := do
+  (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k =>
+    getFrom? n call a k
+
+/-- A fresh property write depends on the absence of a descriptor on every
+object in the chain. In particular, it cannot skip an inherited setter. -/
+def setProperty? (n : Nat) (base key v : Val) :
+    Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
+  match base, key with
+  | .obj a, .str text =>
+    match text.toString?, found : s.objAt a with
+    | some name, some o =>
+      match field : o.props.lookup (.str name) with
+      | none =>
+        if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
+            o.integerView = none ∧ o.extensible = true ∧ integerIndex (.str name) = none then do
+          let result ← lookup? s a (.str name)
+          if absent : result.descriptor = none then
+            let f := Obj.withWrite (Obj.replaceData name v true true)
+            return ⟨merge result.reads [.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
+              obtain ⟨rfl, own, plain, ordinary, view, extensible, nonIndex⟩ := ok
+              have here := (agree.object (a := a) (mem_merge.mpr (.inr (by simp)))).trans ((s.state_objAt a).trans found)
+              have miss := (result.correct t (agree.mono fun _ mem => mem_merge.mpr (.inl mem))).2
+              rw [absent] at miss
+              refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
+              rw [setProp_fresh name v _ here plain ordinary view extensible field nonIndex miss,
+                writeObj_of_region own]
+              exact modifyObj_at here f⟩
+          else failure
+        else failure
+      | some _ => setOwn? n (.obj a) (.str text) v
+    | _, _ => failure
+  | _, _ => failure
 
 private def readOwnProperty? (source : Addr) (k : PropertyKey) :
     Search (Run s (fun w => (readOwnProperty source k : M w (Option Property)))) := do

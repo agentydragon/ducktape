@@ -59,3 +59,30 @@ WITH ended AS (
     RETURNING subscription_id, source_spec
 )
 SELECT ended.subscription_id::text AS subscription_id, ended.source_spec FROM ended ORDER BY ended.subscription_id;
+
+-- name: InsertSessionSubscription :exec
+INSERT INTO session_subscription (subscription_id, watched_session_id) VALUES ($1, $2);
+
+-- Subscribe to both invalidations before reading. As with WatchSessions the
+-- committed version identifies a current row, not a log of transitions.
+-- name: SessionSubscriptionsDue :many
+SELECT w.subscription_id, w.session_id
+FROM session_subscription p JOIN mailbox_subscription w USING (subscription_id)
+JOIN session target ON target.session_id = p.watched_session_id
+WHERE w.provider = 'sessions' AND w.provider_spiffe_id = sqlc.arg(principal)
+    AND w.cancelled_at IS NULL AND w.accepted IS NOT FALSE AND w.expires_at > statement_timestamp()
+    AND target.version > p.observed_version AND w.subscription_id > sqlc.arg(after_id)::uuid
+ORDER BY w.subscription_id LIMIT sqlc.arg(row_limit);
+
+-- name: LockSessionSubscription :one
+SELECT w.accepted, p.watched_session_id, p.observed_version, p.observed_status,
+       recipient.execution_identity_name, recipient.execution_identity_uid
+FROM session_subscription p JOIN mailbox_subscription w USING (subscription_id)
+JOIN session recipient ON recipient.session_id = w.session_id
+WHERE w.provider = 'sessions' AND w.provider_spiffe_id = sqlc.arg(principal)
+    AND w.subscription_id = sqlc.arg(subscription_id) AND w.session_id = sqlc.arg(session_id)
+    AND w.cancelled_at IS NULL AND w.accepted IS NOT FALSE AND w.expires_at > statement_timestamp()
+FOR UPDATE OF w, p;
+
+-- name: ObserveSessionSubscription :exec
+UPDATE session_subscription SET observed_version = $2, observed_status = $3 WHERE subscription_id = $1;

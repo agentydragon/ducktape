@@ -267,7 +267,7 @@ func TestRenderVMRejectsVirtiofsTagsOverQEMULimit(t *testing.T) {
 	t.Parallel()
 	template := testVMTemplate("test-guest:v1")
 	template.Spec.StateVolume.Name = strings.Repeat("s", maxVirtiofsTagBytes-1) + "é"
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName}}
+	sandbox := &sandboxapi.Sandbox{Namespace: namespace, Name: sandboxName}
 
 	vm, blocked := renderVM(sandbox, template, requester.Issued{ID: "0123456789abcdef0123456789abcdef", SecretName: runtimeCredentialTestSecret})
 	if vm != nil {
@@ -527,7 +527,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 		t.Fatal("the state PVC outlived the VMI")
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present once the VMI was gone: %v", err)
 	}
 }

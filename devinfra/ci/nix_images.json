@@ -14,25 +14,6 @@
   ],
   "nixos_guest_paths": ["nix/lib/nix-settings.nix", "nix/nixos/modules/base.nix", "nix/nixos/modules/vm-hardware.nix"],
   "images": {
-    "agentplane-environment-firecracker-image": {
-      "name": "agentplane-environment-firecracker",
-      "nixos_guest": "agentplane-environment-firecracker",
-      "paths": [
-        "agentplane/env/images/firecracker-image.nix",
-        "agentplane/env/images/firecracker.nix",
-        "agentplane/env/images/firecracker_guest_contract.json",
-        "agentplane/env/images/systemd/**",
-        "agentplane/env/images/tools.nix",
-        "agentplane/env/images/vm.nix",
-        "agentplane/env/images/vm_guest_contract.json",
-        "nix/artifact-pins.json",
-        "nix/attic-pubkeys.json",
-        "nix/flake/devtools.nix",
-        "nix/lib/nix-ld-image.nix",
-        "nix/packages/**"
-      ],
-      "smoke": null
-    },
     "agentplane-environment-vm-container-disk": {
       "name": "agentplane-environment-vm",
       "nixos_guest": "agentplane-environment-vm",

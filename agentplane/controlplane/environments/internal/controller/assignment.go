@@ -11,7 +11,7 @@ import (
 
 // Publish only accepted incarnations for the Runtime gateway to dial.
 func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapshot, ready bool, now time.Time) *sandboxapi.RuntimeAssignment {
-	draining := sb.DeletionTimestamp != nil || !sandboxRunning(sb) || sandboxQuiescing(sb) || firecrackerSuspending(sb)
+	draining := sb.DeletionTimestamp != nil || !sandboxRunning(sb) || sandboxQuiescing(sb)
 	return runtimeAssignmentForMode(sb, w, snapshot, ready, draining, now)
 }
 

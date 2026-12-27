@@ -320,7 +320,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	// The helper returns once the view holds the Identity, so the Sandbox below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
 	acting := &sandboxapi.IdentityRef{Name: agent.Name, UID: agent.UID}
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{
+	sandbox := &sandboxapi.Sandbox{Name: key.Name, Namespace: ns, Spec: sandboxapi.SandboxSpec{
 		Template: template.Name, Running: true, Identity: acting,
 	}}
 	if err := rows.Create(ctx, sandbox); err != nil {
@@ -380,11 +380,11 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			if err := objects.Create(ctx, test.foreign); err != nil {
 				t.Fatal(err)
 			}
-			other := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: test.name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{Template: template.Name, Running: true, Identity: acting}}
+			other := &sandboxapi.Sandbox{Name: test.name, Namespace: ns, Spec: sandboxapi.SandboxSpec{Template: template.Name, Running: true, Identity: acting}}
 			if err := rows.Create(ctx, other); err != nil {
 				t.Fatal(err)
 			}
-			otherKey := client.ObjectKeyFromObject(other)
+			otherKey := other.Key()
 			eventually.Eventually(t, "the Running reason "+test.reason, func() bool { return runningReasonIs(ctx, rows, otherKey, test.reason) })
 			if err := objects.Get(ctx, otherKey, &corev1.Pod{}); !apierrors.IsNotFound(err) {
 				t.Fatalf("foreign child allowed a Pod: %v", err)
@@ -403,11 +403,11 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		other := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "template-watch", Namespace: ns}, Spec: sandboxapi.SandboxSpec{Template: changed.Name, Running: true, Identity: acting}}
+		other := &sandboxapi.Sandbox{Name: "template-watch", Namespace: ns, Spec: sandboxapi.SandboxSpec{Template: changed.Name, Running: true, Identity: acting}}
 		if err := rows.Create(ctx, other); err != nil {
 			t.Fatal(err)
 		}
-		otherKey := client.ObjectKeyFromObject(other)
+		otherKey := other.Key()
 		eventually.Eventually(t, "the Running reason TemplateInvalid", func() bool { return runningReasonIs(ctx, rows, otherKey, "TemplateInvalid") })
 		spec.Pod.Spec.Containers[0].Name = EnvironmentRuntimeContainer
 		if _, err := rows.UpdateTemplate(ctx, changed.Name, changed.UID, spec); err != nil {
@@ -453,13 +453,13 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		t.Fatal(err)
 	}
 	vmSandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: "vm-without-api", Namespace: ns},
-		Spec:       sandboxapi.SandboxSpec{Template: vmTemplate.Name, Running: true, Identity: acting},
+		Name: "vm-without-api", Namespace: ns,
+		Spec: sandboxapi.SandboxSpec{Template: vmTemplate.Name, Running: true, Identity: acting},
 	}
 	if err := rows.Create(ctx, vmSandbox); err != nil {
 		t.Fatal(err)
 	}
-	vmKey := client.ObjectKeyFromObject(vmSandbox)
+	vmKey := vmSandbox.Key()
 	eventually.Eventually(t, "the Running reason KubeVirtMissing", func() bool { return runningReasonIs(ctx, rows, vmKey, "KubeVirtMissing") })
 }
 

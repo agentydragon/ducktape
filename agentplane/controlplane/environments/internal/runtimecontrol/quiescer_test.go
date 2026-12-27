@@ -15,7 +15,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestQuiesceResultTreatsOnlyQuiescedAsFinal(t *testing.T) {
@@ -86,7 +85,7 @@ func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{UID: "uid"}}
+	sb := &sandboxapi.Sandbox{UID: "uid"}
 	sb.Status.Incarnation = &sandboxapi.Incarnation{UID: "pod"}
 	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: sandboxapi.RuntimeDraining, AcceptedBootID: "boot"}
 	idle := time.Unix(42, 0)

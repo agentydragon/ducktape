@@ -2,22 +2,17 @@ package recordstore
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
-	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func TestReaderServesSandboxesFromRowsAndOtherKindsFromObjects(t *testing.T) {
+func TestRecordPagesAndExactReadsAreNamespaceScoped(t *testing.T) {
 	store := openMigrated(t)
 	for _, sandbox := range []*sandboxapi.Sandbox{
 		testSandbox("test-box-c", firstUID, "test-template", "5"),
@@ -29,20 +24,18 @@ func TestReaderServesSandboxesFromRowsAndOtherKindsFromObjects(t *testing.T) {
 	elsewhere := testSandbox("test-box-elsewhere", "00000000-0000-0000-0000-000000000004", "test-template", "8")
 	elsewhere.Namespace = "test-other-sandboxes"
 	put(t, store, elsewhere)
-	unrecorded := testSandbox("test-box-unrecorded", "00000000-0000-0000-0000-000000000005", "test-template", "9")
-	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-box-a"}}
-	reader := Reader{Store: store, Objects: fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(unrecorded, account).Build()}
-
 	var names []string
-	var page sandboxapi.SandboxList
+	var after string
 	for {
-		if err := reader.List(t.Context(), &page, client.InNamespace(testNamespace), client.Limit(2), client.Continue(page.Continue)); err != nil {
+		page, next, err := store.ListPage(t.Context(), testNamespace, after, 2)
+		if err != nil {
 			t.Fatal(err)
 		}
-		for _, item := range page.Items {
-			names = append(names, item.Name+"@"+item.ResourceVersion)
+		for _, item := range page {
+			names = append(names, item.Name+"@"+item.Revision)
 		}
-		if page.Continue == "" {
+		after = next
+		if next == "" {
 			break
 		}
 	}
@@ -50,21 +43,27 @@ func TestReaderServesSandboxesFromRowsAndOtherKindsFromObjects(t *testing.T) {
 		t.Fatalf("listed %v, want %v", names, want)
 	}
 
-	var sandbox sandboxapi.Sandbox
-	if err := reader.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: "test-box-b"}, &sandbox); err != nil {
+	sandbox, err := store.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: "test-box-b"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if sandbox.UID != thirdUID || sandbox.ResourceVersion != "7" || sandbox.Spec.Template != "test-template" {
+	if sandbox.UID != thirdUID || sandbox.Revision != "7" || sandbox.Spec.Template != "test-template" {
 		t.Fatalf("got %+v", sandbox)
 	}
-	if err := reader.Get(t.Context(), client.ObjectKeyFromObject(unrecorded), &sandbox); !apierrors.IsNotFound(err) {
-		t.Fatalf("a Sandbox without a row read %v, want NotFound", err)
+	byUID, err := store.GetByUID(t.Context(), testNamespace, string(sandbox.UID))
+	if err != nil || byUID.Name != sandbox.Name || byUID.Revision != sandbox.Revision {
+		t.Fatalf("by UID = %+v, %v", byUID, err)
 	}
-	if err := reader.Get(t.Context(), client.ObjectKeyFromObject(account), &corev1.ServiceAccount{}); err != nil {
-		t.Fatalf("ServiceAccount read: %v", err)
+	for _, uid := range []string{string(elsewhere.UID), "invalid", "", "{" + string(sandbox.UID) + "}"} {
+		if _, err := store.GetByUID(t.Context(), testNamespace, uid); !errors.Is(err, ErrNotFound) {
+			t.Errorf("GetByUID(%q) = %v", uid, err)
+		}
 	}
-	if err := reader.List(t.Context(), &page, client.InNamespace(testNamespace), client.MatchingLabels{"test.example/label": "x"}); err == nil {
-		t.Fatal("a label selector was accepted although rows cannot answer it")
+	if _, err := store.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: elsewhere.Name}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing record: %v", err)
+	}
+	if _, _, err := store.ListPage(t.Context(), "", "", 2); err == nil {
+		t.Fatal("unscoped page accepted")
 	}
 }
 

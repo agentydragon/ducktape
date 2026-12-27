@@ -135,7 +135,7 @@ const DESKTOP_SIDEBAR_QUERY = "(min-width: 561px)";
 
 function AppRoutes(): JSX.Element {
   const location = useLocation();
-  const threadRoute = useMatch("/threads/:threadId");
+  const threadRoute = useMatch("/sessions/:threadId");
   const actionsRoute = useMatch("/actions/*");
   // Not legacy-path compatibility: the MCP-linkage OAuth callback (agentplane/app/internal/httpapi/operator/routes.go)
   // redirects the browser here on completion, and it needs to land showing the result rather than the Sandboxes list.
@@ -174,11 +174,12 @@ function AppRoutes(): JSX.Element {
     () => ({ title: titleNode, actions: actionsNode }),
     [titleNode, actionsNode]
   );
-  const authoredRoute = useMatch("/t/:id");
+  const authoredRoute = useMatch("/threads/:id");
   const fullBleed = threadRoute !== null || authoredRoute !== null;
   const routes = (
     <Routes>
       <Route path="/" element={<Home />} />
+      <Route path="/sessions" element={<Home />} />
       <Route path="/volumes" element={<VolumesPage />} />
       <Route path="/sandboxes" element={<SandboxListRoute />} />
       <Route path="/system" element={<SystemStatus />} />
@@ -188,9 +189,9 @@ function AppRoutes(): JSX.Element {
       <Route path="/actions/:requestId" element={<ActionRequestRoute />} />
       <Route path="/connection-enrollments/:handle" element={<ConsentRoute />} />
       <Route path="/sandboxes/:name" element={<SandboxRoute />} />
-      <Route path="/t" element={<ThreadIndex />} />
-      <Route path="/t/:id" element={<AuthoredRoute />} />
-      <Route path="/threads/:threadId" element={<ThreadRoute settingsOpen={settingsTab !== null} />} />
+      <Route path="/threads" element={<ThreadIndex />} />
+      <Route path="/threads/:id" element={<AuthoredRoute />} />
+      <Route path="/sessions/:threadId" element={<ThreadRoute settingsOpen={settingsTab !== null} />} />
       <Route path="*" element={<Home />} />
     </Routes>
   );

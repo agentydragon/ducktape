@@ -77,8 +77,8 @@ const unknown = (reason: string): ThreadTabStatus => ({
 export function threadStatusFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
   if (thread?.historical) {
     return thread.metadata.archived
-      ? { kind: "archived", label: "Historical Thread archived · read only", tabLabel: "Archived history" }
-      : { kind: "stopped", label: "Historical Thread · read only", tabLabel: "Historical" };
+      ? { kind: "archived", label: "Historical transcript archived · read only", tabLabel: "Archived history" }
+      : { kind: "stopped", label: "Historical transcript · read only", tabLabel: "Historical" };
   }
   const status = threadActivityFromSnapshot(thread, fresh);
   if (!fresh || thread?.session?.status?.admission !== Admission.CLOSED) return status;
@@ -106,7 +106,7 @@ export function threadDisplayStatus(thread: ThreadView | undefined, fresh: boole
 
 function threadActivityFromSnapshot(thread: ThreadView | undefined, fresh: boolean): ThreadTabStatus {
   if (!fresh) return unknown("Dispatcher watch is not current");
-  if (thread?.metadata.archived) return { kind: "archived", label: "Thread archived", tabLabel: "Archived" };
+  if (thread?.metadata.archived) return { kind: "archived", label: "Session archived", tabLabel: "Archived" };
   if (thread?.session?.status?.detached)
     return { kind: "environment_down", label: "Session detached · previous Environment deleted", tabLabel: "Detached" };
   const activity = thread?.session?.status?.activity?.kind;

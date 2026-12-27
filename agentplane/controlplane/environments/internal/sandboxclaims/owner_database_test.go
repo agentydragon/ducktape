@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -67,7 +66,7 @@ func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
 		t.Fatalf("register on a deleted incarnation = %v, want ErrIdentityGone", err)
 	}
 
-	if err := owner.Hold(t.Context(), &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "s", UID: "uid-1"}}, held); err != nil {
+	if err := owner.Hold(t.Context(), &sandboxapi.Sandbox{Namespace: "ns", Name: "s", UID: "uid-1"}, held); err != nil {
 		t.Fatal(err)
 	}
 	if !deleteRefused(held) {

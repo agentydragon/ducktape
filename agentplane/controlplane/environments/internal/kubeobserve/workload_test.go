@@ -15,7 +15,7 @@ import (
 )
 
 func TestReadDuringVMTeardown(t *testing.T) {
-	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "worker", UID: "current"}}
+	sb := &sandboxapi.Sandbox{Namespace: "test", Name: "worker", UID: "current"}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Name: sb.Name, UID: "gone"}}
 	vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
 		Namespace: sb.Namespace, Name: sb.Name, UID: "instance",
@@ -49,10 +49,6 @@ func TestCandidateRequiresLiveIncarnation(t *testing.T) {
 	w := Workload{Pod: pod}
 	if got := w.State(a); got.Candidate == nil || got.Workload.IncarnationUID != "pod" {
 		t.Fatal(got)
-	}
-	pod.Annotations = map[string]string{sandboxapi.FirecrackerRunningAnnotation: "false"}
-	if got := w.State(a); got.Candidate != nil || got.Phase != compute.RecoveryRequired {
-		t.Fatalf("checkpoint intent observation = %+v; want recovery required and no route", got)
 	}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{UID: "replacement"}}
 	w = Workload{VM: vm, VMI: &kubevirtv1.VirtualMachineInstance{}, Launcher: pod}

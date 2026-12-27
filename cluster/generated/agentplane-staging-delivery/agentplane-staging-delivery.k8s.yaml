@@ -641,11 +641,6 @@ data:
                 - basalt/oai-chat/mistral-5-nano-mxfp4-1m
                 - basalt/oai-chat/qwen4-35b-a3b-abliterated-nvfp4-1m
         templates:
-          environment-firecracker:
-            workspace_root: /state/workspaces
-            workspace_provenance: DEPLOYMENT_CONFIG
-            workspace_root_enforced: true
-            creates_missing_cwd: true
           environment-tools:
             workspace_root: /state/workspaces
             workspace_provenance: DEPLOYMENT_CONFIG

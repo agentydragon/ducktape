@@ -133,36 +133,35 @@ func fixture(t *testing.T) (*observer, func(string, string, float64)) {
 
 func TestScanLifecycle(t *testing.T) {
 	o, check := fixture(t)
-	rows := map[string]observation{"job": {"firecracker", pending}}
+	rows := map[string]observation{"job": {"kubevirt", pending}}
 	o.commit(time.Unix(1000, 0), 2, rows, nil)
 	o.commit(time.Unix(1015, 0), 1, rows, nil)
-	check("oldest_pending_seconds", "firecracker/", 15)
-	check("pending_executions", "kubevirt/", 0)
+	check("oldest_pending_seconds", "kubevirt/", 15)
 	check("active_invocations", "/", 1)
 	o.commit(time.Unix(1030, 0), 0, nil, errors.New("partial"))
 	check("scan_complete", "/", 0)
 	check("last_success_timestamp_seconds", "/", 1015)
-	check("pending_executions", "firecracker/", 1)
+	check("pending_executions", "kubevirt/", 1)
 	o.commit(time.Unix(1045, 0), 0, nil, nil)
 	check("scan_complete", "/", 1)
-	check("uncertain_executions", "firecracker/", 1)
-	check("pending_executions", "firecracker/", 0)
+	check("uncertain_executions", "kubevirt/", 1)
+	check("pending_executions", "kubevirt/", 0)
 	o.commit(time.Unix(1100, 0), 0, nil, nil)
-	check("uncertain_executions", "firecracker/", 0)
-	rows["job"] = observation{"firecracker", running}
+	check("uncertain_executions", "kubevirt/", 0)
+	rows["job"] = observation{"kubevirt", running}
 	o.commit(time.Unix(1115, 0), 1, rows, nil)
-	check("running_executions", "firecracker/", 1)
-	rows["job"] = observation{"firecracker", pending}
+	check("running_executions", "kubevirt/", 1)
+	rows["job"] = observation{"kubevirt", pending}
 	o.commit(time.Unix(1118, 0), 1, rows, nil)
 	o.commit(time.Unix(1120, 0), 1, rows, nil)
-	check("uncertain_executions", "firecracker/", 1)
-	check("pending_executions", "firecracker/", 0)
-	rows["job"] = observation{"firecracker", completed}
+	check("uncertain_executions", "kubevirt/", 1)
+	check("pending_executions", "kubevirt/", 0)
+	rows["job"] = observation{"kubevirt", completed}
 	o.commit(time.Unix(1130, 0), 1, rows, nil)
-	rows["job"] = observation{"firecracker", pending}
+	rows["job"] = observation{"kubevirt", pending}
 	o.commit(time.Unix(1145, 0), 1, rows, nil)
-	check("pending_executions", "firecracker/", 0)
-	check("running_executions", "firecracker/", 0)
+	check("pending_executions", "kubevirt/", 0)
+	check("running_executions", "kubevirt/", 0)
 	o.commit(time.Unix(1145, 0).Add(historyWindow), 0, nil, nil)
 	if len(o.records) != 0 {
 		t.Fatal("terminal record never expired")
@@ -209,7 +208,6 @@ func TestFirstPendingTiming(t *testing.T) {
 	check("first_pending_total", "kubevirt/before_queue", 1)
 	check("first_pending_total", "kubevirt/in_wait", 1)
 	check("first_pending_total", "kubevirt/after_start", 2)
-	check("first_pending_total", "firecracker/after_start", 0)
 	check("executions_total", "kubevirt/missed_pending", 0)
 }
 

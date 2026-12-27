@@ -321,7 +321,6 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		LogLevel:                    runtimeLogLevel(f),
 		Control:                     f.GetControl(),
 		StateDir:                    f.GetStateDir(),
-		RuntimeDir:                  f.GetRuntimeDir(),
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
 		WorkspaceRoot:               f.GetWorkspaceRoot(),
 		Launch:                      launch,

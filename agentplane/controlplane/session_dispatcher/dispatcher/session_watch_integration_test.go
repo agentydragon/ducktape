@@ -224,6 +224,23 @@ func TestWatchSessionsWakesAcrossReplicaHubs(t *testing.T) {
 	}
 }
 
+func reconnectSessionListener(t *testing.T, queueStore *store.Store, hub *wakeups.Hub, applicationName string) {
+	t.Helper()
+	ctx := t.Context()
+	before := hub.Generation()
+	var terminated bool
+	if err := queueStore.DB.QueryRowContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name=$1`, applicationName).Scan(&terminated); err != nil || !terminated {
+		t.Fatalf("terminate listener connection: terminated=%v err=%v", terminated, err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for hub.Generation() <= before || !hub.Connected() {
+		if time.Now().After(deadline) {
+			t.Fatal("Session watch listener did not reconnect")
+		}
+		runtime.Gosched()
+	}
+}
+
 func TestWatchSessionsReplaysSnapshotAfterListenerReconnect(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 3)
 	ctx := admitted(t)
@@ -243,18 +260,7 @@ func TestWatchSessionsReplaysSnapshotAfterListenerReconnect(t *testing.T) {
 		}
 	}
 	_ = receiveCaughtUp(t, run)
-	before := hub.Generation()
-	var terminated bool
-	if err := queueStore.DB.QueryRowContext(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name=$1`, applicationName).Scan(&terminated); err != nil || !terminated {
-		t.Fatalf("terminate listener connection: terminated=%v err=%v", terminated, err)
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for hub.Generation() <= before || !hub.Connected() {
-		if time.Now().After(deadline) {
-			t.Fatal("Session watch listener did not reconnect")
-		}
-		runtime.Gosched()
-	}
+	reconnectSessionListener(t, queueStore, hub, applicationName)
 	replayed := map[string]bool{}
 	for {
 		frame := receiveSessionWatchFrame(t, run)

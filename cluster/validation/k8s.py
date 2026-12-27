@@ -100,16 +100,9 @@ class PodTemplateWorkloadSpec(CamelCaseModel):
     template: PodTemplateSpec = Field(default_factory=PodTemplateSpec)
 
 
-class FirecrackerTemplateSpec(CamelCaseModel):
-    pod: PodTemplateSpec = Field(default_factory=PodTemplateSpec)
-    boot_image: str | None = None
-    runner_image: str | None = None
-
-
 class EnvironmentTemplateParameters(BaseModel):
     pod: PodTemplateSpec | None = None
     vm: PodTemplateWorkloadSpec | None = None
-    firecracker: FirecrackerTemplateSpec | None = None
 
 
 class EnvironmentTemplateSpec(CamelCaseModel):
@@ -128,10 +121,6 @@ class EnvironmentTemplateResource(K8sResource):
             return template.pod.spec.images
         if template.vm is not None:
             return template.vm.template.spec.images
-        if firecracker := template.firecracker:
-            # The controller mounts these as OCI image volumes on the launcher Pod.
-            volumes = [image for image in (firecracker.boot_image, firecracker.runner_image) if image]
-            return [*firecracker.pod.spec.images, *volumes]
         return []
 
 

@@ -3,7 +3,7 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 
 /**
  * A flat newest-first Thread list folded into Sandbox groups, including Sandboxes without
- * Threads. A missing Sandbox still has a group for its retained Thread history.
+ * Threads. A missing Sandbox still has a group for its retained Session history.
  */
 
 export interface ThreadGroup {
@@ -43,7 +43,7 @@ export function groupThreads(
     const sandboxName = historical
       ? recordedSandbox?.name
         ? `Historical · ${recordedSandbox.name}`
-        : "Historical Threads"
+        : "Historical transcripts"
       : (sandbox?.name ?? "");
     const sandboxUID = historical ? recordedSandbox?.uid : sandbox?.uid;
     const key = historical

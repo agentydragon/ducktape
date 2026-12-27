@@ -68,11 +68,24 @@ iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
 ### Property reads and binding
 
-An own data property supplies its value. For an own getter, the checker follows the call with the source object
-as `this`, including the call's reads, writes and possible throw. It still stops at a proxy, an inherited
-getter or a call it cannot follow. Object patterns read each property in order, evaluating defaults only for
-`undefined`. Logical assignment reads its reference once and follows the right-hand side and write only if
-the operator requires them.
+An own data property supplies its value. Otherwise the checker follows the prototype chain, recording each
+object it visits. A getter runs with the original receiver as `this`. Its reads, writes and possible throw
+count toward the summary. The same lookup tracks property presence for `in` and method lookup for `instanceof`.
+Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
+once and follows the right-hand side and write only if the operator requires them. Creating a property by
+assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.
+
+Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
+enumerability again before reading each key: a previous getter can have changed it. Array patterns and
+spread follow the native iterator, checking its method and cached `next`, reading the live length and elements,
+and checking `return` on early close. Custom iterators, proxies and calls the checker cannot follow still stop it.
+
+### Classes
+
+A local `new` follows the constructor and instance fields, passing the original `new.target` through
+`super` calls. A parent can return a different receiver for the derived fields. Static fields and blocks
+run at class definition time. All these operations contribute their reads and writes to the enclosing
+statement, including writes to captured bindings.
 
 ### Allocation
 
@@ -89,6 +102,11 @@ verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whet
 The model holds built-in objects such as `Object.prototype` in memory with their standard content. Only `ecmascript`
 leads a program to one of them, and it promises that content too. An unknown statement can change them, so the checker
 forgets them there. If a promise was given, the verdict [warns](README.md#host-promises) which statement that is.
+
+For a declared `root_url`, literal `import()` requests using a local `file:` URL also reserve their physical path.
+This includes percent-escaped spellings of the localhost authority. Node resolves a slashless path such as
+`file:lazy.mjs` from the filesystem root.
+Query strings and fragments distinguish module instances but cannot make a file available as a split target.
 
 ## Refusals
 

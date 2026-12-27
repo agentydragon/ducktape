@@ -171,7 +171,7 @@ func New(
 		},
 		WakeServiceCallers:     settings.GetWakeServiceCallers(),
 		OperatorServiceCallers: settings.GetServiceOperators(),
-		Records:                recordstore.Records{Objects: objects, Store: records},
+		Records:                recordstore.Records{Store: records},
 	})
 	if err != nil {
 		return nil, err
@@ -344,7 +344,7 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot read lifecycle attempt", err)
 	}
 	route := sb.Status.RuntimeAssignment
-	if string(sb.UID) != f.EnvironmentUid || sb.ResourceVersion != f.ResourceVersion || route == nil ||
+	if string(sb.UID) != f.EnvironmentUid || sb.Revision != f.ResourceVersion || route == nil ||
 		route.Admission != sandboxapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
 		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
 	}
@@ -352,18 +352,6 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 		return nil, status.Error(codes.FailedPrecondition, "Runtime binding changed")
 	}
 	switch f.Operation {
-	case environmentruntimepb.LifecycleFence_OPERATION_PREPARE, environmentruntimepb.LifecycleFence_OPERATION_RESUME:
-		attempt := sb.Status.FirecrackerSuspension
-		if attempt == nil || f.SuspensionGeneration <= 0 || attempt.Generation != f.SuspensionGeneration {
-			return nil, status.Error(codes.FailedPrecondition, "checkpoint generation changed")
-		}
-		if f.Operation == environmentruntimepb.LifecycleFence_OPERATION_PREPARE {
-			if attempt.Phase != sandboxapi.FirecrackerSuspendPreparing || !f.IfIdleSince.IsValid() || !attempt.IdleSince.Time.Equal(f.IfIdleSince.AsTime()) {
-				return nil, status.Error(codes.FailedPrecondition, "checkpoint preparation changed")
-			}
-		} else if attempt.Phase != sandboxapi.FirecrackerSuspendResuming || f.IfIdleSince != nil {
-			return nil, status.Error(codes.FailedPrecondition, "checkpoint not resuming")
-		}
 	case environmentruntimepb.LifecycleFence_OPERATION_QUIESCE:
 		if attempt := sb.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != route.IncarnationUID {
 			return nil, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")

@@ -282,7 +282,7 @@ Held until one is chosen:
   Operator: wants its history kept (2026-10-18 23:29), floated suspending instead of deleting,
   offered deleting the history with the Sandbox (2026-10-19 02:04), and wants the workspace
   disposable on its own while the state PVC and metadata stay with the history (09:42).
-- **Sandbox resources.** The controller tears down Pod, KubeVirt or Firecracker compute
+- **Sandbox resources.** The controller tears down Pod or KubeVirt compute
   and Sandbox-owned storage. A managed workspace or HarnessStore has its own Volume
   record and lifetime. Suspension retains storage and reservations.
 - **Workload credentials.** Registrations and their issuer status live in PolicyService's

@@ -100,7 +100,20 @@
 }
 
 /* Keep the filters above the scrolling results and the Actions section below. */
-.agentplane-sidebar-body > .agentplane-thread-list {
+.agentplane-navigation-tabs [role="tab"] {
+  font-size: var(--mantine-font-size-xs);
+  padding-inline: 4px;
+}
+
+.agentplane-navigation-tabs,
+.agentplane-navigation-tabs [role="tabpanel"]:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.agentplane-sidebar-body .agentplane-thread-list {
   flex: 1;
   min-height: 0;
 }

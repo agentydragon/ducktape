@@ -1,4 +1,4 @@
-# Verifying thread history scrolling
+# Verifying Session history scrolling
 
 Start with the [reader guarantees](../SPEC.md#thread-history-scrolling).
 [Session frontend](README.md) maps the History sync and [shared transcript](../../../util/frontend/transcript/README.md)
@@ -7,7 +7,7 @@ plan. It alone writes scroll positions. A stable scrollbar gutter prevents overf
 
 ## Observing the history
 
-Inspect the **Thread history** region. `data-scroll-mode` is `following` at the tail or `reading`
+Inspect the **Session history** region. `data-scroll-mode` is `following` at the tail or `reading`
 away from it. For a line's resting position, use
 [`holding_still`](../testing/history_interactions.py). By default it waits for
 `data-layout-settled=true` before measuring drift. That covers mounted rows, their scroll correction
@@ -18,7 +18,7 @@ change height. See the [scrolling review scenes](../AGENTS.md#scrolling-review-s
   [the mark collector](../../app/testing/thread_view_marks.js) before the app starts. Tests can read the
   last 2,000 decisions through `window.__threadViewTiming.events()`. Look for
   `<test>-thread-view-marks.jsonl` in undeclared outputs and relevant excerpts in failure messages.
-- **Production.** Choose **Thread view recorder → Start recording** to enable the same
+- **Production.** Choose **Session view recorder → Start recording** to enable the same
   `agentplane:thread-view:*` marks in the Performance timeline. **Stop and download** saves local
   [diagnostic JSON](../../../util/frontend/transcript/history_recorder.ts). It includes supported
   browser timings and layout snapshots at virtual-size changes, React commits, before and after scroll

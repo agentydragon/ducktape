@@ -99,10 +99,34 @@ public def main : IO Unit := do
   check "zero skips the unknown fallback" .equal
     [counter, run (.assignLogical (.var "calls") .nullish (host)), moved] [0, 2, 1]
   check "allocations" .equal [box, const "list" (.arr [.num 1, .num 2]), twice, cls] [3, 1, 2, 0]
+  let source := Stmt.decl .let_ "source" (.arr [.num 1, .num 2])
+  let replace := set "source" (.arr [.num 3, .num 4])
+  let spread := const "copy" (.arr [.num 0, .spreadArg (.var "source")])
+  check "spread a local array" .equal [source, spread, box] [0, 2, 1]
+  check "spread before replacing the source" .memory [source, spread, replace] [0, 2, 1]
+  check "spread a sparse array" .equal
+    [const "copy" (.arr [.spreadArg (.prim (.sparseArray [0]) [.undef, .num 1])]), one] [1, 0]
+  check "spread arguments" .equal [twice, const "four" (call "twice" [.spreadArg (.arr [.num 2])]), one] [0, 2, 1]
+  let first := Stmt.bind .const (.array [some (.name "head")] none) (.var "source")
+  let tail := Stmt.bind .const (.array [none] (some (.name "tail"))) (.var "source")
+  for (name, pattern) in [("short pattern", first), ("elision and rest", tail)] do
+    check name .equal [source, pattern, box] [0, 2, 1]
+    check s!"{name} before replacing the source" .memory [source, pattern, replace] [0, 2, 1]
+  let fallback := BindingPattern.defaultValue (.name "value") (.var "calls")
+  let exhausted := Stmt.bind .const (.array [none, some fallback] (some (.name "tail"))) (.arr [])
+  check "default and empty rest after exhaustion" .equal [counter, exhausted, box] [0, 2, 1]
+  check "default reads before reassignment" .memory [counter, exhausted, set "calls" (.num 1)] [0, 2, 1]
   check "local calls" .equal [twice, const "a" (call "twice" [.num 1]), box, const "b" (call "twice" [.num 2])] [0, 3, 2, 1]
   check "calls that both count" .equal [counter, count, const "a" (call "count"), const "b" (call "count")] [0, 1, 3, 2]
   check "count read between" .memory [counter, count, const "a" (call "count"), const "seen" (.var "calls")] [0, 1, 3, 2]
   check "property read beside a literal" .equal [box, const "seen" (read "box"), one] [2, 0, 1]
+  let empty := const "empty" (.obj [])
+  check "create own property after a prototype miss" .equal [empty, put "empty" (.num 2), moved] [0, 2, 1]
+  check "different first and last writes" .memory [empty, put "empty" (.num 2), put "empty" (.num 3)] [0, 2, 1]
+  let inherited := const "source" (.obj [.proto (.obj [.setter (.str "v")
+    (.mk (.fixed "set v") .method false ["x"] [set "calls" (.var "x")] none)])])
+  check "inherited setter can change a binding" .memory
+    [counter, inherited, put "source" (.num 2), seen] [0, 1, 3, 2]
   check "property written first" .memory [box, put "box" (.num 2), const "seen" (read "box")] [0, 2, 1]
   -- CopyDataProperties snapshots the keys, but reads each descriptor and value in turn.
   let copy := const "copy" (.obj [.spread (.var "box")])
@@ -204,10 +228,10 @@ public def main : IO Unit := do
   check "read without a promise" .memory [min, one] [1, 0]
   check "promised read after the host" .memory [start, min, one] [0, 2, 1] [.ecmascript]
   -- Shapes from real refusals, with invented names. Most need a later stage.
-  -- The enum needs a promise that `Object.prototype` has no `On`.
+  -- The stored prototype chain establishes the absence of On without a host promise.
   let make (x : String) (args : List Expr := []) := Expr.new (.prim (.globalRef x) []) args
   let enum := const "Mode" (.call (arrow ["e"] [run (.assign (.member (.var "e") (.str "On")) (.str "on")), .ret (.var "e")]) [.obj []])
-  check "enum initializer" .memory [one, enum] [1, 0] [.ecmascript]
+  check "enum initializer" .equal [one, enum] [1, 0]
   check "map cache" .withPromise [one, const "cache" (make "Map")] [1, 0] [.ecmascript]
   check "error constructor" .memory [one, const "reason" (make "Error" [.str "aborted"])] [1, 0] [.ecmascript]
   check "vendor call" .memory [const "make" (.host "vendor"), const "id" (call "make" [.num 8]), one] [0, 2, 1]

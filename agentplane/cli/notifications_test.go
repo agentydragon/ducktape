@@ -588,3 +588,23 @@ func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
 		t.Fatal("unimplemented Dispatcher cancellation fell back to legacy backend")
 	}
 }
+
+func TestSubscribeSession(t *testing.T) {
+	const watched = "77ce0f32-0065-49da-b32c-c875019c7afe"
+	server := &notificationsServer{subscription: &dispatcherpb.MailboxSubscription{
+		SubscriptionId: subscriptionID, Source: &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: watched}}},
+	}}
+	env := notificationsEnv(serveNotifications(t, server))
+	for _, extra := range [][]string{nil, {"--key", "follow", "--session", "recipient", "--lifetime-days", "3"}} {
+		code, out, stderr := invoke(env, append([]string{"notifications", "subscribe", "session", watched}, extra...)...)
+		if code != 0 || !strings.Contains(out, "session "+watched) {
+			t.Fatalf("exit %d: %s %s", code, out, stderr)
+		}
+	}
+	calls := received[*notificationspb.CreateSubscriptionRequest](&server.unaryLog)
+	if len(calls) != 2 || calls[0].SessionId != "test-session" || calls[0].IdempotencyKey != "session:"+watched ||
+		!proto.Equal(calls[0].Source, server.subscription.Source) || calls[0].LifetimeDays != nil ||
+		calls[1].SessionId != "recipient" || calls[1].IdempotencyKey != "follow" || calls[1].GetLifetimeDays() != 3 {
+		t.Fatalf("requests: %v", calls)
+	}
+}

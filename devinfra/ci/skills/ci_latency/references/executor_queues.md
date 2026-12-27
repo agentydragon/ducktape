@@ -117,10 +117,10 @@ Recycled runners (`test.recycle-runner`) are paused Docker containers on the KVM
 skips setup the next action would repeat, so its hit rate decides how much a cold-path speedup is
 worth. Two sources, tested 2026-11-27:
 
-**Per-test evidence.** The two required `kvm-vm` suites write `test.outputs/recycled-runner.json`.
+**Per-test evidence.** The required `kvm-vm` suite writes `test.outputs/recycled-runner.json`.
 `previous_action: null` means a fresh Docker runner. A previous action proves container reuse only.
 `test_vm` stops K3s and can restart a certified API on the next action. Count skipped imports in
-`test-spans.jsonl` separately from API reuse. Both suites record `system_test.k3s.baseline.open`
+`test-spans.jsonl` separately from API reuse. The suite records `system_test.k3s.baseline.open`
 with the warm or cold outcome and its reason. List the target's invocations, then fetch each receipt:
 
 ```bash

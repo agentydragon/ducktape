@@ -15,11 +15,8 @@ import (
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
@@ -29,11 +26,8 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const namespace = "test-sandboxes"
@@ -49,15 +43,13 @@ const (
 type sandboxRows struct {
 	store *recordstore.Store
 	db    *sql.DB
-	// objects serves the other Kubernetes resources.
-	objects client.WithWatch
 }
 
 // newSandboxRows records sandboxes.
 func newSandboxRows(t *testing.T, sandboxes ...*sandboxapi.Sandbox) sandboxRows {
 	t.Helper()
 	store, db := recordstoretesting.Listening(t)
-	rows := sandboxRows{store: store, db: db, objects: clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()}
+	rows := sandboxRows{store: store, db: db}
 	for _, sandbox := range sandboxes {
 		rows.record(t, sandbox)
 	}
@@ -68,12 +60,12 @@ func newSandboxRows(t *testing.T, sandboxes ...*sandboxapi.Sandbox) sandboxRows 
 func (r sandboxRows) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
 	recorded := sandbox.DeepCopy()
-	recorded.ResourceVersion = ""
+	recorded.Revision = ""
 	recordstoretesting.Record(t, r.db, recorded)
 }
 
 func (r sandboxRows) records() recordstore.Records {
-	return recordstore.Records{Objects: r.objects, Store: r.store}
+	return recordstore.Records{Store: r.store}
 }
 
 // read is the named Sandbox's row.
@@ -90,7 +82,7 @@ func (r sandboxRows) read(t *testing.T, name string) *sandboxapi.Sandbox {
 func (r sandboxRows) exists(t *testing.T, name string) bool {
 	t.Helper()
 	_, err := r.store.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: name})
-	if err != nil && !apierrors.IsNotFound(err) {
+	if err != nil && !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatal(err)
 	}
 	return err == nil
@@ -148,12 +140,10 @@ func accessOver(t *testing.T, rows sandboxRows, records Records, actor Actor) *A
 
 func testSandbox(name, uid string, mode sandboxapi.OperatingMode) *sandboxapi.Sandbox {
 	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: name, UID: types.UID(uid),
-			CreationTimestamp: metav1.NewTime(time.Date(2026, 10, 20, 1, 2, 3, 0, time.UTC)),
-		},
-		Spec:   sandboxapi.SandboxSpec{Template: "pod", Running: mode == sandboxapi.OperatingModeRunning},
-		Status: sandboxapi.SandboxStatus{OperatingMode: mode},
+		Namespace: namespace, Name: name, UID: types.UID(uid),
+		CreationTimestamp: metav1.NewTime(time.Date(2026, 10, 20, 1, 2, 3, 0, time.UTC)),
+		Spec:              sandboxapi.SandboxSpec{Template: "pod", Running: mode == sandboxapi.OperatingModeRunning},
+		Status:            sandboxapi.SandboxStatus{OperatingMode: mode},
 	}
 }
 
@@ -183,8 +173,8 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 		fmt.Sprint(stored.Spec.InboxTags) != "[team-a team-b]" || stored.Spec.IdleSuspendAfter.Duration != time.Minute {
 		t.Fatalf("stored create spec = %#v", stored.Spec)
 	}
-	if stored.Labels[view.PresetLabel] != preset || stored.Annotations[sandboxapi.CreateIntentAnnotation] != "" {
-		t.Fatalf("stored metadata = %#v", stored.ObjectMeta)
+	if stored.Preset == nil || *stored.Preset != preset || len(stored.Labels) != 0 || stored.Annotations[sandboxapi.CreateIntentAnnotation] != "" {
+		t.Fatalf("stored metadata = %#v", stored)
 	}
 	if err := rows.store.DeleteTemplate(t.Context(), template.Name, template.UID); err != nil {
 		t.Fatal(err)
@@ -507,7 +497,7 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	rows := newSandboxRows(t)
 	// The create lands but reports a name conflict, as a retried request whose first attempt succeeded does.
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
-		return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), sandbox.Name)
+		return recordstore.ErrNameTaken
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "uncertain", Template: "pod",
@@ -571,7 +561,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 	rows := newSandboxRows(t)
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
-		recordstoretesting.Forget(t, rows.db, client.ObjectKeyFromObject(sandbox))
+		recordstoretesting.Forget(t, rows.db, sandbox.Key())
 		return context.DeadlineExceeded
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{Name: "created", Template: "pod"}
@@ -601,21 +591,4 @@ func setCreateIdentityUID(t *testing.T, access *Access, request *environmentpb.C
 
 func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
-}
-
-func TestCheckpointRetainsIdentityUntilRetirement(t *testing.T) {
-	access, rows, _, ids := claimingAccess(t, "former", "next")
-	sb := rebindable(t, rows, ids["former"])
-	sb.Status.RunnerCredential = &sandboxapi.RunnerCredential{PodUID: "retained"}
-	sb.Status.Volumes = &sandboxapi.SandboxVolumes{State: &sandboxapi.StateBinding{Layout: templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}}}
-	rows.record(t, sb)
-	for _, target := range []*identitypb.Identity{nil, {Name: "next", Uid: ids["next"].UID}} {
-		var stopped *SandboxNotStoppedError
-		if err := access.SetIdentity(t.Context(), sb.Name, string(sb.UID), target); !errors.As(err, &stopped) {
-			t.Fatalf("changed checkpoint Identity: %v", err)
-		}
-	}
-	if !rows.read(t, sb.Name).Spec.Identity.Matches("former", ids["former"].UID) {
-		t.Fatal("updated checkpoint binding")
-	}
 }

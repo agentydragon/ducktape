@@ -442,7 +442,7 @@ export function useThreadsLive(
     state.snapshot && !state.snapshot.updates_connected
       ? "thread updates disconnected; showing the last snapshot"
       : null;
-  const stream = useStreamStatus("Threads", enabled ? connection : DISABLED_CONNECTION, enabled ? stalled : null);
+  const stream = useStreamStatus("Sessions", enabled ? connection : DISABLED_CONNECTION, enabled ? stalled : null);
   return { ...state, stream, inventory };
 }
 
@@ -493,10 +493,10 @@ export function useDetailedThreadListing(): void {
   }, [setDetailed]);
 }
 
-/** `ThreadsLiveProvider` for the Thread a `/threads/:threadId` route has open. */
+/** `ThreadsLiveProvider` for the Thread a `/sessions/:threadId` route has open. */
 export function RoutedThreadsLiveProvider({ children }: { children: ReactNode }): JSX.Element {
-  const threadRoute = useMatch("/threads/:threadId");
-  const authored = useMatch("/t/:id");
+  const threadRoute = useMatch("/sessions/:threadId");
+  const authored = useMatch("/threads/:id");
   const [params] = useSearchParams();
   const attached = authored
     ? (params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + authored.params.id))

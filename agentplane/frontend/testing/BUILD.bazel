@@ -405,7 +405,6 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":clock",
-        ":sandbox",
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/proto:session_pb",

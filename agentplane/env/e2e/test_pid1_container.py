@@ -197,7 +197,6 @@ async def test_production_runner_selects_pid1(
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
-        runtime_dir="/proof/runtime",
         workspace_root="/proof/state/workspaces",
         control=host_control,
         ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),
@@ -266,7 +265,6 @@ async def test_production_pid1_embedded_host_reaps_setup(
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
-        runtime_dir="/proof/runtime",
         workspace_root="/proof/state/workspaces",
         control=control,
         ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),

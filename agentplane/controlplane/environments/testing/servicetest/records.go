@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // RunTests runs a test binary's tests with the PostgreSQL that NewRecords clones databases from; call it from
@@ -67,7 +66,7 @@ type SeedSpec struct {
 func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *identitypb.EnvironmentTarget {
 	t.Helper()
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: name.Namespace, Name: name.Name},
+		Namespace: name.Namespace, Name: name.Name,
 		Spec: sandboxapi.SandboxSpec{
 			Template: spec.Template, Running: spec.Running, WakeOnSend: spec.WakeOnSend,
 			Identity: &sandboxapi.IdentityRef{Name: spec.Identity.GetName(), UID: spec.Identity.GetUid()},
@@ -137,7 +136,7 @@ func (r Records) Remove(t *testing.T, name types.NamespacedName) {
 	recordstoretesting.Forget(t, r.db, name)
 }
 
-// writes are where EnvironmentService and resume write r: its rows, with objects for every other kind.
-func (r Records) writes(objects client.Client) recordstore.Records {
-	return recordstore.Records{Objects: objects, Store: r.store}
+// writes are where EnvironmentService and resume write r: its rows.
+func (r Records) writes() recordstore.Records {
+	return recordstore.Records{Store: r.store}
 }

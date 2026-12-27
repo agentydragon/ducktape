@@ -90,10 +90,6 @@ func scanTemplate(row sqlcdb.TemplateField, err error) (Template, error) {
 		err = json.Unmarshal(row.Pod, &t.Spec.Pod)
 	case "vm":
 		err = json.Unmarshal(row.Vm, &t.Spec.VM)
-	case "firecracker":
-		fc := &templatespec.FirecrackerTemplate{BootImage: *row.BootImage, RunnerImage: *row.RunnerImage, VCPUCount: row.VcpuCount.Int32, MemoryMiB: row.MemoryMib.Int64}
-		err = json.Unmarshal(row.Pod, &fc.Pod)
-		t.Spec.Firecracker = fc
 	default:
 		return t, fmt.Errorf("unknown backend %q for template %q", row.Backend, t.Name)
 	}
@@ -176,20 +172,12 @@ func templateFields(name string, uid uuid.UUID, spec *templatespec.SandboxTempla
 		}
 	}
 	switch {
-	case spec.Pod != nil && spec.VM == nil && spec.Firecracker == nil:
+	case spec.Pod != nil && spec.VM == nil:
 		row.Backend = "pod"
 		row.Pod, err = json.Marshal(spec.Pod)
-	case spec.VM != nil && spec.Pod == nil && spec.Firecracker == nil:
+	case spec.VM != nil && spec.Pod == nil:
 		row.Backend = "vm"
 		row.Vm, err = json.Marshal(spec.VM)
-	case spec.Firecracker != nil && spec.Pod == nil && spec.VM == nil:
-		fc := spec.Firecracker
-		row.Backend = "firecracker"
-		row.Pod, err = json.Marshal(fc.Pod)
-		row.BootImage = &fc.BootImage
-		row.RunnerImage = &fc.RunnerImage
-		row.VcpuCount = sql.NullInt32{Int32: fc.VCPUCount, Valid: true}
-		row.MemoryMib = sql.NullInt64{Int64: fc.MemoryMiB, Valid: true}
 	default:
 		return row, fmt.Errorf("template %q must have exactly one backend", name)
 	}

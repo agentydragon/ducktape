@@ -103,7 +103,7 @@ function App({ initialPath }: { initialPath: string }): JSX.Element {
         <ActionsSidebarSection />
         <CurrentPath />
         <Routes>
-          <Route path="/threads/:threadId" element={<div>Thread contents remain open</div>} />
+          <Route path="/sessions/:threadId" element={<div>Thread contents remain open</div>} />
           <Route path="/actions/:requestId" element={<DetailRoute />} />
           <Route path="/actions" element={<div>All actions</div>} />
         </Routes>
@@ -129,7 +129,7 @@ async function openPendingActionDetails(container: HTMLDivElement): Promise<void
 
 it("opens cached stream details without a reload and Back returns to the original in-app route", async () => {
   const sent = serve({});
-  const container = await mount(<App initialPath="/threads/example-thread" />);
+  const container = await mount(<App initialPath="/sessions/example-thread" />);
   await openPendingActionDetails(container);
 
   expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe(`/actions/${ROW.id}`);
@@ -140,7 +140,7 @@ it("opens cached stream details without a reload and Back returns to the origina
   const back = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === "Back");
   if (!back) throw new Error("missing action detail Back button");
   await act(async () => back.click());
-  expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/threads/example-thread");
+  expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/sessions/example-thread");
   expect(container.textContent).toContain("Thread contents remain open");
 });
 
@@ -266,7 +266,7 @@ it.each([
     const sent = serve({
       decided: decided(resultState),
     });
-    const container = await mount(<App initialPath="/threads/example-thread" />);
+    const container = await mount(<App initialPath="/sessions/example-thread" />);
     await openPendingActionDetails(container);
 
     const decisionButton = container.querySelector<HTMLButtonElement>(`button[aria-label="${buttonName}"]`);
@@ -279,7 +279,7 @@ it.each([
       })
     );
     await vi.waitFor(() =>
-      expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/threads/example-thread")
+      expect(container.querySelector('[data-testid="current-path"]')?.textContent).toBe("/sessions/example-thread")
     );
     expect(container.textContent).toContain("Thread contents remain open");
   }
@@ -287,7 +287,7 @@ it.each([
 
 it("stays on action details when a decision fails", async () => {
   serve({ decided: new ConnectError("decision was rejected", Code.Aborted) });
-  const container = await mount(<App initialPath="/threads/example-thread" />);
+  const container = await mount(<App initialPath="/sessions/example-thread" />);
   await openPendingActionDetails(container);
   const approve = container.querySelector<HTMLButtonElement>('button[aria-label="Approve"]');
   if (!approve) throw new Error("missing Approve button");
@@ -377,7 +377,7 @@ it("keeps a decided receipt on screen while it is read again", async () => {
 it("refreshes the durable receipt when a watch snapshot removes an action that was pending", async () => {
   const allowed = decided(ActionState.ALLOWED);
   const sent = serve({ stored: allowed });
-  const container = await mount(<App initialPath="/threads/example-thread" />);
+  const container = await mount(<App initialPath="/sessions/example-thread" />);
   await openPendingActionDetails(container);
   expect(fetched(sent)).toBe(false);
 

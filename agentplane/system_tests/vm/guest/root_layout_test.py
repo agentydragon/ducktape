@@ -35,13 +35,18 @@ def _contract_and_fstab() -> tuple[dict[str, Any], list[list[str]]]:
     ]
 
 
-@pytest.mark.parametrize("volume", ["state", "runtime_volume", "environment_runtime_workload_trust"])
+@pytest.mark.parametrize("volume", ["state", "environment_runtime_workload_trust"])
 def test_virtiofs_mount_matches_guest_contract(volume: str) -> None:
     contract, fstab_entries = _contract_and_fstab()
     declared = contract[volume]
     mounts = [entry for entry in fstab_entries if len(entry) >= 3 and entry[1] == declared["mount"]]
     assert len(mounts) == 1, f"expected one {volume} mount for {declared['mount']}, got {mounts}"
     assert mounts[0][:3] == [declared["volume_name"], declared["mount"], declared["filesystem"]]
+
+
+def test_guest_boot_needs_no_runtime_claim() -> None:
+    _, fstab_entries = _contract_and_fstab()
+    assert "/runtime" not in {entry[1] for entry in fstab_entries}
 
 
 def test_workload_trust_directory_matches_guest_contract() -> None:

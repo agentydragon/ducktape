@@ -95,8 +95,7 @@ reservation can represent a smaller action or duplicate an action already runnin
 
 The executor advertises four CPUs and 7 GiB, leaving 1 GiB for the guest. Each
 KVM suite declares its scheduling estimates. The required Agentplane VM suite
-uses four CPUs, 5 GiB of memory and 30 GiB of free disk. Firecracker requests
-the same CPU and memory with 20 GiB of free disk. Paused runners share a
+uses four CPUs, 5 GiB of memory and 30 GiB of free disk. Paused runners share a
 2 GiB memory limit per worker. BuildBuddy parses the
 suite's `EstimatedFreeDiskBytes=30GB` in binary units. These allocations and
 the one-task limit stay independent of the image pin. The
