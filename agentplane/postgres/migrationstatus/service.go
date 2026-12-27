@@ -41,14 +41,29 @@ func New(db *sql.DB, schema *goose.Provider, set background.Set, settings *backg
 }
 
 func (s *Service) WatchMigrations(_ *pb.WatchMigrationsRequest, stream grpc.ServerStreamingServer[pb.WatchMigrationsResponse]) error {
-	ctx := stream.Context()
+	ctx, cancel := context.WithCancel(stream.Context())
+	defer cancel()
+	// A read may be waiting for a connection or a table lock when drain starts.
+	go func() {
+		select {
+		case <-s.stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	endError := func() error {
+		if err := stream.Context().Err(); err != nil {
+			return err
+		}
+		return status.Error(codes.Unavailable, "the service is shutting down")
+	}
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 	var sent *pb.WatchMigrationsResponse
 	for {
 		next, err := s.read(ctx)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return endError()
 		}
 		if err != nil {
 			slog.WarnContext(ctx, "Read migration status", "err", err)
@@ -62,9 +77,7 @@ func (s *Service) WatchMigrations(_ *pb.WatchMigrationsRequest, stream grpc.Serv
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
-		case <-s.stop:
-			return status.Error(codes.Unavailable, "the service is shutting down")
+			return endError()
 		case <-ticker.C:
 		}
 	}
