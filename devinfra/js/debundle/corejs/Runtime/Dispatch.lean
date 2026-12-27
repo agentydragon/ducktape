@@ -81,7 +81,7 @@ def callableToStringEligible (s : State W) (this : Val) (args : List Val) : Bool
 /-- Select the action once. The machine supplies its lift for synchronous
 operations (including primitive world steps) and the conversation to use
 when the world needs the original receiver and argument list. -/
-def dispatchHost {α : Type} (state : State W) (name : String) (this : Val) (args : List Val)
+def dispatchHost {α : Type} (state : State W) (name : HostIdentity) (this : Val) (args : List Val)
     (run : M W Val → α) (converse : α) : α :=
   let first := args.headD .undef
   if name == IntrinsicName.throwTypeError then run (Error.raiseType "strict arguments callee")
@@ -89,7 +89,7 @@ def dispatchHost {α : Type} (state : State W) (name : String) (this : Val) (arg
   else if name == IntrinsicName.symbolFor then run (symbolFor first)
   else if name == IntrinsicName.symbolKeyFor then run (symbolKeyFor first)
   -- Only an absent argument defaults to the empty string.
-  else if name == "%String%" then run do
+  else if name == (.intrinsic .«%String%») then run do
     let text ← lift (stringCallText (args.headD (.str "")))
     pure (.str text)
   else if name == IntrinsicName.array then run (constructArray args)
@@ -109,8 +109,8 @@ def dispatchHost {α : Type} (state : State W) (name : String) (this : Val) (arg
     if first matches .host _ | .error .. then converse else run (reflectedOwnKeys kind first)
   else if let some (text, search, replacement) := StringReplace.args? name this args then
     run (StringReplace.run text search replacement)
-  else if let some key := name.dropPrefix? "get %TypedArray.prototype." then
-    run (integerViewGetter (key.dropSuffix "%").toString this)
+  else if let some key := integerViewGetterKey? name then
+    run (integerViewGetter key this)
   else if let some prepared := regexpWordReplacement? state name this args then
     run (regexpWordReplace first (some prepared))
   else if let some (receiver, inputs) := worldArgs name this args then
@@ -124,7 +124,7 @@ arguments, no adder or iterator is read. OrdinaryCreateFromConstructor
 first reads the original new target's prototype (including any getter and
 abrupt completion), then allocates fresh empty internal slots. Stop if
 GetPrototypeFromConstructor would need a realm fallback. -/
-def constructCollectionParent (call : Call W) (name : String) (newTarget : Val) (args : List Val) :
+def constructCollectionParent (call : Call W) (name : HostIdentity) (newTarget : Val) (args : List Val) :
     M W Val := do
   if args.isEmpty then
     let proto ← getProp call newTarget (.str "prototype")
@@ -136,12 +136,12 @@ def constructCollectionParent (call : Call W) (name : String) (newTarget : Val) 
 /-- Construct the intrinsic Array or a supported collection as its own new
 target. `%Array%.prototype` and the collection constructors' `prototype`
 properties are fixed; a different new target goes to the world. -/
-def constructHost (other : M W Val) (name : String) (newTarget : Val) (args : List Val) : M W Val :=
+def constructHost (other : M W Val) (name : HostIdentity) (newTarget : Val) (args : List Val) : M W Val :=
   if name == IntrinsicName.array && newTarget == .host IntrinsicName.array then
     constructArray args
   else if name == IntrinsicName.regExp && newTarget == .host IntrinsicName.regExp then
     constructRegExp args
-  else if name == "%Proxy%" && newTarget == .host "%Proxy%" then
+  else if name == (.intrinsic .«%Proxy%») && newTarget == .host (.intrinsic .«%Proxy%») then
     constructProxy args
   else
     match CollectionKind.ofHostHandle? name, newTarget, args with

@@ -186,8 +186,8 @@ def prototypeValue (parent : Addr) : Val :=
   if parent == objectConstructorLink then .host IntrinsicName.object
   else if parent == domExceptionConstructorLink then .host DOMException.identity
   else if parent == errorConstructorLink then .host Error.identity
-  else if parent == mapConstructorLink then .host (IntrinsicName.ofPath "Map")
-  else if parent == setConstructorLink then .host (IntrinsicName.ofPath "Set")
+  else if parent == mapConstructorLink then .host (.intrinsic .«%Map%»)
+  else if parent == setConstructorLink then .host (.intrinsic .«%Set%»)
   else .obj parent
 
 def mapIteratorProto : Addr := realmSlotAddr .mapIteratorPrototype (by decide)

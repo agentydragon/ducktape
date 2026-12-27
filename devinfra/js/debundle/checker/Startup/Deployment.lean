@@ -89,7 +89,7 @@ private def parsePresence (json : Json) : Except String (List (String × Bool)) 
 private def parseProfilePresence (owner : String) (json : Json) : Except String (List (String × Bool)) := do
   let members ← parsePresence json
   for (name, present) in members do
-    let known := (HostPremises.windowStartup.refs.lookup (.property owner name)).any (· != .undef)
+    let known := (HostPremises.windowStartup.refs.lookup (.property (.embedder owner) name)).any (· != .undef)
     if known && !present then throw s!"{name}: present in the Window profile"
   return members
 
@@ -145,12 +145,12 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
   let interfaces := interfaces.getD []
   let features := window.specialize World.probe
   for name in interfaces do
-    if let some (false, _) := features.hostIn "window" name features.init then
+    if let some (false, _) := features.hostIn (.embedder "window") name features.init then
       throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence or a feature probe"
     if let some tag := window.premises.typeofBindings.lookup name then
       unless tag == .function do
         throw s!"dom.windowInterfaces: {name} conflicts with the declared global type"
-    if HostPremises.windowStartup.typeofIdentities.lookup name == some .object then
+    if HostPremises.windowStartup.typeofIdentities.lookup (.embedder name) == some .object then
       throw s!"dom.windowInterfaces: {name} is an object in the Window profile"
   let document ← optionalField "dom" json "documentPresence" (parseProfilePresence "document")
   let inlineStyle ← optionalField "dom" json "inlineStylePresence" parsePresence
@@ -266,7 +266,7 @@ private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json
   -- alone is consistent with either presence or absence.
   let features := window.specialize World.probe
   for ((owner, key), _) in windowStrings.getD [] do
-    if let some (false, _) := features.hostIn owner key features.init then
+    if let some (false, _) := features.hostIn (.embedder owner) key features.init then
       throw s!"startup.windowStrings: {key} is absent from Window"
   let windowUndefined ← optionalField path json "windowUndefined" stringList
   -- The direct host reference would otherwise mask the string value.
@@ -279,7 +279,7 @@ private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json
   let replay ← parseReplayFields json
   return ({
     dom, errorRealm, root := root.map (·, "root")
-    readOnlyRefs := (windowUndefined.getD []).map fun key => (.property "window" key, .undef)
+    readOnlyRefs := (windowUndefined.getD []).map fun key => (.property (.embedder "window") key, .undef)
     readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
     expandos := expandos.getD []
     recordListenerArguments := recordListenerArguments.getD false }, replay)
@@ -299,11 +299,11 @@ def WindowDeployment.checkPromises (deployment : WindowDeployment) (facts : Host
   let expando := fun owner key => deployment.startup.expandos.any fun e => e.owner == owner && e.key == key
   for (ref, _) in facts.refs do
     match ref with
-    | .property owner key =>
+    | .property (.embedder owner) key =>
       if expando owner key then throw s!"host promise contradicts deployment: {owner}.{key} is an expando"
     | .binding name =>
       if expando "window" name then throw s!"host promise contradicts deployment: {name} is a Window expando"
-    | .importMeta _ => pure ()
+    | .property .. | .importMeta _ => pure ()
   for (name, _) in facts.typeofBindings do
     if expando "window" name then throw s!"host promise contradicts deployment: typeof {name} reads a Window expando"
   for (name, tag) in facts.typeofBindings do
@@ -324,7 +324,7 @@ def WindowDeployment.checkPromises (deployment : WindowDeployment) (facts : Host
       unless agrees do
         let key := match ref with
           | .binding name => name
-          | .property owner key => owner ++ "." ++ key
+          | .property owner key => toString owner ++ "." ++ key
           | .importMeta key => "import.meta." ++ key
         throw s!"host promise contradicts deployment: {key}"
     if let .binding name := ref then
@@ -369,7 +369,7 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
   -- same name would not see a write.
   for e in config.expandos do
     if e.owner == "window" && ((window.windowPresence.lookup e.key).isSome ||
-        config.undefinedGlobals.contains e.key || (config.readOnlyRefs.lookup (.property "window" e.key)).isSome ||
+        config.undefinedGlobals.contains e.key || (config.readOnlyRefs.lookup (.property (.embedder "window") e.key)).isSome ||
         (config.readOnlyValues.lookup ("window", e.key)).isSome) then
       throw s!"startup.expandos: window.{e.key} is also a fixed Window observation"
   let w := deployment.world
@@ -383,7 +383,7 @@ def WindowDeployment.parse (json : Json) : Except String WindowDeployment := do
     unless (w.hostRef ref w.init).map Prod.fst == some expected do
       throw s!"startup.windowUndefined: {key} conflicts with the deployed Window value"
   for ((owner, key), expected) in config.readOnlyValues do
-    let observed := w.observeRef (.property owner key) w.init
+    let observed := w.observeRef (.property (.embedder owner) key) w.init
     unless observed.any (fun
         | (.inr (.prim actual), _) => actual == expected
         | _ => false) do

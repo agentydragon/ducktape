@@ -137,7 +137,7 @@ def startFunction (config : Config) (msg : Told) (s : State) : Option Next := do
   let .host name _ args _ := msg | none
   match config.stringCompilation with
   | some .allowed =>
-    let (request, functions) ← DynamicFunction.start "window" msg s.functions
+    let (request, functions) ← DynamicFunction.start (.embedder "window") msg s.functions
     return ⟨request, {s with functions}, none⟩
   | some .blocked =>
     guard (name == IntrinsicName.function)
@@ -157,15 +157,15 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
       (fun name => config.root.any (fun root => root.2 == name) || DOM.isNode s.dom name)
       msg s.mutationObservers then
     return mutationObserverStep s next
-  let .host name self args false := msg | none
+  let .host (.embedder name) self args false := msg | none
   match ← windowCall? name, self, args with
-  | .queueMicrotask, .prim .undef, _ | .queueMicrotask, .host "window", _ =>
+  | .queueMicrotask, .prim .undef, _ | .queueMicrotask, .host (.embedder "window"), _ =>
     let callback := args.headD (.prim .undef)
     return ⟨.prim .valueTypeof [callback], s, some (.enqueueMicrotask callback)⟩
-  | .getElementById, .host "document", [.prim (.str key)] =>
+  | .getElementById, .host (.embedder "document"), [.prim (.str key)] =>
     match config.root with
     | some (id, name) =>
-      if key == id then return ⟨.done (.host name), s, none⟩
+      if key == id then return ⟨.done (.host (.embedder name)), s, none⟩
       else return ⟨.unknown "document.getElementById queries an unmodeled element", s, none⟩
     | none => return ⟨.unknown "no modeled element for document.getElementById", s, none⟩
   | .addEventListener, _, _ =>
@@ -200,7 +200,7 @@ def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :
   | _, _ => ⟨.unknown "unexpected Window host response", s, none⟩
 
 def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue × State) := do
-  if let .property owner key := r then
+  if let .property (.embedder owner) key := r then
     -- A stored expando supersedes initial DOM absence. Defer to
     -- windowGetValue so handed objects keep their original handles.
     guard (s.expando? owner key).isNone
@@ -210,11 +210,11 @@ def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue ×
     if (config.root.map Prod.snd) == some owner then
       match key with
       | "nodeType" => return (.number 0x3ff0000000000000, s)
-      | "ownerDocument" => return (.identity "document", s)
+      | "ownerDocument" => return (.identity (.embedder "document"), s)
       | _ =>
-        if let some fn := WebName.eventTargetMember key then return (.identity fn, s)
+        if let some fn := WebName.eventTargetMember key then return (.identity (.embedder fn), s)
   if let some value := DOM.read config.dom s.dom r then return (value, s)
-  if let .property "window" name := r then
+  if let .property (.embedder "window") name := r then
     if let some value := ECMAScriptStartup.errorConstructor config.toConfig name then return (value, s)
   (config.readOnlyRefs.lookup r).map (·, s)
 
@@ -244,12 +244,11 @@ def windowObject (config : Config) (name : String) : Option HostObjectIdentity :
       ["window", "document", "location", "navigator", "performance", WebName.abortController,
         WebName.requestAnimationFrame].contains name || HostPremises.windowFeatureFunctions.contains name ||
       (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
-      name == MutationObserver.observe then some {identity := name}
-  else if config.stringCompilation == some .allowed && DynamicFunction.isIdentity name then some {identity := name}
+      name == MutationObserver.observe then some {identity := .embedder name}
   else (MessageChannels.identity? name).orElse fun _ => DOM.hostObject config.dom name
 
 def windowTypeof (config : Config) (name : String) : Option String :=
-  if callable name || (config.stringCompilation == some .allowed && DynamicFunction.isIdentity name) then some "function"
+  if callable name then some "function"
   else if (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
       (MessageChannels.identity? name).isSome then some "object"
   else DOM.hostTypeof config.dom name
@@ -267,18 +266,32 @@ continuation stack, so calls can cross the boundary in either direction. -/
   integerElement := fun backing index s => ECMAScriptStartup.integerElement backing index s.toWindow.toState
   hostSet := fun owner key value s =>
     ((ECMAScriptStartup.hostSet owner key value s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
-      fun _ => (windowSet config owner key value s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
+      fun _ => do
+        let .embedder owner := owner | none
+        (windowSet config owner key value s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
   hostGetValue := fun owner key s =>
     ((ECMAScriptStartup.hostGetValue owner key s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
-      fun _ => (windowGetValue config owner key s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
+      fun _ => do
+        let .embedder owner := owner | none
+        (windowGetValue config owner key s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
   globalTypeof := fun n s =>
     let tag := (DOM.globalTypeof config.dom n).orElse fun _ =>
       if config.undefinedGlobals.contains n then some "undefined" else none
     tag.map fun t => (.ret (.str t), s)
-  hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => windowObject config name
-  hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => windowTypeof config name
-  hostInObject := fun owner => DOM.canObserveIn owner || config.expandos.any (·.owner == owner)
-  hostIn := fun owner key s =>
+  hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => do
+    if config.stringCompilation == some .allowed && DynamicFunction.isIdentity name then return {identity := name}
+    let .embedder name := name | none
+    windowObject config name
+  hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => do
+    if config.stringCompilation == some .allowed && DynamicFunction.isIdentity name then return "function"
+    let .embedder name := name | none
+    windowTypeof config name
+  hostInObject := fun owner =>
+    match owner with
+    | .embedder owner => DOM.canObserveIn owner || config.expandos.any (·.owner == owner)
+    | _ => false
+  hostIn := fun owner key s => do
+    let .embedder owner := owner | none
     if (s.toWindow.expando? owner key).isSome then some (true, s)
     else (DOM.inProperty config.dom s.dom owner key).map (·, s)
   step := fun fn self args s =>
@@ -287,7 +300,7 @@ continuation stack, so calls can cross the boundary in either direction. -/
   talk := HostDispatch.talk ECMAScriptStartup.receiverName?
     (fun msg s =>
       ((startFunction config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr).orElse fun _ =>
-      ((ECMAScriptStartup.start config.toConfig services callable msg s.toWindow.toState s.input).map fun next =>
+      ((ECMAScriptStartup.start config.toConfig services (fun | .embedder name => callable name | _ => false) msg s.toWindow.toState s.input).map fun next =>
         next.map (fun (js, input) => {s with toWindow := {s.toWindow with toState := js}, input}) Sum.inl).orElse fun _ =>
         (start config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr)
     (fun frame msg s =>

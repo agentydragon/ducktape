@@ -17,17 +17,17 @@ abbrev World.StableRead (w : World) (ref : HostRef) (value : HostValue) : Prop :
 structure HostPremises where
   typeofBindings : List (String × TypeofTag) := []
   refs : List (HostRef × HostValue) := []
-  typeofIdentities : List (String × TypeofTag) := []
+  typeofIdentities : List (HostIdentity × TypeofTag) := []
   deriving DecidableEq
 
 namespace HostPremises
 
-def bindings (rows : List (String × String)) : List (HostRef × HostValue) :=
+def bindings (rows : List (String × HostIdentity)) : List (HostRef × HostValue) :=
   rows.map fun (n,id) => (.binding n, .identity id)
 
-def sameNames (names : List String) := names.map fun n => (n,n)
+def sameNames (names : List String) := names.map fun n => (n,HostIdentity.embedder n)
 
-def types (tag : TypeofTag) (names : List String) : List (String × TypeofTag) :=
+def types {α : Type} (tag : TypeofTag) (names : List α) : List (α × TypeofTag) :=
   names.map fun name => (name, tag)
 
 /-- `typeof name` is `"undefined"` and no row reads `name`, so the host has no such binding. -/
@@ -42,7 +42,7 @@ def assumptions (p : HostPremises) : List String :=
     (p.refs.map fun (ref, value) =>
       let read := match ref with
         | .binding name => name
-        | .property receiver key => receiver ++ "." ++ key
+        | .property receiver key => toString receiver ++ "." ++ key
         | .importMeta key => "import.meta." ++ key
       let result := match value with
         | .undef => "undefined"
@@ -50,13 +50,13 @@ def assumptions (p : HostPremises) : List String :=
         | .identity id =>
           match ref with
           | .property IntrinsicName.symbol k =>
-            if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => sym.identity == id) then s!"the well-known {k} symbol"
+            if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => HostIdentity.intrinsic (.ofHandle sym.identity) == id) then s!"the well-known {k} symbol"
             else s!"the stable host reference {id}"
           | _ => match id with
             | IntrinsicName.array => "the intrinsic Array constructor"
-            | "%Array.from%" => "the intrinsic Array.from function"
+            | .intrinsic .«%Array.from%» => "the intrinsic Array.from function"
             | IntrinsicName.symbol => "the intrinsic Symbol function"
-            | "window" => "the same page object"
+            | .embedder "window" => "the same page object"
             | _ => s!"the stable host reference {id}"
       s!"{read} returns {result} without observable effects throughout initialization")
 

@@ -18,10 +18,10 @@ private def replyWorld (answer : Option Bool) : World where
   init := []
   step := fun _ _ _ state => (.unknown "unexpected primitive host call", state)
   hostRef := fun
-    | .binding "oracle", state => some (.identity "oracle", state)
+    | .binding "oracle", state => some (.identity (.embedder "oracle"), state)
     | _, _ => none
   talk := fun
-    | .host "oracle" (.prim .undef) [] false, state =>
+    | .host (.embedder "oracle") (.prim .undef) [] false, state =>
       let reply : Request := match answer with
         | none => .throw (.prim (.str "oracle failure"))
         | some value => .done (.prim (.bool value))

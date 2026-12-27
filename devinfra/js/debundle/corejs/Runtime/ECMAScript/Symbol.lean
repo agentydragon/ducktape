@@ -9,9 +9,9 @@ public import CoreJS.Runtime.Coercion
 
 namespace CoreJS
 
-def Symbol.prototypeHandle := (IntrinsicIdentity.ofPath "Symbol.prototype").handle
-def Symbol.toStringHandle := (IntrinsicIdentity.member "Symbol.prototype" "toString").handle
-def Symbol.valueOfHandle := (IntrinsicIdentity.member "Symbol.prototype" "valueOf").handle
+def Symbol.prototypeHandle : HostIdentity := .intrinsic .«%Symbol.prototype%»
+def Symbol.toStringHandle : HostIdentity := .intrinsic .«%Symbol.prototype.toString%»
+def Symbol.valueOfHandle : HostIdentity := .intrinsic .«%Symbol.prototype.valueOf%»
 
 variable {W : World}
 
@@ -36,7 +36,7 @@ the well-known ones included. -/
 def symbolKeyFor : Val → M W Val
   | .symbol (.registered key) => pure (.str key)
   | .symbol (.wellKnown _) | .symbol (.fresh _) => pure .undef
-  | .checkerSymbol _ _ => unknown "Symbol.keyFor inspects a checker symbol"
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
   | .undef | .null | .bool _ | .num _ | .bigint _ | .str _ | .obj _ | .error .. =>
     Error.raiseType "Symbol.keyFor needs a symbol"

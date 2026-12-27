@@ -56,14 +56,8 @@ structure Memory where
   /-- The numeric snapshot reads only ordinary data and cannot reenter the host. -/
   pendingCopy : Option (Kind × WVal) := none
 
-def bufferPrefix := "typed-array buffer "
-def viewPrefix := "typed-array view "
-
-def identityIndex (stem name : String) : Option Nat :=
-  (name.dropPrefix? stem).bind (·.toString.toNat?)
-
 def view (memory : Memory) (kind : Kind) (target : WVal) (buffer byteOffset length : Nat) : Request × Memory :=
-  (.newIntegerView kind.name s!"{viewPrefix}{memory.views.size}" length target,
+  (.newIntegerView kind.name (.view memory.views.size) length target,
     { memory with views := memory.views.push { buffer, kind, byteOffset, length } })
 
 def byte (width : Nat) (littleEndian : Bool) (offset : Nat) : Nat :=
@@ -115,9 +109,9 @@ def toIndex (value : Primitive) : Except Abort Nat := do
     throw (.error .range "typed-array index is out of range")
   return integer.toNat
 
-def bufferView (memory : Memory) (kind : Kind) (target : WVal) (name : String)
+def bufferView (memory : Memory) (kind : Kind) (target : WVal) (name : HostIdentity)
     (offsetArg lengthArg : Option Primitive) : Request × Memory := Id.run do
-  let some buffer := identityIndex bufferPrefix name | return (.unknown "unsupported typed-array source", memory)
+  let .buffer buffer := name | return (.unknown "unsupported typed-array source", memory)
   let some bytes := memory.buffers[buffer]? | return (.unknown "unknown typed-array backing buffer", memory)
   let offset : Except Abort Nat := match offsetArg with
     | none => .ok 0
@@ -187,22 +181,21 @@ def number (n : Nat) : HostValue := .number (Float.ofNat n).toBits
 /-- Only a complete fixed-length view of an allocated buffer supplies evidence
 for [GetValueFromBuffer](https://tc39.es/ecma262/#sec-getvaluefrombuffer).
 An absent or truncated buffer cannot supply even a zero byte. -/
-def storage (memory : Memory) (name : String) : Option (View × Buffer) := do
-  let id ← identityIndex viewPrefix name
-  guard (name == s!"{viewPrefix}{id}")
+def storage (memory : Memory) (name : HostIdentity) : Option (View × Buffer) := do
+  let .view id := name | none
   let view ← memory.views[id]?
   let bytes ← memory.buffers[view.buffer]?
   guard (view.byteOffset % view.kind.width == 0 &&
     view.byteOffset + view.length * view.kind.width ≤ bytes.size)
   return (view, bytes)
 
-def read (memory : Memory) (receiver key : String) : Option HostValue := do
-  if let some buffer := identityIndex bufferPrefix receiver then
+def read (memory : Memory) (receiver : HostIdentity) (key : String) : Option HostValue := do
+  if let .buffer buffer := receiver then
     guard (key == "byteLength")
     return number (← memory.buffers[buffer]?).size
   let (view, bytes) ← storage memory receiver
   match key with
-  | "buffer" => return .identity s!"{bufferPrefix}{view.buffer}"
+  | "buffer" => return .identity (.buffer view.buffer)
   | "byteLength" => return number (view.length * view.kind.width)
   | "byteOffset" => return number view.byteOffset
   | "length" => return number view.length
@@ -220,7 +213,7 @@ def element (memory : Memory) (heap : IntegerView) (index : Nat) : Option Float 
   decode memory.littleEndian view.kind bytes (view.byteOffset + index * view.kind.width)
 
 /-- Convert the value before checking bounds, as integer-indexed `[[Set]]` does. -/
-def write (receiver key : String) (value : Primitive) (memory : Memory) : Option (HostResult × Memory) := do
+def write (receiver : HostIdentity) (key : String) (value : Primitive) (memory : Memory) : Option (HostResult × Memory) := do
   let (view, bytes) ← storage memory receiver
   let index ← index? key
   match toNumber value.val with
@@ -242,8 +235,17 @@ variable {W : World}
 
 def integerViewBrand : Val → M W (Option IntegerView)
   | .obj a => (·.integerView) <$> getNonProxyObj a
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"cannot determine the typed array brand of {name}"
   | _ => pure none
+
+/-- Only the accessors installed by the spec realm can read internal view metadata. -/
+def integerViewGetterKey? : HostIdentity → Option String
+  | .intrinsic .«get %TypedArray.prototype.buffer%» => some "buffer"
+  | .intrinsic .«get %TypedArray.prototype.byteLength%» => some "byteLength"
+  | .intrinsic .«get %TypedArray.prototype.byteOffset%» => some "byteOffset"
+  | .intrinsic .«get %TypedArray.prototype.length%» => some "length"
+  | _ => none
 
 def integerViewGetter (key : String) (receiver : Val) : M W Val := do
   let view ← integerViewBrand receiver

@@ -28,7 +28,7 @@ def main : IO Unit := do
     | .ok (.ret value) _ => unless value == expected do throw (IO.userError s!"{what} gave the wrong value")
     | _ => throw (IO.userError s!"{what} did not complete")
   -- A host value the realm does not classify still stops.
-  match evaluate (.unary .not (.host "unclassified")) with
+  match evaluate (.unary .not (.host (.embedder "unclassified"))) with
   | .unknown (.model "host value unclassified is inspected") _ => pure ()
   | _ => throw (IO.userError "an unclassified host value was treated as an object")
 

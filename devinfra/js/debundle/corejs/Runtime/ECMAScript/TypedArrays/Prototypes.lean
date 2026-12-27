@@ -13,14 +13,14 @@ The binding name alone does not authorize native dispatch. -/
 def IntegerViewKind.identity (kind : IntegerViewKind) : IntrinsicIdentity :=
   IntrinsicIdentity.ofPath kind.name
 
-def IntegerViewKind.ofHostHandle? (handle : String) : Option IntegerViewKind :=
-  all.find? (·.identity.handle == handle)
+def IntegerViewKind.ofHostHandle? (handle : HostIdentity) : Option IntegerViewKind :=
+  all.find? (HostIdentity.intrinsic ·.identity == handle)
 
 def integerViewBaseObject : Obj :=
   { proto := some objectProto, props := SpecRealm.properties "%TypedArray.prototype%" }
 
 def integerViewBaseConstructorObject : Obj :=
-  { proto := some functionProto, code := some (.host "%TypedArray%"),
+  { proto := some functionProto, code := some (.host (.intrinsic .«%TypedArray%»)),
     props := nativeFunctionProperties "TypedArray" 0 ++ SpecRealm.properties "%TypedArray%" }
 
 /-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors)
@@ -30,10 +30,10 @@ reserved slots before user code runs. The generated rows keep property
 order and resolve both links through the same addresses as global lookup.
 Later mutations affect the heap, never these initialization records. -/
 def integerViewPrototypeObject (kind : IntegerViewKind) : Obj :=
-  SpecRealm.materialize (IntrinsicName.ofPath s!"{kind.name}.prototype")
+  SpecRealm.materialize (IntrinsicIdentity.pathHandle s!"{kind.name}.prototype")
 
 def integerViewConstructorObject (kind : IntegerViewKind) : Obj :=
-  SpecRealm.materialize kind.identity.handle
+  SpecRealm.materialize (IntrinsicIdentity.pathHandle kind.name)
 
 end CoreJS
 

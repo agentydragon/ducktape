@@ -9,7 +9,7 @@ private def arrow (params : List Name) (body : List Stmt) : Expr :=
 
 private def const (x : Name) (e : Expr) : Stmt := .decl .const x e
 private def call (f : Name) (args : List Expr := []) : Expr := .call (.var f) args
-private def host (args : List Expr := []) : Expr := .call (.host "external") args
+private def host (args : List Expr := []) : Expr := .call (.host (.embedder "external")) args
 private def record (n : Float) : Expr := .obj [.init (.str "v") (.num n)]
 private def read (x : Name) : Expr := .get (.var x) (.str "v")
 private def run (e : Expr) : Stmt := .expr e
@@ -247,5 +247,5 @@ public def main : IO Unit := do
   check "enum initializer" .equal [one, enum] [1, 0]
   check "map cache" .withPromise [one, const "cache" (make "Map")] [1, 0] [.ecmascript]
   check "error constructor" .memory [one, const "reason" (make "Error" [.str "aborted"])] [1, 0] [.ecmascript]
-  check "vendor call" .memory [const "make" (.host "vendor"), const "id" (call "make" [.num 8]), one] [0, 2, 1]
+  check "vendor call" .memory [const "make" (.host (.embedder "vendor")), const "id" (call "make" [.num 8]), one] [0, 2, 1]
   unless (← wrong.get).isEmpty do throw (IO.userError ("\n".intercalate (← wrong.get).toList))

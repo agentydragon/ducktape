@@ -8,16 +8,16 @@ public import CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 namespace CoreJS
 
-@[match_pattern] abbrev Promise.identity : String := "%Promise%"
-@[match_pattern] abbrev Promise.resolve : String := "%Promise.resolve%"
-@[match_pattern] abbrev Promise.reject : String := "%Promise.reject%"
-@[match_pattern] abbrev Promise.prototypeThen : String := "%Promise.prototype.then%"
-@[match_pattern] abbrev Promise.prototypeCatch : String := "%Promise.prototype.catch%"
-@[match_pattern] abbrev Promise.prototypeFinally : String := "%Promise.prototype.finally%"
+@[match_pattern] abbrev Promise.identity : HostIdentity := .intrinsic .«%Promise%»
+@[match_pattern] abbrev Promise.resolve : HostIdentity := .intrinsic .«%Promise.resolve%»
+@[match_pattern] abbrev Promise.reject : HostIdentity := .intrinsic .«%Promise.reject%»
+@[match_pattern] abbrev Promise.prototypeThen : HostIdentity := .intrinsic .«%Promise.prototype.then%»
+@[match_pattern] abbrev Promise.prototypeCatch : HostIdentity := .intrinsic .«%Promise.prototype.catch%»
+@[match_pattern] abbrev Promise.prototypeFinally : HostIdentity := .intrinsic .«%Promise.prototype.finally%»
 
 /-- Internal request used by the job runner to allocate a fresh resolver pair
 in the same native registry as Promise construction. Not a global binding. -/
-@[match_pattern] abbrev Promise.runThenable : String := "%NewPromiseResolveThenableJob%"
+@[match_pattern] abbrev Promise.runThenable : HostIdentity := .runThenable
 
 /-- The intrinsic prototype exists even without a global Promise binding.
 Its constructor and methods can use the synchronous setup protocol. -/

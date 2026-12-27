@@ -72,7 +72,7 @@ inductive IntegrityCall where
   | seal
   | test (level : IntegrityLevel)
 
-def IntegrityCall.ofIntrinsic? : String → Option IntegrityCall
+def IntegrityCall.ofIntrinsic? : HostIdentity → Option IntegrityCall
   | Object.preventExtensionsHandle => some (.preventExtensions false)
   | IntrinsicName.reflectPreventExtensions => some (.preventExtensions true)
   | Object.isExtensibleHandle => some (.isExtensible false)

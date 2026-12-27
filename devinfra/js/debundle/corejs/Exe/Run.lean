@@ -52,7 +52,7 @@ namespace CoreJS
 
 /-- A call of a host function in a recording, and how it ended. -/
 structure Recorded where
-  fn : String
+  fn : HostIdentity
   this : Primitive
   args : List Primitive
   result : HostResult
@@ -78,7 +78,7 @@ structure Replay where
   problem : Option String := none
   scripts : Scripts := []
   /-- What the world does for each call of a host value (`Told.host`), in the order of the calls. -/
-  hostScripts : List (String × Script) := []
+  hostScripts : List (HostIdentity × Script) := []
   talks : List Conversation := []
 
 /-- A request of a script with its registers filled in. -/
@@ -188,14 +188,14 @@ def showPrimitive : Primitive → String
   | .num n => Num.toString n
   | .str s => s.quote
 
-def showCall (fn : String) (this : Primitive) (args : List Primitive) : String :=
+def showCall (fn : HostIdentity) (this : Primitive) (args : List Primitive) : String :=
   s!"{fn} on {showPrimitive this} with ({", ".intercalate (args.map showPrimitive)})"
 
 /-- The world a recording describes. A call that is not the next recorded one stops the replay and throws. -/
 def replay (calls : List Recorded) (scripts : Scripts := [])
-    (refs : List (HostRef × String) := []) (hostScripts : List (String × Script) := [])
-    (hostTypes : List (String × String) := []) (hostInObjects : List String := [])
-    (hostIn : List ((String × String) × Bool) := []) : World
+    (refs : List (HostRef × HostIdentity) := []) (hostScripts : List (HostIdentity × Script) := [])
+    (hostTypes : List (HostIdentity × String) := []) (hostInObjects : List HostIdentity := [])
+    (hostIn : List ((HostIdentity × String) × Bool) := []) : World
     where
   σ := Replay
   init := { left := calls, scripts, hostScripts }
@@ -377,7 +377,7 @@ def scripts (j : Json) : Except String Scripts :=
 
 /-- `"hostScripts": [{"fn", "steps": [request, …]}, …]`: what the world does for each call of a host value that the
 model hands to it (`Told.host`), in call order. Register 0 is the host value, 1 is `this`, then the arguments. -/
-def hostScripts (j : Json) : Except String (List (String × Script)) :=
+def hostScripts (j : Json) : Except String (List (HostIdentity × Script)) :=
   match j.getObjVal? "hostScripts" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun s => do
@@ -385,7 +385,7 @@ def hostScripts (j : Json) : Except String (List (String × Script)) :=
   | .error _ => pure []
 
 /-- `"hostTypes": [[name, type], …]`: what `typeof` gives for each host value the world names. -/
-def hostTypes (j : Json) : Except String (List (String × String)) :=
+def hostTypes (j : Json) : Except String (List (HostIdentity × String)) :=
   match j.getObjVal? "hostTypes" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun t => do
@@ -395,14 +395,14 @@ def hostTypes (j : Json) : Except String (List (String × String)) :=
   | .error _ => pure []
 
 /-- `"hostInObjects": [name, …]` classifies host identities whose `in` may be observed. -/
-def hostInObjects (j : Json) : Except String (List String) :=
+def hostInObjects (j : Json) : Except String (List HostIdentity) :=
   match j.getObjVal? "hostInObjects" with
   | .ok all => do
     return (← (← all.getArr?).toList.mapM Json.getStr?).map SpecRealm.hostName
   | .error _ => pure []
 
 /-- `"hostIn": [[receiver, key, present], …]` records actual property presence, including absence. -/
-def hostIn (j : Json) : Except String (List ((String × String) × Bool)) :=
+def hostIn (j : Json) : Except String (List ((HostIdentity × String) × Bool)) :=
   match j.getObjVal? "hostIn" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun item => do
@@ -419,16 +419,16 @@ def world (j : Json) : Except String (List Recorded) :=
     (← calls.getArr?).toList.mapM recorded
   | .error _ => pure []
 
-def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
+def hostRefs (j : Json) : Except String (List (HostRef × HostIdentity)) := do
   let observed key :=
     match j.getObjVal? key with
     | .ok value => value.getBool?
     | .error _ => pure false
   -- `symbolMember` observes only a well-known symbol that is not in every realm.
   let symbols ← (WellKnownSymbol.all.filter (!·.inEveryRealm)).filterM fun sym => observed s!"{sym.member}Symbol"
-  let symbolRefs := symbols.map fun sym => (HostRef.property IntrinsicName.symbol sym.member, sym.identity)
+  let symbolRefs := symbols.map fun sym => (HostRef.property IntrinsicName.symbol sym.member, HostIdentity.intrinsic (.ofHandle sym.identity))
   let keyFor := if ← observed "keyForRegistry" then
-      [(.property IntrinsicName.symbol "keyFor", (IntrinsicIdentity.member "Symbol" "keyFor").handle)]
+      [(.property IntrinsicName.symbol "keyFor", IntrinsicName.symbolKeyFor)]
     else []
   -- `"hostMembers": [[receiver, key], …]`: a member of a host value that reads as the host value `receiver.key`.
   let members ←
@@ -456,7 +456,6 @@ def describe {W : World} (s : State W) : Val → String
   | .symbol (.wellKnown sym) => s!"symbol:Symbol({sym.description})"
   | .symbol (.fresh _) => "symbol"
   | .symbol (.registered key) => s!"symbol:Symbol({key})"
-  | .checkerSymbol _ _ => "checker-symbol"
   | .obj a => if isCallable s (.obj a) then "function" else "object"
   | .error .type _ => "TypeError"
   | .error .reference _ => "ReferenceError"
@@ -465,6 +464,7 @@ def describe {W : World} (s : State W) : Val → String
   | .error .uri _ => "URIError"
   | .error .eval _ => "EvalError"
   | .host _ => "host"
+  | .checkerSymbol _ _ => "checker-symbol"
 
 /-- Only completed, thrown and unknown outcomes have a final state. -/
 private def report {W : World} (order : List String) (s : State W) (world : Replay)

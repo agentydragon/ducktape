@@ -77,9 +77,9 @@ def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
   | .obj _ => ownKeys source
   | .str text => pure ((List.range text.length).map (fun i => .str (toString i)) ++ [.str "length"])
   | .bigint _ | .num _ | .bool _ | .symbol _ => pure []
-  | .checkerSymbol _ _ => unknown "checker symbol properties are inspected"
   | .undef | .null => Error.nullishToObject
   | .error .. => unknown "engine error properties are inspected"
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
 
 def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option Property) :=
@@ -92,9 +92,9 @@ def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option
       pure (some (.data value false (key != .str "length") false))
     | none => pure none
   | .bigint _ | .num _ | .bool _ | .symbol _ => pure none
-  | .checkerSymbol _ _ => unknown "checker symbol properties are inspected"
   | .undef | .null => Error.nullishToObject
   | .error .. => unknown "engine error properties are inspected"
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
 
 def propertyKeyValue : PropertyKey → Val
