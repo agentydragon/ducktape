@@ -138,27 +138,25 @@ function literalValue(node) {
   return node.value;
 }
 
-function annotate(node, meaning, unitRanges, binders, legacy, scopes) {
-  if (Array.isArray(node)) return node.map((child) => annotate(child, meaning, unitRanges, binders, legacy, scopes));
+function annotate(node, meaning, unitRanges, binders, scopes) {
+  if (Array.isArray(node)) return node.map((child) => annotate(child, meaning, unitRanges, binders, scopes));
   if (node === null || typeof node !== "object") return node;
-  const keepRange = unitRanges.has(node) || (!legacy && needsPrintRange(node));
+  const keepRange = unitRanges.has(node) || needsPrintRange(node);
   const out = keepRange ? { start: node.start, end: node.end } : {};
   if (node.type === "Literal") {
     out.type = node.type;
     out.lit = literalKey(node);
-    if (!legacy) {
-      out.raw = node.raw;
-      out.value = literalValue(node);
-      if (node.regex) out.regex = { ...node.regex };
-      if (node.bigint !== undefined) out.bigint = node.bigint;
-    }
+    out.raw = node.raw;
+    out.value = literalValue(node);
+    if (node.regex) out.regex = { ...node.regex };
+    if (node.bigint !== undefined) out.bigint = node.bigint;
     return out;
   }
   for (const [key, value] of Object.entries(node)) {
-    if (!POSITION_FIELDS.has(key)) out[key] = annotate(value, meaning, unitRanges, binders, legacy, scopes);
+    if (!POSITION_FIELDS.has(key)) out[key] = annotate(value, meaning, unitRanges, binders, scopes);
   }
   // A move rewrites a literal import() specifier inside a callable printed from source.
-  if (!legacy && node.type === "ImportExpression" && node.source.type === "Literal")
+  if (node.type === "ImportExpression" && node.source.type === "Literal")
     Object.assign(out.source, { start: node.source.start, end: node.source.end });
   if (node.type === "TemplateElement" && typeof node.value.cooked === "string" && !node.value.cooked.isWellFormed()) {
     out.value = { ...out.value, cooked: codePointList(node.value.cooked) };
@@ -186,11 +184,7 @@ function annotate(node, meaning, unitRanges, binders, legacy, scopes) {
 /** Preserve the Program's syntax with scope annotations and JSON-safe literals. Retain Acorn's
  * UTF-16 offsets for the units, for functions, methods and classes whose source is observable, and
  * for literal import() specifiers. */
-export function annotateProgram(
-  { code, ast, scopes },
-  meaning,
-  { legacy = false, includeOpaqueCaptures = false } = {}
-) {
+export function annotateProgram({ code, ast, scopes }, meaning, { includeOpaqueCaptures = false } = {}) {
   const unitRanges = new Set(ast.body);
   for (const statement of ast.body) {
     const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
@@ -199,9 +193,9 @@ export function annotateProgram(
     }
   }
   const program = {
-    ...annotate(ast, meaning, unitRanges, new Map(), legacy, includeOpaqueCaptures ? scopes : null),
+    ...annotate(ast, meaning, unitRanges, new Map(), includeOpaqueCaptures ? scopes : null),
     sourceText: code,
+    annotationVersion: 2,
   };
-  if (!legacy) program.annotationVersion = 2;
   return program;
 }
