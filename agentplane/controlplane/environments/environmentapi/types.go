@@ -126,9 +126,7 @@ func ValidateAutosuspendBlockers(blockers []AutosuspendBlocker) error {
 			if blocker.SessionID == nil || *blocker.SessionID == "" {
 				return fmt.Errorf("autosuspend blocker %q requires a session ID", blocker.Reason)
 			}
-		// CLEANUP(added 2026-12-26): Remove "Bootstrap" when no pre-removal Runtime
-		// is still reporting its in-flight work over WatchState.
-		case "Bootstrap", AutosuspendBlockerAdmission, AutosuspendBlockerExecutorRelay:
+		case AutosuspendBlockerAdmission, AutosuspendBlockerExecutorRelay:
 			if blocker.SessionID != nil {
 				return fmt.Errorf("autosuspend blocker %q cannot have a session ID", blocker.Reason)
 			}

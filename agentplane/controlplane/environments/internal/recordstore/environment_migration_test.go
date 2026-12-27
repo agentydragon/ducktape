@@ -123,8 +123,11 @@ func TestEnvironmentSpecWriterCutover(t *testing.T) {
 	// must leave existing rows intact until the ordinary projection replaces them.
 	postgres.Exec(t, db, "UPDATE environment_spec SET bootstrap_utf8=decode('610062','hex')")
 	migratetest.UpTo(t, db, schema, 36)
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "still contains launch scripts") {
+		t.Fatalf("expected refusal to drop nonempty scripts, got %v", err)
+	}
 	if postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE bootstrap_utf8=decode('610062','hex')") != 1 {
-		t.Fatal("setting the default rewrote the old spec")
+		t.Fatal("migration lost the old script")
 	}
 	store := &Store{db: db, queries: sqlcdb.New(db)}
 	s := get(t, store, first)
@@ -134,6 +137,19 @@ func TestEnvironmentSpecWriterCutover(t *testing.T) {
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE NOT desired_running AND bootstrap_utf8=''::bytea") != 1 {
 		t.Fatal("current writer did not use the empty default")
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_attribute WHERE attrelid='environment_spec'::regclass AND attname='bootstrap_utf8' AND NOT attisdropped`) != 0 {
+		t.Fatal("retired script column still present")
+	}
+	if got := get(t, store, first); got.Revision != s.Revision || got.Spec.Running {
+		t.Fatalf("column drop changed the record: %+v", got)
+	}
+	s.Spec.Running = true
+	if err := store.WriteSpec(ctx, s); err != nil {
+		t.Fatalf("writer after column drop: %v", err)
 	}
 }
 

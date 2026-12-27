@@ -387,26 +387,6 @@ func TestEnvironmentIsReadyWhileItsPodIsReadyAndItsRuntimeConnected(t *testing.T
 	}
 }
 
-func TestReconcileRetiresPersistedBootstrapCondition(t *testing.T) {
-	t.Parallel()
-	r, c := runningWithRuntime(t)
-	setPodReady(t, c, getPod(t, c), corev1.ConditionTrue)
-	environment := getEnvironment(t, r)
-	environment.Status.Conditions = append(environment.Status.Conditions, metav1.Condition{Type: "Bootstrapped", Status: metav1.ConditionFalse, Reason: "BootstrapFailed"})
-	if err := r.Rows.WriteStatus(t.Context(), environment); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, r)
-	for _, condition := range getEnvironment(t, r).Status.Conditions {
-		if condition.Type == "Bootstrapped" {
-			t.Fatalf("retained retired condition: %v", condition)
-		}
-	}
-	if got := getReadyCondition(t, r); got.Status != metav1.ConditionTrue {
-		t.Fatalf("Ready = %s/%s", got.Status, got.Reason)
-	}
-}
-
 func TestStatusConditionsUseRuntimeStateSnapshot(t *testing.T) {
 	t.Parallel()
 	r, _ := newReconciler(t, true, testTemplate("test-image:v1"))
