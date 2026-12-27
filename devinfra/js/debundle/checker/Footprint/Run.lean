@@ -164,6 +164,12 @@ def branch {c : Prop} [Decidable c] {m m' : ∀ w, M w α} (yes : c → Search (
 
 end Run
 
+def compose {α β : Type} {m : ∀ w, M w α} {g : ∀ w, α → M w β}
+    (first : Search (Run s m))
+    (next : ∀ (v : α) {s : Probe}, Search (Run s (fun w => g w v))) :
+    Search (Run s (fun w => m w >>= g w)) := do
+  (← first).bind fun v => next v
+
 /-! ## Stores -/
 
 private theorem sized {α : Type} {rows : Array (Array α)} {r n : Nat}
