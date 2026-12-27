@@ -285,6 +285,9 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	}
 	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()
 	go func() { reportUnexpected(ctx, failed, "Mailbox notices", noticeWorker.Run(ctx)) }()
+	if service.SubscriptionLimits != nil {
+		go func() { reportUnexpected(ctx, failed, "Session subscriptions", service.RunSessionSubscriptions(ctx)) }()
+	}
 	select {
 	case <-ready:
 	case err := <-failed:

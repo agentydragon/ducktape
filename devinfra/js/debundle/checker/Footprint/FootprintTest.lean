@@ -45,7 +45,28 @@ private def lastSummary (body : List Stmt) : IO (Option (Option Bool)) := do
   let k := (Footprint.Known.start [] ready).extend units.dropLast
   return some ((Footprint.summary? k.answers k.state u).map fun x => x.throws)
 
+/-- A native cursor requires the live iteration methods. Unlike a spread,
+a short binding also observes return, including an inherited method. -/
+private def checkIteratorGuards : IO Unit := do
+  let array := Expr.arr [.num 1]
+  let spread := const "copy" (.arr [.spreadArg array])
+  let short := Stmt.bind .const (.array [some (.name "x")] none) array
+  let (ready, units) ← linkUnits [spread, short]
+  let [copy, bind] := units | throw (IO.userError "expected two iterator users")
+  let check (name : String) (owner : Addr) (key : PropertyKey) (expectCopy : Bool) := do
+    let .ok () state := modifyObj owner (fun o =>
+      { o with props := setOwn o.props key (.data (.num 0) true false true) }) ready
+      | throw (IO.userError "cannot patch iterator method")
+    let k := Footprint.Known.start [] state
+    unless (Footprint.summary? k.answers k.state copy).isSome == expectCopy &&
+        (Footprint.summary? k.answers k.state bind).isNone do
+      throw (IO.userError s!"incorrect iterator guard for {name}")
+  check "Symbol.iterator" arrayProto (.symbol (.wellKnown .iterator)) false
+  check "next" arrayIteratorProto (.str "next") false
+  check "return" iteratorProto (.str "return") true
+
 public def main : IO Unit := do
+  checkIteratorGuards
   let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) (ps : List HostPromise := []) := do
     let got ← decide window body ps
     unless got == expected do throw (IO.userError s!"{name}: {repr got} instead of {repr expected}")
@@ -175,6 +196,11 @@ public def main : IO Unit := do
   check "two host calls" .opaque [start, const "again" (host)]
   -- A throw stops the second statement of either order.
   check "throwing neighbor" .keep [start, .throw (.num 1), label]
+  let fail := const "fail" (arrow [] [.throw (.num 1)])
+  let abrupt := BindingPattern.defaultValue (.name "value") (call "fail")
+  let interrupted := Stmt.bind .const (.array [some abrupt] none) (.arr [.undef, .num 2])
+  unless (← lastSummary [fail, interrupted]) matches some (some true) do
+    throw (IO.userError "expected the throwing default to propagate through iterator close")
   let threw ← lastSummary [box, .throw (read "box")]
   unless threw matches some (some true) do throw (IO.userError "expected a summary that throws")
   let opaqueCall ← lastSummary [start]

@@ -90,6 +90,27 @@ for (const [name, flags, request] of [
   });
 }
 
+for (const [request, status] of [
+  ["file:///$app/root/lazy.mjs", 1],
+  ["FILE://localhost/$app/root/%6Cazy.mjs?q#f", 1],
+  ["file:/$app/root/lazy.mjs", 1],
+  ["file://%6Cocalhost/$app/root/lazy.mjs", 1],
+  ["file:$app/root/lazy.mjs", 1],
+  ["file:lazy.mjs", 0],
+  ["file:./lazy.mjs", 0],
+  ["file:///$app/other/lazy.mjs", 0],
+]) {
+  test('reserve the path of import("' + request + '") under the served root', () => {
+    const { entry, operation, out } = stage(
+      "function load() { return import(" + JSON.stringify(request) + "); } const a = 1; export { load, a };",
+      [1],
+      { target: "lazy.mjs", imports: { "entry.mjs": ["lazy.mjs"] } }
+    );
+    const verdict = certifyEquivalence([...base, entry, operation, out], status);
+    if (status === 1) assert.match(verdict.reason, /is requested by import\(\)/);
+  });
+}
+
 test("refuse a new module at a path that an absolute import() requests", () => {
   for (const [target, status] of [
     ["lazy.mjs", 1],
