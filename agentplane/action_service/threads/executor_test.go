@@ -124,7 +124,7 @@ func TestGeneratedActions(t *testing.T) {
 		t.Fatalf("expected limit bounds only in JSON Schema: %+v", limit)
 	}
 	if !strings.Contains(read.Description, "newest first") || !strings.Contains(string(read.InputSchema), "last returned change") {
-		t.Errorf("missing RPC comment or field override: %+v", read)
+		t.Errorf("missing explicit method or field guidance: %+v", read)
 	}
 	for _, args := range []map[string]any{
 		{"thread_id": id, "after_change": 0},

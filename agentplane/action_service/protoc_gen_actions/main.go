@@ -67,7 +67,7 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 		if m.Desc.IsStreamingClient() || m.Desc.IsStreamingServer() || (a.GetEffect() != actionpb.Action_EFFECT_READ && a.GetEffect() != actionpb.Action_EFFECT_WRITE) {
 			return fmt.Errorf("%s: expected unary READ or WRITE", m.GoName)
 		}
-		name := a.GetLegacyName()
+		name := a.GetName()
 		if name == "" {
 			name = strings.ToLower(boundary.ReplaceAllString(m.GoName, "${1}_${2}"))
 		}
@@ -77,10 +77,7 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 		seen[name] = true
 		description := a.GetDescription()
 		if description == "" {
-			description = strings.TrimSpace(string(m.Comments.Leading))
-		}
-		if description == "" {
-			return fmt.Errorf("%s: missing description", name)
+			return fmt.Errorf("%s: missing action.description", m.Desc.FullName())
 		}
 		schema, err := inputSchema(m.Input, 0)
 		if err != nil {
@@ -118,10 +115,7 @@ func inputSchema(input *protogen.Message, depth int) (object, error) {
 		}
 		// Remove translated rules from a copy, preserving all other constraints for reflection.
 		rules := proto.CloneOf(proto.GetExtension(opts, validate.E_Field).(*validate.FieldRules))
-		desc := proto.GetExtension(opts, actionpb.E_ActionDescription).(string)
-		if desc == "" {
-			desc = strings.TrimSpace(string(f.Comments.Leading))
-		}
+		desc := proto.GetExtension(opts, actionpb.E_AgentFieldDescription).(string)
 		prop := object{}
 
 		switch f.Desc.Kind() {
@@ -271,7 +265,10 @@ func inputSchema(input *protogen.Message, depth int) (object, error) {
 			if err := json.Compact(&compact, raw); err != nil {
 				return nil, err
 			}
-			desc = strings.TrimSpace(desc + "\nProtovalidate: " + compact.String())
+			if desc != "" {
+				desc += "\n"
+			}
+			desc += "Protovalidate: " + compact.String()
 		}
 
 		if desc != "" {

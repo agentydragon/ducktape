@@ -25,24 +25,35 @@ service ThreadService {
   rpc WatchThreads(WatchThreadsRequest) returns (stream WatchThreadsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Read current messages newest first. Use after_change instead for revisions in ascending change order.
   rpc ReadThread(ReadThreadRequest) returns (ReadThreadResponse) {
-    option (agentplane.proto.action) = { effect: EFFECT_READ };
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read current messages newest first. Use after_change instead for revisions in ascending change order."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Read one message at a specific revision or omit revision for the latest.
   rpc ReadThreadMessage(ReadThreadMessageRequest) returns (ReadThreadMessageResponse) {
-    option (agentplane.proto.action) = { effect: EFFECT_READ legacy_name: "read_message" };
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      name: "read_message"
+      description: "Read one message at a specific revision or omit revision for the latest."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Post to the thread as the calling Identity.
   rpc PostThreadMessage(PostThreadMessageRequest) returns (PostThreadMessageResponse) {
-    option (agentplane.proto.action) = { effect: EFFECT_WRITE legacy_name: "post_message" };
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      name: "post_message"
+      description: "Post to the thread as the calling Identity."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Replace your own message at the expected revision. Reread on conflict.
   rpc EditThreadMessage(EditThreadMessageRequest) returns (EditThreadMessageResponse) {
-    option (agentplane.proto.action) = { effect: EFFECT_WRITE legacy_name: "edit_message" };
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      name: "edit_message"
+      description: "Replace your own message at the expected revision. Reread on conflict."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchThread(WatchThreadRequest) returns (stream WatchThreadResponse) {
@@ -108,18 +119,24 @@ message WatchThreadsResponse {
 }
 
 message ReadThreadRequest {
-  // Thread UUID from the conversation instructions.
-  string thread_id = 1 [(buf.validate.field).string.uuid = true];
-  // Zero or omitted selects 20.
-  int32 limit = 2 [(buf.validate.field).int32 = { gte: 0 lte: 100 }];
+  string thread_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Thread UUID from the conversation instructions."
+  ];
+  int32 limit = 2 [
+    (buf.validate.field).int32 = { gte: 0 lte: 100 },
+    (agentplane.proto.agent_field_description) = "Zero or omitted selects 20."
+  ];
   // Unset returns the newest current messages, newest first.
   oneof cursor {
-    // Copy a returned position to page backward.
-    int64 before_position = 3 [(buf.validate.field).int64.gt = 0];
+    int64 before_position = 3 [
+      (buf.validate.field).int64.gt = 0,
+      (agentplane.proto.agent_field_description) = "Copy a returned position to page backward."
+    ];
     // Return revisions in ascending change order, strictly after this number.
     int64 after_change = 4 [
       (buf.validate.field).int64.gte = 0,
-      (agentplane.proto.action_description) = 'Use "0" to start or copy the last returned change to continue.'
+      (agentplane.proto.agent_field_description) = 'Use "0" to start or copy the last returned change to continue.'
     ];
   }
 }
@@ -128,35 +145,57 @@ message ReadThreadResponse {
   repeated Message messages = 2;
 }
 message ReadThreadMessageRequest {
-  // Thread UUID from the conversation instructions.
-  string thread_id = 1 [(buf.validate.field).string.uuid = true];
-  // Message UUID returned by read_thread.
-  string message_id = 2 [(buf.validate.field).string.uuid = true];
-  // Zero selects the latest revision.
-  int64 revision = 3 [(buf.validate.field).int64.gte = 0];
+  string thread_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Thread UUID from the conversation instructions."
+  ];
+  string message_id = 2 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Message UUID returned by read_thread."
+  ];
+  int64 revision = 3 [
+    (buf.validate.field).int64.gte = 0,
+    (agentplane.proto.agent_field_description) = "Zero selects the latest revision."
+  ];
 }
 message ReadThreadMessageResponse { Message message = 1; }
 
 message PostThreadMessageRequest {
-  // Thread UUID from the conversation instructions.
-  string thread_id = 1 [(buf.validate.field).string.uuid = true];
-  // Supply a fresh key. Reuse only for retries of this mutation.
-  string idempotency_key = 2 [(buf.validate.field).string = { min_bytes: 1 max_bytes: 200 }];
-  // Nonblank UTF-8 text.
-  string body = 3 [(buf.validate.field).string = { min_bytes: 1 max_bytes: 32768 }];
+  string thread_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Thread UUID from the conversation instructions."
+  ];
+  string idempotency_key = 2 [
+    (buf.validate.field).string = { min_bytes: 1 max_bytes: 200 },
+    (agentplane.proto.agent_field_description) = "Supply a fresh key. Reuse only for retries of this mutation."
+  ];
+  string body = 3 [
+    (buf.validate.field).string = { min_bytes: 1 max_bytes: 32768 },
+    (agentplane.proto.agent_field_description) = "Nonblank UTF-8 text."
+  ];
 }
 message PostThreadMessageResponse { Message message = 1; }
 message EditThreadMessageRequest {
-  // Thread UUID from the conversation instructions.
-  string thread_id = 1 [(buf.validate.field).string.uuid = true];
-  // Supply a fresh key. Reuse only for retries of this mutation.
-  string idempotency_key = 2 [(buf.validate.field).string = { min_bytes: 1 max_bytes: 200 }];
-  // Message UUID returned by read_thread.
-  string message_id = 3 [(buf.validate.field).string.uuid = true];
-  // Copy revision from the message you are replacing.
-  int64 expected_revision = 4 [(buf.validate.field).int64.gt = 0];
-  // Nonblank UTF-8 text.
-  string body = 5 [(buf.validate.field).string = { min_bytes: 1 max_bytes: 32768 }];
+  string thread_id = 1 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Thread UUID from the conversation instructions."
+  ];
+  string idempotency_key = 2 [
+    (buf.validate.field).string = { min_bytes: 1 max_bytes: 200 },
+    (agentplane.proto.agent_field_description) = "Supply a fresh key. Reuse only for retries of this mutation."
+  ];
+  string message_id = 3 [
+    (buf.validate.field).string.uuid = true,
+    (agentplane.proto.agent_field_description) = "Message UUID returned by read_thread."
+  ];
+  int64 expected_revision = 4 [
+    (buf.validate.field).int64.gt = 0,
+    (agentplane.proto.agent_field_description) = "Copy revision from the message you are replacing."
+  ];
+  string body = 5 [
+    (buf.validate.field).string = { min_bytes: 1 max_bytes: 32768 },
+    (agentplane.proto.agent_field_description) = "Nonblank UTF-8 text."
+  ];
 }
 message EditThreadMessageResponse { Message message = 1; }
 
