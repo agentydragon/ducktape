@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/environments"
 	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -199,7 +200,20 @@ func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := slices.Sorted(maps.Keys(executor.Actions()))
+	actions := executor.Actions()
+	list := actions["list"]
+	executortest.AssertProperties(t, list.InputSchema, []string{"limit", "page_token"}, []string{"limit"})
+	for _, args := range []map[string]any{{"limit": 1}, {"limit": 100, "page_token": "cursor-1"}, {"limit": 1, "page_token": ""}} {
+		if err := list.CheckArguments(t.Context(), args); err != nil {
+			t.Errorf("list rejected %v: %v", args, err)
+		}
+	}
+	for _, args := range []map[string]any{{"limit": 0}, {"limit": 101}, {"limit": 1, "after": "old"}, {"limit": 1, "page_token": "cursor-1", "after": "old"}} {
+		if list.CheckArguments(t.Context(), args) == nil {
+			t.Errorf("list admitted %v", args)
+		}
+	}
+	got := slices.Sorted(maps.Keys(actions))
 	if want := []string{"get", "list", "resume"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}

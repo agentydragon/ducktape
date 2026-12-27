@@ -10,7 +10,6 @@ import (
 const (
 	GroupEnvironments = "environments"
 
-	ActionListEnvironments  = "list"
 	ActionGetEnvironment    = "get"
 	ActionResumeEnvironment = "resume"
 )
@@ -18,11 +17,6 @@ const (
 type TargetRef struct {
 	Name string `json:"name,omitempty" jsonschema:"minLength=1,maxLength=253"`
 	UID  string `json:"uid" jsonschema_description:"The exact Environment UID returned by environments__list or environments__get." jsonschema:"minLength=1"`
-}
-
-type ListEnvironmentsArgs struct {
-	Limit     int     `json:"limit" jsonschema:"minimum=1,maximum=100"`
-	PageToken *string `json:"page_token,omitempty" jsonschema_description:"Opaque continuation from the previous environments__list page. Pass next_page_token here to continue under the same authority."`
 }
 
 type GetEnvironmentArgs struct {
@@ -35,7 +29,6 @@ type ResumeEnvironmentArgs struct {
 }
 
 type Inputs struct {
-	ListEnvironments  catalog.Input[ListEnvironmentsArgs]
 	GetEnvironment    catalog.Input[GetEnvironmentArgs]
 	ResumeEnvironment catalog.Input[ResumeEnvironmentArgs]
 }
@@ -44,11 +37,6 @@ type Inputs struct {
 func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	var inputs Inputs
 	var err error
-	if inputs.ListEnvironments, err = catalog.NewServiceInput[ListEnvironmentsArgs](patternBudget, ActionListEnvironments,
-		"List one page of existing Environments to choose a Session target. Caller Identity sees Environments currently bound to it or covered by an explicit Environment read grant. The Action Service profile can see the deployment inventory when Environment Service grants inventory access. Supply a page limit and pass the prior page’s opaque `next_page_token` as `page_token` to continue under the same authority. At cutover from the previous input schema, resubmit in-flight reads with the same cursor value under `page_token`. Empty pages are valid. The result is the EnvironmentService.ListEnvironments response, including its caller-filtered `items` and `next_page_token`.",
-		"List environments", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
-		return Inputs{}, err
-	}
 	if inputs.GetEnvironment, err = catalog.NewServiceInput[GetEnvironmentArgs](patternBudget, ActionGetEnvironment,
 		"Refresh one exact Environment and its current Session configuration. Use the UID from `environments__list`; a same-name replacement is a different target. Environment Service checks access for the selected authority. A not-found reply can mean the target is absent, replaced, or outside that authority’s visibility.",
 		"Get environment", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
@@ -64,7 +52,6 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 
 func (inputs Inputs) EnvironmentActions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
-		inputs.ListEnvironments.Name():  inputs.ListEnvironments.Definition(),
 		inputs.GetEnvironment.Name():    inputs.GetEnvironment.Definition(),
 		inputs.ResumeEnvironment.Name(): inputs.ResumeEnvironment.Definition(),
 	}

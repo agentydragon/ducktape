@@ -4,11 +4,13 @@ package agentplane.environments.v1;
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb";
 
+import "agentplane/proto/action.proto";
 import "agentplane/proto/environment_lifecycle.proto";
 import "agentplane/proto/identity.proto";
 import "agentplane/proto/kubernetes.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/browser_access.proto";
+import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/struct.proto";
@@ -16,13 +18,19 @@ import "google/protobuf/timestamp.proto";
 
 // EnvironmentService discovers existing managed environments and authorizes explicit lifecycle changes.
 service EnvironmentService {
+  option (agentplane.proto.action_group) = "environments";
+
   rpc ListEnvironmentTemplates(ListEnvironmentTemplatesRequest) returns (ListEnvironmentTemplatesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
+  // List one page of Environments to choose a Session target. Caller Identity sees bound Environments and
+  // those covered by read grants. The Action Service profile can see the inventory with an inventory grant.
+  // Pass next_page_token as page_token under the same authority to continue. Empty pages are valid.
   rpc ListEnvironments(ListEnvironmentsRequest) returns (ListEnvironmentsResponse) {
+    option (agentplane.proto.action) = { effect: READ legacy_name: "list" };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Opens with one `upsert` per caller-visible Environment, then `caught_up`, then sends coalesced updates and
@@ -187,7 +195,7 @@ message SetEnvironmentIdentityResponse {}
 
 message ListEnvironmentsRequest {
   // Required, bounded to 1..100. Broad readers receive one page of the inventory.
-  uint32 limit = 1;
+  uint32 limit = 1 [(buf.validate.field).uint32 = { gte: 1 lte: 100 }];
   // Opaque continuation for a broad reader. An Environment-owned account resolves one candidate.
   string page_token = 2;
 }

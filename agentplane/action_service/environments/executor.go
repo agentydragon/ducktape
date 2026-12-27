@@ -24,12 +24,16 @@ func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Durati
 		return nil, err
 	}
 	e := executor{inputs: inputs}
-	return serviceexec.New(delegated, service, RequiredServicePeers, inputs.EnvironmentActions(), e.dispatch), nil
+	base := serviceexec.New(delegated, service, RequiredServicePeers, inputs.EnvironmentActions(), e.dispatch)
+	return serviceexec.AddBindings(base, patternBudget, bindings, func(p serviceexec.SelectedPeers) environmentpb.EnvironmentServiceClient { return p.Environment })
 }
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
+	if _, ok := bindings[action]; ok {
+		return serviceexec.ServicePeerRequirements{Environment: true}
+	}
 	switch action {
-	case contract.ActionListEnvironments, contract.ActionGetEnvironment, contract.ActionResumeEnvironment:
+	case contract.ActionGetEnvironment, contract.ActionResumeEnvironment:
 		return serviceexec.ServicePeerRequirements{Environment: true}
 	}
 	return serviceexec.ServicePeerRequirements{}
@@ -37,20 +41,6 @@ func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 
 func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
 	switch request.Action.Name {
-	case contract.ActionListEnvironments:
-		args, err := e.inputs.ListEnvironments.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		var pageToken string
-		if args.PageToken != nil {
-			pageToken = *args.PageToken
-		}
-		response, err := peers.Environment.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: uint32(args.Limit), PageToken: pageToken})
-		if err != nil {
-			return nil, serviceexec.ReadFailure("Environment Service", err)
-		}
-		return serviceexec.ProtoResult(response)
 	case contract.ActionResumeEnvironment:
 		args, err := e.inputs.ResumeEnvironment.Decode(ctx, request.Arguments)
 		if err != nil {
