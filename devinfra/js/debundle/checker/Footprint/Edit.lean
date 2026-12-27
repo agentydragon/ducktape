@@ -67,7 +67,7 @@ inductive View where
   | .object o => .object (o.map (Fill.fill σ))
   | v => v
 
-theorem View.fill_same (v : View) : v.fill Val.probe = v := by
+theorem View.fill_same (v : View) : v.fill Valuation.identity = v := by
   cases v with
   | binding b | object b => cases b <;> simp [View.fill, Fill.same]
   | _ => rfl
@@ -76,7 +76,7 @@ theorem View.fill_same (v : View) : v.fill Val.probe = v := by
 @[expose] def Agree (σ : Valuation) (ps : List Point) (s : State w) (t : State w') : Prop :=
   ∀ p ∈ ps, p.view t = (p.view s).fill σ
 
-theorem Agree.refl (ps : List Point) (s : State w) : Agree Val.probe ps s s := fun _ _ => (View.fill_same _).symm
+theorem Agree.refl (ps : List Point) (s : State w) : Agree Valuation.identity ps s s := fun _ _ => (View.fill_same _).symm
 
 theorem Agree.mono {ps qs : List Point} {s : State w} {t : State w'} (h : Agree σ qs s t)
     (sub : ∀ p ∈ ps, p ∈ qs) : Agree σ ps s t := fun p mem => h p (sub p mem)
@@ -112,7 +112,7 @@ theorem View.fill_closed {v : View} (h : v.closed = true) (σ : Valuation) : v.f
 /-- `t` looks exactly like `s` at every listed point. -/
 @[expose] def Alike (ps : List Point) (s : State w) (t : State w') : Prop := ∀ p ∈ ps, p.view t = p.view s
 
-theorem Alike.agree {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) : Agree Val.probe ps s t :=
+theorem Alike.agree {ps : List Point} {s : State w} {t : State w'} (h : Alike ps s t) : Agree Valuation.identity ps s t :=
   fun p mem => (h p mem).trans (View.fill_same _).symm
 
 /-- Points without a symbol look the same under every valuation. -/
@@ -159,7 +159,7 @@ namespace Edit
   | .alloc a o => .alloc a (Fill.fill σ o)
   | .replace a o => .replace a (Fill.fill σ o)
 
-theorem fill_same (e : Edit) : e.fill Val.probe = e := by cases e <;> simp [fill, Fill.same]
+theorem fill_same (e : Edit) : e.fill Valuation.identity = e := by cases e <;> simp [fill, Fill.same]
 
 def closed : Edit → Bool
   | .assign _ v => Fill.closed v
@@ -400,7 +400,7 @@ end Edit
 
 @[expose] def fillAll (σ : Valuation) (es : List Edit) : List Edit := es.map (·.fill σ)
 
-theorem fillAll_same (es : List Edit) : fillAll Val.probe es = es := by
+theorem fillAll_same (es : List Edit) : fillAll Valuation.identity es = es := by
   induction es with
   | nil => rfl
   | cons e es ih => simp only [fillAll, List.map_cons, Edit.fill_same] at ih ⊢; rw [ih]
@@ -489,7 +489,7 @@ theorem agreesAll {es : List Edit} {s : State w} {t : State w'} (fs : FitsAll es
 
 theorem alikeAll {es : List Edit} {s : State w} {t : State w'} (fs : FitsAll es s) (ft : FitsAll es t)
     {p : Point} (same : Alike (beforeAll es p) s t) : p.view (runAll es t) = p.view (runAll es s) := by
-  have := agreesAll (σ := Val.probe) fs ((fillAll_same es).symm ▸ ft) same.agree
+  have := agreesAll (σ := Valuation.identity) fs ((fillAll_same es).symm ▸ ft) same.agree
   rwa [fillAll_same, View.fill_same] at this
 
 /-! ## Answers from the host -/

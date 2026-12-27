@@ -57,7 +57,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     sync (unknown "a property of a symbol primitive")
   | .error .. =>
     sync (unknown "a property of an engine error")
-  | .probe _ => sync (unknown probeInspection)
+  | .checkerSymbol _ _ => sync (unknown probeInspection)
   | .host name =>
     match ← sync (toKey key) with
     | .str k =>
@@ -107,7 +107,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
     unknown "a property is set on a primitive"
   | .error .. =>
     unknown "a property of an engine error"
-  | .probe _ => unknown probeInspection
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name =>
     match ← toKey key with
     | .str key => setHostProperty name key v
@@ -120,7 +120,7 @@ def hasProp (key base : Val) : M W Val := do
     pure (.bool (← lookupProp a (← toKey key)).isSome)
   | .error .. =>
     unknown "a property of an engine error"
-  | .probe _ => unknown probeInspection
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name =>
     match ← toKey key with
     | .str k => observeHostIn name k

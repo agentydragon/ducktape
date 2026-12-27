@@ -464,7 +464,7 @@ def describe {W : World} (s : State W) : Val → String
   | .error .uri _ => "URIError"
   | .error .eval _ => "EvalError"
   | .host _ => "host"
-  | .probe _ => "checker symbol"
+  | .checkerSymbol _ _ => "checker-symbol"
 
 /-- Only completed, thrown and unknown outcomes have a final state. -/
 private def report {W : World} (order : List String) (s : State W) (world : Replay)

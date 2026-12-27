@@ -36,7 +36,7 @@ the well-known ones included. -/
 def symbolKeyFor : Val → M W Val
   | .symbol (.registered key) => pure (.str key)
   | .symbol (.wellKnown _) | .symbol (.fresh _) => pure .undef
-  | .probe _ => unknown probeInspection
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
   | .undef | .null | .bool _ | .num _ | .bigint _ | .str _ | .obj _ | .error .. =>
     Error.raiseType "Symbol.keyFor needs a symbol"

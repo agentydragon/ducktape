@@ -37,7 +37,7 @@ private def receiver? (proto : Val) :
 private def result? (receiver result : Val) :
     Search (Run s (fun w => (baseConstructorResult receiver result : M w Val))) :=
   match result with
-  | .probe _ | .host _ => failure
+  | .host _ | .checkerSymbol _ _ => failure
   | .obj a => return .ret (Val.obj a)
   | .error k msg => return .ret (Val.error k msg)
   | .undef | .null | .bool _ | .str _ | .num _ | .bigint _ | .symbol _ => return .ret receiver

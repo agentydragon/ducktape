@@ -40,17 +40,9 @@ def SymbolId.keyable : SymbolId → Bool
   | .wellKnown sym => sym.honored
   | _ => true
 
-/-- An unknown binding value in a checker probe. No JavaScript or world value supplies
-one. The address identifies the binding; the step distinguishes successive values. -/
-structure ProbeSymbol where
-  step : Nat
-  binding : Addr
-  deriving DecidableEq, Hashable
-
 def probeInspection := "a checker symbol is inspected"
 
 inductive Val where
-  | probe (symbol : ProbeSymbol)
   | undef
   | null
   | bool (b : Bool)
@@ -58,6 +50,10 @@ inductive Val where
   | num (n : Float)
   | str (s : JSString)
   | symbol (id : SymbolId)
+  /-- A checker-only unknown binding value. JavaScript execution never creates
+  this constructor; it is distinct from host identities so checker symbols
+  cannot be mistaken for host lookups. -/
+  | checkerSymbol (step : Nat) (binding : Addr)
   | obj (a : Addr)
   | error (kind : ErrorKind) (msg : String)
   | host (name : HostIdentity)
@@ -692,7 +688,7 @@ def Val.primitive? : Val → Option Primitive
   | .bigint n => some (.bigint n)
   | .num n => some (.num n)
   | .str s => some (.str s)
-  | .symbol _ | .obj _ | .error .. | .host _ | .probe _ => none
+  | .symbol _ | .checkerSymbol _ _ | .obj _ | .error .. | .host _ => none
 
 /-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
 for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/

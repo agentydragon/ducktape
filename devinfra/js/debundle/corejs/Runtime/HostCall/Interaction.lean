@@ -169,7 +169,7 @@ def toW (v : Val) : M W WVal :=
         { s with world := { s.world with handed := s.world.handed.push a } }
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
-  | .probe _ => unknown "checker symbol crosses the host boundary"
+  | .checkerSymbol _ _ => unknown "checker symbol crosses the host boundary"
   | .undef => pure (.prim .undef)
   | .null => pure (.prim .null)
   | .bool b => pure (.prim (.bool b))

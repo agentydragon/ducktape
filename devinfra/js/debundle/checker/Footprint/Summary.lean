@@ -33,7 +33,7 @@ structure Summary (s : Probe) (u : LinkedUnit) where
     CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) t = ending exit u.id (runAll (fillAll σ edits) t))
 
 theorem Summary.fits (x : Summary s u) : FitsAll x.edits s.state := by
-  have := (x.runs _ Val.probe s.state (.refl _ _)).1
+  have := (x.runs _ Valuation.identity s.state (.refl _ _)).1
   rwa [fillAll_same] at this
 
 @[expose] def Summary.throws (x : Summary s u) : Bool := x.exit matches .error _

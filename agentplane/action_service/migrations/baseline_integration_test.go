@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -66,70 +67,22 @@ func TestBaselineKeepsOpaqueValues(t *testing.T) {
 	}
 }
 
-func TestBackfillThreadResults(t *testing.T) {
-	ctx := t.Context()
+func TestRetireThreadResults(t *testing.T) {
 	db := cloneDatabase(t)
-	if err := Up(ctx, db); err != nil {
-		t.Fatal(err)
+	migratetest.UpTo(t, db, schema, 28)
+	postgres.Exec(t, db, `INSERT INTO action_service_goose_version(version_id,is_applied) VALUES(29,true)`)
+	postgres.Exec(t, db, `INSERT INTO action_service_background_migration(name) VALUES('thread_results')`)
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("accepted an unfinished migration")
 	}
-	postgres.Exec(t, db, `INSERT INTO action_request (id,idempotency_key,arguments,state,version,created_at,updated_at,title,caller_namespace,caller_name,action_group,action_name)
- SELECT lpad(n::text,32,'0')::uuid,n::text,'{}','denied',1,now(),now(),'test','ns','caller',
- CASE WHEN n=3 THEN 'tool' ELSE 'threads' END,'read_message' FROM generate_series(1,3) n`)
-	postgres.Exec(t, db, `INSERT INTO action_execution(id,request_id,state,created_at,result)
- SELECT id,id,'succeeded',now(),'{"message":{"body":"hello"}}' FROM action_request`)
-	begin := func() *sql.Tx {
-		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
+	postgres.Exec(t, db, `UPDATE action_service_background_migration SET finished_at=now()`)
+	for range 2 {
+		if err := Up(t.Context(), db); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { tx.Rollback() })
-		return tx
 	}
-	batch := threadResults(2)
-	postgres.Exec(t, db, `UPDATE action_execution SET result='{"secret":true}' WHERE id='00000000-0000-0000-0000-000000000002'`)
-	tx := begin()
-	if _, err := batch(ctx, tx, nil); err == nil || err.Error() != "Threads result failed binary replay verification" {
-		t.Fatalf("expected redacted error, got %v", err)
-	}
-	if err := tx.Rollback(); err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, db, `UPDATE action_execution SET result='{"message":{"body":"hello"}}'`)
-	lock := begin()
-	if _, err := lock.ExecContext(ctx, `SELECT id FROM action_execution ORDER BY id LIMIT 1 FOR UPDATE`); err != nil {
-		t.Fatal(err)
-	}
-	run := func(after *string, changed, skipped int64) *string {
-		t.Helper()
-		tx := begin()
-		step, err := batch(ctx, tx, after)
-		if err != nil || step.Rows != changed || step.Skipped != skipped {
-			t.Fatalf("batch = %+v, %v", step, err)
-		}
-		if err := tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-		return step.Next
-	}
-	next := run(nil, 1, 1)
-	if next == nil {
-		t.Fatal("missing cursor")
-	}
-	next = run(next, 0, 0)
-	if next == nil || run(next, 0, 0) != nil {
-		t.Fatal("expected tool page then end of pass")
-	}
-	if err := lock.Rollback(); err != nil {
-		t.Fatal(err)
-	}
-	run(nil, 1, 0)
-	run(nil, 0, 0)
-	if left := postgres.Count(t, db, `SELECT count(*) FROM action_execution e JOIN action_request r ON r.id=e.request_id
-		WHERE r.action_group='threads' AND e.result IS NOT NULL`); left != 0 {
-		t.Fatalf("postflight: %d Threads JSON replies remain", left)
-	}
-	if postgres.Count(t, db, `SELECT count(*) FROM action_execution WHERE result IS NULL AND result_field IS NULL AND result_proto IS NOT NULL`) != 2 ||
-		postgres.Count(t, db, `SELECT count(*) FROM action_execution WHERE result::text='{"message":{"body":"hello"}}'`) != 1 {
-		t.Fatal("expected two binary replies and untouched tool JSON")
+	if postgres.Count(t, db, "SELECT count(*) FROM action_service_background_migration") != 0 ||
+		postgres.Count(t, db, "SELECT count(*) FROM action_service_goose_version WHERE version_id IN (29,30) AND is_applied") != 2 {
+		t.Fatal("expected to retire progress and retain Goose history")
 	}
 }

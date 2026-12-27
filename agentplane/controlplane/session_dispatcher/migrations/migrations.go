@@ -8,11 +8,15 @@ import (
 	"fmt"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/google/uuid"
 	"github.com/pressly/goose/v3"
 	"google.golang.org/protobuf/proto"
 )
+
+// Background tracks resumable migrations for this database.
+var Background = background.Set{Table: "dispatcher_background_migration"}
 
 //go:embed *.sql
 var scripts embed.FS
@@ -25,7 +29,10 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(57, &goose.GoFunc{RunTx: indexHarnessStores}, nil),
 		goose.NewGoMigration(58, &goose.GoFunc{RunTx: requireIndexedContinuations}, nil),
 		goose.NewGoMigration(63, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
-		goose.NewGoMigration(64, &goose.GoFunc{RunTx: Background.Enqueue(placementMigration)}, nil),
+		goose.NewGoMigration(65, &goose.GoFunc{RunTx: Background.Retire(
+			[]string{"session"},
+			"session_placement_uid",
+		)}, nil),
 	},
 	Files: scripts, ExcludeNames: []string{"00057_harness_store.sql"},
 	Table: "runner_gateway_dispatcher_goose_version", LockID: 0x4453_5043,

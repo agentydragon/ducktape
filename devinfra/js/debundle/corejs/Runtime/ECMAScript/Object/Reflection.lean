@@ -122,7 +122,7 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   | .str s =>
     let k ← toKey key
     fromPropertyDescriptor (← readStringOwnProperty s k)
-  | .probe _ => unknown probeInspection
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name =>
     let _ ← toKey key
     unknown s!"host value {name} is inspected"
@@ -140,7 +140,7 @@ def hasOwnProperty (receiver key : Val) : M W Val := do
   | .obj a =>
     return .bool (← getOwnProperty a k).isSome
   | .str s => return .bool (stringOwn s k).isSome
-  | .probe _ => unknown probeInspection
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"
   | _ => pure (.bool false)
@@ -173,7 +173,7 @@ def ownDescriptors : Val → M W (List (PropertyKey × Property))
     let keys := (List.range s.length).map (fun i => PropertyKey.str (toString i)) ++ [.str "length"]
     ownDescriptorEntries (readStringOwnProperty s) keys
   | .undef | .null => Error.nullishToObject
-  | .probe _ => unknown probeInspection
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"
   | _ => pure []

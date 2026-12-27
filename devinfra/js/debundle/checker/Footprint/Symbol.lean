@@ -8,15 +8,25 @@ public import CoreJS.Runtime.FunctionOps
 /-! Values that a prefix does not establish.
 
 The probe state holds a symbol where a binding is initialized but its value
-is unknown. A symbol is distinct from every value the host
-can supply. The laws hold for every `Valuation`, which gives each symbol
-the value it has in one run. -/
+is unknown. A symbol is a host identity with a reserved name, so the checks
+that refuse to inspect a host value refuse a symbol as well. The laws hold
+for every `Valuation`, which gives each symbol the value it has in one run. -/
 
 namespace Debundle.Checker.Footprint
 
 open CoreJS
 
-abbrev Valuation := ProbeSymbol → Val
+/-- The binding a symbol stands for, and how many statements ran before it
+held the value. -/
+structure SymbolId where
+  step : Nat
+  binding : Addr
+  deriving DecidableEq, Hashable, Repr
+
+abbrev Valuation := SymbolId → Val
+
+/-- The neutral substitution leaves each checker symbol in place. -/
+def Valuation.identity : Valuation := fun id => .checkerSymbol id.step id.binding
 
 /-- Replace symbols by their values. Data without a symbol is `closed`. Both
 may ignore a field: it then keeps its literal content under every valuation,
@@ -24,7 +34,7 @@ so nothing can be proved about a step that puts a symbol there. -/
 class Fill (α : Type) where
   fill : Valuation → α → α
   closed : α → Bool
-  same (x : α) : fill Val.probe x = x
+  same (x : α) : fill Valuation.identity x = x
   fixed {x : α} (h : closed x = true) (σ : Valuation) : fill σ x = x
 
 export Fill (fill closed)
@@ -35,21 +45,21 @@ variable {α β : Type}
 instance (priority := low) literal : Fill α := ⟨fun _ x => x, fun _ => true, fun _ => rfl, fun _ _ => rfl⟩
 
 def fillVal (σ : Valuation) : Val → Val
-  | .probe name => σ name
+  | .checkerSymbol step binding => σ ⟨step, binding⟩
   | v => v
 
 def closedVal : Val → Bool
-  | .probe _ => false
+  | .checkerSymbol _ _ => false
   | _ => true
 
 instance : Fill Val where
   fill := fillVal
   closed := closedVal
-  same v := by cases v <;> rfl
+  same v := by cases v <;> simp [fillVal, Valuation.identity]
   fixed {v} h σ := by
-    cases v <;> first | rfl | cases h
+    cases v <;> simp_all [closedVal, fillVal]
 
-theorem map_same [Fill α] (xs : List α) : xs.map (fill Val.probe) = xs := by
+theorem map_same [Fill α] (xs : List α) : xs.map (fill Valuation.identity) = xs := by
   induction xs with
   | nil => rfl
   | cons x xs ih => rw [List.map_cons, Fill.same, ih]

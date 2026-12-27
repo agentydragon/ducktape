@@ -6,7 +6,6 @@ go_library(
     name = "migrations",
     srcs = [
         "migrations.go",
-        "placements.go",
     ],
     embedsrcs = [":sql"],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations",
@@ -21,16 +20,11 @@ go_library(
         "//agentplane/controlplane/session_dispatcher:__subpackages__",
     ],
     deps = [
-        "//agentplane/canonicaluuid",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
-        "//agentplane/proto:session_go_proto",
-        "//agentplane/proto/sessionplacement",
         "@com_github_google_uuid//:uuid",
-        "@com_github_lib_pq//:pq",
         "@com_github_pressly_goose_v3//:goose",
-        "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
     ],
 )
@@ -39,20 +33,13 @@ go_test(
     name = "upgrade_integration_test",
     srcs = [
         "integration_testmain_test.go",
-        "placements_integration_test.go",
         "upgrade_integration_test.go",
     ],
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/controlplane/session_dispatcher/internal/store",
         "//agentplane/harness_host:harness_host_go_proto",
-        "//agentplane/postgres/background",
-        "//agentplane/postgres/migrate/migratetest",
-        "//agentplane/proto:session_go_proto",
-        "//agentplane/proto/sessionplacement",
         "//agentplane/testing/postgres",
-        "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
     ],
 )

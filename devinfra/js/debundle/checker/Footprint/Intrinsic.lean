@@ -106,7 +106,7 @@ private def arrayIsArray? (v : Val) : Search (Run s (fun w => (arrayIsArray v : 
           rfl⟩⟩
       else failure
   | .undef | .null | .bool _ | .num _ | .bigint _ | .str _ | .symbol _ => return .ret (Val.bool false)
-  | .probe _ | .host _ | .error .. => failure
+  | .host _ | .checkerSymbol _ _ | .error .. => failure
 
 private def objectCreate? (args : List Val) : Search (Run s (fun w => (objectCreate args : M w Val))) :=
   match parent : args.getD 0 .undef, rest : args.getD 1 .undef with
@@ -142,7 +142,7 @@ private def objectFreeze? (v : Val) : Search (Run s (fun w => (objectFreeze v : 
   | .bigint n => return .ret (Val.bigint n)
   | .str text => return .ret (Val.str text)
   | .symbol id => return .ret (Val.symbol id)
-  | .probe _ | .host _ | .error .. => failure
+  | .host _ | .checkerSymbol _ _ | .error .. => failure
 
 private def integrityCall? (op : IntegrityCall) (v : Val) : Search (Run s (fun w => (integrityCall op v : M w Val))) :=
   match op, v with
