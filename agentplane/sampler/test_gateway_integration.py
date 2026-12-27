@@ -455,11 +455,12 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 "sessions", "create", creation(session_id, harness), state=action_service_pb2.ACTION_STATE_FAILED
             )
             assert denied.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_BACKEND_REFUSED
-            for group, name in (("sessions", "get_session"), ("history", "get_session_summary")):
-                absent = await submit(
-                    group, name, {"session_id": session_id}, state=action_service_pb2.ACTION_STATE_FAILED
-                )
-                assert absent.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND
+            absent = await submit(
+                "sessions", "get_session", {"session_id": session_id}, state=action_service_pb2.ACTION_STATE_FAILED
+            )
+            assert absent.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND
+            summary = await succeeded("history", "get_session_summary", session_id=session_id)
+            assert summary["rpc_error"]["code"] == "NOT_FOUND"
 
         await open_native(native, instructions=instructions)
         existing = await succeeded("sessions", "get_session", session_id=native)
