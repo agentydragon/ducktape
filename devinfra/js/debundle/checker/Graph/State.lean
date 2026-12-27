@@ -173,7 +173,7 @@ theorem GraphState.noStandIns_iff (state : GraphState) :
     PlacementIntent.Realizes state.before state.widths state.layout.moves state.checked.program
 
 def GraphInput.widths (input : GraphInput) : List Nat :=
-  input.files.toList.map fun (file, _, _) => file.nodes.size
+  input.files.toList.map fun lowered => lowered.source.nodes.size
 
 def LinkedGraph.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String LinkedGraph := do
@@ -183,13 +183,16 @@ def LinkedGraph.init (promises : List HostPromise) (entry : String) (input : Gra
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
-  let scanned ← LocationUses.scan input.baseUrl (input.files.toList.filterMap fun (file, _, _) =>
+  let scanned ← LocationUses.scan input.baseUrl (input.files.toList.filterMap fun lowered =>
+    let file := lowered.source
     if input.standIns.contains file.name then none else some (file.name, file.nodes))
   let uses : LocationUses :=
     { dependent := scanned.dependent || input.standInUses.dependent
       targets := scanned.targets ++ input.standInUses.targets }
-  for (file, original, sites) in input.files do
-    templates := templates ++ sites.toArray
+  for lowered in input.files do
+    let file := lowered.source
+    let original := lowered.original
+    templates := templates ++ lowered.templateSites.toArray
     let (location, shared) := ModuleLocation.ofModule input.sharedMeta file.name input.staticResolve file.nodes
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
@@ -252,37 +255,45 @@ computed from its discovery name. Keep the exact original module too. -/
 theorem LinkedGraph.init_sources {ps entry input state}
     (initialized : LinkedGraph.init ps entry input = .ok state) :
     state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
-      input.files.toList.map (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name)) := by
+      input.files.toList.map (fun x => (x.source.name, x.original, input.standIns.contains x.source.name)) := by
   simp only [LinkedGraph.init, bind, Except.bind, pure, Except.pure] at initialized
   repeat' first | contradiction | split at initialized
   cases initialized
   rename_i loop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   exact collectRows (done := loop)
     (fun s => s.2.1.toList.map (fun p => (p.file.name, p.original, p.standIn)))
-    (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name))
+    (fun x => (x.source.name, x.original, input.standIns.contains x.source.name))
     (fun x s => ⟨_, rfl, by simp⟩)
 
 /-- Full decoding appends a file and keeps the set of summarized providers. -/
 theorem GraphInput.push_sources {input next : GraphInput} {file}
     (pushed : input.push file = .ok next) :
-    next.standIns = input.standIns ∧ ∃ original sites,
-      next.files = input.files.push (file, original, sites) := by
-  simp only [GraphInput.push, GraphInput.add, bind, Except.bind, pure, Except.pure] at pushed
-  repeat' first | contradiction | split at pushed
-  all_goals cases pushed
-  all_goals exact ⟨rfl, _, _, rfl⟩
+    next.standIns = input.standIns ∧ ∃ lowered,
+      next.files = input.files.push lowered ∧ lowered.source = file := by
+  simp only [GraphInput.push, bind, Except.bind] at pushed
+  cases decoded : input.decode input.nextUnit file with
+  | error why => simp [decoded] at pushed
+  | ok lowered =>
+    simp only [decoded, GraphInput.add] at pushed
+    cases pushed
+    have sourceEq : lowered.source = file := by
+      simp only [GraphInput.decode, bind, Except.bind, Except.mapError] at decoded
+      repeat' first | contradiction | split at decoded
+      cases decoded
+      rfl
+    exact ⟨rfl, lowered, rfl, sourceEq⟩
 
 /-- The selective and whole-module paths both record the requested name. -/
 theorem GraphInput.pushStandIn_sources {input next : GraphInput} {name summary deps}
     (pushed : input.pushStandIn name summary = .ok (next, deps)) :
-    next.standIns = input.standIns ++ [name] ∧ ∃ file original,
-      next.files = input.files.push (file, original, []) ∧ file.name = name := by
+    next.standIns = input.standIns ++ [name] ∧ ∃ lowered,
+      next.files = input.files.push lowered ∧ lowered.source.name = name := by
   unfold GraphInput.pushStandIn at pushed
   have result := of_mapError_ok pushed
   simp only [bind, Except.bind, pure, Except.pure] at result
   repeat' first | contradiction | split at result
   cases result
-  refine ⟨rfl, _, _, rfl, ?_⟩
+  refine ⟨rfl, _, rfl, ?_⟩
   simp only [Option.getD]
   split
   · rename_i found
@@ -309,22 +320,22 @@ private theorem GraphInput.pushMany_keeps {input next : GraphInput} {files : Lis
     | error why => rw [step] at rest; contradiction
     | ok mid =>
       rw [step] at rest
-      obtain ⟨flags, _, _, added⟩ := push_sources step
+      obtain ⟨flags, _, added, _⟩ := push_sources step
       obtain ⟨same, kept⟩ := ih (input := mid) rest
       refine ⟨same.trans flags, fun row mem => kept row ?_⟩
       rw [added]
       exact Array.mem_push.mpr (.inl mem)
 
 private theorem LinkedGraph.init_provider {input discovered : GraphInput} {ps entry state}
-    {files : List GraphModule} {file original sites}
-    (present : (file, original, sites) ∈ input.files)
+    {files : List GraphModule} {lowered : LoweredFile}
+    (present : lowered ∈ input.files)
     (rest : files.foldlM GraphInput.push input = .ok discovered)
     (initialized : LinkedGraph.init ps entry discovered = .ok state) :
-    (file.name, original, input.standIns.contains file.name) ∈
+    (lowered.source.name, lowered.original, input.standIns.contains lowered.source.name) ∈
       state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
   obtain ⟨same, kept⟩ := GraphInput.pushMany_keeps rest
   rw [init_sources initialized, same]
-  exact List.mem_map.mpr ⟨(file, original, sites), by simpa using kept _ present, rfl⟩
+  exact List.mem_map.mpr ⟨lowered, by simpa using kept _ present, rfl⟩
 
 /-- A summarized provider stays marked after later full decodes, even
 when every selected declaration is concrete. -/
@@ -334,10 +345,9 @@ theorem LinkedGraph.init_standIn {input preview discovered : GraphInput} {name s
     (rest : files.foldlM GraphInput.push preview = .ok discovered)
     (initialized : LinkedGraph.init ps entry discovered = .ok state) :
     ∃ part ∈ state.parts, part.file.name = name ∧ part.standIn = true := by
-  obtain ⟨flags, file, original, appended, named⟩ := GraphInput.pushStandIn_sources added
-  have row := init_provider (file := file) (original := original) (sites := [])
-    (by simp [appended]) rest initialized
-  have marked : preview.standIns.contains file.name = true := by simp [named, flags]
+  obtain ⟨flags, lowered, appended, named⟩ := GraphInput.pushStandIn_sources added
+  have row := init_provider (lowered := lowered) (by simp [appended]) rest initialized
+  have marked : preview.standIns.contains lowered.source.name = true := by simp [named, flags]
   rw [marked, named] at row
   obtain ⟨part, inside, eq⟩ := List.mem_map.mp row
   exact ⟨part, by simpa using inside, (Prod.mk.inj eq).1, (Prod.mk.inj (Prod.mk.inj eq).2).2⟩
@@ -350,13 +360,13 @@ theorem LinkedGraph.init_decoded {input full discovered : GraphInput} {file : Gr
     (added : input.push file = .ok full)
     (rest : files.foldlM GraphInput.push full = .ok discovered)
     (initialized : LinkedGraph.init ps entry discovered = .ok state) :
-    ∃ original sites, full.files = input.files.push (file, original, sites) ∧
-      (file.name, original, false) ∈ state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
-  obtain ⟨flags, original, sites, appended⟩ := GraphInput.push_sources added
-  refine ⟨original, sites, appended, ?_⟩
-  have row := init_provider (file := file) (original := original) (sites := sites)
-    (by simp [appended]) rest initialized
-  rwa [flags, fresh] at row
+    ∃ lowered, full.files = input.files.push lowered ∧
+      (file.name, lowered.original, false) ∈ state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
+  obtain ⟨flags, lowered, appended, sourceEq⟩ := GraphInput.push_sources added
+  refine ⟨lowered, appended, ?_⟩
+  have row := init_provider (lowered := lowered) (by simp [appended]) rest initialized
+  rw [sourceEq, flags, fresh] at row
+  exact row
 
 /-- Initialization records exactly the promise profile used to decode and
 check the graph. -/

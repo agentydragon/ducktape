@@ -32,7 +32,8 @@ def declaredNames (node : ESTree.TopLevel) : List String :=
 index. Keep every occurrence: two declarations of a single var binding
 do not identify a unique source unit. -/
 def declarations (input : GraphInput) (file : String) : Std.HashMap String (List Nat) := Id.run do
-  let some (source, _, _) := input.files.find? (·.1.name == file) | return {}
+  let some lowered := input.files.find? (·.source.name == file) | return {}
+  let source := lowered.source
   let mut result : Std.HashMap String (List Nat) := {}
   for (node, i) in source.nodes.zipIdx do
     for name in declaredNames node do
@@ -82,7 +83,8 @@ def placed (chunk : ChunkPlacement) (hit : Matched) : Bool :=
 
 /-- Inspect the graph's actual split node, independently of selector placement. -/
 def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option ESTree.TopLevel := do
-  let (source, _, _) ← input.files.find? (·.1.name == file)
+  let lowered ← input.files.find? (·.source.name == file)
+  let source := lowered.source
   source.nodes[ordinal]?
 
 def witnesses (hit : Matched) (node : ESTree.TopLevel) : Bool :=
@@ -95,7 +97,7 @@ def witnessed (input : GraphInput) (file : String) (hit : Matched) :=
   (sourceNode input file hit.ordinal).any (witnesses hit)
 
 def graphSource (input : GraphInput) (file : String) : Option String :=
-  (input.files.find? (·.1.name == file)).map (·.1.source)
+  (input.files.find? (·.source.name == file)).map (·.source.source)
 
 /-- Use the graph's split ordinals and the original decisions, before exclusions
 or retries. A packed declaration may contain both claimed and unclaimed units. -/
@@ -111,7 +113,8 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
     (hits : List Matched) (index : Std.HashMap String (List Nat)) (taken : Std.HashSet Nat) :
     Option SelectorCandidates.ExtraPins := Id.run do
   unless specs.any (·.spec.privateHelpers) do return none
-  let some (source, _, _) := files.files.find? (·.1.name == file) | return none
+  let some lowered := files.files.find? (·.source.name == file) | return none
+  let source := lowered.source
   let direct := pins specs
   let mut owned : Std.HashMap Nat String := {}
   for pin in direct do
@@ -175,12 +178,13 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
 The local spelling goes through the ordinary pin and coverage checks. -/
 private def exportPins (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
     Except SelectorRefusal (Array SelectorCandidates.ModuleSpec) := do
-  let found := files.files.find? (·.1.name == file)
+  let found := files.files.find? (·.source.name == file)
   unless input.modules.any (·.spec.members.any (·.binding.byExport)) do
     -- Without export pins, let ordinary selectors reach the source identity check.
-    let exports := (found.map (·.2.1.exports)).getD []
+    let exports := (found.map (·.original.exports)).getD []
     return input.modules.map fun m => { m with sourceExports := exports }
-  let some (_, source, _) := found | throw { reason := s!"missing source chunk {file}" }
+  let some lowered := found | throw { reason := s!"missing source chunk {file}" }
+  let source := lowered.original
   let mut bindings : Std.HashMap String String := {}
   for (pub, binding) in source.exports do
     if bindings.contains pub then throw { reason := s!"{file}: duplicate public export {repr pub}" }
@@ -235,9 +239,9 @@ def resolveStages (files : GraphInput) (file : String) (input : SelectorCandidat
   return ((modules, expanded, finalReceipt), saved)
 
 def executable (input : GraphInput) (file : String) : List Nat :=
-  match input.files.find? (·.1.name == file) with
+  match input.files.find? (·.source.name == file) with
   | none => []
-  | some (source, _, _) => (CoreJS.LinkedInput.executableSlots source.nodes).toList
+  | some lowered => (CoreJS.LinkedInput.executableSlots lowered.source.nodes).toList
 
 def unclaimed (input : GraphInput) (file : String) (index : Std.HashMap String (List Nat))
     (direct : List Pin) (hits : List Matched) : List Nat :=

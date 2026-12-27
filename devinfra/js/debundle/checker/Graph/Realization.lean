@@ -37,10 +37,10 @@ def displayed (final : GraphState) (original : GraphUnitSource) : ESTree.ModuleI
 /-- Use the original paths, nodes and deployment switches, including
 non-executable gaps. This checker requires actual files for all modules. -/
 def originals (input : GraphInput) : LinkedInput.OriginalUnits :=
-  { nodes := input.files.flatMap fun (file, _, _) => file.nodes
-    paths := input.files.flatMap fun (file, _, _) => file.nodes.map fun _ => file.name }
+  { nodes := input.files.flatMap fun lowered => lowered.source.nodes
+    paths := input.files.flatMap fun lowered => lowered.source.nodes.map fun _ => lowered.source.name }
 
-def pinned (input : GraphInput) : List String := input.files.toList.map fun (file, _, _) => file.name
+def pinned (input : GraphInput) : List String := input.files.toList.map fun lowered => lowered.source.name
 
 @[expose]
 def decode (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=

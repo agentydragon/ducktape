@@ -129,15 +129,20 @@ unresolved entry exports before a no-move layout can be certified. -/
 private def initValidation : IO Unit := do
   let entry := "entry.mjs"
   let input ← IO.ofExcept (decode {} entry "const unused = 0; const value = 1; export { value };")
-  let some (file, original, sites) := input.files[0]? | throw (IO.userError "missing source module")
+  let some lowered := input.files[0]? | throw (IO.userError "missing source module")
+  let file := lowered.source
+  let original := lowered.original
+  let sites := lowered.templateSites
   let badId : GraphInput := { input with
-    files := #[(file, { original with body := original.body.map fun (_, stmt) => (100, stmt) }, sites)] }
+    files := #[{ source := file, original := { original with
+      body := original.body.map fun (_, stmt) => (100, stmt) }, templateSites := sites }] }
   let .error badIdRefusal := LinkedGraph.init [] entry badId |
     throw (IO.userError "accepted a source unit outside its graph identity range")
   unless badIdRefusal == "placement: invalid original unit 100 in entry.mjs" do
     throw (IO.userError badIdRefusal)
   let duplicateIds : GraphInput := { input with
-    files := #[(file, { original with body := original.body.map fun (_, stmt) => (0, stmt) }, sites)] }
+    files := #[{ source := file, original := { original with
+      body := original.body.map fun (_, stmt) => (0, stmt) }, templateSites := sites }] }
   let .error duplicateRefusal := LinkedGraph.init [] entry duplicateIds |
     throw (IO.userError "accepted duplicate source unit identities")
   unless duplicateRefusal == "placement: invalid original unit 0 in entry.mjs" do
@@ -148,9 +153,11 @@ private def initValidation : IO Unit := do
   unless pathRefusal == "placement: expected only file and host modules before template installation" do
     throw (IO.userError pathRefusal)
   let validExports ← IO.ofExcept (decode {} entry "export const value = 1;")
-  let some (exportFile, exportModule, exportSites) := validExports.files[0]? | throw (IO.userError "missing export module")
+  let some exportLowered := validExports.files[0]? | throw (IO.userError "missing export module")
   let unresolved : GraphInput := { validExports with
-    files := #[(exportFile, { exportModule with exports := exportModule.exports ++ [("missing", "missing")] }, exportSites)] }
+    files := #[{ exportLowered with
+      original := { exportLowered.original with
+        exports := exportLowered.original.exports ++ [("missing", "missing")] } }] }
   let .error exportRefusal := LinkedGraph.init [] entry unresolved |
     throw (IO.userError "accepted an unresolved entry export")
   unless exportRefusal == "unresolved entry exports" do throw (IO.userError exportRefusal)
