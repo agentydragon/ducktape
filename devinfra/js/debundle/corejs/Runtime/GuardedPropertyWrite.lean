@@ -36,22 +36,24 @@ theorem setProp_of_noProxy {s : State W} {a : Addr} {o : Obj} (key : String) (v 
   rw [setFromWith, setFromWithOutcome, setFromWithOutcomeFuel.eq_1]
   simp only [M.bind_apply, inspectProxyLookup, noProxy]
 
-/-- Receiver creation after OrdinarySet has selected the write branch. -/
+/-- A missing own descriptor permits creation only on an extensible receiver. -/
 theorem setOnReceiverWithOutcome_fresh {s : State W} {a : Addr} {o : Obj} (key : String) (v : Val) (call : Call W)
     (record : s.objAt a = some o) (plain : o.proxy = none)
-    (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.extensible = true)
+    (ordinary : o.array = false) (noView : o.integerView = none)
     (field : o.props.lookup (.str key) = none) :
     setOnReceiverWithOutcome call (.obj a) (.str key) v s =
-      (writeObj a (Obj.replaceData key v true true) >>= fun _ => pure SetOutcome.applied) s := by
+      (if o.extensible then writeObj a (Obj.replaceData key v true true) >>= fun _ => pure SetOutcome.applied
+       else pure (.rejected "cannot add property to a non-extensible object")) s := by
   have direct : inspectProxy (.obj a) s = .ok none s := by
     simp [inspectProxy, State.proxyOf, record, plain]
   have get : getNonProxyObj a s = .ok o s := by
     simp [getNonProxyObj, record, plain]
-  simp only [setOnReceiverWithOutcome, M.bind_apply, direct, setOnReceiverOutcome, get, field,
-    ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, ordinary, extensible,
+  cases extensible : o.extensible <;> simp only [setOnReceiverWithOutcome, M.bind_apply, direct, setOnReceiverOutcome, get, field,
+    ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, ordinary, extensible, Obj.hasOwnIntegerIndex,
     ownIndexWrite, noView, Option.isSome_none, Option.isNone_some, Option.getD_some, Bool.false_and,
-    Bool.false_eq_true, ↓reduceIte]
-  rfl
+    Bool.false_eq_true, ↓reduceIte] <;>
+    simp only [field, extensible, noView, Option.isNone_none, Option.any_none, Bool.not_false,
+      Bool.not_true, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
 /-- OrdinarySetWithOwnDescriptor updates only the value of an existing
 writable own data property. Keep the write guard and enumeration revision. -/
