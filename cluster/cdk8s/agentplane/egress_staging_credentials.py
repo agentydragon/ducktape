@@ -667,8 +667,8 @@ def _home_assistant_readonly(
         "home-assistant",
         reader=reader,
         credentials_namespace=credentials_namespace,
-        source_namespace=AGENTPLANE_READER_TOKEN.secret_namespace,
-        source=AGENTPLANE_READER_TOKEN.secret_name,
+        source_namespace=AGENTPLANE_READER_TOKEN.namespace,
+        source=AGENTPLANE_READER_TOKEN.name,
         key="token",
         target=credential,
     )

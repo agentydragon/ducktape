@@ -1,5 +1,5 @@
-"""Home Assistant: the Deployment with its Caddy metrics proxy, the onboarding Job, the CronJob
-that keeps other workloads' tokens valid, the config volume and its VolSync backup, pull
+"""Home Assistant: the Deployment with its Caddy metrics proxy, the onboarding Job,
+the config volume and its VolSync backup, pull
 credentials, metrics token, route, the backup mover's egress policy, and the ServiceMonitor and
 PrometheusRule.
 
@@ -57,7 +57,6 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy
 from homeassistant.provisioner.components import settings as components
 from homeassistant.provisioner.endpoint import HomeAssistantEndpoint
 from homeassistant.provisioner.onboarding import settings as onboarding
-from homeassistant.provisioner.tokens import settings as tokens
 from util.settings_contract import env_name, validate_settings_fragment
 from util.yaml_file_settings import YamlFileSettings
 
@@ -81,10 +80,8 @@ _BACKUP_LABELS = {"app.kubernetes.io/name": _BACKUP}
 IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.0"
 _ONBOARDING = "home-assistant-onboarding"
 _ONBOARDING_JOB = "onboarding"
-_TOKEN_PROVISIONER = "token-provisioner"
 _COMPONENT_INSTALLER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-component-installer:unset"
 _ONBOARDING_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-onboarding:unset"
-_TOKEN_PROVISIONER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-token-provisioner:unset"
 # Each provisioner container mounts its settings ConfigMap here.
 _SETTINGS_DIR = "/etc/provisioner"
 # Where the config volume mounts, in Home Assistant and in its component installer.
@@ -118,19 +115,8 @@ _COMPONENTS = (
 )
 
 # Token Secrets live in this namespace. Consumers copy them with ESO.
-HA_MCP_TOKEN = tokens.TokenConfig(
-    client_name="ha-mcp-cluster",
-    secret_name="ha-mcp-home-assistant-token",
-    secret_namespace=NAMESPACE,
-    description="Long-lived token of Home Assistant's local owner, which ha-mcp copies",
-)
-AGENTPLANE_READER_TOKEN = tokens.TokenConfig(
-    client_name="agentplane-egress-reader",
-    read_only_user="agentplane-reader",
-    secret_name="agentplane-reader-home-assistant-token",
-    secret_namespace=NAMESPACE,
-    description="Read-only Home Assistant token for Agentplane egress, managed by Crossplane",
-)
+HA_MCP_TOKEN = SecretRef(namespace=NAMESPACE, name="ha-mcp-home-assistant-token")
+AGENTPLANE_READER_TOKEN = SecretRef(namespace=NAMESPACE, name="agentplane-reader-home-assistant-token")
 
 BREAK_GLASS_PASSWORD = SecretRef(namespace=NAMESPACE, name="home-assistant-break-glass").key("password")
 # The home zone's `latitude` and `longitude`, encrypted in home-location.sops.yaml so that this public
@@ -372,92 +358,6 @@ def _onboarding_job(scope: Construct) -> None:
     )
 
 
-def _token_provisioner(scope: Construct) -> None:
-    """The identity that writes the token Secrets, and the CronJob that keeps them valid: it mints
-    each token that is missing, the first ones after a bootstrap included, and replaces one Home
-    Assistant refuses after expiry, revocation or a restore."""
-    k8s.KubeServiceAccount(
-        scope,
-        "token-provisioner-service-account",
-        metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE),
-    )
-    k8s.KubeRole(
-        scope,
-        "token-provisioner-role",
-        metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE),
-        rules=[
-            k8s.PolicyRule(
-                api_groups=[""],
-                resources=["secrets"],
-                resource_names=[HA_MCP_TOKEN.secret_name],
-                verbs=["get", "update", "patch"],
-            ),
-            k8s.PolicyRule(api_groups=[""], resources=["secrets"], verbs=["create"]),
-        ],
-    )
-    content: dict[str, object] = {"endpoint": ENDPOINT, "owner_username": OWNER_USERNAME, "tokens": (HA_MCP_TOKEN,)}
-    settings = _settings_config_map(scope, _TOKEN_PROVISIONER, validate_settings_fragment(tokens.Settings, content))
-    k8s.KubeRoleBinding(
-        scope,
-        "token-provisioner-binding",
-        metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE),
-        role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind="Role", name=_TOKEN_PROVISIONER),
-        subjects=[k8s.Subject(kind="ServiceAccount", name=_TOKEN_PROVISIONER, namespace=NAMESPACE)],
-    )
-    labels = {"app.kubernetes.io/name": "home-assistant-token-provisioner"}
-    k8s.KubeCronJob(
-        scope,
-        "token-provisioner-cronjob",
-        metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE, labels=labels),
-        spec=k8s.CronJobSpec(
-            # Let any in-flight run finish before Crossplane takes over ha-mcp-cluster.
-            suspend=True,
-            # A valid token costs one request, so the interval is what bounds how long a missing or
-            # refused one lasts.
-            schedule="*/15 * * * *",
-            concurrency_policy="Forbid",
-            job_template=k8s.JobTemplateSpec(
-                spec=k8s.JobSpec(
-                    # Ends a run that never starts, such as one still pulling an image Flux has not
-                    # pinned yet; under `Forbid` it would otherwise hold off every later run.
-                    active_deadline_seconds=600,
-                    backoff_limit=3,
-                    template=k8s.PodTemplateSpec(
-                        metadata=k8s.ObjectMeta(labels=labels),
-                        spec=k8s.PodSpec(
-                            image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
-                            restart_policy="OnFailure",
-                            service_account_name=_TOKEN_PROVISIONER,
-                            automount_service_account_token=True,
-                            security_context=k8s.PodSecurityContext(
-                                run_as_non_root=True, seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")
-                            ),
-                            containers=[
-                                k8s.Container(
-                                    name="provision-tokens",
-                                    image=_TOKEN_PROVISIONER_IMAGE,
-                                    image_pull_policy="Always",
-                                    command=["/homeassistant/provisioner/tokens/provision_bin"],
-                                    env=[
-                                        _settings_env(tokens.Settings),
-                                        BREAK_GLASS_PASSWORD.env_var(env_name(tokens.Settings, "owner_password")),
-                                    ],
-                                    resources=container_resources(cpu="20m", memory="64Mi", memory_limit="256Mi"),
-                                    security_context=k8s.SecurityContext(
-                                        allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
-                                    ),
-                                    volume_mounts=[_settings_mount("settings")],
-                                )
-                            ],
-                            volumes=[_config_map_volume("settings", settings.name)],
-                        ),
-                    ),
-                )
-            ),
-        ),
-    )
-
-
 def _metrics_token(scope: Construct) -> None:
     # No explicit target template: ESO copies the generator's own `password` field
     # straight into the target Secret, under that same name.
@@ -585,7 +485,6 @@ def chart(app: App) -> Chart:
     )
     _deployment(chart, configuration, caddy_config)
     _onboarding_job(chart)
-    _token_provisioner(chart)
     https_route(
         chart,
         "route",

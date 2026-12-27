@@ -79,7 +79,6 @@ GITLAB_IMAGES = (
     "haku-console-static",
     "homeassistant-component-installer",
     "homeassistant-onboarding",
-    "homeassistant-token-provisioner",
     "llm-archive",
     "loki-read-proxy",
     "matrix-user-provisioner",
