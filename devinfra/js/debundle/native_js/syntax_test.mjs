@@ -35,6 +35,14 @@ function invalid(marked, reason) {
   );
 }
 
+// Test the pinned Unicode version directly. Node and Acorn may have older script names.
+for (const script of ["Jurchen", "Jurc", "Proto_Cuneiform", "Pcun", "Seal"]) {
+  writeFileSync(file, `/\\p{Script=${script}}/u; /\\p{scx=${script}}/v;`);
+  run(process.env.NATIVE_JS, ["parse", file], 0);
+}
+writeFileSync(file, String.raw`/\p{Script=jurchen}/u;`);
+assert.match(run(process.env.NATIVE_JS, ["parse", file], 1).stderr, /invalid Unicode property value/);
+
 // Non-ASCII text distinguishes byte offsets from UTF-16 positions.
 for (const target of ["§([x])", "§({x})", "[§([x])]", "[§(x = 0)]", "{k: §({x})}"]) {
   invalid(`/*π*/ let x; (${target} = [1]);`, "parenthesized pattern");

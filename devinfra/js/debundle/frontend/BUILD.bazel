@@ -5,13 +5,6 @@ load("//devinfra/lint:linters.bzl", "eslint_test")
 
 npm_link_all_packages(name = "node_modules")
 
-js_binary(
-    name = "unicode_tables",
-    data = [":node_modules/acorn"],
-    entry_point = "unicode_tables.mjs",
-    visibility = ["//devinfra/js/debundle/native_js:__pkg__"],
-)
-
 js_library(
     name = "scope_metadata",
     srcs = ["scope_metadata.mjs"],

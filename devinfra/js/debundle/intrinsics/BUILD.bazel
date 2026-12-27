@@ -1,5 +1,11 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 
+js_binary(
+    name = "unicode_tables",
+    entry_point = "unicode_tables.mjs",
+    visibility = ["//devinfra/js/debundle/native_js:__pkg__"],
+)
+
 js_library(
     name = "extract",
     srcs = ["extract.mjs"],
