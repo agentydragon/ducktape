@@ -90,6 +90,8 @@ structure DeferredReplay where
 can then reuse the matcher without parsing the template or chunk again. -/
 structure UnmatchedWindow where
   items : Array Selector.Match.ResolvedPattern
+  /-- Number of fixed items before the gap. Spans still include the gap. -/
+  gap : Option Nat
   spans : Array (Option ESTree.Span)
   free : List String
   deriving Inhabited
@@ -261,15 +263,21 @@ structure ChunkCandidates where
   modules : Array ModuleMetadata
   deriving Inhabited
 
-/-- A comparison of one nearby contiguous window, never a candidate row. -/
+/-- Indices in the authored template and in the chunk differ when a
+statement gap consumes zero or several source statements. -/
 structure WindowMismatch where
   start : Nat
-  offset : Nat
+  templateIndex : Nat
+  bodyIndex : Nat
+  gapWidth : Nat
   deriving Inhabited
 
-/-- Probe starts from the first two posting lists. The second list lets
-us locate a bad first item even when its features occur nowhere. Reuse the
-matcher and its lexical state, with one small budget across all probes. -/
+private def UnmatchedWindow.shift (window : UnmatchedWindow) (offset width : Nat) : Nat :=
+  if window.gap.any (· ≤ offset) then offset + width else offset
+
+/-- Probe starts from the first two fixed items. The second posting list lets
+us locate a bad first item even when its features occur nowhere. A leading or
+trailing gap is redundant with the search for a window and takes width zero. -/
 def UnmatchedWindow.locate (window : UnmatchedWindow) (context : SourceContext) :
     Selector.Align.WorkM String (Option WindowMismatch) := do
   let mut starts := #[]
@@ -278,26 +286,39 @@ def UnmatchedWindow.locate (window : UnmatchedWindow) (context : SourceContext) 
     for position in (candidatePositions context.subjectPositions item).take 16 do
       if position >= offset && position - offset + window.items.size <= context.subjects.size then
         starts := starts.push (position - offset)
+  let internal := window.gap.any fun g => 0 < g && g < window.items.size
   let mut best : Option WindowMismatch := none
+  let mut probes := 0
   for start in (Selector.Resolution.unique starts).qsort (· < ·) do
-    let mut state : Selector.Alpha.State := { free := window.free }
-    let mut failed : Option Nat := none
-    for (item, offset) in window.items.zipIdx do
-      Selector.Align.spend "window diagnostic budget exhausted"
-      match ← Selector.Match.matchTreeM item context.subjects[start + offset]! .alpha state with
-      | some next => state := next
-      | none =>
-        failed := some offset
-        break
-    -- A complete structural match may have been discarded by capture
-    -- projection. In that case do not blame an item in some other window.
-    let some offset := failed | return none
-    if offset == 0 then
-      if best.isSome then continue
-      Selector.Align.spend "window diagnostic budget exhausted"
-      let some _ ← Selector.Match.matchTreeM window.items[1]! context.subjects[start + 1]! .alpha state
-        | continue
-    if best.all (·.offset < offset) then best := some ⟨start, offset⟩
+    let room := context.subjects.size - start - window.items.size
+    for width in [:(if internal then min 7 room else 0) + 1] do
+      if probes == 32 then return best
+      probes := probes + 1
+      -- Each width starts fresh, but the skipped statements leave the
+      -- prefix's bindings intact and every attempt spends the same budget.
+      let mut state : Selector.Alpha.State := { free := window.free }
+      let mut failed : Option Nat := none
+      for (item, offset) in window.items.zipIdx do
+        Selector.Align.spend "window diagnostic budget exhausted"
+        let subject := context.subjects[start + window.shift offset width]!
+        match ← Selector.Match.matchTreeM item subject .alpha state with
+        | some next => state := next
+        | none =>
+          failed := some offset
+          break
+      -- Capture projection can discard a complete structural match.
+      let some offset := failed | return none
+      if offset == 0 then
+        if best.isSome then break
+        Selector.Align.spend "window diagnostic budget exhausted"
+        let second := context.subjects[start + window.shift 1 width]!
+        let some _ ← Selector.Match.matchTreeM window.items[1]! second .alpha state
+          | continue
+      let templateIndex := window.shift offset 1
+      if best.all (·.templateIndex < templateIndex) then
+        best := some ⟨start, templateIndex, start + window.shift offset width, width⟩
+      -- No gap width changes a mismatch strictly before the gap.
+      if window.gap.any (offset < ·) then break
   return best
 
 def ChunkCandidates.sourceIndex (c : ChunkCandidates) := c.context.index
@@ -621,10 +642,17 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     let rows ← makeRows context template targets freeNames parts mode budget claimStatement useIndex exports
     let unmatched : Option UnmatchedWindow := do
       guard (rows.isEmpty && parts.size >= 2 && parts.size <= 16)
-      let items ← parts.mapM fun
-        | .item item => some item
-        | _ => none
-      return { items, spans := template.body.map (·.span), free := freeNames.toList }
+      let mut items := #[]
+      let mut gap := none
+      for part in parts do
+        match part with
+        | .item item => items := items.push item
+        | .gap =>
+          guard gap.isNone
+          gap := some items.size
+        | .floating _ => none
+      guard (items.size >= 2)
+      return { items, gap, spans := template.body.map (·.span), free := freeNames.toList }
     pure (rows, unmatched)
   else pure (#[], none)
   let identity : Identity := {

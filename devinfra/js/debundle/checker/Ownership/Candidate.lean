@@ -421,17 +421,20 @@ private def firstMismatch? (settled : SettledChunk) : Option Json := do
     let some window := candidate.unmatched | continue
     let .error .noMatch := settled.sourceResults[i]! | continue
     let some miss ← ((window.locate settled.candidates.context).run' 4096).toOption | none
-    let bodyIndex := miss.start + miss.offset
-    let templateSpan ← window.spans[miss.offset]?.join
+    let bodyIndex := miss.bodyIndex
+    let templateSpan ← window.spans[miss.templateIndex]?.join
     let sourceSpan ← (← settled.candidates.program.body[bodyIndex]?).span
     let range (span : ESTree.Span) := Json.mkObj [
       ("start", Lean.toJson span.start), ("end", Lean.toJson span.stop)]
-    return Json.mkObj [
+    return Json.mkObj <| [
       ("chunk", .str candidate.identity.chunk), ("logical_module", .str candidate.identity.modulePath),
       ("selector_index", Lean.toJson candidate.identity.selectorIndex),
-      ("window_start", Lean.toJson miss.start), ("template_index", Lean.toJson miss.offset),
+      ("window_start", Lean.toJson miss.start), ("template_index", Lean.toJson miss.templateIndex),
       ("body_index", Lean.toJson bodyIndex), ("template_span", range templateSpan),
-      ("source_span", range sourceSpan)]
+      ("source_span", range sourceSpan)] ++
+      window.gap.toList.map fun index => ("gap", Json.mkObj [
+        ("template_index", Lean.toJson index), ("body_start", Lean.toJson (miss.start + index)),
+        ("body_end", Lean.toJson (miss.start + index + miss.gapWidth))])
   none
 
 private def withDiagnostics (settled : SettledChunk) (refusal : SelectorRefusal) : SelectorRefusal :=
