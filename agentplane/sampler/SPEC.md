@@ -19,8 +19,9 @@ produces the retained recovery prose; `detail` retains the driver error and reco
 the operator.
 
 A watch subscribes to Postgres work and outbox wakeups before taking its consistent database
-snapshot. It sends snapshot upserts and `CaughtUp`, then changed upserts and `CaughtUp` after wakeups;
-there is no database polling, event replay or resume token. Unchanged Sessions are not resent.
+snapshot. It sends snapshot upserts and `CaughtUp` even for an empty snapshot. Later wakeups send
+only changed upserts followed by `CaughtUp`; a wakeup with no visible changes sends nothing.
+There is no database polling, event replay or resume token.
 Reconnect starts a full snapshot. A removed Session or lost wakeup connection ends the stream so the
 caller can reconcile a fresh snapshot. Idle streams periodically revalidate service admission without
 reading Session rows, and slow sends are bounded by the RPC timeout.
