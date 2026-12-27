@@ -481,6 +481,8 @@ test("a renamed class respells the references its body makes to itself", async (
       "  static of(v) { return new B(v); }\n" +
       "  constructor(v) { this.v = v; }\n" +
       "  same(B) { return B; }\n" +
+      "  local({ values: [, ...B] = [] }) { return { B }; }\n" +
+      "  fallback({ values: [item = B] }) { return item; }\n" +
       "  next() { return B.of(this.v + 1); }\n" +
       "}\n" +
       "export { B };\n"
@@ -500,6 +502,8 @@ test("a renamed class respells the references its body makes to itself", async (
   assert.match(box, /return Box\.of\(this\.v \+ 1\);/);
   const { B } = await import(path.join(out, "entry.mjs"));
   assert.deepEqual([B.name, B.of(1).next().v, B.of(1).same(7)], ["Box", 2, 7]);
+  assert.deepEqual(B.of(1).local({ values: [0, 7] }), { B: [7] });
+  assert.equal(B.of(1).fallback({ values: [] }), B);
 });
 
 test("a destructuring default infers the module target name rather than the property key", async () => {
@@ -655,6 +659,8 @@ for (const body of [
   "var x = 5;",
   "{ var x = 5; }",
   "var { value: [x] } = { value: [5] };",
+  "var { values: [, x = 5] = [] } = {};",
+  "var { skip, ...x } = { keep: 5 };",
   "for (var x in { key: 1 }) {}",
   "for (var [x] of [[5]]) {}",
 ]) {
