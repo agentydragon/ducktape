@@ -1,0 +1,12 @@
+members:
+  - selector: { binding: { name: original } }
+  - selector: { binding: { name: cell } }
+  - selector: { binding: { name: alias } }
+  - selector: { binding: { name: written } }
+  - selector: { binding: { name: queuedRead } }
+  - selector: { binding: { name: events } }
+  - selector: { binding: { name: stop } }
+  - selector: { binding: { name: reader } }
+  - selector: { binding: { name: writer } }
+  - selector: { binding: { name: saved } }
+imports: []
