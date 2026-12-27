@@ -360,7 +360,7 @@ func TestStatusReportsEachMigrationsState(t *testing.T) {
 		{Name: "failing", Pass: 1, State: Failing{Error: "batch failed"}},
 		{Name: "running", Pass: 1, State: Running{}},
 		{Name: "finished", Pass: 1, RowsDone: 3, State: Finished{At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}},
-		{Name: "unregistered", Pass: 1, Cursor: []byte(`{"id": 7}`), State: Waiting{}},
+		{Name: "unregistered", UnknownToReplica: true, Pass: 1, Cursor: []byte(`{"id": 7}`), State: Waiting{}},
 	}
 	if got.Pause != nil || len(got.Migrations) != len(want) {
 		t.Fatalf("status %+v, want no pause and %+v", got, want)
@@ -370,7 +370,7 @@ func TestStatusReportsEachMigrationsState(t *testing.T) {
 		wantFinished, wantIsFinished := want[i].State.(Finished)
 		sameState := m.State == want[i].State || isFinished && wantIsFinished && finished.At.Equal(wantFinished.At)
 		if m.Name != want[i].Name || m.Pass != want[i].Pass || m.RowsDone != want[i].RowsDone ||
-			string(m.Cursor) != string(want[i].Cursor) || !sameState {
+			m.UnknownToReplica != want[i].UnknownToReplica || string(m.Cursor) != string(want[i].Cursor) || !sameState {
 			t.Errorf("migration %d is %+v, want %+v", i, m, want[i])
 		}
 	}

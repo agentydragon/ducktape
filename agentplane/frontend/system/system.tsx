@@ -314,6 +314,11 @@ function MigrationStatus({ service, status }: { service: string; status: WatchMi
                 <Table.Th>{migration.name}</Table.Th>
                 <Table.Td>
                   <MigrationState migration={migration} />
+                  {migration.unknownToReplica && (
+                    <Text size="xs" c="dimmed">
+                      Unknown to this replica
+                    </Text>
+                  )}
                 </Table.Td>
                 <Table.Td>{migration.rowsDone.toLocaleString()}</Table.Td>
                 <Table.Td style={{ overflowWrap: "anywhere" }}>

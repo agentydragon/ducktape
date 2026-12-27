@@ -583,6 +583,7 @@ registerRoutes(
             backgroundMigrations: [
               {
                 name: "running_rewrite",
+                unknownToReplica: true,
                 pass: 1,
                 rowsDone: 115410n,
                 cursor: '{"session_id": "5f1c4a2e-0000-4000-8000-00000000ef01", "first_cursor": 7}',
