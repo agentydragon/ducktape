@@ -1,7 +1,6 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path", "go_test")
 load("//devinfra/go:controller_gen.bzl", "controller_crds")
 load("//devinfra/go:crossplane_codegen.bzl", "provider_codegen")
-load("//devinfra/python:defs.bzl", "py_test")
 
 go_library(
     name = "inputs",
@@ -43,19 +42,12 @@ controller_crds(
     visibility = ["//cluster:__subpackages__"],
 )
 
-py_test(
+go_test(
     name = "test_crds",
-    srcs = ["test_crds.py"],
+    srcs = ["crds_test.go"],
     data = [":crds"],
-    deps = [
-        "//:conftest",
-        "//agentplane/testing:kubernetes_apiserver",
-        "@pypi//kubernetes_asyncio",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
-    ],
+    env = {"CRD_DIR": "$(rlocationpath :crds)"},
+    deps = ["//cluster/providers/crdtest"],
 )
 
 genrule(

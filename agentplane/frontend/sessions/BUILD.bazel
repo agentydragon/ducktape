@@ -491,7 +491,6 @@ ts_library(
         "//agentplane/frontend/notifications:notification_status",
         "//agentplane/frontend/observability:langfuse_search",
         "//agentplane/frontend/observability:trace_search",
-        "//agentplane/frontend/sandboxes:live",
         "//agentplane/frontend/shell:topbar",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:stream_status",

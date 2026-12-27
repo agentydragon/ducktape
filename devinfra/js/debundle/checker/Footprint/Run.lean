@@ -62,7 +62,7 @@ theorem blind_throw (v : Val) : Blind (α := α) (w := w) (throwVal v) (throwVal
 theorem blind_unknown (why : String) : Blind (α := α) (w := w) (unknown why) (unknown why) := fun _ _ => rfl
 
 theorem blind_lift (x : Except Abort α) : Blind (w := w) (lift x) (lift x) := by
-  rcases x with (_ | _) | _ <;> exact fun _ _ => rfl
+  rcases x with (_ | _ | _) | _ <;> exact fun _ _ => rfl
 
 theorem Blind.bind {m₀ : M World.probe α} {m : M w α} {g₀ : α → M World.probe β} {g : α → M w β}
     (h : Blind m₀ m) (next : ∀ v, Blind (g₀ v) (g v)) : Blind (m₀ >>= g₀) (m >>= g) := by
@@ -432,8 +432,8 @@ def createData? (a : Addr) (k : PropertyKey) (v : Val) (own : a.region ≠ 0) :
     Search (Run s (fun w => (createData a k v : M w Unit))) :=
   defineOwn? a k _ own
 
-/-- PutValue on an own writable data property. Arrays, typed arrays and
-proxies have further steps, and other properties can run a setter. -/
+/-- PutValue on an own writable data property. Use CoreJS array growth
+and decline explicit length updates, typed arrays and proxies. -/
 def setOwn? (n : Nat) (base key v : Val) :
     Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
   match base, key with
@@ -445,18 +445,19 @@ def setOwn? (n : Nat) (base key v : Val) :
         match found : s.objAt a with
         | none => failure
         | some o =>
-          if ok : a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧ o.integerView = none then
-            match field : o.props.lookup (.str name) with
-            | some (.data _ true e c) =>
-              let f := Obj.withWrite (Obj.replaceData name v e c)
+          if ok : a.region ≠ 0 ∧ o.proxy = none ∧
+              (o.array && ((.str name : PropertyKey) == .str "length")) = false ∧ o.integerView = none then
+            match field : o.props.lookup (.str name), index : ownIndexWrite o (.str name) with
+            | some (.data _ true e c), some growth =>
+              let f := Obj.withWrite (Obj.replaceData growth name v e c)
               return ⟨[.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
                 have here := (agree.object (a := a) (by simp)).trans (s.state_objAt a ▸ found)
                 refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
                 subst same
-                refine (setProp_ownWritable _ _ _ here ok.2.1 ok.2.2.1 ok.2.2.2 field).trans ?_
+                refine (setProp_ownWritable _ _ _ here ok.2.1 ok.2.2.1 ok.2.2.2 index field).trans ?_
                 rw [writeObj_of_region ok.1]
                 exact modifyObj_at here f⟩
-            | _ => failure
+            | _, _ => failure
           else failure
       else failure
   | _, _ => failure

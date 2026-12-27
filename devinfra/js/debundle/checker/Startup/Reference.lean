@@ -1,6 +1,7 @@
 module
 
 import Checker.Startup.ExecutionBudget
+import CoreJS.State.ResourceReport
 public import Checker.Statement.Trace
 public import CoreJS.HostContract.Admission
 public import CoreJS.Modules.LinkWorld
@@ -56,6 +57,7 @@ private def Stop.report : Stop → String × String
   | .unknown reason =>
     let cause := match reason with
       | .world _ | .unansweredHostRef _ | .unansweredTypeof _ => "reference_world"
+      | .resource _ => "resource_limit"
       | .model _ => "model"
     (cause, reason.message)
   | .fuel => ("fuel", "the evaluation bound ran out")
@@ -262,6 +264,7 @@ def ReferenceRun.toJson (run : ReferenceRun promises original display w fuel) (l
   let stopped (stop : Stop) : List (String × Lean.Json) :=
     let (cause, reason) := stop.report
     let detail := match stop with
+      | .unknown (.resource bound) => [("resource", bound.toJson)]
       | .unknown (.unansweredHostRef ref) => [("unansweredHostRef", unansweredRefJson ref)]
       | _ => []
     [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ detail

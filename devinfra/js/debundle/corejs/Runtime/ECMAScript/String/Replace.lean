@@ -30,16 +30,21 @@ def expand (before matched after : List UInt16) : List UInt16 → Nat → List U
 
 /-- String search selects a single leftmost match, including the empty
 needle at zero. Bound the naive search and the complete output separately. -/
-def replace (text search replacement : JSString) : Option JSString := do
+def replace (text search replacement : JSString) : Except ResourceLimit JSString := do
   let input := text.units
   let needle := search.units
   let template := replacement.units
-  guard ((input.length + 1) * (needle.length + 1) ≤ 1048576 &&
-    input.length ≤ 65536 && template.length ≤ 65536)
+  let maxUnits := 65536
+  let maxWork := 1048576
+  let work := (input.length + 1) * (needle.length + 1)
+  if input.length > maxUnits then throw ⟨.stringReplaceInput, maxUnits, some input.length⟩
+  if template.length > maxUnits then throw ⟨.stringReplaceTemplate, maxUnits, some template.length⟩
+  if work > maxWork then throw ⟨.stringReplaceSearch, maxWork, some work⟩
   let some i := stringIndexOf input needle 0 | return text
   let before := input.take i
   let after := input.drop (i + needle.length)
-  let piece ← expand before needle after template (65536 - before.length - after.length) []
+  let some piece := expand before needle after template (maxUnits - before.length - after.length) []
+    | throw ⟨.stringReplaceOutput, maxUnits, none⟩
   return JSString.ofUnits (before ++ piece ++ after)
 
 /-- GetMethod(search, @@replace) can reach a descriptor on either live
@@ -62,8 +67,8 @@ def args? (name : String) (receiver : Val) (args : List Val) : Option (JSString 
 def run (text search replacement : JSString) : M W Val := fun s =>
   if unhooked s then
     match replace text search replacement with
-    | some result => .ok (.str result) s
-    | none => .unknown (.model "string replacement work limit") s
+    | .ok result => .ok (.str result) s
+    | .error bound => .unknown (.resource bound) s
   else .unknown (.model "string replacement requires absent Symbol.replace") s
 
 end CoreJS.StringReplace

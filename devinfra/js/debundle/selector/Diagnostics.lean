@@ -1,7 +1,7 @@
 module
 
 public import Std
-public import ESTree.Syntax
+public import ESTree.Node
 public import Selector.Project
 
 @[expose] public section
@@ -169,100 +169,71 @@ def featureJson : Feature → Json
   | .callCallee value => Json.mkObj [("kind", .str "call_callee"), ("value", .str value)]
   | .importSource value => Json.mkObj [("kind", .str "import_source"), ("value", .str value)]
 
-def child? (children : Array Selector.Match.Subject) (index : Nat) : Option Selector.Match.Subject :=
-  children[index]?
+def visibleName? (name : String) : Option String :=
+  if isAnythingName name then none else some name
 
-def privateName? : Selector.Match.Subject → Option String
-  | .node _ "PrivateIdentifier" labels _ => labels.head?
-  | _ => none
+def memberName? : ESTree.MemberProperty → Option String
+  | .identifier id => visibleName? id.name
+  | .privateName name => some ("#" ++ name)
+  | .computed _ => none
 
-def staticName? : Selector.Match.Subject → Option String
-  | .identifier .literal name _ => if isAnythingName name then none else some name
-  | .literal (.string value) => some value
-  | .literal (.number value) => some value
-  | .literal (.bigint value) => some value
-  | _ => none
-
-def propertyName? (subject : Selector.Match.Subject) : Option String :=
-  staticName? subject <|> privateName? subject
-
-partial def expressionLabel? : Selector.Match.Subject → Option String
-  | .identifier .reference name _ => if isAnythingName name then none else some name
-  | .node _ "Super" _ _ => some "super"
-  | .node _ "ImportExpression" _ _ => some "import"
-  | .node _ "MemberExpression" _ children => do
-    let object ← child? children 0 >>= expressionLabel?
-    let property ← child? children 1
-    let some property := staticName? property <|> ("#" ++ ·) <$> privateName? property
-      | none
+partial def expressionLabel? : ESTree.Expr → Option String
+  | .identifier id => visibleName? id.name
+  | .super => some "super"
+  | .importCall .. => some "import"
+  | .member member => do
+    let object ← expressionLabel? member.object
+    let property ← memberName? member.property
     return object ++ "." ++ property
   | _ => none
 
-def isRegexPredicateCall (children : Array Selector.Match.Subject) : Bool :=
-  match child? children 0 with
-  | some (.identifier .reference "STR_LITERAL_MATCHING_RE" _) => true
-  | _ => false
+/-- Static keys are names, even when quoted. Only computed keys have an
+expression subtree contributing literal features. -/
+def keyFeatures (features : StatementFeatures) (feature : String → Feature)
+    (key : ESTree.PropertyKey) (values : Array ESTree.Node) :
+    Except String (StatementFeatures × Array ESTree.Node) := do
+  let name ← match key with
+    | .identifier id => pure id.name
+    | .literal literal => Project.propertyLiteralName literal
+    | .privateName name => pure ("#" ++ name)
+    | .computed expr => return (features, #[.ofExpr expr] ++ values)
+  return (if isAnythingName name then features else features.insert (feature name), values)
 
-def isHoleStatement (kind : String) (children : Array Selector.Match.Subject) : Bool :=
-  if kind != "ExpressionStatement" then false
-  else match child? children 0 with
-    | some (.identifier .reference name _) =>
-      Selector.Project.isKeyword name "STMT" || isAnythingName name
-    | _ => false
-
-def isObjectPropertyRun (children : Array Selector.Match.Subject) : Bool :=
-  match child? children 0, child? children 1 with
-  | some (.identifier .literal key _), some (.identifier .reference value _) =>
-    key == value && isAnythingName key
-  | _, _ => false
-
-def isStringSubject : Selector.Match.Subject → Bool
-  | .literal (.string _) => true
-  | _ => false
-
-def keyChildren (kind : String) (category : Selector.Match.Category) : Bool :=
-  (kind == "Property" && category == .property) ||
-  (category == .classMember && ["Constructor", "Method", "ClassProp"].contains kind)
-
-partial def collectFeatures (features : StatementFeatures) (subject : Selector.Match.Subject) :
-    StatementFeatures := Id.run do
-  match subject with
-  | .literal (.string value) => return features.insert (.stringLiteral value)
-  | .literal (.number value) | .literal (.bigint value) => return features.insert (.numberLiteral value)
-  | .literal (.bool value) => return features.insert (.boolLiteral value)
-  | .literal _ | .identifier .. => return features
-  | .node category kind _labels children =>
-    if kind == "CallExpression" && isRegexPredicateCall children then return features
-    if isHoleStatement kind children || (kind == "Property" && isObjectPropertyRun children) then
-      return features
-    let mut features := features
-    if keyChildren kind category then
-      if let some key := child? children 0 then
-        if let some name := staticName? key then
-          let feature := if category == .classMember then .classMember name else .objectKey name
-          features := features.insert feature
-        else if let some name := privateName? key then
-          features := features.insert <| if category == .classMember then
-            .classMember ("#" ++ name) else .objectKey ("#" ++ name)
-    if kind == "MemberExpression" then
-      if let some property := child? children 1 then
-        if let some name := staticName? property then
-          features := features.insert (.memberProperty name)
-        else if let some name := privateName? property then
-          features := features.insert (.memberProperty ("#" ++ name))
-    if kind == "CallExpression" then
-      if let some callee := child? children 0 then
-        if let some name := expressionLabel? callee then
-          features := features.insert (.callCallee name)
-    else if kind == "ImportExpression" then
-      features := features.insert (.callCallee "import")
-    for (child, index) in children.zipIdx do
-      let staticKey := keyChildren kind category && index == 0 && (propertyName? child).isSome
-      let moduleSource := (kind == "Import" || kind == "ExportAll" || kind == "ExportNamed") &&
-        index == 0 && isStringSubject child
-      if !staticKey && !moduleSource then
-        features := collectFeatures features child
-    return features
+/-- Keep the selector projection as the admission check, but read named fields
+from the original tree. Ranking compares features, independent of walk order. -/
+partial def collectFeatures (features : StatementFeatures) (node : ESTree.Node) :
+    Except String StatementFeatures := do
+  let (features, children) ← match node with
+    | .literal literal =>
+      match ← Project.literalValue literal with
+      | .string value => return features.insert (.stringLiteral value)
+      | .number value | .bigint value => return features.insert (.numberLiteral value)
+      | .bool value => return features.insert (.boolLiteral value)
+      | _ => return features
+    | .expr (.call callee ..) =>
+      if let .identifier id := callee then
+        if id.name == "STR_LITERAL_MATCHING_RE" then return features
+      let features := match expressionLabel? callee with
+        | some name => features.insert (.callCallee name)
+        | none => features
+      pure (features, node.children)
+    | .expr (.importCall ..) => pure (features.insert (.callCallee "import"), node.children)
+    | .expr (.member member) =>
+      let features := match memberName? member.property with
+        | some name => features.insert (.memberProperty name)
+        | none => features
+      pure (features, node.children)
+    | .property p => keyFeatures features .objectKey p.key #[.ofExpr p.value]
+    | .patternProperty key value _ => keyFeatures features .objectKey key #[.ofPattern value]
+    | .classMember (.method m) =>
+      keyFeatures features .classMember m.key (ESTree.Node.ofFunction m.value)
+    | .classMember (.property p) =>
+      keyFeatures features .classMember p.key (ESTree.Node.ofOptExpr p.value)
+    -- Module requests and specifier names aren't literal expressions.
+    | .moduleItem (.import_ _) | .moduleItem (.exportAll _) => return features
+    | .moduleItem (.exportNamed d) => pure (features, d.declaration.toArray.map ESTree.Node.ofDeclaration)
+    | _ => pure (features, node.children)
+  children.foldlM collectFeatures features
 
 def topLevelFeatures (topLevel : ESTree.TopLevel) : Except String (Array Feature) := do
   let mut features := StatementFeatures.insert {} (.topLevelKind (topLevelKind topLevel.item))
@@ -288,8 +259,8 @@ def topLevelFeatures (topLevel : ESTree.TopLevel) : Except String (Array Feature
   if let .exportAll declaration := topLevel.item then
     if !declaration.attributes.isEmpty then
       throw "export attributes are not supported by selector differentiator extraction"
-  let subject ← Selector.Project.subject topLevel
-  return (collectFeatures features subject).ordered
+  let _ ← Project.subject topLevel
+  return (← collectFeatures features (.ofModuleItem topLevel.item)).ordered
 
 def featuresForStatement (program : ESTree.Program) (statement : Nat) : Except String (Array Feature) := do
   let some topLevel := program.body[statement]? | throw s!"selector diagnostic references missing top-level statement {statement}"

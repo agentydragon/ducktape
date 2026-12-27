@@ -219,13 +219,16 @@ test("for-in watches the entire prototype chain through the last key", () => {
   const supported = enumerate(32);
   runInNewContext(supported);
   run(exact + supported, { status: 0 });
-  for (const [body, reason] of [
-    [enumerate(33), "for-in prototype chain exceeds the supported depth"],
-    [enumerate(2, "root.extra = 1; delete root.extra;"), "for-in enumeration changed before the next key"],
-  ]) {
-    runInNewContext(body);
-    assert.equal(run(exact + body, { status: 1 }).reference.reason, reason);
-  }
+  const deep = enumerate(33);
+  runInNewContext(deep);
+  const refused = run(exact + deep, { status: 1 });
+  assert.equal(refused.startupBlocker, "resource_limit");
+  assert.deepEqual(refused.reference.resource, { operation: "for_in_depth", limit: 32 });
+  const changed = enumerate(2, "root.extra = 1; delete root.extra;");
+  runInNewContext(changed);
+  const mutation = run(exact + changed, { status: 1 });
+  assert.equal(mutation.startupBlocker, "missing_semantics");
+  assert.equal(mutation.reference.reason, "for-in enumeration changed before the next key");
 });
 
 test("instanceof distinguishes inherited intrinsic, absent and noncallable methods", () => {
@@ -334,17 +337,29 @@ test("BigInt shifts sign-extend and arithmetic respects the magnitude limit", ()
   const native = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
   assert.equal(native.status, 0, native.stderr);
   assert.equal(run(source, { flags, status: 0 }).certificateStartup.end, "normal");
-  for (const expression of [
-    "1n << 1048576n",
-    "2n ** 1048576n",
-    "(1n << 530000n) * (1n << 530000n)",
-    "((1n << 524288n) - 1n) * ((1n << 524289n) - 1n)",
-    "(1n << 1048575n) + (1n << 1048575n)",
+  for (const [expression, operation] of [
+    ["1n << 1048576n", "bigint_shift"],
+    ["2n ** 1048576n", "bigint_exponentiate"],
+    ["(1n << 530000n) * (1n << 530000n)", "bigint_multiply"],
+    ["((1n << 524288n) - 1n) * ((1n << 524289n) - 1n)", "bigint_magnitude"],
+    ["(1n << 1048575n) + (1n << 1048575n)", "bigint_magnitude"],
   ]) {
     const refused = run(exact + expression + ";", { flags, status: 1 });
-    assert.match(refused.reason, /BigInt .*exceeds the modeled size/, expression);
+    assert.equal(refused.startupBlocker, "resource_limit", expression);
+    assert.equal(refused.reference.resource.operation, operation);
+    assert.equal(refused.reference.resource.limit, 1048576);
     assert.equal(refused.certificateStartup, undefined);
   }
+});
+
+test("an evaluation limit explains an order obstacle without changing the refusal", () => {
+  const source = "const before = 1; const x = 1n << 1048576n; export { before, x };";
+  const refused = run(source, { flags: ["--equivalence-only"], status: 1 });
+  const failure = refused.refusal.scheduleFailure;
+  assert.equal(failure.why, "memory");
+  assert.deepEqual(failure.candidate.resource, { operation: "bigint_shift", limit: 1048576 });
+  const site = failure.units.find((unit) => unit.id === failure.candidate.unit).source;
+  assert.equal(source.slice(...site.range), "x = 1n << 1048576n");
 });
 
 test("BigInt conversion throws for invalid primitives and refuses effectful or unsupported operations", () => {

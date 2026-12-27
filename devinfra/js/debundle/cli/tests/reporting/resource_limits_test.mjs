@@ -15,7 +15,9 @@ async function checkMove(body, expected, stop) {
   mkdirSync(moduleRoot, { recursive: true });
   const config = path.join(root, "config.yaml");
   const out = path.join(root, "out");
-  writeFileSync(path.join(root, "provider.mjs"), `export const result = (() => { ${body} })();`);
+  const declarator = `result = (() => { ${body} })()`;
+  const provider = `export const ${declarator};`;
+  writeFileSync(path.join(root, "provider.mjs"), provider);
   writeFileSync(
     entry,
     `import { result } from "./provider.mjs";
@@ -54,7 +56,20 @@ async function checkMove(body, expected, stop) {
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(verdict.reference.end, "stopped", JSON.stringify(verdict.reference));
     assert.equal(verdict.reference.cause, stop.cause);
-    assert.match(verdict.reference.reason, stop.reason);
+    if (stop.resource) {
+      assert.equal(verdict.startupBlocker, "resource_limit");
+      assert.deepEqual(verdict.reference.resource, stop.resource);
+      assert.equal(verdict.reference.module, "provider.mjs");
+      assert.equal(provider.slice(...verdict.reference.range), declarator);
+      assert.equal(verdict.reference.missingHostLines, undefined);
+    } else {
+      assert.equal(
+        verdict.startupBlocker,
+        { model: "missing_semantics", fuel: "machine_fuel", reference_world: "reference_world" }[stop.cause]
+      );
+      assert.equal(verdict.reference.resource, undefined);
+      assert.match(verdict.reference.reason, stop.reason);
+    }
     assert.equal(existsSync(out), false);
     return;
   }
@@ -261,7 +276,7 @@ for (const name of ["Map", "Set"]) {
       try { new ${name}(input); } catch (e) { return e; }
     `,
       37,
-      { cause: "model", reason: new RegExp(name + " requires a dense array") }
+      { cause: "resource_limit", resource: { operation: "array_snapshot", limit: 4098, requested: 4294967295 } }
     );
   });
 }
@@ -306,6 +321,55 @@ test("an over-budget backing store stops before a JavaScript catch can run", asy
     catch (e) { return -1; }
   `,
     4194308,
-    { cause: "reference_world", reason: /4194308 bytes.*4194304-byte buffer budget/ }
+    { cause: "resource_limit", resource: { operation: "typed_array_allocate", limit: 4194304, requested: 4194308 } }
   );
+});
+
+test("string replacement counts expanded suffixes, even inside try", async () => {
+  await checkMove(
+    `let s = "x";
+    for (let i = 0; i < 15; ++i) s += s;
+    try { return s.replace("", "$'$'").length; } catch { return -1; }`,
+    98304,
+    { cause: "resource_limit", resource: { operation: "string_replace_output", limit: 65536 } }
+  );
+});
+
+test("a replacement at the output limit can finish", async () => {
+  await checkMove(
+    `let s = "x";
+    for (let i = 0; i < 15; ++i) s += s;
+    return s.replace("", "$'").length;`,
+    65536
+  );
+});
+
+for (const [method, access] of [
+  ["get", "void p.answer"],
+  ["set", "p.answer = 1"],
+]) {
+  test(`Proxy ${method} depth counts forwarding but allows the final trap to throw`, async () => {
+    function body(depth) {
+      return `
+        let p = new Proxy({}, { ${method}() { throw 42; } });
+        for (let i = 1; i < ${depth}; ++i) p = new Proxy({ __proto__: p }, {});
+        try { ${access}; } catch (value) { return value; }`;
+    }
+    await checkMove(body(32), 42);
+    await checkMove(body(33), 42, { cause: "resource_limit", resource: { operation: `proxy_${method}`, limit: 32 } });
+  });
+}
+
+test("Proxy ownKeys limits array-like results after reading length", async () => {
+  function body(length) {
+    return `
+      const result = { get length() { return ${length}; }, get 0() { throw 17; } };
+      const p = new Proxy({}, { ownKeys() { return result; } });
+      try { Reflect.ownKeys(p); } catch (value) { return value; }`;
+  }
+  await checkMove(body(1024), 17);
+  await checkMove(body(1025), 17, {
+    cause: "resource_limit",
+    resource: { operation: "proxy_own_keys", limit: 1024, requested: 1025 },
+  });
 });

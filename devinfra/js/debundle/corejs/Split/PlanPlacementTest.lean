@@ -22,8 +22,7 @@ private def spec (n cut : Nat) : SplitPlan.ModuleAssignment :=
   { entry
     modules :=
       [(worker, (List.range n).take cut), (entry, (List.range n).drop cut)]
-    order := [worker]
-    sequential := true }
+    order := [worker] }
 
 private def check (n : Nat) : IO Unit := do
   let ss := statements n

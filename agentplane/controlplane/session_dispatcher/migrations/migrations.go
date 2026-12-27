@@ -24,10 +24,15 @@ var schema = migrate.Schema{
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(57, &goose.GoFunc{RunTx: indexHarnessStores}, nil),
 		goose.NewGoMigration(58, &goose.GoFunc{RunTx: requireIndexedContinuations}, nil),
+		goose.NewGoMigration(63, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
+		goose.NewGoMigration(64, &goose.GoFunc{RunTx: Background.Enqueue(placementMigration)}, nil),
 	},
 	Files: scripts, ExcludeNames: []string{"00057_harness_store.sql"},
 	Table: "runner_gateway_dispatcher_goose_version", LockID: 0x4453_5043,
 }
+
+// Provider reports the same schema versions as the startup migration.
+func Provider(db *sql.DB) (*goose.Provider, error) { return schema.Provider(db) }
 
 // Up applies the service-owned migrations before runtime startup.
 func Up(ctx context.Context, db *sql.DB) error { return schema.Up(ctx, db) }

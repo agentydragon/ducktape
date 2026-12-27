@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/sqlcdb"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -59,6 +60,10 @@ func (s *summary) store(ctx context.Context, tx *sql.Tx, threadID uuid.UUID) err
 	var attached []byte
 	var err error
 	if s.Attached != nil {
+		p := s.Attached.GetSpec().GetPlacement()
+		if p != nil && !sessionplacement.SetTargetUID(p, sessionplacement.TargetUID(p)) {
+			return fmt.Errorf("%w: invalid attachment placement", ErrInconsistentFold)
+		}
 		attached, err = proto.Marshal(s.Attached)
 		if err != nil {
 			return err

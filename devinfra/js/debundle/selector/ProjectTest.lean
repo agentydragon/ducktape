@@ -41,10 +41,19 @@ private def projectMatch (patternSource subjectSource : String) : IO (Option Sel
 private partial def hasReference (subject : Subject) (name : String) : Bool :=
   match subject with
   | .identifier .reference actual _ => actual == name
-  | .node _ _ _ children => children.any (hasReference · name)
+  | .node _ children => children.any (hasReference · name)
   | _ => false
 
 def main : IO Unit := do
+  for (pattern, target) in [
+      ("obj?.open();", "obj.open?.();"),
+      ("class C { static get size() {} }", "class C { get size() {} }"),
+      ("const a = { get x() {} };", "const b = { x() {} };"),
+      ("const a = async () => 1;", "const b = () => 1;"),
+      ("function* f() {}", "function f() {}"),
+      ("++x;", "x++;"), ("x += y;", "x -= y;"), ("x && y;", "x || y;")] do
+    check (← projectMatch pattern target).isNone s!"lost structural distinction: {pattern} vs {target}"
+
   let some _ ← projectMatch "EXPR;" "call(value);" |
     throw (IO.userError "expression-statement EXPR did not match an expression")
   let mismatch ← projectMatch "EXPR;" "if (true) call();"

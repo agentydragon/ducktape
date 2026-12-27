@@ -154,6 +154,26 @@ private theorem Walk.eval {test : Test α} {start : Option Addr} (walk : Walk s 
     rw [agree.object (List.mem_map_of_mem mem), s.state_objAt]
     exact walk.present _ mem)
 
+/-- After a numeric miss, OrdinarySet checks whether a typed array absorbed
+the write. The walk refuses integer views and charges each visited object. -/
+def composeMissingIndex (a : Addr) (k : PropertyKey) {g : ∀ w, Option Addr → M w α}
+    (next : ∀ owner, Search (Run s (fun w => g w owner))) :
+    Search (Run s (fun w => inspectMissingIntegerIndex a k >>= g w)) := do
+  if canonical : (integerIndex k).isCanonical then
+    let path ← walk? s (fun _ addr o => if o.integerView.isSome then some addr else none)
+      (fun _ _ _ _ => rfl) (some a)
+    let first : Run s (fun w => (inspectMissingIntegerIndex a k : M w (Option Addr))) :=
+      ⟨path.path.map Point.object, [], .ok path.result, fun _ t _ agree => ⟨trivial, fun _ => by
+        simp only [inspectMissingIntegerIndex, missingIntegerIndexOwner, canonical, ↓reduceIte]
+        rw [← path.eval agree]
+        rfl⟩⟩
+    first.bind next
+  else
+    let first : Run s (fun w => (inspectMissingIntegerIndex a k : M w (Option Addr))) :=
+      ⟨[], [], .ok none, fun _ _ _ _ => ⟨trivial, fun _ => by
+        simp [inspectMissingIntegerIndex, missingIntegerIndexOwner, canonical]; rfl⟩⟩
+    first.bind next
+
 theorem propertyAt_plain {o : Obj} (plain : o.integerView = none) (k : PropertyKey)
     (t : State w) (u : State World.probe) : propertyAt t o k = propertyAt u o k := by
   simp only [propertyAt, plain]

@@ -29,6 +29,7 @@ import IconPlayerPlay from "@tabler/icons-react/dist/esm/icons/IconPlayerPlay.mj
 import IconPlayerStop from "@tabler/icons-react/dist/esm/icons/IconPlayerStop.mjs";
 import IconPlus from "@tabler/icons-react/dist/esm/icons/IconPlus.mjs";
 import IconPower from "@tabler/icons-react/dist/esm/icons/IconPower.mjs";
+import IconQuestionMark from "@tabler/icons-react/dist/esm/icons/IconQuestionMark.mjs";
 import IconSearch from "@tabler/icons-react/dist/esm/icons/IconSearch.mjs";
 import IconSend from "@tabler/icons-react/dist/esm/icons/IconSend.mjs";
 import IconSettings from "@tabler/icons-react/dist/esm/icons/IconSettings.mjs";
@@ -36,6 +37,10 @@ import IconTrash from "@tabler/icons-react/dist/esm/icons/IconTrash.mjs";
 import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
 import type { JSX, SVGProps } from "react";
 import "./icon_size.css";
+
+export function BoldQuestionMark(): JSX.Element {
+  return <IconQuestionMark stroke={3.5} aria-hidden="true" />;
+}
 
 // Matching closed and open boxes for Session admission, distinct from the archive tray.
 export function SessionBox({ open = false, ...props }: SVGProps<SVGSVGElement> & { open?: boolean }): JSX.Element {

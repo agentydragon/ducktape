@@ -397,9 +397,10 @@ it("hides the Sandbox Langfuse link when the snapshot lacks an Identity UID", as
   expect(menuItem(await threadMenuItems(), "Identity LLM traces Langfuse")).toBeUndefined();
 });
 
-it("keeps central Session Langfuse links filtered by Session ID", async () => {
+it("resolves a UID-only central Sandbox in More and keeps its Langfuse link scoped to the Session", async () => {
   sharedThread = {
     summary: {
+      environment: { uid: COMMAND_TARGET.environmentUid },
       attached: {
         spec: {
           placement: {
@@ -415,6 +416,7 @@ it("keeps central Session Langfuse links filtered by Session ID", async () => {
     },
   };
   const link = menuItem(await threadMenuItems(), "Session LLM traces Langfuse");
+  expect(document.querySelector('[role="menu"]')?.textContent).toContain("Sandbox: composer-test");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
     "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;" +
@@ -1101,6 +1103,32 @@ it("lists the thread's Sandbox and harness in the More menu", async () => {
   const menu = document.querySelector('[role="menu"]');
   expect(menu?.textContent).toContain(THREAD.summary.environmentName!);
   expect(menu?.textContent).toContain("Claude");
+});
+
+it("shows the placement UID when History still names a previous Sandbox after handoff", async () => {
+  const session = threadView().session;
+  sharedThread = {
+    session,
+    summary: { environment: { name: "previous", uid: "20000000-0000-4000-8000-000000000002" } },
+  };
+  sandboxes = [readySandbox("previous", "20000000-0000-4000-8000-000000000002")];
+  await threadMenuItems();
+  const menu = document.querySelector('[role="menu"]');
+  expect(menu?.textContent).toContain(`Sandbox: ${COMMAND_TARGET.environmentUid}`);
+  expect(menu?.textContent).not.toContain("previous");
+  expect(document.body.textContent).not.toContain("Autosuspend off");
+});
+
+it("keeps the recorded name as text without linking to a same-name replacement", async () => {
+  const replacement = inventorySandbox();
+  replacement.uid = "20000000-0000-4000-8000-000000000002";
+  sandboxes = [replacement];
+  const items = await threadMenuItems();
+  const menu = document.querySelector('[role="menu"]');
+  expect(menu?.textContent).toContain("Sandbox: composer-test");
+  expect(menu?.querySelector('a[href*="/sandboxes/"]')).toBeNull();
+  expect(menuItem(items, "Identity LLM traces Langfuse")).toBeUndefined();
+  expect(document.body.textContent).not.toContain("Autosuspend off");
 });
 
 it("reads the Sandbox for the topbar and the composer from the one inventory stream", async () => {

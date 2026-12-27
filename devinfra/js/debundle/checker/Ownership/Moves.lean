@@ -1,7 +1,7 @@
 module
 
 public import Checker.Graph.Transition
-import Checker.Graph.SourceIndex
+public import Checker.Graph.SourceIndex
 public import Checker.Ownership.Placement
 public import SplitPlan.Bundle
 public import SplitPlan.ResolverExport
@@ -145,13 +145,13 @@ def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Exce
     return { chunk := c.chunk, file := c.file, ownership := c.placement.ownership,
              members := c.placement.members, requests, owners }
 
-def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List ChunkPlan) := do
+def planSteps (input : GraphInput) (lookup : String → Option SourceEntry)
+    (layout : CompleteLayout) : Except String (List ChunkPlan) := do
   let mut result := #[]
-  let sources := input.sourceIndex
   for placement in layout do
     let chunk := placement.chunk
     let file := placement.file
-    let some ⟨module, original, base⟩ := sources[file]?
+    let some ⟨module, original, base⟩ := lookup file
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
     let spec ← (SplitPlan.resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
@@ -185,7 +185,7 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
     let mut moves := #[]
     for row in placement.owners do
       let owner := row.owner
-      let selected := (spec.modules.lookup (owner ++ ".mjs")).getD []
+      let selected := (spec[owner]?).getD []
       let claims ← selected.filterMapM fun i => do
         let some names := placement.members[i]? | throw s!"chunk {chunk}: missing member row for unit {i}"
         return if names.isEmpty then none else some (i, names)
@@ -200,7 +200,8 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
 
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
     Except String (List ChunkPlan) := do
-  planSteps input (← complete chunks bindings)
+  let sources := input.sourceIndex
+  planSteps input (fun name => sources[name]?) (← complete chunks bindings)
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
 ownership: for each reading module, its owner, the binding's readable name,

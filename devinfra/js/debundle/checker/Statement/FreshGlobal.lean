@@ -80,6 +80,7 @@ host calls; an explicit undefined write still creates the property. -/
 def world (base : World) (keys : List String) : World where
   σ := base.σ × Slots
   init := (base.init, [])
+  proxyBudget := base.proxyBudget
   sealed := base.sealed
   absentRootKeys := keys.map (fun key => (.str key, "fresh global prototype:" ++ key)) ++ base.absentRootKeys
   errorRealm := base.errorRealm

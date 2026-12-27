@@ -11,6 +11,7 @@ from google.protobuf.duration_pb2 import Duration
 from agentplane.controlplane.session_dispatcher import config_pb2
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
+from agentplane.postgres.background import testing as background_testing
 
 _SESSIONS_URI = "spiffe://agentplane/sessions"
 
@@ -27,6 +28,7 @@ def _svid(server_uri: str, client_uri: str = _SESSIONS_URI) -> peertls_config_pb
 
 def _settings() -> config_pb2.Settings:
     return config_pb2.Settings(
+        background_migrations=background_testing.runner(),
         sandbox_namespace="test-sandboxes",
         policy_namespace="test-policies",
         identity_claims="disabled",
