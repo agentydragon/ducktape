@@ -63,7 +63,7 @@ public def main : IO Unit := do
   checkPair source stale false
   checkClient stale false
   -- A permutation of duplicate names changes first-match lookup.
-  let duplicate := ("transform", "original") :: names
+  let duplicate := { publicName := "transform", localName := "original" } :: names
   checkPair (split duplicate) (split duplicate.reverse) false
-  let aliases := ("also", "transform") :: names
+  let aliases := { publicName := "also", localName := "transform" } :: names
   checkPair (split aliases) (split aliases.reverse) true
