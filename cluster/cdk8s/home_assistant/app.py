@@ -72,6 +72,7 @@ CONFIG_CLAIM = "home-assistant-config-piraeus"
 _METRICS_TOKEN = SecretRef(namespace=NAMESPACE, name="home-assistant-metrics-token").key("password")
 _BACKUP = "home-assistant-config-restic"
 _BACKUP_LABELS = {"app.kubernetes.io/name": _BACKUP}
+# Keep in sync with homeassistant/requirements.in (WS codegen and provider tests).
 IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.0"
 _COMPONENT_INSTALLER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-component-installer:unset"
 # The component installer mounts its settings here.
