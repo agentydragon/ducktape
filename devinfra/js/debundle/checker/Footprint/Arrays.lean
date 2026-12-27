@@ -78,24 +78,25 @@ private def advance? (n : Nat) (cursor : IteratorCursor) (readValue : Bool) :
           (← readData? n a (toString index)).then_ fun _ _ => blind_pure _
       | _ => failure
 
+/-- A drained cursor returns the list. Running out of collection fuel still
+fails the search; each attempted step spends its tick in `advance?`. -/
 private def collect? (n : Nat) : (fuel : Nat) → (cursor : IteratorCursor) → (s : Probe) →
     Search (Run s (fun w => (collectIterator (Machine.call n) fuel cursor : M w (List Val))))
   | 0, _, _ => failure
-  | fuel+1, cursor, _ => do
-    (← advance? n cursor true).bind fun
-      | none => return .ret []
-      | some (v, next) => do
-        return (← (← collect? n fuel next _).then_
-          (g := fun w vs => (pure (v :: vs) : M w (List Val))) fun _ _ => blind_pure _).cast
-            fun _ _ _ _ => by simp only [map_eq_pure_bind]
+  | fuel+1, cursor, _ => by
+    simp only [collectIterator, map_eq_pure_bind]
+    refine compose (advance? n cursor true) (fun step {_} => ?_)
+    cases step with
+    | none => exact pure (.ret _)
+    | some pair =>
+      rcases pair with ⟨_, next⟩
+      exact do (← collect? n fuel next _).then_ fun _ _ => blind_pure _
 
 def spread? (n : Nat) (env : Env) (es : List Expr) (v : Val) :
     Search (Run s (fun w => resume (Machine.hooks w n) (.val v) (.argHead env true es))) := do
-  let values ← (← acquire? (s := s) n v).bind
-    (g := fun w cursor => (collectIterator (Machine.call n) n cursor : M w (List Val))) fun cursor =>
-      collect? n n cursor _
-  return (← values.then_ (g := fun w vs => (pure (.args env es, [.argTail vs]) : M w Next))
-    fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+  let values : Run s (fun w => (iteratorValues n (Machine.call n) v : M w (List Val))) ←
+    compose (acquire? n v) fun cursor => collect? n n cursor _
+  values.then_ fun _ _ => blind_pure _
 
 /-- Both a short pattern and an abrupt binding must close the iterator.
 A modified return method is outside the native fast path, even on a throw. -/
@@ -124,9 +125,7 @@ def close? {α : Type} (n : Nat) (cursor : IteratorCursor) (completion : Except 
 def arrayBind? (n : Nat) (env : Env) (kind : DeclKind) (elems : List (Option BindingPattern))
     (rest : Option BindingPattern) (v : Val) :
     Search (Run s (fun w => enter (Machine.hooks w n) (.bind env kind (.array elems rest) v))) := do
-  return (← (← acquire? n v).then_
-    (g := fun w cursor => (pure (.bindElems env kind elems (some cursor) rest, []) : M w Next))
-    fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+  (← acquire? n v).then_ fun _ _ => blind_pure _
 
 private def onCursor? {α : Type} (cursor : Option IteratorCursor) (done : α)
     {f : ∀ w, IteratorCursor → M w α} (active : ∀ c, Search (Run s (fun w => f w c))) :
@@ -143,9 +142,7 @@ private def stepCursor? (n : Nat) (cursor : Option IteratorCursor) (readValue : 
 /-- Array assignment acquires the same iterator as a binding but saves the original RHS. -/
 def assignSource? (n : Nat) (env : Env) (targets : List (Option Target)) (v : Val) :
     Search (Run s (fun w => resume (Machine.hooks w n) (.val v) (.assignSource env targets))) := do
-  return (← (← acquire? n v).then_
-    (g := fun w cursor => (pure (.assignElems env targets v (some cursor), []) : M w Next))
-    fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+  (← acquire? n v).then_ fun _ _ => blind_pure _
 
 def assignElems? (n : Nat) (env : Env) (targets : List (Option Target)) (source : Val)
     (cursor : Option IteratorCursor) :
@@ -159,10 +156,7 @@ def assignElems? (n : Nat) (env : Env) (targets : List (Option Target)) (source 
 def assignStep? (n : Nat) (env : Env) (rest : List (Option Target)) (source : Val)
     (cursor : Option IteratorCursor) (ref : Ref) :
     Search (Run s (fun w => resume (Machine.hooks w n) (.ref ref) (.assignStep env rest source cursor))) := do
-  return (← (← stepCursor? n cursor true).then_ (g := fun w result => (pure
-    (.ret (.val ((result.map Prod.fst).getD .undef)),
-      [.assignPut env ref, .assignRest env rest source (result.map Prod.snd)]) : M w Next))
-    fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+  (← stepCursor? n cursor true).then_ fun _ _ => blind_pure _
 
 def bindElems? (n : Nat) (env : Env) (kind : DeclKind) (elems : List (Option BindingPattern))
     (cursor : Option IteratorCursor) (rest : Option BindingPattern) :
@@ -179,13 +173,9 @@ def bindRest? (n : Nat) (env : Env) (kind : DeclKind)
   match cursor, rest with
   | none, none => return .ret ((.ret .unit, []) : Next)
   | some c, none => do (← close? n c (.ok ())).then_ fun _ _ => blind_pure _
-  | next, some p => do
-    let values ← onCursor? (s := s) next []
-      (f := fun w => (collectIterator (Machine.call n) n : IteratorCursor → M w (List Val)))
-      fun c => collect? n n c _
-    return (← values.bind (g := fun w vs => (do
-      pure (.bind env kind p (.obj (← alloc (arrayObject vs))), []) : M w Next)) fun vs => do
-      (← alloc? (arrayObject vs)).then_ fun _ _ => blind_pure _).cast fun _ _ _ _ => by cases next <;> rfl
+  | next, some _ => by
+    cases next <;> refine compose (onCursor? _ [] (fun c => collect? n n c _)) (fun vs {_} => ?_)
+    all_goals exact do (← alloc? (arrayObject vs)).then_ fun _ _ => blind_pure _
 
 def unwindElem? (n : Nat) (env : Env) (kind : DeclKind) (elems : List (Option BindingPattern))
     (cursor : IteratorCursor) (rest : Option BindingPattern) (v : Val) :
