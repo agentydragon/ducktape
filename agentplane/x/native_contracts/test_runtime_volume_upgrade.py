@@ -28,7 +28,7 @@ from agentplane.controlplane.session_dispatcher.testing.dispatcher_process impor
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
-from agentplane.env.e2e.testing.gateway import bind_incarnation
+from agentplane.env.e2e.testing.gateway import bind_incarnation, observe_incarnation
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container
 from agentplane.history_service.testing.go_service import GoHistoryService
@@ -74,11 +74,6 @@ def _template(*, legacy: bool) -> pb.CreateEnvironmentTemplateRequest:
 
 
 @pytest.fixture
-def controller_enabled() -> bool:
-    return True
-
-
-@pytest.fixture
 async def sandbox(
     api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> AsyncIterator[EnvironmentCluster]:
@@ -113,7 +108,7 @@ async def _runner(
     storage: Path,
     *,
     legacy: bool,
-) -> AsyncIterator[RunnerProcess]:
+) -> AsyncIterator[tuple[RunnerProcess, config_pb2.EnvironmentRuntimeControl]]:
     # envtest has no kubelet. Back each actual Pod mount with a directory
     # selected by the API server's PVC UID, never by a reusable claim name.
     pod = await client.CoreV1Api(box.server.api).read_namespaced_pod(box.name, box.namespace)
@@ -144,16 +139,25 @@ async def _runner(
             container.with_volume_mapping(str(backing), mount, mode="rw")
         await asyncio.to_thread(container.__enter__)
         process = RunnerProcess(container)
+        primary: BaseException | None = None
         try:
             credentials = gateway.environment_service.channel_credentials(SANDBOX_CONTROLLER_URI)
             await bind_incarnation(control, box.uid, box.pod_uid, credentials)
             await gateway.environment_service.wait_for_runner(gateway.environment_runtime_client(), box)
-            yield process
+            yield process, control
+        except BaseException as error:
+            primary = error
+            raise
         finally:
             try:
-                await process.stop()
-            finally:
-                await process.close()
+                try:
+                    await process.stop()
+                finally:
+                    await process.close()
+            except Exception as cleanup:
+                if primary is None:
+                    raise
+                primary.add_note(f"Runner cleanup also failed: {cleanup!r}")
 
 
 async def test_resume_without_runtime_volume(
@@ -170,7 +174,7 @@ async def test_resume_without_runtime_volume(
     claims = await _claims(sandbox)
     assert set(claims) == {f"{sandbox.name}-state", f"{sandbox.name}-workspace", _RUNTIME}
     service = sandbox.site.service
-    async with _runner(sandbox, gateway_service, config, ingress, storage, legacy=True) as old:
+    async with _runner(sandbox, gateway_service, config, ingress, storage, legacy=True) as (old, control):
         spec = launches.spec(session_pb2.HARNESS_CLAUDE, Path("/workspace/project"), sandbox.identity)
         session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
         first = await dispatcher.submit_input(session_id, str(uuid4()), "Remember APRICOT")
@@ -183,27 +187,56 @@ async def test_resume_without_runtime_volume(
         )
         assert result.exit_code == 0, result.output
 
-        # Request suspension first so the controller won't try to replace a
-        # sealed Pod while the desired mode is still running. The envtest
-        # controller observes the seal but leaves Quiesce to the fixture.
-        await sandbox.site.suspend(sandbox.uid)
-        controller = gateway_service.environment_runtime_client(SANDBOX_CONTROLLER_URI, request_timeout_s=30)
-        await controller.runner_unary(
-            sandbox.destination,
-            lambda stub: stub.Quiesce,
-            session_pb2.QuiesceRequest(),
-            expected_incarnation_uid=sandbox.pod_uid,
-        )
+        # Hold the seal acknowledgement across the controller's Quiesce. The
+        # exact old Pod must retain its credential while it is still flushing.
+        credentials = gateway_service.environment_service.channel_credentials(SANDBOX_CONTROLLER_URI)
+        async with (
+            asyncio.timeout(30),
+            observe_incarnation(control, sandbox.uid, sandbox.pod_uid, credentials) as watch,
+        ):
+            # Establish the watch before quiescence. Opening a new watch binds
+            # the incarnation and can wait for an in-progress seal.
+            frames = aiter(watch)
+            first_state = await anext(frames)
+            assert first_state.environment_runtime_boot_id
+            with history_service.process.paused():
+                await sandbox.site.suspend(sandbox.uid)
+                async for state in frames:
+                    assert state.environment_uid == sandbox.uid
+                    assert state.incarnation_uid == sandbox.pod_uid
+                    assert state.environment_runtime_boot_id == first_state.environment_runtime_boot_id
+                    assert state.facts.quiesce_stage != session_pb2.QUIESCE_STAGE_QUIESCED
+                    if state.facts.quiesce_stage == session_pb2.QUIESCE_STAGE_FLUSHING:
+                        break
+                else:
+                    raise AssertionError("Runtime observation ended before the seal was pending")
+                pod = await client.CoreV1Api(sandbox.server.api).read_namespaced_pod(sandbox.name, sandbox.namespace)
+                assert pod.metadata.uid == sandbox.pod_uid
+                assert pod.metadata.deletion_timestamp is None
+                pending = await service.GetEnvironment(
+                    pb.GetEnvironmentRequest(environment_uid=sandbox.uid), timeout=10
+                )
+                observed = pending.environment.observed_state
+                assert observed.runtime_incarnation_uid == sandbox.pod_uid
+                assert observed.stop_stage == "Quiescing"
+                assert observed.quiesced_incarnation_uid != sandbox.pod_uid
+                async with sandbox.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
+                    registration = await policy.inspect_workload_registration(sandbox.registration_owner)
+                    assert registration is not None
+                    assert registration.requested_pod_uid == sandbox.pod_uid
+                    assert registration.credential_id == sandbox.credential_id
         async for attempt in assertion_attempts(timeout=30, interval=0.1, reraise=True):
             with attempt:
                 sealed = await history_service.reader.read_session_events(session_id, limit=1000)
                 assert sealed.feed_state.HasField("sealed")
+        assert sealed.feed_state.sealed.incarnation_uid == sandbox.pod_uid
         cursor = sealed.feed_state.sealed.cursor
         assert cursor == sealed.entries[-1].cursor > 0
         async for attempt in assertion_attempts(timeout=45, interval=0.2, reraise=True):
             with attempt:
                 view = await service.GetEnvironment(pb.GetEnvironmentRequest(environment_uid=sandbox.uid), timeout=10)
                 assert view.environment.observed_state.stop_stage == "Stopped"
+                assert view.environment.observed_state.quiesced_incarnation_uid == sandbox.pod_uid
                 assert not (await client.CoreV1Api(sandbox.server.api).list_namespaced_pod(sandbox.namespace)).items
 
     assert await _claims(sandbox) == claims
@@ -222,7 +255,7 @@ async def test_resume_without_runtime_volume(
     successor = await sandbox.replace_runner_pod()
     assert successor.pod_uid != sandbox.pod_uid
     assert await _claims(successor) == claims
-    async with _runner(successor, gateway_service, config, ingress, storage, legacy=False) as new:
+    async with _runner(successor, gateway_service, config, ingress, storage, legacy=False) as (new, _):
         result = await asyncio.to_thread(
             new.container.get_wrapped_container().exec_run,
             ["sh", "-ec", "test ! -e /runtime; cat /workspace/project/marker"],

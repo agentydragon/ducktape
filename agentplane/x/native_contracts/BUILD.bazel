@@ -175,6 +175,7 @@ runtime_integration_test(
         "//agentplane/env/native/claude:pinned_cli",
         "//agentplane/env/runtime/cmd:agentplane-environment-runtime",
     ],
+    env = {"ENVIRONMENTS_TEST_QUIESCE_VIA_GATEWAY": "1"},
     deps = [
         ":conftest",
         ":history",
