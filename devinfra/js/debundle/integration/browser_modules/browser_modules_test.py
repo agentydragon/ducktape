@@ -1,4 +1,4 @@
-"""Check browser module behavior that Debundle relies on when it moves `import()` and `import.meta`."""
+"""Check browser module behavior that Debundle relies on when it moves code."""
 
 # gazelle:include_dep //testing/frontend_visual:fixtures
 
@@ -139,6 +139,63 @@ async def test_bare_import(playwright_driver: Playwright, bare_import_routes: li
                             module,
                         )
                         assert event == [True, "TypeError"]
+
+
+@pytest.fixture
+def window_replacement_routes(runfiles: Runfiles, tmp_path: Path) -> list[Route | Mount]:
+    entry = tmp_path / "entry.mjs"
+    entry.write_text("""
+        const saved = Array;
+        window.Array = 12345;
+        const fresh = Array;
+        const alias = self.Array;
+        const kind = typeof Array;
+        globalThis.Array = saved;
+        if (fresh !== 12345 || alias !== fresh || kind !== "number" || Array !== saved) throw 1;
+        export const result = [saved(3).length, fresh, alias, kind, Array === saved];
+    """)
+    modules = tmp_path / "modules"
+    modules.mkdir()
+    (modules / "constructor.yaml").write_text("members: [{ selector: { binding: { name: saved } } }]\nimports: []\n")
+    config = tmp_path / "config.yaml"
+    config.write_text("""main_chunk_id: main
+inputs: { root: ., js_list_path: js-files.txt }
+host: { builtins: [ecmascript, window] }
+chunks:
+  main:
+    file: entry.mjs
+    import_order: [constructor]
+    unassigned_mode: { kind: inline_in_entry }
+    imports: [{ module: constructor }]
+""")
+    out = tmp_path / "split"
+    debundle = resolve(runfiles, os.environ["DEBUNDLE"])
+    run = subprocess.run(
+        [debundle, "--spec-config", config, "--modules-root", modules, entry, out],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 0, (run.stdout, run.stderr)
+    assert json.loads(run.stdout)["certificateStartup"]["candidateCertifiedNormal"]
+    index = tmp_path / "index.html"
+    index.write_text("<!doctype html>")
+    return [serve_file("", index), serve_file(entry.name, entry), Mount("/split", app=StaticFiles(directory=out))]
+
+
+async def test_window_replacement(
+    playwright_driver: Playwright, window_replacement_routes: list[Route | Mount]
+) -> None:
+    app = Starlette(routes=window_replacement_routes)
+    async with serve_app_in_loop(app) as origin:
+        for url in ["/entry.mjs", "/split/entry.mjs"]:
+            async with deterministic_browser_context(
+                playwright_driver, viewport={"width": 800, "height": 600}, frozen_now_ms=None
+            ) as context:
+                page = await context.new_page()
+                await page.goto(origin)
+                result = await page.evaluate("async url => (await import(url)).result", url)
+                assert result == [3, 12345, 12345, "number", True]
 
 
 async def test_native_metadata_preset(playwright_driver: Playwright, tmp_path: Path) -> None:
