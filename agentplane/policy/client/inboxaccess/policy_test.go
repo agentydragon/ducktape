@@ -44,15 +44,15 @@ func policyOf(rules ...*resourcepb.Rule) *reader.Index[Rule] {
 	return policy
 }
 
-func TestASendIsPermittedOnlyToTheSandboxesARuleTargets(t *testing.T) {
+func TestASendIsPermittedOnlyToTheEnvironmentsARuleTargets(t *testing.T) {
 	named := func(target *resourcepb.SandboxTarget) *resourcepb.SandboxTargets {
 		return &resourcepb.SandboxTargets{Sandboxes: []*resourcepb.SandboxTarget{target}}
 	}
 	cases := []struct {
-		name    string
-		targets *resourcepb.SandboxTargets
-		sandbox Recipient
-		want    bool
+		name        string
+		targets     *resourcepb.SandboxTargets
+		environment Recipient
+		want        bool
 	}{
 		{"UID only", named(&resourcepb.SandboxTarget{Uid: currentUID}), recipient(), true},
 		{"replaced UID", named(&resourcepb.SandboxTarget{Uid: formerUID}), recipient(), false},
@@ -73,7 +73,7 @@ func TestASendIsPermittedOnlyToTheSandboxesARuleTargets(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := Permits(policyOf(sendRule(c.targets)), sender, c.sandbox); got != c.want {
+			if got := Permits(policyOf(sendRule(c.targets)), sender, c.environment); got != c.want {
 				t.Errorf("PermitsSend = %v, want %v", got, c.want)
 			}
 		})

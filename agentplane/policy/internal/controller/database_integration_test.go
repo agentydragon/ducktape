@@ -72,14 +72,14 @@ func (e testEnvironments) GetEnvironment(
 	return &environmentpb.EnvironmentDescriptor{}, nil
 }
 
-func TestPolicyRecordsGoWithTheirSandbox(t *testing.T) {
+func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 	store := openControllerStore(t)
 	const namespace = "policy-test"
-	owned := func(name string, sandbox types.UID) {
+	owned := func(name string, environment types.UID) {
 		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
 			Generation: 1,
 			OwnerReferences: []*kubernetespb.OwnerReference{{
-				ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, Uid: string(sandbox),
+				ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, Uid: string(environment),
 			}},
 			Spec: &resourcepb.PolicyBindingSpec{
 				Subject: &resourcepb.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},

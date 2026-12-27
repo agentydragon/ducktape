@@ -35,7 +35,7 @@ func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 		return Rule{}, errors.New("targets must name a Sandbox or an inbox tag, or set allSandboxes")
 	}
 	for _, target := range rule.Targets.Sandboxes {
-		if !resolution.SandboxTargetPinned(target) {
+		if !resolution.EnvironmentTargetPinned(target) {
 			return Rule{}, errors.New("Sandbox target requires a UID")
 		}
 	}
@@ -56,7 +56,7 @@ func (r Rule) covers(recipient Recipient) bool {
 		return true
 	}
 	for _, target := range r.Targets.Sandboxes {
-		if resolution.SandboxTargetMatches(target, recipient.Name, recipient.UID) {
+		if resolution.EnvironmentTargetMatches(target, recipient.Name, recipient.UID) {
 			return true
 		}
 	}
