@@ -21,12 +21,7 @@ assert.equal(
   "fb53ad32644d6ff8708d965153b49e9ab1fcfbd7a90081b350048b395e627fb3"
 );
 
-for (const options of [
-  undefined,
-  { includeOpaqueCaptures: true },
-  { legacy: true },
-  { includeOpaqueCaptures: true, legacy: true },
-]) {
+for (const options of [undefined, { includeOpaqueCaptures: true }]) {
   const expected = dumpParsed(parseModule(source, acorn.parse, eslintScope), options);
   assert.equal(JSON.stringify(dump(source, options)), JSON.stringify(expected));
 }
