@@ -24,7 +24,7 @@ import { followThreadMetadata } from "../transport/thread_metadata";
 import { WatchCollection } from "../transport/watch_collection";
 import type { ThreadMetadata } from "../../app/api/app_service_pb";
 
-import { type ThreadView, selectThreadWindow, type ThreadListing } from "./client";
+import { type ThreadView, selectThreadWindow, type SessionListing } from "./client";
 import {
   OPEN_THREAD_ACTIVITY_FIELDS,
   THREAD_LIST_ACTIVITY_FIELDS,
@@ -33,7 +33,7 @@ import {
 } from "./summary_fields";
 
 /** The Thread window. Sandboxes come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
-export type ThreadsSnapshot = {
+export type SessionsSnapshot = {
   threads: ThreadView[];
   more: boolean;
   archived_count: number;
@@ -47,12 +47,12 @@ const DISABLED_CONNECTION: StreamConnection = { phase: "live", since: 0 };
 const EMPTY_HISTORICAL_OVERRIDES: ReadonlyMap<string, boolean> = new Map();
 const NOOP_SET_HISTORICAL_OVERRIDES: Dispatch<SetStateAction<Map<string, boolean>>> = () => undefined;
 
-export const THREAD_PAGE = 50;
+export const SESSION_PAGE = 50;
 const SEARCH_PAUSE_MS = 300;
 
-interface ThreadListingState {
-  listing: ThreadListing;
-  setListing: (listing: ThreadListing) => void;
+interface SessionListingState {
+  listing: SessionListing;
+  setListing: (listing: SessionListing) => void;
   /** The search box's text, which every thread list shows and edits; `listing.search` follows it
    * once typing pauses. */
   searchInput: string;
@@ -73,9 +73,9 @@ export function useSessionInventory(): SessionInventory | null {
   return useContext(SessionInventoryContext);
 }
 
-const ThreadsLiveContext = createContext<Live<ThreadsSnapshot> | null>(null);
-const ThreadListingContext = createContext<ThreadListingState | null>(null);
-const DetailedThreadListingContext = createContext<((detailed: boolean) => void) | null>(null);
+const SessionsLiveContext = createContext<Live<SessionsSnapshot> | null>(null);
+const SessionListingContext = createContext<SessionListingState | null>(null);
+const DetailedSessionListingContext = createContext<((detailed: boolean) => void) | null>(null);
 
 /** The Threads stream as one connection over its four watches. A failure that drops several (a network
  * change, an app rollout) reaches each with the same reason, which the result names once. */
@@ -119,15 +119,15 @@ function threadWatchHealth(connected: boolean, since: number | null): WatchHealt
 }
 
 /** Dispatcher watch owns membership; App metadata and History watches refresh their independent joins. */
-export function useThreadsLive(
-  listing: ThreadListing | null,
+export function useSessionsLive(
+  listing: SessionListing | null,
   openThreadId: string | null,
   detailedListing = false,
   historicalOverrides: ReadonlyMap<string, boolean> = EMPTY_HISTORICAL_OVERRIDES,
   setHistoricalOverrides: Dispatch<SetStateAction<Map<string, boolean>>> = NOOP_SET_HISTORICAL_OVERRIDES
-): Live<ThreadsSnapshot> & { inventory: readonly Session[] | null } {
+): Live<SessionsSnapshot> & { inventory: readonly Session[] | null } {
   const [inventory, setInventory] = useState<readonly Session[] | null>(null);
-  const [state, setState] = useState<Pick<Live<ThreadsSnapshot>, "snapshot" | "health">>({
+  const [state, setState] = useState<Pick<Live<SessionsSnapshot>, "snapshot" | "health">>({
     snapshot: null,
     health: null,
   });
@@ -447,14 +447,14 @@ export function useThreadsLive(
 }
 
 /** Generated watches shared by navigation and the open composer. */
-export function ThreadsLiveProvider({
+export function SessionsLiveProvider({
   openThreadId,
   children,
 }: {
   openThreadId: string | null;
   children: ReactNode;
 }): JSX.Element {
-  const [listing, setListing] = useState<ThreadListing>({ limit: THREAD_PAGE, search: null, includeArchived: false });
+  const [listing, setListing] = useState<SessionListing>({ limit: SESSION_PAGE, search: null, includeArchived: false });
   const [searchInput, setSearchInput] = useState("");
   const [detailedListing, setDetailedListing] = useState(false);
   const [historicalOverrides, setHistoricalOverrides] = useState<Map<string, boolean>>(() => new Map());
@@ -465,53 +465,55 @@ export function ThreadsLiveProvider({
     const wanted = searchInput.trim() || null;
     if (wanted === listing.search) return;
     const timer = window.setTimeout(
-      () => setListing({ ...listing, search: wanted, limit: THREAD_PAGE }),
+      () => setListing({ ...listing, search: wanted, limit: SESSION_PAGE }),
       SEARCH_PAUSE_MS
     );
     return () => window.clearTimeout(timer);
   }, [searchInput, listing]);
-  const live = useThreadsLive(listing, openThreadId, detailedListing, historicalOverrides, setHistoricalOverrides);
+  const live = useSessionsLive(listing, openThreadId, detailedListing, historicalOverrides, setHistoricalOverrides);
   const inventory = useMemo(() => ({ sessions: live.inventory, stream: live.stream }), [live.inventory, live.stream]);
   return (
-    <ThreadListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}>
-      <DetailedThreadListingContext.Provider value={setDetailedListing}>
+    <SessionListingContext.Provider value={{ listing, setListing, searchInput, setSearchInput, setHistoricalArchived }}>
+      <DetailedSessionListingContext.Provider value={setDetailedListing}>
         <SessionInventoryContext.Provider value={inventory}>
-          <ThreadsLiveContext.Provider value={live}>{children}</ThreadsLiveContext.Provider>
+          <SessionsLiveContext.Provider value={live}>{children}</SessionsLiveContext.Provider>
         </SessionInventoryContext.Provider>
-      </DetailedThreadListingContext.Provider>
-    </ThreadListingContext.Provider>
+      </DetailedSessionListingContext.Provider>
+    </SessionListingContext.Provider>
   );
 }
 
-/** Ask the shared watch for activity timestamps while a detailed Thread list is mounted. */
-export function useDetailedThreadListing(): void {
-  const setDetailed = useContext(DetailedThreadListingContext);
-  if (!setDetailed) throw new Error("A detailed Thread list requires ThreadsLiveProvider");
+/** Ask the shared watch for activity timestamps while a detailed Session list is mounted. */
+export function useDetailedSessionListing(): void {
+  const setDetailed = useContext(DetailedSessionListingContext);
+  if (!setDetailed) throw new Error("A detailed Session list requires SessionsLiveProvider");
   useEffect(() => {
     setDetailed(true);
     return () => setDetailed(false);
   }, [setDetailed]);
 }
 
-/** `ThreadsLiveProvider` for the Thread a `/sessions/:threadId` route has open. */
-export function RoutedThreadsLiveProvider({ children }: { children: ReactNode }): JSX.Element {
+/** `SessionsLiveProvider` for the Session a `/sessions/:threadId` route has open. */
+export function RoutedSessionsLiveProvider({ children }: { children: ReactNode }): JSX.Element {
   const threadRoute = useMatch("/sessions/:threadId");
   const authored = useMatch("/threads/:id");
   const [params] = useSearchParams();
   const attached = authored
     ? (params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + authored.params.id))
     : null;
-  return <ThreadsLiveProvider openThreadId={threadRoute?.params.threadId ?? attached}>{children}</ThreadsLiveProvider>;
+  return (
+    <SessionsLiveProvider openThreadId={threadRoute?.params.threadId ?? attached}>{children}</SessionsLiveProvider>
+  );
 }
 
-export function useThreadListing(): ThreadListingState {
-  const listing = useContext(ThreadListingContext);
-  if (!listing) throw new Error("The thread listing requires ThreadsLiveProvider");
+export function useSessionListing(): SessionListingState {
+  const listing = useContext(SessionListingContext);
+  if (!listing) throw new Error("The session listing requires SessionsLiveProvider");
   return listing;
 }
 
-export function useRequiredThreadsLive(): Live<ThreadsSnapshot> {
-  const live = useContext(ThreadsLiveContext);
-  if (!live) throw new Error("Thread status requires ThreadsLiveProvider");
+export function useRequiredSessionsLive(): Live<SessionsSnapshot> {
+  const live = useContext(SessionsLiveContext);
+  if (!live) throw new Error("Session status requires SessionsLiveProvider");
   return live;
 }

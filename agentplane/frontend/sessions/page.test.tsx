@@ -71,7 +71,7 @@ import {
 import { resumeSandbox } from "../sandboxes/client";
 import { historyRows, rowKey } from "./history_rows";
 import { SandboxesLiveProvider, useRequiredSandboxesLive } from "../sandboxes/live";
-import { ThreadsLiveProvider, useRequiredThreadsLive } from "./live";
+import { SessionsLiveProvider, useRequiredSessionsLive } from "./live";
 import { LocalCommands } from "./local_commands";
 import { STREAMING_CURSOR } from "../../../util/frontend/markdown";
 import { ThreadPage } from "./page";
@@ -439,11 +439,11 @@ function TestLiveProviders({ threadId, children }: { threadId: string; children:
   return (
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
-        <ThreadsLiveProvider openThreadId={threadId}>
+        <SessionsLiveProvider openThreadId={threadId}>
           <SandboxesLiveProvider>
             <WaitForInventory>{children}</WaitForInventory>
           </SandboxesLiveProvider>
-        </ThreadsLiveProvider>
+        </SessionsLiveProvider>
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -454,8 +454,8 @@ function WaitForInventory({ children }: { children: JSX.Element }): JSX.Element 
   return sandboxes === null || live.snapshot !== null ? children : null;
 }
 
-function WaitForThreadsSnapshot({ children }: { children: JSX.Element }): JSX.Element | null {
-  const live = useRequiredThreadsLive();
+function WaitForSessionsSnapshot({ children }: { children: JSX.Element }): JSX.Element | null {
+  const live = useRequiredSessionsLive();
   return live.snapshot ? children : null;
 }
 
@@ -464,11 +464,11 @@ function page(
   {
     mountKey,
     threadId = THREAD.metadata.threadId,
-    afterThreadsSnapshot = false,
+    afterSessionsSnapshot = false,
   }: {
     mountKey?: string;
     threadId?: string;
-    afterThreadsSnapshot?: boolean;
+    afterSessionsSnapshot?: boolean;
   } = {}
 ): JSX.Element {
   const sync: ThreadSync = {
@@ -485,7 +485,7 @@ function page(
   );
   return (
     <TestLiveProviders threadId={threadId}>
-      {afterThreadsSnapshot ? <WaitForThreadsSnapshot>{content}</WaitForThreadsSnapshot> : content}
+      {afterSessionsSnapshot ? <WaitForSessionsSnapshot>{content}</WaitForSessionsSnapshot> : content}
     </TestLiveProviders>
   );
 }
@@ -496,8 +496,8 @@ async function render(state?: ThreadState): Promise<HTMLDivElement> {
   return container;
 }
 
-async function renderAfterThreadsSnapshot(state?: ThreadState): Promise<HTMLDivElement> {
-  const { container } = await mountWithTopbar(page(state, { afterThreadsSnapshot: true }));
+async function renderAfterSessionsSnapshot(state?: ThreadState): Promise<HTMLDivElement> {
+  const { container } = await mountWithTopbar(page(state, { afterSessionsSnapshot: true }));
   await settleOutbox();
   return container;
 }
@@ -808,7 +808,7 @@ it.each([
 ])("formats model activity at %s as %s", async (at, expected) => {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T12:10:00Z"));
   sharedThread = { summary: { lastModelActivityAt: timestampFromDate(new Date(at)) } };
-  const container = await renderAfterThreadsSnapshot();
+  const container = await renderAfterSessionsSnapshot();
   expect(container.querySelector(".agentplane-composer-model-activity")?.textContent).toContain(expected);
 });
 
@@ -817,7 +817,7 @@ it("ignores an out-of-range model activity timestamp", () => {
 });
 
 it("shows unknown at the composer before any model-originated event", async () => {
-  const container = await renderAfterThreadsSnapshot();
+  const container = await renderAfterSessionsSnapshot();
   expect(container.querySelector(".agentplane-composer-model-activity")?.textContent).toContain("unknown");
 });
 
@@ -1286,7 +1286,7 @@ it("keeps one sandbox inventory stream mounted across thread route remounts", as
 });
 
 it("mounts the thread from the live snapshot without fetching its metadata again", async () => {
-  const container = await renderAfterThreadsSnapshot();
+  const container = await renderAfterSessionsSnapshot();
 
   expect(getThread).not.toHaveBeenCalled();
   expect(container.querySelector("textarea")).not.toBeNull();
@@ -1295,7 +1295,7 @@ it("mounts the thread from the live snapshot without fetching its metadata again
 it("fetches thread metadata when it is absent from the live snapshot", async () => {
   threadRows = [];
 
-  const container = await renderAfterThreadsSnapshot();
+  const container = await renderAfterSessionsSnapshot();
 
   expect(getThread).toHaveBeenCalledExactlyOnceWith(THREAD.metadata.threadId);
   expect(container.querySelector("textarea")).not.toBeNull();
@@ -1323,7 +1323,7 @@ it.each([
       },
     },
   };
-  const container = await renderAfterThreadsSnapshot();
+  const container = await renderAfterSessionsSnapshot();
   expect(container.textContent).toContain(`Session materialization ${label} · invalid model`);
   expect(container.textContent).not.toContain("Sandbox no longer exists");
   expect(container.textContent).toContain("composer-test · Central sampler");
@@ -1345,7 +1345,7 @@ it.each([
       },
     },
   };
-  const container = await renderAfterThreadsSnapshot(
+  const container = await renderAfterSessionsSnapshot(
     threadState({ rows: [viewState(), testItem(1, ItemKind.TOOL_CALL, { toolName: "retained-tool" })] })
   );
   expect(container.textContent).toContain(`Session materialization ${label} · invalid model`);
@@ -1355,7 +1355,7 @@ it.each([
 
 it("does not infer deletion when no exact Sandbox identity is known", async () => {
   sharedThread = { summary: { environment: undefined, attached: undefined }, session: undefined };
-  const container = await renderAfterThreadsSnapshot();
+  const container = await renderAfterSessionsSnapshot();
   expect(container.textContent).toContain("Sandbox identity unavailable");
   expect(container.textContent).not.toContain("Sandbox no longer exists");
   expect(composer(container).disabled).toBe(false);

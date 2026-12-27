@@ -48,12 +48,20 @@ export function attachedID(s: MailboxSubscription): string | undefined {
   return provider?.case === "threads" ? provider.value.threadId : undefined;
 }
 
-export function readThread(threadId: string, before?: bigint, limit = 50): Promise<ReadThreadResponse> {
-  return threads.readThread({
-    threadId,
-    limit,
-    cursor: before === undefined ? undefined : { case: "beforePosition", value: before },
-  });
+export function readThread(
+  threadId: string,
+  before?: bigint,
+  limit = 50,
+  signal?: AbortSignal
+): Promise<ReadThreadResponse> {
+  return threads.readThread(
+    {
+      threadId,
+      limit,
+      cursor: before === undefined ? undefined : { case: "beforePosition", value: before },
+    },
+    { signal }
+  );
 }
 export async function revision(threadId: string, m: Message, revision: bigint): Promise<Message | undefined> {
   return (await threads.readThreadMessage({ threadId, messageId: m.messageId, revision })).message;

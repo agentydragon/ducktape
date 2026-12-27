@@ -13,7 +13,7 @@ import { attachedHarness, harnessBehavior } from "./harness_behavior";
 import { harnessLabel } from "./model_catalog";
 import { LifecycleFailure, ResumeSandboxButton } from "../sandboxes/lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
-import { useRequiredThreadsLive } from "./live";
+import { useRequiredSessionsLive } from "./live";
 import { ChronologicalDebugProvider } from "./chronological_debug";
 import { BackToThread, useThreadAttachment } from "./authored";
 import { ThreadRenameFailure, ThreadTitle } from "./thread_title";
@@ -87,9 +87,9 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const [direct, setDirect] = useState(false);
   const showInput = attachment?.guarded === false || direct;
   const openDeliveryHistory = () => setHistorySession(threadId);
-  const threadsLive = useRequiredThreadsLive();
-  const snapshotThread = threadsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
-  const threadWindowReady = threadsLive.snapshot !== null;
+  const sessionsLive = useRequiredSessionsLive();
+  const snapshotThread = sessionsLive.snapshot?.threads.find((candidate) => candidate.metadata.threadId === threadId);
+  const threadWindowReady = sessionsLive.snapshot !== null;
   const [thread, setThread] = useState<ThreadView | null>(snapshotThread ?? null);
   const delivery = useThreadDelivery(threadId, !thread?.historical && thread?.metadata.threadId === threadId);
   const drafts = useComposerDrafts(threadId, delivery.local);
@@ -108,7 +108,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
       (!target?.name || candidate.name === target.name) &&
       candidate.uid === target?.uid
   );
-  const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(threadsLive));
+  const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(sessionsLive));
   // A failed read of the Thread; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
   const frontendConfig = useFrontendConfig();

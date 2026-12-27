@@ -42,7 +42,7 @@ export interface ThreadView {
   /** This row is retained history without a Dispatcher Session and has no runtime controls. */
   historical?: boolean;
 }
-export interface ThreadListing {
+export interface SessionListing {
   limit: number;
   search: string | null;
   includeArchived: boolean;
@@ -382,7 +382,7 @@ function validateThread(metadata: ThreadMetadata, summary: ThreadSummary): void 
 }
 
 export function selectThreadWindow(
-  listing: ThreadListing,
+  listing: SessionListing,
   openThreadId: string | null,
   sessions: readonly Session[],
   metadata: ReadonlyMap<string, ThreadMetadata>,
