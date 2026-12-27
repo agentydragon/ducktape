@@ -44,17 +44,18 @@ App, or an Action worker to keep an accepted Environment running.
 
 ## Proposed wire contract
 
-This is a compilable subset of the proposed contract. Merge additions into the current package
-and preserve existing methods, fields, reservations and CLI response shapes during rollout.
-The sketch uses the existing tags for shared fields. A new create sends `compute` with
-the legacy `template` field empty. An old server must reject that request.
-Reject inputs mixing both modes. Never let an old replica interpret omitted storage as permission
-to allocate it. Require all compute budgets, a backend, image and at least one capability.
-Reject unspecified or unknown enum values. Keep the existing `idle_suspend_after` duration.
+Use a separate v2 service. Its CreateEnvironment **always requires a fully resolved request**.
+The handler has no template client, template field, defaults path or Volume provisioning path.
+The legacy v1 service remains separate until its clients drain. Never retry a v2 call against v1.
+An old server returns UNIMPLEMENTED. The following compilable subset keeps shared field numbers
+for readability. Validate presence even for false flags, require exactly one alternative per
+storage slot and reject empty UIDs. Require explicit compute budgets, backend, digest, idle
+duration (zero disables idle suspend) and at least one capability. Empty harness and inbox
+lists mean none. Reject unspecified or unknown enum values.
 
 ```proto
 syntax = "proto3";
-package agentplane.environments.v1;
+package agentplane.environments.v2;
 
 service EnvironmentService {
   rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse);
@@ -72,7 +73,7 @@ service EnvironmentService {
 }
 
 message CreateVolumeRequest {
-  string uid = 1;                    // caller UUID, stable through retries
+  string request_id = 1;             // caller retry key, not a Volume UID
   string purpose = 2;                // Workspace or HarnessStore
   string layout = 3;                 // e.g. DirectoryTree
   string storage_class = 4;
@@ -80,7 +81,8 @@ message CreateVolumeRequest {
   string data_identity_uid = 6;      // proposed attachment restriction
 }
 message Volume {
-  CreateVolumeRequest request = 1;
+  string uid = 1;                    // server assigned
+  CreateVolumeRequest request = 2;
   string backing_state = 5;
   string environment_uid = 6;        // set while reserved, even when stopped
   bool deleting = 8;
@@ -99,16 +101,25 @@ message Compute {
   uint64 memory_bytes = 4;
   uint64 scratch_bytes = 5;
   repeated string native_harnesses = 6;  // subset of the reviewed image's capabilities
-  bool executor = 7;
+  optional bool executor = 7;
 }
 message CreateEnvironmentRequest {
   reserved 7;
   reserved "bootstrap";
-  bool wake_on_send = 10;
+  optional bool wake_on_send = 10;
   repeated string inbox_tags = 12;
   string acting_identity_uid = 17;
-  string workspace_volume_uid = 18;  // empty means scratch with compute
-  string harness_store_uid = 19;     // empty means no durable native host
+  message Scratch {}
+  message NoHarnessStore {}
+  oneof workspace {
+    string workspace_volume_uid = 18;
+    Scratch scratch = 23;
+  }
+  oneof native_storage {
+    string harness_store_uid = 19;
+    NoHarnessStore no_harness_store = 24;
+  }
+  optional uint64 idle_suspend_after_seconds = 25;
   Compute compute = 20;
   string request_id = 21;            // caller UUID for this intent
   optional string display_name = 22;
@@ -267,10 +278,15 @@ Pod or VM spec, a required state claim and an optional workspace claim. The sepa
 [command templates](../../cluster/cdk8s/agentplane/command_sandbox.py) select whole Pods.
 Split their jobs.
 
-- Publish safe recipe data for CLI, Actions and frontend discovery. A recipe fills in
-  `Compute`, suggests explicit Volume requests and can suggest Session defaults. Show the
-  expanded values and let callers edit them or submit them directly. Recipe names and
-  revisions are optional audit context. A saved request remains intelligible after a rename.
+- Optionally fetch editable examples from a separate read-only catalog before opening the
+  form. Copy concrete compute settings, Volume specs and Session suggestions into local
+  state. Show every value, allow edits and support starting from an empty form offline.
+  Create each requested Volume independently, collect its returned UID, then submit the
+  complete Environment request. Send no template ID, revision or overrides. Deleting the
+  catalog between steps has no effect on admission, retries or restart.
+- Authorize the concrete request against the authenticated principal. If X may request two
+  CPUs and asks for four, reject it even if the suggestion came from a published example.
+  Never clamp a value or infer authority from where the client obtained it.
 - Keep a server-owned renderer for each backend. It supplies trusted Runtime and sidecar
   images, security contexts, control endpoints, credential mounts, network isolation and
   guest device wiring. Accept no arbitrary Pod spec, VM spec, Secret name, host mount,
@@ -293,10 +309,10 @@ A repository grant for building tools cannot replace Runtime, a sidecar or the V
 ### Volume provisioning and attachment
 
 Build on [independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
-Disable implicit defaults for the new request shape regardless of the legacy deployment flag.
+The v2 handler never consults the legacy defaults flag.
 
-1. For each retained slot, submit `CreateVolume` with a fresh UUID, purpose, layout, class,
-   byte count and intended data Identity. Persist the UUID before sending. Admission charges
+1. For each retained slot, submit `CreateVolume` with a fresh retry key, purpose, layout, class,
+   byte count and intended data Identity. Persist the key before sending. The server assigns the Volume UID. Admission charges
    pending and retained bytes against quota. Record provisioning intent before creating the
    PVC. On a lost response, retry the exact request. Only the recorded provisioning ID can
    recover an unpinned claim. A missing or replaced pinned claim blocks use.
@@ -320,7 +336,7 @@ Disable implicit defaults for the new request shape regardless of the legacy dep
    Repair the dependency or explicitly stop and delete the Environment. Report unused
    Volumes after partial creation. Never compensate by automatically deleting their data.
 
-No Workspace means bounded scratch. No HarnessStore means no native Session persistence,
+Selecting scratch means bounded temporary storage. Selecting no HarnessStore means no native Session persistence,
 journal or seal. Require a HarnessStore for requested native harnesses. Preserve the option
 of a retained Workspace alone for builds. Keep attachments immutable for the first release.
 There is no Runtime PVC, Firecracker backend or [run-once launch script](adr_environment_bootstrap.md).
@@ -337,7 +353,7 @@ request as delegated agent work or grant a delegated Action the broker's managem
 
 | Operation          | Recommended admission rule                                                                                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create             | Grant a caller specific backends, images, resource ceilings and allowed acting Identity targets. Default agent target is self. A different Identity requires explicit authority over that UID.                 |
+| Create             | Grant a caller specific backends, images, resource ceilings and allowed acting Identity targets. Clients prefill self. A different Identity requires explicit authority over that UID.                         |
 | Allocate or attach | Check separate create and use rights, quota, purpose and the acting Identity's access to the data. Fail closed on legacy Volumes with unknown data ownership until reviewed.                                   |
 | Inspect or resume  | Retain [self-read, scoped read and explicit resume](adr_environment_rules.md#decisions), including operator-stop protection. Keep operator diagnostics separate.                                               |
 | Execute            | The effective Identity UID must equal the current acting Identity UID. Same-Identity commands are auto-approved regardless of script text. Inventory or launch authority cannot substitute for that equality.  |
@@ -366,7 +382,7 @@ the Runtime's private key into a command container.
 
 ## Receipts, commands and failures
 
-Persist a caller-generated create UUID across disconnects. Scope the receipt to the authenticated
+For both creates persist a caller-generated retry UUID across disconnects. Scope the receipt to the authenticated
 principal and method, and compare the immutable typed intent including the target and storage.
 Use the original caller for delegated retries. A new Action execution attempt cannot choose a new
 create key. Return the same UID after reply loss, even if provisioning is still pending. Conflicting
@@ -501,7 +517,7 @@ workspace_volume_uid=W, harness_store_uid=H)`. Recover UID E with K if the
    and repair the grant against that UID. Do not repeat the launch.
 3. Check the advertised configuration and call `CreateSession` with fresh Session UUID S,
    `identity.uid=X`, [SessionSpec](../proto/session.proto) placement
-   `environment_hosted.environment={name, uid:E}` during overlap, harness Codex, an
+   `environment_hosted.environment_uid=E`, harness Codex, an
    offered model and cwd under `/state/workspaces`. Supply optional Session setup here.
    Dispatcher reserves S. A lost reply uses S and the identical spec. Follow materialization
    and launch separately. A failed setup leaves E, W and H inspectable.
