@@ -27,11 +27,12 @@ func (p Provider) Run(ctx context.Context, timeout time.Duration) error {
 
 // Reading a revision never requires copying Markdown into a mailbox.
 type change struct {
-	ThreadID  string `json:"thread_id"`
-	MessageID string `json:"message_id"`
-	Number    int64  `json:"change"`
-	Revision  int64  `json:"revision"`
-	Kind      string `json:"kind"`
+	ThreadID         string `json:"thread_id"`
+	MessageID        string `json:"message_id,omitempty"`
+	Number           int64  `json:"change"`
+	Revision         int64  `json:"revision,omitempty"`
+	LifecycleVersion int64  `json:"lifecycle_version,omitempty"`
+	Kind             string `json:"kind"`
 }
 
 func (p Provider) prepare(ctx context.Context, _ string, w *pb.ProviderSubscription) (notificationprovider.Follow, error) {
@@ -55,7 +56,35 @@ func (p Provider) prepare(ctx context.Context, _ string, w *pb.ProviderSubscript
 		return nil, notificationprovider.ErrDenied
 	}
 	return func(ctx context.Context) error {
-		for cursor < head {
+		version := window.DeliveredVersion
+		advance := func() error {
+			return q.AdvanceDelivery(ctx, sqlcdb.AdvanceDeliveryParams{SubscriptionID: w.SubscriptionId, ThreadID: thread.ThreadId, AfterChange: cursor, LifecycleVersion: version})
+		}
+		for cursor < head || version < window.LifecycleVersion {
+			// A transition follows its message prefix, before the next revision.
+			if version < window.LifecycleVersion {
+				event, err := q.DeliveryTransition(ctx, sqlcdb.DeliveryTransitionParams{ThreadID: thread.ThreadId, LifecycleVersion: version + 1, AgentName: w.Identity.GetName(), AgentUID: w.Identity.GetUid()})
+				if err != nil {
+					return err
+				}
+				if event.AfterChange <= cursor {
+					version++
+					if event.AfterChange >= thread.AfterChange {
+						kind := "thread_reopened"
+						if event.Closed {
+							kind = "thread_closed"
+						}
+						c := change{ThreadID: thread.ThreadId, Number: event.AfterChange, LifecycleVersion: version, Kind: kind}
+						if err := p.publish(ctx, w.SubscriptionId, c); err != nil {
+							return err
+						}
+					}
+					if err := advance(); err != nil {
+						return err
+					}
+					continue
+				}
+			}
 			// Recheck membership before each send, including during catch-up. Do not
 			// hold a connection over an RPC; overlapping workers use the same event key.
 			row, err := q.DeliveryChange(ctx, sqlcdb.DeliveryChangeParams{
@@ -70,26 +99,31 @@ func (p Provider) prepare(ctx context.Context, _ string, w *pb.ProviderSubscript
 					return err
 				}
 			}
-			if err := q.AdvanceDelivery(ctx, w.SubscriptionId, row.ThreadID, row.ChangeNo); err != nil {
+			cursor = row.ChangeNo
+			if err := advance(); err != nil {
 				return err
 			}
-			cursor = row.ChangeNo
 		}
 		return nil
 	}, nil
 }
 
 func (p Provider) publish(ctx context.Context, sub string, c change) error {
-	c.Kind = "message_posted"
-	if c.Revision > 1 {
-		c.Kind = "message_edited"
+	key := fmt.Sprintf("thread:%s:%d", c.ThreadID, c.Number)
+	if c.LifecycleVersion != 0 {
+		key = fmt.Sprintf("thread:%s:lifecycle:%d", c.ThreadID, c.LifecycleVersion)
+	} else {
+		c.Kind = "message_posted"
+		if c.Revision > 1 {
+			c.Kind = "message_edited"
+		}
 	}
 	payload, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
 	results, err := p.Client.Deliver(ctx, &pb.DeliverProviderObservationRequest{
-		Provider: "threads", SourceEventKey: fmt.Sprintf("thread:%s:%d", c.ThreadID, c.Number),
+		Provider: "threads", SourceEventKey: key,
 		Payload: payload, SubscriptionIds: []string{sub},
 	})
 	if err != nil {

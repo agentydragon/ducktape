@@ -97,6 +97,26 @@ func TestReplay(t *testing.T) {
 	if len(r.seen) != 3 || !proto.Equal(r.seen[0], r.seen[1]) || r.seen[2].SourceEventKey != "thread:"+id+":3" || !bytes.Contains(r.seen[2].Payload, []byte("message_edited")) || bytes.Contains(r.seen[2].Payload, []byte("private")) {
 		t.Fatalf("observations: %v", r.seen)
 	}
+	r.seen = nil
+	for version, closed := range []bool{true, false} {
+		if err := s.SetClosed(ctx, &threadpb.SetThreadClosedRequest{ThreadId: id, Closed: proto.Bool(closed), ExpectedLifecycleVersion: int64(version)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Write(ctx, op, store.Mutation{ThreadID: id, Key: "reopened", Body: "after reopen"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); !errors.Is(err, lost) {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(r.seen) != 4 || !proto.Equal(r.seen[0], r.seen[1]) || !bytes.Contains(r.seen[1].Payload, []byte("thread_closed")) || !bytes.Contains(r.seen[2].Payload, []byte("thread_reopened")) || r.seen[1].SourceEventKey == r.seen[2].SourceEventKey || r.seen[3].SourceEventKey != "thread:"+id+":4" {
+		t.Fatalf("transition replay: %v", r.seen)
+	}
 	w.Identity = &identitypb.Identity{Uid: agent.Uid}
 	if _, err := s.Write(ctx, op, store.Mutation{ThreadID: id, Key: "later", Body: "new post"}); err != nil {
 		t.Fatal(err)
@@ -109,7 +129,7 @@ func TestReplay(t *testing.T) {
 	if err := s.Revoke(ctx, &threadpb.RevokeParticipantRequest{ThreadId: id, Agent: w.Identity}); err != nil {
 		t.Fatal(err)
 	}
-	if err := follow(ctx); err == nil || len(r.seen) != 3 {
+	if err := follow(ctx); err == nil || len(r.seen) != 4 {
 		t.Fatalf("revoked after preparation: %v, observations: %v", err, r.seen)
 	}
 	if err := run(); !errors.Is(err, notificationprovider.ErrDenied) {

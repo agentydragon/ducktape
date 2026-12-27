@@ -18,9 +18,10 @@ WITH visible AS (
     SELECT t.thread_id, COALESCE(r.recorded_at, t.created_at) AS updated_at
     FROM thread t
     LEFT JOIN revision r ON r.thread_id = t.thread_id AND r.change_no = t.last_change
-    WHERE sqlc.arg(is_operator)::boolean OR
+    WHERE (sqlc.arg(include_closed)::boolean OR t.closed_at IS NULL)
+      AND (sqlc.arg(is_operator)::boolean OR
           (NOT t.revoked AND t.agent_uid = sqlc.arg(agent_uid)::text
-               AND (sqlc.arg(agent_name)::text = '' OR t.agent_name = sqlc.arg(agent_name)::text))
+               AND (sqlc.arg(agent_name)::text = '' OR t.agent_name = sqlc.arg(agent_name)::text)))
 )
 SELECT sqlc.embed(t), v.updated_at::timestamptz AS last_activity_at FROM thread t JOIN visible v USING (thread_id)
 WHERE sqlc.arg(after_id)::text = '' OR
@@ -75,3 +76,13 @@ UPDATE thread SET last_change = last_change + 1 WHERE thread_id = $1;
 INSERT INTO revision (thread_id, change_no, message_id, position, revision, by_agent, request_key, body)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
+
+-- name: SetThreadClosed :exec
+WITH changed AS (
+    UPDATE thread AS t SET closed_at = CASE WHEN sqlc.arg(closed)::boolean THEN clock_timestamp() END,
+        lifecycle_version = t.lifecycle_version + 1
+    WHERE t.thread_id = sqlc.arg(thread_id)
+    RETURNING t.thread_id, t.lifecycle_version, t.last_change
+)
+INSERT INTO thread_transition (thread_id, lifecycle_version, after_change, closed)
+SELECT c.thread_id, c.lifecycle_version, c.last_change, sqlc.arg(closed)::boolean FROM changed c;

@@ -197,6 +197,45 @@ func TestAuthoredThread(t *testing.T) {
 		t.Fatalf("browser checkpoint: %v %v", snapshot, err)
 	}
 	window(id, "")
+	closeReq := &pb.SetThreadClosedRequest{ThreadId: id, Closed: proto.Bool(true)}
+	if _, err := actions.SetThreadClosed(asAgent, closeReq); err == nil {
+		t.Fatal("agent closed Thread")
+	}
+	for range 2 {
+		if _, err := app.SetThreadClosed(ctx, closeReq); err != nil {
+			t.Fatal(err)
+		}
+	}
+	window(newer, id)
+	if snapshot, err := observer.Recv(); err != nil || snapshot.Thread.GetClosedAt() == nil || snapshot.Thread.LastChange != 3 || snapshot.Thread.LifecycleVersion != 1 {
+		t.Fatalf("closed checkpoint: %v %v", snapshot, err)
+	}
+	if all, err := app.ListThreads(ctx, &pb.ListThreadsRequest{IncludeClosed: true, Limit: 1}); err != nil || len(all.Threads) != 1 || all.Threads[0].ClosedAt == nil {
+		t.Fatalf("include closed: %v %v", all, err)
+	}
+	if retry, err := actions.PostThreadMessage(asAgent, post); err != nil || !proto.Equal(retry, first) {
+		t.Fatalf("receipt after close: %v %v", retry, err)
+	}
+	reply := &pb.PostThreadMessageRequest{ThreadId: id, Body: "late reply", IdempotencyKey: "late"}
+	if _, err := actions.PostThreadMessage(asAgent, reply); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("late reply: %v", err)
+	}
+	if _, err := app.EditThreadMessage(ctx, &pb.EditThreadMessageRequest{ThreadId: id, MessageId: second.Message.MessageId, ExpectedRevision: 1, Body: "late edit", IdempotencyKey: "late-edit"}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("late edit: %v", err)
+	}
+	if history, err := actions.ReadThread(asAgent, &pb.ReadThreadRequest{ThreadId: id}); err != nil || len(history.Messages) != 2 || history.Thread.ClosedAt == nil {
+		t.Fatalf("closed history %v %v", history, err)
+	}
+	if _, err := app.SetThreadClosed(ctx, &pb.SetThreadClosedRequest{ThreadId: id, Closed: proto.Bool(false), ExpectedLifecycleVersion: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SetThreadClosed(ctx, closeReq); status.Code(err) != codes.Aborted {
+		t.Fatalf("stale close: %v", err)
+	}
+	window(id, newer)
+	if snapshot, err := observer.Recv(); err != nil || snapshot.Thread.GetClosedAt() != nil || snapshot.Thread.GetLifecycleVersion() != 2 {
+		t.Fatalf("reopened checkpoint: %v %v", snapshot, err)
+	}
 	if _, err := app.RevokeParticipant(ctx, &pb.RevokeParticipantRequest{ThreadId: id, Agent: agent}); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +296,7 @@ func TestThreadAgentUID(t *testing.T) {
 	if err != nil || !proto.Equal(first.GetAgent(), agent) {
 		t.Fatalf("attribution: %v %v", first, err)
 	}
-	list, err := s.Store.List(ctx, member, "", 10)
+	list, err := s.Store.List(ctx, member, "", 10, false)
 	if err != nil || len(list.Threads) != 1 || list.Threads[0].ThreadId != id {
 		t.Fatalf("membership: %v %v", list, err)
 	}
@@ -276,7 +315,7 @@ func TestThreadAgentUID(t *testing.T) {
 			t.Fatalf("conflicting revocation %v: %v", ref, err)
 		}
 		p := store.Participant{Agent: ref}
-		if visible, err := s.Store.List(ctx, p, "", 10); err != nil || len(visible.Threads) != 0 {
+		if visible, err := s.Store.List(ctx, p, "", 10, false); err != nil || len(visible.Threads) != 0 {
 			t.Fatalf("list by %v: %v %v", ref, visible, err)
 		}
 		if _, err := s.Store.Read(ctx, p, &pb.ReadThreadRequest{ThreadId: id}); status.Code(failure(err)) != codes.NotFound {

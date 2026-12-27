@@ -17,6 +17,10 @@ service ThreadService {
   rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
+  // Operator-only. Does not change attached Sessions or message numbering.
+  rpc SetThreadClosed(SetThreadClosedRequest) returns (SetThreadClosedResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
   rpc RevokeParticipant(RevokeParticipantRequest) returns (RevokeParticipantResponse);
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -70,6 +74,9 @@ message Thread {
   google.protobuf.Timestamp created_at = 5;
   // Timestamp of the latest post or edit, or creation for an empty Thread.
   google.protobuf.Timestamp last_activity_at = 6;
+  google.protobuf.Timestamp closed_at = 7;
+  // Changes on Close and Reopen, independently of last_change.
+  int64 lifecycle_version = 8;
 }
 
 message Message {
@@ -97,16 +104,25 @@ message RevokeParticipantRequest {
   agentplane.proto.Identity agent = 2;
 }
 message RevokeParticipantResponse {}
+message SetThreadClosedRequest {
+  string thread_id = 1;
+  optional bool closed = 2;
+  int64 expected_lifecycle_version = 3;
+}
+message SetThreadClosedResponse {}
+
 message ListThreadsRequest {
   // Exclusive thread ID. Threads are ordered by latest post or edit (creation if empty), then UUID, both descending.
   string after_thread_id = 1;
   int32 limit = 2;
+  bool include_closed = 3;
 }
 message ListThreadsResponse { repeated Thread threads = 1; }
 
 message WatchThreadsRequest {
   // Number of most recent Threads to follow. Zero selects 20.
   int32 limit = 1;
+  bool include_closed = 2;
 }
 
 // Each connection opens with upserts then caught_up, even for an empty window.
