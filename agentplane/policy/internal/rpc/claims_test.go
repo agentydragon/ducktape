@@ -107,7 +107,9 @@ func TestRegisterRefusesStaleIncarnationsAndRepeatsAreIdempotent(t *testing.T) {
 	wantCode(t, "register on an unknown name", register("nobody", uid), codes.NotFound)
 	wantCode(t, "register with a malformed UID", register("agent", "not-a-uuid"), codes.InvalidArgument)
 	f.claim(t, ClaimOwnerSandbox, identity, "k")
-	f.claim(t, ClaimOwnerSandbox, identity, "k")
+	if err := register("", uid); err != nil {
+		t.Fatalf("UID-only retry: %v", err)
+	}
 	f.release(t, ClaimOwnerSandbox, identity, "k")
 	f.release(t, ClaimOwnerSandbox, identity, "k")
 	f.deleteIdentity(t, identity)
@@ -191,15 +193,21 @@ func TestSyncReleasesStraysAndReportsDeadIncarnations(t *testing.T) {
 	if err := stream.Send(&policypb.SyncIdentityClaimsRequest{Claims: []*policypb.IdentityClaim{owner(live, liveUID, "kept")}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(&policypb.SyncIdentityClaimsRequest{Claims: []*policypb.IdentityClaim{owner(live, liveUID, "added"), owner(gone, staleUID, "dead")}, Last: true}); err != nil {
+	if err := stream.Send(&policypb.SyncIdentityClaimsRequest{Claims: []*policypb.IdentityClaim{
+		{IdentityUid: liveUID, ClaimKey: "added"},
+		owner(gone, staleUID, "dead"),
+		{IdentityUid: staleUID, ClaimKey: "dead-uid"},
+		{IdentityUid: liveUID, IdentityName: "wrong", ClaimKey: "wrong-name"},
+	}, Last: true}); err != nil {
 		t.Fatal(err)
 	}
 	response, err := stream.CloseAndRecv()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := response.GetGone(); len(got) != 1 || got[0].GetIdentityUid() != staleUID || got[0].GetClaimKey() != "dead" || got[0].GetIdentityName() != "gone-soon" {
-		t.Fatalf("gone = %v, want the claim on the deleted incarnation", got)
+	if got := response.GetGone(); len(got) != 3 || got[0].GetIdentityUid() != staleUID || got[0].GetClaimKey() != "dead" || got[0].GetIdentityName() != "gone-soon" ||
+		got[1].GetIdentityUid() != staleUID || got[1].GetClaimKey() != "dead-uid" || got[2].GetClaimKey() != "wrong-name" {
+		t.Fatalf("gone = %v, want both stale claims and the mismatched name", got)
 	}
 	err = f.tryDelete(t, live, true)
 	want := []string{"ConnectionClaim/not-this-kind", "SessionClaim/added", "SessionClaim/kept"}

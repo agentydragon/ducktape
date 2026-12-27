@@ -39,7 +39,7 @@ func refusalViolations(err error) []string {
 type environmentRecord struct {
 	namespace, name, uid string
 	// identity is the Identity the Sandbox acts as; empty when it names none.
-	identity string
+	identity, identityUID string
 }
 
 // testEnvironments is EnvironmentService's GetEnvironment over the Sandboxes a test records.
@@ -91,6 +91,9 @@ func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmen
 	descriptor := &environmentpb.EnvironmentDescriptor{Name: key.Name, Uid: uid, ObservedState: &environmentpb.EnvironmentObservedState{}}
 	if environment.identity != "" {
 		descriptor.IdentityName = proto.String(environment.identity)
+		if environment.identityUID != "" {
+			descriptor.IdentityUid = proto.String(environment.identityUID)
+		}
 	}
 	if requested, deleting := e.deleting[key]; deleting {
 		descriptor.ObservedState.DeletionRequestedAt = timestamppb.New(requested)

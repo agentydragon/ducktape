@@ -53,18 +53,18 @@ func refuseWhileClaimed(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
 	return nil
 }
 
-// shareLive locks the live Identity name with UID uid against deletion until tx ends, reporting whether there is one.
+// shareLive checks any supplied name under the same lock that protects the UID from deletion.
 // Delete and Withdraw lock the row for update before they read the claims, so a claim written under this lock either
 // precedes that read, which then refuses, or follows the deletion, which this then does not find.
 func shareLive(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) (bool, error) {
-	_, err := sqlcdb.New(tx).LockClaimOwner(ctx, uid, name)
+	liveName, err := sqlcdb.New(tx).LockClaimOwner(ctx, uid)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("lock Identity: %w", err)
 	}
-	return true, nil
+	return name == "" || name == liveName, nil
 }
 
 // insertClaim records the claim; one already there stays as it is. Its time is the insert's, not the transaction's
