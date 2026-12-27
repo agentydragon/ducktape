@@ -1873,6 +1873,10 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
         | .pattern (.identifier id) =>
           let target ← linkedIdentifierTarget cx ⟨true, false⟩ id
           pure ([.decl .const source value], .expr (.assign target key))
+        | .pattern (.member m) =>
+          -- Keep both expressions in the per-key assignment, outside the body's lexical scope.
+          let (base, property) ← linkedMember cx.privates (linkedExpr cx true (.fixed "")) m
+          pure ([.decl .const source value], .expr (.assign (.member base property) key))
         | .pattern _ => throw "unsupported for-in assignment target"
       let body ← linkedStatement cx blockScope body
       let nextKey := Expr.seq (.prim .checkForInKeys [.var source, .var table])

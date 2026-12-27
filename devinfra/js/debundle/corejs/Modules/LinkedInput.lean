@@ -443,6 +443,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       -- before lowering its per-key assignment, even if no keys are visited.
       | .forIn (.pattern (.identifier id)) _ body =>
           id.binding == some .module && declaring.contains id.name && (ESTree.Scan.varNames body).isEmpty
+      | .forIn (.pattern (.member _)) _ body => (ESTree.Scan.varNames body).isEmpty
       -- Module vars declared directly in the protected block have the same
       -- binder as in a standalone block. In particular do not admit a var
       -- initializer inside a catch: its parameter can shadow the hoisted name.
