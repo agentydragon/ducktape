@@ -148,6 +148,41 @@ test("retain a for-in whose nested var initializer writes a catch parameter", ()
   assert.equal(strictRefusal(args).reference.reason, "opaque code");
 });
 
+test("for-in reads its source once before assigning the existing key outside the body scope", () => {
+  check(
+    `const trace = [];
+     let key = { a: 1, b: 2 };
+     const read = () => key;
+     for (key in (trace.push("source"), key)) {
+       const key = "local";
+       trace.push(key, read());
+     }
+     export { trace, key };`,
+    [0],
+    { trace: ["source", "local", "a", "local", "b"], key: "b" }
+  );
+});
+
+test("for-in assigns a constant only when enumeration produces a key", () => {
+  const source = (src) => `const src = ${src}; const key = "before"; for (key in src) {} export { key };`;
+  check(source("{}"), [0], { key: "before" });
+  const args = stage(source("{ a: 1 }"), [0]);
+  assert.deepEqual(observeModule(args[0]), { output: "", error: "TypeError" });
+  assert.equal(strictRefusal(args).reference.cause, "engine_error");
+});
+
+test("refuse to separate a for-in assignment from its writable binding", () => {
+  const args = stage('let key = ""; for (key in { a: 1 }) {} export { key };', [0]);
+  assert.deepEqual(observeModule(args[0]).exports, { key: "a" });
+  assert.match(strictRefusal(args).reason, /assignment to imported binding key/);
+});
+
+test("retain a for-in assignment to an unresolved identifier", () => {
+  const args = stage("const src = { a: 1 }; for (missing in src) {}", [0]);
+  assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+});
+
 test("a for-in key can be reassigned only with a mutable binding", () => {
   const source = (kind) => `const src = { a: 1 };
     let seen = "";

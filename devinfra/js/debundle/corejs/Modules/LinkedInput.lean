@@ -439,6 +439,10 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       -- for a single uninitialized identifier and assigns it only on a key.
       | .for_ (some (.variable { kind := .var, .. })) _ _ body
       | .forIn (.variable { kind := .var, .. }) _ body => simpleBlockVars body
+      -- An assignment head declares nothing. Require a local module binding
+      -- before lowering its per-key assignment, even if no keys are visited.
+      | .forIn (.pattern (.identifier id)) _ body =>
+          id.binding == some .module && declaring.contains id.name && (ESTree.Scan.varNames body).isEmpty
       -- Module vars declared directly in the protected block have the same
       -- binder as in a standalone block. In particular do not admit a var
       -- initializer inside a catch: its parameter can shadow the hoisted name.
