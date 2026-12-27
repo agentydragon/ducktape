@@ -195,11 +195,12 @@ private def segment (root : ready.region = 0) : Nat → (k : Known ps ready pre)
         | some x, some y => segment root gas k' x y (false, false) count pending
         | _, _ => throw (refuse x y .work)
       let grown (x : Side k us) (y : Side k vs) (count : Nat × Nat) (pending : Std.HashSet Nat) :=
-        let go := segment root gas k x y stuck count pending
+        -- Defer the recursive call: successful synchronization skips the remaining search.
+        let go (_ : Unit) := segment root gas k x y stuck count pending
         if pending.isEmpty then match synchronize root k still x y with
           | .ok found => .ok found
-          | .error _ => go
-        else go
+          | .error _ => go ()
+        else go ()
       if stuck.1 && stuck.2 then
         if count = (0, 0) then throw (refuse x y .order)
         else (synchronize root k still x y).mapError fun why =>
