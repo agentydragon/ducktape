@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { FAMILIES, FAMILY_SAMPLES, generateProgram, renderProgram } from "./gen/index.mjs";
-import { featuresOf, parseModule } from "../debug/inventory/syntax_inventory.mjs";
+import { featuresOf, parseModule } from "../estree/inventory/syntax_inventory.mjs";
 
 const option = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);

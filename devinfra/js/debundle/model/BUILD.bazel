@@ -960,7 +960,7 @@ js_test(
     name = "gen_validity_test",
     size = "medium",
     data = [
-        "//devinfra/js/debundle/debug/inventory:syntax_inventory",
+        "//devinfra/js/debundle/estree/inventory:syntax_inventory",
         "//devinfra/js/debundle/model/gen:program_generator",
     ],
     entry_point = "gen_validity_test.mjs",
