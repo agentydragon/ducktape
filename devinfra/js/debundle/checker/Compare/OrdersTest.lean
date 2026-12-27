@@ -71,6 +71,14 @@ public def main : IO Unit := do
       (conflict.explain toString).contains "runs 2 before 1" &&
       (conflict.explain toString).contains "host function external" do
     throw (IO.userError (conflict.explain toString))
+  -- Do not run past a primitive world call to explain a later read in
+  -- the same statement using the host answers from before the call.
+  let random := Expr.call (.host IntrinsicName.mathRandom) []
+  let nested := const "stop" (host [random, .prim (.globalRef "Object") []])
+  let .error stopped ← result [.ecmascript] [counter, set "calls" (.num 1), set "calls" (.num 2), nested] [0, 2, 1, 3]
+    | throw (IO.userError "accepted reordered writes before a primitive call")
+  unless stopped.left.any (fun s => s.obstacle matches .unknown (.world "host function %Math.random% is called") true) do
+    throw (IO.userError (stopped.explain toString))
   check "read before the write" .memory [counter, set "calls" (.num 1), const "seen" (.var "calls")] [0, 2, 1]
   let bound := Stmt.decl .const "n" (.num 2)
   let index := Stmt.decl .var "i" (.num 5)

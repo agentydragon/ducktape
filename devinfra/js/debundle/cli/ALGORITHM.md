@@ -243,7 +243,8 @@ order has already run. `units` maps every ID to its source, and `candidateOrder`
 For each stop, the checker runs the statement once to help explain the refusal. If this probe encounters
 an unknown operation, `probe.reason` describes it. `probe.hostPromises` is true when the probe can consult
 the spec's promised reads and `typeof` answers. After an unknown effect may have changed the host, the
-checker and probe both stop using those answers. If the probe finds no specific unknown operation,
+checker and probe both stop using those answers. Within one statement, the probe stops at a call to
+the host before consulting any later answers. If the probe finds no specific unknown operation,
 the stop has `obstacle: "unsummarized"` instead. A probe can stop **after** the orders already disagree:
 look at `why` and `swapped` first and use `missingHostLines` for possible additions to the spec.
 
