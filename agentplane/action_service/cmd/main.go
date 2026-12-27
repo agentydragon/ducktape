@@ -300,6 +300,8 @@ func serviceExecutors(
 // Discover once per startup, before publishing the immutable Action catalog.
 // Reflection uses the Action Service SVID. The connection cannot execute Actions;
 // invocation still selects and authenticates the request's admitted profile.
+// TODO: During a rollout, an Action may reach a replica serving a different API
+// than the catalog describes. Execution is not pinned to the reflected revision.
 func discoverAPIs(ctx context.Context, c config) map[protoreflect.FullName]protoreflect.ServiceDescriptor {
 	settings := c.settings
 	needs := c.delegatedPeerRequirements()
