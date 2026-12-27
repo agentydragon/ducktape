@@ -191,6 +191,11 @@ private def checkBinaryRealmGuards : IO Unit := do
     ("BigInt remainder by zero", BinOp.mod, Val.bigint 42, Val.bigint 0, true),
     ("BigInt negative exponent", BinOp.exp, Val.bigint 2, Val.bigint (-1), true),
     ("BigInt unsigned right shift", BinOp.ushr, Val.bigint 42, Val.bigint 0, true),
+    ("BigInt plus Number", BinOp.add, Val.bigint 42, Val.num 1, true),
+    ("Number minus BigInt", BinOp.sub, Val.num 1, Val.bigint 42, true),
+    ("BigInt equality with Number", BinOp.eq, Val.bigint 42, Val.num 42, false),
+    ("BigInt ordering with Number", BinOp.lt, Val.bigint 42, Val.num 43, false),
+    ("BigInt string concatenation", BinOp.add, Val.bigint 42, Val.str "x", false),
     ("BigInt positive exponent", BinOp.exp, Val.bigint 2, Val.bigint 3, false),
     ("BigInt division by nonzero", BinOp.div, Val.bigint 42, Val.bigint 2, false),
   ]
@@ -198,6 +203,10 @@ private def checkBinaryRealmGuards : IO Unit := do
     unless CoreJS.binaryUsesRealm op left right == expected &&
         Footprint.plainOperands op left right == !expected do
       throw (IO.userError s!"runtime/checker binary realm guard disagrees for {name}")
+  let host := Val.host IntrinsicName.mathRandom
+  unless !CoreJS.binaryUsesRealm BinOp.add (Val.bigint 42) host &&
+      !Footprint.plainOperands BinOp.add (Val.bigint 42) host do
+    throw (IO.userError "BigInt plus host entered the realm-dependent plain-operand path")
 
 public def main : IO Unit := do
   checkSymbolIdentity
