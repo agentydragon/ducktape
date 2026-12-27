@@ -16,21 +16,14 @@ import (
 
 const placementUIDsName = "session_placement_uids"
 
-// New admissions already store UID placements. Incarnation changes read and write
-// configuration under this same Session row lock. Page before locking so a busy
-// Session counts towards the limit and the Runner revisits it on another pass.
+// New admissions and incarnation changes cannot turn UID placements back into
+// nested ones. Read without locks so busy current Sessions never force a retry.
 func placementUIDs(limit int) background.Batch[string] {
 	return func(ctx context.Context, tx *sql.Tx, after *string) (background.Step[string], error) {
 		var step background.Step[string]
 		rows, err := tx.QueryContext(ctx, `
-			WITH page AS MATERIALIZED (
-				SELECT id FROM sampler_session WHERE $1::varchar IS NULL OR id > $1 ORDER BY id LIMIT $2
-			), locked AS (
-				SELECT s.id, s.configuration FROM sampler_session s JOIN page USING (id)
-				FOR UPDATE OF s SKIP LOCKED
-			)
-			SELECT page.id, locked.id IS NOT NULL, locked.configuration
-			FROM page LEFT JOIN locked USING (id) ORDER BY page.id`, after, limit)
+			SELECT id, configuration FROM sampler_session
+			WHERE $1::varchar IS NULL OR id > $1 ORDER BY id LIMIT $2`, after, limit)
 		if err != nil {
 			return step, err
 		}
@@ -43,16 +36,11 @@ func placementUIDs(limit int) background.Batch[string] {
 		var size int
 		for rows.Next() {
 			var id string
-			var locked bool
 			var stored []byte
-			if err := rows.Scan(&id, &locked, &stored); err != nil {
+			if err := rows.Scan(&id, &stored); err != nil {
 				return step, err
 			}
 			step.Next = &id
-			if !locked {
-				step.Skipped++
-				continue
-			}
 			wire, err := migratePlacement(id, stored)
 			if err != nil {
 				return step, err
@@ -69,13 +57,25 @@ func placementUIDs(limit int) background.Batch[string] {
 			return step, err
 		}
 		for _, u := range updates {
-			result, err := tx.ExecContext(ctx, `UPDATE sampler_session SET configuration=$3
-				WHERE id=$1 AND configuration=$2`, u.id, u.before, u.after)
+			// Lock only an unchanged candidate. If a writer holds the row or
+			// replaced its configuration, re-read it on the next pass.
+			result, err := tx.ExecContext(ctx, `
+				WITH candidate AS (
+					SELECT id FROM sampler_session
+					WHERE id=$1 AND configuration=$2 FOR UPDATE SKIP LOCKED
+				)
+				UPDATE sampler_session s SET configuration=$3
+				FROM candidate WHERE s.id=candidate.id`, u.id, u.before, u.after)
 			if err != nil {
 				return step, err
 			}
-			if n, err := result.RowsAffected(); err != nil || n != 1 {
-				return step, errors.New("sampler configuration changed during placement migration")
+			n, err := result.RowsAffected()
+			if err != nil {
+				return step, err
+			}
+			if n == 0 {
+				step.Skipped++
+				continue
 			}
 			step.Rows++
 		}
