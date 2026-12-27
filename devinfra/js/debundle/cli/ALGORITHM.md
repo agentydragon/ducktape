@@ -77,6 +77,10 @@ object it visits. A getter runs with the original receiver as `this`. Its reads,
 count toward the summary. This includes the built-in `RegExp.prototype.source` getter: its body reads
 the receiver's matcher data with the runtime's slot operation. An own property or replacement accessor
 still wins at lookup. The same lookup tracks property presence for `in` and method lookup for `instanceof`.
+A call of the built-in `Object.defineProperty` checks descriptor fields in order through the same lookup,
+including inherited getters. Accessor functions are checked for callability without calling them. The
+checker tracks successful writes to local objects with boolean flags and declines unsupported conversions
+and realm-dependent errors.
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. Creating a property by
 assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.

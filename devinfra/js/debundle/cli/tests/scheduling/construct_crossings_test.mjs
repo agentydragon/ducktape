@@ -132,3 +132,36 @@ test("for-in visits inherited keys in order and observes shadowing", () => {
   compare(setup, loop, "1", "seen.keys", expected, expected, true);
   compare(setup, loop, "delete src.a", "seen.keys", value(true, "acb"), value(true, "cab"));
 });
+
+test("export helper installs lazy getters through a captured defineProperty", () => {
+  const setup = [
+    "const define = Object.defineProperty;",
+    "const install = (out, table) => { for (var k in table) define(out, k, { get: table[k], enumerable: true }); };",
+    "const out = {};",
+  ];
+  const statement = "install(out, { x: () => moved });";
+  const expected = value(1, true);
+  compare(setup, statement, "1", '"x" in out', expected, expected, true, standardBuiltins);
+  compare(setup, statement, '"x" in out', '"x" in out', value(true, true), value(false, true), false, standardBuiltins);
+});
+
+test("defineProperty reads inherited descriptor fields before writing", () => {
+  const setup = ["const out = {};", "const base = { value: 1 };", "const desc = { __proto__: base };"];
+  const statement = 'Object.defineProperty(out, "x", desc);';
+  const expected = value(1, 1);
+  compare(setup, statement, "1", "out.x", expected, expected, true, standardBuiltins);
+  compare(setup, statement, "base.value = 2", "out.x", value(2, 1), value(2, 2), false, standardBuiltins);
+});
+
+test("a captureStackTrace feature test observes the host constructor", () => {
+  compare(
+    [],
+    'const supported = "captureStackTrace" in Error;',
+    "delete Error.captureStackTrace",
+    "supported",
+    value(true, true),
+    value(true, false),
+    false,
+    standardBuiltins
+  );
+});

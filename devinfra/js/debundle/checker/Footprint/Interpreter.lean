@@ -541,6 +541,8 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
         · split <;> first | exact blind_pure _ | exact blind_throw _
         · exact blind_pure _
       return (← give? value).cast fun _ _ _ _ => rfl
+    | .primArgs .defineProperty, .vals vs => do
+      return (← give? (← defineProperty? n call vs)).cast fun _ _ _ _ => rfl
     | .primArgs .forInKeys, .vals [.obj a] => do
       return (← give? (← forInKeys? a)).cast fun _ _ _ _ => rfl
     | .primArgs .checkForInKeys, .vals [.obj a, .obj table] => do
@@ -745,6 +747,10 @@ private def call? (answers : Answers) : (n : Nat) → Calls n
             simp only [suspendingLocalCall, ok.1.2, Bool.false_eq_true, ↓reduceIte, ordinaryCallBody]⟩
         else failure
       | _, _ => failure
+  | n+1, _, .host Object.definePropertyHandle, _, args => do
+    tick
+    return (← (← defineProperty? n (call? answers n) args).lift?).cast fun _ _ _ _ _ => by
+      rw [Machine.call]; rfl
   | n+1, _, .host name, this, args => do
     tick
     (← callIntrinsic? n name this args).lift?
