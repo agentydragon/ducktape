@@ -37,6 +37,13 @@ unsent input. One option is to leave legacy records untouched and offer an expli
 decision. Confirm the intended retention at logout as part of that choice. Verify same-account
 cross-tab recovery, an account switch with the same Session, and a lost reply during a transition.
 
+## Preview the impact of changing an Identity's grants
+
+Before confirming a grant or revocation, list the Sandboxes sharing that Identity UID.
+Show which policy sets the Identity would gain or lose and which it would retain through
+other bindings. For example, if two bindings grant the same policy set, revoking one
+should show the remaining binding and its expiry.
+
 ## Thread tool schemas generated from their implementations
 
 `sessions/shell_calls.ts` mirrors Claude Code's
