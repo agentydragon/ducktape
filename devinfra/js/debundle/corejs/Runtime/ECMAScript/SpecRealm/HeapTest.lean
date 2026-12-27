@@ -27,10 +27,6 @@ private def checkAddresses : IO Unit := do
   require (!valid (table.erase b)) "accepted a missing function"
   require (!valid (table.insert a { SpecRealm.addr a with region := 1 })) "accepted a wrong region"
   require (!valid (table.insert a ⟨0, builtins.size⟩)) "accepted an out-of-bounds object"
-  let some firstObject := SpecRealm.objects[0]? | throw (IO.userError "the generated intrinsic table is empty")
-  let malformed := { firstObject with proto := some "%NotAnIntrinsic%" }
-  require (!SpecRealm.HeapMap.referencesResolve table [malformed])
-    "accepted a generated reference to an unknown intrinsic"
 
 /-- The host names a value or a property holds. -/
 private def hostNames (o : Obj) : List HostIdentity :=

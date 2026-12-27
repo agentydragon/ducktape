@@ -48,11 +48,42 @@ function kind(k) {
 
 const list = (items, indent) => (items.length === 0 ? "[]" : `[\n${items.map((i) => `${indent}  ${i}`).join(",\n")}]`);
 
+/** Reject broken links before emitting Lean that would panic during heap materialization. */
+export function validateReferences(realm) {
+  const ids = new Set(realm.objects.map((object) => object.id));
+  const references = [];
+  const addValue = (owner, value) => {
+    if (value?.intrinsic !== undefined) references.push([owner, value.intrinsic]);
+  };
+  const addProperty = (owner, property) => {
+    if (property.type === "data") addValue(owner, property.value);
+    else {
+      if (property.get) references.push([owner, property.get.intrinsic]);
+      if (property.set) references.push([owner, property.set.intrinsic]);
+    }
+  };
+
+  for (const object of realm.objects) {
+    if (object.proto !== null) references.push([object.id, object.proto]);
+    for (const property of object.properties) addProperty(object.id, property);
+  }
+  for (const property of realm.global.properties) addProperty("global object", property);
+
+  const missing = references.find(([, id]) => !ids.has(id));
+  if (missing) {
+    const [owner, id] = missing;
+    throw new Error(
+      `generated intrinsic reference ${JSON.stringify(id)} from ${JSON.stringify(owner)} has no table row`
+    );
+  }
+}
+
 /** Keep in sync with `@ecma262_spec`. */
 const SOURCE = "the ECMAScript 2025 `spec.html` (tc39/ecma262 commit 84b38ad, tag es2025, `@ecma262_spec`)";
 
 /** The rows of `CoreJS.SpecRealm` (SpecRealm/Basic.lean holds the types): data only, no definitions with logic. */
 export function leanModule(realm) {
+  validateReferences(realm);
   const objects = realm.objects.map(
     (o) =>
       `{ id := ${str(o.id)}, proto := ${o.proto === null ? "none" : `some ${str(o.proto)}`}, ` +
@@ -81,6 +112,7 @@ end
 // Dispatch constants share the table's order. The spelling is a Lean identifier,
 // so a reference to an absent row is a compile error.
 function catalog(realm) {
+  validateReferences(realm);
   const ids = realm.objects.map((o) => o.id);
   const constants = ids.map((id, index) => {
     if (/[«»]/u.test(id)) throw new Error(`not a Lean identifier: ${id}`);

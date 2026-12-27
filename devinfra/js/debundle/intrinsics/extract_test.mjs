@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { extract } from "./extract.mjs";
+import { leanModule } from "./lean.mjs";
 import { compare } from "./reflect.mjs";
 
 const realm = extract(readFileSync(process.argv[2], "utf8"));
@@ -51,4 +52,13 @@ const NODE_DEVIATES = ["%WeakRef.prototype%.constructor: writable true"];
 test("Node's realm differs from the spec's only where known", () => {
   const problems = compare(realm).filter((p) => !/^global\.[^:]*: not in the spec$/.test(p));
   assert.deepEqual(problems.sort(), [...NODE_LACKS_ES2025, ...INACCESSIBLE, ...NODE_EXTENDS, ...NODE_DEVIATES].sort());
+});
+
+test("the Lean generator rejects unresolved intrinsic references before emission", () => {
+  const malformed = structuredClone(realm);
+  malformed.objects[0].proto = "%MissingIntrinsic%";
+  assert.throws(
+    () => leanModule(malformed),
+    /generated intrinsic reference "%MissingIntrinsic%" from .* has no table row/
+  );
 });

@@ -12,32 +12,6 @@ table order, as `Obj`s built from their rows. -/
 
 namespace CoreJS.SpecRealm
 
-/-- A generated table name paired with the address established by the checked table. -/
-structure IntrinsicId where
-  name : Id
-  address : Addr
-  deriving DecidableEq, Repr
-
-def resolveId? (table : Std.HashMap Id Addr) (name : Id) : Option IntrinsicId :=
-  (table.get? name).map fun address => ⟨name, address⟩
-
-def Value.references : Value → List Id
-  | .intrinsic id => [id]
-  | _ => []
-
-def Property.references : SpecRealm.Property → List Id
-  | .data _ value .. => value.references
-  | .accessor _ get set .. => get.toList ++ set.toList
-
-def Object.references (object : Object) : List Id :=
-  object.proto.toList ++ object.properties.flatMap Property.references
-
-def resolveReferences (table : Std.HashMap Id Addr) (object : Object) : Except String (List IntrinsicId) :=
-  object.references.mapM fun name =>
-    match resolveId? table name with
-    | some id => .ok id
-    | none => .error s!"no address for intrinsic reference {name} in {object.id}"
-
 /-- Intrinsics whose hand-written objects stand for them. -/
 def aliases : List (Id × Addr) :=
   (IntegerViewKind.all.map fun k => (IntrinsicIdentity.pathHandle k.name, integerViewConstructor k)) ++

@@ -49,6 +49,7 @@ js_test(
     args = ["$(rootpath @ecma262_spec//:spec.html)"],
     copy_data_to_bin = False,
     data = [
+        "lean.mjs",
         "reflect.mjs",
         ":extract",
         "@ecma262_spec//:spec.html",
