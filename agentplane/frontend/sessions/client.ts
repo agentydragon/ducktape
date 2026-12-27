@@ -4,6 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { appServiceClient } from "../transport/app_service_client";
 import { displayableError } from "../transport/client";
 import { historyServiceClient } from "../transport/history_service_client";
+import { required } from "../transport/response_fields";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { TurnStatusSchema } from "../../proto/event_pb";
 import { type ExactEnvironment, Harness, HarnessSchema } from "../../proto/session_pb";
@@ -346,7 +347,9 @@ export async function getThread(threadId: string): Promise<ThreadView> {
 /** Join app-owned metadata with History's generated Session summary at the browser boundary. */
 export async function findThread(threadId: string, signal?: AbortSignal): Promise<ThreadView | null> {
   const [metadata, summary] = await Promise.all([
-    readIfFound(() => appServiceClient.getThreadMetadata({ threadId }, { signal })),
+    readIfFound(async () =>
+      required((await appServiceClient.getThreadMetadata({ threadId }, { signal })).metadata, "metadata")
+    ),
     readIfFound(() => historyServiceClient.getSessionSummary({ sessionId: threadId }, { signal })),
   ]);
   if (!metadata || !summary || !summary.environmentName) return null;
@@ -482,8 +485,8 @@ export function sessionEnvironment(session: Session | undefined): ExactEnvironme
 }
 
 /** Set or clear the operator-managed name. */
-export function renameThread(threadId: string, name: string | null): Promise<ThreadMetadata> {
-  return appServiceClient.renameThread({ threadId, name: name ?? undefined });
+export async function renameThread(threadId: string, name: string | null): Promise<ThreadMetadata> {
+  return required((await appServiceClient.renameThread({ threadId, name: name ?? undefined })).metadata, "metadata");
 }
 
 export async function archiveThread(

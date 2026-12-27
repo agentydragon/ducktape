@@ -37,32 +37,40 @@ func (h *SystemStatusHandler) RegisterRoutes(server RouteRegistrar) {
 }
 
 func (h *SystemStatusHandler) GetSystemStatus(ctx context.Context, _ *apppb.GetSystemStatusRequest) (*apppb.GetSystemStatusResponse, error) {
+	components, err := h.checkAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &apppb.GetSystemStatusResponse{Components: components}, nil
+}
+
+func (h *SystemStatusHandler) checkAll(ctx context.Context) ([]*apppb.SystemComponentStatus, error) {
 	if h.systemStatus == nil {
 		return nil, grpcstatus.Error(codes.Unavailable, "System status checker is not configured")
 	}
 
 	components := h.systemStatus.CheckAll(ctx)
-	response := &apppb.GetSystemStatusResponse{Components: make([]*apppb.SystemComponentStatus, 0, len(components))}
+	statuses := make([]*apppb.SystemComponentStatus, 0, len(components))
 	for _, component := range components {
 		state := apppb.SystemComponentState_SYSTEM_COMPONENT_STATE_DOWN
 		if component.State == "ok" {
 			state = apppb.SystemComponentState_SYSTEM_COMPONENT_STATE_OK
 		}
-		response.Components = append(response.Components, &apppb.SystemComponentStatus{
+		statuses = append(statuses, &apppb.SystemComponentStatus{
 			JournalStore: component.JournalStore, Name: component.Name, State: state, Detail: component.Detail,
 			CheckedAt: timestamppb.New(component.CheckedAt),
 		})
 	}
-	return response, nil
+	return statuses, nil
 }
 
-func (h *SystemStatusHandler) watchHealth(ctx context.Context, request *connect.Request[apppb.GetSystemStatusRequest], stream *connect.ServerStream[apppb.GetSystemStatusResponse]) error {
+func (h *SystemStatusHandler) watchHealth(ctx context.Context, _ *connect.Request[apppb.WatchSystemStatusRequest], stream *connect.ServerStream[apppb.WatchSystemStatusResponse]) error {
 	for {
-		result, err := h.GetSystemStatus(ctx, request.Msg)
+		components, err := h.checkAll(ctx)
 		if err != nil {
 			return ConnectError(err)
 		}
-		if err := stream.Send(result); err != nil {
+		if err := stream.Send(&apppb.WatchSystemStatusResponse{Components: components}); err != nil {
 			return err
 		}
 		select {
@@ -75,7 +83,7 @@ func (h *SystemStatusHandler) watchHealth(ctx context.Context, request *connect.
 	}
 }
 
-func (h *SystemStatusHandler) watchJournal(ctx context.Context, _ *connect.Request[apppb.GetJournalStatsRequest], stream *connect.ServerStream[apppb.GetJournalStatsResponse]) error {
+func (h *SystemStatusHandler) watchJournal(ctx context.Context, _ *connect.Request[apppb.WatchJournalStatsRequest], stream *connect.ServerStream[apppb.WatchJournalStatsResponse]) error {
 	for {
 		changes := h.stats.Changes()
 		if err := stream.Send(h.stats.Snapshot()); err != nil {

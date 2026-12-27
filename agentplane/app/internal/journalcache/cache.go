@@ -38,7 +38,7 @@ func (c *Cache) collect(ctx context.Context, name string, client pb.JournalStats
 		cancel()
 		if err == nil {
 			c.mu.Lock()
-			dest.Store(sample)
+			dest.Store(sample.GetStats())
 			if c.changed != nil {
 				close(c.changed)
 				c.changed = nil
@@ -56,8 +56,8 @@ func (c *Cache) collect(ctx context.Context, name string, client pb.JournalStats
 }
 
 // Snapshot returns immutable last-known values; a failed refresh does not replace them.
-func (c *Cache) Snapshot() *apppb.GetJournalStatsResponse {
-	return &apppb.GetJournalStatsResponse{Sampler: c.sampler.Load(), History: c.history.Load()}
+func (c *Cache) Snapshot() *apppb.WatchJournalStatsResponse {
+	return &apppb.WatchJournalStatsResponse{Sampler: c.sampler.Load(), History: c.history.Load()}
 }
 
 // Changes closes after either measurement is replaced. Subscribe before Snapshot.

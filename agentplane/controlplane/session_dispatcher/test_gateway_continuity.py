@@ -152,9 +152,11 @@ class TestGatewayContinuity:
                 )
             assert stale_host.value.code() == grpc.StatusCode.ABORTED
             environments = environment_service_pb2_grpc.EnvironmentServiceStub(channel)
-            diagnostics = await environments.GetRuntimeDiagnostics(
-                environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=sandbox.uid), timeout=5
-            )
+            diagnostics = (
+                await environments.GetRuntimeDiagnostics(
+                    environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=sandbox.uid), timeout=5
+                )
+            ).diagnostics
             assert diagnostics.environment_uid == sandbox.uid
             assert diagnostics.incarnation_uid == sandbox.pod_uid
             assert diagnostics.HasField("observed_at")

@@ -26,7 +26,7 @@ type credentialStream struct {
 	frames chan bool
 }
 
-func (c *credentialWatchClient) WatchSandboxWorkloadIdentity(ctx context.Context, req *policypb.InspectWorkloadRegistrationRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[policypb.WatchSandboxWorkloadIdentityResponse], error) {
+func (c *credentialWatchClient) WatchSandboxWorkloadIdentity(ctx context.Context, req *policypb.WatchSandboxWorkloadIdentityRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[policypb.WatchSandboxWorkloadIdentityResponse], error) {
 	stream := &credentialStream{ctx: ctx, owner: req.GetOwner(), frames: make(chan bool)}
 	c.calls <- stream
 	return stream, nil

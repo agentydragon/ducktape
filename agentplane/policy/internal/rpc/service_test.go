@@ -1070,7 +1070,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	wantCode(t, "stale registration UID", err, codes.Aborted)
 	standingRequest.RecordUid = ""
 	standingRequest.IdentityUid = subject.UID
-	view, err := standingWriter.GetStandingWorkloadRegistration(ctx, standingRequest.Owner)
+	view, err := standingWriter.GetStandingWorkloadRegistration(ctx, &policypb.GetStandingWorkloadRegistrationRequest{Owner: standingRequest.Owner})
 	if err != nil || view.GetIdentityUid() != subject.UID || view.GetRegistration().GetUid() != newStanding.UID.String() {
 		t.Fatalf("pinned registration view: %v, %v", view, err)
 	}
@@ -1268,7 +1268,7 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 	}
 	watch := func(ownerUID string) grpc.ServerStreamingClient[policypb.WatchSandboxWorkloadIdentityResponse] {
 		t.Helper()
-		stream, err := client.WatchSandboxWorkloadIdentity(ctx, &policypb.InspectWorkloadRegistrationRequest{
+		stream, err := client.WatchSandboxWorkloadIdentity(ctx, &policypb.WatchSandboxWorkloadIdentityRequest{
 			Owner: &policypb.WorkloadRegistrationOwner{Namespace: record.Namespace, Name: record.Name, EnvironmentUid: ownerUID},
 		})
 		if err != nil {

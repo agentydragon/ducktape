@@ -283,7 +283,7 @@ class RunnerDriver:
     async def codex_process(self) -> session_pb2.HarnessProcessStatus:
         """Read the Runtime status and require exactly one process, the shared Codex app server."""
         runner = await self.gateway.control.runner()
-        status: session_pb2.EnvironmentRuntimeStatus = await runner.GetStatus(session_pb2.GetStatusRequest())
+        status: session_pb2.GetStatusResponse = await runner.GetStatus(session_pb2.GetStatusRequest())
         (process,) = status.processes
         assert process.harness == session_pb2.HARNESS_CODEX
         return process

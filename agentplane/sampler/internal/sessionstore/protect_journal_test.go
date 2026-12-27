@@ -29,8 +29,12 @@ type protectionServer struct {
 	protect func(context.Context, *ingresspb.ProtectPrefixRequest) (*ingresspb.ProtectPrefixResponse, error)
 }
 
-func (s protectionServer) GetProtection(_ context.Context, binding *ingresspb.SamplerJournalBinding) (*ingresspb.SamplerJournalProtection, error) {
-	return s.get(binding)
+func (s protectionServer) GetProtection(_ context.Context, request *ingresspb.GetProtectionRequest) (*ingresspb.GetProtectionResponse, error) {
+	protection, err := s.get(request.GetBinding())
+	if err != nil {
+		return nil, err
+	}
+	return &ingresspb.GetProtectionResponse{Protection: protection}, nil
 }
 
 func (s protectionServer) ProtectPrefix(ctx context.Context, req *ingresspb.ProtectPrefixRequest) (*ingresspb.ProtectPrefixResponse, error) {

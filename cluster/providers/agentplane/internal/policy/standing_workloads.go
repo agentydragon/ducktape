@@ -44,7 +44,7 @@ func (o standingWorkloads) Observe(ctx context.Context, cr *v1alpha1.StandingWor
 	if external := meta.GetExternalName(cr); external != "" && external != cr.Name {
 		return managed.ExternalObservation{}, fmt.Errorf("external name must match metadata.name")
 	}
-	response, err := o.service.GetStandingWorkloadRegistration(ctx, declarationOwner(cr))
+	response, err := o.service.GetStandingWorkloadRegistration(ctx, &policypb.GetStandingWorkloadRegistrationRequest{Owner: declarationOwner(cr)})
 	deleting := meta.WasDeleted(cr)
 	if status.Code(err) == codes.NotFound {
 		if cr.Status.AtProvider.UID == "" || deleting {
@@ -109,7 +109,7 @@ func (o standingWorkloads) Update(ctx context.Context, cr *v1alpha1.StandingWork
 	if cr.Status.AtProvider.UID == "" {
 		return managed.ExternalUpdate{}, fmt.Errorf("updating a standing registration requires an observed UID")
 	}
-	observed, err := o.service.GetStandingWorkloadRegistration(ctx, declarationOwner(cr))
+	observed, err := o.service.GetStandingWorkloadRegistration(ctx, &policypb.GetStandingWorkloadRegistrationRequest{Owner: declarationOwner(cr)})
 	if err != nil {
 		return managed.ExternalUpdate{}, err
 	}

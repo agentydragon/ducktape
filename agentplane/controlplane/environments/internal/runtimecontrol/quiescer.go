@@ -89,5 +89,5 @@ func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *environmentapi.Envir
 	if err != nil {
 		return sandboxcontroller.QuiesceResult{}, err
 	}
-	return quiesceResult(response), nil
+	return quiesceResult(response.GetResponse()), nil
 }

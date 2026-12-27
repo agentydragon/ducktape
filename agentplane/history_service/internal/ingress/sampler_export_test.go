@@ -92,7 +92,7 @@ type samplerExportIngressServer struct {
 	admissions []auth.Admission
 }
 
-func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]) error {
+func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.PushResponse]) error {
 	admission, err := auth.Admitted(stream.Context())
 	if err != nil {
 		return err
@@ -113,11 +113,11 @@ func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[sessio
 }
 
 type samplerExportStream struct {
-	grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
+	grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.PushResponse]
 	plan *samplerExportPlan
 }
 
-func (s *samplerExportStream) Send(ack *session_ingresspb.Acknowledgement) error {
+func (s *samplerExportStream) Send(ack *session_ingresspb.PushResponse) error {
 	if (s.plan.holdInitialAck && ack.GetCursor() == 0) || (s.plan.holdAckCursor > 0 && ack.GetCursor() == s.plan.holdAckCursor) {
 		s.plan.ackSignalOnce.Do(func() { close(s.plan.ackHeld) })
 		select {
@@ -546,7 +546,8 @@ func TestRestoredHistoryReconcilesReclaimedSamplerJournal(t *testing.T) {
 	}
 	checkRestore := func(wantLast, wantProtected uint64) {
 		t.Helper()
-		p, err := client.GetProtection(ctx, snapshot.Pin.Binding)
+		response, err := client.GetProtection(ctx, &session_ingresspb.GetProtectionRequest{Binding: snapshot.Pin.Binding})
+		p := response.GetProtection()
 		if err != nil || p.GetStoreId() != snapshot.Pin.StoreID || p.GetLastCursor() != wantLast ||
 			p.GetProtectedThrough() != wantProtected || p.GetSnapshotCursor() != tail {
 			t.Fatalf("restored History = %v, want data %d, protected %d, snapshot %d: %v", p, wantLast, wantProtected, tail, err)

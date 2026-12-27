@@ -291,7 +291,7 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 
 func (s *Service) RevokeActionBoxWorkloadRegistration(
 	ctx context.Context, request *policypb.RevokeActionBoxWorkloadRegistrationRequest,
-) (*policypb.RevokeWorkloadRegistrationResponse, error) {
+) (*policypb.RevokeActionBoxWorkloadRegistrationResponse, error) {
 	owner := request.GetOwner()
 	caller, err := s.workloadWriter(ctx, owner)
 	if err != nil {
@@ -316,14 +316,15 @@ func (s *Service) RevokeActionBoxWorkloadRegistration(
 		}
 		return nil, unavailable(ctx, err)
 	}
-	return &policypb.RevokeWorkloadRegistrationResponse{}, nil
+	return &policypb.RevokeActionBoxWorkloadRegistrationResponse{}, nil
 }
 
 // WatchSandboxWorkloadIdentity follows the same owner checks as inspection.
 // Reconfirm unchanged subjects periodically so the relay can recheck its reader.
-func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.InspectWorkloadRegistrationRequest, stream grpc.ServerStreamingServer[policypb.WatchSandboxWorkloadIdentityResponse]) error {
+func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.WatchSandboxWorkloadIdentityRequest, stream grpc.ServerStreamingServer[policypb.WatchSandboxWorkloadIdentityResponse]) error {
 	ctx := stream.Context()
 	owner := request.GetOwner()
+	inspect := &policypb.InspectWorkloadRegistrationRequest{Owner: owner}
 	changes, stop, err := s.policies.SubscribeRegistration(owner.GetNamespace(), owner.GetName())
 	if err != nil {
 		return unavailable(ctx, err)
@@ -333,7 +334,7 @@ func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.InspectWorkload
 	defer ticker.Stop()
 	var previous *policypb.WatchSandboxWorkloadIdentityResponse
 	for {
-		record, ready, err := s.inspectWorkloadRegistration(ctx, request)
+		record, ready, err := s.inspectWorkloadRegistration(ctx, inspect)
 		if err != nil && status.Code(err) != codes.NotFound {
 			return err
 		}

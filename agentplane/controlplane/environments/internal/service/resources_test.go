@@ -67,7 +67,7 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	}))
 	ctx := serviceContext(t, peertls.AppURI)
-	detailStream, err := rpc.WatchEnvironmentResources(ctx, &environmentpb.GetEnvironmentResourcesRequest{EnvironmentUid: environmentUID})
+	detailStream, err := rpc.WatchEnvironmentResources(ctx, &environmentpb.WatchEnvironmentResourcesRequest{EnvironmentUid: environmentUID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 		t.Fatalf("host provider target = %+v", got)
 	}
 
-	batchStream, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.BatchGetEnvironmentResourceSummariesRequest{
+	batchStream, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.WatchEnvironmentResourceSummariesRequest{
 		EnvironmentUids: []string{environmentUID, environmentUID},
 	})
 	if err != nil {
@@ -103,7 +103,7 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 			t.Errorf("batch summary diverged from detailed readings: %+v", summary)
 		}
 	}
-	invalid, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.BatchGetEnvironmentResourceSummariesRequest{EnvironmentUids: []string{"invalid"}})
+	invalid, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.WatchEnvironmentResourceSummariesRequest{EnvironmentUids: []string{"invalid"}})
 	if err != nil {
 		t.Fatal(err)
 	}

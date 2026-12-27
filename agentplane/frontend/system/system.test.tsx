@@ -11,9 +11,9 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   AppService,
   JournalStore,
-  GetJournalStatsResponseSchema,
   SystemComponentState,
   SystemComponentStatusSchema,
+  WatchJournalStatsResponseSchema,
 } from "../../app/api/app_service_pb";
 import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
 import { rpcFetch } from "../testing/connect_fetch";
@@ -25,7 +25,7 @@ import { SystemStatus } from "./system";
 let health: ServedRpcWatch<typeof AppService.method.watchSystemStatus>[];
 let initial: CheckedComponentStatus[] | null;
 let journal: ReturnType<typeof makeStats>;
-const makeStats = () => create(GetJournalStatsResponseSchema);
+const makeStats = () => create(WatchJournalStatsResponseSchema);
 
 const mounted: Array<{ root: ReturnType<typeof createRoot>; container: HTMLDivElement }> = [];
 let migrationWatches: ServedRpcWatch<typeof MigrationService.method.watchMigrations>[];
@@ -149,7 +149,7 @@ it("shows each store's estimated blocks and disk size, and a store without a mea
     { ...HEALTHY, journalStore: JournalStore.SAMPLER },
     { ...DOWN, journalStore: JournalStore.HISTORY },
   ]);
-  journal = create(GetJournalStatsResponseSchema, {
+  journal = create(WatchJournalStatsResponseSchema, {
     sampler: { measuredAt: CHECKED_AT, sessions: 2n, estimatedBlocks: 3n, diskBytes: 1024n },
   });
   const view = await render();

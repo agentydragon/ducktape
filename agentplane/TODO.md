@@ -22,30 +22,6 @@
       whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
       [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
 
-- [ ] Decide the request/response convention for resource-returning standard methods: the AIPs
-      (Get/Create/Update return the resource, Delete returns `google.protobuf.Empty`) or buf's per-RPC
-      `<Rpc>Response`. It decides whether buf lint's `RPC_RESPONSE_STANDARD_NAME` and
-      `RPC_REQUEST_RESPONSE_UNIQUE` can be enabled. A wrapper changes the wire, so adopting buf's form
-      needs new methods per RPC. Affected RPCs:
-
-      - `AppService.{GetThreadMetadata,RenameThread}` → `ThreadMetadata`
-      - `EnvironmentService.{GetEnvironment,GetEnvironmentByName}` → `EnvironmentDescriptor`;
-        `{CreateVolume,GetVolume}` → `Volume`; `{DeleteEnvironment,DeleteVolume}` → `Empty`
-      - `SessionDispatcher.{Create,Get,Renew,Cancel}Subscription` → `MailboxSubscription`;
-        `ReportProviderStatus` takes Notification's `Subscription`
-      - `EnvironmentRuntime.GetStatus` → `EnvironmentRuntimeStatus`; `EnvironmentRuntime.Quiesce` and
-        `GatewayLifecycle.Quiesce` share `agentplane.proto.QuiesceResponse` (the gateway forwards it)
-      - `GatewayLifecycle.{PrepareSuspend,ResumeAdmission}` and `LifecycleAuthority.Check` share the
-        `LifecycleFence` request (3 `RPC_REQUEST_RESPONSE_UNIQUE`, 3 `RPC_REQUEST_STANDARD_NAME`). Wrapping
-        the fence changes the wire; per-RPC field-identical copies would duplicate the 10-field
-        authorization-path fence three times, with converters back for `forwardLifecycle` and `Check`
-      - `JournalStatsService.Measure` → `JournalStats` (embedded in `GetJournalStatsResponse`)
-      - `SessionJournalIngress.Push` → `Acknowledgement` (embedded in `GetHTTPBodyHandoffResponse`);
-        `SamplerJournalRetention.GetProtection` (`SamplerJournalBinding` → `SamplerJournalProtection`,
-        both embedded in the `ProtectPrefix` messages)
-      - `HistoryService.GetSessionSummary` → `SessionSummary`; `SamplerAdmin.RecoverSession` →
-        `SessionDescription`
-
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.

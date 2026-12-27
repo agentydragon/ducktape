@@ -307,7 +307,7 @@ class GoHistoryService:
 
             async def acknowledged_cursor() -> int:
                 acknowledgement = await call.read()
-                assert isinstance(acknowledgement, session_ingress_pb2.Acknowledgement), (
+                assert isinstance(acknowledgement, session_ingress_pb2.PushResponse), (
                     "the ingress closed the call before acknowledging"
                 )
                 return acknowledgement.cursor

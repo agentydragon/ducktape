@@ -216,7 +216,7 @@ class RunningRunner:
         return await self.process.host_pid(pid)
 
 
-async def kill_harness(runner: RunningRunner, status: session_pb2.EnvironmentRuntimeStatus, session_id: str) -> None:
+async def kill_harness(runner: RunningRunner, status: session_pb2.GetStatusResponse, session_id: str) -> None:
     """SIGKILL the harness process `status` assigns `session_id` to, and wait until it is gone."""
     process = next(row for row in status.processes if session_id in row.assigned_session_ids)
     assert process.HasField("pid")

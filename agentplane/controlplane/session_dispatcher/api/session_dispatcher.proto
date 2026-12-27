@@ -23,6 +23,9 @@ import "google/protobuf/empty.proto";
 service SessionDispatcher {
   // The destination Session determines ownership. Source authorization happens
   // asynchronously at the provider. A successful create can still be pending.
+  // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
   // Operator-only launch helper for the authored Thread trial.
   rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {
@@ -32,8 +35,17 @@ service SessionDispatcher {
   rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
+  // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetSubscription(GetSubscriptionRequest) returns (MailboxSubscription) {}
+  // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc RenewSubscription(RenewSubscriptionRequest) returns (MailboxSubscription) {}
+  // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc CancelSubscription(CancelSubscriptionRequest) returns (MailboxSubscription) {}
   // Start at zero for current state. Apply upserts by ID through caught_up,
   // then follow changes. Intermediate states can coalesce. Resume after the
@@ -145,7 +157,7 @@ service SessionDispatcher {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Report safe diagnostic fields for an accepted assignment.
-  rpc ReportProviderStatus(agentplane.notification_service.Subscription) returns (ReportProviderStatusResponse) {}
+  rpc ReportProviderStatus(ReportProviderStatusRequest) returns (ReportProviderStatusResponse) {}
   // Provider service only. Each provider sees only its own assignments.
   rpc WatchProviderSubscriptions(WatchProviderSubscriptionsRequest) returns (stream WatchProviderSubscriptionsResponse) {}
   // First decision wins. A retry returns the recorded decision and its original mailbox cursor.
@@ -323,6 +335,10 @@ message WatchDispatchesRequest {
 
 // All changes through the response resume_token have been sent. May repeat as the watch advances.
 message CaughtUp {}
+
+message ReportProviderStatusRequest {
+  agentplane.notification_service.Subscription subscription = 1;
+}
 
 message ReportProviderStatusResponse {}
 
@@ -594,7 +610,7 @@ message CreateSessionResponse {
 
 // History ingress only. This grants no read or control access to a Session.
 service JournalAuthorization {
-  rpc CheckJournalExporter(CheckJournalExporterRequest) returns (google.protobuf.Empty) {}
+  rpc CheckJournalExporter(CheckJournalExporterRequest) returns (CheckJournalExporterResponse) {}
 }
 
 message CheckJournalExporterRequest {
@@ -604,6 +620,8 @@ message CheckJournalExporterRequest {
   string harness_store_uid = 4;
   int64 placement_generation = 5;
 }
+
+message CheckJournalExporterResponse {}
 
 message AttachSessionRequest {
   string session_id = 1;
