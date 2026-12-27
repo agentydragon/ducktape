@@ -1,7 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_lean//lean:defs.bzl", "lean_library")
-load("//devinfra/js/debundle/test_support:executable_test.bzl", "executable_test", "test_runner")
+load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
 # Include first-party runfile helpers as lint sources.
@@ -26,7 +26,7 @@ _DIFFERENTIAL_DATA = [
     "host_request_cases.mjs",
     "module_cases.mjs",
     "opaque_cases.mjs",
-    "//devinfra/js/debundle/test_support:seeded_random",
+    "//devinfra/js/debundle/testing:seeded_random",
     "//devinfra/js/debundle/frontend:parser",
     "//devinfra/js/debundle/model/gen:program_generator",
     "//devinfra/js/debundle/corejs",

@@ -24,7 +24,7 @@ js_test(
     size = "medium",
     data = [
         ":evalorder",
-        "//devinfra/js/debundle/test_support:seeded_random",
+        "//devinfra/js/debundle/testing:seeded_random",
     ],
     entry_point = "check.mjs",
     env = {"EVALORDER": "$(rootpath :evalorder)"},
@@ -36,7 +36,7 @@ js_test(
     args = ["500"],
     data = [
         ":evalorder",
-        "//devinfra/js/debundle/test_support:seeded_random",
+        "//devinfra/js/debundle/testing:seeded_random",
     ],
     entry_point = "check.mjs",
     env = {"EVALORDER": "$(rootpath :evalorder)"},

@@ -98,7 +98,7 @@ lean_debundle(
 )
 
 js_library(
-    name = "test_support",
+    name = "testing",
     srcs = [
         "cli_fixture.mjs",
         "host_promise_expectations.mjs",
@@ -109,8 +109,8 @@ js_library(
         ":check_move",
         ":reporter_parser",
         "//devinfra/js/debundle/native_js:parse_module",
-        "//devinfra/js/debundle/test_support:observe_module",
-        "//devinfra/js/debundle/test_support:seeded_random",
+        "//devinfra/js/debundle/testing:observe_module",
+        "//devinfra/js/debundle/testing:seeded_random",
     ],
 )
 
