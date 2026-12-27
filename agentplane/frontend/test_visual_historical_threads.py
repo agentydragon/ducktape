@@ -14,8 +14,8 @@ async def test_historical_thread_row_and_read_only_detail(view: VisualPage, app:
     await app.set_historical_thread(DELETED_SANDBOX_THREAD, archived=False)
     await app.mount_app("/")
     page = view.page
-    thread_list = page.get_by_role("region", name="Sandboxes and threads")
-    await thread_list.get_by_role("textbox", name="Search threads").fill("Retained thread")
+    thread_list = page.get_by_role("region", name="Sandboxes and sessions")
+    await thread_list.get_by_role("textbox", name="Search sessions").fill("Retained thread")
     await expect(thread_list.get_by_text("Idle thread", exact=True)).to_have_count(0)
 
     row = thread_list.locator(".agentplane-thread-list-row.readonly").filter(has_text="Retained thread")
@@ -28,11 +28,11 @@ async def test_historical_thread_row_and_read_only_detail(view: VisualPage, app:
     await view.capture(name="historical_thread_row", target=page.locator("#app"))
 
     await row.locator(".agentplane-thread-list-row-name").click()
-    await expect(page.get_by_role("textbox", name="Thread name")).to_have_value("Retained thread")
-    await expect(page.get_by_role("textbox", name="Thread name")).to_be_disabled()
-    await expect(page.get_by_text("Historical Thread · read only", exact=True)).to_be_visible()
+    await expect(page.get_by_role("textbox", name="Session name")).to_have_value("Retained thread")
+    await expect(page.get_by_role("textbox", name="Session name")).to_be_disabled()
+    await expect(page.get_by_text("Historical transcript · read only", exact=True)).to_be_visible()
     await expect(
-        page.get_by_text("Historical Thread. Showing retained history in read-only mode", exact=False)
+        page.get_by_text("Historical transcript. Showing retained history in read-only mode", exact=False)
     ).to_be_visible()
     await expect(page.get_by_text("List the repository files.", exact=True)).to_be_visible()
     await expect(page.get_by_role("textbox", name="Message")).to_have_attribute("placeholder", "Write a draft…")

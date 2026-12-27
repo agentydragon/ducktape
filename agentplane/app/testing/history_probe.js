@@ -7,7 +7,7 @@
 // have run, which is when the browser has committed it: a `requestAnimationFrame` callback runs
 // before all of those and would report a state the frame never shows.
 (() => {
-  const AREA = '[aria-label="Thread history"]';
+  const AREA = '[aria-label="Session history"]';
   const ROW = "[data-thread-anchor]";
   const LONG_FRAME_MS = 50;
   const MAX_EVENTS = 3000;

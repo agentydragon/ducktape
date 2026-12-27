@@ -24,7 +24,7 @@ function SandboxThreadsHead(): JSX.Element {
     <Table.Thead>
       <Table.Tr>
         <Table.Th />
-        <Table.Th>Thread</Table.Th>
+        <Table.Th>Session</Table.Th>
         <Table.Th visibleFrom="sm">Harness</Table.Th>
         <Table.Th visibleFrom="sm">Last activity</Table.Th>
         <Table.Th />
@@ -195,7 +195,7 @@ function SandboxThreadRow({
                   rel="noreferrer"
                   leftSection={<GrafanaIcon />}
                 >
-                  Thread traces Grafana
+                  Session traces Grafana
                 </Menu.Item>
               )}
               {metadata.archived ? (

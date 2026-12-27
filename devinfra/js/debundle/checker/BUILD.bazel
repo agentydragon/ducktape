@@ -661,6 +661,15 @@ lean_library(
 )
 
 lean_library(
+    name = "footprint_construct",
+    testonly = False,
+    srcs = ["Footprint/Construct.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":footprint_classes"],
+)
+
+lean_library(
     name = "footprint_host_read",
     testonly = False,
     srcs = ["Footprint/HostRead.lean"],
@@ -709,6 +718,7 @@ lean_library(
     private_deps = ["//devinfra/js/debundle/corejs:machine_call"],
     deps = [
         ":footprint_classes",
+        ":footprint_construct",
         ":footprint_host_read",
         ":footprint_intrinsic",
         ":footprint_objects",

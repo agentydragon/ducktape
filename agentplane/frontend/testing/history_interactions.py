@@ -35,7 +35,7 @@ async def frames(page: Page) -> None:
 async def wheel(page: Page, delta: float) -> None:
     """One wheel gesture over the history, until it has ended and the app has adopted where it left
     the reader."""
-    history = page.get_by_role("region", name="Thread history", exact=True)
+    history = page.get_by_role("region", name="Session history", exact=True)
     await history.hover()
     gesture = await history.evaluate_handle("""area => ({
         ended: new Promise(resolve => area.addEventListener("scrollend", resolve, { once: true }))
@@ -56,7 +56,7 @@ async def read_at(page: Page, target: Locator, fraction: float) -> None:
             """(elements, fraction) => {
                 const [element] = elements;
                 if (!element) return null;
-                const area = element.closest('[aria-label="Thread history"]');
+                const area = element.closest('[aria-label="Session history"]');
                 const bounds = area.getBoundingClientRect();
                 const wanted = element.getBoundingClientRect().top - bounds.top - fraction * bounds.height;
                 return Math.min(wanted, area.scrollHeight - area.clientHeight - area.scrollTop);
@@ -84,7 +84,7 @@ async def holding_still(page: Page, line: Locator, *, rest_first: bool = True) -
         async with asyncio.timeout(30):
             watch = await line.evaluate_handle(
                 """(element, restFirst) => new Promise(resolve => {
-                    const area = document.querySelector('[aria-label="Thread history"]');
+                    const area = document.querySelector('[aria-label="Session history"]');
                     const state = { drift: 0, detached: false, stopped: false };
                     const sample = start => {
                         if (state.stopped) return;
@@ -179,7 +179,7 @@ async def expect_reading_anchor(page: Page, anchor: dict[str, str | float]) -> N
     try:
         await page.wait_for_function(
             """anchor => {
-            const area = document.querySelector('[aria-label="Thread history"]');
+            const area = document.querySelector('[aria-label="Session history"]');
             const item = area.querySelector(`[data-thread-anchor="${anchor.cursor}"]`);
             return item !== null && Math.abs(
                 item.getBoundingClientRect().top - area.getBoundingClientRect().top - anchor.offset
@@ -190,7 +190,7 @@ async def expect_reading_anchor(page: Page, anchor: dict[str, str | float]) -> N
     except PlaywrightTimeoutError:
         geometry = await page.evaluate(
             """expected => {
-                const area = document.querySelector('[aria-label="Thread history"]');
+                const area = document.querySelector('[aria-label="Session history"]');
                 const top = area.getBoundingClientRect().top;
                 return {
                     expected,
@@ -216,7 +216,7 @@ async def expect_history_bottom(page: Page) -> None:
     try:
         await page.wait_for_function(
             """() => {
-                const area = document.querySelector('[aria-label="Thread history"]');
+                const area = document.querySelector('[aria-label="Session history"]');
                 return area.scrollHeight - area.clientHeight - area.scrollTop <= 2;
             }"""
         )

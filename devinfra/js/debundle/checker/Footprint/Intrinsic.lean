@@ -253,7 +253,7 @@ private theorem construct_host {w : World} (n : Nat) (name : String) (args : Lis
       constructHost (hostNew (Machine.converse n) name (.host name) args) name (.host name) args := rfl
 
 /-- [[Construct]] on a host function, as its own new target. -/
-private def constructIntrinsic? (n : Nat) (name : String) (args : List Val) :
+def constructIntrinsic? (n : Nat) (name : String) (args : List Val) :
     Search (Run s (fun w => (Machine.construct (n+1) (.host name) (.host name) args : M w Val))) :=
   if array : name = IntrinsicName.array then do
     return (← constructArray? args).cast fun _ _ _ _ => by subst array; rw [construct_host]; rfl
@@ -267,13 +267,6 @@ private def constructIntrinsic? (n : Nat) (name : String) (args : List Val) :
         return (← allocate? (collectionObject k) .obj).cast fun _ _ _ _ => by
           rw [construct_host, ← known.1, constructHost_empty k known.2]
       else failure
-
-/-- `new` on a value that is already evaluated. -/
-def construct? : (n : Nat) → (callee : Val) → (args : List Val) →
-    Search (Run s (fun w => (Machine.construct n callee callee args : M w Val)))
-  | 0, _, _ => return ⟨[], [], .fuel, fun _ _ _ _ => ⟨trivial, fun _ => rfl⟩⟩
-  | n+1, .host name, args => constructIntrinsic? n name args
-  | _+1, _, _ => failure
 
 end Debundle.Checker.Footprint
 end

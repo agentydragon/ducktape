@@ -2,16 +2,19 @@
 
 ## Authored Threads
 
-TODO: Rename the old “Threads” to “Sessions” in the UI and reserve “Threads” for authored
-conversations. Make Threads the primary objects for navigation and let them own their names
-instead of borrowing the attached Session’s name.
+Threads are authored conversations. Sessions are execution records. With the experiment enabled the sidebar
+defaults to Threads, with separate tabs for the flat Thread index and Sessions grouped by Sandbox. Each
+tab keeps its search when switching. The Sessions tab counts observed running turns across the complete
+Dispatcher inventory regardless of search or paging, and omits the count while disconnected.
+The plus button opens a Sandbox picker. Threads requests the central sampler and an authored conversation;
+Sessions starts with the authored option unchecked.
 
 When enabled, a central sampler launch offers an authored Thread option checked by default. The app
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
 and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
 
 The Thread list, messenger and composer use the full pane width, like Sessions.
-The messenger at `/t/:id` reads authored messages directly. The topbar title links to `/t` and shows
+The messenger at `/threads/:id` reads authored messages directly. The topbar title links to `/threads` and shows
 the attached Session’s name, status icon and Inspect Session link. User messages use the Session’s
 verbatim bubbles; agent replies render Markdown. The composer shares the Session’s Interrupt and Send
 icons. Scrolling up loads older messages automatically. Only the author
@@ -29,9 +32,8 @@ The author can keep typing or switch drafts during a post. Success retires only 
 revision; a failed post leaves the editor intact. Editing a published message stays separate
 from new-message drafts.
 
-Selecting a Session in the sidebar or on the home page opens its attached Thread by default.
-Without a current attachment, or if lookup fails, it opens the transcript. Inspect Session
-opens `/threads/:sessionId`, where Back to Thread uses Dispatcher subscriptions.
+Session rows on Home, the sidebar and Sandbox pages open the inspector at `/sessions/:sessionId`.
+A Thread row opens the messenger. Inspect Session and Back to Thread switch between the linked views.
 The inspector hides direct message input while checking subscriptions. With a current or pending
 Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
 the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.
@@ -215,8 +217,8 @@ its snapshot is ready. Between snapshots, the browser applies changed summary fi
 clears, while retaining unchanged metadata; it also accepts full summary updates. The sidebar watches
 status fields for listed Sessions; detailed lists additionally watch last-event times, and the open
 Thread alone watches model activity and idle timestamps.
-The sidebar keeps Search threads and its filter menu above the scrolling list.
-The chevron to the right of Search threads expands the Show archived switch inline, above the results.
+The sidebar keeps Search sessions and its filter menu above the scrolling list.
+The chevron to the right of Search sessions expands the Show archived switch inline, above the results.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
 A detached native Session shows “Detached” separately from suspension. Its Environment
@@ -282,7 +284,7 @@ row takes precedence.
 
 ## Thread creation
 
-When Create thread is disabled, the phone form shows the reason beside the action. On desktop,
+When Create session is disabled, the phone form shows the reason beside the action. On desktop,
 hovering the button or focusing its wrapper shows the reason:
 Sandbox availability, an unconfirmed Session creation, Session materialization in progress, or model availability.
 The Identity page opens on **Policy sets**, showing known sets from unexpired bindings as
@@ -292,7 +294,7 @@ the set. Activating a badge opens a read-only rules dialog, with links to the co
 in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
 the binding row shows the expiry. The Sandbox Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
 
-The New thread form places editable **Thread settings** first. Its separate **Sandbox identity**
+The New session form places editable **Session settings** first. Its separate **Sandbox identity**
 section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and waits for the
 Identity and policy watches as § Waiting and stale content says. A draft survives switching tabs on the same Sandbox page.
 
@@ -339,9 +341,9 @@ Sandbox's bound Identity name and UID. The
 Thread menu's Session trace link remains filtered by Session ID. A Sandbox trace link is hidden
 when the descriptor does not include both Identity fields.
 
-## Thread names
+## Session names
 
-An operator can set, rename, or clear a Thread name from the thread view. An unnamed Thread displays
+An operator can set, rename, or clear a Session name from the thread view. An unnamed Thread displays
 its ID as a placeholder; clearing the name restores that placeholder.
 
 ## Thread command outcomes
@@ -519,7 +521,7 @@ A lone tool call renders its compact tool summary directly. Only runs of multipl
 additional group summary. Expanding a tool call reserves room for its arguments and output before
 the next history row.
 
-## Thread history scrolling
+## Session history scrolling
 
 A thread's conversation can grow long, include messages of different heights, and change while
 someone is reading it. The following are promises to the reader; they do not prescribe how the
@@ -580,9 +582,9 @@ browser on desktop and phone.
 - None of the above ever produces a visible flash of blank space or a scrollbar that visibly jumps
   and then corrects.
 
-## Thread view recorder
+## Session view recorder
 
-Thread view recorder can record scrolling across Thread switches and download the recording locally.
+Session view recorder can record scrolling across Thread switches and download the recording locally.
 The recording includes Thread/view identities, bounded row geometry and virtualizer state, and
 before/after geometry for component scroll corrections. It excludes message bodies and tool
 payloads. Layout sampling runs only while recording; the export reports truncation when its

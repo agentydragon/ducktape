@@ -1,5 +1,5 @@
 /** The persistent left sidebar: the thread list, the Actions queue, and the footer's page links. */
-import { ActionIcon, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, Modal, Stack, Tabs, Tooltip } from "@mantine/core";
 import {
   IconBox,
   IconDatabase,
@@ -17,6 +17,10 @@ import { ActionsSidebarSection } from "../actions/sidebar";
 import { HistoryRecorderTools } from "../../../util/frontend/transcript/history_recorder_tools";
 import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle";
 import "./sidebar.css";
+import { useRequiredSandboxesLive } from "../sandboxes/live";
+import { useFrontendConfig } from "../app_config/frontend_config";
+import { useSessionInventory } from "../sessions/live";
+import { ThreadIndex } from "../sessions/authored";
 import { ThreadList } from "../sessions/thread_list";
 import { threadViewRecorder } from "../sessions/thread_view_recorder";
 
@@ -49,6 +53,28 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
   const location = useLocation();
   const pane = usePaneSize("agentplane-sidebar-width", 240, 180, 480);
   const phone = usePhoneWidth();
+  const enabled = useFrontendConfig()?.authoredThreads === true;
+  const [selected, setSelected] = useState<string | null>(null);
+  const sessionRoute = useMatch("/sessions/*");
+  const threadRoute = useMatch("/threads/*");
+  useEffect(() => {
+    if (sessionRoute) setSelected("sessions");
+    if (threadRoute) setSelected("threads");
+  }, [location.pathname, sessionRoute, threadRoute]);
+  const showThreads = enabled && (selected ?? (sessionRoute ? "sessions" : "threads")) === "threads";
+  const running = useSessionInventory()?.sessions?.filter((session) => {
+    const activity = session.status?.activity?.kind;
+    return (
+      activity?.case === "observed" &&
+      activity.value.sessionId === session.sessionId &&
+      activity.value.host.case !== undefined &&
+      activity.value.host.case === session.placement?.kind.case &&
+      activity.value.activeTurnId
+    );
+  }).length;
+  const sandboxes = useRequiredSandboxesLive().snapshot;
+  const [picking, setPicking] = useState(false);
+  const launchLabel = showThreads ? "New thread" : "New session";
   const actionsPage = useMatch("/actions");
 
   useEffect(() => {
@@ -89,22 +115,66 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
         >
           <IconX />
         </ActionIcon>
-        {/* The unscoped new-thread composer isn't built yet, so "+" sends the operator to the
-            Sandbox list to start one the existing way -- label says exactly that rather than
-            promising a composer that isn't there yet. */}
-        <Tooltip label="New thread (via Sandboxes)" withArrow>
+        <Tooltip label={enabled ? launchLabel : "New session (via Sandboxes)"} withArrow>
           <ActionIcon
             className="agentplane-sidebar-new"
             variant="light"
-            aria-label="New thread (via Sandboxes)"
-            onClick={() => goTo("/sandboxes")}
+            aria-label={enabled ? launchLabel : "New session (via Sandboxes)"}
+            onClick={() => (enabled ? setPicking(true) : goTo("/sandboxes"))}
           >
             <IconPlus />
           </ActionIcon>
         </Tooltip>
+        {picking && (
+          <Modal opened onClose={() => setPicking(false)} title={launchLabel + " · Choose a Sandbox"}>
+            <Stack gap="xs">
+              {sandboxes?.map(({ name }) => (
+                <Button
+                  key={name}
+                  variant="light"
+                  onClick={() => {
+                    setPicking(false);
+                    goTo("/sandboxes/" + encodeURIComponent(name) + "?launch=" + (showThreads ? "thread" : "session"));
+                  }}
+                >
+                  {name}
+                </Button>
+              ))}
+              <Button
+                variant="subtle"
+                onClick={() => {
+                  setPicking(false);
+                  goTo("/sandboxes");
+                }}
+              >
+                Manage Sandboxes
+              </Button>
+            </Stack>
+          </Modal>
+        )}
       </div>
       <div className="agentplane-sidebar-body">
-        <ThreadList detailed={false} onNavigate={closeIfPhone} />
+        {enabled && (
+          <Tabs
+            value={showThreads ? "threads" : "sessions"}
+            onChange={setSelected}
+            className="agentplane-navigation-tabs"
+          >
+            <Tabs.List grow aria-label="Conversations and execution">
+              <Tabs.Tab value="threads" title="Experimental">
+                Threads
+              </Tabs.Tab>
+              <Tabs.Tab value="sessions">Sessions{running === undefined ? "" : " · " + running + " running"}</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="threads">
+              <ThreadIndex onNavigate={closeIfPhone} active={showThreads} />
+            </Tabs.Panel>
+            <Tabs.Panel value="sessions">
+              <ThreadList detailed={false} onNavigate={closeIfPhone} />
+            </Tabs.Panel>
+          </Tabs>
+        )}
+        {!enabled && <ThreadList detailed={false} onNavigate={closeIfPhone} />}
         {/* The Actions page is the queue, so the section would only repeat it there. */}
         {actionsPage === null && <ActionsSidebarSection onNavigate={closeIfPhone} />}
       </div>
@@ -112,7 +182,7 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
         <div className="agentplane-sidebar-recorder">
           <HistoryRecorderTools
             recorder={threadViewRecorder}
-            label="Thread view recorder"
+            label="Session view recorder"
             downloadPrefix="agentplane-thread-view-recording"
             position="top-start"
           />

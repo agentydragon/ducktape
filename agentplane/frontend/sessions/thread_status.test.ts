@@ -165,7 +165,7 @@ it("presents a historical record as read only without requiring a current Dispat
 
   expect(threadStatusFromSnapshot(historical, false)).toMatchObject({
     kind: "stopped",
-    label: "Historical Thread · read only",
+    label: "Historical transcript · read only",
     tabLabel: "Historical",
   });
   expect(archiveBlockReason(historical, false)).toBeNull();

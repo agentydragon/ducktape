@@ -12,10 +12,10 @@ import { TopbarActions, TopbarTitle } from "../shell/topbar";
 export function Home(): JSX.Element {
   useDetailedThreadListing();
   return (
-    <section aria-label="Sandboxes and threads">
+    <section aria-label="Sandboxes and sessions">
       <TopbarTitle>
         <Title order={1} size="h4">
-          Threads
+          Sessions
         </Title>
       </TopbarTitle>
       <TopbarActions>
