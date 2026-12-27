@@ -11,9 +11,9 @@ import pytest
 import pytest_bazel
 from more_itertools import one
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     admitted,
@@ -44,12 +44,12 @@ policy_controllers = workload_policy_controllers(SESSIONS_URI, HISTORY_SERVICE_U
 
 
 @pytest.fixture
-def remote(sandbox_control: SandboxControlClient, runner: RunningRunner) -> SandboxControlClient:
+def remote(sandbox_control: EnvironmentControlClient, runner: RunningRunner) -> EnvironmentControlClient:
     """The app-authenticated Runner client routed through the deployed Go Gateway."""
     return sandbox_control
 
 
-async def inspect(runner: SandboxRunner, session_id: str) -> harness_host_pb2.Session:
+async def inspect(runner: EnvironmentRunner, session_id: str) -> harness_host_pb2.Session:
     return one(session for session in await runner.list_sessions() if session.session_id == session_id)
 
 
@@ -72,7 +72,7 @@ async def test_dispatcher_get_session_requires_workload_certificate(gateway_serv
 
 
 async def test_workload_listener_requires_svid_and_refuses_bearer(
-    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path, api_server: KubernetesApiServer
+    gateway_service: DispatcherProcess, sandbox: EnvironmentCluster, tmp_path: Path, api_server: KubernetesApiServer
 ) -> None:
     # A valid legacy App bearer must not substitute for the workload certificate.
     bearer = await api_server.workload_token(
@@ -111,8 +111,8 @@ async def test_workload_listener_requires_svid_and_refuses_bearer(
 
 async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_receiver(
     gateway_service: DispatcherProcess,
-    sandbox_control: SandboxControlClient,
-    sandbox: SandboxCluster,
+    sandbox_control: EnvironmentControlClient,
+    sandbox: EnvironmentCluster,
     runner: RunningRunner,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
@@ -145,7 +145,7 @@ async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_
 
 async def create_session(
     dispatcher: SessionDispatcherClient,
-    runner: SandboxRunner,
+    runner: EnvironmentRunner,
     *,
     identity: Identity,
     session_id: UUID,
@@ -259,9 +259,9 @@ async def wait_for_entries(
 
 
 async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
-    remote: SandboxControlClient,
+    remote: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
@@ -382,7 +382,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
 
 
 async def test_direct_gateway_command_cannot_create_a_session(
-    gateway_service: DispatcherProcess, remote: SandboxControlClient, sandbox: SandboxCluster
+    gateway_service: DispatcherProcess, remote: EnvironmentControlClient, sandbox: EnvironmentCluster
 ) -> None:
     with pytest.raises(ServiceError) as commanded:
         await gateway_service.environment_runtime_client(APP_URI).harness_host_unary(
@@ -400,8 +400,8 @@ async def test_direct_gateway_command_cannot_create_a_session(
 
 
 async def test_failed_setup_reports_command_failure(
-    remote: SandboxControlClient,
-    sandbox: SandboxCluster,
+    remote: EnvironmentControlClient,
+    sandbox: EnvironmentCluster,
     runner: RunningRunner,
     spec: session_pb2.SessionSpec,
     session_dispatcher: SessionDispatcherClient,
@@ -439,7 +439,7 @@ async def test_failed_setup_reports_command_failure(
 
 
 async def test_invalid_launch_never_creates(
-    remote: SandboxControlClient, sandbox: SandboxCluster, session_dispatcher: SessionDispatcherClient
+    remote: EnvironmentControlClient, sandbox: EnvironmentCluster, session_dispatcher: SessionDispatcherClient
 ) -> None:
     runner = remote.runner(sandbox.destination)
     invalid_specs = [

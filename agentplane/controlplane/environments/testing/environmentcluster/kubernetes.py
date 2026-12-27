@@ -10,8 +10,12 @@ from uuid import uuid4
 from kubernetes_asyncio import client as k8s_client
 
 from agentplane.controlplane.environments.api import environment_service_pb2 as pb
-from agentplane.controlplane.environments.testing.controller_site import ControllerSite, SandboxSite, controller_site
-from agentplane.controlplane.environments.testing.sandboxcluster.identity import SandboxIdentity
+from agentplane.controlplane.environments.testing.controller_site import (
+    ControllerSite,
+    EnvironmentSite,
+    controller_site,
+)
+from agentplane.controlplane.environments.testing.environmentcluster.identity import EnvironmentIdentity
 from agentplane.policy.api import policy_service_pb2
 from agentplane.policy.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
@@ -20,11 +24,11 @@ from agentplane.testing.tls import workload_uri
 
 # gazelle:include_dep @pypi//protobuf
 
-SANDBOX = "test-runner"
+ENVIRONMENT = "test-runner"
 
 
 @dataclass(frozen=True)
-class SandboxCluster(SandboxSite):
+class EnvironmentCluster(EnvironmentSite):
     # Serves the namespace, and issues its workload registrations.
     policy_controller: PolicyController
     site: ControllerSite
@@ -40,8 +44,8 @@ class SandboxCluster(SandboxSite):
     environment_runtime_identity_uri: str
 
     @property
-    def identity(self) -> SandboxIdentity:
-        return SandboxIdentity(namespace=self.namespace, name=self.name, uid=self.uid)
+    def identity(self) -> EnvironmentIdentity:
+        return EnvironmentIdentity(namespace=self.namespace, name=self.name, uid=self.uid)
 
     @property
     def execution_identity(self) -> Identity:
@@ -64,7 +68,7 @@ class SandboxCluster(SandboxSite):
             namespace=self.namespace, name=self.name, environment_uid=self.uid, subject=self.execution_identity
         )
 
-    async def replace_runner_pod(self) -> SandboxCluster:
+    async def replace_runner_pod(self) -> EnvironmentCluster:
         """Run the Pod the controller creates once it seals this one, with the fresh credential the issuer assigns.
 
         The controller records the seal only from a connected Runtime that reports `QUIESCED`, so keep the
@@ -83,9 +87,9 @@ class SandboxCluster(SandboxSite):
 
 
 @asynccontextmanager
-async def sandbox_cluster(
-    server: KubernetesApiServer, policy_controllers: PolicyControllers, *, name: str = SANDBOX
-) -> AsyncIterator[SandboxCluster]:
+async def environment_cluster(
+    server: KubernetesApiServer, policy_controllers: PolicyControllers, *, name: str = ENVIRONMENT
+) -> AsyncIterator[EnvironmentCluster]:
     """A namespace of its own on `server` with one Ready, running Sandbox `name` and its runner Pod at 127.0.0.1.
 
     The namespace's Policy Controller, which `policy_controllers` starts, checks the Sandbox through the namespace's
@@ -103,7 +107,7 @@ async def sandbox_cluster(
     uid = created.uid
     pod_uid, credential_id = await site.run_pod(created)
     uri = workload_uri(namespace, name, credential_id)
-    cluster = SandboxCluster(
+    cluster = EnvironmentCluster(
         server=server,
         policy_controller=policy,
         site=site,

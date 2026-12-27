@@ -13,7 +13,7 @@ from python.runfiles import Runfiles
 
 from agentplane.action_service import config_pb2
 from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.egress.testing.sidecar_process import workload_cli_origin
 from agentplane.history_service.testing.go_service import GoHistoryService
@@ -37,7 +37,7 @@ class WorkloadActions:
 
 @asynccontextmanager
 async def workload_actions(
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     dispatcher: DispatcherProcess,
     history: GoHistoryService,
     postgres_admin_url: str,

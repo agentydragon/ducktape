@@ -30,6 +30,13 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
+from agentplane.system_tests.driver.environment import POD_TEMPLATE
+from agentplane.system_tests.driver.environment_cleanup import delete_environment
+from agentplane.system_tests.driver.environment_diagnostics import (
+    archive_runner_data,
+    capture_cleanup_diagnostics,
+    container_mount_sources,
+)
 from agentplane.system_tests.driver.environment_transport import (
     EnvironmentServiceClient,
     is_ready,
@@ -40,13 +47,6 @@ from agentplane.system_tests.driver.fixture_database import psql_command
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.native_platform import native_environment_client
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
-from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
-from agentplane.system_tests.driver.sandbox_diagnostics import (
-    archive_runner_data,
-    capture_cleanup_diagnostics,
-    container_mount_sources,
-)
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.system_tests.driver.tls import service_credentials
 from agentplane.system_tests.driver.tracing import tracer
@@ -82,7 +82,7 @@ async def _cleanup_sandbox(
     command_ids: list[str],
 ) -> None:
     try:
-        await delete_sandbox(environment, target)
+        await delete_environment(environment, target)
     except Exception as error:
         await capture_without_masking(
             error, lambda: capture_cleanup_diagnostics(crictl_command, cluster, target.name, session_ids, command_ids)
@@ -977,4 +977,4 @@ async def controller_succession(cluster: Cluster) -> None:
         await holder(first)
         await continuity()
         async with native_environment_client(cluster) as environment:
-            await delete_sandbox(environment, target)
+            await delete_environment(environment, target)

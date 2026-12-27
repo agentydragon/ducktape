@@ -4,11 +4,11 @@ from collections.abc import Awaitable, Callable
 
 from agentplane.app.testing.client import Client
 from agentplane.proto import session_pb2
-from agentplane.system_tests.driver.app_sandbox import sandbox_scope
+from agentplane.system_tests.driver.app_environment import environment_scope
 from agentplane.system_tests.driver.cleanup import resource_scope
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.offered_models import models_offered_for
-from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.tracing import tracer
 
 # gazelle:include_dep @pypi//protobuf
@@ -33,8 +33,8 @@ async def run_harness_pair(client: Client, run: Callable[[session_pb2.Harness, s
                 raise
 
 
-async def run_harness_pair_in_own_sandboxes(
-    cluster: Cluster, client: Client, run: Callable[[session_pb2.Harness, str, Sandboxes], Awaitable[None]]
+async def run_harness_pair_in_own_environments(
+    cluster: Cluster, client: Client, run: Callable[[session_pb2.Harness, str, Environments], Awaitable[None]]
 ) -> None:
     """`run_harness_pair`, deleting each harness's Sandboxes before the next harness starts."""
 
@@ -43,7 +43,7 @@ async def run_harness_pair_in_own_sandboxes(
     #   harness could pass on state the first left behind.
     async def scoped(harness: session_pb2.Harness, model: str) -> None:
         async with resource_scope() as resources:
-            sandboxes = await resources.enter_async_context(sandbox_scope(cluster, client, tracer))
+            sandboxes = await resources.enter_async_context(environment_scope(cluster, client, tracer))
             await run(harness, model, sandboxes)
 
     await run_harness_pair(client, scoped)

@@ -34,7 +34,7 @@ from agentplane.system_tests.deployment import fixture_chart, fixture_database, 
 from agentplane.system_tests.deployment.rendered_fixture import LocalModel, RuntimeInputs
 from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
-from agentplane.system_tests.vm import guest_root, infrastructure as vm_infrastructure, sandboxes as vm_sandboxes
+from agentplane.system_tests.vm import environments as vm_sandboxes, guest_root, infrastructure as vm_infrastructure
 from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
 from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_KERNEL_ARG, SUPERVISION_TEMPLATE
 from cluster.cdk8s.agentplane import (
@@ -176,7 +176,7 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     ordinary = _read_fixture(runfiles, "K3S_DEFAULT_FIXTURE_RLOCATION")
     pod = _read_fixture(runfiles, "K3S_POD_FIXTURE_RLOCATION")
     assert pod.backend is ordinary.backend is rendered_fixture.Backend.LOCAL_MODEL
-    assert pod.runtime is ordinary.runtime is rendered_fixture.SandboxRuntime.POD
+    assert pod.runtime is ordinary.runtime is rendered_fixture.EnvironmentRuntime.POD
     ordinary_resources = {(doc["kind"], doc["metadata"]["name"]) for doc in ordinary.objects}
     pod_resources = {(doc["kind"], doc["metadata"]["name"]) for doc in pod.objects}
     removed = ordinary_resources - pod_resources
@@ -238,7 +238,7 @@ def test_mcp_edge_profiles_keep_real_connection_service(runfiles: Runfiles, loca
 
 def test_native_vm_fixture_runs_both_guest_templates_without_app(runfiles: Runfiles) -> None:
     fixture = _read_fixture(runfiles, "K3S_VM_NATIVE_FIXTURE_RLOCATION")
-    assert fixture.runtime is rendered_fixture.SandboxRuntime.KUBEVIRT
+    assert fixture.runtime is rendered_fixture.EnvironmentRuntime.KUBEVIRT
     assert fixture.selected_model_ids is not None
     assert fixture.selected_model_ids.claude == fixture_chart.LOCAL_MODEL_ROUTES.claude[0].id
     assert fixture.selected_model_ids.codex == fixture_chart.LOCAL_MODEL_ROUTES.codex[0].id
@@ -750,7 +750,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
 ) -> None:
     fixture = _filled_fixture(full_fixture)
     assert fixture.central_sampler
-    assert fixture.runtime is not rendered_fixture.SandboxRuntime.KUBEVIRT
+    assert fixture.runtime is not rendered_fixture.EnvironmentRuntime.KUBEVIRT
     docs = fixture.objects
 
     app_config = mounted_settings.app(docs)
@@ -914,7 +914,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
 
 def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boundary(runfiles: Runfiles) -> None:
     fixture = _read_fixture(runfiles, "K3S_FIRECRACKER_FIXTURE_RLOCATION")
-    assert fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER
+    assert fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER
     assert fixture.selected_model_ids is not None
     assert fixture.selected_model_ids.codex == fixture_chart.LOCAL_MODEL_ROUTES.codex[0].id
     assert not any(doc["kind"] == "CiliumNetworkPolicy" for doc in fixture.objects)

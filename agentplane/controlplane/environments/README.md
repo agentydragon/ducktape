@@ -139,9 +139,9 @@ Kubebuilder markers on [`SandboxTemplateSpec`](templatespec/types.go) shape
 rules on a real API server. Bound every list a rule iterates or sits under with `MaxItems` to stay
 within the server's cost budget.
 
-For integration tests, [`SandboxCluster`](testing/sandboxcluster/kubernetes.py) seeds a running Sandbox in the
+For integration tests, [`EnvironmentCluster`](testing/environmentcluster/kubernetes.py) seeds a running Sandbox in the
 Environments database and its Pod on an envtest API server.
-[Namespace helpers](testing/sandboxcluster/sandbox_namespace.py) provide shared Kubernetes fixture operations.
+[Namespace helpers](testing/environmentcluster/environment_namespace.py) provide shared Kubernetes fixture operations.
 
 ## Rolling out EnvironmentTemplate fields
 

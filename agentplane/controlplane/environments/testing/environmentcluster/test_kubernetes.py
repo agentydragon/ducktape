@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_bazel
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import sandbox_cluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import environment_cluster
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 
@@ -19,7 +19,7 @@ async def api_server() -> AsyncIterator[KubernetesApiServer]:
 async def test_execution_identity_is_served(
     api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> None:
-    async with sandbox_cluster(api_server, policy_controllers) as sandbox:
+    async with environment_cluster(api_server, policy_controllers) as sandbox:
         served = await (await policy_controllers.serving(sandbox.namespace)).get_identity(
             sandbox.execution_identity_name
         )

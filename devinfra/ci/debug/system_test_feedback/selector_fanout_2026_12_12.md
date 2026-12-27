@@ -26,7 +26,7 @@ affected-target query, as in the current selector.
 The App schema edit selects these system-test targets after CI filters:
 
 - `//agentplane/system_tests/driver:test_agent`
-- `//agentplane/system_tests/driver:test_app_sandbox`
+- `//agentplane/system_tests/driver:test_app_environment`
 - `//agentplane/system_tests/driver:test_harness_pair`
 - `//agentplane/system_tests/driver:test_scenario`
 - `//agentplane/system_tests/scenarios:test_suspend_resume`

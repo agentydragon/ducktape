@@ -24,10 +24,10 @@ from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.history_reads import SessionEventReader
-from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
@@ -58,7 +58,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.tes
 
 @pytest.fixture
 async def failed_bridge_state(
-    request: pytest.FixtureRequest, runner: RunningRunner, event_logs: SessionHistory, sandbox_runner: SandboxRunner
+    request: pytest.FixtureRequest, runner: RunningRunner, event_logs: SessionHistory, sandbox_runner: EnvironmentRunner
 ) -> AsyncIterator[None]:
     """Preserve each service's cursor and admission state when an app-level bridge case fails.
 
@@ -92,7 +92,7 @@ async def failed_bridge_state(
     evidence.write_json("bridge-state.json", state)
 
 
-async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: SandboxCluster) -> UUID:
+async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbox: EnvironmentCluster) -> UUID:
     """Create a Session through the app, then wait for App metadata and History projection."""
     session = await Client(http).create_session(
         uuid4(), sandbox_uid=sandbox.uid, identity_uid=sandbox.execution_identity_uid, overrides=MessageToDict(spec)
@@ -107,19 +107,19 @@ async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sandbo
     return thread_id
 
 
-async def _runner_session(runner: SandboxRunner, thread_id: str | UUID) -> harness_host_pb2.Session:
+async def _runner_session(runner: EnvironmentRunner, thread_id: str | UUID) -> harness_host_pb2.Session:
     sessions = await runner.list_sessions()
     return next(session for session in sessions if session.session_id == str(thread_id))
 
 
-async def _kill_harness(runner: RunningRunner, sandbox_runner: SandboxRunner, thread_id: str | UUID) -> None:
+async def _kill_harness(runner: RunningRunner, sandbox_runner: EnvironmentRunner, thread_id: str | UUID) -> None:
     await kill_harness(runner, await sandbox_runner.status(), str(thread_id))
 
 
 @pytest.fixture
 def sandbox_runner(
-    sandbox: SandboxCluster, sandbox_control: SandboxControlClient, runner: RunningRunner
-) -> SandboxRunner:
+    sandbox: EnvironmentCluster, sandbox_control: EnvironmentControlClient, runner: RunningRunner
+) -> EnvironmentRunner:
     """The production Runtime proxy for this test's Sandbox."""
     return sandbox_control.runner(sandbox.destination)
 
@@ -253,7 +253,7 @@ async def _open_thread_with_seed(
     http: httpx.AsyncClient,
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     *,
     seed_prompt: str,
     seed_answer: str,
@@ -282,8 +282,8 @@ recovery_modes = pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", 
 @recovery_modes
 async def test_stream_recovery_reports_the_content_the_model_receives(
     http: httpx.AsyncClient,
-    sandbox: SandboxCluster,
-    sandbox_runner: SandboxRunner,
+    sandbox: EnvironmentCluster,
+    sandbox_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -342,7 +342,7 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
 
 
 async def _interrupt_and_recover(
-    http: httpx.AsyncClient, runner: RunningRunner, sandbox_runner: SandboxRunner, thread_id: str, mode: str
+    http: httpx.AsyncClient, runner: RunningRunner, sandbox_runner: EnvironmentRunner, thread_id: str, mode: str
 ) -> tuple[str, int]:
     session = await _runner_session(sandbox_runner, thread_id)
     turn_id = session.active_turn_id
@@ -424,8 +424,8 @@ async def _wait_for_conversation_reconciliation(
 @recovery_modes
 async def test_tool_recovery_reports_context_without_repeating_side_effects(
     http: httpx.AsyncClient,
-    sandbox: SandboxCluster,
-    sandbox_runner: SandboxRunner,
+    sandbox: EnvironmentCluster,
+    sandbox_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -520,8 +520,8 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
 @recovery_modes
 async def test_resume_after_tool_completion_preserves_the_result_and_does_not_repeat_it(
     http: httpx.AsyncClient,
-    sandbox: SandboxCluster,
-    sandbox_runner: SandboxRunner,
+    sandbox: EnvironmentCluster,
+    sandbox_runner: EnvironmentRunner,
     model: ScriptedModel,
     runner: RunningRunner,
     history: History,
@@ -623,7 +623,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
     app: AppProcess,
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_access: GatewayAccess,
     http: httpx.AsyncClient,
     runner: RunningRunner,
@@ -631,7 +631,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    sandboxes = SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace)
+    sandboxes = EnvironmentsAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace)
     async with (
         app_process(db_url, history_service, sandboxes=sandboxes, gateway=gateway_access) as survivor,
         httpx.AsyncClient(
@@ -685,8 +685,8 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
 
 async def test_open_and_inputs_reach_the_runner_while_history_lags(
     runner: RunningRunner,
-    sandbox: SandboxCluster,
-    sandbox_runner: SandboxRunner,
+    sandbox: EnvironmentCluster,
+    sandbox_runner: EnvironmentRunner,
     event_logs: SessionHistory,
     http: httpx.AsyncClient,
     model: ScriptedModel,
@@ -799,7 +799,7 @@ def _input(label: str, text: str) -> command_pb2.Command:
 
 
 async def _submit_history_input(
-    dispatcher: SessionDispatcherClient, thread_id: UUID, sandbox: SandboxCluster, command: command_pb2.Command
+    dispatcher: SessionDispatcherClient, thread_id: UUID, sandbox: EnvironmentCluster, command: command_pb2.Command
 ) -> None:
     answer = await dispatcher.submit_input(str(thread_id), command.command_id, command.submit_input.text)
     assert (answer.command_id, answer.operation) == (command.command_id, command_pb2.OPERATION_SUBMIT_INPUT)
@@ -846,7 +846,7 @@ def _texts(entries: list[event_log_pb2.EventEntry]) -> list[str]:
 async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_observed_cursor(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
@@ -948,7 +948,7 @@ async def test_every_history_reader_observes_the_same_log_and_resume_uses_the_ob
 async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_input_its_own_turn(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:
@@ -1015,7 +1015,7 @@ async def test_unwatched_turns_are_archived_and_a_failed_turn_leaves_the_next_in
 async def test_standing_instructions_reach_only_the_session_that_set_them(
     http: httpx.AsyncClient,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     model: ScriptedModel,
 ) -> None:

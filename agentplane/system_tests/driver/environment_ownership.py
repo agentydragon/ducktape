@@ -9,17 +9,17 @@ from collections.abc import Awaitable, Callable, Sequence
 from agentplane.proto.identity_pb2 import EnvironmentTarget
 from agentplane.system_tests.driver.cleanup import finish_cleanup
 
-type SandboxRelease = Callable[[EnvironmentTarget], Awaitable[None]]
+type EnvironmentRelease = Callable[[EnvironmentTarget], Awaitable[None]]
 
 
-def remember_sandbox(owned: list[EnvironmentTarget], target: EnvironmentTarget) -> None:
+def remember_environment(owned: list[EnvironmentTarget], target: EnvironmentTarget) -> None:
     """Snapshot the acknowledged Sandbox incarnation before any follow-on operation can fail."""
     if not target.name or not target.uid:
         raise ValueError("an Environment name and UID are required")
     owned.append(EnvironmentTarget(name=target.name, uid=target.uid))
 
 
-async def release_owned_sandboxes(owned: Sequence[EnvironmentTarget], release: SandboxRelease) -> None:
+async def release_owned_environments(owned: Sequence[EnvironmentTarget], release: EnvironmentRelease) -> None:
     """Release every exact Sandbox target despite cancellation, preserving all cleanup failures."""
     if not owned:
         return

@@ -16,11 +16,11 @@ import pytest_bazel
 
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.native_platform import NativeSandboxClients, native_sandbox_clients
+from agentplane.system_tests.driver.environment import POD_TEMPLATE, Environments
+from agentplane.system_tests.driver.native_environment import native_environment_scope
+from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients, native_environment_clients
 from agentplane.system_tests.driver.native_pod_pool import Borrow, shared_pod
-from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.scenarios import cert_manager_reissue, egress_native, workload_trust
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -30,19 +30,19 @@ pytestmark = pytest.mark.asyncio(loop_scope="module")
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
-async def sandbox_clients(cluster: Cluster) -> AsyncIterator[NativeSandboxClients]:
-    async with native_sandbox_clients(cluster) as clients:
+async def sandbox_clients(cluster: Cluster) -> AsyncIterator[NativeEnvironmentClients]:
+    async with native_environment_clients(cluster) as clients:
         yield clients
 
 
 @pytest_asyncio.fixture(loop_scope="module")
-async def native_sandbox(cluster: Cluster, sandbox_clients: NativeSandboxClients) -> AsyncIterator[Sandboxes]:
-    async with native_sandbox_scope(cluster, sandbox_clients) as create:
+async def native_sandbox(cluster: Cluster, sandbox_clients: NativeEnvironmentClients) -> AsyncIterator[Environments]:
+    async with native_environment_scope(cluster, sandbox_clients) as create:
         yield create
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")
-async def native_trust_pod(cluster: Cluster, sandbox_clients: NativeSandboxClients) -> AsyncIterator[Borrow]:
+async def native_trust_pod(cluster: Cluster, sandbox_clients: NativeEnvironmentClients) -> AsyncIterator[Borrow]:
     async with shared_pod(cluster, sandbox_clients) as borrow:
         yield borrow
 
@@ -97,7 +97,7 @@ async def test_cert_manager_reissues_a_deleted_tls_secret(cluster: Cluster) -> N
     await cert_manager_reissue.cert_manager_reissues_a_deleted_tls_secret(cluster)
 
 
-async def test_a_command_box_presents_its_own_svid(cluster: Cluster, native_sandbox: Sandboxes) -> None:
+async def test_a_command_box_presents_its_own_svid(cluster: Cluster, native_sandbox: Environments) -> None:
     view = await native_sandbox(f"systest-egress-box-{uuid4().hex[:8]}", template=POD_TEMPLATE)
     async with PolicyObjects(cluster=cluster) as policy_objects:
         await egress_native.a_command_box_presents_its_own_svid(cluster, view, policy_objects)

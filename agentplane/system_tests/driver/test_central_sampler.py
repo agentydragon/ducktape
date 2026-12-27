@@ -11,7 +11,7 @@ import pytest_bazel
 # gazelle:include_dep @pypi//protobuf
 from agentplane.grpc.calls import ServiceError
 from agentplane.proto.identity_pb2 import EnvironmentTarget
-from agentplane.system_tests.driver import central_sampler, sandbox_cleanup
+from agentplane.system_tests.driver import central_sampler, environment_cleanup
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 
@@ -42,9 +42,9 @@ async def test_fresh_identity_can_reach_the_watch_after_initial_refusal(monkeypa
     monkeypatch.setattr(central_sampler, "create_scenario_identity", AsyncMock(return_value=identity))
     monkeypatch.setattr(central_sampler, "delete_scenario_identity", AsyncMock())
     release = AsyncMock()
-    monkeypatch.setattr(sandbox_cleanup, "delete_sandbox", release)
+    monkeypatch.setattr(environment_cleanup, "delete_environment", release)
 
-    async with central_sampler._owned_native_sandbox(_cluster(), environment, OWNED.name, "pod") as (target, actor):
+    async with central_sampler._owned_native_environment(_cluster(), environment, OWNED.name, "pod") as (target, actor):
         assert target == OWNED
         assert actor.uid == identity["uid"]
 
@@ -72,7 +72,7 @@ async def test_other_create_failures_are_not_replayed(monkeypatch: pytest.Monkey
     monkeypatch.setattr(central_sampler, "delete_scenario_identity", delete_identity)
 
     with pytest.raises(type(failure)) as caught:
-        async with central_sampler._owned_native_sandbox(cluster, environment, "owned-sandbox", "pod"):
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-sandbox", "pod"):
             pytest.fail("an unknown create must not enter the Sandbox scope")
 
     assert caught.value is failure
@@ -106,11 +106,11 @@ async def test_acknowledged_native_sandbox_waits_for_release_after_cancellation(
         events.append("identity-deleted")
 
     delete_identity.side_effect = delete_identity_after_release
-    monkeypatch.setattr(sandbox_cleanup, "delete_sandbox", release)
+    monkeypatch.setattr(environment_cleanup, "delete_environment", release)
     entered = asyncio.Event()
 
     async def use_sandbox() -> None:
-        async with central_sampler._owned_native_sandbox(cluster, environment, "owned-sandbox", "pod"):
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-sandbox", "pod"):
             entered.set()
             await asyncio.Event().wait()
 
@@ -149,10 +149,10 @@ async def test_native_cleanup_keeps_scenario_failure_and_records_cleanup_failure
 
     monkeypatch.setattr(central_sampler, "create_scenario_identity", AsyncMock(return_value=identity))
     monkeypatch.setattr(central_sampler, "delete_scenario_identity", delete_identity)
-    monkeypatch.setattr(sandbox_cleanup, "delete_sandbox", fail_release)
+    monkeypatch.setattr(environment_cleanup, "delete_environment", fail_release)
 
     with pytest.raises(AssertionError, match="scenario failed") as raised:
-        async with central_sampler._owned_native_sandbox(cluster, environment, "owned-sandbox", "pod"):
+        async with central_sampler._owned_native_environment(cluster, environment, "owned-sandbox", "pod"):
             raise scenario_error
 
     assert raised.value is scenario_error

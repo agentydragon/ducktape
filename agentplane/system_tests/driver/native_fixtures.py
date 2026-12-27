@@ -7,9 +7,9 @@ from collections.abc import AsyncIterator
 import pytest
 
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Environments
+from agentplane.system_tests.driver.native_environment import native_environment_scope
 from agentplane.system_tests.driver.native_platform import NativePlatformClients, native_platform_clients
-from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
-from agentplane.system_tests.driver.sandbox import Sandboxes
 
 
 @pytest.fixture
@@ -19,6 +19,6 @@ async def native_platform(cluster: Cluster) -> AsyncIterator[NativePlatformClien
 
 
 @pytest.fixture
-async def native_sandbox(cluster: Cluster, native_platform: NativePlatformClients) -> AsyncIterator[Sandboxes]:
-    async with native_sandbox_scope(cluster, native_platform) as create:
+async def native_sandbox(cluster: Cluster, native_platform: NativePlatformClients) -> AsyncIterator[Environments]:
+    async with native_environment_scope(cluster, native_platform) as create:
         yield create

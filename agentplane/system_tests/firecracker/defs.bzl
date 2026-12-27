@@ -46,7 +46,7 @@ def firecracker_test(name, recycle, pool = "kvm-vm", tags = []):
             "//agentplane/system_tests/driver:native_platform",
             "//agentplane/system_tests:conftest",
             "//agentplane/system_tests/driver:cluster",
-            "//agentplane/system_tests/driver:sandbox",
+            "//agentplane/system_tests/driver:environment",
             "//agentplane/system_tests/driver:scripted_upstream",
             "//agentplane/system_tests/deployment:stack",
             "//agentplane/system_tests/firecracker:pytest_plugin",

@@ -13,7 +13,7 @@ STOP_SECONDS = 300
 DELETE_SECONDS = 120
 
 
-async def delete_sandbox(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> None:
+async def delete_environment(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> None:
     """Stop and delete only the acknowledged Sandbox UID, then wait until it is gone."""
     with tracer.start_as_current_span(
         "system_test.sandbox_cleanup", record_exception=False, set_status_on_exception=False

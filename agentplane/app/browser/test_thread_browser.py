@@ -38,9 +38,9 @@ from agentplane.app.testing.thread_browser import (
     scripted_runner,
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
@@ -172,7 +172,7 @@ async def review_thread_browser(
 
 
 async def test_retained_volume_lifecycle_over_binary_connect(
-    browser_app: BrowserApp, page: Page, sandbox: SandboxCluster
+    browser_app: BrowserApp, page: Page, sandbox: EnvironmentCluster
 ) -> None:
     prefix = "**/upstream/environments/agentplane.environments.v1.EnvironmentService/"
 
@@ -226,7 +226,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     event_logs: SessionHistory,
     history: History,
     thread_source: ReplicationSource,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     page = review_view.page
@@ -282,7 +282,7 @@ async def _seed_navigation_threads(
     history: History,
     store: ThreadHTTP,
     session_dispatcher: SessionDispatcherClient,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     *,
     count: int,
 ) -> tuple[list[UUID], list[ReplicationSource]]:
@@ -340,7 +340,7 @@ async def navigation(
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[Navigation]:
     """The seeded navigation threads and their sources, with `page` logged in to the app's ingress."""
@@ -416,7 +416,7 @@ async def cached_thread(
     store: ThreadHTTP,
     event_logs: SessionHistory,
     history: History,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[CachedThread]:
     """Open one thread and wait for it to be saved through its tail."""
@@ -584,9 +584,9 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     event_logs: SessionHistory,
     history: History,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: SandboxControlClient,
+    sandbox_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     tmp_path: Path,
 ) -> None:
@@ -1479,7 +1479,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
     review_thread_browser: ThreadBrowser,
     review_view: VisualPage,
     viewport_name: str,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     thread_browser = review_thread_browser

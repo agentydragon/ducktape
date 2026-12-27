@@ -11,7 +11,7 @@ from agentplane.system_tests.driver.agent import Agent, scripted_turn_with_admis
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import native_client
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
+from agentplane.system_tests.driver.environment import POD_TEMPLATE, Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.testing.retry import assertion_attempts
 
@@ -62,7 +62,7 @@ async def a_live_session_continues_through_a_dispatcher_roll(
     token: str,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandboxes: Sandboxes,
+    sandboxes: Environments,
     harness: session_pb2.Harness,
     offered_model: str,
     scripted: ScriptedUpstream,

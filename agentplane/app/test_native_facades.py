@@ -18,8 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import ConnectStreamError, results, rpc_stream
 from agentplane.app.testing.peer_tls import app_peer_tls
-from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2
@@ -251,7 +251,7 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
     peer: Peer,
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_access: GatewayAccess,
     app_config: dict[str, object],
 ) -> None:
@@ -259,7 +259,7 @@ async def test_another_replica_logout_ends_only_its_sessions_stream(
         app_process(
             db_url,
             history_service,
-            sandboxes=SandboxesAccess(sandbox.server.kubeconfig, sandbox.namespace),
+            sandboxes=EnvironmentsAccess(sandbox.server.kubeconfig, sandbox.namespace),
             gateway=gateway_access,
             config=app_config,
         ) as replica,
@@ -329,7 +329,7 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
     peer: Peer,
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_access: GatewayAccess,
     app_config: dict[str, object],
 ) -> None:
@@ -367,7 +367,7 @@ async def test_notice_acknowledgements_follow_only_the_same_operator_across_logi
         app_process(
             db_url,
             history_service,
-            sandboxes=SandboxesAccess(sandbox.server.kubeconfig, sandbox.namespace),
+            sandboxes=EnvironmentsAccess(sandbox.server.kubeconfig, sandbox.namespace),
             gateway=gateway_access,
             config=app_config,
         ) as replica,

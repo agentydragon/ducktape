@@ -17,8 +17,8 @@ from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 
 # gazelle:include_dep @pypi//protobuf
-from agentplane.system_tests.driver import app_sandbox
-from agentplane.system_tests.driver.app_sandbox import SandboxNotReadyError, suspend_and_delete
+from agentplane.system_tests.driver import app_environment
+from agentplane.system_tests.driver.app_environment import EnvironmentNotReadyError, suspend_and_delete
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind
@@ -100,8 +100,8 @@ def identity_scope(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_delete_identity(_cluster: Cluster, _identity: dict[str, str]) -> None:
         return None
 
-    monkeypatch.setattr(app_sandbox, "create_scenario_identity", fake_create_identity)
-    monkeypatch.setattr(app_sandbox, "delete_scenario_identity", fake_delete_identity)
+    monkeypatch.setattr(app_environment, "create_scenario_identity", fake_create_identity)
+    monkeypatch.setattr(app_environment, "delete_scenario_identity", fake_delete_identity)
 
 
 async def test_readiness_accepts_an_already_ready_sandbox_from_initial_inventory() -> None:
@@ -118,7 +118,7 @@ async def test_readiness_accepts_an_already_ready_sandbox_from_initial_inventory
 
     client.sandbox_snapshots.return_value = snapshots()
 
-    assert await app_sandbox.wait_until_running(client, view) is view
+    assert await app_environment.wait_until_running(client, view) is view
 
     client.sandbox_snapshots.assert_called_once_with()
     assert closed
@@ -135,7 +135,7 @@ async def test_readiness_waits_for_a_later_ready_snapshot() -> None:
 
     client.sandbox_snapshots.return_value = _inventory([suspended_ready_condition], [not_ready], [ready])
 
-    assert await app_sandbox.wait_until_running(client, ready) is ready
+    assert await app_environment.wait_until_running(client, ready) is ready
 
 
 async def test_readiness_propagates_a_lost_inventory_source() -> None:
@@ -147,7 +147,7 @@ async def test_readiness_propagates_a_lost_inventory_source() -> None:
 
     client.sandbox_snapshots.return_value = snapshots()
     with pytest.raises(RuntimeError, match="source failed"):
-        await app_sandbox.wait_until_running(client, _target("readiness-test", str(uuid4())))
+        await app_environment.wait_until_running(client, _target("readiness-test", str(uuid4())))
 
 
 async def test_readiness_rejects_a_replaced_sandbox_incarnation() -> None:
@@ -158,12 +158,12 @@ async def test_readiness_rejects_a_replaced_sandbox_incarnation() -> None:
 
     client.sandbox_snapshots.return_value = _inventory([replacement])
 
-    with pytest.raises(SandboxNotReadyError, match="has been replaced"):
-        await app_sandbox.wait_until_running(client, expected)
+    with pytest.raises(EnvironmentNotReadyError, match="has been replaced"):
+        await app_environment.wait_until_running(client, expected)
 
 
 async def test_readiness_timeout_closes_the_watch(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(app_sandbox, "SANDBOX_READY_SECONDS", 0.01)
+    monkeypatch.setattr(app_environment, "ENVIRONMENT_READY_SECONDS", 0.01)
     client = create_autospec(Client, instance=True)
     view = _environment("readiness-test", str(uuid4()), ready=False)
     closed = False
@@ -178,8 +178,8 @@ async def test_readiness_timeout_closes_the_watch(monkeypatch: pytest.MonkeyPatc
 
     client.sandbox_snapshots.return_value = snapshots()
 
-    with pytest.raises(SandboxNotReadyError) as raised:
-        await app_sandbox.wait_until_running(client, view)
+    with pytest.raises(EnvironmentNotReadyError) as raised:
+        await app_environment.wait_until_running(client, view)
 
     assert isinstance(raised.value.__cause__, TimeoutError)
     assert raised.value.last_view is view
@@ -191,8 +191,8 @@ async def test_readiness_reports_last_view_when_inventory_ends_before_ready() ->
     view = _environment("readiness-test", str(uuid4()), ready=False)
     client.sandbox_snapshots.return_value = _inventory([], [view])
 
-    with pytest.raises(SandboxNotReadyError, match="inventory stream ended") as raised:
-        await app_sandbox.wait_until_running(client, view)
+    with pytest.raises(EnvironmentNotReadyError, match="inventory stream ended") as raised:
+        await app_environment.wait_until_running(client, view)
 
     assert raised.value.last_view is view
 
@@ -206,7 +206,7 @@ def find_environment(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     async def connect(cluster: Cluster) -> AsyncIterator[EnvironmentServiceClient]:
         yield environment
 
-    monkeypatch.setattr(app_sandbox, "native_environment_client", connect)
+    monkeypatch.setattr(app_environment, "native_environment_client", connect)
     return cast(AsyncMock, environment.find_environment)
 
 
@@ -296,7 +296,7 @@ async def test_cleanup_fences_replacement_after_inventory_removal(
         [_environment("owned-test-sandbox", uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
     )
     find_environment.return_value = _environment("owned-test-sandbox", str(uuid4()), ready=False)
-    with pytest.raises(SandboxNotReadyError, match="has been replaced"):
+    with pytest.raises(EnvironmentNotReadyError, match="has been replaced"):
         await suspend_and_delete(cluster, client, "owned-test-sandbox", uid)
     client.delete_sandbox.assert_awaited_once_with(_target("owned-test-sandbox", uid))
 
@@ -307,7 +307,7 @@ async def test_cleanup_does_not_delete_a_replacement_sandbox(cluster: Cluster) -
     client.sandbox_snapshots.return_value = _inventory(
         [_environment("owned-test-sandbox", str(uuid4()), ready=False, operating_mode="OPERATING_MODE_SUSPENDED")]
     )
-    with pytest.raises(SandboxNotReadyError, match="has been replaced"):
+    with pytest.raises(EnvironmentNotReadyError, match="has been replaced"):
         await suspend_and_delete(cluster, client, "owned-test-sandbox", str(uuid4()))
     client.delete_sandbox.assert_not_awaited()
 
@@ -315,7 +315,7 @@ async def test_cleanup_does_not_delete_a_replacement_sandbox(cluster: Cluster) -
 async def test_cleanup_bounds_a_watch_that_stops_making_progress(
     cluster: Cluster, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(app_sandbox, "SANDBOX_READY_SECONDS", 0.01)
+    monkeypatch.setattr(app_environment, "ENVIRONMENT_READY_SECONDS", 0.01)
     client = create_autospec(Client, instance=True)
     closed = False
 
@@ -359,12 +359,12 @@ _OWNER_NAMES = ("owned-0", "owned-1")
 def ready_pair_client(monkeypatch: pytest.MonkeyPatch) -> Client:
     client = create_autospec(Client, instance=True)
     targets = _create_targets(client, *_OWNER_NAMES)
-    monkeypatch.setattr(app_sandbox, "wait_until_running", _ready_for_targets(*targets))
+    monkeypatch.setattr(app_environment, "wait_until_running", _ready_for_targets(*targets))
     return cast(Client, client)
 
 
 async def _release_ready_pair(cluster: Cluster, client: Client) -> None:
-    async with app_sandbox.sandbox_scope(cluster, client, trace.get_tracer(__name__)) as create:
+    async with app_environment.environment_scope(cluster, client, trace.get_tracer(__name__)) as create:
         for name in _OWNER_NAMES:
             await create(name)
 
@@ -384,7 +384,7 @@ async def test_scope_releases_owned_sandboxes_concurrently(
         await release.wait()
         finished.add(name)
 
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
     closing = asyncio.create_task(_release_ready_pair(cluster, ready_pair_client))
     try:
@@ -418,7 +418,7 @@ async def test_scope_drains_other_owners_when_one_cleanup_fails(
         await release_peer.wait()
         finished.add(name)
 
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
     closing = asyncio.create_task(_release_ready_pair(cluster, ready_pair_client))
     try:
@@ -451,7 +451,7 @@ async def test_scope_preserves_multiple_cleanup_failures(
         failure.add_note(f"{name} cleanup diagnostic")
         raise failure
 
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
     closing = asyncio.create_task(_release_ready_pair(cluster, ready_pair_client))
     try:
@@ -478,7 +478,7 @@ async def test_scope_keeps_scenario_error_when_sandbox_and_identity_cleanup_fail
 ) -> None:
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "owned")
-    monkeypatch.setattr(app_sandbox, "wait_until_running", _ready_for_targets(created))
+    monkeypatch.setattr(app_environment, "wait_until_running", _ready_for_targets(created))
     scenario_error = AssertionError("scenario failure")
     events: list[str] = []
 
@@ -492,11 +492,11 @@ async def test_scope_keeps_scenario_error_when_sandbox_and_identity_cleanup_fail
         events.append("identity cleanup")
         raise RuntimeError("identity cleanup failure")
 
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", fail_sandbox_cleanup)
-    monkeypatch.setattr(app_sandbox, "delete_scenario_identity", fail_identity_cleanup)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", fail_sandbox_cleanup)
+    monkeypatch.setattr(app_environment, "delete_scenario_identity", fail_identity_cleanup)
 
     async def failing_scenario() -> None:
-        async with app_sandbox.sandbox_scope(cluster, client, trace.get_tracer(__name__)) as create:
+        async with app_environment.environment_scope(cluster, client, trace.get_tracer(__name__)) as create:
             await create("owned")
             raise scenario_error
 
@@ -527,11 +527,11 @@ async def test_scope_cleans_failed_boot_and_preserves_its_error(
     async def delete(_cluster: Cluster, _client: Client, name: str, uid: object) -> None:
         cleanup.append((name, uid))
 
-    monkeypatch.setattr(app_sandbox, "wait_until_running", not_ready)
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "wait_until_running", not_ready)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
     with pytest.raises(RuntimeError, match="boot did not become ready"):
-        async with app_sandbox.sandbox_scope(cluster, client, trace.get_tracer(__name__)) as create:
+        async with app_environment.environment_scope(cluster, client, trace.get_tracer(__name__)) as create:
             await create("failed-boot")
     assert cleanup == [(created.name, created.uid)]
 
@@ -543,12 +543,12 @@ async def test_scope_selects_vm_validation_from_controller_binding_after_templat
     [created] = _create_targets(client, "custom-vm")
     view = _environment(created.name, created.uid, ready=True, pod_uid="launcher-pod-uid")
     _bind_runner_kind(view, RunnerCredentialKind.VM)
-    monkeypatch.setattr(app_sandbox, "wait_until_running", AsyncMock(return_value=view))
+    monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
     admitted = AsyncMock()
-    monkeypatch.setattr(app_sandbox, "assert_admitted_launcher_topology", admitted)
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", AsyncMock())
+    monkeypatch.setattr(app_environment, "assert_admitted_launcher_topology", admitted)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
-    async with app_sandbox.sandbox_scope(cluster, client, trace.NoOpTracer()) as create:
+    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
         assert await create("custom-vm", template="team-linux-x86") is view
 
     admitted.assert_awaited_once_with(cluster, created.name, created.uid, view.kubernetes_diagnostics.pod)
@@ -561,12 +561,12 @@ async def test_scope_does_not_select_vm_validation_for_pod_with_a_vm_like_templa
     [created] = _create_targets(client, "ordinary-pod")
     view = _environment(created.name, created.uid, ready=True)
     _bind_runner_kind(view, RunnerCredentialKind.POD)
-    monkeypatch.setattr(app_sandbox, "wait_until_running", AsyncMock(return_value=view))
+    monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
     admitted = AsyncMock()
-    monkeypatch.setattr(app_sandbox, "assert_admitted_launcher_topology", admitted)
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", AsyncMock())
+    monkeypatch.setattr(app_environment, "assert_admitted_launcher_topology", admitted)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
-    async with app_sandbox.sandbox_scope(cluster, client, trace.NoOpTracer()) as create:
+    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
         assert await create("ordinary-pod", template="environment-vm-compat-tools") is view
 
     admitted.assert_not_awaited()
@@ -578,11 +578,11 @@ async def test_scope_rejects_ready_view_without_runner_binding(
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "unbound-ready")
     view = _environment(created.name, created.uid, ready=True)
-    monkeypatch.setattr(app_sandbox, "wait_until_running", AsyncMock(return_value=view))
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", AsyncMock())
+    monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
+    monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
-    with pytest.raises(SandboxNotReadyError, match="without a runner credential binding"):
-        async with app_sandbox.sandbox_scope(cluster, client, trace.NoOpTracer()) as create:
+    with pytest.raises(EnvironmentNotReadyError, match="without a runner credential binding"):
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
             await create("unbound-ready")
 
 
@@ -591,11 +591,11 @@ async def test_scope_rejects_malformed_ready_runner_binding(cluster: Cluster, mo
     [created] = _create_targets(client, "malformed-ready")
     view = _environment(created.name, created.uid, ready=True)
     view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": 42}})
-    monkeypatch.setattr(app_sandbox, "wait_until_running", AsyncMock(return_value=view))
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", AsyncMock())
+    monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
+    monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
     with pytest.raises(ValueError, match=r"runnerCredential\.kind must be a string"):
-        async with app_sandbox.sandbox_scope(cluster, client, trace.NoOpTracer()) as create:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
             await create("malformed-ready")
 
 
@@ -606,7 +606,7 @@ async def test_scope_captures_failed_vm_before_suspend_and_preserves_readiness_e
     [created] = _create_targets(client, "failed-vm")
     view = _environment(created.name, created.uid, ready=False, pod_uid=str(uuid4()))
     _bind_runner_kind(view, RunnerCredentialKind.VM)
-    readiness_error = SandboxNotReadyError("VM did not reach Ready", last_view=view)
+    readiness_error = EnvironmentNotReadyError("VM did not reach Ready", last_view=view)
     events: list[str] = []
 
     def capture(failed_view: environment_service_pb2.EnvironmentDescriptor, artifact_root: object) -> object:
@@ -619,12 +619,12 @@ async def test_scope_captures_failed_vm_before_suspend_and_preserves_readiness_e
         events.append("suspend-delete")
 
     readiness = AsyncMock(side_effect=readiness_error)
-    monkeypatch.setattr(app_sandbox, "wait_until_running", readiness)
-    monkeypatch.setattr(app_sandbox.boot_rcu, "capture_readiness_failure", capture)
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "wait_until_running", readiness)
+    monkeypatch.setattr(app_environment.boot_rcu, "capture_readiness_failure", capture)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
-    with pytest.raises(SandboxNotReadyError, match="did not reach Ready") as raised:
-        async with app_sandbox.sandbox_scope(cluster, client, trace.NoOpTracer()) as create:
+    with pytest.raises(EnvironmentNotReadyError, match="did not reach Ready") as raised:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
             await create(created.name, template="renamed-kvm-template")
 
     readiness.assert_awaited_once_with(client, created)
@@ -640,7 +640,7 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
     [created] = _create_targets(client, "failed-vm")
     replacement = _environment(created.name, str(uuid4()), ready=False, pod_uid=str(uuid4()))
     _bind_runner_kind(replacement, RunnerCredentialKind.VM)
-    readiness_error = SandboxNotReadyError("VM was replaced", last_view=replacement)
+    readiness_error = EnvironmentNotReadyError("VM was replaced", last_view=replacement)
     captures: list[str] = []
 
     def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
@@ -650,12 +650,12 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
         return
 
     readiness = AsyncMock(side_effect=readiness_error)
-    monkeypatch.setattr(app_sandbox, "wait_until_running", readiness)
-    monkeypatch.setattr(app_sandbox.boot_rcu, "capture_readiness_failure", capture)
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "wait_until_running", readiness)
+    monkeypatch.setattr(app_environment.boot_rcu, "capture_readiness_failure", capture)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
-    with pytest.raises(SandboxNotReadyError, match="VM was replaced") as raised:
-        async with app_sandbox.sandbox_scope(cluster, client, trace.NoOpTracer()) as create:
+    with pytest.raises(EnvironmentNotReadyError, match="VM was replaced") as raised:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
             await create("failed-vm", template="renamed-kvm-template")
 
     readiness.assert_awaited_once_with(client, created)
@@ -671,7 +671,7 @@ async def test_scope_skips_capture_for_pod_failure_and_ready_vm(
     pod_target, vm_target = _create_targets(client, "failed-pod", "ready-vm")
     failed_pod = _environment(pod_target.name, pod_target.uid, ready=False, pod_uid=str(uuid4()))
     _bind_runner_kind(failed_pod, RunnerCredentialKind.POD)
-    pod_error = SandboxNotReadyError("Pod did not reach Ready", last_view=failed_pod)
+    pod_error = EnvironmentNotReadyError("Pod did not reach Ready", last_view=failed_pod)
     ready_vm = _environment(vm_target.name, vm_target.uid, ready=True, pod_uid=str(uuid4()))
     _bind_runner_kind(ready_vm, RunnerCredentialKind.VM)
     captures: list[str] = []
@@ -692,13 +692,13 @@ async def test_scope_skips_capture_for_pod_failure_and_ready_vm(
     async def admitted_launcher(*_args: object) -> None:
         return
 
-    monkeypatch.setattr(app_sandbox, "wait_until_running", readiness)
-    monkeypatch.setattr(app_sandbox.boot_rcu, "capture_readiness_failure", capture)
-    monkeypatch.setattr(app_sandbox, "assert_admitted_launcher_topology", admitted_launcher)
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "wait_until_running", readiness)
+    monkeypatch.setattr(app_environment.boot_rcu, "capture_readiness_failure", capture)
+    monkeypatch.setattr(app_environment, "assert_admitted_launcher_topology", admitted_launcher)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
-    async with app_sandbox.sandbox_scope(cluster, client, trace.NoOpTracer()) as create:
-        with pytest.raises(SandboxNotReadyError, match="Pod did not reach Ready"):
+    async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
+        with pytest.raises(EnvironmentNotReadyError, match="Pod did not reach Ready"):
             await create("failed-pod")
         assert await create("ready-vm", template="renamed-kvm-template") is ready_vm
 
@@ -711,7 +711,7 @@ async def test_scope_keeps_generic_diagnostics_when_failed_readiness_has_no_bind
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "unbound-failure")
     view = _environment(created.name, created.uid, ready=False, pod_uid="launcher-pod-uid")
-    readiness_error = SandboxNotReadyError("Sandbox did not reach Ready", last_view=view)
+    readiness_error = EnvironmentNotReadyError("Sandbox did not reach Ready", last_view=view)
     diagnostic_views: list[environment_service_pb2.EnvironmentDescriptor | None] = []
     captures: list[environment_service_pb2.EnvironmentDescriptor] = []
 
@@ -732,13 +732,13 @@ async def test_scope_keeps_generic_diagnostics_when_failed_readiness_has_no_bind
         captures.append(failed_view)
 
     readiness = AsyncMock(side_effect=readiness_error)
-    monkeypatch.setattr(app_sandbox, "wait_until_running", readiness)
-    monkeypatch.setattr(app_sandbox, "_write_sandbox_diagnostics", diagnostics)
-    monkeypatch.setattr(app_sandbox.boot_rcu, "capture_readiness_failure", capture)
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", AsyncMock())
+    monkeypatch.setattr(app_environment, "wait_until_running", readiness)
+    monkeypatch.setattr(app_environment, "_write_environment_diagnostics", diagnostics)
+    monkeypatch.setattr(app_environment.boot_rcu, "capture_readiness_failure", capture)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
-    with pytest.raises(SandboxNotReadyError, match="did not reach Ready") as raised:
-        async with app_sandbox.sandbox_scope(cluster, client, trace.NoOpTracer()) as create:
+    with pytest.raises(EnvironmentNotReadyError, match="did not reach Ready") as raised:
+        async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
             await create("unbound-failure", template="environment-vm-old-pod")
 
     readiness.assert_awaited_once_with(client, created)
@@ -767,10 +767,10 @@ async def test_scope_body_cancellation_waits_for_cleanup_and_keeps_failures(
             raise error
         finished.add(name)
 
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
     async def use_scope() -> None:
-        async with app_sandbox.sandbox_scope(cluster, ready_pair_client, trace.get_tracer(__name__)) as create:
+        async with app_environment.environment_scope(cluster, ready_pair_client, trace.get_tracer(__name__)) as create:
             for name in _OWNER_NAMES:
                 await create(name)
             body_started.set()
@@ -814,7 +814,7 @@ async def test_scope_cancellation_during_cleanup_waits_for_every_owner(
         await release.wait()
         finished.add(name)
 
-    monkeypatch.setattr(app_sandbox, "suspend_and_delete", delete)
+    monkeypatch.setattr(app_environment, "suspend_and_delete", delete)
 
     closing = asyncio.create_task(_release_ready_pair(cluster, ready_pair_client))
     try:

@@ -24,6 +24,7 @@ from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, record_status
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
@@ -33,7 +34,6 @@ from agentplane.system_tests.driver.native_platform import (
     native_platform_clients,
     template_writer_client,
 )
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.session import run_session_setup_script
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir

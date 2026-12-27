@@ -16,14 +16,14 @@ from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.replication_process import AppProcess, spawn_go_app
 from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
-async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, sandbox: SandboxCluster) -> None:
+async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, sandbox: EnvironmentCluster) -> None:
     # The normal serving path must migrate a fresh database before it reports readiness.
     with listen_tcp() as listener:
         config: dict[str, object] = {
@@ -80,7 +80,7 @@ async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient
 
 
 async def test_policy_mutations_require_the_generated_operator_facade(
-    app: AppProcess, sandbox: SandboxCluster, operator_auth: dict[str, str]
+    app: AppProcess, sandbox: EnvironmentCluster, operator_auth: dict[str, str]
 ) -> None:
     async with httpx.AsyncClient(
         base_url=app.url, headers={**operator_auth, "Origin": app.url}, timeout=60

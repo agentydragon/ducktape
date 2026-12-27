@@ -8,6 +8,7 @@ from agentplane.history_service.testing.fixtures import (
     service_history_db_url,
 )
 from agentplane.policy.testing.fixtures import policy_controllers
+from agentplane.testing.environment_fixtures import sandbox
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from agentplane.testing.native_gateway_fixtures import (
     controller_enabled,
@@ -26,7 +27,6 @@ from agentplane.testing.runtime_fixtures import (
     spec,
     workspace,
 )
-from agentplane.testing.sandbox_fixtures import sandbox
 from testing.postgres_fixtures import (
     database_clones,
     database_names,

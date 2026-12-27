@@ -6,9 +6,9 @@ import re
 
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.identity import sandbox_identity
+from agentplane.system_tests.driver.environment import Environments
+from agentplane.system_tests.driver.identity import environment_identity
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
-from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
@@ -46,7 +46,7 @@ def _assert_native_service_cgroup(cgroup: str, slice_name: str) -> None:
 async def vm_sandbox_turn(
     cluster: Cluster,
     platform: NativePlatformClients,
-    sandbox: Sandboxes,
+    sandbox: Environments,
     harness: session_pb2.Harness,
     model_id: str,
     scripted: ScriptedUpstream,
@@ -63,7 +63,7 @@ async def vm_sandbox_turn(
                     "Missing this VM's supervisor check receipt"
                 )
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
-    execution_identity = await sandbox_identity(cluster, view)
+    execution_identity = await environment_identity(cluster, view)
     session = await session_setup_is_supervised(platform, view.name, view.uid, execution_identity, harness, model_id)
     with (
         tracer.start_as_current_span("system_test.turn"),

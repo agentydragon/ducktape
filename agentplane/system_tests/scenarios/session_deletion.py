@@ -25,13 +25,17 @@ from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_m
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
+from agentplane.system_tests.driver.environment import (
+    ENVIRONMENT_READY_SECONDS,
+    ENVIRONMENT_RUNTIME_CONTAINER,
+    POD_TEMPLATE,
+)
+from agentplane.system_tests.driver.environment_cleanup import delete_environment
+from agentplane.system_tests.driver.environment_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_ready, record_status
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.native_platform import native_environment_client
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE, SANDBOX_READY_SECONDS
-from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
-from agentplane.system_tests.driver.sandbox_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 from agentplane.testing.retry import assertion_attempts
@@ -83,7 +87,7 @@ async def _sandbox_as(
         )
     )
     try:
-        await environment.wait_for_environment(target, is_ready, timeout_s=SANDBOX_READY_SECONDS)
+        await environment.wait_for_environment(target, is_ready, timeout_s=ENVIRONMENT_READY_SECONDS)
         yield target
     finally:
         try:
@@ -96,7 +100,7 @@ async def _sandbox_as(
             if current.observed_state.HasField("deletion_requested_at"):
                 await environment.wait_for_environment_removal(target, timeout_s=DELETE_SECONDS)
             else:
-                await delete_sandbox(environment, target)
+                await delete_environment(environment, target)
 
 
 @asynccontextmanager

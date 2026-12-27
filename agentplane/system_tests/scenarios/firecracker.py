@@ -22,11 +22,11 @@ from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.grpc.calls import ServiceError
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, VM_WORKING_DIRECTORY
 from agentplane.system_tests.driver.environment_transport import is_stopped, record_status
-from agentplane.system_tests.driver.identity import sandbox_identity
+from agentplane.system_tests.driver.identity import environment_identity
+from agentplane.system_tests.driver.native_environment import wait_until_running
 from agentplane.system_tests.driver.native_platform import RUNNER_READY_SECONDS, NativePlatformClients
-from agentplane.system_tests.driver.native_sandbox import wait_until_running
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, VM_WORKING_DIRECTORY
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session import Session
@@ -187,7 +187,7 @@ async def preserves_live_guest(
     harness = session_pb2.HARNESS_CODEX
     environment = platform.environment
     model = scripted.model(pod.name, harness)
-    identity = await sandbox_identity(cluster, view)
+    identity = await environment_identity(cluster, view)
     session = await Session.create(
         platform.dispatcher,
         platform.history,

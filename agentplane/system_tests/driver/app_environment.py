@@ -25,6 +25,13 @@ from agentplane.proto import identity_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import (
+    ENVIRONMENT_READY_SECONDS,
+    ENVIRONMENT_RUNTIME_CONTAINER,
+    POD_TEMPLATE,
+    Environments,
+)
+from agentplane.system_tests.driver.environment_ownership import release_owned_environments, remember_environment
 from agentplane.system_tests.driver.identity import (
     LAUNCH_DEFAULT_POLICY_SETS,
     ScenarioIdentity,
@@ -33,13 +40,6 @@ from agentplane.system_tests.driver.identity import (
 )
 from agentplane.system_tests.driver.native_platform import native_environment_client
 from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind, runner_credential_kind
-from agentplane.system_tests.driver.sandbox import (
-    ENVIRONMENT_RUNTIME_CONTAINER,
-    POD_TEMPLATE,
-    SANDBOX_READY_SECONDS,
-    Sandboxes,
-)
-from agentplane.system_tests.driver.sandbox_ownership import release_owned_sandboxes, remember_sandbox
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.vm import boot_rcu
 from agentplane.system_tests.vm.launcher_topology import assert_admitted_launcher_topology
@@ -47,11 +47,15 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 
 @asynccontextmanager
-async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tracer) -> AsyncIterator[Sandboxes]:
+async def environment_scope(
+    cluster: Cluster, client: Client, phase_tracer: trace.Tracer
+) -> AsyncIterator[Environments]:
     """Own every Sandbox created in this scope, including one that never becomes ready."""
     async with AsyncExitStack() as cleanup:
         owned: list[identity_pb2.EnvironmentTarget] = []
-        failed_vm_readiness: dict[str, tuple[environment_service_pb2.EnvironmentDescriptor, SandboxNotReadyError]] = {}
+        failed_vm_readiness: dict[
+            str, tuple[environment_service_pb2.EnvironmentDescriptor, EnvironmentNotReadyError]
+        ] = {}
 
         async def release_owned(
             _exc_type: type[BaseException] | None, exc: BaseException | None, _traceback: TracebackType | None
@@ -72,13 +76,13 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
 
             if isinstance(exc, asyncio.CancelledError):
                 try:
-                    await release_owned_sandboxes(owned, release_one)
+                    await release_owned_environments(owned, release_one)
                 except BaseException as cleanup_error:
                     if cleanup_error is not exc:
                         raise exc from cleanup_error
                     raise
             else:
-                await cleanup_without_masking(exc, lambda: release_owned_sandboxes(owned, release_one))
+                await cleanup_without_masking(exc, lambda: release_owned_environments(owned, release_one))
             return False
 
         launched_identities: list[ScenarioIdentity] = []
@@ -139,13 +143,13 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
                     raise
                 launched_identities.append(identity)
             # Register the exact acknowledged incarnation before any follow-on watch or Get can fail.
-            remember_sandbox(owned, created)
+            remember_environment(owned, created)
             try:
                 view = await wait_until_running(client, created)
-            except SandboxNotReadyError as error:
+            except EnvironmentNotReadyError as error:
                 failed_view = error.last_view
                 try:
-                    path = await _write_sandbox_diagnostics(
+                    path = await _write_environment_diagnostics(
                         cluster,
                         client,
                         created.name,
@@ -166,13 +170,13 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
                 raise
             kind = runner_credential_kind(view)
             if kind is None:
-                raise SandboxNotReadyError(
+                raise EnvironmentNotReadyError(
                     f"Sandbox {view.name} ({view.uid}) reached Ready without a runner credential binding",
                     last_view=view,
                 )
             if kind is RunnerCredentialKind.VM:
                 if not view.kubernetes_diagnostics.HasField("pod"):
-                    raise SandboxNotReadyError(
+                    raise EnvironmentNotReadyError(
                         f"VM Sandbox {view.name} ({view.uid}) reached Ready without a launcher Pod identity",
                         last_view=view,
                     )
@@ -217,7 +221,7 @@ def _nanoseconds(timestamp: str) -> int:
     return int(datetime.fromisoformat(timestamp).timestamp() * 1e9)
 
 
-class SandboxNotReadyError(Exception):
+class EnvironmentNotReadyError(Exception):
     """A lifecycle wait ended before the expected Sandbox state was observed."""
 
     def __init__(self, message: str, *, last_view: environment_service_pb2.EnvironmentDescriptor | None = None) -> None:
@@ -233,7 +237,7 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
     with tracer.start_as_current_span(
         "system_test.sandbox.ready", attributes={"sandbox.name": name, "sandbox.uid": expected_uid}
     ) as ready_span:
-        deadline = asyncio.timeout(SANDBOX_READY_SECONDS)
+        deadline = asyncio.timeout(ENVIRONMENT_READY_SECONDS)
         last_status: dict[str, object] | None = None
         last_view: environment_service_pb2.EnvironmentDescriptor | None = None
         try:
@@ -243,7 +247,7 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
                     observed = next((row for row in candidates if row.uid == expected_uid), None)
                     if observed is None:
                         if candidates:
-                            raise SandboxNotReadyError(
+                            raise EnvironmentNotReadyError(
                                 f"{name} has been replaced: expected {expected_uid}, "
                                 f"observed {', '.join(row.uid for row in candidates)}",
                                 last_view=last_view,
@@ -263,14 +267,14 @@ async def wait_until_running(client: Client, target: EnvironmentRef) -> environm
                     ):
                         record_launch_transitions(ready_span, view)
                         return view
-                raise SandboxNotReadyError(
+                raise EnvironmentNotReadyError(
                     f"{name}'s Sandbox inventory stream ended before observing Ready", last_view=last_view
                 )
         except TimeoutError as error:
             if not deadline.expired():
                 raise
-            raise SandboxNotReadyError(
-                f"{name} did not reach Ready within {SANDBOX_READY_SECONDS}s: {last_status}", last_view=last_view
+            raise EnvironmentNotReadyError(
+                f"{name} did not reach Ready within {ENVIRONMENT_READY_SECONDS}s: {last_status}", last_view=last_view
             ) from error
 
 
@@ -293,7 +297,7 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
         delete_requested = False
         last_snapshot = None
         try:
-            async with asyncio.timeout(SANDBOX_READY_SECONDS), aclosing(client.sandbox_snapshots()) as snapshots:
+            async with asyncio.timeout(ENVIRONMENT_READY_SECONDS), aclosing(client.sandbox_snapshots()) as snapshots:
                 async for snapshot in snapshots:
                     last_snapshot = snapshot
                     view = next((view for view in snapshot if view.name == name), None)
@@ -301,12 +305,12 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
                         if delete_requested:
                             # A removed watch item may also mean the caller lost visibility. Verify
                             # the controller has removed this exact incarnation's record before reusing its name.
-                            await _wait_for_sandbox_deletion(cluster, name, uid)
+                            await _wait_for_environment_deletion(cluster, name, uid)
                             cleanup.add_event("deleted")
                             return
                         continue
                     if view.uid != uid:
-                        raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {view.uid}")
+                        raise EnvironmentNotReadyError(f"{name} has been replaced: expected {uid}, observed {view.uid}")
                     # Quiesce checks the Environment resource version before contacting the Runtime.
                     # Deletion during that call changes the version and can cost a full retry interval.
                     if (
@@ -320,28 +324,28 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
                         # The delete response only accepts the request. Keep controllers and kubelet alive
                         # until the finalizer has removed the VM/Pod and released its volumes.
                         delete_requested = True
-                raise SandboxNotReadyError(f"{name}'s stream ended before observing deletion")
+                raise EnvironmentNotReadyError(f"{name}'s stream ended before observing deletion")
         except TimeoutError as error:
             try:
-                path = await _write_sandbox_diagnostics(cluster, client, name, uid, last_snapshot, stage="cleanup")
+                path = await _write_environment_diagnostics(cluster, client, name, uid, last_snapshot, stage="cleanup")
                 error.add_note(f"Sandbox cleanup diagnostics: {path}")
             except Exception as diagnostic_error:
                 error.add_note(f"Sandbox cleanup diagnostics failed: {diagnostic_error!r}")
             raise
 
 
-async def _wait_for_sandbox_deletion(cluster: Cluster, name: str, uid: str) -> None:
+async def _wait_for_environment_deletion(cluster: Cluster, name: str, uid: str) -> None:
     async with native_environment_client(cluster) as environment:
         while True:
             view = await environment.find_environment(name)
             if view is None:
                 return
             if view.uid != uid:
-                raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {view.uid}")
+                raise EnvironmentNotReadyError(f"{name} has been replaced: expected {uid}, observed {view.uid}")
             await asyncio.sleep(0.25)
 
 
-async def _write_sandbox_diagnostics(
+async def _write_environment_diagnostics(
     cluster: Cluster, client: Client, name: str, uid: str, last_snapshot: Any, *, stage: Literal["readiness", "cleanup"]
 ) -> str:
     """Capture failed lifecycle evidence before suspension removes the workload."""

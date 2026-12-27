@@ -13,8 +13,8 @@ import pytest
 import pytest_bazel
 from python.runfiles import Runfiles
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     admitted,
@@ -68,7 +68,7 @@ async def start_runtime(
     gateway_service: DispatcherProcess,
     runtime_binary: Path,
     tmp_path: Path,
-) -> AsyncIterator[Callable[[SandboxCluster], Awaitable[StartedRuntime]]]:
+) -> AsyncIterator[Callable[[EnvironmentCluster], Awaitable[StartedRuntime]]]:
     """Start the real Runtime binary with the supplied Pod incarnation's credential."""
     environment = {**config.harness_environment, "ANTHROPIC_AUTH_TOKEN": launches.TOKEN, "OTEL_SDK_DISABLED": "true"}
     remote = gateway_service.environment_runtime_client(request_timeout_s=2)
@@ -83,7 +83,7 @@ async def start_runtime(
             finally:
                 await process.close()
 
-        async def start(sandbox: SandboxCluster) -> StartedRuntime:
+        async def start(sandbox: EnvironmentCluster) -> StartedRuntime:
             incarnation_uid = sandbox.pod_uid
             control = runtime_control(gateway_service, sandbox, tmp_path)
             command = launches.command(
@@ -165,8 +165,8 @@ async def _history_page(history: GoHistoryService, session_id: str):
 
 
 async def _wait_for_session_status(
-    runtime_client: SandboxControlClient,
-    sandbox: SandboxCluster,
+    runtime_client: EnvironmentControlClient,
+    sandbox: EnvironmentCluster,
     session_id: str,
     incarnation_uid: str,
     boot_id: str,
@@ -197,11 +197,11 @@ async def _wait_for_session_status(
 async def test_routed_interrupt_cannot_cross_quiesce_history_seal(
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
-    runtime_client: SandboxControlClient,
+    runtime_client: EnvironmentControlClient,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     config: RunnerTestConfig,
-    start_runtime: Callable[[SandboxCluster], Awaitable[StartedRuntime]],
+    start_runtime: Callable[[EnvironmentCluster], Awaitable[StartedRuntime]],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:

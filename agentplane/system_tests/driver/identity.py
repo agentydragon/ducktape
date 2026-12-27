@@ -54,7 +54,7 @@ async def get_identity(cluster: Cluster, name: str) -> identity_pb2.Identity:
     return identity_pb2.Identity(name=name, uid=identity.identity.uid)
 
 
-async def sandbox_identity(
+async def environment_identity(
     cluster: Cluster, sandbox: environment_service_pb2.EnvironmentDescriptor
 ) -> identity_pb2.Identity:
     """The live incarnation of the Identity a launched Sandbox's spec.identity names."""

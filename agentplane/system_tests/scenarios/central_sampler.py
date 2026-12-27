@@ -10,10 +10,10 @@ from agentplane.env.native.codex.testing import responses_sse
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.system_tests.driver.central_sampler import central_stack
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.native_sandbox import wait_until_running
-from agentplane.system_tests.driver.sandbox import SANDBOX_READY_SECONDS
+from agentplane.system_tests.driver.native_environment import wait_until_running
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.session import (
     create_exact_codex_session,
@@ -90,7 +90,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
 
         previous_incarnation = deployed.incarnation_uid
         await environments.suspend_environment(target)
-        async with asyncio.timeout(SANDBOX_READY_SECONDS):
+        async with asyncio.timeout(ENVIRONMENT_READY_SECONDS):
             while True:
                 suspended = await environments.get_environment(target)
                 if (

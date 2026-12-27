@@ -6,12 +6,12 @@ import pytest
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
+from agentplane.system_tests.driver.environment import POD_TEMPLATE
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.harness_pair import run_harness_pair
-from agentplane.system_tests.driver.native_platform import sandbox_harness_host
+from agentplane.system_tests.driver.native_platform import environment_harness_host
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import (
     dispatcher_roll,
     egress,
@@ -84,7 +84,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(worker: Worker)
 
 
 async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(worker: Worker) -> None:
-    async with worker.fresh_sandboxes() as case, sandbox_harness_host(worker.cluster) as control:
+    async with worker.fresh_sandboxes() as case, environment_harness_host(worker.cluster) as control:
         await suspend_resume.two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
             worker.cluster,
             case.client,

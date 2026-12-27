@@ -325,7 +325,7 @@ def _baseline_evidence(
         "workspace_storage_class_uid": (
             workspace_storage.storage_class_uid(k3s) if workspace_storage is not None else None
         ),
-        "layers_in_memory": fixture.runtime is rendered_fixture.SandboxRuntime.POD,
+        "layers_in_memory": fixture.runtime is rendered_fixture.EnvironmentRuntime.POD,
         "model_endpoint": models.url if isinstance(models, rendered_fixture.LocalModel) else None,
     }
 
@@ -374,7 +374,7 @@ def _capture_container_restarts(k3s: K3s, namespace: str, output: Path) -> None:
 
 
 @tracer.start_as_current_span("system_test.stack.baseline.clean")
-def _no_sandboxes_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
+def _no_environments_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
     """Refuse to recycle a fixture whose Environments database still holds a Sandbox."""
     sandboxes = json.loads(k3s.kubectl("-n", fixture.namespace, *records_command(fixture.namespace)))
     if sandboxes:
@@ -512,7 +512,7 @@ def _certify_baseline(
 ) -> int:
     with tracer.start_as_current_span("system_test.stack.resources.close"):
         resources.close()
-    _no_sandboxes_left(k3s, fixture)
+    _no_environments_left(k3s, fixture)
     _baseline_clean(k3s, fixture)
     if guest is not None:
         guest.clean(k3s)
@@ -559,8 +559,8 @@ def running_stack(
     fixture = inputs.fixture
     # Virtualized suites keep image layers on disk: a 2026-10-30 tmpfs trial beside six VM guests
     # lost an executor without a reliable warm-start gain.
-    uses_guest_runtime = fixture.runtime is not rendered_fixture.SandboxRuntime.POD
-    if (fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER) and os.environ.get(
+    uses_guest_runtime = fixture.runtime is not rendered_fixture.EnvironmentRuntime.POD
+    if (fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER) and os.environ.get(
         "AGENTPLANE_K3S_REQUIRE_KVM"
     ) != "1":
         raise ValueError("the Firecracker fixture requires a KVM-enabled executor")
@@ -644,9 +644,9 @@ def running_stack(
                 process = k3s.start(
                     layers_in_memory=not uses_guest_runtime,
                     preserve_image_store=k3s.image_store_is_retainable(),
-                    database_in_memory=(fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER),
+                    database_in_memory=(fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER),
                     metadata_in_memory=(
-                        fixture.runtime is rendered_fixture.SandboxRuntime.KUBEVIRT
+                        fixture.runtime is rendered_fixture.EnvironmentRuntime.KUBEVIRT
                         and os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") == "1"
                     ),
                 )
@@ -700,7 +700,7 @@ def running_stack(
             # Templates do not start Pods when published. Overlap their private container images
             # with Deployment startup, keeping cold Firecracker disk unpack ahead of workload writes.
             template_images = _pod_template_images(fixture.objects) if runtime is None else set()
-            if install_baseline and fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER:
+            if install_baseline and fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER:
                 template_images = _firecracker_container_images(fixture.objects)
             deferred_images = {
                 image: layout
@@ -810,7 +810,7 @@ def running_stack(
                     if deferred_images
                     else None
                 )
-                if guest_import is not None and fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER:
+                if guest_import is not None and fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER:
                     # The raw boot disk's cold unpack competes with PostgreSQL initialization and
                     # k3s SQLite writes on the KVM worker. Finish it before starting app workloads.
                     guest_import.result()

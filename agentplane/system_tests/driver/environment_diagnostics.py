@@ -10,9 +10,9 @@ from uuid import uuid4
 from python.runfiles import Runfiles
 
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.environment_records import records_command
 from agentplane.system_tests.driver.host_command import run_host_command
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
