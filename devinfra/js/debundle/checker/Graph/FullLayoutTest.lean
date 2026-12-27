@@ -24,19 +24,19 @@ private def atomicLayout : IO Unit := do
   let provider ← IO.ofExcept (NativeJS.resolveSource "export const unit = 1;")
   let summary ← IO.ofExcept (ESTree.StandInSummary.summarize provider.program provider.writtenImports.toList)
   let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
-  let initial ← IO.ofExcept (GraphState.init [] entry preview)
+  let initial ← IO.ofExcept (LinkedGraph.init [] entry preview)
   let moves : List MoveOperation := [
     ⟨entry, "a.mjs", [1], []⟩,
     ⟨entry, "b.mjs", [2], ["a.mjs"]⟩,
     ⟨entry, "c.mjs", [3], ["b.mjs"]⟩,
     ⟨entry, "d.mjs", [4], ["c.mjs"]⟩,
   ]
-  let .error refusal := GraphState.applyLayout initial
+  let .error refusal := LinkedGraph.applyLayout initial
       { moves := moves.take 3, imports := [(entry, [dep, "c.mjs"]), (dep, ["a.mjs"])] } [] |
     throw (IO.userError "rewrote the imports of an opaque stand-in")
   unless refusal.reason.contains "cannot rewrite the imports of an opaque stand-in" do
     throw (IO.userError refusal.reason)
-  let next ← IO.ofExcept ((GraphState.applyLayout initial
+  let next ← IO.ofExcept ((LinkedGraph.applyLayout initial
     { moves, imports := [(entry, [dep, "d.mjs"]), (dep, [])] } []).mapError (·.reason))
   unless next.layout.installed.evalOrder == [dep, "a.mjs", "b.mjs", "c.mjs", "d.mjs", entry] do
     throw (IO.userError "installed the wrong module order")
@@ -57,7 +57,7 @@ private def retainedProvider : IO Unit := do
   let provider ← IO.ofExcept (NativeJS.resolveSource "export const unit = 1;")
   let summary ← IO.ofExcept (ESTree.StandInSummary.summarize provider.program provider.writtenImports.toList)
   let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
-  let initial ← IO.ofExcept (GraphState.init [] entry preview)
+  let initial ← IO.ofExcept (LinkedGraph.init [] entry preview)
   let firstMove : MoveOperation := ⟨entry, "first.mjs", [1], [dep]⟩
   let secondMove : MoveOperation := ⟨entry, "second.mjs", [2], [dep]⟩
   let thirdMove : MoveOperation := ⟨entry, "third.mjs", [3], ["first.mjs"]⟩
@@ -66,18 +66,18 @@ private def retainedProvider : IO Unit := do
     secondMove,
     thirdMove,
   ]
-  let .error reordered := GraphState.applyLayout initial
+  let .error reordered := LinkedGraph.applyLayout initial
       { moves, imports := [(entry, [dep, "second.mjs", "third.mjs"])] } [] |
     throw (IO.userError "accepted an order that schedules second.mjs before first.mjs")
   unless reordered.scheduleFailure.any (·.units.map (·.id) |>.isPerm [1, 2]) do throw (IO.userError reordered.reason)
   let order := [dep, "first.mjs", "second.mjs", "third.mjs"]
-  let state ← IO.ofExcept ((GraphState.applyLayout initial { moves, imports := [(entry, order)] } []).mapError (·.reason))
+  let state ← IO.ofExcept ((LinkedGraph.applyLayout initial { moves, imports := [(entry, order)] } []).mapError (·.reason))
   let some main := state.layout.installed.find entry | throw (IO.userError "missing entry")
   let some firstImport := main.imports.find? (·.source == "first.mjs") | throw (IO.userError "lost the retained request")
   unless firstImport.names.isEmpty && state.layout.installed.evalOrder ==
       [dep, "first.mjs", "second.mjs", "third.mjs", entry] do
     throw (IO.userError "expected the retained request to restore effect order")
-  let .error refused := GraphState.applyLayout initial
+  let .error refused := LinkedGraph.applyLayout initial
       { moves := [⟨dep, "bad.mjs", [0], []⟩], imports := [] } []
     | throw (IO.userError "moved from the summarized provider")
   unless refused.reason.contains "opaque stand-in" do throw (IO.userError refused.reason)
@@ -105,22 +105,24 @@ private def providerOrigin (source : String) (selective : Bool) : IO Unit := do
     match rest : [file].foldlM GraphInput.push preview with
     | .error why => throw (IO.userError why)
     | .ok discovered =>
-      match initialized : GraphState.init promises entry discovered with
+      match initialized : LinkedGraph.init promises entry discovered with
       | .error why => throw (IO.userError why)
       | .ok state =>
-        have _flag := GraphState.init_standIn added rest initialized
+        have _flag := LinkedGraph.init_standIn added rest initialized
         let some provider := state.installed.find dep | throw (IO.userError "missing provider")
         match selective, provider.body with
         | true, [(_, .decl _ _ (.get _ _)), (_, .decl _ _ (.func _)), (_, .decl _ _ (.func _))] => pure ()
         | false, [(_, .opaque ..)] => pure ()
         | _, _ => throw (IO.userError "unexpected summarized provider shape")
-        let .error reason := state.checkDeploymentStartup deployment
+        let checked ← IO.ofExcept ((state.applyLayout ⟨[], []⟩ []).mapError (·.reason))
+        let .error reason := checked.checkDeploymentStartup deployment
           | throw (IO.userError "certified a summarized provider")
         unless reason == "deployment startup requires a fully lowered graph" do throw (IO.userError reason)
   let provider ← IO.ofExcept (GraphModule.fromAST dep parsed.program)
   let full ← IO.ofExcept (input.push provider)
-  let state ← IO.ofExcept (GraphState.init promises entry (← IO.ofExcept (full.push file)))
-  let _ ← IO.ofExcept (state.checkDeploymentStartup deployment)
+  let state ← IO.ofExcept (LinkedGraph.init promises entry (← IO.ofExcept (full.push file)))
+  let checked ← IO.ofExcept ((state.applyLayout ⟨[], []⟩ []).mapError (·.reason))
+  let _ ← IO.ofExcept (checked.checkDeploymentStartup deployment)
 
 /-- An expression the lowering refuses (an array hole beside a spread) refuses decoding when initialization needs it.
 The same expression in an exported function can survive startup as a deferred body. -/
@@ -133,8 +135,8 @@ def main : IO Unit := do
     | throw (IO.userError "decoded the eager array hole")
   unless refusal == "provider.mjs: statement 0: unsupported array hole" do throw (IO.userError refusal)
   let full ← IO.ofExcept (decode input dep "export function later() { return [, ...[]]; }")
-  let initial ← IO.ofExcept (GraphState.init [] entry full)
-  let moved ← IO.ofExcept ((GraphState.applyLayout initial
+  let initial ← IO.ofExcept (LinkedGraph.init [] entry full)
+  let moved ← IO.ofExcept ((LinkedGraph.applyLayout initial
     { moves := [⟨entry, "worker.mjs", [1], []⟩], imports := [(entry, [dep, "worker.mjs"])] } []).mapError (·.reason))
   let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
   match accepted : moved.checkDeploymentStartup deployment with

@@ -22,21 +22,21 @@ def add (input : GraphInput) (name text : String) : Except String GraphInput := 
 /-- The entry sees the same interface in every case. The helper reading hidden
 needs a back edge to the original library; it must not add a public cell there.
 Reversing the siblings independently changes which unbound read throws first. -/
-def fixture (exportHidden : Bool) : Except String GraphState := do
+def fixture (exportHidden : Bool) : Except String LinkedGraph := do
   let input ← add {} "entry.mjs" "import {result} from './library.mjs'; export {result};"
   let visibility := if exportHidden then "export " else ""
   let input ← add input library ("const a = missingA; const b = missingB; " ++ visibility ++
     "const hidden = 1; export function read() { return hidden; } export const result = a + b;")
-  (GraphState.init [] "entry.mjs" input).mapError toString
+  (LinkedGraph.init [] "entry.mjs" input).mapError toString
 
 def moves : List MoveOperation :=
   [⟨library, left, [0,3], [library]⟩, ⟨library, right, [1], []⟩]
 
-def earlyState : Except String GraphState := do
+def earlyState : Except String LinkedGraph := do
   let entry := "counter-entry.mjs"
   let input ← add {} entry
     "const seed = 7; export let count = seed; export function bump() { return ++count; }"
-  GraphState.init [] entry input
+  LinkedGraph.init [] entry input
 
 def earlyMoves : List MoveOperation :=
   [⟨"counter-entry.mjs", "producer.mjs", [1,2], ["counter-entry.mjs"]⟩]

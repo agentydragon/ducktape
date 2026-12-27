@@ -110,7 +110,7 @@ private def layoutDecisions {loaded files} (sources : List (CertifiedChunk loade
 
 /-- One publication contract for the staged files and their decoder. -/
 private structure AuthoredPublication
-    {files : GraphInput} {init : GraphState} {existing : List String}
+    {files : GraphInput} {init : LinkedGraph} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
     (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
@@ -127,13 +127,13 @@ private structure AuthoredPublication
 
 /-- Check intent before emission and close the certificate on the staged bytes. -/
 private def verifyAuthored {ps entry}
-    {files : GraphInput} {init : GraphState} {existing : List String}
+    {files : GraphInput} {init : LinkedGraph} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
     (guarantees : ReportSink) (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
-    (initialized : GraphState.init ps entry files = .ok init) :
+    (initialized : LinkedGraph.init ps entry files = .ok init) :
     IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
       GraphReport guarantees.toCheckContext plan.names.state →
@@ -186,7 +186,7 @@ structure SelectionInput where
 
 /-- Full trials also share the original link. Its proof is tied to this graph. -/
 structure TrialInput extends SelectionInput where
-  initial : Task (Except String { s // GraphState.init promises name files = .ok s })
+  initial : Task (Except String { s // LinkedGraph.init promises name files = .ok s })
 
 /-- The index distinguishes paths that can publish from trials. -/
 inductive AuthoredMode : Bool → Type where
@@ -234,7 +234,7 @@ def RunProgress.refuse (progress : IO.Ref RunProgress) (r : IndexedRefusal) : IO
 def SelectionInput.startLink (input : SelectionInput) : IO TrialInput :=
   timedStage "schedule_link" fun _ => do
     return { toSelectionInput := input
-             initial := Task.spawn fun _ => match GraphState.init input.promises input.name input.files with
+             initial := Task.spawn fun _ => match LinkedGraph.init input.promises input.name input.files with
                | .error why => Except.error why
                | .ok init => .ok ⟨init, rfl⟩ }
 

@@ -20,7 +20,7 @@ open SplitPlan.ModuleFiles Debundle.Checker CoreJS
 
 namespace PageStartup
 
-private def traceGraph (state : GraphState) (origin : String) (replay : StartupReplay) : IO Json := do
+private def traceGraph (state : LinkedGraph) (origin : String) (replay : StartupReplay) : IO Json := do
   let world := page origin replay
   let link := state.originalLink.forWorld world []
   let units := unitsOf link.linked
@@ -69,7 +69,7 @@ def run (origin : String) (replay : StartupReplay) (path : System.FilePath)
   let entry ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports)
   let files ← discover entry (← IO.ofExcept entry.dependencies) (path.parent.getD ".") false []
     (HostPromise.sharedMeta promises)
-  let state ← IO.ofExcept (GraphState.init promises name files)
+  let state ← IO.ofExcept (LinkedGraph.init promises name files)
   if let some slot := registrationSlot then return ← Registration.probe origin slot state
   traceGraph state origin replay
 

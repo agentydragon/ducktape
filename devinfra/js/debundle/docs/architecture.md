@@ -13,11 +13,11 @@ checks it, and publishes only after output readback succeeds.
 2. [Module intake](../checker/Graph/Module.lean) reads the reachable static graph and reserves dynamic resources.
    [Identity](../checker/Graph/Identity.lean) maps file ordinals to graph IDs. [Input](../checker/Graph/Input.lean)
    completes lowering before [SourceIndex](../checker/Graph/SourceIndex.lean) assigns interval starts for the placement
-   pass.
-3. `GraphState.applyLayout` installs the declared moves and module declarations together, then checks the resulting
-   graph against the original. The ordered rename suffix follows that layout: it changes readable names after placement,
-   while preserving the installed programs and source rows. [Graph state](../checker/Graph/State.lean),
-   [graph transitions](../checker/Graph/Transition.lean), [rename state](../checker/Graph/RenameState.lean).
+   pass. [LinkedGraph.init](../checker/Graph/State.lean) links the input once. Trials reuse this graph.
+3. [LinkedGraph.applyLayout](../checker/Graph/Transition.lean) installs all moves and module declarations together
+   and checks the result against the original. It returns a `GraphState`, which cannot serve as input to another
+   layout. [Renames](../checker/Graph/RenameState.lean) change readable names on that checked result while preserving
+   the installed programs and source rows.
 4. The comparison checks the complete statement orders. [Summaries](../checker/Footprint/) describe one statement each;
    [Replay](../checker/Graph/Replay.lean) supports refusal evidence. Keep shared execution laws in CoreJS.
 5. [OutputLayout.stage](../checker/Graph/Output.lean) stages the tree once. [Graph realization](../checker/Graph/Realization.lean)

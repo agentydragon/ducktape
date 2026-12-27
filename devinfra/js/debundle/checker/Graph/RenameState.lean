@@ -144,7 +144,7 @@ theorem GraphState.rename_checked {state next : GraphState} {facts : GraphModule
   simp only [GraphState.rename, bind, Except.bind] at accepted
   repeat' first | contradiction | split at accepted
   cases accepted
-  simp only [checked, together]
+  simp only [checked, GraphView.together]
   rw [modules_set (by assumption)]
 
 /-- A rename keeps the installation and records no moves. -/
@@ -158,7 +158,7 @@ theorem GraphState.rename_invariant {state next : GraphState} {facts : GraphModu
   have index := List.mem_zipIdx_iff_getElem?.mp (List.mem_of_find?_eq_some (by assumption))
   simp at index
   refine ⟨⟨rfl, rfl, rfl, sourceRows_set index rfl⟩, ?_, rfl, rfl⟩
-  simp only [Installed, checked, together]
+  simp only [Installed, checked, GraphView.together]
   rw [modules_set (by assumption)]
   exact id
 
