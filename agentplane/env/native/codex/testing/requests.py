@@ -192,3 +192,12 @@ class ResponsesRequest(BaseModel):
     def item_kinds(self) -> list[str]:
         """The input's shape in order, e.g. ["message:user", "function_call", "function_call_output"]."""
         return [f"{item.type}:{item.role}" if isinstance(item, InputMessage) else item.type for item in self.input]
+
+
+class ResponseCreate(ResponsesRequest):
+    """A `response.create` frame on a Responses WebSocket: the HTTP body plus the socket's continuation fields."""
+
+    type: Literal["response.create"]
+    previous_response_id: str | None = None
+    # `False` is a prewarm: Codex prepares state for the thread and expects a response with no output.
+    generate: bool | None = None
