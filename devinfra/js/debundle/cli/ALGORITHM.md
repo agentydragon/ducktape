@@ -139,6 +139,9 @@ candidate statements and declarators, nested list alignments and floating-item p
 identifier bindings but never refunds work. Exhaustion refuses the search, since a partial list of matches could
 make an ambiguous selector appear unique.
 
+An anonymous statement claim occupies one place in each match. The checker identifies it by chunk, module,
+selector position and its ordinal among the module's claims. Only named targets can resolve a binding reference.
+
 After checking the moves, both file and annotated AST mode enforce the optional
 [import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
 

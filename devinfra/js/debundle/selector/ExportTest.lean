@@ -71,7 +71,7 @@ def main : IO Unit := do
   let program := diagnosticProgram <| Array.replicate 7
     ({ span := none, item := .statement .empty } : ESTree.TopLevel)
   let entity : Selector.Resolution.Entity := {
-    exports := #["Readable"]
+    columns := #[.named "Readable"]
     rows := #[{ places := #[{ unit := 0, binding := some "minified" }] }]
   }
   let info : EntityInfo := {
@@ -120,7 +120,7 @@ def main : IO Unit := do
     "outcome rows differ from the outcome array shape"
 
   let ambiguousEntity : Selector.Resolution.Entity := {
-    exports := #["Ambiguous"]
+    columns := #[.named "Ambiguous"]
     rows := #[
       { places := #[{ unit := 0, binding := some "first" }] },
       { places := #[{ unit := 1, binding := some "second" }] }]
@@ -228,7 +228,7 @@ def main : IO Unit := do
       { statement := 3, declared := ["third"] },
       { statement := 5, declared := ["fourth"] }]
   let sharedSiteEntity : Entity := {
-    exports := #["SharedSite"]
+    columns := #[.named "SharedSite"]
     rows := #[
       { places := #[{ unit := 0, binding := some "first" }] },
       { places := #[{ unit := 1, binding := some "second" }] },
@@ -272,7 +272,7 @@ def main : IO Unit := do
     callStatement "after" "different"]
   let followingSource := diagnosticIndex #[{ statement := 1, declared := ["one"] }, { statement := 3, declared := ["two"] }]
   let followingEntity : Entity := {
-    exports := #["Following"]
+    columns := #[.named "Following"]
     rows := #[
       { places := #[{ unit := 0, binding := some "one" }] },
       { places := #[{ unit := 1, binding := some "two" }] }]
@@ -300,7 +300,7 @@ def main : IO Unit := do
     memberCallStatement "right" "another stable semantic payload"]
   let rankedSource := diagnosticIndex #[{ statement := 0, declared := ["left"] }, { statement := 1, declared := ["right"] }]
   let rankedEntity : Entity := {
-    exports := #["Ranked"]
+    columns := #[.named "Ranked"]
     rows := #[
       { places := #[{ unit := 0, binding := some "left" }] },
       { places := #[{ unit := 1, binding := some "right" }] }]

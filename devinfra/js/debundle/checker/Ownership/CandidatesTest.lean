@@ -145,7 +145,7 @@ public def main : IO Unit := do
     "indexed grouped candidates differ from exhaustive matching"
   let some groupedCandidate := groupedChunk.entities[0]? |
     throw (IO.userError "grouped selector produced no entity")
-  check (groupedCandidate.entity.exports.size == 2) "grouped selector should have two exports"
+  check (groupedCandidate.entity.columns == #[.named "left", .named "right"]) "grouped selector should have two exports"
   check (groupedCandidate.entity.rows.size == 1) "grouped selector should have one shared row"
   check (groupedCandidate.entity.rows[0]!.places.map (·.binding) == #[some "first", some "second"])
     "grouped targets should map in authored order"
@@ -252,7 +252,7 @@ public def main : IO Unit := do
   let afterBindingChunk ← onlyChunk afterBindingInput
   check (afterBindingChunk.entities[1]!.identity.selectorIndex == 1)
     "anonymous selector should retain its source_matches index"
-  check (afterBindingChunk.entities[1]!.identity.anonymousStatementIndex == some 0)
+  check (afterBindingChunk.entities[1]!.entity.columns == #[.anonymous "main" "mixed-claims" 1 0])
     "anonymous selector outcome should use its anonymous-claim ordinal"
 
   -- Replay across whole declarations, split units and statement windows.

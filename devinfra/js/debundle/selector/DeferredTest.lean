@@ -15,8 +15,8 @@ private def oneRow (unit : Selector.Source.SourceUnitOrdinal) (binding : String)
 
 def main : IO Unit := do
   let placeholders : Array Entity := #[
-    { exports := #["A"], rows := #[] },
-    { exports := #["B"], rows := #[] },
+    { columns := #[.named "A"], rows := #[] },
+    { columns := #[.named "B"], rows := #[] },
   ]
   let deferred : Array Entry := #[
     { entityIndex := 0, anchors := #["Pinned"] },
@@ -35,7 +35,7 @@ def main : IO Unit := do
   -- Non-contiguous dependents of a replay must see the fresh binding.
   -- The middle entity has no dependency and a separate invalid reference.
   let reader : Entity := {
-    exports := #["C"]
+    columns := #[.named "C"]
     references := #[⟨"via", .projected 2 0⟩]
     rows := #[{ oneRow 12 "c" with free := [("via", "a")] },
       { oneRow 13 "d" with free := [("via", "b")] }] }
@@ -74,8 +74,8 @@ def main : IO Unit := do
     "second deferred entity did not replay after the first entity settled"
 
   let ambiguous : Array Entity := #[
-    { exports := #["A"], rows := #[oneRow 1 "left", oneRow 2 "right"] },
-    { exports := #["B"], rows := #[] },
+    { columns := #[.named "A"], rows := #[oneRow 1 "left", oneRow 2 "right"] },
+    { columns := #[.named "B"], rows := #[] },
   ]
   let waiting : Array Entry := #[{ entityIndex := 1, anchors := #["A"] }]
   let anchorFromA : Nat → String → Referent := fun _ _ => .projected 0 0
