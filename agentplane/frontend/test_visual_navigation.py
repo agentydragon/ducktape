@@ -251,12 +251,17 @@ async def test_thread_row_archive_button_on_hover_or_keyboard_focus(view: Visual
     await page.mouse.move(0, 0)
     await expect(row).to_be_focused()
     await expect(archive).to_have_css("opacity", "0")
-    # Tab passes the row's status mark on the way to the archive button.
+    # Tab passes the status mark and inbox badge on the way to Archive.
+    inbox = row.get_by_role("button", name=re.compile("Open inbox:"))
     for _ in range(2):
         await page.keyboard.press("Tab")
+    await expect(inbox).to_be_focused()
+    await page.keyboard.press("Tab")
     await expect(archive).to_be_focused()
     await expect(archive).to_have_css("opacity", "1")
     await view.capture(name="keyboard-focus", target=sidebar)
+    await page.keyboard.press("Shift+Tab")
+    await expect(inbox).to_be_focused()
     for _ in range(2):
         await page.keyboard.press("Shift+Tab")
     await expect(row).to_be_focused()
