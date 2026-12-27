@@ -56,7 +56,7 @@ structure Target where
   deriving Repr, BEq, Inhabited
 
 /-- Metadata for one `Resolution.Entity`. `targets` is in the same order as
-`Resolution.Entity.exports`; a grouped selector therefore has one target per
+`Resolution.Entity.columns`; a grouped selector therefore has one target per
 readable export, sharing the parsed-template preview and references. -/
 structure EntityInfo where
   chunk : String
@@ -458,7 +458,7 @@ def outcomeRows (program : ESTree.Program) (source : Source.Index)
   for (entity, entityIndex) in entities.zipIdx do
     let info := infos[entityIndex]!
     let entityDecisions := decisions[entityIndex]!
-    unless info.targets.size == entity.exports.size && info.targets.size == entityDecisions.size do
+    unless info.targets.size == entity.columns.size && info.targets.size == entityDecisions.size do
       throw s!"selector export metadata cardinality differs for entity {entityIndex}"
     let collision := collisions[entityIndex]?.map fun conflict => witnesses[conflict.first]!
     for (decision, position) in entityDecisions.zipIdx do
@@ -507,7 +507,7 @@ def placementFrom (chunkId sourceSha256 : String) (importOrder : Array String)
   let mut units := source.units.mapIdx fun ordinal _ => ({ ordinal } : PlacementUnit)
   for (entity, entityIndex) in entities.zipIdx do
     let info := infos[entityIndex]!
-    unless info.targets.size == entity.exports.size && info.targets.size == decisions[entityIndex]!.size do
+    unless info.targets.size == entity.columns.size && info.targets.size == decisions[entityIndex]!.size do
       throw s!"selector placement metadata cardinality differs for entity {entityIndex}"
     if let some conflict := collisions[entityIndex]? then
       let peer := infos[conflict.peer]!.describeTarget 0

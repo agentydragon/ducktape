@@ -29,14 +29,14 @@ def main : IO Unit := do
       let old := classify name module exported Selector.Globals.names #["console"]
       let indexed := classifyIndexed name module exportIndex globals shadowed
       check (indexed == old) s!"indexed classification changed {module}::{name}"
-  let base : Entity := { exports := #["Anchor"], rows := #[row 0 "a"] }
+  let base : Entity := { columns := #[.named "Anchor"], rows := #[row 0 "a"] }
   let dependent : Entity := {
-    exports := #["Reader"]
+    columns := #[.named "Reader"]
     rows := #[row 1 "b" [("Anchor", "a")], row 2 "c" [("Anchor", "z")]]
     references := #[{ name := "Anchor", referent := .projected 0 0 }]
   }
   let transitive : Entity := {
-    exports := #["Last"]
+    columns := #[.named "Last"]
     rows := #[row 3 "d" [("Reader", "b")], row 4 "e" [("Reader", "c")]]
     references := #[{ name := "Reader", referent := .projected 1 0 }]
   }
@@ -55,7 +55,7 @@ def main : IO Unit := do
   | .error (.conflict names) => check (names == #["Anchor"]) "wrong conflict witness"
   | _ => throw (IO.userError "inconsistent reference did not conflict")
   let pin := { base with distinct := false }
-  let other := { base with exports := #["Other"] }
+  let other := { base with columns := #[.named "Other"] }
   let same := #[base, other, pin, other]
   let table ← IO.ofExcept (decide same (settle same))
   let found := table.conflicts
@@ -73,7 +73,7 @@ def main : IO Unit := do
   | .error (.tooBroad 101) => pure ()
   | _ => throw (IO.userError "candidate cap was not enforced")
   let group : Entity := {
-    exports := #["First", "Second"]
+    columns := #[.named "First", .named "Second"]
     rows := #[
       { places := #[{ unit := 0, binding := some "a" }, { unit := 1, binding := some "b" }] },
       { places := #[{ unit := 0, binding := some "a" }, { unit := 2, binding := some "c" }] }]
@@ -90,5 +90,12 @@ def main : IO Unit := do
   match (settle #[invalid])[0]! with
   | .error (.invalid _) => pure ()
   | _ => throw (IO.userError "out-of-range reference was not rejected")
+  let claim : Entity := {
+    columns := #[.anonymous "main" "owner" 0 0]
+    rows := #[{ places := #[{ unit := 0 }] }]
+  }
+  match (settle #[claim, dependent])[1]! with
+  | .error (.invalid _) => pure ()
+  | _ => throw (IO.userError "a reference to an anonymous statement was not rejected")
 
 end
