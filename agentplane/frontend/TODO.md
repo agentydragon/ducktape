@@ -4,6 +4,11 @@ Gaps to close if a workflow needs them; none is committed.
 
 ## Authored Threads
 
+Let each operator **Archive** a Thread privately and **Restore** it from an **Archived**
+view. Preserve drafts, attached Sessions and other operators’ lists. A new reply brings
+the Thread back to that operator’s main list as unread. Archive and Restore leave the
+shared Close/Reopen state unchanged.
+
 Consider using the same lifecycle for Sessions and Threads. Threads have one Closed
 state, while Sessions track closed admission and archiving separately. For example, unarchiving
 a Session leaves admission closed. Do we need that distinction, or could both use Close and Reopen?
