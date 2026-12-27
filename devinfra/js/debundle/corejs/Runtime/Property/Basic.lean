@@ -47,22 +47,36 @@ def setOwn (props : List (PropertyKey × Property)) (k : PropertyKey) (p : Prope
   if props.any (·.1 == k) then props.map fun (k', p') => if k' == k then (k', p) else (k', p')
   else props ++ [(k, p)]
 
-/-- CanonicalNumericIndexString, with `some none` for an invalid integer
-index. Such a key never falls through a view to its prototype. -/
-def integerIndex (key : PropertyKey) : Option (Option Nat) := do
-  let name ← key.string?
-  if name == "-0" then return none
-  let n := Num.ofString name
-  guard (Num.toString n == name)
-  if n.isNaN || n.isInf || n < 0 || n > 9007199254740991 then return none
-  let i := n.toUInt64.toNat
-  return if Float.ofNat i == n then some i else none
+/-- Only ordinary keys fall through a typed array to its prototype.
+Canonical numeric keys either fail immediately or need a view bounds check. -/
+inductive IntegerIndex where
+  | ordinary
+  | invalid
+  | candidate (index : Nat)
+
+def IntegerIndex.isCanonical : IntegerIndex → Bool
+  | .ordinary => false
+  | .invalid | .candidate _ => true
+
+/-- [CanonicalNumericIndexString](https://tc39.es/ecma262/#sec-canonicalnumericindexstring)
+and the view-independent checks for a valid integer index. -/
+def integerIndex : PropertyKey → IntegerIndex
+  | .symbol _ => .ordinary
+  | .str name =>
+    let n := Num.ofString name
+    if name == "-0" then .invalid
+    else if Num.toString n != name then .ordinary
+    else if n.isNaN || n.isInf || n < 0 || n > 9007199254740991 then .invalid
+    else
+      let i := n.toUInt64.toNat
+      if Float.ofNat i == n then .candidate i else .invalid
 
 /-- [IsValidIntegerIndex](https://tc39.es/ecma262/#sec-isvalidintegerindex)
 for a modeled fixed-length view, after `integerIndex` has classified a
 canonical numeric key. Storage availability is checked separately. -/
-def IntegerView.validIntegerIndex? (view : IntegerView) (index : Option Nat) : Option Nat :=
-  index.filter (· < view.length)
+def IntegerView.validIntegerIndex? (view : IntegerView) : IntegerIndex → Option Nat
+  | .candidate i => if i < view.length then some i else none
+  | .ordinary | .invalid => none
 
 /-- A terminal prototype-walk result. A missing backing store is not a
 JavaScript property miss: the world could not supply the value. -/
@@ -80,14 +94,14 @@ def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option PropertyResu
   | some p => some (.known (some p))
   | none =>
     match o.integerView, integerIndex key with
-    | some view, some index =>
+    | none, _ | _, .ordinary => none
+    | some view, index =>
       match view.validIntegerIndex? index with
       | none => some (.known none)
       | some i =>
         match W.integerElement view i s.world.state with
         | none => some .missingBacking
         | some value => some (.known (some (.data (.num value) true true true)))
-    | _, _ => none
 
 /-- One prototype search for both execution and read tracking. Inspection
 decides how to handle a missing object and may record the address. Exhaustion
@@ -303,7 +317,7 @@ def defineOwnProps (growth : Option Nat) (o : Obj) (k : PropertyKey) (p : Proper
 /-- Only an array-index write can grow the length. Ordinary named and symbol
 properties use the same descriptor rules as other objects. -/
 def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
-  if o.integerView.isSome && (integerIndex k).isSome then none
+  if o.integerView.isSome && (integerIndex k).isCanonical then none
   else if o.array && o.extensible && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
@@ -311,7 +325,7 @@ def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
 handles indexed elements independently of extensibility. They live outside
 `props`, so an ordinary property miss alone cannot establish an addition. -/
 def Obj.hasOwnIntegerIndex (o : Obj) (k : PropertyKey) : Bool :=
-  o.integerView.any fun view => ((integerIndex k).bind view.validIntegerIndex?).isSome
+  o.integerView.any fun view => (view.validIntegerIndex? (integerIndex k)).isSome
 
 /-- Ordinary [[DefineOwnProperty]] with partial array support. A refusal is
 separate from an abrupt completion. An existing typed-array element reaches
@@ -549,7 +563,7 @@ def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
 object on the path explains the miss for a canonical numeric key. For any
 other key, an ordinary miss can proceed directly to receiver creation. -/
 def missingIntegerIndexOwner (s : State W) (a : Addr) (k : PropertyKey) : Option Addr :=
-  if (integerIndex k).isSome then
+  if (integerIndex k).isCanonical then
     findOnPrototype s (fun addr o => if o.integerView.isSome then some addr else none) s.objectCount a
   else none
 
@@ -625,7 +639,7 @@ def setOnReceiverWithOutcome (call : Call W) (receiver : Val) (key : PropertyKey
           match defineTrap with
           | .null | .undef =>
             let object ← getNonProxyObj proxy.target
-            if object.integerView.isSome && (integerIndex key).isSome then
+            if object.integerView.isSome && (integerIndex key).isCanonical then
               unknown "an integer-indexed property is defined through a Proxy receiver"
             else defineOwnForSet proxy.target key desc
           | _ => unknown "unsupported Proxy defineProperty trap"
@@ -681,7 +695,7 @@ def deleteProp (base key : Val) : M W Val := do
   | .obj a =>
     let k ← toKey key
     let o ← getNonProxyObj a
-    if o.integerView.isSome && (integerIndex k).isSome then
+    if o.integerView.isSome && (integerIndex k).isCanonical then
       unknown "deleting an integer-indexed property of a typed array"
     else match o.props.lookup k with
     | none =>
