@@ -39,9 +39,14 @@ For example, CoreJS precomputes the module evaluation order for a synchronous gr
 If the handler has no answer, evaluation stops in the state that reached `worldAnswer`, after argument evaluation and handoff. An explicit `undefined` is a value.
 
 - CoreJS keeps heap addresses in `Val`. Primitive calls pass a `Primitive` receiver and ordered arguments and return a `HostResult`.
-- Direct observations return a `HostValue` (a host identity, Number bits or `undefined`). Only a property read can fall back to a represented `WVal`.
+- Direct observations return a `HostValue` (a host identity, Number bits or `undefined`). Property and binding reads can fall back to a represented `WVal`.
 - Conversations pass `WVal` values and can request callbacks. An object crosses as an index into the evaluator's handed-object table. The evaluator checks that index on the way back, including when a callback throws.
-- Property writes carry a `HostWrite`, either a primitive or a handle with its callability. Stored properties return the handle through the same `WVal` lookup.
+- Property writes carry a `HostWrite`: a primitive, a host identity or a handed object with its callability.
+  [Assignment](../corejs/Runtime/HostCall/Write.lean) reuses the object's first slot or appends a new one.
+  Only `World.hostSet` for that receiver, string key, payload and current private state can
+  [answer the write](../corejs/Runtime/HostCall/Interaction.lean). Assignment discards the returned
+  primitive but keeps the reply's state, even on a throw. An unanswered write stops with the handed
+  table intact. A reply need not store the assigned value: the setter decides what a later read sees.
 
 [Web/EventTarget.lean](../corejs/Runtime/Web/EventTarget.lean) registers and removes listeners for a
 synchronous startup, and each page classifies the receivers it exposes so the
