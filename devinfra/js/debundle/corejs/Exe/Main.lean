@@ -32,5 +32,5 @@ def main (args : List String) : IO UInt32 := do
   | ["--ast", file] => runAst file none
   | ["--ast-ecmascript", file] => runAst file (some (CoreJS.ECMAScriptStartup.world { errorRealm := some .standard }))
   | _ =>
-    IO.eprintln "usage: corejs (--ast | --ast-ecmascript) dumps.jsonl | corejs --lowering-census ast.json"
+    IO.eprintln "usage: corejs (--ast | --ast-ecmascript) dumps.jsonl | corejs --lowering-census [--decisions] ast.json"
     pure 2
