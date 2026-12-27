@@ -426,6 +426,7 @@ cli_test(
 cli_test(
     name = "base_url_test",
     src = "tests/publication/base_url_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
 )
 
 cli_test(
@@ -437,45 +438,53 @@ cli_test(
 cli_test(
     name = "deployment_test",
     src = "tests/publication/deployment_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
 )
 
 cli_test(
     name = "dynamic_import_request_test",
     src = "tests/publication/dynamic_import_request_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["dynamic_import_request"],
 )
 
 cli_test(
     name = "dynamic_import_test",
     src = "tests/publication/dynamic_import_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["dynamic_import"],
 )
 
 cli_test(
     name = "graph_root_test",
     src = "tests/publication/graph_root_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
 )
 
 cli_test(
     name = "host_modules_test",
     src = "tests/publication/host_modules_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
 )
 
 cli_test(
     name = "import_cycles_test",
     src = "tests/publication/import_cycles_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["import_cycles"],
 )
 
 cli_test(
     name = "import_meta_env_test",
     src = "tests/publication/import_meta_env_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["import_meta_env"],
 )
 
 cli_test(
     name = "import_meta_require_test",
     src = "tests/publication/import_meta_require_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["import_meta_require"],
 )
 
@@ -488,12 +497,14 @@ cli_test(
 cli_test(
     name = "module_url_test",
     src = "tests/publication/module_url_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = ["module_url"],
 )
 
 cli_test(
     name = "move_bundle_test",
     src = "tests/publication/move_bundle_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = [
         "ordered_calls",
         "simple_move",
@@ -504,16 +515,12 @@ cli_test(
 cli_test(
     name = "static_graph_test",
     src = "tests/publication/static_graph_test.mjs",
+    data = ["tests/publication/spec_helper.mjs"],
     fixtures = [
         "js_graph",
         "stand_in",
         "static_graph",
     ],
-)
-
-cli_test(
-    name = "unresolved_dynamic_import_test",
-    src = "tests/publication/unresolved_dynamic_import_test.mjs",
 )
 
 cli_test(

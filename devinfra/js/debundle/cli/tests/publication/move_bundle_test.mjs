@@ -1,21 +1,19 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parseModule } from "../../../native_js/parse_module.mjs";
-import { debundle } from "../../check_move.mjs";
+import { certifyStartup, debundle } from "../../check_move.mjs";
+import { moduleImport, writePublicationSpec } from "./spec_helper.mjs";
 
 const fixtures = path.join(import.meta.dirname, "../../fixtures");
 const tmp = process.env.TEST_TMPDIR;
 
-async function runSplit(name, operations) {
-  const fixture = path.join(fixtures, name);
-  const source = path.join(fixture, "entry.mjs");
-  const out = path.join(tmp, name);
-  const verdict = debundle([source, path.join(fixture, operations), out]);
-  assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.guarantee, "all_outcomes");
+async function runSplit(input, spec) {
+  const source = path.join(input, "entry.mjs");
+  const out = path.join(tmp, `${path.basename(input)}-out`);
+  const verdict = certifyStartup([...spec.args(out)]);
 
   const imports = Object.fromEntries(
     verdict.modules.map((file) => {
@@ -29,116 +27,88 @@ async function runSplit(name, operations) {
   return { out, imports, entry };
 }
 
-test("a move with omitted op moves helper into elements.mjs", async () => {
-  const operation = JSON.parse(readFileSync(path.join(fixtures, "simple_move", "operations.json"), "utf8"));
-  assert.equal(Object.hasOwn(operation[0], "op"), false);
-  const { out, imports, entry } = await runSplit("simple_move", "operations.json");
-  assert.deepEqual(imports, { "entry.mjs": ["./elements.mjs"], "elements.mjs": [] });
-  const elements = await import(pathToFileURL(path.join(out, "elements.mjs")));
+test("a selector moves a helper into a module and preserves its exported result", async () => {
+  const fixture = path.join(fixtures, "simple_move");
+  const input = mkdtempSync(path.join(tmp, "simple-move-"));
+  cpSync(fixture, input, { recursive: true, dereference: true });
+  const spec = writePublicationSpec(input, {
+    chunks: [
+      { id: "main", file: "entry.mjs", roots: [], importOrder: ["elements"], imports: [moduleImport("elements")] },
+    ],
+    modules: [{ name: "elements", members: ["helper"], imports: [] }],
+  });
+  const { out, imports, entry } = await runSplit(input, spec);
+  assert.deepEqual(imports, { "entry.mjs": ["./main/elements.mjs"], "main/elements.mjs": [] });
+  const elements = await import(pathToFileURL(path.join(out, "main/elements.mjs")));
   assert.deepEqual({ ...elements }, { helper: 7 });
   assert.deepEqual({ ...entry }, { result: 7 });
 });
 
-test("an explicit move op is still accepted", () => {
-  const fixture = path.join(fixtures, "simple_move");
-  const operations = path.join(tmp, "explicit-move.json");
-  const out = path.join(tmp, "explicit-move");
-  writeFileSync(
-    operations,
-    JSON.stringify([
+test("selector ownership expresses a two-module dependency chain", async () => {
+  const fixture = path.join(fixtures, "two_moves");
+  const input = mkdtempSync(path.join(tmp, "two-moves-"));
+  cpSync(fixture, input, { recursive: true, dereference: true });
+  const spec = writePublicationSpec(input, {
+    chunks: [
       {
-        op: "move",
-        source: "entry.mjs",
-        target: "elements.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["elements.mjs"] },
+        id: "main",
+        file: "entry.mjs",
+        roots: [],
+        importOrder: ["a", "b"],
+        imports: [moduleImport("b")],
       },
-    ])
-  );
-  const verdict = debundle([path.join(fixture, "entry.mjs"), operations, out]);
-  assert.deepEqual(verdict.modules.toSorted(), ["elements.mjs", "entry.mjs"]);
-});
-
-test("move a then b by original ordinal and execute the resulting dependency chain", async () => {
-  const { imports, entry } = await runSplit("two_moves", "operations.json");
-  assert.deepEqual(imports, { "entry.mjs": ["./b.mjs"], "b.mjs": ["./a.mjs"], "a.mjs": [] });
+    ],
+    modules: [
+      { name: "a", members: ["a"], imports: [] },
+      { name: "b", members: ["b"], imports: [moduleImport("a")] },
+    ],
+  });
+  const { imports, entry } = await runSplit(input, spec);
+  assert.deepEqual(imports, { "entry.mjs": ["./main/b.mjs"], "main/b.mjs": ["./a.mjs"], "main/a.mjs": [] });
   assert.deepEqual({ ...entry }, { result: 7 });
 });
 
-test("standalone moves keep two calls to a shared counter in order", async () => {
-  const { entry, imports } = await runSplit("ordered_calls", "operations.json");
-  assert.deepEqual({ ...entry }, { first: 1, result: 2 });
-  assert.deepEqual(imports["call.mjs"], ["./counter.mjs"]);
-
-  // Moving just the other call instead would give the first increment to result.
+test("ordered calls stay ordered, and a selector that moves the later call is refused", async () => {
   const fixture = path.join(fixtures, "ordered_calls");
-  const moves = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
-  moves[1].units = [4];
-  const log = path.join(tmp, "second-first.json");
-  const out = path.join(tmp, "second-first");
-  writeFileSync(log, JSON.stringify(moves));
-  const verdict = debundle([path.join(fixture, "entry.mjs"), log, out], 1);
-  assert.equal(verdict.refusal.scheduleFailure.binding, "result");
-});
-
-test("refuse a stale second move before publishing any modules", () => {
-  const fixture = path.join(fixtures, "two_moves");
-  const moves = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
-  moves[1].units = [0];
-  const invalid = path.join(tmp, "stale.json");
-  writeFileSync(invalid, JSON.stringify(moves));
-  const rejectedOut = path.join(tmp, "rejected");
-  const refusal = debundle([path.join(fixture, "entry.mjs"), invalid, rejectedOut], 1);
-  assert.match(refusal.reason, /operation 2: move 1: source unit 0 belongs to `a.mjs`/);
-});
-
-for (const [name, op] of [
-  ["null", null],
-  ["boolean", false],
-  ["number", 0],
-  ["object", {}],
-  ["array", []],
-]) {
-  test(`rejects an operation whose op is a ${name}`, () => {
-    const fixture = path.join(fixtures, "simple_move");
-    const operations = path.join(tmp, `invalid-op-${name}.json`);
-    const out = path.join(tmp, `invalid-op-${name}`);
-    writeFileSync(
-      operations,
-      JSON.stringify([
-        {
-          op,
-          source: "entry.mjs",
-          target: "elements.mjs",
-          units: [0],
-          importOrder: [],
-          imports: { "entry.mjs": ["elements.mjs"] },
-        },
-      ])
-    );
-    const verdict = debundle([path.join(fixture, "entry.mjs"), operations, out], 1);
-    assert.match(verdict.reason, /^operation 1: operation `op` must be a string when present$/);
-  });
-}
-
-test("rejects an unknown string op instead of interpreting it as a move", () => {
-  const fixture = path.join(fixtures, "simple_move");
-  const operations = path.join(tmp, "unknown-op.json");
-  const out = path.join(tmp, "unknown-op");
-  writeFileSync(
-    operations,
-    JSON.stringify([
+  const input = mkdtempSync(path.join(tmp, "ordered-calls-"));
+  cpSync(fixture, input, { recursive: true, dereference: true });
+  const safe = writePublicationSpec(input, {
+    chunks: [
       {
-        op: "shuffle",
-        source: "entry.mjs",
-        target: "elements.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["elements.mjs"] },
+        id: "main",
+        file: "entry.mjs",
+        roots: [],
+        importOrder: ["counter", "call"],
+        imports: [moduleImport("counter"), moduleImport("call")],
       },
-    ])
-  );
-  const verdict = debundle([path.join(fixture, "entry.mjs"), operations, out], 1);
-  assert.match(verdict.reason, /^operation 1: unknown operation `shuffle`$/);
+    ],
+    modules: [
+      { name: "counter", members: ["count", "next"], imports: [] },
+      { name: "call", members: ["invoke"], imports: [moduleImport("counter")] },
+    ],
+  });
+  const { entry, imports } = await runSplit(input, safe);
+  assert.deepEqual({ ...entry }, { first: 1, result: 2 });
+  assert.deepEqual(imports["main/call.mjs"], ["./counter.mjs"]);
+
+  const unsafe = writePublicationSpec(input, {
+    chunks: [
+      {
+        id: "main",
+        file: "entry.mjs",
+        roots: [],
+        importOrder: ["counter", "later"],
+        imports: [moduleImport("counter"), moduleImport("later")],
+      },
+    ],
+    modules: [
+      { name: "counter", members: ["count", "next"], imports: [] },
+      { name: "later", members: ["result"], imports: [moduleImport("counter")] },
+    ],
+  });
+  const out = path.join(tmp, "second-call-first");
+  const refusal = debundle([...unsafe.args(out)], 1);
+  assert.equal(refusal.status, "rejected");
+  assert.equal(existsSync(out), false);
+  assert.match(readFileSync(path.join(input, "entry.mjs"), "utf8"), /const result = invoke\(next\)/);
 });

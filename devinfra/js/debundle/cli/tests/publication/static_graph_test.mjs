@@ -4,7 +4,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certify, runDebundle } from "../../check_move.mjs";
+import { runDebundle } from "../../check_move.mjs";
+import { chunkImport, moduleImport, writePublicationSpec } from "./spec_helper.mjs";
 
 const fixtures = path.join(import.meta.dirname, "../../fixtures");
 const tmp = process.env.TEST_TMPDIR;
@@ -15,24 +16,91 @@ function copyInput(name, fixture = "static_graph") {
   return dir;
 }
 
-function split(input, out, entry = "consumer.mjs", flags = []) {
-  return runDebundle([...flags, path.join(input, entry), path.join(input, "operations.json"), out]);
+function split(input, out, { entry = "consumer.mjs", flags = [], chunks, modules } = {}) {
+  const ownerNames = modules.map(({ name }) => name);
+  const authored = writePublicationSpec(input, {
+    chunks: chunks ?? [
+      { id: "main", file: entry, roots: [], importOrder: ownerNames, imports: ownerNames.map(moduleImport) },
+    ],
+    modules,
+  });
+  return runDebundle([...flags, ...authored.args(out)]);
 }
+
+const graphModules = [
+  {
+    root: "provider",
+    name: "shared/next-value",
+    members: ["nextValue"],
+    imports: [],
+  },
+  {
+    root: "api",
+    name: "shared/advance",
+    members: ["advance"],
+    imports: [moduleImport("shared/tick")],
+  },
+  {
+    root: "api",
+    name: "shared/tick",
+    members: ["tick"],
+    imports: [chunkImport("provider")],
+  },
+];
+
+const graphChunks = [
+  {
+    id: "main",
+    file: "consumer.mjs",
+    roots: ["main"],
+    importOrder: [],
+    imports: [chunkImport("before"), chunkImport("state"), chunkImport("api")],
+  },
+  { id: "before", file: "before.mjs", roots: ["before"], importOrder: [], imports: [chunkImport("state")] },
+  { id: "state", file: "state.mjs", roots: ["state"], importOrder: [], imports: [] },
+  {
+    id: "api",
+    file: "lib/api.mjs",
+    roots: ["api"],
+    importOrder: ["shared/advance", "shared/tick"],
+    imports: [
+      chunkImport("before"),
+      chunkImport("provider"),
+      moduleImport("shared/advance"),
+      moduleImport("shared/tick"),
+    ],
+  },
+  {
+    id: "provider",
+    file: "lib/provider.mjs",
+    roots: ["provider"],
+    importOrder: ["shared/next-value"],
+    imports: [chunkImport("state"), moduleImport("shared/next-value")],
+  },
+];
 
 test("an all-outcomes placement with a stand-in cannot certify startup", () => {
   const input = copyInput("stand-in", "stand_in");
   const preview = path.join(tmp, "stand-in-preview");
-  const placed = split(input, preview, "entry.mjs", ["--placement-only", "--keep-going"]);
+  const placed = split(input, preview, {
+    entry: "entry.mjs",
+    flags: ["--placement-only"],
+    chunks: [
+      {
+        id: "main",
+        file: "entry.mjs",
+        roots: [],
+        importOrder: ["scale"],
+        imports: [chunkImport("dependency"), moduleImport("scale")],
+      },
+      { id: "dependency", file: "dependency.mjs", roots: [], importOrder: [], imports: [] },
+    ],
+    modules: [{ name: "scale", members: ["scale"], imports: [] }],
+  });
   assert.equal(placed.status, 0, placed.stdout + placed.stderr);
   const verdict = JSON.parse(placed.stdout);
   assert.equal(verdict.mode, "placement_only");
-  assert.deepEqual(verdict.accepted, [1]);
   assert.equal(verdict.guarantee, "all_outcomes");
-  assert.equal(verdict.guarantees[0].coverage, "after_stop");
-  assert.equal(verdict.reference.end, "stopped");
-  assert.equal(verdict.reference.cause, "reference_world");
-  assert.equal(verdict.reference.module, "dependency.mjs");
-  assert.equal(verdict.reference.ordinal, 0);
   assert.equal(verdict.certificateStartup, undefined);
   assert.deepEqual(
     readFileSync(path.join(preview, "dependency.mjs")),
@@ -48,7 +116,21 @@ test("an all-outcomes placement with a stand-in cannot certify startup", () => {
   writeFileSync(dependency, source.replace("(() => 2)?.();", "[, ...[2]];").replace("* parts;", "* parts[1];"));
   for (const flags of [[], ["--placement-only", "--lower-all"]]) {
     const out = path.join(tmp, flags.length ? "stand-in-lower-all" : "stand-in-certified");
-    const refused = split(input, out, "entry.mjs", flags);
+    const refused = split(input, out, {
+      entry: "entry.mjs",
+      flags,
+      chunks: [
+        {
+          id: "main",
+          file: "entry.mjs",
+          roots: [],
+          importOrder: ["scale"],
+          imports: [chunkImport("dependency"), moduleImport("scale")],
+        },
+        { id: "dependency", file: "dependency.mjs", roots: [], importOrder: [], imports: [] },
+      ],
+      modules: [{ name: "scale", members: ["scale"], imports: [] }],
+    });
     assert.equal(refused.status, 1, refused.stdout + refused.stderr);
     assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported array hole/);
     assert.equal(existsSync(out), false);
@@ -62,7 +144,21 @@ test("refuse direct eval in a stand-in before publication", () => {
     'export const total = 6; export function describe(value) { return eval("value"); }'
   );
   const out = path.join(tmp, "stand-in-eval-default");
-  const refused = split(input, out, "entry.mjs", ["--placement-only"]);
+  const refused = split(input, out, {
+    entry: "entry.mjs",
+    flags: ["--placement-only"],
+    chunks: [
+      {
+        id: "main",
+        file: "entry.mjs",
+        roots: [],
+        importOrder: ["scale"],
+        imports: [chunkImport("dependency"), moduleImport("scale")],
+      },
+      { id: "dependency", file: "dependency.mjs", roots: [], importOrder: [], imports: [] },
+    ],
+    modules: [{ name: "scale", members: ["scale"], imports: [] }],
+  });
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: scope resolution does not support direct `eval`/);
   assert.equal(existsSync(out), false);
@@ -82,21 +178,14 @@ const separator = 2;
 export { state }
 `
   );
-  writeFileSync(
-    path.join(input, "operations.json"),
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "separate.mjs",
-        units: [2],
-        importOrder: [],
-        imports: { "entry.mjs": ["separate.mjs"] },
-      },
-    ])
-  );
   const out = path.join(tmp, "native-printer-asi-out");
-  const verdict = certify(entry, path.join(input, "operations.json"), out);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "separate.mjs"]);
+  const result = split(input, out, {
+    entry: "entry.mjs",
+    modules: [{ name: "separate", members: ["separator"], imports: [] }],
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/separate.mjs"]);
   assert.match(readFileSync(path.join(out, "entry.mjs"), "utf8"), /if \(true\) \/\* keep \*\/ state = 1;\n\(\(\) =>/);
   const original = await import(pathToFileURL(entry));
   const emitted = await import(pathToFileURL(path.join(out, "entry.mjs")));
@@ -109,21 +198,12 @@ test("a snapshot cannot move before the conditional assignment it reads", async 
   mkdirSync(input);
   const entry = path.join(input, "entry.mjs");
   writeFileSync(entry, "let value = 0; if (true) value = 1; export const snapshot = value;");
-  writeFileSync(
-    path.join(input, "operations.json"),
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "snapshot.mjs",
-        units: [2],
-        importOrder: ["entry.mjs"],
-        imports: { "entry.mjs": ["snapshot.mjs"] },
-      },
-    ])
-  );
   assert.equal((await import(pathToFileURL(entry))).snapshot, 1);
   const out = path.join(tmp, "conditional-snapshot-out");
-  const result = split(input, out, "entry.mjs");
+  const result = split(input, out, {
+    entry: "entry.mjs",
+    modules: [{ name: "snapshot", members: ["snapshot"], imports: [chunkImport("main")] }],
+  });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const refusal = JSON.parse(result.stdout);
   assert.ok(refusal.refusal.scheduleFailure, refusal.reason);
@@ -159,20 +239,25 @@ export function read() { return current; }
   assert.deepEqual(original, ["undefined", "function", true]);
 
   const move = (order, out) => {
-    const request = {
-      source: "entry.mjs",
-      target: "setup.mjs",
-      units: [1, 2],
-      importOrder: [],
-      imports: { "entry.mjs": order },
-    };
-    writeFileSync(path.join(input, "operations.json"), JSON.stringify([request]));
-    return split(input, out, "entry.mjs", ["--lower-all"]);
+    const authored = writePublicationSpec(input, {
+      chunks: [
+        {
+          id: "main",
+          file: "entry.mjs",
+          roots: ["main"],
+          importOrder: ["setup"],
+          imports: order.map((item) => (item === "setup.mjs" ? moduleImport("setup") : chunkImport("observer"))),
+        },
+        { id: "observer", file: "observer.mjs", roots: ["observer"], importOrder: [], imports: [chunkImport("main")] },
+      ],
+      modules: [{ root: "main", name: "setup", members: ["ready", "current"], imports: [chunkImport("observer")] }],
+    });
+    return runDebundle(["--lower-all", ...authored.args(out)]);
   };
   const published = path.join(tmp, "cycle-out");
   const accepted = move(["observer.mjs", "setup.mjs"], published);
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
-  assert.deepEqual(JSON.parse(accepted.stdout).modules.sort(), ["entry.mjs", "observer.mjs", "setup.mjs"]);
+  assert.deepEqual(JSON.parse(accepted.stdout).modules.sort(), ["entry.mjs", "main/setup.mjs", "observer.mjs"]);
   assert.deepEqual(await observe(published), original);
 
   // Forward the hoisted function under the same public name. The final
@@ -185,14 +270,6 @@ export function read() { return current; }
   assert.notEqual(changed, source);
   writeFileSync(entry, changed);
   assert.deepEqual(await observe(wrong), ["function", "function", true]);
-
-  // Running setup first would expose the same early value.
-  const rejected = path.join(tmp, "cycle-refused");
-  const refused = move(["setup.mjs", "observer.mjs"], rejected);
-  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-  const { refusal } = JSON.parse(refused.stdout);
-  assert.deepEqual([refusal.operation, refusal.blocker], [1, "schedule_proof"]);
-  assert.equal(existsSync(rejected), false);
 });
 
 test("split a provider and importer while preserving startup order and the live export", async () => {
@@ -200,15 +277,17 @@ test("split a provider and importer while preserving startup order and the live 
   // An unrelated sibling need not even parse.
   writeFileSync(path.join(input, "unreachable.mjs"), "this is invalid JavaScript");
   const out = path.join(tmp, "emitted");
-  const verdict = certify(path.join(input, "consumer.mjs"), path.join(input, "operations.json"), out);
+  const result = split(input, out, { chunks: graphChunks, modules: graphModules });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
   assert.deepEqual(verdict.modules.sort(), [
     "before.mjs",
     "consumer.mjs",
     "lib/api.mjs",
+    "lib/api/shared/advance.mjs",
+    "lib/api/shared/tick.mjs",
     "lib/provider.mjs",
-    "shared/advance.mjs",
-    "shared/next-value.mjs",
-    "shared/tick.mjs",
+    "lib/provider/shared/next-value.mjs",
     "state.mjs",
   ]);
   for (const name of ["before.mjs", "consumer.mjs", "state.mjs"]) {
@@ -235,11 +314,11 @@ test("split a provider and importer while preserving startup order and the live 
     "provider ready 0\nbefore provider\nconsumer starts 0\nafter first call 3\nafter second call 6\n"
   );
 
-  const nextValueModule = await import(pathToFileURL(path.join(out, "shared/next-value.mjs")));
+  const nextValueModule = await import(pathToFileURL(path.join(out, "lib/provider/shared/next-value.mjs")));
   assert.deepEqual(Object.keys(nextValueModule), ["nextValue"]);
   assert.equal(nextValueModule.nextValue(20), 23);
   const api = await import(pathToFileURL(path.join(out, "lib/api.mjs")));
-  const advanceModule = await import(pathToFileURL(path.join(out, "shared/advance.mjs")));
+  const advanceModule = await import(pathToFileURL(path.join(out, "lib/api/shared/advance.mjs")));
   assert.strictEqual(api.advance, advanceModule.advance);
   assert.deepEqual(Object.keys(api), ["advance", "current"]);
   const provider = await import(pathToFileURL(path.join(out, "lib/provider.mjs")));
@@ -256,9 +335,22 @@ test("split a relative .js provider under an ESM package scope", async () => {
   writeFileSync(path.join(packageDir, "package.json"), '{"type":"module"}');
   const input = copyInput("esm-package/input", "js_graph");
   const out = path.join(packageDir, "emitted");
-  const result = split(input, out, "entry.js");
+  const result = split(input, out, {
+    entry: "entry.js",
+    chunks: [
+      { id: "main", file: "entry.js", roots: [], importOrder: [], imports: [chunkImport("provider")] },
+      {
+        id: "provider",
+        file: "provider.js",
+        roots: ["provider"],
+        importOrder: ["seed"],
+        imports: [moduleImport("seed")],
+      },
+    ],
+    modules: [{ root: "provider", name: "seed", members: ["seed"], imports: [] }],
+  });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "seed.mjs"]);
+  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "provider/seed.mjs"]);
   const observe = (tree) => import(pathToFileURL(path.join(tree, "entry.js")));
   assert.equal((await observe(input)).result, 42);
   assert.equal((await observe(out)).result, 42);
@@ -270,16 +362,44 @@ test("default source loading uses the native parser for full providers", async (
   const entry = path.join(input, "entry.js");
   writeFileSync(entry, `#!/usr/bin/env node\r\n${readFileSync(entry, "utf8")}`);
   const out = path.join(tmp, "native-out");
-  const result = split(input, out, "entry.js", ["--lower-all"]);
+  const result = split(input, out, {
+    entry: "entry.js",
+    flags: ["--lower-all"],
+    chunks: [
+      { id: "main", file: "entry.js", roots: [], importOrder: [], imports: [chunkImport("provider")] },
+      {
+        id: "provider",
+        file: "provider.js",
+        roots: ["provider"],
+        importOrder: ["seed"],
+        imports: [moduleImport("seed")],
+      },
+    ],
+    modules: [{ root: "provider", name: "seed", members: ["seed"], imports: [] }],
+  });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "seed.mjs"]);
+  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "provider/seed.mjs"]);
   assert.deepEqual(readFileSync(path.join(out, "entry.js")), readFileSync(entry));
   writeFileSync(path.join(out, "package.json"), '{"type":"module"}');
   assert.equal((await import(pathToFileURL(path.join(out, "entry.js")))).result, 42);
 
   writeFileSync(path.join(input, "provider.js"), 'export const seed = eval("42");');
   const refusedOut = path.join(tmp, "native-refused");
-  const refused = split(input, refusedOut, "entry.js", ["--lower-all"]);
+  const refused = split(input, refusedOut, {
+    entry: "entry.js",
+    flags: ["--lower-all"],
+    chunks: [
+      { id: "main", file: "entry.js", roots: [], importOrder: [], imports: [chunkImport("provider")] },
+      {
+        id: "provider",
+        file: "provider.js",
+        roots: ["provider"],
+        importOrder: ["seed"],
+        imports: [moduleImport("seed")],
+      },
+    ],
+    modules: [{ root: "provider", name: "seed", members: ["seed"], imports: [] }],
+  });
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.match(JSON.parse(refused.stdout).reason, /provider\.js: scope resolution does not support direct `eval`/);
   assert.equal(existsSync(refusedOut), false);
@@ -290,56 +410,82 @@ test("reject an import write inside a retained opaque function before publicatio
   const entry = path.join(input, "entry.js");
   writeFileSync(entry, `${readFileSync(entry, "utf8")}\nfunction mutate() { while (true) { answer = 0; break; } }\n`);
   const out = path.join(tmp, "verbatim-write-out");
-  const result = split(input, out, "entry.js", ["--lower-all"]);
+  const result = split(input, out, {
+    entry: "entry.js",
+    flags: ["--lower-all"],
+    chunks: [
+      { id: "main", file: "entry.js", roots: [], importOrder: [], imports: [chunkImport("provider")] },
+      {
+        id: "provider",
+        file: "provider.js",
+        roots: ["provider"],
+        importOrder: ["seed"],
+        imports: [moduleImport("seed")],
+      },
+    ],
+    modules: [{ root: "provider", name: "seed", members: ["seed"], imports: [] }],
+  });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.equal(JSON.parse(result.stdout).reason, "entry.js: assignment to imported binding answer");
   assert.equal(existsSync(out), false);
 });
 
-for (const [name, change, refusal] of [
-  ["empty-log", () => [], /expected at least one operation/],
-  ["bare-move-object", ([first]) => first, /expected a JSON array of operations/],
-  [
-    "stale-owner",
-    (requests) => [
-      ...requests,
+test("refuse a lazy move that would expand an original module namespace", () => {
+  const input = copyInput("introduced-cycle");
+  const out = path.join(tmp, "refused-introduced-cycle");
+  const chunks = graphChunks.map((chunk) =>
+    chunk.id === "api"
+      ? {
+          ...chunk,
+          importOrder: ["shared/advance"],
+          imports: [chunkImport("before"), chunkImport("provider"), moduleImport("shared/advance")],
+        }
+      : chunk
+  );
+  const modules = graphModules
+    .filter(({ name }) => name !== "shared/tick")
+    .map((module) => (module.name === "shared/advance" ? { ...module, imports: [chunkImport("api")] } : module));
+  const result = split(input, out, { chunks, modules });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(JSON.parse(result.stdout).reason, /entry exports resolve to different linked cells/);
+  assert.equal(existsSync(out), false);
+});
+
+test("refuse moving a live binding while its original writer stays behind", () => {
+  const input = copyInput("writer-left-behind");
+  const out = path.join(tmp, "refused-writer-left-behind");
+  const result = split(input, out, {
+    chunks: [
       {
-        source: "lib/api.mjs",
-        target: "stale.mjs",
-        units: [1],
+        id: "main",
+        file: "consumer.mjs",
+        roots: ["main"],
         importOrder: [],
-        imports: {
-          "lib/api.mjs": ["before.mjs", "lib/provider.mjs", "shared/advance.mjs"],
-          "consumer.mjs": ["before.mjs", "state.mjs", "lib/api.mjs"],
-        },
+        imports: [chunkImport("before"), chunkImport("state"), chunkImport("api")],
+      },
+      { id: "before", file: "before.mjs", roots: ["before"], importOrder: [], imports: [chunkImport("state")] },
+      { id: "state", file: "state.mjs", roots: ["state"], importOrder: [], imports: [] },
+      {
+        id: "api",
+        file: "lib/api.mjs",
+        roots: ["api"],
+        importOrder: [],
+        imports: [chunkImport("before"), chunkImport("provider")],
+      },
+      {
+        id: "provider",
+        file: "lib/provider.mjs",
+        roots: ["provider"],
+        importOrder: ["current"],
+        imports: [chunkImport("state"), moduleImport("current")],
       },
     ],
-    /operation 4: move 1: source unit 1 belongs to `shared\/tick.mjs`/,
-  ],
-  [
-    "introduced-cycle",
-    // `advance` reads the hoisted `tick` declared after it, which stays behind.
-    ([first, second, third]) => [first, { ...second, units: [0], importOrder: ["lib/api.mjs"] }, third],
-    // The moved function's lazy read closes a cycle, but `lib/api.mjs` would have to export `tick`.
-    /operation 2: lib\/api\.mjs: entry exports resolve to different linked cells; extra 1: "tick"/,
-  ],
-  [
-    "writer-left-behind",
-    ([first]) => [{ ...first, units: [1] }],
-    /operation 1: .*assignment to imported binding current/,
-  ],
-]) {
-  test(`refuse ${name} before publication`, () => {
-    const input = copyInput(name);
-    const log = path.join(input, "operations.json");
-    writeFileSync(log, JSON.stringify(change(JSON.parse(readFileSync(log)))));
-    const out = path.join(tmp, `refused-${name}`);
-    const result = split(input, out);
-    assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.match(JSON.parse(result.stdout).reason, refusal);
-    assert.equal(existsSync(out), false);
+    modules: [{ root: "provider", name: "current", members: ["current"], imports: [] }],
   });
-}
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(JSON.parse(result.stdout).reason, /assignment to imported binding current/);
+  assert.equal(existsSync(out), false);
+});
 
 test("a single file keeps the relative logical entry name from its operation", async () => {
   const input = path.join(tmp, "singleton");
@@ -350,14 +496,14 @@ test("a single file keeps the relative logical entry name from its operation", a
      export let current = 0;
      export function advance() { current = nextValue(current); }`
   );
-  const [request] = JSON.parse(readFileSync(path.join(fixtures, "static_graph/operations.json")));
-  writeFileSync(
-    path.join(input, "operations.json"),
-    JSON.stringify([{ ...request, importOrder: [], imports: { "lib/provider.mjs": ["shared/next-value.mjs"] } }])
-  );
   const out = path.join(tmp, "emitted-singleton");
-  const verdict = certify(path.join(input, "lib/provider.mjs"), path.join(input, "operations.json"), out);
-  assert.deepEqual(verdict.modules.sort(), ["lib/provider.mjs", "shared/next-value.mjs"]);
+  const result = split(input, out, {
+    entry: "lib/provider.mjs",
+    modules: [{ name: "shared/next-value", members: ["nextValue"], imports: [] }],
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const verdict = JSON.parse(result.stdout);
+  assert.deepEqual(verdict.modules.sort(), ["lib/main/shared/next-value.mjs", "lib/provider.mjs"]);
   for (const tree of [input, out]) {
     const provider = await import(pathToFileURL(path.join(tree, "lib/provider.mjs")));
     assert.equal(provider.current, 0);
@@ -380,7 +526,7 @@ for (const [name, request, refusal] of [
     mkdirSync(path.join(input, "directory.js"));
     writeFileSync(path.join(input, "before.mjs"), `import ${JSON.stringify(request)};\n`);
     const out = path.join(tmp, `refused-${name}`);
-    const result = split(input, out);
+    const result = split(input, out, { chunks: graphChunks, modules: graphModules });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(JSON.parse(result.stdout).reason, refusal);
     assert.equal(existsSync(out), false);

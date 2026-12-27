@@ -1,16 +1,25 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runDebundle } from "../../check_move.mjs";
+import { moduleImport, writePublicationSpec } from "./spec_helper.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/module_url");
 const tmp = process.env.TEST_TMPDIR;
 
-function split(operations, out) {
-  return runDebundle(["--placement-only", path.join(fixture, "entry.mjs"), operations, out]);
+function stage(members) {
+  const root = mkdtempSync(path.join(tmp, "module-url-"));
+  cpSync(fixture, root, { recursive: true, dereference: true });
+  const authored = writePublicationSpec(root, {
+    chunks: [
+      { id: "main", file: "entry.mjs", roots: [], importOrder: ["constants"], imports: [moduleImport("constants")] },
+    ],
+    modules: [{ name: "constants", members, imports: [] }],
+  });
+  return { root, entry: path.join(root, "entry.mjs"), args: authored.args };
 }
 
 function observe(tree) {
@@ -30,39 +39,23 @@ function observe(tree) {
 }
 
 test("moving a constant preserves the base passed to the current URL constructor", () => {
-  const out = path.join(tmp, "split");
-  const result = split(path.join(fixture, "operations.json"), out);
+  const staged = stage(["limit"]);
+  const out = path.join(tmp, "module-url-output");
+  const result = runDebundle(["--placement-only", ...staged.args(out)]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["constants.mjs", "entry.mjs"]);
-  const original = observe(fixture);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "main/constants.mjs"]);
+  const original = observe(staged.root);
   assert.deepEqual(original, ["entry.mjs", "entry.mjs", "entry.mjs", "entry.mjs", "entry.mjs", "custom.mjs", 3]);
   assert.deepEqual(observe(out), original);
 });
 
-for (const [i, reader] of ["path-absolute", "absolute", "scheme-relative", "deferred", "relative"].entries()) {
-  const unit = i + 1;
+for (const reader of ["asset", "mirror", "cdn", "locate", "sibling"]) {
   test(`refuse to relocate the ${reader} URL reader before publication`, () => {
-    const operations = path.join(tmp, `${reader}.json`);
+    const staged = stage([reader]);
     const out = path.join(tmp, `refused-${reader}`);
-    writeFileSync(
-      operations,
-      JSON.stringify([
-        {
-          source: "entry.mjs",
-          target: "assets/urls.mjs",
-          units: [unit],
-          importOrder: [],
-          imports: { "entry.mjs": ["assets/urls.mjs"] },
-        },
-      ])
-    );
-    const result = split(operations, out);
+    const result = runDebundle(staged.args(out));
     assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.ok(
-      JSON.parse(result.stdout).refusal.reason.startsWith(
-        `move 1: unit ${unit} uses import() or import.meta and must stay in its original module`
-      )
-    );
+    assert.match(JSON.parse(result.stdout).reason, /uses import\(\) or import\.meta and must stay/);
     assert.equal(existsSync(out), false);
   });
 }

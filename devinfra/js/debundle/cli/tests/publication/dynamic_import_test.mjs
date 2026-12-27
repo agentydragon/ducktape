@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { runDebundle } from "../../check_move.mjs";
+import { placement } from "../../check_move.mjs";
+import { chunkImport, moduleImport, writePublicationSpec } from "./spec_helper.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/dynamic_import");
 const tmp = process.env.TEST_TMPDIR;
 
-// Lazily load the module that imports the entry, mutate a live binding, then
-// observe it from both sides.
 const probe = `
 const entry = await import(process.argv[1]);
 const lazy = await entry.load();
@@ -33,23 +32,51 @@ function observe(tree) {
   return execFileSync(
     process.execPath,
     ["--input-type=module", "-e", probe, pathToFileURL(path.join(tree, "entry.mjs"))],
-    {
-      encoding: "utf8",
-    }
+    { encoding: "utf8" }
   );
 }
 
-function split(operations, out) {
-  return runDebundle(["--placement-only", path.join(fixture, "entry.mjs"), operations, out]);
+function input() {
+  const root = mkdtempSync(path.join(tmp, "dynamic-import-"));
+  cpSync(fixture, root, { recursive: true, dereference: true });
+  return root;
 }
 
-test("move units around pinned import() and import.meta units; the lazy module sees the same live bindings", () => {
-  const out = path.join(tmp, "split");
-  const result = split(path.join(fixture, "operations.json"), out);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "shared.mjs", "state.mjs", "table.mjs"]);
+function spec(root, moved, { collision = false } = {}) {
+  if (collision) {
+    const entry = path.join(root, "entry.mjs");
+    writeFileSync(entry, readFileSync(entry, "utf8").replaceAll("./lazy.mjs", "./main/lazy.mjs"));
+  }
+  const movedNames = moved.map(({ name }) => name);
+  const chunks = [
+    {
+      id: "main",
+      file: "entry.mjs",
+      roots: [],
+      importOrder: movedNames,
+      imports: [chunkImport("shared"), ...movedNames.map(moduleImport)],
+    },
+    { id: "shared", file: "shared.mjs", roots: [], importOrder: [], imports: [] },
+  ];
+  const modules = moved.map(({ name, members, imports = [] }) => ({ name, members, imports }));
+  if (collision) {
+    modules.push({ name: "lazy", members: ["table"], imports: [] });
+    chunks[0].importOrder.push("lazy");
+    chunks[0].imports.push(moduleImport("lazy"));
+  }
+  return writePublicationSpec(root, { chunks, modules });
+}
+
+test("move selected declarations around pinned import() and import.meta units; the lazy module sees live bindings", () => {
+  const root = input();
+  const authored = spec(root, [
+    { name: "state", members: ["counter", "bump"] },
+    { name: "table", members: ["table"] },
+  ]);
+  const out = path.join(tmp, "dynamic-import-out");
+  const result = placement(["--placement-only", ...authored.args(out)]);
+  assert.deepEqual(result.modules.toSorted(), ["entry.mjs", "main/state.mjs", "main/table.mjs", "shared.mjs"]);
   assert.equal(existsSync(path.join(out, "lazy.mjs")), false);
-  // The deployment serves the lazy module beside the output, unchanged.
   copyFileSync(path.join(fixture, "lazy.mjs"), path.join(out, "lazy.mjs"));
   const original = observe(fixture);
   assert.equal(
@@ -70,63 +97,48 @@ test("move units around pinned import() and import.meta units; the lazy module s
   assert.equal(observe(out), original);
 });
 
-test("move the lazy loader and the async function that awaits import() into another directory", () => {
-  const operations = path.join(tmp, "loaders.json");
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      ...JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8")),
-      {
-        source: "entry.mjs",
-        target: "loaders/load.mjs",
-        units: [4, 5],
-        importOrder: [],
-        imports: { "entry.mjs": ["shared.mjs", "state.mjs", "table.mjs", "loaders/load.mjs"] },
-      },
-    ])
-  );
-  const out = path.join(tmp, "loaders");
-  const result = split(operations, out);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), [
-    "entry.mjs",
-    "loaders/load.mjs",
-    "shared.mjs",
-    "state.mjs",
-    "table.mjs",
+test("move both dynamic loaders into another directory while preserving their requests", () => {
+  const root = input();
+  const authored = spec(root, [
+    { name: "state", members: ["counter", "bump"] },
+    { name: "table", members: ["table"] },
+    { name: "loaders/load", members: ["load", "describe"] },
   ]);
-  // Both requests name the lazy module from the new directory, inside their verbatim callables.
-  const loaders = readFileSync(path.join(out, "loaders/load.mjs"), "utf8");
-  assert.equal(loaders.match(/import\("\.\.\/lazy\.mjs"\)/g)?.length, 2, loaders);
+  const out = path.join(tmp, "dynamic-import-loaders-out");
+  const result = placement(["--placement-only", ...authored.args(out)]);
+  assert.deepEqual(result.modules.toSorted(), [
+    "entry.mjs",
+    "main/loaders/load.mjs",
+    "main/state.mjs",
+    "main/table.mjs",
+    "shared.mjs",
+  ]);
+  const loaders = readFileSync(path.join(out, "main/loaders/load.mjs"), "utf8");
+  assert.equal(loaders.match(/import\("\.\.\/\.\.\/lazy\.mjs"\)/g)?.length, 2, loaders);
   assert.doesNotMatch(loaders, /"\.\/lazy\.mjs"/);
   copyFileSync(path.join(fixture, "lazy.mjs"), path.join(out, "lazy.mjs"));
-  assert.equal(observe(out), observe(fixture));
+  assert.equal(observe(out), observe(root));
 });
 
-for (const [name, move, refusal] of [
-  [
-    "computed loader",
-    { units: [6], imports: { "entry.mjs": ["shared.mjs", "moved.mjs"] } },
-    /unit 6 uses import\(\) or import\.meta and must stay/,
-  ],
-  [
-    "import.meta.url reader",
-    { units: [7], imports: { "entry.mjs": ["shared.mjs", "moved.mjs"] } },
-    /unit 7 uses import\(\) or import\.meta and must stay/,
-  ],
-  [
-    "move into an existing lazy target",
-    { units: [3], target: "lazy.mjs", imports: { "entry.mjs": ["shared.mjs", "lazy.mjs"] } },
-    /`lazy.mjs` already exists/,
-  ],
+for (const [name, members, moveName] of [
+  ["computed loader", ["loadNamed"], "computed"],
+  ["import.meta.url reader", ["here"], "metadata"],
 ]) {
-  test(`refuse ${name} before publication`, () => {
-    const operations = path.join(tmp, `${name}.json`);
-    writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", importOrder: [], ...move }]));
-    const out = path.join(tmp, `refused-${name}`);
-    const result = split(operations, out);
-    assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.match(JSON.parse(result.stdout).reason, refusal);
+  test(`refuse the ${name} before publication`, () => {
+    const root = input();
+    const authored = spec(root, [{ name: moveName, members }]);
+    const out = path.join(tmp, `refused-${moveName}`);
+    const result = placement(["--placement-only", ...authored.args(out)], 1);
+    assert.match(result.reason, /uses import\(\) or import\.meta and must stay/);
     assert.equal(existsSync(out), false);
   });
 }
+
+test("refuse an authored module at the existing lazy target", () => {
+  const root = input();
+  const authored = spec(root, [], { collision: true });
+  const out = path.join(tmp, "refused-lazy-target");
+  const result = placement(["--placement-only", ...authored.args(out)], 1);
+  assert.match(result.reason, /`main\/lazy.mjs` is requested by import\(\)/);
+  assert.equal(existsSync(out), false);
+});
