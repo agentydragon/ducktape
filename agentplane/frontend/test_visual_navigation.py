@@ -732,6 +732,49 @@ async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixtur
     await view.capture(name="named-thread")
 
 
+async def test_authored_search(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.set_flag(Flag.MANY_THREADS)
+    await app.mount_app("/threads")
+    page = view.page
+    search = page.get_by_role("textbox", name="Search loaded threads")
+    await expect(search).to_have_count(2)
+    await expect(page.get_by_role("navigation").locator("time").first).to_be_visible()
+    await search.last.fill("discussion-42")
+    await expect(page.get_by_text("No matches in loaded Threads.")).to_be_visible()
+    older = page.get_by_role("button", name="Search older Threads")
+    await expect(older).to_be_visible()
+    await view.capture(name="thread-search")
+    times = page.get_by_role("navigation").locator("time")
+    while (loaded := await times.count()) < 45:
+        await older.click()
+        await expect(times.nth(loaded)).to_be_attached()
+    await expect(page.get_by_role("link", name=re.compile("discussion-42"))).to_have_count(2)
+    await expect(older).to_have_count(0)
+    await view.capture(name="thread-search-result")
+
+
+async def test_authored_read_retry(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.set_flag(Flag.READ_POSITION_OUTAGE)
+    await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
+    pending = view.page.get_by_role("status", name=re.compile("Mark Thread demo read"))
+    await expect(pending.first).to_be_visible()
+    await view.capture(name="thread-read-pending")
+    await app.set_flag(Flag.READ_POSITION_OUTAGE, False)
+    await expect(view.page.get_by_role("img", name="Unread changes")).to_have_count(0)
+    await expect(pending).to_have_count(0)
+
+
+async def test_authored_read_refusal(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.set_flag(Flag.READ_POSITION_DENIED)
+    await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
+    await expect(view.page.get_by_text(re.compile("Could not mark read:.*denied")).first).to_be_visible()
+    await expect(view.page.get_by_role("img", name="Unread changes")).to_be_visible()
+    await view.capture(name="thread-read-refused")
+
+
 async def test_authored_live_reorder(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.other_thread_reply("")

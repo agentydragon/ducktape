@@ -298,6 +298,9 @@ const publications = {
 };
 
 type Flag =
+  | "manyThreads"
+  | "readPositionOutage"
+  | "readPositionDenied"
   | "authoredThreads"
   | "routeGroups"
   | "centralSamplerEnabled"
@@ -902,7 +905,7 @@ const authoredMetadata = (threadId: string) => ({
   threadId,
   agent: { name: "public-coder", uid: "demo-coder" },
   lastChange: 3n + BigInt(postedMessages.length),
-  lastActivityAt: { seconds: 2n },
+  lastActivityAt: { seconds: 1738368002n },
 });
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
 registerRoutes(
@@ -930,6 +933,8 @@ registerRoutes(
     return liveRpcWatch(AppService.method.watchOperatorThreadStates, frames(), frames, signal);
   }),
   rpcRoute(AppService.method.markThreadSeen, ({ seenChange: change }) => {
+    if (flags.has("readPositionOutage")) fail(Code.Unavailable, "Read position temporarily unavailable");
+    if (flags.has("readPositionDenied")) fail(Code.PermissionDenied, "Read position denied");
     if (change > seenChange) seenChange = change;
     publishStreams(AppService.method.watchOperatorThreadStates);
     return {};
@@ -939,7 +944,24 @@ registerRoutes(
     publishStreams(AppService.method.watchOperatorThreadStates);
     return {};
   }),
-  rpcRoute(ThreadService.method.watchThreads, (_, signal) => {
+  rpcRoute(ThreadService.method.watchThreads, ({ limit }, signal) => {
+    if (flags.has("manyThreads")) {
+      const frames = () => [
+        ...Array.from({ length: Math.min(45, limit) }, (_, i) => ({
+          frame: {
+            case: "upsert" as const,
+            value: {
+              threadId: `discussion-${i}`,
+              agent: { name: `discussion-${i}` },
+              lastActivityAt: { seconds: BigInt(1700000000 - i) },
+              lastChange: 1n,
+            },
+          },
+        })),
+        create(ThreadService.method.watchThreads.output, { frame: { case: "caughtUp", value: {} } }),
+      ];
+      return liveRpcWatch(ThreadService.method.watchThreads, frames(), frames, signal);
+    }
     const frames = () => [
       { frame: { case: "upsert" as const, value: authoredMetadata("demo") } },
       ...(otherReply === undefined
@@ -959,7 +981,7 @@ registerRoutes(
                 value: {
                   threadId: "other",
                   agent: { name: "reviewer", uid: "demo-reviewer" },
-                  lastActivityAt: { seconds: otherReply ? 3n : 1n },
+                  lastActivityAt: { seconds: otherReply ? 1738368003n : 1738368001n },
                   lastChange: otherReply ? 1n : 0n,
                 },
               },

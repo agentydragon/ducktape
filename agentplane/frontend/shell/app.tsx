@@ -1,3 +1,4 @@
+import { ThreadIndexProvider } from "../sessions/authored";
 import { ActionRenderingChunk, ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Modal, Stack, Text, Title } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -271,7 +272,9 @@ export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Ele
                 <DraftPresenceProvider>
                   <OperatorThreadStatesProvider>
                     <ThreadInventoryProvider>
-                      <AppRoutes />
+                      <ThreadIndexProvider>
+                        <AppRoutes />
+                      </ThreadIndexProvider>
                     </ThreadInventoryProvider>
                   </OperatorThreadStatesProvider>
                 </DraftPresenceProvider>
