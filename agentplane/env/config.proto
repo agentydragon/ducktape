@@ -46,8 +46,9 @@ message Configuration {
     (buf.validate.field).required = true,
     (buf.validate.field).string.prefix = "/"
   ];
-  reserved 19;
-  reserved runtime_dir;
+  // Accepted during rollout while old renderers still set this field.
+  // New Runtimes keep no data at this path.
+  string runtime_dir = 19;
   string workspace_root = 5 [(buf.validate.field).string.prefix = "/"];
   // CLEANUP(added 2026-12-26): Stop rendering this field once no Pod or VM
   // can restart a Runtime that requires it. New Runtimes ignore it.

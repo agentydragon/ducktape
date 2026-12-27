@@ -263,6 +263,9 @@ class EnvironmentSandboxTemplate(Construct):
             session_reconcile_concurrency=self.session_reconcile_concurrency,
             codex_readiness=self.codex_readiness,
             state_dir=_STATE_DIR,
+            # CLEANUP(added 2026-12-27): Remove with Configuration field 19 when all Pods
+            # predating #28281 are gone. An old runner can restart against this ConfigMap.
+            runtime_dir="/runtime",
             # Session working directories must be on the workspace claim: the executor sees no other claim.
             workspace_root=_WORKSPACE_DIR,
             initialization_cwd=_STATE_DIR,
