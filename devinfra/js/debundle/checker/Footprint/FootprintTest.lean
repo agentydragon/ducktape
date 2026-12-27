@@ -39,10 +39,10 @@ private def decide (n : Nat) (body : List Stmt) (ps : List HostPromise := []) : 
   return if window.all fun u => (Footprint.summary? k.answers k.state u).isSome then .keep else .opaque
 
 /-- The summary of the last statement from the exactly known state. -/
-private def lastSummary (body : List Stmt) : IO (Option (Option Bool)) := do
+private def lastSummary (body : List Stmt) (ps : List HostPromise := []) : IO (Option (Option Bool)) := do
   let (ready, units) ← linkUnits body
   let some u := units.getLast? | throw (IO.userError "empty program")
-  let k := (Footprint.Known.start [] ready).extend units.dropLast
+  let k := (Footprint.Known.start ps ready).extend units.dropLast
   return some ((Footprint.summary? k.answers k.state u).map fun x => x.throws)
 
 /-- A native cursor requires the live iteration methods. Unlike a spread,
@@ -225,6 +225,20 @@ public def main : IO Unit := do
   check "own getter blocks inherited setter" .opaque
     [counter, const "box" (.obj [.proto (.obj [setV store]), getV]), put 2, label]
   check "own setter reaching the host" .opaque [const "box" (.obj [setV [.expr (host)]]), put 2, label]
+  let prevent := Stmt.expr (.callMethod (.prim (.globalRef "Object") []) (.str "preventExtensions") [.var "box"])
+  for (kind, receiver) in [("own", ownSetter), ("inherited", localSetter)] do
+    check s!"non-extensible receiver: {kind} setter writes a captured cell" .keep
+      [counter, receiver, prevent, put 2, seen] (ps := [.ecmascript])
+    unless (← lastSummary [counter, receiver, prevent, .block [put 2,
+        expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2)]] [.ecmascript])
+        matches some (some false) do
+      throw (IO.userError s!"{kind} setter must update the non-extensible receiver")
+  check "inherited setter writes before throwing on a non-extensible receiver" .keep
+    [counter, setter [capture, .throw (.num 7)], prevent, .tryCatch (put 2) none (.block []), seen] (ps := [.ecmascript])
+  check "non-extensible receiver blocks creation" .opaque
+    [const "box" (.obj [.proto (.obj [])]), prevent, put 2, label] (ps := [.ecmascript])
+  check "non-extensible receiver with a getter only" .opaque
+    [counter, inheritedRead, prevent, put 2, label] (ps := [.ecmascript])
   check "fresh write after prototype miss" .swap [const "box" (.obj [.proto (.obj [])]), put 2, label]
   let inherited := const "box" (.obj [.proto (.obj [.setter (.str "v")
     (.mk (.fixed "set v") .method false ["x"] [.expr (host)] none)])])
