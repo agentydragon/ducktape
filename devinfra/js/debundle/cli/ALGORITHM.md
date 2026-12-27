@@ -70,7 +70,9 @@ iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
 An own data property supplies its value. Otherwise the checker follows the prototype chain, recording each
 object it visits. A getter runs with the original receiver as `this`. Its reads, writes and possible throw
-count toward the summary. The same lookup tracks property presence for `in` and method lookup for `instanceof`.
+count toward the summary. This includes the built-in `RegExp.prototype.source` getter: its body reads
+the receiver's matcher data with the runtime's slot operation. An own property or replacement accessor
+still wins at lookup. The same lookup tracks property presence for `in` and method lookup for `instanceof`.
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. Creating a property by
 assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.

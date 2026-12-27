@@ -65,7 +65,26 @@ private def checkIteratorGuards : IO Unit := do
   check "next" arrayIteratorProto (.str "next") false
   check "return" iteratorProto (.str "return") true
 
+/-- The installed getter reads the receiver, but a replacement on the
+prototype takes precedence over the matcher slot. -/
+private def checkRegExpSource : IO Unit := do
+  let re := Expr.regexp ⟨"x", "g"⟩
+  let source := Expr.get re (.str "source")
+  let (ready, units) ← linkUnits [.ite (.binary .strictEq source (.str "x")) (.block []) (.throw .undef)]
+  let [readSource] := units | throw (IO.userError "expected one source check")
+  let check (state : State World.probe) (throws : Bool) := do
+    let k := Footprint.Known.start [] state
+    let some x := Footprint.summary? k.answers k.state readSource
+      | throw (IO.userError "missing RegExp source summary")
+    unless x.throws == throws do throw (IO.userError "incorrect RegExp source lookup")
+  check ready false
+  let .ok () replaced := modifyObj regexpProto (fun o =>
+    { o with props := setOwn o.props (.str "source") (.data (.str "y") true false true) }) ready
+    | throw (IO.userError "cannot replace RegExp source")
+  check replaced true
+
 public def main : IO Unit := do
+  checkRegExpSource
   checkIteratorGuards
   let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) (ps : List HostPromise := []) := do
     let got ← decide window body ps
