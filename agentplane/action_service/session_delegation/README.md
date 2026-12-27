@@ -32,13 +32,11 @@ return opaque continuation tokens that must be used with the same authority. Exa
 not found for an absent resource or one outside the selected authority's visibility.
 
 For `sessions/create`, caller Identity needs `session_access.create` on the execution Identity
-and `bind_session` on the Environment. Supply `execution_identity` with its exact name and UID
-for cross-Identity creation. Omit it to create as the caller.
-Service authority confirms the exact Environment and reads its named, live execution Identity from
-PolicyService. Dispatcher rechecks the Environment and Identity at Session admission in both cases.
+and `bind_session` on the Environment. Always supply `identity.uid`, even for self.
+Dispatcher checks the Environment and execution Identity at admission. Attachment takes only
+`environment_uid`, `session_id` and a decimal-string `expected_generation`.
 Input, interrupt, model and reasoning-effort commands go directly to Dispatcher by Session ID.
-Caller Identity requires control of the Session's execution Identity. Cancellation
-checks the command's Session and kind with Dispatcher before requesting cancellation.
+Caller Identity requires control of the Session's execution Identity. Dispatcher checks the command's Session and kind before cancelling input.
 
 Environment discovery lists native runtime choices. Obtain a central model name from the operator
 when selecting `HARNESS_CENTRAL_SAMPLER`.
@@ -72,7 +70,7 @@ Direct Actions use the request messages in the [Environment](../../controlplane/
 [History](../../history_service/api/history_service.proto) APIs. Unknown fields are rejected.
 Session creation uses a target with an immutable UID and optional name. Session and command IDs are
 caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
-`additional_instructions` is an additive standing brief and does not start a turn. Submit the first
+`spec.instructions` is an additive standing brief and does not start a turn. Submit the first
 task separately with `sessions__submit_input`.
 
 Every listed Action supports both execution modes where the deployment offers the corresponding

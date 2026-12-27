@@ -118,10 +118,20 @@ service SessionDispatcher {
   // before recording. An authorized retry with the same session_id and immutable request
   // reads the receipt. Conflicting reuse fails ALREADY_EXISTS.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
+    option (agentplane.proto.action) = {
+      effect: WRITE
+      legacy_name: "create"
+      description: "Create a Session with an explicit identity UID and initial spec including placement. Supply your own identity UID even for self. Submit input separately."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Retry with the same generation and exact destination after an uncertain response.
   rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
+    option (agentplane.proto.action) = {
+      effect: WRITE
+      legacy_name: "attach"
+      description: "Attach a detached Session to an Environment by UID. Retry only the same generation and UID after an uncertain result."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
@@ -184,6 +194,10 @@ service SessionDispatcher {
   // Session authority. A physical deletion during traversal can require a fresh first page.
   rpc ListSessionDispatches(ListSessionDispatchesRequest) returns (ListSessionDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Cancel queued input only when the command is a submitted input belonging to this Session.
+  rpc CancelInput(CancelInputRequest) returns (CancelInputResponse) {
+    option (agentplane.proto.action) = { effect: WRITE };
   }
   // Only before possible forwarding. QUEUED alone is insufficient: a lost reply or recovery
   // can requeue an attempted command. Such cancellation fails FAILED_PRECONDITION.
@@ -475,6 +489,15 @@ message ListSessionDispatchesResponse {
   reserved "retains_commands_after_environment_deletion";
 }
 
+message CancelInputRequest {
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  string command_id = 2 [(buf.validate.field).string.uuid = true];
+}
+
+message CancelInputResponse {
+  Dispatch dispatch = 1;
+}
+
 message CancelDispatchRequest {
   string command_id = 1;
 }
@@ -495,10 +518,10 @@ message SetupThreadSubscriptionResponse {
 
 message CreateSessionRequest {
   // Caller-minted canonical lowercase nonzero UUID; never deliberately reuse it after deletion.
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
   reserved 2, 5;
   reserved "sandbox", "sandbox_uid";
-  agentplane.proto.SessionSpec spec = 3;
+  agentplane.proto.SessionSpec spec = 3 [(buf.validate.field).required = true];
   optional string setup_script = 4;  // selected only at creation
   reserved 6, 7, 8;
   reserved "environment_hosted", "central_sampler", "initial_executor";
@@ -506,7 +529,7 @@ message CreateSessionRequest {
   // Identity on creation and the retained Identity on retry. A mismatch fails creation
   // (FAILED_PRECONDITION) or conflicts with an authorized retry (ALREADY_EXISTS).
   // Naming the Identity does not authorize creation.
-  agentplane.proto.Identity identity = 9;
+  agentplane.proto.Identity identity = 9 [(buf.validate.field).required = true];
 }
 
 // The current materialization of a Session by its placement owner. Acceptance is durable owner
@@ -658,9 +681,11 @@ message CheckJournalExporterRequest {
 message CheckJournalExporterResponse {}
 
 message AttachSessionRequest {
-  string session_id = 1;
-  int64 expected_generation = 2;
-  agentplane.proto.ExactEnvironment destination = 3;
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
+  int64 expected_generation = 2 [(buf.validate.field).int64.gt = 0];
+  reserved 3;
+  reserved "destination";
+  string environment_uid = 4 [(buf.validate.field).string.uuid = true];
 }
 
 message AttachSessionResponse {

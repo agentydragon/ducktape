@@ -237,7 +237,7 @@ independently retained HarnessStore and any workspace the conversation needs.
 Then run:
 
 ```sh
-agentplane session-dispatcher attach SESSION_ID GENERATION ENVIRONMENT_NAME ENVIRONMENT_UID
+agentplane session-dispatcher attach SESSION_ID GENERATION ENVIRONMENT_UID
 ```
 
 The destination must prove that the previous Runtime sealed the Session on that

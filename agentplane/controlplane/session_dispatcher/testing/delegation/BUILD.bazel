@@ -11,6 +11,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher",
         "//agentplane/controlplane/session_dispatcher/migrations",
+        "//agentplane/grpc/actionstatus",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

@@ -113,10 +113,15 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		t.Fatalf("foreign lookup = %v, want NOT_FOUND", content)
 	}
 	sessionID := uuid.NewString()
-	assertForeignEnvironmentHidden(t, delegationTool(t, ctx, session, "sessions__create", map[string]any{
-		"target": target, "session_id": sessionID,
-		"spec": map[string]string{"harness": "HARNESS_CODEX", "model": "test-model", "cwd": "/workspace", "reasoning_effort": "low"},
-	}))
+	denied := delegationTool(t, ctx, session, "sessions__create", map[string]any{
+		"identity": map[string]string{"uid": foreignIdentity.GetUid()}, "session_id": sessionID,
+		"spec": map[string]any{"placement": map[string]any{"environment_hosted": map[string]any{"environment": target, "harness": "HARNESS_CODEX"}}, "model": "test-model", "cwd": "/workspace", "reasoning_effort": "low"},
+	})
+	content, _ = denied.StructuredContent.(map[string]any)
+	rpcError, _ = content["rpc_error"].(map[string]any)
+	if denied.IsError || rpcError["code"] != "PERMISSION_DENIED" {
+		t.Fatalf("foreign create = %v, want PERMISSION_DENIED", content)
+	}
 	if _, err := sessionReader.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID}); status.Code(err) != codes.NotFound {
 		t.Fatalf("Session lookup after rejected create = %v, want NotFound", err)
 	}
@@ -154,14 +159,5 @@ func delegationTool(t *testing.T, ctx context.Context, session *mcp.ClientSessio
 		}
 		name = "get_action_result"
 		arguments = map[string]any{"request_id": requestID, "wait": map[string]any{"wait_seconds": 30, "wait_until": "terminal"}}
-	}
-}
-
-func assertForeignEnvironmentHidden(t *testing.T, result *mcp.CallToolResult) {
-	t.Helper()
-	content, _ := result.StructuredContent.(map[string]any)
-	failure, _ := content["error"].(map[string]any)
-	if !result.IsError || content["state"] != "failed" || failure["kind"] != "EXECUTION_ERROR_KIND_TARGET_NOT_FOUND" {
-		t.Fatalf("foreign target outcome = %v, want TARGET_NOT_FOUND", content)
 	}
 }

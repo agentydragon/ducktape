@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
 
@@ -11,15 +11,5 @@ go_library(
         "//agentplane/proto:session_go_proto",
         "@com_github_google_uuid//:uuid",
         "@com_github_invopop_jsonschema//:jsonschema",
-    ],
-)
-
-go_test(
-    name = "contract_test",
-    srcs = ["inputs_test.go"],
-    embed = [":contract"],
-    deps = [
-        "//agentplane/action_service/testing/executortest",
-        "//agentplane/proto:session_go_proto",
     ],
 )

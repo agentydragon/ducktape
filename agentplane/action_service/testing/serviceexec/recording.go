@@ -302,7 +302,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	return executor
 }
 
-func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, constructor ExecutorConstructor, identities serviceexec.IdentityReader, omitDispatcher bool) *serviceexec.Executor {
+func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, constructor ExecutorConstructor, omitDispatcher bool) *serviceexec.Executor {
 	t.Helper()
 	if backend.T == nil {
 		backend.T = t
@@ -317,7 +317,6 @@ func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, construc
 		Environment: environmentpb.NewEnvironmentServiceClient(conn),
 		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(conn),
 		History:     historypb.NewHistoryServiceClient(conn),
-		Identities:  identities,
 	}
 	if omitDispatcher {
 		service.Dispatcher = nil

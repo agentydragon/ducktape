@@ -23,7 +23,6 @@ go_library(
         "//agentplane/grpc/actionstatus",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/identity/auth/grpc",
-        "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/thread_service/api:threads_go_proto",

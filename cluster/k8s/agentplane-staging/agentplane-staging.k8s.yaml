@@ -8891,21 +8891,28 @@ data:
     refresh the same target and use only a fresh descriptor's token for another explicit request. Never
     replay an earlier input or execution request.
 
-    For `sessions__create` under caller authority, supply `execution_identity` (name and UID) when
-    creating as another Identity. It defaults to your own. Require an explicit Session `create` grant
-    even for self, and `bind_session` for placement. Discovery grants neither. To submit work to another
-    Identity's Session you also need `control`.
-    For a native Session, call `sessions__create` with `harness` and `model` from one returned `configurations` entry.
-    For a central Session, use `HARNESS_CENTRAL_SAMPLER` and a configured central model name supplied by the
-    operator. In either case, put a
+    Always supply `identity.uid` to `sessions__create`, including your own UID when creating as
+    yourself. Caller authority requires an explicit Session `create` grant even for self, and
+    `bind_session` for placement. Discovery grants neither. To submit work to another Identity's
+    Session you also need `control`.
+
+    For native placement, use `harness` and `model` from one returned `configurations` entry.
+    For central placement, replace the entire `placement` value with
+    `{"central_sampler_v1":{"executor_environment":{"uid":"<environment UID>"}}}` and use a configured
+    central model name supplied by the operator. In either case, put a
     unique directory below the returned `workspace.root` in `cwd`:
 
     ```json
     {
-      "target": { "name": "<name>", "uid": "<uid>" },
+      "identity": { "uid": "<identity UID>" },
       "session_id": "11111111-1111-4111-8111-111111111111",
       "spec": {
-        "harness": "<configurations[0].harness>",
+        "placement": {
+          "environment_hosted": {
+            "environment": { "uid": "<environment UID>" },
+            "harness": "<configurations[0].harness>"
+          }
+        },
         "model": "<configurations[0].model>",
         "cwd": "<workspace.root>/<unique-session-directory>",
         "reasoning_effort": "<configurations[0].reasoning_efforts[0]>"
@@ -8914,7 +8921,7 @@ data:
     ```
 
     `sessions__create` returns `{session: Session}`, the minimal Dispatcher projection. Its materialization status reports owner progress; `MATERIALIZATION_ACCEPTED` means durable owner admission, not harness readiness or a completed model turn.
-    `additional_instructions` can add standing context without replacing the harness/provider prompt or
+    `spec.instructions` can add standing context without replacing the harness/provider prompt or
     configured platform guidance; it does not start a model turn. An optional `setup_script` may run during owner materialization but is not model input.
 
     Call `sessions__submit_input` to start the task explicitly with a separate input:

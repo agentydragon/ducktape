@@ -477,13 +477,13 @@ grant. Automatic wake follows the separate wake-on-send policy. The `sessions` g
 exposes creation, input submission with caller-minted command IDs, input-delivery and History
 observation, cancellation of only a queued input whose durable receipt matches the supplied Session,
 interruption of the exact observed turn, retained Dispatcher Session and History-summary reads, and
-paginated retained turns with explicit coverage and source errors. For `sessions/create`, caller
-execution requires an Environment bound to the caller's Identity and the Dispatcher's `bind_session`
-grant. Service execution requires the configured `CreateSession` grant and resolves the Environment's
-live execution Identity through PolicyService. Dispatcher checks the exact Environment and execution
+paginated retained turns with explicit coverage and source errors. For `sessions/create`, both
+execution modes require an explicit `identity.uid`, including for self. Caller execution requires
+`create` on the Identity and `bind_session` on the Environment specified in `spec.placement`.
+Dispatcher checks the exact Environment and execution
 Identity at admission. Retained projections preserve facts already observed when another source is
 unavailable and require no live Environment lookup. Session creation leaves the caller to submit
-the first task separately. `additional_instructions` supplies an additive standing brief. These
+the first task separately. `spec.instructions` supplies an additive standing brief. These
 Actions operate on existing Environments under existing grants.
 
 MCP Edge names direct tools `<group>__<action>` (for example `sessions__submit_input`) while the

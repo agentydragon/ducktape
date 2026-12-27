@@ -126,6 +126,10 @@ func inputSchema(input *protogen.Message, depth int) (object, error) {
 
 		switch f.Desc.Kind() {
 		case protoreflect.MessageKind:
+			if rules.GetRequired() {
+				required = append(required, name)
+				rules.ClearRequired()
+			}
 			nested, err := inputSchema(f.Message, depth+1)
 			if err != nil {
 				return nil, err

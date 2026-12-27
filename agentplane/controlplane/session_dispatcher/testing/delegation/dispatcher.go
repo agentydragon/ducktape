@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
@@ -52,7 +54,7 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.Creds(credentials.NewTLS(tlsConfig)))...)
+	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.Creds(credentials.NewTLS(tlsConfig)), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, handler)
 	return grpcserver.Serve(t, server)
 }

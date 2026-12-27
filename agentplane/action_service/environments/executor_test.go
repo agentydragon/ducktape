@@ -163,7 +163,7 @@ func TestResumePreservesRPCStatusAndLifecycleDetails(t *testing.T) {
 
 func TestServiceProfileResumesTheExactEnvironmentWithTheAdmittedToken(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, nil, false)
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)
 	request := requestFor("resume", map[string]any{
 		"environment_uid": "sandbox-uid-1", "resume_token": "persisted-token",
 	})

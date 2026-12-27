@@ -187,7 +187,7 @@ func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
 
 func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Direct: true, Summary: &historypb.SessionSummary{SessionId: serviceexectest.SessionID, FoldedThrough: 3}}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, history.NewExecutor, nil, true)
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, history.NewExecutor, true)
 	request := requestFor("get_session_summary", map[string]any{"session_id": serviceexectest.SessionID})
 
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}

@@ -110,7 +110,12 @@ async def launcher_drives_only_the_sandbox_it_launched(
         session_id = str(uuid4())
         session = {"session_id": session_id}
         spec = {
-            "harness": session_pb2.Harness.Name(harness),
+            "placement": {
+                "environment_hosted": {
+                    "harness": session_pb2.Harness.Name(harness),
+                    "environment": json_format.MessageToDict(environment_target),
+                }
+            },
             "model": offered_model,
             "cwd": WORKING_DIRECTORY,
             "reasoning_effort": "low",
@@ -118,12 +123,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
         opened = await launcher.submit(
             "sessions",
             "create",
-            {
-                **session,
-                "spec": spec,
-                "execution_identity": execution,
-                "target": json_format.MessageToDict(environment_target),
-            },
+            {**session, "spec": spec, "identity": execution},
             title="Create a test Session",
             wait=True,
         )

@@ -506,7 +506,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		orchestrationEnvironment = environmentpb.NewEnvironmentServiceClient(environmentConnection)
 		orchestrationDispatcher = dispatcherpb.NewSessionDispatcherClient(dispatcher)
 	}
-	profilePeers := serviceexec.Peers{Identities: policyClient}
+	profilePeers := serviceexec.Peers{}
 	if c.serviceProfileRequirements().Environment {
 		conn, err := dial(c.settings.GetEnvironmentService())
 		if err != nil {
