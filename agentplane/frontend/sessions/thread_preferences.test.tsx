@@ -8,12 +8,13 @@ import {
   type WatchThreadPreferencesResponse,
 } from "../../app/api/app_service_pb";
 import { mountWithTopbar } from "../testing/topbar";
+import type * as ConnectModule from "../transport/connect";
 import type { CollectionWatchHandlers } from "../transport/watch_collection";
 import { ThreadPreferencesProvider, useThreadPreferences } from "./thread_preferences";
 
 const watches = vi.hoisted(() => [] as CollectionWatchHandlers<WatchThreadPreferencesResponse>[]);
 vi.mock("../transport/connect", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../transport/connect")>()),
+  ...(await importOriginal<typeof ConnectModule>()),
   followConnect: (_open: unknown, handlers: CollectionWatchHandlers<WatchThreadPreferencesResponse>) => {
     watches.push(handlers);
     return () => {};
