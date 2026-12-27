@@ -27,13 +27,18 @@ func nonemptyText(v string) *string {
 	return &v
 }
 
-// projectEnvironment runs after the last object write, under the same row lock.
-// Existing relational ownership, assignment and volume bindings stay authoritative.
+// projectEnvironment is the historical object backfill used by Goose 21-23.
 func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
-	uid := string(s.UID)
-	spec, status := s.Spec, s.Status
+	if err := q.ProjectLegacySpec(ctx, specFields(s)); err != nil {
+		return err
+	}
+	return projectChildren(ctx, q, s)
+}
+
+func specFields(s *sandboxapi.Sandbox) sqlcdb.ProjectSpecParams {
+	spec := s.Spec
 	fields := sqlcdb.ProjectSpecParams{
-		EnvironmentUID: uid, CreatedAt: instant(&s.CreationTimestamp), DeleteRequestedAt: instant(s.DeletionTimestamp),
+		EnvironmentUID: string(s.UID), CreatedAt: instant(&s.CreationTimestamp), DeleteRequestedAt: instant(s.DeletionTimestamp),
 		SpecGeneration: s.Generation, TemplateName: spec.Template, DesiredRunning: spec.Running,
 		WakeOnSend: spec.WakeOnSend, WakeGeneration: spec.WakeGeneration, ScopeRuntimeState: spec.ScopeRuntimeState,
 		AllowServiceAccountResume: spec.ResumePolicy != nil && spec.ResumePolicy.AllowOwnServiceAccount,
@@ -47,9 +52,13 @@ func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sa
 	if d := spec.IdleSuspendAfter; d != nil {
 		fields.IdleSuspendAfterNs = sql.NullInt64{Int64: d.Nanoseconds(), Valid: true}
 	}
-	if err := q.ProjectSpec(ctx, fields); err != nil {
-		return err
-	}
+	return fields
+}
+
+// The parent row stays locked through the spec and dependent inserts.
+func projectChildren(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
+	uid := string(s.UID)
+	spec, status := s.Spec, s.Status
 	for _, tag := range spec.InboxTags {
 		if err := q.ProjectInboxTag(ctx, uid, []byte(tag)); err != nil {
 			return err

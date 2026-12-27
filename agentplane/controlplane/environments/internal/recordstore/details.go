@@ -31,7 +31,10 @@ func ReplaceFields(ctx context.Context, tx *sql.Tx, s *sandboxapi.Sandbox) error
 }
 
 func projectCurrent(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
-	if err := projectEnvironment(ctx, q, s); err != nil {
+	if err := q.ProjectSpec(ctx, specFields(s)); err != nil {
+		return err
+	}
+	if err := projectChildren(ctx, q, s); err != nil {
 		return err
 	}
 	return projectDetails(ctx, q, s)

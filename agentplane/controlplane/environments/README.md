@@ -96,14 +96,19 @@ Roll out Environments before replacing Runtime images. An old controller with a 
 waits for a result that a new Runtime never sends. During the rollout, an exact retry can still
 recover the original creation receipt. New requests carrying the retired field fail validation.
 
-Reconciliation removes the old `Bootstrapped` condition, including terminal failures. Check any
-previously failed Environments before relying on their workspace contents. The next write of the
-Environment spec clears the legacy script column. Runtime ignores the old launch field and leaves
-`runtime-resources.db` untouched. Session setup, journals and volume bindings are unchanged.
+[Goose 36](migrations/00036_default_retired_bootstrap.sql) gives `environment_spec.bootstrap_utf8`
+an empty default. New writers omit the column. Older writers still name it when replacing
+the spec, even on a status write. Both work with this schema. Only the historical
+[object backfill](internal/recordstore/legacy/object.sql) needs to supply the old value
+before the default exists. Keep the immutable creation receipt for exact retries.
 
-For rollback, revert the Runtime images before the controller, then restore the earlier preset
-settings. Check `Ready` and Session startup after each step. Reverting binaries does not restore
-scripts already cleared from Environment records.
+Roll out this writer to every Sessions replica before dropping the column. The migration
+lock serializes startup migrations, but serving replicas can keep writing. Keep condition
+cleanup and accept the old blocker until all legacy Runtimes have finished their work.
+Check previously failed Environments before relying on their workspace contents.
+
+For rollback while the column exists, the preceding controller still works with its default.
+Reverting binaries cannot restore scripts already cleared from Environment records.
 
 ## Sandbox records
 
