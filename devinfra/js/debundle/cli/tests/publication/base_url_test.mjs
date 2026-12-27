@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certifyEquivalence, hostFlags, stageMove, strictRefusal } from "../../check_move.mjs";
+import { certifyEquivalence, debundle, hostFlags, stageMove, strictRefusal } from "../../check_move.mjs";
 
 const base = hostFlags({ root_url: "/$app/root/" });
 
@@ -127,6 +127,39 @@ test("refuse a new module at a path that an absolute import() requests", () => {
 });
 
 const app = hostFlags({ root_url: "/app/" });
+
+for (const [request, status] of [
+  ["file:///app/part.mjs", 1],
+  ["FILE://%6Cocalhost/app/p%61rt.mjs?q#f", 1],
+  ["file:app/part.mjs", 1],
+  ["file:///app2/part.mjs", 0],
+  ["file:///app/other.mjs", 0],
+]) {
+  test(`preview and startup agree on an untouched dependency's import("${request}")`, () => {
+    const target = "part.mjs";
+    const { entry, operation, out } = stage(
+      'import "./provider.mjs"; export const a = 1;',
+      [1],
+      { target, imports: { "entry.mjs": ["provider.mjs", target] } },
+      { "provider.mjs": `export function load() { return import("${request}"); }` }
+    );
+    for (const [mode, flags] of [
+      ["certified_startup", []],
+      ["placement_only", ["--placement-only"]],
+    ]) {
+      const dir = out + "-" + mode;
+      const verdict = debundle([...app, ...flags, entry, operation, dir], status);
+      assert.equal(verdict.mode, mode);
+      if (status === 1) {
+        assert.match(verdict.reason, /`part\.mjs` is requested by import\(\)/);
+      } else {
+        assert.equal(verdict.guarantee, "all_outcomes");
+        assert.ok(existsSync(path.join(dir, target)));
+      }
+    }
+  });
+}
+
 test("a YAML comment cannot hide a requested target after an apostrophe in the root URL", () => {
   const { entry, operation, out } = stage(
     `function load() { return import("/team's/app/new.mjs"); } const a = 1; export { load, a };`,
