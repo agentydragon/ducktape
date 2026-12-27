@@ -38,7 +38,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
       `Val.host` holds a plain string for three kinds of value: an intrinsic (`%Object.create%`), an embedder object, and
       the checker's own [symbol](../checker/Footprint/Symbol.lean) for an unknown value, whose name starts with a NUL
       character. Code tells them apart by comparing or splitting the string:
-      [`intrinsicType?`](../corejs/Runtime/Operators.lean), [`hostCallWith`](../corejs/Runtime/Dispatch.lean) and
+      [`intrinsicType?`](../corejs/Runtime/Coercion.lean), [`dispatchHost`](../corejs/Runtime/Dispatch.lean) and
       `symbolOf?`. A mistyped name compiles and falls through to a world call. Start by giving `Val.host` a type with
       those three cases and [`IntrinsicIdentity`](../corejs/Value/IntrinsicName.lean) for the first.
 - [ ] **B3. Errors.** Extend [allocated error identities](../model/README.md#error-identities)
@@ -52,7 +52,9 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
       also exercises objects as values.
 - [ ] **B5. Primitives.** Separate language operations, built-in calls, ambient access and replay helpers in [`Prim`](../corejs/Syntax/Basic.lean). Start with one overlapping dispatch path (C5).
 - [ ] **B6. Logging.** Represent `console.log` as an interaction. Test argument order and a throwing replacement before retiring `State.out` users.
-- [ ] **B7. Jobs.** Specify where promise reactions and [Window microtasks](../corejs/Runtime/Web/Startup.lean) share a queue. Compare interleaving and reentry with a browser.
+- [ ] **B7. Jobs.** Compare [nested jobs and reentry](../cli/tests/publication/deployment_test.mjs)
+      with a browser. The [machine](../corejs/Machine/Basic.lean) already drains promise reactions and
+      Window microtasks from one queue. The existing ordering and throw controls use Node.
 - [ ] **B9. Spec names.** Apply the [modeling rule](../docs/modeling.md#modeling-an-ecmascript-algorithm)
       to [host property access](../corejs/Runtime/HostCall/Properties.lean).
       Follow [`baseConstructorResult`](../corejs/Runtime/ClassOps.lean)
@@ -64,8 +66,8 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
       and [`worldAnswer`](../corejs/Runtime/HostCall/Interaction.lean)
       across primitive calls, observations and conversations. Compare state
       updates and ownership of handed objects through a reentrant callback.
-- [ ] **C2. Replies.** Extend the `readHostRef_success_has_reply` argument
-      to other requests. Specify who supplies each reply and when it is
+- [ ] **C2. Replies.** Extend the [observed read proof](../corejs/Runtime/HostCall/Properties.lean)
+      to `writeHostProperty`. Specify who supplies each reply and when it is
       legal. Prove a missing answer cannot silently certify a program.
 - [ ] **C3. Assumptions.** Separate world restrictions (sealed properties,
       absent keys, error realm) from implementations. Test a property
@@ -79,9 +81,10 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 ## E. Retire or retain with evidence
 
 - [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../checker/Startup/DeploymentStartup.lean). Keep differential tests separate from the publication requirements.
-      Cover [configured replay](../cli/STARTUP.md#window-deployment-configuration)
-      for `--placement-only --lower-all` too. Trace [startup selection](../cli/Application/Startup.lean)
-      and the check against staged output.
+      [Window previews](../cli/tests/selectors/authored_spec_test.mjs) already reject unused
+      `Date.now` inputs with `--placement-only --lower-all`. Trace a consumed input through
+      [startup selection](../cli/Application/Startup.lean) and staged output. Check that the preview
+      reports replay coverage without a startup certificate.
 - [ ] **E2. Concrete worlds.** List CLI, model and integration consumers of the ECMAScript and Window worlds. Keep the implementations needed for diagnostics and comparisons.
 - [ ] **E3. Old paths.** Audit [stand-ins](../cli/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for D1.
 - [ ] **E5. Reachability.** Check initializer proofs and experimental tools
