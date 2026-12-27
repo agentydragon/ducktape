@@ -16,10 +16,10 @@ def opaqueCells (env : Env) (decls : List (Name × DeclKind)) (funs : List Opaqu
 /-- What an opaque statement that only makes functions does: its `k`-th declaration gets a new function, part
 `part + k` of the code, as a declaration with that function as its initializer would. -/
 def initClosures (code : Nat) (cells : List (Option Addr)) (env : Env) :
-    List (Name × DeclKind) → List (String × Nat × Bool) → Nat → M W Unit
+    List (Name × DeclKind) → List OpaqueClosure → Nat → M W Unit
   | [], [], _ => pure ()
-  | (x, kind) :: decls, (name, length, constructor) :: fns, part => do
-    let v ← makeOpaque code part cells (.fixed name) length constructor
+  | (x, kind) :: decls, closure :: fns, part => do
+    let v ← makeOpaque code part cells (.fixed closure.name) closure.length closure.constructibility
     (if kind == .var then writeVar env x v else initVar env x v)
     initClosures code cells env decls fns (part + 1)
   | _, _, _ => unknown "model: an opaque statement has as many functions as declarations"
