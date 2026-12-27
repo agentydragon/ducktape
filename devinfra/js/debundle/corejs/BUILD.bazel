@@ -2006,6 +2006,7 @@ lean_library(
     module_system = True,
     deps = [
         ":state_world",
+        ":value_intrinsic_name",
     ],
 )
 

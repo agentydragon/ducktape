@@ -1,6 +1,7 @@
 module
 
 public import CoreJS.State.World
+public import CoreJS.Value.IntrinsicName
 
 @[expose] public section
 
@@ -26,7 +27,8 @@ def continueWith (tag : P → F) (state : S) (next : Request × Option P) : Next
   ⟨next.1, state, next.2.map tag⟩
 
 /-- [Call](https://tc39.es/ecma262/#sec-call) supplies the resolved thisArgument.
-For an unanswered call, include only a host identity recognized by the realm.
+For an unanswered call, distinguish an object handle from a host
+identity recognized by the realm.
 Never inspect a program object or render argument values. -/
 def missingCall (receiverName? : String → Option String) (name : String) (receiver : WVal) : String :=
   let reason := s!"unimplemented host function {name}"
@@ -35,6 +37,9 @@ def missingCall (receiverName? : String → Option String) (name : String) (rece
     match receiverName? id with
     | some known => s!"{reason} (receiver {known})"
     | none => reason
+  | .handle _ =>
+    if name == IntrinsicName.functionPrototypeToString then s!"{reason} (receiver object handle)"
+    else reason
   | _ => reason
 
 /-- Start a nested host call without consuming the caller's frame. A reply
