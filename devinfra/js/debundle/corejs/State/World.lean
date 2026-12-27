@@ -149,6 +149,17 @@ def TypeofTag.text : TypeofTag → String
   | .function => "function"
   | .bigint => "bigint"
 
+def TypeofTag.parse? : String → Option TypeofTag
+  | "undefined" => some .undefined
+  | "object" => some .object
+  | "boolean" => some .boolean
+  | "number" => some .number
+  | "string" => some .string
+  | "symbol" => some .symbol
+  | "function" => some .function
+  | "bigint" => some .bigint
+  | _ => none
+
 /-- A direct host read can return an opaque identity or the exact bits of a Number.
 Neither result grants a handle to a CoreJS heap object. -/
 inductive HostValue where

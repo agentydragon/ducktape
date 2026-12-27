@@ -62,6 +62,13 @@ structure Script where
   steps : List Request
   expectedKeys : List (List String) := []
 
+/-- A recorded answer to the `in` operator for a host-owned object. -/
+structure HostInObservation where
+  receiver : HostIdentity
+  key : String
+  present : Bool
+  deriving DecidableEq, Repr
+
 /-- A running script and its registers. Register 0 is the callee, 1 is `this`, then the arguments, then each answer. -/
 structure Conversation extends Script where
   regs : Array WVal
@@ -70,6 +77,17 @@ structure Conversation extends Script where
 `k`. -/
 abbrev Scripts :=
   List ((Nat × Nat) × Script)
+
+/-- All data decoded from one replay input line. -/
+structure ReplayInput where
+  program : Program
+  calls : List Recorded
+  scripts : Scripts
+  refs : List (HostRef × HostIdentity)
+  hostScripts : List (HostIdentity × Script)
+  hostTypes : List (HostIdentity × TypeofTag)
+  hostInObjects : List HostIdentity
+  hostIn : List HostInObservation
 
 /-- Where a replay stands: the calls that are left, the first call of the model that was not the recorded one, and
 the conversations about opaque code that are under way, innermost first. -/
@@ -194,16 +212,17 @@ def showCall (fn : HostIdentity) (this : Primitive) (args : List Primitive) : St
 /-- The world a recording describes. A call that is not the next recorded one stops the replay and throws. -/
 def replay (calls : List Recorded) (scripts : Scripts := [])
     (refs : List (HostRef × HostIdentity) := []) (hostScripts : List (HostIdentity × Script) := [])
-    (hostTypes : List (HostIdentity × String) := []) (hostInObjects : List HostIdentity := [])
-    (hostIn : List ((HostIdentity × String) × Bool) := []) : World
+    (hostTypes : List (HostIdentity × TypeofTag) := []) (hostInObjects : List HostIdentity := [])
+    (hostIn : List HostInObservation := []) : World
     where
   σ := Replay
   init := { left := calls, scripts, hostScripts }
   talk := Replay.told
-  hostTypeof name := hostTypes.lookup name
+  hostTypeof name := (hostTypes.lookup name).map TypeofTag.text
   hostRef ref st := (refs.lookup ref).map fun identity => (.identity identity, st)
   hostInObject := hostInObjects.contains
-  hostIn name key st := (hostIn.lookup (name, key)).map fun present => (present, st)
+  hostIn name key st := (hostIn.find? fun observation => observation.receiver == name && observation.key == key).map
+    fun observation => (observation.present, st)
   step fn this args st :=
     let stop (why : String) : HostResult × Replay :=
       (.throw (.str "world: not the recorded call"),
@@ -385,12 +404,18 @@ def hostScripts (j : Json) : Except String (List (HostIdentity × Script)) :=
   | .error _ => pure []
 
 /-- `"hostTypes": [[name, type], …]`: what `typeof` gives for each host value the world names. -/
-def hostTypes (j : Json) : Except String (List (HostIdentity × String)) :=
+def typeofTag (text : String) : Except String TypeofTag :=
+  match TypeofTag.parse? text with
+  | some tag => pure tag
+  | none => throw s!"not a typeof result: {text}"
+
+/-- `"hostTypes": [[name, type], …]`: what `typeof` gives for each host value the world names. -/
+def hostTypes (j : Json) : Except String (List (HostIdentity × TypeofTag)) :=
   match j.getObjVal? "hostTypes" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun t => do
         match (← t.getArr?).toList with
-        | [.str name, .str type] => pure (SpecRealm.hostName name, type)
+        | [.str name, .str type] => pure (SpecRealm.hostName name, ← typeofTag type)
         | _ => throw s!"not a host type: {t.compress}"
   | .error _ => pure []
 
@@ -402,13 +427,16 @@ def hostInObjects (j : Json) : Except String (List HostIdentity) :=
   | .error _ => pure []
 
 /-- `"hostIn": [[receiver, key, present], …]` records actual property presence, including absence. -/
-def hostIn (j : Json) : Except String (List ((HostIdentity × String) × Bool)) :=
+def hostIn (j : Json) : Except String (List HostInObservation) :=
   match j.getObjVal? "hostIn" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun item => do
       match (← item.getArr?).toList with
       | [receiver, key, present] =>
-        pure ((SpecRealm.hostName (← receiver.getStr?), ← key.getStr?), ← present.getBool?)
+        let receiver := SpecRealm.hostName (← receiver.getStr?)
+        let key ← key.getStr?
+        let present ← present.getBool?
+        pure { receiver, key, present }
       | _ => throw s!"not a host in observation: {item.compress}"
   | .error _ => pure []
 
@@ -441,6 +469,25 @@ def hostRefs (j : Json) : Except String (List (HostRef × HostIdentity)) := do
         | _ => throw s!"not a host member: {m.compress}"
     | .error _ => pure []
   return symbolRefs ++ keyFor ++ members
+
+end Decode
+
+namespace Decode
+
+/-- Decode a complete recording into a named value so its components cannot be reordered. -/
+def replayInput (j : Json) (decode : Json → Scripts → Except String Program) : Except String ReplayInput := do
+  let scripts ← Decode.scripts j
+  let program ← decode j scripts
+  return {
+    program
+    calls := ← Decode.world j
+    scripts
+    refs := ← Decode.hostRefs j
+    hostScripts := ← Decode.hostScripts j
+    hostTypes := ← Decode.hostTypes j
+    hostInObjects := ← Decode.hostInObjects j
+    hostIn := ← Decode.hostIn j
+  }
 
 end Decode
 
@@ -499,22 +546,18 @@ def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except S
   let malformed (msg : String) :=
     let state := initialState (replay [] []) 0 []
     report [] state state.world.state "malformed" msg none
-  match
-    Json.parse line >>= fun j => do
-      let scripts ← Decode.scripts j
-      pure
-        (← decode j scripts, ← Decode.world j, scripts, ← Decode.hostRefs j, ← Decode.hostScripts j,
-          ← Decode.hostTypes j, ← Decode.hostInObjects j, ← Decode.hostIn j) with
+  match Json.parse line >>= fun j => Decode.replayInput j decode with
   | .error msg => malformed msg
-  | .ok (program, calls, scripts, refs, hostScripts, hostTypes, hostInObjects, hostIn) =>
+  | .ok input =>
     match runtime with
     | some W =>
-      if calls.isEmpty && scripts.isEmpty && refs.isEmpty && hostScripts.isEmpty &&
-          hostTypes.isEmpty && hostInObjects.isEmpty && hostIn.isEmpty then
-        runAndReport fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
+      if input.calls.isEmpty && input.scripts.isEmpty && input.refs.isEmpty && input.hostScripts.isEmpty &&
+          input.hostTypes.isEmpty && input.hostInObjects.isEmpty && input.hostIn.isEmpty then
+        runAndReport fuel input.program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
       else malformed "a standalone runtime cannot use a recording"
     | none =>
-      let recorded := NodeGlobals.extend (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
-      runAndReport fuel program recorded fun (state : Replay × NodeGlobals.Talks) => state.1
+      let recorded := NodeGlobals.extend <| replay input.calls input.scripts input.refs input.hostScripts input.hostTypes
+        input.hostInObjects input.hostIn
+      runAndReport fuel input.program recorded fun (state : Replay × NodeGlobals.Talks) => state.1
 
 end CoreJS
