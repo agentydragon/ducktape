@@ -163,7 +163,7 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	expiredSpec := binding.GetBinding().GetSpec()
 	expiredSpec.ExpiresAt = timestamppb.New(time.Now().Add(-time.Minute))
 	if _, err := policy.Manager().UpdatePolicyBinding(callCtx, &policypb.UpdatePolicyBindingRequest{
-		Name: bindingName, RecordUid: binding.GetBinding().GetIdentity().GetUid(), Spec: expiredSpec,
+		RecordUid: binding.GetBinding().GetIdentity().GetUid(), Spec: expiredSpec,
 	}); err != nil {
 		t.Fatal(err)
 	}

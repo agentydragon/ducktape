@@ -103,7 +103,7 @@ async def test_workload_session_binding(
                 ]
             },
         )
-        await manager.create_policy_binding(
+        binding = await manager.create_policy_binding(
             "bind", {"subject": {"identity": {"name": identity.name}}, "policySetRefs": [{"name": "bind"}]}
         )
         await manager.wait_for_binding("bind", "EnvironmentReady", timeout_s=15, poll_s=0.1)
@@ -118,7 +118,7 @@ async def test_workload_session_binding(
         assert retained.placement == spec.placement
         assert created["placement"] == MessageToDict(spec.placement)
         assert created["identity"] == MessageToDict(identity)
-        await manager.delete_policy_binding("bind")
+        await manager.delete_policy_binding(record_uid=binding.identity.uid)
 
     # A fresh creation is denied again, but replay returns the original receipt.
     other_id = str(uuid4())

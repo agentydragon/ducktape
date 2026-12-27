@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -301,6 +302,43 @@ type actionSummary struct {
 	InputSchemaValidation schemaValidationView    `json:"input_schema_validation"`
 }
 
+// Advertise the UID-only form on both direct tools and Action discovery.
+// The Action Service still validates legacy names on queued requests and retries.
+func toolInputSchema(group string, action *pb.Action) *structpb.Struct {
+	schema := action.GetInputSchema()
+	if group != "sessions" || action.GetName() != "create" {
+		return schema
+	}
+	schema = proto.CloneOf(schema)
+	for _, path := range [][]string{
+		{"identity"},
+		{"spec", "placement", "environment_hosted", "environment"},
+		{"spec", "placement", "central_sampler_v1", "executor_environment"},
+	} {
+		ref := schema
+		for _, field := range path {
+			ref = ref.GetFields()["properties"].GetStructValue().GetFields()[field].GetStructValue()
+		}
+		props := ref.GetFields()["properties"].GetStructValue().GetFields()
+		if props["uid"] == nil || props["name"] == nil {
+			continue
+		}
+		// Never hide a required field in an older catalog.
+		required := ref.GetFields()["required"].GetListValue().GetValues()
+		if slices.ContainsFunc(required, func(v *structpb.Value) bool { return v.GetStringValue() == "name" }) {
+			continue
+		}
+		delete(props, "name")
+		if len(required) == 0 {
+			ref.Fields["required"] = structpb.NewListValue(&structpb.ListValue{Values: []*structpb.Value{structpb.NewStringValue("uid")}})
+		}
+		if path[0] == "identity" {
+			ref.Fields["description"] = structpb.NewStringValue("Required acting Identity UID, including when creating a Session for yourself.")
+		}
+	}
+	return schema
+}
+
 func summarize(group string, available bool, action *pb.Action, fields []string) actionSummary {
 	allowedProfiles := slices.Clone(action.GetAllowedProfileIds())
 	if allowedProfiles == nil {
@@ -312,7 +350,7 @@ func summarize(group string, available bool, action *pb.Action, fields []string)
 		InputSchemaValidation: schemaValidation(action.GetInputSchemaValidation()),
 	}
 	if slices.Contains(fields, "input_schema") {
-		view.InputSchema = show(object(action.GetInputSchema()))
+		view.InputSchema = show(object(toolInputSchema(group, action)))
 	}
 	if slices.Contains(fields, "description") {
 		view.Description = show(action.GetDescription())

@@ -39,12 +39,12 @@ func operations(service EnvironmentService) records.Operations[*v1alpha1.Environ
 			_, err := service.CreateEnvironmentTemplate(ctx, &environmentpb.CreateEnvironmentTemplateRequest{Name: name, IdempotencyKey: key, Spec: spec})
 			return err
 		},
-		Update: func(ctx context.Context, key records.Key, spec *structpb.Struct) error {
-			_, err := service.UpdateEnvironmentTemplate(ctx, &environmentpb.UpdateEnvironmentTemplateRequest{Name: key.Name, Uid: key.UID, Spec: spec})
+		Update: func(ctx context.Context, uid string, spec *structpb.Struct) error {
+			_, err := service.UpdateEnvironmentTemplate(ctx, &environmentpb.UpdateEnvironmentTemplateRequest{Uid: uid, Spec: spec})
 			return err
 		},
-		Delete: func(ctx context.Context, key records.Key) error {
-			_, err := service.DeleteEnvironmentTemplate(ctx, &environmentpb.DeleteEnvironmentTemplateRequest{Name: key.Name, Uid: key.UID})
+		Delete: func(ctx context.Context, uid string) error {
+			_, err := service.DeleteEnvironmentTemplate(ctx, &environmentpb.DeleteEnvironmentTemplateRequest{Uid: uid})
 			return err
 		},
 	}
