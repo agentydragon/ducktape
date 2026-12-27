@@ -378,7 +378,7 @@ def start (config : Config) (services : Services Input) (platformCallable : Host
       let (plan, next) := services.sortPlan input
       match plan with
       | .permutation observation =>
-        some ⟨.arraySortReplay observation receiver compareFn, (s, next), none⟩
+        some ⟨.arraySortReplay observation receiver compareFn, (s, next), some .forward⟩
       | .replayExhausted =>
         some ⟨.unknown "Array.sort replay observations are exhausted", (s, next), none⟩
       | .distinctStringRecords | .numericTuples =>
