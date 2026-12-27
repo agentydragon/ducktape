@@ -58,7 +58,7 @@ export function runSpec(
   const verdict = preview
     ? previewAfterRefusal(args, preview)
     : equivalence
-      ? certifyEquivalence(args, expected, equivalence)
+      ? certifyEquivalence(args, expected)
       : expected === 1
         ? strictRefusal(args)
         : certifyStartup(args, expected);

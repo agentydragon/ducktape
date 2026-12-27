@@ -1,26 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
-
-// These layouts differ by the worker's back-edge. Each caller chooses one
-// explicitly, or supplies its own target and ordered requests.
-export const movedLeaf = { target: "moved.mjs", importOrder: [], imports: { "entry.mjs": ["moved.mjs"] } };
-export const movedReadingEntry = {
-  target: "moved.mjs",
-  importOrder: ["entry.mjs"],
-  imports: { "entry.mjs": ["moved.mjs"] },
-};
-
-export function stageMove(source, units, { target, importOrder, imports }) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "move-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const operation = path.join(tmp, "move.json");
-  const out = path.join(tmp, "out");
-  writeFileSync(entry, source);
-  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target, units, importOrder, imports }]));
-  return { entry, operation, out };
-}
 
 // Observe exports that a JSON namespace snapshot would omit (undefined,
 // constructors) or turn into an empty object (Set). Only for staged inputs.
@@ -57,7 +38,7 @@ export function debundle(args, status = 0) {
   const result = runDebundle(args);
   assert.equal(result.status, status, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, ["accepted", "rejected", "partial"][status]);
+  assert.equal(verdict.status, ["accepted", "rejected"][status]);
   assert.equal(existsSync(args.at(-1)), status !== 1);
   return verdict;
 }
@@ -68,24 +49,6 @@ export function certifyStartup(args, status = 0) {
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  return verdict;
-}
-
-export function certify(source, operations, out, flags = []) {
-  const verdict = certifyStartup([...flags, source, operations, out]);
-  assert.deepEqual(
-    verdict.guarantees,
-    JSON.parse(readFileSync(operations)).map((_, i) => ({
-      operation: i + 1,
-      coverage: "covered",
-    }))
-  );
-  return verdict;
-}
-
-export function certifyMove(entry, operation, out, flags = []) {
-  const verdict = certifyStartup([...flags, entry, operation, out]);
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   return verdict;
 }
 
@@ -106,41 +69,16 @@ export function certifyEquivalence(args, status = 0) {
   return verdict;
 }
 
-export function refuseMove(source, units, layout, flags = []) {
-  const { entry, operation, out } = stageMove(source, units, layout);
-  return refuseFirstOperation([...flags, entry, operation, out]);
-}
-
 export function refuseFirstOperation(args) {
   const verdict = strictRefusal(args);
   assert.equal(verdict.refusal?.operation, 1, verdict.reason);
   return verdict;
 }
 
-export function refuseSchedule(source, units, layout, flags = []) {
-  const { entry, operation, out } = stageMove(source, units, layout);
-  return refuseStagedSchedule([...flags, entry, operation, out]);
-}
-
 export function refuseStagedSchedule(args) {
   const verdict = refuseFirstOperation(args);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   return verdict;
-}
-
-export function refuseAdvance(source, units, layout) {
-  const { entry, operation, out } = stageMove(source, units, layout);
-  const verdict = refuseStagedSchedule([entry, operation, out]);
-  assertRefusedAdvance(verdict, units.at(-1));
-  return entry;
-}
-
-function assertRefusedAdvance(verdict, unit) {
-  const { units } = verdict.refusal.scheduleFailure;
-  assert.ok(
-    units.some(({ id }) => id === unit),
-    verdict.reason
-  );
 }
 
 export function placement(args, status = 0) {
@@ -164,10 +102,4 @@ export function previewAfterRefusal(args, { stop, reason = "unsupported host ref
   assert.deepEqual(verdict.guarantees, strict.guarantees);
   assert.equal(verdict.reference.end, strict.reference.end);
   return verdict;
-}
-
-export function previewMove(source, units, layout, blocker, flags = []) {
-  const { entry, operation, out } = stageMove(source, units, layout);
-  previewAfterRefusal([...flags, entry, operation, out], blocker);
-  return { entry, emitted: path.join(out, "entry.mjs") };
 }

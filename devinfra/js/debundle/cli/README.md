@@ -195,8 +195,9 @@ host must load every file as an ES module, for example under `"type": "module"`.
 A graph can have import cycles, in the input or in the output. A cycle that reads a binding too early is refused like
 any other reordering. A new module can read a binding of an original module only if that module exports it.
 
-**Facade.** If functions read private bindings that stay behind, first move the whole movable body into a new module,
-say `main.mjs`. Then split that module. Its exports are free, so the original module gains none
+**Facade.** To keep private bindings out of the entry's exports, assign them to a new owner and put the functions
+that use them in another owner in the same spec. For example, `main` can own `label` and `count`, and `describe` can
+import them from `main`. Both owners select declarations from the original entry
 ([fixture](fixtures/import_cycles/facade/)).
 
 ### Entry in a subdirectory
