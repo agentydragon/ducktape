@@ -8,6 +8,10 @@ import Checker.Ownership.ImportProviders
 
 open Debundle.Checker.ImportProviders
 
+-- Appending ".mjs" would hide an invalid final path segment.
+#guard (SplitPlan.resolvedOwnershipSpec ⟨"main", ["dir/.."], #[⟨0, some "dir/.."⟩]⟩
+  "main" "entry.mjs" 1).toOption.isNone
+
 private def providerImports : List CoreJS.Import := [
   { source := "first.mjs", names := [("publicA", "localA"), ("unused", "notUsed")] },
   { source := "second.mjs", names := [("publicB", "localB")] },

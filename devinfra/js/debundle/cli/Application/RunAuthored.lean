@@ -163,17 +163,15 @@ private def verifyAuthored {ps entry}
 
 /-- Immutable source data shared across candidate layouts. Unselected dependencies
 need neither hashing nor rename analysis. -/
-structure IndexedSource where
-  file : GraphModule
+structure IndexedSource extends SourceEntry where
   digest : Thunk String
   facts : Thunk RenameFacts
 
 private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource :=
   files.sourceIndex.map fun _ item =>
-    let file := item.file
-    { file
-      digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
-      facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
+    { toSourceEntry := item
+      digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 item.file.source.toUTF8)
+      facts := Thunk.mk fun _ => RenameFacts.ofNodes item.file.nodes }
 
 /-- Selector batches share discovery and the source index without starting a link. -/
 structure SelectionInput where
@@ -253,7 +251,8 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
-  let steps ← timedStage "plan" fun _ => IO.ofExcept (Resolved.planSteps files layout)
+  let steps ← timedStage "plan" fun _ =>
+    IO.ofExcept (Resolved.planSteps files (fun name => input.byFile[name]?.map (·.toSourceEntry)) layout)
   let batch := Receipt.batch steps
   let resolved := batch.moves.map Prod.snd
   -- Targets do not depend on which earlier moves were applied.
