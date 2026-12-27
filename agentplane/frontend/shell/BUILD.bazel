@@ -97,7 +97,7 @@ ts_library(
         "//agentplane/frontend/actions:sidebar",
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/sessions:page",
-        "//agentplane/frontend/sessions:thread_list",
+        "//agentplane/frontend/sessions:session_list",
         "//agentplane/frontend/ui:icons",
     ],
 )
