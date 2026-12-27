@@ -36,10 +36,10 @@ shows where each check lives.
    separately from certification and reproduce any blocker on a synthetic
    input. [Lodash](integration/library_splits/lodash/README.md) still
    needs implementation-defined function text for strict startup.
-3. **Make selector failures actionable.** Start with the first conflicting
-   capture in a multi-statement template. Show its source span and the
-   competing owners for the same input in the [diagnostics](#selector-outcome-diagnostics).
-   Keep the interactive budget. The author chooses the fix.
+3. **Make selector failures actionable.** For multi-statement templates that
+   have no match, locate the first mismatch in a nearby window. Keep these
+   [diagnostics](#selector-outcome-diagnostics) separate from the
+   [ownership witness](SPEC.md#outcomes) for conflicting captures.
 4. **Identify exhausted resources.** Carry the source site, operation and
    limit through the [verdict](cli/STARTUP.md).
    Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).

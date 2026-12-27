@@ -186,6 +186,15 @@ Every entity gets exactly one outcome:
 | `duplicate_claim`                         | resolved to a binding another entity already claims; `declaration` gives the original body index (`body_index`) and its keyword `kind` (`function`, `const`, `import`, ...)                | error    |
 | `invalid`                                 | its selector does not parse, uses an unsupported construct, or its matches do not map to places                                                                                            | error    |
 
+When a multi-statement selector and another owner claim the same source unit,
+`selectorFailure.first_conflicting_capture` identifies the first such capture in module, selector, then
+`bindings` order. `selector_index` and `target_position` start at zero. For a named capture, `target_binding`
+names the template identifier and `binding` names the source identifier. An anonymous claim identifies its
+final statement. `owners` lists the distinct module paths that claimed the unit in this chunk.
+When source ranges are available, `source.slice(source_span.start, source_span.end)` gives the declarator
+or statement in the original chunk (UTF-16 code units, end exclusive). A mismatch, an unclaimed context
+statement or two names in a single owner do not establish competing ownership.
+
 An `ambiguous` outcome's `differentiators` give each listed place that has one
 a stable anchor the other listed places lack: a literal, object key, class
 member, member-path call, declaration kind or arity, in the place's own
