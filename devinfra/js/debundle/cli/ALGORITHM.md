@@ -21,6 +21,9 @@ steps each program takes is not part of it, and neither is what a program did be
 cells. This is [`Certified`](../checker/Compare/Certify.lean). [SPEC](SPEC.md#acceptance) says what else must
 hold before files are published.
 
+The [graph check](../checker/Graph/Module.lean) refuses to create a file that a literal `import()` may load. With
+`root_url`, it resolves the request against the importer's served URL before checking whether it falls under that root.
+
 ## The comparison
 
 1. **Line up.** [`certify`](../checker/Compare/Certify.lean) checks that both programs link to the same
