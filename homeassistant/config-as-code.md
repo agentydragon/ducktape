@@ -8,7 +8,9 @@
   The [init container](provisioner/components/install.py) installs pinned
   components including OIDC and Dreo and preserves mutable configuration.
 - [Onboarding](provisioner/onboarding) applies initial settings.
-  [Token provisioning](provisioner/tokens) has a separate lifecycle.
+  [Crossplane](../cluster/cdk8s/home_assistant/installation.py) manages
+  the read-only Agentplane user and its token, and the owner's token for ha-mcp.
+  ESO supplies the reader's password and copies each token to its consumer.
   Keep `.storage/` on the persistent volume and out of Git. It includes
   credentials, integration entries, registries and UI-created helpers.
 - [VolSync](../cluster/cdk8s/home_assistant/backup.py) copies the config PVC

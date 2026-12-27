@@ -101,6 +101,8 @@ spec:
     secretName: ha-mcp-home-assistant-token
   managementPolicies:
     - Observe
+    - Create
+    - Update
   providerConfigRef:
     kind: ProviderConfig
     name: default
