@@ -891,6 +891,16 @@ registerRoutes(
 let postGate: Promise<void> | undefined;
 let releasePost: (() => void) | undefined;
 const postKeys: string[] = [];
+let threadTitle = "";
+let titleRevision = 0n;
+let seenChange = 0n;
+const authoredMetadata = (threadId: string) => ({
+  threadId,
+  agent: { name: "public-coder", uid: "demo-coder" },
+  title: threadTitle,
+  titleRevision,
+  lastChange: 3n,
+});
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
 registerRoutes(
   ...notificationRoutes((flag) => flags.has(flag)),
@@ -907,11 +917,21 @@ registerRoutes(
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]
       : [],
   })),
+  rpcRoute(AppService.method.batchGetThreadSeen, () => ({ seenChanges: { demo: seenChange } })),
+  rpcRoute(AppService.method.markThreadSeen, ({ seenChange: change }) => {
+    if (change > seenChange) seenChange = change;
+    return {};
+  }),
+  rpcRoute(ThreadService.method.renameThread, ({ threadId, title }) => {
+    threadTitle = title;
+    titleRevision++;
+    return { thread: authoredMetadata(threadId) };
+  }),
   rpcRoute(ThreadService.method.listThreads, () => ({
-    threads: [{ threadId: "demo", agent: { name: "public-coder", uid: "demo-coder" } }],
+    threads: [authoredMetadata("demo")],
   })),
   rpcRoute(ThreadService.method.readThread, ({ threadId }) => ({
-    thread: { threadId, agent: { name: "public-coder" } },
+    thread: authoredMetadata(threadId),
     messages: [
       ...postedMessages,
       {
@@ -925,7 +945,7 @@ registerRoutes(
     ],
   })),
   rpcRoute(ThreadService.method.watchThread, ({ threadId }, signal) => {
-    const checkpoint = { thread: { threadId, agent: { name: "public-coder" } } };
+    const checkpoint = { thread: authoredMetadata(threadId) };
     return liveRpcWatch(
       ThreadService.method.watchThread,
       [checkpoint],

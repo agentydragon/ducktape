@@ -46,6 +46,10 @@ service AppService {
   // Paginated acknowledgements of Dispatcher receipts or History failures for Delivery history.
   rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse);
 
+  // Private read positions for the authenticated operator's authored conversations.
+  rpc BatchGetThreadSeen(BatchGetThreadSeenRequest) returns (BatchGetThreadSeenResponse);
+  rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
+
   // Private composer drafts for the authenticated operator.
   // Presence only: the sidebar never needs the contents of another Session's drafts.
   // Initial and subsequent invalidations scoped to the authenticated operator.
@@ -261,6 +265,20 @@ message CreateSessionRequest {
 message CreateSessionResponse {
   agentplane.runner_gateway.dispatcher.Session session = 1;
 }
+
+message BatchGetThreadSeenRequest {
+  repeated string thread_ids = 1; // 1 to 100 authored Thread IDs.
+}
+
+message BatchGetThreadSeenResponse {
+  map<string, int64> seen_changes = 1; // Missing entries have never been seen.
+}
+
+message MarkThreadSeenRequest {
+  string thread_id = 1;
+  int64 seen_change = 2; // Thread.last_change at the rendered checkpoint.
+}
+message MarkThreadSeenResponse {}
 
 // A draft is a visible revision. Editing it replaces that revision; two edits from the same
 // revision leave two visible successors. A tab opening a draft pins the revision it saw.

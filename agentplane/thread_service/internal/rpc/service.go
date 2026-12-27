@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -45,6 +46,7 @@ func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader) (
 	}
 	m := auth.HealthMethods()
 	m[pb.ThreadService_CreateThread_FullMethodName] = operator
+	m[pb.ThreadService_RenameThread_FullMethodName] = operator
 	m[pb.ThreadService_RevokeParticipant_FullMethodName] = operator
 	m[pb.ThreadService_ListThreads_FullMethodName] = member
 	m[pb.ThreadService_WatchThread_FullMethodName] = member
@@ -120,6 +122,17 @@ func (s *Service) CreateThread(ctx context.Context, r *pb.CreateThreadRequest) (
 	defer cancel()
 	t, err := s.Store.Create(ctx, r)
 	return &pb.CreateThreadResponse{Thread: t}, failure(err)
+}
+
+func (s *Service) RenameThread(ctx context.Context, r *pb.RenameThreadRequest) (*pb.RenameThreadResponse, error) {
+	title := strings.TrimSpace(r.Title)
+	if !valid(r.ThreadId) || utf8.RuneCountInString(title) > 200 || strings.ContainsAny(title, "\x00\r\n") {
+		return nil, status.Error(codes.InvalidArgument, "expected Thread UUID and single-line title up to 200 characters")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	t, err := s.Store.Rename(ctx, r.ThreadId, title)
+	return &pb.RenameThreadResponse{Thread: t}, failure(err)
 }
 
 func (s *Service) RevokeParticipant(ctx context.Context, r *pb.RevokeParticipantRequest) (*pb.RevokeParticipantResponse, error) {
@@ -234,7 +247,7 @@ func (s *Service) WatchThread(r *pb.WatchThreadRequest, stream grpc.ServerStream
 				continue
 			}
 		}
-		if r.IncludeThread && (checkpoint == nil || checkpoint.LastChange != page.Thread.LastChange || checkpoint.Revoked != page.Thread.Revoked) {
+		if r.IncludeThread && (checkpoint == nil || checkpoint.LastChange != page.Thread.LastChange || checkpoint.TitleRevision != page.Thread.TitleRevision || checkpoint.Revoked != page.Thread.Revoked) {
 			if err := streaming.SendWithin(ctx, s.Timeout, stream.Send, &pb.WatchThreadResponse{Thread: page.Thread}); err != nil {
 				return err
 			}

@@ -92,6 +92,17 @@ func TestAuthoredThread(t *testing.T) {
 		t.Fatalf("exclusive list cursor: %v %v", next, err)
 	}
 
+	rename := &pb.RenameThreadRequest{ThreadId: id, Title: "  Sidebar  "}
+	if _, err := actions.RenameThread(asAgent, rename); err == nil {
+		t.Fatal("delegated rename")
+	}
+	if _, err := app.RenameThread(ctx, rename); err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := app.ListThreads(ctx, &pb.ListThreadsRequest{AfterThreadId: newer})
+	if err != nil || len(renamed.Threads) != 1 || renamed.Threads[0].Title != "Sidebar" || renamed.Threads[0].LastChange != 0 || renamed.Threads[0].TitleRevision != 1 {
+		t.Fatalf("rename changed message history or order: %v %v", renamed, err)
+	}
 	post := &pb.PostThreadMessageRequest{ThreadId: id, Body: "first", IdempotencyKey: "post"}
 	first, err := actions.PostThreadMessage(asAgent, post)
 	if err != nil {
@@ -157,6 +168,13 @@ func TestAuthoredThread(t *testing.T) {
 	}
 	if snapshot, err := observer.Recv(); err != nil || !proto.Equal(snapshot.Thread, latest.Thread) {
 		t.Fatalf("browser checkpoint: %v %v", snapshot, err)
+	}
+	if _, err := app.RenameThread(ctx, &pb.RenameThreadRequest{ThreadId: id, Title: " "}); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := observer.Recv()
+	if err != nil || cleared.GetThread().GetTitle() != "" || cleared.GetThread().GetTitleRevision() != 2 || cleared.GetThread().GetLastChange() != latest.Thread.LastChange {
+		t.Fatalf("title-only checkpoint: %v %v", cleared, err)
 	}
 	if _, err := app.RevokeParticipant(ctx, &pb.RevokeParticipantRequest{ThreadId: id, Agent: agent}); err != nil {
 		t.Fatal(err)

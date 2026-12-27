@@ -503,3 +503,29 @@ func TestDraftWakeups(t *testing.T) {
 	write(id, uuid.Nil, "", true)
 	write(id, uuid.Nil, "", false)
 }
+
+func TestThreadSeenIsMonotonicAndPrivate(t *testing.T) {
+	store, _, _ := openStore(t)
+	ctx := t.Context()
+	scope := OperatorScope{Operator: Operator{Issuer: "issuer", Subject: "alice"}, ThreadID: uuid.New()}
+	for _, change := range []int64{2, 7, 4, 7} {
+		if err := store.AdvanceThreadSeen(ctx, scope, change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		operator Operator
+		id       uuid.UUID
+		want     int64
+	}{
+		{scope.Operator, scope.ThreadID, 7},
+		{scope.Operator, uuid.New(), 0},
+		{Operator{Issuer: "issuer", Subject: "bob"}, scope.ThreadID, 0},
+		{Operator{Issuer: "other", Subject: "alice"}, scope.ThreadID, 0},
+	} {
+		seen, err := store.ThreadSeen(ctx, tc.operator, []uuid.UUID{tc.id})
+		if err != nil || seen[tc.id.String()] != tc.want || (tc.want == 0 && len(seen) != 0) {
+			t.Fatalf("read positions for %+v: %v, %v", tc, seen, err)
+		}
+	}
+}
