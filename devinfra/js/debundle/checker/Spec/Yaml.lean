@@ -57,48 +57,63 @@ private partial def skipIgnorable (lines : Array String) (index : Nat) : Nat :=
 private def lineError (lines : Array String) (index : Nat) (message : String) : String :=
   s!"YAML line {index + 1}: {message}: {repr (lines[index]?.getD "<end of input>")}"
 
-/-- Track delimiters only; scalar decoding belongs to parseQuoted. In a
-single-quoted scalar the two adjacent quotes of an escape close and reopen
-the quoted region with no intervening character to interpret. -/
-private inductive Quote where
-  | outside | single | double | escaped
-  deriving BEq
+/-- A quote starts a quoted scalar only at a token boundary. In a plain
+scalar such as `/team's/app/` it is data (YAML 1.2.2 §7.3.3). -/
+private inductive ScalarState where
+  | start | plain | single | double | escaped
 
-private def Quote.step : Quote → Char → Quote
-  | .outside, '\'' => .single
-  | .outside, '"' => .double
-  | .single, '\'' => .outside
-  | .double, '"' => .outside
-  | .double, '\\' => .escaped
-  | .escaped, _ => .double
-  | state, _ => state
+private structure Scan where
+  closers : List Char := []
+  scalar : ScalarState := .start
+
+private def Scan.quoted (s : Scan) : Bool :=
+  match s.scalar with
+  | .start | .plain => false
+  | _ => true
+
+private def separation (c : Char) : Bool := c == ' ' || c == '\t'
+
+private def Scan.comment (s : Scan) (chars : Array Char) (i : Nat) : Bool :=
+  !s.quoted && chars[i]! == '#' && (i == 0 || separation chars[i - 1]!)
+
+/-- Share scalar boundaries between comment removal, mapping keys and flow
+continuations. Doubled single quotes close and immediately reopen the scalar. -/
+private def Scan.step (s : Scan) (c : Char) (next : Option Char) : Scan :=
+  match s.scalar, c with
+  | .start, '\'' => { s with scalar := .single }
+  | .start, '"' => { s with scalar := .double }
+  | .single, '\'' | .double, '"' => { s with scalar := .start }
+  | .double, '\\' => { s with scalar := .escaped }
+  | .escaped, _ => { s with scalar := .double }
+  | .single, _ | .double, _ => s
+  | .start, '[' => { closers := ']' :: s.closers }
+  | .start, '{' => { closers := '}' :: s.closers }
+  | _, _ =>
+    if s.closers.head? == some c then { closers := s.closers.tail! }
+    else if (c == ',' && !s.closers.isEmpty) ||
+        (c == ':' && (next.all separation || !s.closers.isEmpty && (s.scalar matches .start))) then
+      { s with scalar := .start }
+    else if separation c then s
+    else { s with scalar := .plain }
 
 private def stripComment (value : String) : String := Id.run do
-  let mut quote := Quote.outside
-  let mut result : List Char := []
-  let chars := value.toList
-  for (char, index) in chars.zipIdx do
-    quote := quote.step char
-    if quote == .outside && char == '#' && (index == 0 || chars[index - 1]! == ' ' || chars[index - 1]! == '\t') then
-      break
-    result := char :: result
-  return String.ofList result.reverse
+  let mut scan : Scan := {}
+  let chars := value.toList.toArray
+  for i in [:chars.size] do
+    if scan.comment chars i then return String.ofList (chars.toList.take i)
+    scan := scan.step chars[i]! chars[i + 1]?
+  return value
 
 private def splitPair (line : String) : Option (String × String) := Id.run do
   let chars := line.toList.toArray
-  let mut quote := Quote.outside
-  let mut depth := 0
-  for index in [:chars.size] do
-    let char := chars[index]!
-    quote := quote.step char
-    if quote == .outside then
-      if char == '[' || char == '{' then depth := depth + 1
-      else if char == ']' || char == '}' then depth := depth - 1
-      else if char == ':' && depth == 0 &&
-          (index + 1 == chars.size || chars[index + 1]! == ' ' || chars[index + 1]! == '\t') then
-        let key := trim (String.ofList (chars.toList.take index))
-        let value := String.ofList (chars.toList.drop (index + 1))
-        return some (key, value)
+  let mut scan : Scan := {}
+  for i in [:chars.size] do
+    let c := chars[i]!
+    if !scan.quoted && scan.closers.isEmpty && c == ':' && chars[i + 1]?.all separation then
+      let key := trim (String.ofList (chars.toList.take i))
+      let value := String.ofList (chars.toList.drop (i + 1))
+      return some (key, value)
+    scan := scan.step c chars[i + 1]?
   return none
 
 private inductive QuotedError where
@@ -220,16 +235,12 @@ private def parseInline (raw : String) : Except String Yaml := do
     throw "YAML anchors, aliases, and tags are unsupported"
   else parsePlain value
 
-private structure FlowScanState where
-  closers : List Char := []
-  quote : Quote := .outside
-
 /-- Scan one physical line of an open flow collection. This only finds the
 collection boundary and removes YAML comments; `parseFlowValue` remains the
 single parser for flow values. Quote state crosses physical lines so comment
 markers and closing delimiters inside quoted scalars remain data. -/
-private def scanFlowLine (raw : String) (initial : FlowScanState) :
-    FlowScanState × String × Bool := Id.run do
+private def scanFlowLine (raw : String) (initial : Scan) :
+    Scan × String × Bool := Id.run do
   let chars := raw.toList.toArray
   let mut state := initial
   let mut result : List Char := []
@@ -237,18 +248,9 @@ private def scanFlowLine (raw : String) (initial : FlowScanState) :
   for index in [:chars.size] do
     let char := chars[index]!
     if !complete then
-      state := { state with quote := state.quote.step char }
-      if state.quote == .outside then
-        if char == '#' && (index == 0 || chars[index - 1]! == ' ' || chars[index - 1]! == '\t') then
-          break
-        else if char == '[' then
-          state := { state with closers := ']' :: state.closers }
-        else if char == '{' then
-          state := { state with closers := '}' :: state.closers }
-        else if (char == ']' || char == '}') && state.closers.head? == some char then
-          let closers := state.closers.tail!
-          state := { state with closers }
-          complete := closers.isEmpty
+      if state.comment chars index then break
+      state := state.step char chars[index + 1]?
+      complete := state.closers.isEmpty
     result := char :: result
   return (state, String.ofList result.reverse, complete)
 
@@ -266,7 +268,7 @@ private def parseFlowContinuation (lines : Array String) (start : Nat) (raw : St
   while !complete do
     if index >= lines.size then
       throw (lineError lines (index - 1) "unterminated multiline flow collection")
-    let wasQuoted := state.quote != .outside
+    let wasQuoted := state.quoted
     let (nextState, lineText, lineComplete) := scanFlowLine lines[index]! state
     let text := trim lineText
     if wasQuoted && text.isEmpty && (trim lines[index]!).isEmpty then
