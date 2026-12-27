@@ -35,17 +35,17 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
+func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T) {
 	f := newFixture(t)
 	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{
 		"name": "test-worker", "template": "test-template", "policy_sets": ["test-extra-policy"],
 		"inbox_tags": ["test-tag"], "wake_on_send": true, "idle_suspend_after_seconds": 600,
 		"launcher_grants": ["session_read", "send_message"]
 	}`))
-	sandbox := f.sandbox(t, "test-worker")
-	uid := types.UID(sandbox.GetUid())
-	if launched.Sandbox != (contract.SandboxRef{Name: "test-worker", UID: uid}) {
-		t.Errorf("launch answered %v, want the Sandbox %s", launched.Sandbox, uid)
+	environment := f.environment(t, "test-worker")
+	uid := types.UID(environment.GetUid())
+	if launched.Environment != (contract.EnvironmentRef{Name: "test-worker", UID: uid}) {
+		t.Errorf("launch answered %v, want the Sandbox %s", launched.Environment, uid)
 	}
 	actor, intent := f.records.CreateIntent(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"})
 	origin := intent.GetLaunchOrigin()
@@ -56,16 +56,16 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	if want := []string{"send_message", "session_read"}; !slices.Equal(launched.LauncherGrants, want) {
 		t.Errorf("launch granted %q, want %q", launched.LauncherGrants, want)
 	}
-	spec := sandbox.GetConfiguration()
+	spec := environment.GetConfiguration()
 	if spec.GetTemplate() != "test-template" || !spec.GetRunning() || !spec.GetWakeOnSend() ||
 		spec.GetIdleSuspendAfter().AsDuration() != 10*time.Minute ||
-		sandbox.GetIdentityName() != "test-worker" || !slices.Equal(spec.GetInboxTags(), []string{"test-tag"}) {
+		environment.GetIdentityName() != "test-worker" || !slices.Equal(spec.GetInboxTags(), []string{"test-tag"}) {
 		t.Errorf("the Sandbox's spec is %+v", spec)
 	}
 	// The launch created the Identity the Sandbox acts as and granted it exactly the requested sets.
 	identity := f.getIdentity(t, "test-worker")
-	if sandbox.GetIdentityUid() != identity.UID {
-		t.Errorf("Sandbox Identity UID = %q, want %q", sandbox.GetIdentityUid(), identity.UID)
+	if environment.GetIdentityUid() != identity.UID {
+		t.Errorf("Sandbox Identity UID = %q, want %q", environment.GetIdentityUid(), identity.UID)
 	}
 	grant := f.identityGrant(t, identity)
 	subject, refs := grant.GetSpec().GetSubject().GetIdentity(), grant.GetSpec().GetPolicySetRefs()
@@ -97,7 +97,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 			actions = rule
 		}
 	}
-	if sandboxes := inbox.GetTargets().GetSandboxes(); len(sandboxes) != 1 || sandboxes[0].GetName() != "" || sandboxes[0].GetUid() != string(uid) {
+	if environments := inbox.GetTargets().GetSandboxes(); len(environments) != 1 || environments[0].GetName() != "" || environments[0].GetUid() != string(uid) {
 		t.Errorf("the inbox rule is %v, want send_message to this Sandbox alone", inbox)
 	}
 	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []string{"read"}) {
@@ -105,7 +105,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	}
 }
 
-func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
+func TestLauncherGrantsFollowTheEnvironmentThroughDatabasePolicies(t *testing.T) {
 	f := newFixture(t)
 	first := f.launch(t, "test-worker", contract.GrantSendMessage, "session_read")
 	if again := f.launch(t, "test-worker", contract.GrantSendMessage, "session_read"); first != again {
@@ -132,7 +132,7 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 	if len(targets) != 1 || targets[0].GetName() != "" || targets[0].GetUid() != string(first.UID) {
 		t.Fatalf("launcher grant targets = %v, want only %+v", targets, first)
 	}
-	if rules[1].GetTargetIdentity().GetName() != "" || rules[1].GetTargetIdentity().GetUid() != f.sandboxIdentity(t, first).GetUid() {
+	if rules[1].GetTargetIdentity().GetName() != "" || rules[1].GetTargetIdentity().GetUid() != f.environmentIdentity(t, first).GetUid() {
 		t.Fatalf("Session grant targets the wrong Identity: %v", rules[1])
 	}
 
@@ -161,7 +161,7 @@ func TestServiceAccountLauncherGrantRefusedBeforeLaunch(t *testing.T) {
 	if kind := attempt.Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED {
 		t.Fatalf("legacy launcher failure = %v", kind)
 	}
-	if _, found := f.lookupIdentity(t, "test-worker"); found || f.findSandbox(t, "test-worker") != nil {
+	if _, found := f.lookupIdentity(t, "test-worker"); found || f.findEnvironment(t, "test-worker") != nil {
 		t.Fatal("refused grant left launch resources")
 	}
 }
@@ -174,8 +174,8 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 		return f.attempt(t, caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template","launcher_grants":["session_read"]}`)
 	}
 	first := executortest.Result[Launched](launch(caller))
-	if again := executortest.Result[Launched](launch(caller)); again.Sandbox != first.Sandbox {
-		t.Fatalf("retry launched %+v, want %+v", again.Sandbox, first.Sandbox)
+	if again := executortest.Result[Launched](launch(caller)); again.Environment != first.Environment {
+		t.Fatalf("retry launched %+v, want %+v", again.Environment, first.Environment)
 	}
 	binding := f.policyBinding(t, "test-worker.launcher")
 	subject := binding.GetSpec().GetSubject()
@@ -183,7 +183,7 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 		subject.GetNamespace() != "" || subject.GetName() != "" {
 		t.Fatalf("launcher grant subject = %v", subject)
 	}
-	if owners := binding.GetOwnerReferences(); len(owners) != 1 || owners[0].GetKind() != reference.SandboxKind || owners[0].GetUid() != string(first.Sandbox.UID) ||
+	if owners := binding.GetOwnerReferences(); len(owners) != 1 || owners[0].GetKind() != reference.SandboxKind || owners[0].GetUid() != string(first.Environment.UID) ||
 		binding.GetLabels()[resolution.IdentityUIDLabel] != string(launcher.UID) {
 		t.Fatalf("launcher grant owners = %v, labels %v", owners, binding.GetLabels())
 	}
@@ -227,35 +227,35 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	f := newFixture(t)
 	launch := `{"name":"test-worker","template":"test-template","policy_sets":["test-extra-policy"]%s}`
 	first := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, "")))
-	identity := f.getIdentity(t, first.Sandbox.Name)
+	identity := f.getIdentity(t, first.Environment.Name)
 	uid := identity.UID
 	changed := fmt.Sprintf(launch, `,"wake_on_send":true`)
 	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, changed).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("changed launch failed %v, want sandbox_exists", kind)
 	}
-	if current, found := f.lookupIdentity(t, first.Sandbox.Name); !found || current.UID != uid {
+	if current, found := f.lookupIdentity(t, first.Environment.Name); !found || current.UID != uid {
 		t.Fatalf("refused changed launch removed or replaced the adopted Identity: %v, %v", current, found)
 	}
 	if binding := f.identityGrant(t, identity); binding.GetLabels()[resolution.IdentityUIDLabel] != string(uid) {
 		t.Fatalf("Identity binding labels = %v, want the original Identity", binding.GetLabels())
 	}
-	if sandbox := f.sandbox(t, first.Sandbox.Name); sandbox.GetUid() != string(first.Sandbox.UID) || sandbox.GetIdentityName() != identity.Name || sandbox.GetIdentityUid() != identity.UID {
-		t.Fatalf("refused changed launch altered the original Sandbox: %v", sandbox)
+	if environment := f.environment(t, first.Environment.Name); environment.GetUid() != string(first.Environment.UID) || environment.GetIdentityName() != identity.Name || environment.GetIdentityUid() != identity.UID {
+		t.Fatalf("refused changed launch altered the original Sandbox: %v", environment)
 	}
 }
 
 func TestRefusedNewLaunchRollsBackItsNewIdentity(t *testing.T) {
 	f := newFixture(t)
 	previous := f.createIdentity(t, "another-identity")
-	sandbox := f.records.Seed(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"},
+	environment := f.records.Seed(t, types.NamespacedName{Namespace: f.namespace, Name: "test-worker"},
 		servicetest.SeedSpec{Template: "test-template", Identity: &identitypb.Identity{Name: previous.Name, Uid: previous.UID}})
 	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("new launch failed %v, want sandbox_exists", kind)
 	}
-	if identity, found := f.lookupIdentity(t, sandbox.Name); found {
+	if identity, found := f.lookupIdentity(t, environment.Name); found {
 		t.Fatalf("new Identity after refused launch: %v, want none", identity)
 	}
-	if preserved := f.sandbox(t, sandbox.Name); preserved.GetUid() != sandbox.GetUid() {
+	if preserved := f.environment(t, environment.Name); preserved.GetUid() != environment.GetUid() {
 		t.Fatalf("refused new launch replaced the existing Sandbox with %s", preserved.GetUid())
 	}
 }
@@ -286,21 +286,21 @@ func TestRefusedLaunchPreservesItsIdentityAdoptedByACompetingLaunch(t *testing.T
 	if !found {
 		t.Fatal("losing launch deleted the winning launch's Identity")
 	}
-	if sandbox := f.sandbox(t, "test-worker"); sandbox.GetIdentityName() != identity.Name || sandbox.GetIdentityUid() != identity.UID || !sandbox.GetConfiguration().GetWakeOnSend() {
-		t.Fatalf("winning launch = %v", sandbox)
+	if environment := f.environment(t, "test-worker"); environment.GetIdentityName() != identity.Name || environment.GetIdentityUid() != identity.UID || !environment.GetConfiguration().GetWakeOnSend() {
+		t.Fatalf("winning launch = %v", environment)
 	}
 }
 
 // An attempt can end without its outcome, as when its lease is lost, and the caller then launches again: the same
 // launch adopts the Sandbox and completes its grants, where no other caller or other launch can take it over.
-func TestTheSameLaunchAdoptsItsSandboxAndAnotherIsRefused(t *testing.T) {
+func TestTheSameLaunchAdoptsItsEnvironmentAndAnotherIsRefused(t *testing.T) {
 	f := newFixture(t)
 	launch := `{"name": "test-worker", "template": "test-template", "policy_sets": [%s], "launcher_grants": ["send_message"]}`
 	first := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-extra-policy", "test-default-policy"`)))
 	f.identities.DeleteDatabasePolicyBinding(t, "test-worker.launcher")
 	again := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-default-policy", "test-extra-policy"`)))
-	if again.Sandbox != first.Sandbox {
-		t.Errorf("the same launch answered %v, then %v", first.Sandbox, again.Sandbox)
+	if again.Environment != first.Environment {
+		t.Errorf("the same launch answered %v, then %v", first.Environment, again.Environment)
 	}
 	f.policyBinding(t, "test-worker.launcher")
 	otherIdentity := f.createIdentity(t, "test-other-caller")
@@ -329,8 +329,8 @@ func TestALaunchNamingAPolicySetItCannotBindIsRefused(t *testing.T) {
 			t.Errorf("a launch naming %s failed %v, want %v", test.policySet, kind, test.kind)
 		}
 	}
-	if sandbox := f.findSandbox(t, "test-second"); sandbox != nil {
-		t.Errorf("a refused launch recorded the Sandbox %s", sandbox.GetUid())
+	if environment := f.findEnvironment(t, "test-second"); environment != nil {
+		t.Errorf("a refused launch recorded the Sandbox %s", environment.GetUid())
 	}
 }
 
@@ -361,7 +361,7 @@ func TestThePresetsFillTheirActionsArguments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(launchArguments))).Sandbox
+	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(launchArguments))).Environment
 	if launched.Name != "test-worker" || preset.CreateSession.Spec.Model == "" {
 		t.Fatal("missing launch or session defaults")
 	}

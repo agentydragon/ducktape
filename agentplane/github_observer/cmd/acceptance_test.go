@@ -111,8 +111,8 @@ func (openingDispatcher) GetSession(ctx context.Context, request *dispatcherpb.G
 	return &dispatcherpb.GetSessionResponse{Session: &dispatcherpb.Session{
 		SessionId: testSession,
 		Identity: &identitypb.Identity{
-			Name: acceptanceWorkloads.sandbox.Identity.Name, Uid: string(acceptanceWorkloads.sandbox.Identity.UID),
+			Name: acceptanceWorkloads.environment.Identity.Name, Uid: string(acceptanceWorkloads.environment.Identity.UID),
 		},
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID}}}},
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: environmentUID}}}},
 	}}, nil
 }

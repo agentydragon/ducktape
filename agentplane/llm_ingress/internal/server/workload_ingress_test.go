@@ -82,7 +82,7 @@ func newWorkloadIngressTestServer(
 	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 
-	svidResolver := workload.SVIDResolver(t, []string{workload.Sandbox.Namespace},
+	svidResolver := workload.SVIDResolver(t, []string{workload.Environment.Namespace},
 		policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).View())
 	handler, err := newIngressHandler(testConfig(backendURL), svidResolver, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

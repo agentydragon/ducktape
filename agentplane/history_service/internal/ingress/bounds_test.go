@@ -45,7 +45,7 @@ func TestABurstIsCommittedInBoundedBatches(t *testing.T) {
 			service, db := newService(t, testSilenceLimit)
 			sessionID := uuid.New()
 			identity := storage.Identity{Name: "test-runner", UID: uuid.NewString()}
-			sandbox := storage.Environment{Name: "test-runner", UID: uuid.NewString()}
+			environment := storage.Environment{Name: "test-runner", UID: uuid.NewString()}
 			frames := &frameReader{queue: make(chan received, burst.count+2), done: make(chan struct{})}
 			announcement := announce(sessionID, 0, "")
 			announcement.GetAnnounce().ExecutionIdentity = &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
@@ -60,7 +60,7 @@ func TestABurstIsCommittedInBoundedBatches(t *testing.T) {
 				log: slog.Default(), service: service, revalidate: func(context.Context) error { return nil },
 			}
 			err := c.failure(c.run(context.Background(), identityPusher{
-				writer: storage.IdentityWriter{Identity: identity}, environment: sandbox,
+				writer: storage.IdentityWriter{Identity: identity}, environment: environment,
 			}))
 			if err != nil {
 				t.Fatal(err)

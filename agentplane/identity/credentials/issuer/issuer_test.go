@@ -91,7 +91,7 @@ func (w *world) eventually(t *testing.T, what string, check func() (bool, string
 }
 
 func owner(name string) requester.Owner {
-	return requester.ForSandbox(testNamespace, name, types.UID("0f0e0d0c-0b0a-4908-8706-"+fmt.Sprintf("%012x", len(name))))
+	return requester.ForEnvironment(testNamespace, name, types.UID("0f0e0d0c-0b0a-4908-8706-"+fmt.Sprintf("%012x", len(name))))
 }
 
 func (w *world) requester() requester.Requester { return requester.ForRecords(w.records) }

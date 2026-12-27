@@ -63,7 +63,7 @@ func TestARuleDeclaringItsHostInternalReachesAPrivateAddress(t *testing.T) {
 // `internal` means the cluster network. Loopback is the sidecar and the runner's own listeners,
 // link-local is whatever the node's metadata service is, and shared address space is not the
 // cluster's to claim; none is a Service.
-func TestDeclaringAHostInternalNeverReachesTheSandboxsOwnInterfaces(t *testing.T) {
+func TestDeclaringAHostInternalNeverReachesTheEnvironmentsOwnInterfaces(t *testing.T) {
 	for _, address := range []string{
 		"127.0.0.1", "169.254.169.254", "224.0.0.1", "0.0.0.0", "100.64.0.1", "::1", "fe80::1", "ff02::1",
 	} {

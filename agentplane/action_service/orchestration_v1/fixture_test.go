@@ -99,25 +99,25 @@ func newFixture(t *testing.T) fixture {
 	}
 }
 
-// sandbox reads the Environment from the same service the executor uses.
-func (f fixture) sandbox(t *testing.T, name string) *environmentpb.EnvironmentDescriptor {
+// environment reads the Environment from the same service the executor uses.
+func (f fixture) environment(t *testing.T, name string) *environmentpb.EnvironmentDescriptor {
 	t.Helper()
-	sandbox := f.findSandbox(t, name)
-	if sandbox == nil {
+	environment := f.findEnvironment(t, name)
+	if environment == nil {
 		t.Fatalf("Sandbox %s has no record", name)
 	}
-	return sandbox
+	return environment
 }
 
-func (f fixture) findSandbox(t *testing.T, name string) *environmentpb.EnvironmentDescriptor {
+func (f fixture) findEnvironment(t *testing.T, name string) *environmentpb.EnvironmentDescriptor {
 	t.Helper()
 	response, err := f.executor.environment.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sandbox := range response.GetItems() {
-		if sandbox.GetName() == name {
-			return sandbox
+	for _, environment := range response.GetItems() {
+		if environment.GetName() == name {
+			return environment
 		}
 	}
 	return nil
@@ -135,17 +135,17 @@ func (f fixture) attempt(t *testing.T, caller store.Caller, action, arguments st
 }
 
 // launch launches a Sandbox of name as the fixture's caller, granting it grants.
-func (f fixture) launch(t *testing.T, name string, grants ...string) contract.SandboxRef {
+func (f fixture) launch(t *testing.T, name string, grants ...string) contract.EnvironmentRef {
 	t.Helper()
 	arguments, err := json.Marshal(contract.LaunchArgs{Name: name, Template: "test-template", LauncherGrants: grants})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
+	return executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Environment
 }
 
-// sandboxIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
-func (f fixture) sandboxIdentity(t *testing.T, launched contract.SandboxRef) *identitypb.Identity {
+// environmentIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
+func (f fixture) environmentIdentity(t *testing.T, launched contract.EnvironmentRef) *identitypb.Identity {
 	t.Helper()
 	identity := f.getIdentity(t, launched.Name)
 	return &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}

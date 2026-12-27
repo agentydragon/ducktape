@@ -388,7 +388,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 			if test.holder != "" {
 				identity := policy.CreateIdentityAndWait(t, test.identity)
 				if _, err := policy.WorkloadLifecycle(t).Ensure(t.Context(), requester.Request{
-					Owner:   requester.ForSandbox(discoveryNamespace, sandboxName, types.UID(test.holder)),
+					Owner:   requester.ForEnvironment(discoveryNamespace, sandboxName, types.UID(test.holder)),
 					Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 				}); err != nil {
 					t.Fatal(err)
@@ -410,7 +410,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 				t.Fatalf("watched subject %v, want %v: %v", current, got, err)
 			}
 			if test.expected != "" {
-				if err := policy.WorkloadLifecycle(t).Revoke(ctx, requester.ForSandbox(discoveryNamespace, sandboxName, types.UID(sandboxUID))); err != nil {
+				if err := policy.WorkloadLifecycle(t).Revoke(ctx, requester.ForEnvironment(discoveryNamespace, sandboxName, types.UID(sandboxUID))); err != nil {
 					t.Fatal(err)
 				}
 				if empty, err := stream.Recv(); err != nil || empty.Identity != nil {

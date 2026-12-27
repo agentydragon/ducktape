@@ -15,8 +15,8 @@ import (
 type Config struct {
 	Shell             *backend.Shell
 	Namespace         string
-	SandboxName       string
-	SandboxUID        string
+	EnvironmentName   string
+	EnvironmentUID    string
 	IncarnationUID    string
 	WorkingDirectory  string
 	StateDir          string
@@ -66,7 +66,7 @@ func (c Config) validate() error {
 	} else if c.CommandSupervisor != nil {
 		return errors.New("command supervisor requires systemd command placement")
 	}
-	if c.Namespace == "" || c.SandboxName == "" || c.SandboxUID == "" || c.IncarnationUID == "" {
+	if c.Namespace == "" || c.EnvironmentName == "" || c.EnvironmentUID == "" || c.IncarnationUID == "" {
 		return errors.New("execution configuration requires Sandbox namespace, name, UID and incarnation UID")
 	}
 	if !filepath.IsAbs(c.StateDir) {

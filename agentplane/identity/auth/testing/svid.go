@@ -20,10 +20,10 @@ import (
 type Workload struct {
 	// Policy holds the Sandbox's registration.
 	Policy *policyservice.Fixture
-	// Sandbox identifies the Environment hosting the workload. An EnvironmentService fixture can seed
+	// Environment identifies the Environment hosting the workload. An EnvironmentService fixture can seed
 	// its own record with this identity.
-	Sandbox  metav1.ObjectMeta
-	Identity auth.Identity
+	Environment metav1.ObjectMeta
+	Identity    auth.Identity
 	// Record is the Sandbox's registration as last written, issued and accepted for the Pod.
 	Record    *registration.Registration
 	Principal auth.Principal
@@ -54,14 +54,14 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.
 		created := policy.CreateIdentityAndWait(t, name)
 		identity = &created
 	}
-	sandbox := metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(uuid.NewString())}
+	environment := metav1.ObjectMeta{Namespace: namespace, Name: name, UID: types.UID(uuid.NewString())}
 	record := &registration.Registration{
-		Namespace: namespace, Name: name, Holder: registration.Environment{Name: sandbox.Name, UID: sandbox.UID},
+		Namespace: namespace, Name: name, Holder: registration.Environment{Name: environment.Name, UID: environment.UID},
 		Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 		Binding: registration.Pod{Name: pod.Name, UID: pod.UID},
 	}
 	policy.RegisterWorkload(t, record)
-	workload := Workload{Policy: policy, Sandbox: sandbox, Identity: *identity, Record: record}
+	workload := Workload{Policy: policy, Environment: environment, Identity: *identity, Record: record}
 	workload.URI = workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
 	workload.Principal = auth.Principal{Account: auth.Account{Namespace: namespace, Name: name}, ServiceAccountUID: string(account.UID), PodName: pod.Name, PodUID: string(pod.UID)}
 	workload.Subject = identitySubject(workload)
@@ -130,7 +130,7 @@ func identitySubject(workload Workload) auth.IdentityPrincipal {
 		Identity: workload.Identity,
 		Workload: auth.Workload{Namespace: workload.Record.Namespace, Name: workload.Record.Name, Owner: auth.ControllerOwner{
 			APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind,
-			Name: workload.Sandbox.Name, UID: string(workload.Sandbox.UID),
+			Name: workload.Environment.Name, UID: string(workload.Environment.UID),
 		}},
 		PodName: workload.Principal.PodName, PodUID: workload.Principal.PodUID,
 	}

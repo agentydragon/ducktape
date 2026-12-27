@@ -620,8 +620,8 @@ func TestReadManifestRejectsCheckpointWithoutInputDigests(t *testing.T) {
 func TestReadManifestRejectsEmptyBootIDAndUnsafeGeneration(t *testing.T) {
 	storage := testStorage(t)
 	for _, manifest := range []*Manifest{
-		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), Config: mustConfigBytes(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: "checkpoint-safe"},
-		{PodUID: storage.config.GetPodUid(), SandboxUID: storage.config.GetSandboxUid(), BootID: "boot-test", Config: mustConfigBytes(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: ".."},
+		{PodUID: storage.config.GetPodUid(), EnvironmentUID: storage.config.GetSandboxUid(), Config: mustConfigBytes(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: "checkpoint-safe"},
+		{PodUID: storage.config.GetPodUid(), EnvironmentUID: storage.config.GetSandboxUid(), BootID: "boot-test", Config: mustConfigBytes(t, storage.config), FirecrackerSHA256: mustDigest(t, storage.firecracker), Generation: ".."},
 	} {
 		data, err := json.Marshal(manifest)
 		if err != nil {
