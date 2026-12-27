@@ -119,7 +119,7 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
       finding := emitFinding }
   let report : IO RunReport := do
     return ⟨flagged, host, deployment, ← progress.get, ← warnings.get, ← reported.get⟩
-  let finish (done : Completion guarantees.toCheckContext true) : IO (RunResult false) := do
+  let finish (done : Completion guarantees.toCheckContext) : IO (RunResult false) := do
     let receipt : PublicationReceipt := ⟨guarantees.toCheckContext, done, ← frameMap.get, ← report⟩
     return .published receipt
   let completed {b : Bool} (result : AuthoredResult guarantees.toCheckContext b) : IO (RunResult b) :=

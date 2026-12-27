@@ -21,7 +21,7 @@ structure RunReport where
 
 structure PublicationReceipt where
   context : CheckContext
-  done : Completion context true
+  done : Completion context
   frameMap : Option Json
   report : RunReport
 

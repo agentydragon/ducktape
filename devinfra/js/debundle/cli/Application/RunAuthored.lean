@@ -211,9 +211,9 @@ structure SelectionRow where
 inductive AuthoredResult (context : CheckContext) : Bool → Type where
   | selected (rows : List SelectionRow) : AuthoredResult context true
   | provisional : AuthoredResult context true
-  | published (receipt : Completion context true) : AuthoredResult context false
+  | published (receipt : Completion context) : AuthoredResult context false
 
-private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (Completion context true)) :
+private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (Completion context)) :
     IO (AuthoredResult context trial) :=
   match trial with
   | true => pure .provisional
