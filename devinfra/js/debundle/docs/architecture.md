@@ -8,7 +8,7 @@ checks it, and publishes only after output readback succeeds.
 
 1. [Flags](../cli/Args.lean) select the YAML spec mode. [Candidate matching](../checker/Ownership/Candidates.lean) uses
    the [selector library](../selector/) to find each authored claim. [Resolved](../checker/Ownership/Moves.lean)
-   combines the claims, declarations, and required import lists into `Resolved.ChunkPlan.layout`. This is the single
+   combines the claims, declarations, and required import lists into `Resolved.Proposal.layout`. This is the single
    layout checked by a run; unresolved or conflicting claims fail before graph checking.
 2. [Module intake](../checker/Graph/Module.lean) reads the reachable static graph and reserves dynamic resources.
    [Identity](../checker/Graph/Identity.lean) maps file ordinals to graph IDs. [Input](../checker/Graph/Input.lean)

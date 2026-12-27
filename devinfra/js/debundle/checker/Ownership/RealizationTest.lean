@@ -32,8 +32,7 @@ private def gate {ps input initial existing}
     (run : Selection initial existing)
     (plan : Plan run facts true) (tree : Readback) : Except String Unit := do
   let ⟨covered⟩ ← SelectorCoverage.check [chosen] run
-  let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves
-    (Resolved.ChunkPlan.layout run.steps.toList).moves plan.names.state
+  let agree := (SelectorReadback.checkExecution covered.rows).down
   if kept : SelectorResolution.retained [chosen] run.moves = true then
     let ⟨proof⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ rfl
       (fun _ => GraphRealization.check input initial plan.names.state tree)
@@ -66,11 +65,11 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   for extra in [placement, repeated] do
     let .error why := checkSingle extra | throw (IO.userError "accepted an extra alias on a claimed unit")
     unless why.contains "resolved members" do throw (IO.userError why)
-  let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
+  let steps ← IO.ofExcept (Resolved.propose input [chunk] [])
   match initialized : LinkedGraph.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
-    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.reason))
     let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     IO.ofExcept (← stage root "pair" plan.names.state (fun tree => pure (staged tree)))
@@ -91,11 +90,11 @@ private def suite (root : System.FilePath) : IO Unit := do
   let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics spec).mapError (·.reason))
   let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
-  let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
+  let steps ← IO.ofExcept (Resolved.propose input [chunk] [])
   match initialized : LinkedGraph.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
-    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+    let run ← IO.ofExcept ((execute initial [] steps).mapError (·.reason))
     let plan ← IO.ofExcept ((planEdits run facts true).mapError (·.2.reason))
     let staged := gate initialized chosen run plan
     let edits := plan.names

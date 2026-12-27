@@ -12,20 +12,21 @@ namespace Debundle.Checker.SelectorReadback
 open Resolved
 
 structure Selection (initial : LinkedGraph) (existing : List String) where
-  steps : Array ChunkPlan
+  proposal : Proposal
   state : GraphState
-  ran : initial.applyLayout (ChunkPlan.layout steps.toList) existing = .ok state
+  ran : initial.applyLayout proposal.layout existing = .ok state
+  layout : state.layout.moves = proposal.layout.moves
 
 variable {initial : LinkedGraph} {existing : List String}
 
 def Selection.moves (run : Selection initial existing) : List Move :=
-  run.steps.toList.flatMap (·.moves)
+  run.proposal.moves
 
-@[expose] def execute (initial : LinkedGraph) (existing : List String) (steps : List ChunkPlan) :
-    Except IndexedRefusal (Selection initial existing) :=
-  match ran : initial.applyLayout (ChunkPlan.layout steps) existing with
-  | .error why => .error ⟨1, why⟩
-  | .ok state => .ok ⟨steps.toArray, state, by rw [List.toList_toArray]; exact ran⟩
+@[expose] def execute (initial : LinkedGraph) (existing : List String) (proposal : Proposal) :
+    Except Refusal (Selection initial existing) :=
+  match ran : initial.applyLayout proposal.layout existing with
+  | .error why => .error why
+  | .ok state => .ok ⟨proposal, state, ran, LinkedGraph.applyLayout_moves ran⟩
 
 abbrev Facts := GraphModule → RenameFacts
 
@@ -40,9 +41,10 @@ structure Names (start : GraphState) (facts : Facts) (claims : RenameClaims) whe
   state : GraphState
   ran : kept.toList.foldlM (rename facts claims) start = .ok state
   unchanged : state.checked.program = start.checked.program
+  layoutUnchanged : state.layout.moves = start.layout.moves
 
 @[expose] def unchanged (start : GraphState) (facts : Facts) (claims : RenameClaims) : Names start facts claims :=
-  ⟨#[], start, rfl, rfl⟩
+  ⟨#[], start, rfl, rfl, rfl⟩
 
 variable {start : GraphState} {facts : Facts} {claims : RenameClaims}
 
@@ -57,7 +59,11 @@ def Names.push (names : Names start facts claims) (request : Rename) :
       simp only [rename, bind, Except.bind] at accepted
       split at accepted
       · contradiction
-      · exact (GraphState.rename_checked accepted).trans names.unchanged⟩
+      · exact (GraphState.rename_checked accepted).trans names.unchanged, by
+      simp only [rename, bind, Except.bind] at accepted
+      split at accepted
+      · contradiction
+      · exact (GraphState.rename_invariant accepted).2.2.1.trans names.layoutUnchanged⟩
 
 /-- Success certifies the entire suffix in order. A refusal carries only
 its one-based position and reason, never a publishable prefix. -/
@@ -109,26 +115,25 @@ structure Agrees (chunks : List ChunkPlacement) (moves : List Move) (executed : 
     executed.map PlacementIntent.selection
   layout : final.layout.moves = executed
 
-/-- Coverage already certifies the original rows. Compare the executed
-moves and final layout without reconstructing those rows again. -/
-def checkExecution {chunks : List ChunkPlacement} {moves : List Move}
-    (rows : requested chunks moves = .ok ((moves.map (·.operation)).map PlacementIntent.selection))
-    (executed : List MoveOperation) (final : GraphState) : Except String (PLift (Agrees chunks moves executed final)) := do
-  let selected := (moves.map (·.operation)).map PlacementIntent.selection
-  if h : selected = executed.map PlacementIntent.selection then
-    if layout : final.layout.moves = executed then
-      return ⟨⟨rows, h, layout⟩⟩
-    else throw "accepted selector moves differ from the final graph"
-  else throw "accepted selector moves differ from the executed owner selections"
+/-- Coverage certifies the original selector rows. Proposal construction and
+rename preservation prove the execution projections without runtime checks. -/
+def checkExecution {chunks : List ChunkPlacement} {run : Selection initial existing}
+    {names : Names run.state facts claims}
+    (rows : requested chunks run.moves = .ok ((run.moves.map (·.operation)).map PlacementIntent.selection)) :
+    PLift (Agrees chunks run.moves run.proposal.layout.moves names.state) := by
+  refine ⟨⟨rows, ?_, ?_⟩⟩
+  · exact run.proposal.selections
+  · exact names.layoutUnchanged.trans run.layout
 
-def check (chunks : List ChunkPlacement) (moves : List Move) (executed : List MoveOperation) (final : GraphState) :
-    Except String (PLift (Agrees chunks moves executed final)) := do
-  match rows : requested chunks moves with
+def check {run : Selection initial existing} {names : Names run.state facts claims}
+    (chunks : List ChunkPlacement) :
+    Except String (PLift (Agrees chunks run.moves run.proposal.layout.moves names.state)) := do
+  match rows : requested chunks run.moves with
   | .error why => throw why
   | .ok expected =>
-    let selected := (moves.map (·.operation)).map PlacementIntent.selection
+    let selected := (run.moves.map (·.operation)).map PlacementIntent.selection
     if source : expected = selected then
-      checkExecution (rows.trans (congrArg Except.ok source)) executed final
+      return checkExecution (rows.trans (congrArg Except.ok source))
     else throw "accepted selector moves differ from resolved ownership"
 
 /-- The same decoded program witnesses both the accepted graph execution
@@ -136,13 +141,13 @@ and placement for the original, pre-batch selections after display renames. -/
 structure Published (input : GraphInput) (chunks : List ChunkPlacement)
     (run : Selection initial existing) (names : Names run.state facts claims)
     (actual : Except String CoreJS.Program) : Prop where
-  exactSelections : Agrees chunks run.moves (ChunkPlan.layout run.steps.toList).moves names.state
+  exactSelections : Agrees chunks run.moves run.proposal.layout.moves names.state
   decoded : actual = .ok names.state.checked.program
   selected : PlacementIntent.Verified initial.before input.widths (run.moves.map (·.operation)) actual
 
 theorem published {ps entry input chunks actual} (initialized : LinkedGraph.init ps entry input = .ok initial)
     (run : Selection initial existing) (names : Names run.state facts claims)
-    (agree : Agrees chunks run.moves (ChunkPlan.layout run.steps.toList).moves names.state)
+    (agree : Agrees chunks run.moves run.proposal.layout.moves names.state)
     (read : actual = .ok names.state.checked.program) :
     Published input chunks run names actual := by
   have placed := LinkedGraph.applyLayout_placement initialized run.ran

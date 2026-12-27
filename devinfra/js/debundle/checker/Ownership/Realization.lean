@@ -244,7 +244,7 @@ structure Evidence (sources : List (SelectorResolution.Checked input))
     {scan : Facts} {claims : RenameClaims} (edits : Names run.state scan claims) (tree : Readback) : Prop where
   covered : Covers sources run
   intent : SelectorResolution.Published sources run edits (GraphRealization.decode input edits.state tree)
-  physical : GraphRealization.Realized input initial edits.state (ChunkPlan.layout run.steps.toList).moves tree
+  physical : GraphRealization.Realized input initial edits.state run.proposal.layout.moves tree
   safe : ∀ part ∈ edits.state.checked.parts,
     (∀ x, (scan part.file).resolved.contains x → part.renames.restore (part.renames.display x) = x) ∧
     ∀ x, (scan part.file).namedInBody.contains x → part.renames.display x = x
@@ -254,7 +254,7 @@ structure Evidence (sources : List (SelectorResolution.Checked input))
 private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
     {edits : Names run.state scan claims} (initialized : LinkedGraph.init ps entry input = .ok initial)
     (covered : Covers sources run)
-    (agree : Agrees (sources.map (·.chunk)) run.moves (ChunkPlan.layout run.steps.toList).moves edits.state)
+    (agree : Agrees (sources.map (·.chunk)) run.moves run.proposal.layout.moves edits.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (physical : GraphRealization.Checked input initial edits.state tree)
     (fresh : Fresh run.state) :
@@ -319,7 +319,7 @@ structure Staged (sources : List (SelectorResolution.Checked input))
 def stage {ps entry} (initialized : LinkedGraph.init ps entry input = .ok initial)
     {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
     (covered : Covers sources run)
-    (agree : Agrees (sources.map (·.chunk)) run.moves (ChunkPlan.layout run.steps.toList).moves plan.names.state)
+    (agree : Agrees (sources.map (·.chunk)) run.moves run.proposal.layout.moves plan.names.state)
     (kept : SelectorResolution.retained sources run.moves = true)
     (tree : Readback) (actual : Except String Program) (read : actual = .ok plan.names.state.checked.program)
     (sites : input.standIns = [] → Except String (PLift (GraphRealization.Checked input initial plan.names.state tree))) :
