@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -208,6 +209,32 @@ func TestToolsCallTheCoreAsTheVerifiedCaller(t *testing.T) {
 	wantCallers := []string{"test-caller", "test-caller", "test-other-caller", "test-other-caller"}
 	if !slices.Equal(rpcs, wantRPCs) || !slices.Equal(callers, wantCallers) {
 		t.Errorf("core saw %v as %v, want %v as %v", rpcs, callers, wantRPCs, wantCallers)
+	}
+}
+
+func TestListActionsReadsOneFreshCatalogPerRequest(t *testing.T) {
+	var reads atomic.Int32
+	core := &fakeCore{unary: func(_ context.Context, rpc string, _ proto.Message) (proto.Message, error) {
+		if rpc != "ListActionGroups" {
+			return nil, status.Error(codes.Unimplemented, rpc)
+		}
+		catalog := proto.CloneOf(testCatalog)
+		if reads.Add(1) > 1 {
+			catalog.ActionGroups[0].Actions[0].Name = "beta"
+		}
+		return catalog, nil
+	}}
+	h := newHarness(t, core, Options{MaxWaitSeconds: 30})
+	for i, tc := range []struct{ args, want string }{
+		{`{}`, "alpha"},
+		{`{"group":"test-mcp"}`, "beta"},
+	} {
+		call := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_actions","arguments":` + tc.args + `}}`
+		response := post(t, h.url(), mcpHeaders("Bearer "+callerToken), call)
+		body, err := io.ReadAll(response.Body)
+		if err != nil || int(reads.Load()) != i+1 || !bytes.Contains(body, []byte(tc.want)) {
+			t.Fatalf("catalog reads %d, response %s, error %v", reads.Load(), body, err)
+		}
 	}
 }
 

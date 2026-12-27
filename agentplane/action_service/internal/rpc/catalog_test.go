@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -209,6 +210,40 @@ func wantGroupUpsert(t *testing.T, what string, stream groupStream, want *action
 	}
 	if !proto.Equal(frame.GetUpsert(), want) {
 		t.Errorf("%s: frame %v\nwant an upsert of %v", what, frame, want)
+	}
+}
+
+func TestOpenGroupWatchFollowsDiscoveryByAnotherRequest(t *testing.T) {
+	groups := newCatalog(t, `{"threads":{"title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_THREADS","description":"rpc"}}}`)
+	group, _ := groups.Group("threads")
+	var reads atomic.Int32
+	group.Discover = func(context.Context) (map[string]catalog.ActionDefinition, error) {
+		name := "read_thread"
+		if reads.Add(1) > 1 {
+			name = "fetch_thread"
+		}
+		actions := map[string]catalog.ActionDefinition{name: {Description: "read a thread", InputSchema: json.RawMessage(`{"type":"object"}`)}}
+		groups.Update("threads", func(g *catalog.Group) { g.ObservedActions = actions })
+		return actions, nil
+	}
+	s := serveWith(t, groups)
+	ctx, cancel := context.WithTimeout(as(t, callerCertificate), 10*time.Second)
+	defer cancel()
+	stream, err := s.client.WatchActionGroups(ctx, &action_servicepb.WatchActionGroupsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opening := grpcstream.Opening(t, stream)
+	if len(opening) != 1 || len(opening[0].Actions) != 1 || opening[0].Actions[0].Name != "read_thread" {
+		t.Fatalf("opening: %v", opening)
+	}
+	list, err := s.client.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGroupUpsert(t, "observed rename", stream, list.ActionGroups[0])
+	if got := reads.Load(); got != 2 {
+		t.Fatalf("got %d discoveries, want only opening and list", got)
 	}
 }
 

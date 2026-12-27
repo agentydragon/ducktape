@@ -223,18 +223,38 @@ func TestReflectedActionRefresh(t *testing.T) {
 		return action
 	}
 	before := resolve("read_thread")
+	changed := groups.Changed()
 	if before.Arguments == nil || before.Arguments != resolve("read_thread").Arguments {
 		t.Fatal("unchanged schema rebuilt")
+	}
+	select {
+	case <-changed:
+		t.Fatal("unchanged descriptor woke watches")
+	default:
 	}
 	offline = true
 	if _, _, err := groups.Resolve(t.Context(), "threads", "read_thread"); !errors.Is(err, catalog.ErrUnavailable) {
 		t.Fatalf("offline: %v", err)
 	}
+	if observed, _ := groups.Group("threads"); observed.ObservedActions != nil {
+		t.Fatal("failed reflection left stale watch snapshot")
+	}
 	offline = false
+	resolve("read_thread")
+	changed = groups.Changed()
 	method := files.File[0].Service[desc.Index()].Method[desc.Methods().ByName("ReadThread").Index()]
 	method.Name = proto.String("FetchThread")
 	if resolve("fetch_thread").Arguments == before.Arguments {
 		t.Fatal("stale validator")
+	}
+	select {
+	case <-changed:
+	default:
+		t.Fatal("descriptor rename did not wake watches")
+	}
+	observed, _ := groups.Group("threads")
+	if _, ok := observed.ObservedActions["fetch_thread"]; !ok {
+		t.Fatal("watch snapshot missing renamed action")
 	}
 	if _, _, err := groups.Resolve(t.Context(), "threads", "read_thread"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Fatalf("removed method: %v", err)
