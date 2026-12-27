@@ -375,10 +375,10 @@ private def load? (answers : Answers) (n : Nat) (call : Calls n) (env : Env) : (
   | _ => failure
 
 /-- PutValue on such a reference. -/
-private def store? (n : Nat) (env : Env) (v : Val) : (ref : Ref) →
+private def store? (n : Nat) (call : Calls n) (env : Env) (v : Val) : (ref : Ref) →
     Search (Run s (fun w => (putRef (Machine.call n) env ref v : M w Unit)))
   | .name x => do return (← writeLiteral? env x v).cast fun _ _ _ _ => rfl
-  | .prop base key => do return (← setProperty? n base key v).cast fun _ _ _ _ => rfl
+  | .prop base key => do return (← setProperty? n call base key v).cast fun _ _ _ _ => rfl
   | _ => failure
 
 /-- The rest of an update expression, once the old value is read. -/
@@ -395,17 +395,17 @@ private def updated {w : World} (call : Call w) (env : Env) (ref : Ref) (inc pre
     give (.val (.num (if pre then new else old)))
 
 /-- [ToNumeric](https://tc39.es/ecma262/#sec-tonumeric) of an object can run code, so it has no footprint here. -/
-private def updated? (n : Nat) (env : Env) (ref : Ref) (inc pre : Bool) (v : Val) :
+private def updated? (n : Nat) (call : Calls n) (env : Env) (ref : Ref) (inc pre : Bool) (v : Val) :
     Search (Run s (fun _ => updated (Machine.call n) env ref inc pre v)) :=
   match v with
   | .bigint old => do
-    return (← done? _ (← store? n env (.bigint (if inc then old + 1 else old - 1)) ref)).cast fun _ _ _ _ => rfl
+    return (← done? _ (← store? n call env (.bigint (if inc then old + 1 else old - 1)) ref)).cast fun _ _ _ _ => rfl
   | .undef | .null | .bool _ | .num _ | .str _ => do
     return (← (← Run.ofBlind fun _ => blind_lift (toNumber _)).bind
       (g := fun w old => (do
         putRef (Machine.call n) env ref (.num (if inc then old + 1.0 else old - 1.0))
         give (.val (.num (if pre then (if inc then old + 1.0 else old - 1.0) else old))) : M w Next)) fun old => do
-        done? _ (← store? n env (.num (if inc then old + 1.0 else old - 1.0)) ref)).cast fun _ _ _ _ => rfl
+        done? _ (← store? n call env (.num (if inc then old + 1.0 else old - 1.0)) ref)).cast fun _ _ _ _ => rfl
   | _ => failure
 
 private def advance? (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt) (post : Bool) :
@@ -508,7 +508,7 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
     | .propProto a, .val .null => do
       return (← done? .unit (← initialize? a fun o => { o with proto := none })).cast fun _ _ _ _ => rfl
     | .assignPut _ (.prop base key), .val v => do
-      return (← done? (.val v) (← setProperty? n base key v)).cast fun _ _ _ _ => rfl
+      return (← done? (.val v) (← setProperty? n call base key v)).cast fun _ _ _ _ => rfl
     | .bindPropKey env kind field rest value, .val key => do
       return (← (← get? answers n call value key).run.then_
         (g := fun w v => (pure (.bind env kind field v, [.bindPropsRest env kind rest value]) : M w Next))
@@ -530,7 +530,7 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
         let value : Run s (fun w => (applyBinary (Machine.call n) op old y : M w Val)) ←
           Run.ofBlind fun _ => blind_binary ok _ _
         return (← value.bind (g := fun w v => (do setProp (Machine.call n) base key v; give (.val v) : M w Next)) fun v => do
-          done? (.val v) (← setProperty? n base key v)).cast fun _ _ _ _ => rfl
+          done? (.val v) (← setProperty? n call base key v)).cast fun _ _ _ _ => rfl
       else failure
     | .assignOpTarget env op rhs, .ref (.name x) => do
       return (← (← readVar? env x).run.then_
@@ -555,7 +555,7 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
       return (← give? (← unary? op v)).cast fun _ _ _ _ => rfl
     | .updateTarget env inc pre, .ref ref => do
       return (← (← load? answers n call env ref).bind (g := fun _ v => updated (Machine.call n) env ref inc pre v)
-        (updated? n env ref inc pre)).cast fun _ _ _ _ => rfl
+        (updated? n call env ref inc pre)).cast fun _ _ _ _ => rfl
     -- Reached through ordinary descriptor lookup and the getter's closure.
     -- Only the receiver slot remains to be read; use the runtime's result,
     -- including the prototype special case and incompatible receiver throw.

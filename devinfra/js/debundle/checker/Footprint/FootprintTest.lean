@@ -189,9 +189,23 @@ public def main : IO Unit := do
       (.block []) (.throw .undef)]) matches some (some false) do
     throw (IO.userError "inherited getter must see the receiver's own property")
   check "inherited getter writes a captured cell" .keep [counter, inheritedRead, .expr (read "box"), seen]
-  let localSetter := const "box" (.obj [.proto (.obj [.setter (.str "v")
-    (.mk (.fixed "set v") .method false ["x"] [assign 1] none)])])
-  check "inherited local setter blocks creation" .opaque [counter, localSetter, put 2, seen]
+  let setter (body : List Stmt) := const "box" (.obj [.proto (.obj [.setter (.str "v")
+    (.mk (.fixed "set v") .method false ["x"] body none)]), .init (.str "own") (.num 0)])
+  let capture := Stmt.expr (.assign (.var "calls") (.var "x"))
+  let localSetter := setter [capture, .expr (.assign (.member .this (.str "own")) (.var "x")), .ret (.num 99)]
+  check "inherited setter beside a literal" .swap [counter, localSetter, put 2, label]
+  check "inherited setter writes a captured cell" .keep [counter, localSetter, put 2, seen]
+  check "inherited setter writes its receiver" .keep
+    [counter, localSetter, put 2, const "seen" (.get (.var "box") (.str "own"))]
+  let expect (e v : Expr) := Stmt.ite (.binary .strictEq e v) (.block []) (.throw .undef)
+  unless (← lastSummary [counter, localSetter, .block [
+      expect (.assign (.member (.var "box") (.str "v")) (.num 2)) (.num 2),
+      expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2),
+      expect (read "box") .undef, put 3, expect (.var "calls") (.num 3)]]) matches some (some false) do
+    throw (IO.userError "assignment must return the RHS and leave the inherited setter visible")
+  check "inherited setter writes before throwing" .keep
+    [counter, setter [capture, .throw (.num 7)], .tryCatch (put 2) none (.block []), seen]
+  check "inherited getter without setter" .opaque [counter, inheritedRead, put 2, label]
   check "fresh write after prototype miss" .swap [const "box" (.obj [.proto (.obj [])]), put 2, label]
   let inherited := const "box" (.obj [.proto (.obj [.setter (.str "v")
     (.mk (.fixed "set v") .method false ["x"] [.expr (host)] none)])])
