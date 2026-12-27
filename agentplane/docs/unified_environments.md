@@ -57,11 +57,11 @@ syntax = "proto3";
 package agentplane.environments.v1;
 
 service EnvironmentService {
-  rpc CreateVolume(CreateVolumeRequest) returns (Volume);
-  rpc GetVolume(GetVolumeRequest) returns (Volume);
+  rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse);
+  rpc GetVolume(GetVolumeRequest) returns (GetVolumeResponse);
   rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse);
   rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse);
-  rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor);
+  rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse);
   rpc WatchEnvironment(WatchEnvironmentRequest) returns (stream WatchEnvironmentResponse);
   rpc SuspendEnvironment(SuspendEnvironmentRequest) returns (SuspendEnvironmentResponse);
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse);
@@ -85,7 +85,9 @@ message Volume {
   string environment_uid = 6;        // set while reserved, even when stopped
   bool deleting = 8;
 }
+message CreateVolumeResponse { Volume volume = 1; }
 message GetVolumeRequest { string uid = 1; }
+message GetVolumeResponse { Volume volume = 1; }
 message DeleteVolumeRequest { string uid = 1; }
 message DeleteVolumeResponse {}
 
@@ -113,6 +115,7 @@ message CreateEnvironmentRequest {
 }
 message CreateEnvironmentResponse { string name = 2; string uid = 3; }
 message GetEnvironmentRequest { string environment_uid = 3; }
+message GetEnvironmentResponse { EnvironmentDescriptor environment = 1; }
 message EnvironmentDescriptor {
   optional string identity_uid = 33;
   string uid = 34;
