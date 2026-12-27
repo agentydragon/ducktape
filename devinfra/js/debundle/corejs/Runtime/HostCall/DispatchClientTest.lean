@@ -39,7 +39,7 @@ private def bundle : SplitPlan.UnitSummaries :=
    { src := "", defs := ["result"], eager := ["read"], effect := true }]
 
 private def spec : SplitPlan.ModuleAssignment :=
-  { entry := "entry.mjs", sequential := true, order := ["reader.mjs"]
+  { entry := "entry.mjs", order := ["reader.mjs"]
     modules := [("reader.mjs", [0, 1]), ("entry.mjs", [2])] }
 
 private def check (name : String) : IO Unit := do

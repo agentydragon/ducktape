@@ -17,8 +17,7 @@ private def bundle : UnitSummaries :=
 private def request : ModuleAssignment :=
   { entry := "entry.mjs"
     modules := [("provider.mjs", [0]), ("consumer.mjs", [1]), ("entry.mjs", [2])]
-    order := ["provider.mjs", "consumer.mjs"]
-    sequential := true }
+    order := ["provider.mjs", "consumer.mjs"] }
 
 private def sharedLocal : LocalExportUnit :=
   ⟨0, [("first", "x"), ("second", "x")]⟩
