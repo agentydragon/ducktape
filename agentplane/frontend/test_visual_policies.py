@@ -517,7 +517,7 @@ async def test_compact_action_summaries(
     if group == "kubernetes_admin" and name == "pods_list_in_namespace":
         await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text("List pods in namespace")
     if group == "gmail" and name == "threads_list":
-        await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text("Gmail: Search sessions")
+        await expect(section.locator(".agentplane-actions-sidebar-name")).to_contain_text("Gmail: Search threads")
         await expect(collapsed_summary.get_by_text("Up to 5 threads", exact=True)).to_have_count(0)
         await expect(
             section.locator(".agentplane-actions-sidebar-preview").get_by_text("Up to 5 threads")
