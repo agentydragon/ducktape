@@ -122,7 +122,21 @@ private def checkIntegerViewWrites : IO Unit := do
       (write view (.num 1) (.obj child)).isSome then
     throw (IO.userError "backing writes, typed prototypes and unknown conversions must remain unsupported")
 
+/-- A normal finalizer resumes the saved throw. These nine transitions only
+move control; observing the completed result takes one more unit of fuel. -/
+private def checkFinally : IO Unit := do
+  let s := Footprint.Probe.of (initialState World.probe 1 [])
+  let stmt := Stmt.tryFinally (.throw (.str "reason")) (.expr .undef)
+  let run := fun fuel => Footprint.statement? {} fuel { vars := [], this := .undef } stmt s
+  let some short := (run 9).run' 9 | throw (IO.userError "missing bounded finalizer summary")
+  unless short.outcome matches .fuel do throw (IO.userError "premature finalizer result")
+  if ((run 10).run' 8).isSome then throw (IO.userError "skipped a finalizer step")
+  let some result := (run 10).run' 9 | throw (IO.userError "missing finalizer result")
+  unless result.reads.isEmpty && result.edits.isEmpty && (result.outcome matches .throw (.str "reason")) do
+    throw (IO.userError "expected the original throw without store effects")
+
 public def main : IO Unit := do
+  checkFinally
   checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource
@@ -494,6 +508,17 @@ public def main : IO Unit := do
   let interrupted := Stmt.bind .const (.array [some abrupt] none) (.arr [.undef, .num 2])
   unless (← lastSummary [fail, interrupted]) matches some (some true) do
     throw (IO.userError "expected the throwing default to propagate through iterator close")
+  -- Although nullish destructuring would throw without reading memory, the
+  -- checker declines it. The same empty pattern accepts a non-nullish value.
+  let destructure := fun v => Stmt.bind .const (.object []) v
+  unless (← lastSummary [destructure (.num 1)]) matches some (some false) do
+    throw (IO.userError "expected the empty object pattern to accept a number")
+  unless (← lastSummary [destructure .null]) matches some none do
+    throw (IO.userError "summarized nullish object destructuring")
+  let recover := Stmt.tryCatch (.tryFinally (.throw .undef) (.throw (.num 2))) (some "e")
+    (.ite (.binary .strictEq (.var "e") (.num 2)) (.expr .undef) (.throw .undef))
+  unless (← lastSummary [recover]) matches some (some false) do
+    throw (IO.userError "expected the catch parameter to receive the finalizer's throw")
   let threw ← lastSummary [box, .throw (read "box")]
   unless threw matches some (some true) do throw (IO.userError "expected a summary that throws")
   let opaqueCall ← lastSummary [start]

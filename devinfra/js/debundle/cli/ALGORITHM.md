@@ -60,6 +60,15 @@ Both `b, a, start(a), c` and the original order reach `start(a)` with the same t
 though nobody knows what `start` does. Moving `c` ahead of `start(a)` is refused. If `start` throws, `c` is set in one
 program and not in the other.
 
+### Following a machine step
+
+The [interpreter](../checker/Footprint/Interpreter.lean) uses the [machine](../corejs/Machine/Basic.lean)
+equations for entering a control, resuming a frame and unwinding a throw. For a step that only moves
+control, Lean proves at build time that the result is independent of the state and world. The checker
+runs that equation once and records no reads or edits. For example, entering a `finally` during unwind
+just saves the pending throw. Catching it in a named binding instead needs a rule for allocating the
+binding. If a step needs an operation the checker cannot follow, the statement gets no summary.
+
 ### Loops
 
 The checker follows the loop's test, body and update in execution order. It copies the initializer's `let`
