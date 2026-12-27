@@ -724,29 +724,32 @@ def subjectWindow (topLevels : Array TopLevel) : Except String Subject := do
     children := children.push (item tree)
   treeToSubject (node .other "StatementWindow" #[item (listNode "body" children)])
 
-/-- Project an ordered source-match window. A top-level `STMT_LIST` is a gap
-over the remaining statements in this window. -/
-def patternWindow (topLevels : Array TopLevel) : Except String Selector.Match.Pattern := do
-  let mut children := #[]
-  for (topLevel, index) in topLevels.zipIdx do
-    match topLevel.item with
-    | .statement statement =>
-      if (stmtListHole .pattern statement).isSome then
-        children := children.push TreePart.gap
-      else
-        let tree ← (stmtTree .pattern statement).mapError fun error =>
-          s!"window item {index}: {error}"
-        children := children.push (item tree)
-    | _ =>
-      let tree ← (topLevelTree .pattern topLevel).mapError fun error =>
-        s!"window item {index}: {error}"
-      children := children.push (item tree)
-  let tree := node .other "StatementWindow" #[item (listNode "body" children)]
-  treeToPattern tree
-
 /-- Project one source-match template statement, interpreting supported holes. -/
 def pattern (topLevel : TopLevel) : Except String Selector.Match.Pattern := do
   topLevelTree .pattern topLevel >>= treeToPattern
+
+/-- One alignment part per authored top-level item, including run holes. -/
+structure PatternWindow where
+  parts : Array (Align.Part Selector.Match.Pattern)
+  deriving Inhabited
+
+/-- Wrap the parts for structural matching against a whole `subjectWindow`. -/
+def PatternWindow.toPattern (window : PatternWindow) : Selector.Match.Pattern :=
+  .node .other "StatementWindow" [] none none false #[
+    .item (.node .other "List" ["body"] none none false window.parts)]
+
+/-- Project an ordered source-match window. A top-level `STMT_LIST` is a gap
+over the remaining statements in this window. -/
+def patternWindow (topLevels : Array TopLevel) : Except String PatternWindow := do
+  let mut parts := #[]
+  for (topLevel, index) in topLevels.zipIdx do
+    if let .statement statement := topLevel.item then
+      if (stmtListHole .pattern statement).isSome then
+        parts := parts.push Align.Part.gap
+        continue
+    let projected ← (pattern topLevel).mapError fun error => s!"window item {index}: {error}"
+    parts := parts.push (.item projected)
+  return { parts }
 
 /-- Named entities whose bindings must settle before this pattern is matched. -/
 def bindingAnchors (pattern : Selector.Match.Pattern) : Array String :=

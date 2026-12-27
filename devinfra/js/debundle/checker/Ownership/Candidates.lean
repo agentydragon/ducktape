@@ -64,13 +64,13 @@ structure ExportGuard where
   deriving Inhabited
 
 /-- Replay context for a source-match whose AST_CONTAINS_BINDING anchor has not
-settled yet. Keeping the projected pattern and template here lets resolution
+settled yet. Keeping the projected window and template here lets resolution
 re-run the original matcher after the named binding becomes concrete. -/
 structure DeferredReplay where
   anchors : Array String
   exports : ExportGuard := {}
   template : Program
-  pattern : Selector.Match.Pattern
+  window : Selector.Project.PatternWindow
   targets : Array Target
   freeNames : Array String
   mode : Selector.Alpha.Mode
@@ -335,12 +335,6 @@ private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :
     | (.reference, name) => if bound.contains name then none else some name
     | _ => none)
 
-private def patternParts (pattern : Selector.Match.Pattern) : Except String (Array (Selector.Align.Part Selector.Match.Pattern)) := do
-  match pattern with
-  | .node .other "StatementWindow" [] none none false #[.item (.node .other "List" ["body"] none none false parts)] =>
-    pure parts
-  | _ => throw "projected selector window has an unexpected shape"
-
 private def isGap : Selector.Align.Part α → Bool
   | .gap => true
   | _ => false
@@ -540,9 +534,9 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
   let (template, exports) ← (exportGuard template module.sourceExports claimStatement).mapError fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] {why}"
-  let pattern ← (Selector.Project.patternWindow template.body).mapError (fun why =>
+  let window ← (Selector.Project.patternWindow template.body).mapError (fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] projection: {why}")
-  let parts ← patternParts pattern
+  let parts := window.parts
   if parts.isEmpty then throw s!"{module.path}: source_matches[{selectorIndex}] has an empty match window"
   if claimStatement then
     -- Only normalization may add the trailing search gap that claimUnit skips.
@@ -550,6 +544,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
       throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement requires a fixed final statement"
     if template.body.size > 1 && !(ESTree.Scan.topDefs template.body[template.body.size - 1]!.item).isEmpty then
       throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
+  let pattern := window.toPattern
   -- Sorted, so that diagnostics and reference classification have a stable order.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
   let targets ← match sourceMatch.kind with
@@ -569,7 +564,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     anchors
     exports
     template
-    pattern
+    window
     targets
     freeNames
     mode
@@ -809,8 +804,7 @@ def settleWithEntities (chunk : ChunkCandidates) :
     let data ← match candidate.deferred with
       | some data => pure data
       | none => throw s!"selector entity {entityIndex} was replayed without deferred context"
-    let boundPattern ← Selector.Project.bindAnchors data.pattern bindings
-    let parts ← patternParts boundPattern
+    let parts ← Selector.Match.bindPartAnchors data.window.parts bindings
     makeRows context data.template data.targets data.freeNames parts data.mode data.budget
       data.claim data.useIndex data.exports
   Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay

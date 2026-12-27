@@ -115,6 +115,7 @@ def settledBinding (bindings : List (String × String)) (anchor : String) : Exce
   | [] => throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
   | _ => throw s!"multiple settled bindings for AST_CONTAINS_BINDING anchor `{anchor}`"
 
+mutual
 /-- Replace each authored one-argument binding predicate with the resolved
 predicate the structural matcher understands. Duplicate or missing anchor
 bindings fail closed instead of selecting a candidate subject identifier. -/
@@ -128,13 +129,19 @@ partial def bindAnchors (pattern : Pattern) (bindings : List (String × String))
   | .listContainsBinding anchor binding inner =>
     return .listContainsBinding anchor binding (← bindAnchors inner bindings)
   | .node category kind labels frame varDeclaration resetVar children =>
-    let children ← children.mapM fun part => do
-      match part with
-      | .gap => return Align.Part.gap
-      | .item child => return Align.Part.item (← bindAnchors child bindings)
-      | .floating child => return Align.Part.floating (← bindAnchors child bindings)
+    let children ← bindPartAnchors children bindings
     return .node category kind labels frame varDeclaration resetVar children
   | other => return other
+
+/-- Bind a window or nested child list without changing alignment positions. -/
+partial def bindPartAnchors (parts : Array (Align.Part Pattern)) (bindings : List (String × String)) :
+    Except String (Array (Align.Part Pattern)) :=
+  parts.mapM fun part => do
+    match part with
+    | .gap => return .gap
+    | .item child => return .item (← bindAnchors child bindings)
+    | .floating child => return .floating (← bindAnchors child bindings)
+end
 
 /-- Check the whole pattern before matching. An early mismatch can otherwise
 hide an unresolved guard in a later child. -/

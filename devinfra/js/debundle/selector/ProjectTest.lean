@@ -162,7 +162,7 @@ def main : IO Unit := do
   let subjectWindow ← parseProgram "const a = 1; log(); const b = 2;"
   let windowPattern ← IO.ofExcept (Selector.Project.patternWindow selectedWindow.body)
   let windowSubject ← IO.ofExcept (Selector.Project.subjectWindow subjectWindow.body)
-  let some _ ← IO.ofExcept (Selector.Match.matchTree windowPattern windowSubject .alpha {}) |
+  let some _ ← IO.ofExcept (Selector.Match.matchTree windowPattern.toPattern windowSubject .alpha {}) |
     throw (IO.userError "top-level STMT_LIST window did not align")
 
   let arrayHole ← parseProgram "const [ARRAY_ELEMENTS] = value;"
