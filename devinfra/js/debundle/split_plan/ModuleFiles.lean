@@ -1,6 +1,5 @@
 module
 
-public import ESTree.Decode
 import ESTree.Map
 public import ESTree.OutputCheck
 public import ESTree.Print
@@ -17,9 +16,6 @@ open Lean
 
 def readJson (path : System.FilePath) : IO Json := do
   IO.ofExcept (Json.parse (← IO.FS.readFile path))
-
-def readProgram (path : System.FilePath) : IO ESTree.Program := do
-  IO.ofExcept ((ESTree.Decode.program (← readJson path)).mapError fun why => s!"{path}: {why}")
 
 /-- A parsed module and, when available, the import writes resolved from the same source. -/
 structure ParsedModule where
