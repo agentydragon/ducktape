@@ -1446,19 +1446,17 @@ Preserve the old URI lookup through overlap. Keep the live check initially; the
 [verification decision](#can-certificates-and-revocation-replace-the-per-request-lookup)
 can proceed independently.
 
-**Proposal: keep Pod and VM instance UIDs with the provisioner.** It delivers the
-credential, recognizes replacement and revokes the exact old ID. The gateway checks
-the credential expected for the target Environment. Two Environments with the same
-Identity must not accept each other's Runtime. Decide what replaces the
-[accepted Pod check in egress](../egress/internal/identity/svid.go) and where to get
-Pod provenance for operations that still require it.
+**Launch lifecycle left open (operator, December 27).** When should a launch request
+a credential, and when should it become usable? If launch fails, should the credential
+be revoked or kept for a retry? Who reconciles the outcome if the issuance reply is lost
+before the Pod exists? No issuance, activation or cleanup protocol has been selected.
 
-**Open: when does the credential become usable?** A Pod spec needs a Secret reference
-before the Pod has a UID. Today PolicyService waits for an accepted binding. Issuing
-an active credential could avoid a separate activation step if the provisioner records
-the launch attempt durably before issuance. Lose the issuance reply and crash before
-Pod creation: can recovery find and revoke the orphan without a Pod UID? If not, keep
-explicit activation. Test that delayed cleanup for A cannot revoke replacement B.
+Today a Pod spec needs a Secret reference before Kubernetes assigns a Pod UID.
+PolicyService checks the accepted binding. One option is to keep Pod and VM instance
+UIDs with the provisioner. Consider how to preserve the
+[accepted Pod check in egress](../egress/internal/identity/svid.go) or replace it,
+how to supply Pod provenance where required, and how to prevent delayed cleanup
+for A from revoking replacement B.
 
 [Rollout task](task_dag.md#environment_attachment_auth--authenticate-the-environment-attachment-not-a-kubernetes-owner)
 

@@ -2579,7 +2579,7 @@ flowchart LR
     ENVIRONMENT_RECORD_GRANULARITY[Unscheduled: reconsider the Environment record's granularity]
     ENVIRONMENT_ATTACHMENT_AUTH[Authenticate the Environment attachment, not a Kubernetes owner]
     WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN[Decision: certificates and revocation instead of a per-request lookup?]
-    WORKLOAD_ACTIVATION_DESIGN[Decision: activate at issue or after accepting a workload?] --> ENVIRONMENT_ATTACHMENT_AUTH
+    WORKLOAD_LAUNCH_LIFECYCLE[Open: credential issuance and failed launches] -. launch behavior .-> ENVIRONMENT_ATTACHMENT_AUTH
     POLICY_WATCH_FRESHNESS -. partition behavior .-> WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN
     ENVIRONMENT_RECORD_GRANULARITY -. record shape to declare .-> ENVIRONMENT_DECLARATIONS
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
@@ -2700,18 +2700,17 @@ Share the compute resource type and Identity binding across
 Keep workspace and harness storage independently manageable.
 Decide whether Session hosting needs a separate lifetime and what depends on it.
 
-### `WORKLOAD_ACTIVATION_DESIGN` — when may a workload use its credential?
+### `WORKLOAD_LAUNCH_LIFECYCLE` — credentials for a launched workload
 
-**Open operator decision.** May the provisioner request an active credential before
-the workload exists, or must it explicitly activate a pending credential? Prefer
-issuing active only if a [failed launch](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
-can be recovered by launch attempt, even after a lost issuance reply and before a
-Pod UID exists. Decide who tracks replacement, retires the old credential and supplies
-Pod evidence to current consumers. Require that delayed cleanup cannot revoke a successor.
+**Left open by the operator, December 27.** Decide when to issue and activate a
+credential, how to handle [failed launches](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
+and retries, and whether to revoke on failure. Compare a lost issuance reply before
+Pod creation with replacement of an accepted workload. Decide which component tracks
+each case. Keep the current behavior pending review.
 
 ### `ENVIRONMENT_ATTACHMENT_AUTH` — authenticate the Environment attachment, not a Kubernetes owner
 
-**Direction confirmed; lifecycle pending `WORKLOAD_ACTIVATION_DESIGN`.** Check the exact
+**Direction confirmed.** Leave launch behavior to `WORKLOAD_LAUNCH_LIFECYCLE`. Check the exact
 Environment and credential IDs. Follow the [certificate preference and rollout gates](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin).
 Before issuance, prove credential ID uniqueness and non-reuse, extension support, reader
 and writer scope enforcement, Certificate admission and receiver compatibility. Cover
