@@ -4,6 +4,11 @@ A spec is one config file and a tree of YAML files, one per output module. Edit 
 [debundle CLI](../cli/README.md#moves-from-authored-selector-ownership). What the fields guarantee is in
 [SPEC](../SPEC.md#chunk-blocks).
 
+Write one YAML document per file. The [reader](../checker/Spec/Yaml.lean) keeps scalar text
+(`001` stays `001`) and mapping order. Use unique scalar keys. Anchors, aliases and explicit
+tags are unsupported. Indent every continuation of a flow collection under its key, including
+the closing bracket.
+
 ## Tree spec configuration
 
 `spec/spec_config.yaml`:

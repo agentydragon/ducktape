@@ -23,7 +23,7 @@ private def testMultilineFlow : IO Unit := do
     "  {label: \"gamma, # nested quoted data\", nested: [one,",
     "    two]},",
     "  final",
-    "]"]
+    "  ]"]
   let values ← IO.ofExcept <| Yaml.find parsed "values"
   check (values == .sequence #[
     .scalar "alpha",
@@ -89,5 +89,10 @@ def main : IO Unit := do
   match Yaml.parse "value: 1\nvalue: 2\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted a duplicate YAML mapping key")
+  for source in [
+      "key: &label text", "key: [!!str text]", "!local key: text",
+      "key: &label [one]", "key: !local {nested: two}", "key: !!seq [one]",
+      "? [key]\n: value", "key: first\n---\nkey: second", "# no document"] do
+    if (Yaml.parse source).isOk then throw (IO.userError s!"accepted unsupported YAML: {source}")
 
 end

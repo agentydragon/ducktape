@@ -1,0 +1,42 @@
+diff --git a/Yaml/Error.lean b/Yaml/Error.lean
+--- a/Yaml/Error.lean
++++ b/Yaml/Error.lean
+@@ -4,1 +4,4 @@
+ -/
++module
++
++public section
+diff --git a/Yaml/Event.lean b/Yaml/Event.lean
+--- a/Yaml/Event.lean
++++ b/Yaml/Event.lean
+@@ -5 +5,4 @@
+-import Yaml.Error
++module
++public import Yaml.Error
++
++public section
+diff --git a/Yaml/Scanner.lean b/Yaml/Scanner.lean
+--- a/Yaml/Scanner.lean
++++ b/Yaml/Scanner.lean
+@@ -5,2 +5,5 @@
+-import Yaml.Error
+-import Yaml.Event
++module
++public import Yaml.Error
++public import Yaml.Event
++
++public section
+diff --git a/Yaml/Parser.lean b/Yaml/Parser.lean
+--- a/Yaml/Parser.lean
++++ b/Yaml/Parser.lean
+@@ -5,3 +5,4 @@
+-import Yaml.Error
+-import Yaml.Event
+-import Yaml.Scanner
++module
++public import Yaml.Error
++public import Yaml.Event
++import Yaml.Scanner
+@@ -1274,1 +1275,1 @@
+-def parseSpannedEvents (input : String) (limits : ParseLimits := {}) :
++public def parseSpannedEvents (input : String) (limits : ParseLimits := {}) :

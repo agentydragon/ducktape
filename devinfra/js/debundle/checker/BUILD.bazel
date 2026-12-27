@@ -1175,6 +1175,7 @@ lean_library(
     srcs = ["Spec/Yaml.lean"],
     import_prefix = "Checker",
     module_system = True,
+    private_deps = ["@lean_yaml//:parser"],
 )
 
 executable_test(
