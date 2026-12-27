@@ -80,6 +80,34 @@ test("each iteration captures its own loop and body cells", () => {
   );
 });
 
+test("a destructured for initializer is copied before update while body vars stay shared", () => {
+  check(
+    `const trace = [];
+     const readers = [];
+     const i = 9;
+     const before = last === undefined;
+     for (let { start: i = 0 } = {}; (trace.push("test"), i < 3); trace.push("update"), i++) {
+       var last = i;
+       readers.push(() => [i, last]);
+       if (!i) continue;
+       break;
+     }
+     export const result = [before, readers[0](), readers[1](), i, trace];`,
+    ["trace"],
+    { result: [true, [0, 1], [1, 1], 9, ["test", "update", "test"]] }
+  );
+});
+
+test("a skipped for without an initializer hoists its body var without assigning it", () => {
+  check(
+    `const run = false;
+     for (; run;) { var result = 1; }
+     export const skipped = result === undefined;`,
+    ["run"],
+    { skipped: true }
+  );
+});
+
 for (const kind of ["const", "let"]) {
   test(`a for-in ${kind} key stays fresh while the body var is shared across continue and break`, () => {
     check(
