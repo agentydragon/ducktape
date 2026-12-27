@@ -36,6 +36,7 @@ from agentplane.system_tests.driver.native_platform import (
 )
 from agentplane.system_tests.driver.session import run_session_setup_script
 from agentplane.system_tests.driver.tracing import tracer
+from agentplane.system_tests.driver.workload_registrations import live_registration
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -566,7 +567,7 @@ async def _check_managed_launch(
     store: environment_service_pb2.Volume,
     workspace: environment_service_pb2.Volume,
 ) -> None:
-    """Check the two retained claims and the HarnessStore pin in the mounted launch file."""
+    """Check the retained claims and the mounted launch against this Pod's accepted credential."""
     pod = await cluster.get_object("pod", target.name)
     spec = pod["spec"]
     runner = next(c for c in spec["containers"] if c["name"] == ENVIRONMENT_RUNTIME_CONTAINER)
@@ -588,6 +589,10 @@ async def _check_managed_launch(
         container=ENVIRONMENT_RUNTIME_CONTAINER,
     )
     launch = config_pb2.Launch.FromString(base64.b64decode(encoded))
+    registration = await live_registration(cluster, target.name)
+    assert registration.accepted_incarnation == ("pod", pod["metadata"]["uid"])
+    assert launch.sandbox.control_uri == registration.uri
+    assert launch.sandbox.name == target.name
     assert launch.sandbox.uid == target.uid
     assert launch.harness_store_uid == store.request.uid
 

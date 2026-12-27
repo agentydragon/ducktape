@@ -26,6 +26,27 @@ func getLaunch(t *testing.T, c client.Client) (*corev1.ConfigMap, *envconfig.Lau
 	return configMap, parsed
 }
 
+// Simulate the launch ConfigMap left by a controller before #28424. Preserve
+// the Environment and storage pins so only the absent control URI needs repair.
+func seedNamespaceLaunch(t *testing.T, c client.Client) {
+	t.Helper()
+	cm, file := getLaunch(t, c)
+	if cm == nil || file.GetSandbox() == nil {
+		t.Fatal("no launch to replace")
+	}
+	file.Sandbox.ControlUri = nil
+	// Retired Sandbox field 1 was a length-delimited string.
+	file.Sandbox.ProtoReflect().SetUnknown(append([]byte{0x0a, byte(len(namespace))}, namespace...))
+	data, err := proto.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm.BinaryData[LaunchFile] = data
+	if err := c.Update(t.Context(), cm); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
