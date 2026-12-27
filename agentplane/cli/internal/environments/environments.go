@@ -178,7 +178,7 @@ func exactTarget(args []string) *identitypb.EnvironmentTarget {
 }
 
 func matchesExactTarget(actual *environmentpb.EnvironmentDescriptor, requested *identitypb.EnvironmentTarget) bool {
-	return actual.GetUid() != "" && actual.GetName() != "" && (requested.GetName() == "" || actual.GetName() == requested.GetName()) &&
+	return actual.GetUid() != "" && (requested.GetName() == "" || actual.GetName() == requested.GetName()) &&
 		actual.GetUid() == requested.GetUid()
 }
 
@@ -240,9 +240,15 @@ func environmentText(environment *environmentpb.EnvironmentDescriptor) string {
 	configuration := environment.GetConfiguration()
 	state := environment.GetObservedState()
 	actions := environment.GetActions()
-	fmt.Fprintf(&output, "%s uid=%s readiness=%s", environment.GetName(), environment.GetUid(), state.GetReadiness().GetState())
+	if name := environment.GetName(); name != "" {
+		fmt.Fprintf(&output, "%s ", name)
+	}
+	fmt.Fprintf(&output, "uid=%s readiness=%s", environment.GetUid(), state.GetReadiness().GetState())
 	if environment.GetIdentityName() != "" {
 		fmt.Fprintf(&output, " identity=%s", environment.GetIdentityName())
+	}
+	if uid := environment.GetIdentityUid(); uid != "" {
+		fmt.Fprintf(&output, " identity_uid=%s", uid)
 	}
 	fmt.Fprintf(&output, " mode=%s automatic_wake=%s wake_on_send=%t", state.GetOperatingMode(), actions.GetAutomaticWake(), configuration.GetWakeOnSend())
 	eligibility := actions.GetResumeEligibility()

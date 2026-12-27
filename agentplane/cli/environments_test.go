@@ -25,6 +25,7 @@ type environmentFixture struct {
 	unaryLog
 	actingIdentity *identitypb.Identity
 	getErr         error
+	descriptor     *environmentpb.EnvironmentDescriptor
 	resumeErr      error
 }
 
@@ -47,6 +48,9 @@ func (f *environmentFixture) GetEnvironment(
 ) (*environmentpb.GetEnvironmentResponse, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
+	}
+	if f.descriptor != nil {
+		return &environmentpb.GetEnvironmentResponse{Environment: f.descriptor}, nil
 	}
 	descriptor := &environmentpb.EnvironmentDescriptor{
 		Name: "sandbox-one",
@@ -346,4 +350,30 @@ func TestVolumeRejectsMixedCredentials(t *testing.T) {
 	if code == 0 || !strings.Contains(stderr, "no bearer credential") {
 		t.Fatalf("%d %s", code, stderr)
 	}
+}
+
+func TestExactEnvironmentReadUsesUIDWithoutNeedingLabels(t *testing.T) {
+	actor := "acting-uid"
+	for _, uid := range []string{"original", "replacement", ""} {
+		fixture := &environmentFixture{descriptor: &environmentpb.EnvironmentDescriptor{Uid: uid, IdentityUid: &actor}}
+		env := environmentVars(environmentEndpoint(t, fixture))
+		code, out, stderr := invoke(env, "environments", "get", "--uid", "original")
+		if uid == "original" {
+			if code != 0 || !strings.HasPrefix(out, "uid=original ") || !strings.Contains(out, "identity_uid=acting-uid") {
+				t.Fatalf("UID-only descriptor: %d, %q, %q", code, out, stderr)
+			}
+		} else if code == 0 || out != "" {
+			t.Fatalf("accepted descriptor with UID %q: %d, %q", uid, code, out)
+		}
+		onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
+	}
+}
+
+func TestDiscoveryChecksTheReturnedName(t *testing.T) {
+	fixture := &environmentFixture{}
+	code, out, _ := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "another-name")
+	if code == 0 || out != "" {
+		t.Fatalf("accepted different Sandbox: %d, %q", code, out)
+	}
+	onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog)
 }
