@@ -32,12 +32,14 @@ private def atomicLayout : IO Unit := do
     ⟨entry, "d.mjs", [4], ["c.mjs"]⟩,
   ]
   let .error refusal := LinkedGraph.applyLayout initial
-      { moves := moves.take 3, imports := [(entry, [dep, "c.mjs"]), (dep, ["a.mjs"])] } [] |
+      { moves := moves.take 3, imports := [
+        { module := entry, requests := [dep, "c.mjs"] }, { module := dep, requests := ["a.mjs"] }] } [] |
     throw (IO.userError "rewrote the imports of an opaque stand-in")
   unless refusal.reason.contains "cannot rewrite the imports of an opaque stand-in" do
     throw (IO.userError refusal.reason)
   let next ← IO.ofExcept ((LinkedGraph.applyLayout initial
-    { moves, imports := [(entry, [dep, "d.mjs"]), (dep, [])] } []).mapError (·.reason))
+    { moves, imports := [
+      { module := entry, requests := [dep, "d.mjs"] }, { module := dep, requests := [] }] } []).mapError (·.reason))
   unless next.layout.installed.evalOrder == [dep, "a.mjs", "b.mjs", "c.mjs", "d.mjs", entry] do
     throw (IO.userError "installed the wrong module order")
   let some part := next.parts.find? (·.standIn) | throw (IO.userError "lost the summarized source")
@@ -67,11 +69,12 @@ private def retainedProvider : IO Unit := do
     thirdMove,
   ]
   let .error reordered := LinkedGraph.applyLayout initial
-      { moves, imports := [(entry, [dep, "second.mjs", "third.mjs"])] } [] |
+      { moves, imports := [{ module := entry, requests := [dep, "second.mjs", "third.mjs"] }] } [] |
     throw (IO.userError "accepted an order that schedules second.mjs before first.mjs")
   unless reordered.scheduleFailure.any (·.units.map (·.id) |>.isPerm [1, 2]) do throw (IO.userError reordered.reason)
   let order := [dep, "first.mjs", "second.mjs", "third.mjs"]
-  let state ← IO.ofExcept ((LinkedGraph.applyLayout initial { moves, imports := [(entry, order)] } []).mapError (·.reason))
+  let state ← IO.ofExcept ((LinkedGraph.applyLayout initial
+    { moves, imports := [{ module := entry, requests := order }] } []).mapError (·.reason))
   let some main := state.layout.installed.find entry | throw (IO.userError "missing entry")
   let some firstImport := main.imports.find? (·.source == "first.mjs") | throw (IO.userError "lost the retained request")
   unless firstImport.names.isEmpty && state.layout.installed.evalOrder ==
@@ -175,7 +178,8 @@ def main : IO Unit := do
   let full ← IO.ofExcept (decode input dep "export function later() { return [, ...[]]; }")
   let initial ← IO.ofExcept (LinkedGraph.init [] entry full)
   let moved ← IO.ofExcept ((LinkedGraph.applyLayout initial
-    { moves := [⟨entry, "worker.mjs", [1], []⟩], imports := [(entry, [dep, "worker.mjs"])] } []).mapError (·.reason))
+    { moves := [⟨entry, "worker.mjs", [1], []⟩],
+      imports := [{ module := entry, requests := [dep, "worker.mjs"] }] } []).mapError (·.reason))
   let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
   match accepted : moved.checkDeploymentStartup deployment with
   | .error why => throw (IO.userError why)

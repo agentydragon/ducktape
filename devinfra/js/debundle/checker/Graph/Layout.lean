@@ -19,11 +19,17 @@ structure RenameOperation where
   to : String
   deriving Repr, DecidableEq
 
+/-- The ordered import requests declared for one existing module. -/
+structure ModuleImports where
+  module : String
+  requests : List String
+  deriving Repr, DecidableEq
+
 /-- A single placement. Each move declares the imports of its new owner;
 the other rows declare the final imports of the original chunks. -/
 structure Layout where
   moves : List MoveOperation
-  imports : List (String × List String)
+  imports : List ModuleImports
 
 end Debundle.Request
 

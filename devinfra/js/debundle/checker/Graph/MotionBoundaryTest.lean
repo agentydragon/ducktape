@@ -11,7 +11,7 @@ open MixedBatchFixture
 private def earlyRefusals : IO Unit := do
   let s ← IO.ofExcept earlyState
   for declared in [false, true] do
-    let rows := if declared then [("counter-entry.mjs", ["producer.mjs"])] else []
+    let rows := if declared then [{ module := "counter-entry.mjs", requests := ["producer.mjs"] }] else []
     let .error why := LinkedGraph.applyLayout s { moves := earlyMoves, imports := rows } []
       | throw (IO.userError "early refusal exposed a pair")
     if declared then
@@ -23,7 +23,7 @@ private def earlyRefusals : IO Unit := do
   -- must fail before the order check, identifying the uncovered source.
   let noSeed := earlyMoves.map fun m => { m with importOrder := [] }
   let .error missing := LinkedGraph.applyLayout s
-      { moves := noSeed, imports := [("counter-entry.mjs", ["producer.mjs"])] } [] |
+      { moves := noSeed, imports := [{ module := "counter-entry.mjs", requests := ["producer.mjs"] }] } [] |
     throw (IO.userError "an empty target row supplied a missing provider")
   unless missing.reason.contains "producer.mjs: imports: missing counter-entry.mjs" do
     throw (IO.userError missing.reason)
@@ -40,7 +40,7 @@ private def originalOrdinals : IO Unit := do
   let make : MoveOperation := ⟨entry, first, [0], []⟩
   let forward : MoveOperation := ⟨entry, last, [2], []⟩
   let listed := [last,first]
-  let rows := [(entry, listed)]
+  let rows := [{ module := entry, requests := listed }]
   let next ← IO.ofExcept ((LinkedGraph.applyLayout s
     { moves := [make, forward], imports := rows } []).mapError (·.reason))
   let program := next.checked.program
@@ -54,7 +54,8 @@ private def originalOrdinals : IO Unit := do
   unless wrong.phase == .planning [2] && wrong.reason.contains "source `pair.mjs`" &&
       wrong.implicated == some [2] do
     throw (IO.userError wrong.reason)
-  let conflicting := [(entry, [first,last]), (entry, listed)]
+  let conflicting := [
+    { module := entry, requests := [first, last] }, { module := entry, requests := listed }]
   let .error repeated := LinkedGraph.applyLayout s { moves := [make, forward], imports := conflicting } [] |
     throw (IO.userError "a duplicate source row replaced the first order")
   unless repeated.reason == "forward.mjs: duplicate imports row" do throw (IO.userError repeated.reason)
