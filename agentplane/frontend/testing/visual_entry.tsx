@@ -588,7 +588,6 @@ registerRoutes(
         policySets: [...TEST_CODER_POLICY_SETS],
         inboxTags: [],
         threadPreset: "test-coder-thread",
-        bootstrap: "mkdir -p /state/workspaces",
       },
     ],
     threadPresets: {

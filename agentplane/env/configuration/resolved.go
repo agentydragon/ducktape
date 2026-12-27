@@ -28,17 +28,17 @@ type Resolved struct {
 	// HarnessStoreUID is the optional HarnessStore Volume UID in the binary launch file.
 	HarnessStoreUID string
 	// PlatformInstructions are the configured instructions, trimmed.
-	PlatformInstructions             string
-	HarnessEnvironment               map[string]string
-	Claude, Codex                    *harness.LaunchConfig
-	SystemdLauncher                  *supervision.SystemdLauncher
-	Supervision                      string
-	ExecutionBackend                 *backend.Config
-	CodexAppServerReadiness          codexappserver.Readiness
-	CodexTurnDiffNotifications       bool
-	CodexConfig                      map[string]any
-	WorkspaceRoot, InitializationCwd string
-	DebugCheckpoint                  *session.DebugCheckpointConfig
+	PlatformInstructions       string
+	HarnessEnvironment         map[string]string
+	Claude, Codex              *harness.LaunchConfig
+	SystemdLauncher            *supervision.SystemdLauncher
+	Supervision                string
+	ExecutionBackend           *backend.Config
+	CodexAppServerReadiness    codexappserver.Readiness
+	CodexTurnDiffNotifications bool
+	CodexConfig                map[string]any
+	WorkspaceRoot              string
+	DebugCheckpoint            *session.DebugCheckpointConfig
 }
 
 func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, sandbox *envconfig.Sandbox) error {

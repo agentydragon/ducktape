@@ -26,12 +26,12 @@ per process. A reconnect may repeat the binding. No caller can replace it.
 
 The controller closes the direct stream after one authenticated frame. Only a
 [matching Gateway observation](../runtime_gateway/SPEC.md#controller-lifecycle) supplies
-bootstrap, quiesce, setup, idle and blocker facts for reconciliation. The controller checks
+quiesce, setup, idle and blocker facts for reconciliation. The controller checks
 Sandbox, Pod and boot on each frame and fences old callbacks by watch generation.
 Takeover starts fresh watches and idle timers. A disconnect retries after one second.
 After 30 seconds without a frame, idle eligibility lapses. Connectivity status has a
 further minute of grace. Reconnect starts a full idle timer even for an unchanged idle
-timestamp. Bootstrap failure stays terminal for the incarnation. Persisted quiesce attempts
+timestamp. Persisted quiesce attempts
 survive takeover. A published incarnation must seal before stop or deletion even if unobserved.
 
 ## Runner proxy
@@ -79,7 +79,7 @@ leaves the Sandbox sealing for the operator.
 admission, effects and same-ID retry.
 [Executor](../env/runtime/execution/SPEC.md) owns native process and file operations.
 
-During `Quiesce`, Runtime waits for running Session setup and Sandbox bootstrap to finish.
+During `Quiesce`, Runtime waits for running Session setup to finish.
 Final admission closes before the journal seals described above.
 
 ## Authentication and incarnation binding

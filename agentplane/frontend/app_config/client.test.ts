@@ -64,7 +64,6 @@ it("reads AppService replies with unknown binary fields", async () => {
               policySets: ["baseline"],
               inboxTags: [],
               threadPreset: "default",
-              bootstrap: "mkdir -p /workspace",
             },
           ],
           threadPresets: {

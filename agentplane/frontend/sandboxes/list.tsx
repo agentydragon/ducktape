@@ -25,7 +25,6 @@ import {
   Table,
   TagsInput,
   Text,
-  Textarea,
   TextInput,
   Title,
 } from "@mantine/core";
@@ -50,7 +49,6 @@ import { streamRegistry } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
-import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 import { useIdentities } from "../policy/watch";
 import {
   createEnvironment,
@@ -69,7 +67,6 @@ type NewSandboxForm = {
   template: string;
   policy_sets: string[];
   inbox_tags: string[];
-  bootstrap: string;
   wake_on_send: boolean;
   idle_suspend_after_seconds?: number | null;
 };
@@ -78,7 +75,6 @@ const EMPTY_FORM: NewSandboxForm = {
   template: "",
   policy_sets: [],
   inbox_tags: [],
-  bootstrap: "",
   wake_on_send: false,
 };
 /** The form fields the app's starting wake and idle suspension values fill; a preset leaves them alone. */
@@ -156,7 +152,6 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         template: "",
         policy_sets: [],
         inbox_tags: [],
-        bootstrap: "",
       }));
       return;
     }
@@ -165,7 +160,6 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       template: preset.template,
       policy_sets: preset.policySets,
       inbox_tags: preset.inboxTags,
-      bootstrap: preset.bootstrap,
     }));
   }
 
@@ -239,7 +233,6 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       workspaceVolumeUid: workspace ?? "",
       harnessStoreUid: store ?? "",
       inboxTags: form.inbox_tags,
-      bootstrap: form.bootstrap,
       wakeOnSend: form.wake_on_send,
       idleSuspendAfter:
         form.idle_suspend_after_seconds == null
@@ -273,7 +266,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
       <Select
         clearable
         label="Launch preset"
-        description="Fills the runtime template, policy sets, inbox tags, and bootstrap below; session defaults stay in app configuration"
+        description="Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
         data={presets.map((preset) => ({ value: preset.name, label: preset.title }))}
         value={selectedPreset}
         onChange={(name) => {
@@ -340,19 +333,6 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
               onChange={(seconds) => setForm({ ...form, idle_suspend_after_seconds: seconds })}
             />
           </Group>
-          <Disclosure summary="Bootstrap script" keepMounted>
-            <DisclosureBody>
-              {" "}
-              <Textarea
-                aria-label="Bootstrap script"
-                description="Runs once before this Sandbox's first session"
-                autosize
-                minRows={2}
-                value={form.bootstrap}
-                onChange={(event) => setForm({ ...form, bootstrap: event.currentTarget.value })}
-              />
-            </DisclosureBody>
-          </Disclosure>
         </Stack>
       </Fieldset>
       <Fieldset legend="Identity">

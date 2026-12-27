@@ -34,7 +34,6 @@ type Config struct {
 	DebugCheckpoint      *DebugCheckpointConfig
 	Scripts              *scripts.Runner
 	CodexAppServer       *codexappserver.Host
-	WaitBootstrap        func(context.Context) error
 	Environment          func() Environment
 	EnsureWorkspace      func(context.Context, string) (string, error)
 	LaunchProcess        func(context.Context, string, supervision.ProcessConfig) (*supervision.ManagedProcess, error)

@@ -177,7 +177,7 @@ export function autosuspendBusy(state: SandboxThreadFixtureState): void {
   sandbox.observedState!.autosuspendBlockers = [
     create(AutosuspendBlockerSchema, { reason: "ActiveTurn", sessionId: RUNNING_THREAD }),
     create(AutosuspendBlockerSchema, { reason: "Setup", sessionId: UNNAMED_STOPPED_THREAD }),
-    create(AutosuspendBlockerSchema, { reason: "Bootstrap" }),
+    create(AutosuspendBlockerSchema, { reason: "Admission" }),
   ];
   const countdownThread = state.mapThread;
   state.mapThread = (thread) => {
@@ -276,7 +276,6 @@ export function setRunningSandboxConditions(name: string): void {
     ["Running", "PodRunning", `Pod ${name} is running`, 240],
     ["WorkloadReady", "PodReady", `Pod ${name} is Ready`, 45],
     ["EnvironmentRuntimeConnected", "Connected", "The controller recently observed this incarnation", 45],
-    ["Bootstrapped", "BootstrapSucceeded", "The bootstrap ran to success", 242],
     ["Ready", "Connected", "The controller recently observed this incarnation", 45],
   ] as const;
   diagnostics.recordStatus = {

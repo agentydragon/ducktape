@@ -131,15 +131,10 @@ type ReservedMount struct {
 	Backing             BackingPin
 }
 
-type BootstrapSpec struct {
-	Payload []byte
-}
-
 type Launch struct {
 	Profile    ProfileRevision
 	Credential CredentialRef
 	Mounts     []ReservedMount
-	Bootstrap  BootstrapSpec
 }
 
 type StopPermit struct {

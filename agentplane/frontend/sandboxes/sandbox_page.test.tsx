@@ -260,7 +260,6 @@ afterEach(async () => {
   inventory.snapshot = [readySandbox];
   sessionStorage.clear();
   rerender = async () => {};
-  readySandbox.configuration!.binding = undefined;
   presetDefaults = { ...DEFAULT_PRESET_DEFAULTS };
   modelCatalogResponse = null;
   availablePolicySets = [];
@@ -1363,7 +1362,7 @@ it("does not resolve a pending Session from an unrelated Thread or clear it on m
   expect(sessionStorage.getItem("agentplane:pending-create:startup-test")).toBe(sessionId);
 });
 
-it("reload retains only the Session ID, never the Create spec or bootstrap", async () => {
+it("reload retains only the Session ID, never the Create spec or setup", async () => {
   const sessions = failedCreate("connection lost", Code.Unavailable);
   await render({ createSession: sessions });
   await submitNewThread();

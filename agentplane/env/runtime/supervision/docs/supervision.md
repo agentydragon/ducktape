@@ -2,7 +2,7 @@
 
 The reusable launchers, COSI process controller and registry live in
 [`agentplane/env/runtime/supervision`](../). Runtime owns environment lifetime and constructs
-scoped process views for bootstrap/Execution and native harness work. One process controller shares
+scoped process views for Execution and native harness work. One process controller shares
 attempt identities while each domain retains its native supervisor, worker join and error callback.
 Adapters and scripts publish `ProcessConfig` and retain `ManagedProcess` handles; their controllers
 own readiness, restart and journal decisions. A completed attempt never relaunches on reconciliation.
@@ -214,7 +214,7 @@ neither Pod UID nor PVC access mode replaces runtime fencing.
 `//agentplane/env/e2e:test_pid1_container` exercises PID 1 in real private PID namespaces. It
 starts TERM-resistant same-group and escaped descendants and observes container exit and descendant
 death before restarting. The production cases verify COSI database lock exclusion through shutdown
-and cover clean TERM, Session-managed native processes and abrupt bootstrap death. They do not claim
+and cover clean TERM, Session-managed native processes and abrupt death during Session setup. They do not claim
 graceful completion with escaped pipe holders. JSON evidence and logs go to undeclared test outputs.
 
 `//agentplane/env/e2e:test_executor_container` exercises the separately packaged Execution companion,

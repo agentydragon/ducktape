@@ -156,7 +156,6 @@ func TestActingIdentityPinAppliesOnlyToTheSameName(t *testing.T) {
 	ctx := t.Context()
 	sandbox := testSandbox("test-box", "", "test-template", "")
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "agent", UID: uuid.NewString()}
-	sandbox.Spec.Bootstrap = "opaque text with a NUL\x00"
 	if err := store.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
@@ -181,8 +180,8 @@ func TestActingIdentityPinAppliesOnlyToTheSameName(t *testing.T) {
 	old.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	oldWrite(old)
 	got := get(t, store, sandbox)
-	if !got.Spec.Identity.Matches("agent", sandbox.Spec.Identity.UID) || got.Spec.Bootstrap != sandbox.Spec.Bootstrap {
-		t.Fatalf("old status write changed the binding or bootstrap: %+v", got.Spec)
+	if !got.Spec.Identity.Matches("agent", sandbox.Spec.Identity.UID) {
+		t.Fatalf("old status write changed the binding: %+v", got.Spec)
 	}
 	got.Spec.Identity = &sandboxapi.IdentityRef{Name: "other-agent"}
 	oldWrite(got)

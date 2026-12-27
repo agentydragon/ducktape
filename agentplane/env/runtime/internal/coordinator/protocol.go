@@ -126,18 +126,6 @@ func (r *Runtime) environment() session.Environment {
 	return session.Environment{IncarnationUID: r.desired.IncarnationUID, Quiesced: r.desired.Mode != lifecycle.Running || r.failureErr != nil || r.closing}
 }
 
-func (r *Runtime) waitBootstrapForSession(ctx context.Context) error {
-	// Session operations reach this dependency only after admission. Draining
-	// closes new work while accepted setup still joins its retained bootstrap.
-	if r.bootstrapWait != nil {
-		return r.bootstrapWait(ctx)
-	}
-	if r.bootstrapHost != nil {
-		return r.bootstrapHost.Wait(ctx)
-	}
-	return nil
-}
-
 func (r *Runtime) executionReady(ctx context.Context) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err

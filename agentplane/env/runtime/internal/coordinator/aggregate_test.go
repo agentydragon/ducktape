@@ -21,7 +21,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
-	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -49,7 +48,7 @@ func (p *nativeStopReadProbe) Get(ctx context.Context, ptr resource.Pointer, opt
 }
 
 func TestCloseNativeStopObservationPreservesStatusAndDeadlineOrdering(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	r := newLifecycleRuntime(t, config)
 	ctx := t.Context()
 	waitRuntime(t, r, func() bool {
@@ -139,7 +138,7 @@ func TestCloseNativeStopObservationPreservesStatusAndDeadlineOrdering(t *testing
 }
 
 func TestRuntimeCloseUncertainExecutionFenceRetainsOwner(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.expectCloseError = true
 	execution := &uncertainExecutionHandle{err: errors.New("uncertain Execution backend fence")}
 	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
@@ -176,7 +175,7 @@ func TestRuntimeCloseRetainsOwnerAfterRejectedLiveExecutionStart(t *testing.T) {
 			name = "close-started-before-rejection"
 		}
 		t.Run(name, func(t *testing.T) {
-			config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+			config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 			config.expectCloseError = true
 			first := newControllerExecutionHandle(nil)
 			config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
@@ -260,7 +259,7 @@ func (e *heldCloseExecution) StopAndFence(ctx context.Context) error {
 }
 
 func TestRuntimeCloseJoinsInFlightAutomaticExecutionFence(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	execution := &heldCloseExecution{started: make(chan struct{}), release: make(chan struct{})}
 	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
@@ -305,7 +304,7 @@ func TestRuntimeCloseJoinsInFlightAutomaticExecutionFence(t *testing.T) {
 }
 
 func TestRuntimeCloseFailureRetainsOwnerAndDoesNotRetrySessionStop(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.expectCloseError = true
 	r := newLifecycleRuntime(t, config)
 	var stops atomic.Int32
@@ -338,7 +337,7 @@ func (s *failedRuntimeWatchState) WatchKindAggregated(context.Context, resource.
 }
 
 func TestRuntimeRetainsOwnerAfterLifecycleEngineFailure(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	failure := errors.New("injected shared lifecycle watch failure")
 	store := &failedRuntimeWatchState{State: state.WrapCore(inmem.NewState()), err: failure}
 	r, err := newTestRuntime(t, config.Config, store, runtimeDeps{})
@@ -364,7 +363,7 @@ func TestRuntimeRetainsOwnerAfterLifecycleEngineFailure(t *testing.T) {
 }
 
 func TestRuntimeCloseBeforeRunStartsAndJoinsLifecycleEngine(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	r, err := newRuntime(config.Config, nil, runtimeDeps{})
 	if err != nil {
 		t.Fatal(err)
@@ -394,7 +393,7 @@ func TestRuntimeCloseBeforeRunStartsAndJoinsLifecycleEngine(t *testing.T) {
 }
 
 func TestRuntimeUsesOneEnvironmentDesiredResource(t *testing.T) {
-	r := newLifecycleRuntime(t, lifecycleConfig(t, t.TempDir(), nil, "/bin/false"))
+	r := newLifecycleRuntime(t, lifecycleConfig(t, t.TempDir(), "/bin/false"))
 	runtimeDesired, runtimeFound, err := lifecycle.ReadEnvironmentDesired(context.Background(), r.lifecycleState)
 	if err != nil || !runtimeFound {
 		t.Fatalf("Runtime desired resource: found=%t err=%v", runtimeFound, err)
@@ -409,7 +408,7 @@ func TestRuntimeUsesOneEnvironmentDesiredResource(t *testing.T) {
 }
 
 func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	r := newLifecycleRuntime(t, config)
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -456,7 +455,7 @@ func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
 }
 
 func TestRuntimeRetainsOwnerWhenSessionCleanupFails(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.expectCloseError = true
 	r := newLifecycleRuntime(t, config)
 	cleanupFailure := errors.New("injected environment owner release failure")
@@ -474,7 +473,7 @@ func TestRuntimeRetainsOwnerWhenSessionCleanupFails(t *testing.T) {
 }
 
 func TestCloseCannotStartEngineDuringFailedSessionConstruction(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.Config.HarnessEnvironment = map[string]string{"CODEX_EXEC_SERVER_URL": "invalid-host-config"}
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -539,7 +538,7 @@ func TestCloseCannotStartEngineDuringFailedSessionConstruction(t *testing.T) {
 }
 
 func TestCloseDuringSuccessfulSessionConstructionJoinsSharedEngine(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startAcknowledgingHistory(t))}
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -695,7 +694,7 @@ func TestEngineExitDuringCanceledExecutionStartJoinsTransitionAndRetainsOwner(t 
 
 func TestFreshSessionAdmissionInvalidatesIdleToken(t *testing.T) {
 	workspace := t.TempDir()
-	r := newLifecycleRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
+	r := newLifecycleRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
 	before, err := r.facts()
 	if err != nil || before.GetIdleSince() == nil {
@@ -744,7 +743,7 @@ func TestSessionComponentFailureStillFencesExecution(t *testing.T) {
 }
 
 func TestRuntimeCloseRetainsOwnerWhenSessionCleanupUnproved(t *testing.T) {
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.expectCloseError = true
 	r := newLifecycleRuntime(t, config)
 	var stops atomic.Int32
@@ -771,7 +770,7 @@ func TestRuntimeCloseRetainsOwnerWhenSessionCleanupUnproved(t *testing.T) {
 
 func TestRepeatedQuiesceKeepsCurrentLifecycleGeneration(t *testing.T) {
 	workspace := t.TempDir()
-	r := newLifecycleRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
+	r := newLifecycleRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
 	facts, err := r.facts()
 	if err != nil || facts.GetIdleSince() == nil {
@@ -802,39 +801,26 @@ func TestRepeatedQuiesceKeepsCurrentLifecycleGeneration(t *testing.T) {
 	}
 }
 
-func TestBootstrapAndSetupCompleteOnCloseAndDoNotRerun(t *testing.T) {
+func TestSetupCompletesOnCloseAndDoesNotRerun(t *testing.T) {
 	root := t.TempDir()
 	workspace := t.TempDir()
-	bootstrapStarted := filepath.Join(root, "bootstrap-started")
-	bootstrapRelease := filepath.Join(root, "bootstrap-release")
-	bootstrapCount := filepath.Join(root, "bootstrap-count")
 	setupStarted := filepath.Join(root, "setup-started")
 	setupRelease := filepath.Join(root, "setup-release")
 	setupCount := filepath.Join(root, "setup-count")
-	bootstrapScript := fmt.Sprintf(": > %s\nwhile [ ! -f %s ]; do sleep 0.01; done\nprintf b >> %s", shellQuote(bootstrapStarted), shellQuote(bootstrapRelease), shellQuote(bootstrapCount))
 	setup := fmt.Sprintf(": > %s\nwhile [ ! -f %s ]; do sleep 0.01; done\nprintf s >> %s", shellQuote(setupStarted), shellQuote(setupRelease), shellQuote(setupCount))
-	config := lifecycleConfig(t, workspace, &bootstrapScript, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.StateDir = root
 	r := newLifecycleRuntime(t, config)
-	t.Cleanup(func() { _ = os.WriteFile(bootstrapRelease, nil, 0600); _ = os.WriteFile(setupRelease, nil, 0600) })
+	t.Cleanup(func() { _ = os.WriteFile(setupRelease, nil, 0600) })
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
 	request := openLifecycleSession("session-1", filepath.Join(workspace, "project"))
 	request.SetupScript = &setup
 	if _, err := client.harnessHost.CreateSession(client.callCtx, request); err != nil {
 		t.Fatal(err)
 	}
-	waitForFile(t, bootstrapStarted)
+	waitForFile(t, setupStarted)
 	closeDone := closeAsync(context.Background(), r)
 	waitRuntime(t, r, r.isClosing, "Runtime close intent")
-	select {
-	case err := <-closeDone:
-		t.Fatalf("Close returned during bootstrap: %v", err)
-	default:
-	}
-	if err := os.WriteFile(bootstrapRelease, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	waitForFile(t, setupStarted)
 	select {
 	case err := <-closeDone:
 		t.Fatalf("Close returned during accepted setup: %v", err)
@@ -847,11 +833,8 @@ func TestBootstrapAndSetupCompleteOnCloseAndDoNotRerun(t *testing.T) {
 	if err := waitClose(t, closeDone); err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{bootstrapCount: "b", setupCount: "s"} {
-		data, err := os.ReadFile(path)
-		if err != nil || string(data) != want {
-			t.Fatalf("effect %s=%q, %v", path, data, err)
-		}
+	if data, err := os.ReadFile(setupCount); err != nil || string(data) != "s" {
+		t.Fatalf("setup effects = %q, %v", data, err)
 	}
 	restarted := newLifecycleRuntime(t, config)
 	successor := startDirectExecutionTestClient(t, restarted, "test-incarnation")
@@ -862,14 +845,7 @@ func TestBootstrapAndSetupCompleteOnCloseAndDoNotRerun(t *testing.T) {
 	if err != nil || len(sessions.GetSessions()) != 1 || sessions.GetSessions()[0].GetEnvironmentHosted().GetSetup() != sessionpb.SetupState_SETUP_STATE_SUCCEEDED {
 		t.Fatalf("recovered setup=%v, %v", sessions, err)
 	}
-	waitRuntime(t, restarted, func() bool {
-		facts, err := restarted.facts()
-		return err == nil && facts.Bootstrap == environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED
-	}, "durable bootstrap result")
-	for path, want := range map[string]string{bootstrapCount: "b", setupCount: "s"} {
-		data, err := os.ReadFile(path)
-		if err != nil || string(data) != want {
-			t.Fatalf("recovery replayed effect %s=%q, %v", path, data, err)
-		}
+	if data, err := os.ReadFile(setupCount); err != nil || string(data) != "s" {
+		t.Fatalf("setup effects = %q, %v", data, err)
 	}
 }

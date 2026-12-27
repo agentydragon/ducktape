@@ -33,18 +33,13 @@ const (
 func LaunchConfigMapName(sandbox string) string { return sandbox + "-launch" }
 
 // ensureLaunch keeps the Sandbox's launch ConfigMap. It returns why no Pod may start yet; a running
-// Pod is never stopped for it. A changed bootstrap reaches the Sandbox's next incarnation only.
+// Pod is never stopped for it.
 func (r *KubernetesBackend) ensureLaunch(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
-	// The launch file gives the Environment Runtime its Sandbox identity, the destination its Sessions give the
-	// agent, and the bootstrap to run once before its first Session.
 	file := &envconfig.Launch{
 		Sandbox: &envconfig.Sandbox{Namespace: proto.String(sandbox.Namespace), Name: proto.String(sandbox.Name), Uid: proto.String(string(sandbox.UID))},
 	}
 	if sandbox.Spec.ScopeRuntimeState {
 		file.ScopeRuntimeState = proto.Bool(true)
-	}
-	if sandbox.Spec.Bootstrap != "" {
-		file.Bootstrap = proto.String(sandbox.Spec.Bootstrap)
 	}
 	if uid := sandbox.Spec.HarnessStoreUID; uid != "" {
 		file.HarnessStoreUid = proto.String(uid)

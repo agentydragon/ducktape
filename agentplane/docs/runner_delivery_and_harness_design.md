@@ -228,7 +228,7 @@ effects. Same command ID/payload returns the original admission; conflicting reu
 - Preserve Sandbox `Quiesce`: refuse new execution, settle work, stop harnesses, seal journals
   and wait for ingress acknowledgement before reporting quiescence. Serialize admission against
   quiescing; a racing send is either owned by the runner or remains queued for retry/wake.
-  Let running Session setup and Sandbox bootstrap scripts finish naturally before teardown
+  Let running Session setup scripts finish naturally before teardown
   completes, rather than cancelling them partway through initialization. Orderly runner shutdown
   also waits for them; unexpected process loss is recorded as interrupted and never silently rerun.
 

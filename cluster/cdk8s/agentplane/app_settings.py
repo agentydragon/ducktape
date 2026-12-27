@@ -172,21 +172,10 @@ def thread_preset(
 
 
 def sandbox_preset(
-    *,
-    name: str,
-    title: str,
-    template: str,
-    thread_preset: str,
-    policy_sets: list[str] | None = None,
-    bootstrap: str = "",
+    *, name: str, title: str, template: str, thread_preset: str, policy_sets: list[str] | None = None
 ) -> public_config_pb2.SandboxPreset:
     return public_config_pb2.SandboxPreset(
-        name=name,
-        title=title,
-        template=template,
-        policy_sets=policy_sets,
-        thread_preset=thread_preset,
-        bootstrap=bootstrap,
+        name=name, title=title, template=template, policy_sets=policy_sets, thread_preset=thread_preset
     )
 
 
@@ -235,7 +224,7 @@ def settings(
     configured = config_pb2.Settings(
         models=runtime_catalog.models,
         # App-owned launch-form presets. The browser expands one into editable concrete
-        # template, policy, bootstrap, and SessionSpec fields; neither a Sandbox CR nor a
+        # template, policy, and SessionSpec fields; neither a Sandbox CR nor a
         # runner receives a preset name.
         thread_presets={
             _THREAD_PRESET_PUBLIC_CODER_CODEX: thread_preset(
@@ -261,13 +250,6 @@ def settings(
                     *public_coder_policy_sets,
                 ],
                 thread_preset=_THREAD_PRESET_PUBLIC_CODER_CODEX,
-                bootstrap=(
-                    "marker=/state/workspaces/.agentplane-public-coder-ready\n"
-                    "mkdir -p /state/workspaces\n"
-                    'if [ ! -f "$marker" ]; then\n'
-                    "  printf '%s\\n' 'public-coder workspace initialized' > \"$marker\"\n"
-                    "fi\n"
-                ),
             )
         ],
         new_sandbox_defaults=public_config_pb2.NewSandboxDefaults(wake_on_send=False),
@@ -319,7 +301,6 @@ def orchestration_presets(
                 "template": sandbox.template,
                 "policy_sets": list(sandbox.policy_sets),
                 "inbox_tags": list(sandbox.inbox_tags),
-                "bootstrap": sandbox.bootstrap,
             },
             "create_session": {
                 "spec": {

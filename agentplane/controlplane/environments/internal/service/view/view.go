@@ -63,9 +63,6 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 	if resource.DeletionTimestamp != nil {
 		observedState.DeletionRequestedAt = timestamppb.New(resource.DeletionTimestamp.Time)
 	}
-	if resource.Spec.Bootstrap != "" {
-		configuration.Binding = &environmentpb.EnvironmentBinding{Bootstrap: resource.Spec.Bootstrap}
-	}
 	if preset, ok := resource.Labels[PresetLabel]; ok {
 		configuration.Preset = &preset
 	}

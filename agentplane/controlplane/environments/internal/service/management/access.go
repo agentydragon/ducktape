@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"slices"
 	"time"
-	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
@@ -32,8 +31,6 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
-
-const maxBootstrapCharacters = 65_536
 
 // Access scopes Sandbox operations to one namespace and caller identity.
 type Access struct {
@@ -94,6 +91,12 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		return nil, err
 	} else if existing != nil {
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
+	}
+
+	// Old callers may still send retired launch settings. Recover an exact
+	// receipt above, but never acknowledge a new launch we cannot perform.
+	if len(request.ProtoReflect().GetUnknown()) != 0 {
+		return nil, &InvalidSandboxError{Reason: "unsupported Environment creation fields"}
 	}
 
 	// A retry can recover the recorded result even after the Identity is gone.
@@ -453,7 +456,7 @@ func sandboxForCreate(
 		Spec: sandboxapi.SandboxSpec{
 			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
 			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
-			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags, Bootstrap: request.GetBootstrap(),
+			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
 		},
 	}
 	if len(labels) > 0 {
@@ -478,9 +481,6 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdle
 	}
 	if request.Preset != nil && !validLabelValue(request.GetPreset()) {
 		return &InvalidSandboxError{Reason: "preset must be a valid label value"}
-	}
-	if utf8.RuneCountInString(request.GetBootstrap()) > maxBootstrapCharacters {
-		return &InvalidSandboxError{Reason: "script exceeds 65536 characters"}
 	}
 	if request.IdleSuspendAfter != nil {
 		if err := validateIdleSuspendAfter(request.IdleSuspendAfter, minimumIdleSuspend); err != nil {
