@@ -30,7 +30,8 @@ The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expand
 recent Threads. A post or edit can bring an older Thread to the top even if it wasn't loaded.
 The lists sort by last activity (creation time for an empty Thread), then Thread ID, newest first.
 They retain the last complete window through reconnects and expansion until `caught_up`.
-Rows show relative last activity, with the exact time on hover. Both lists load older Threads on scroll.
+Rows show the time since last activity (e.g., `11 h`), with the exact time on hover.
+Both lists load older Threads on scroll.
 The lists share attachment watches and up to four concurrent preview reads. Each preview is cached
 by Thread ID and change number.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
