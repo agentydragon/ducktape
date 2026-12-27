@@ -6,7 +6,7 @@ public import NativeJS.UnicodeTables
 /-!
 # ECMAScript identifier code points
 
-Bazel generates non-ASCII identifier ranges from the pinned Acorn.
+Bazel generates non-ASCII identifier ranges from the Unicode Character Database.
 Handle ECMAScript's extra identifier characters here.
 -/
 

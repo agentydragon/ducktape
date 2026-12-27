@@ -2,8 +2,7 @@
 
 These standalone tools use Acorn and ESLint scope analysis as a comparison
 for the [Lean frontend](../native_js/README.md). `dump_ast` writes annotated ESTree for inspection and tests.
-Bazel uses [pinned Acorn](unicode_tables.mjs) to generate the Lean parser's
-Unicode tables at build time. The Debundle CLI runs without Node.
+The Lean parser builds and runs without Acorn.
 
 `import_binding_readback_test` checks that Debundle refuses writes to
 imported bindings before publication. It also runs the Lean output checker

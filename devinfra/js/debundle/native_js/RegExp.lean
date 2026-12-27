@@ -13,7 +13,7 @@ public import NativeJS.UnicodeTables
 The lexer locates the literal and validates its flags. This module checks the
 pattern grammar and the capture, quantifier, and character-class constraints.
 The pattern text itself remains unchanged in ESTree. Unicode property escapes
-use the same property and value aliases as the pinned Acorn parser.
+use ECMA-262 property names and Unicode property value aliases.
 -/
 
 namespace NativeJS.RegExp

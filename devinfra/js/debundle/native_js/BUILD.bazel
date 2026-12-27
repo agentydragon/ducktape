@@ -6,9 +6,22 @@ package(default_visibility = ["//visibility:private"])
 
 genrule(
     name = "unicode_tables_source",
+    srcs = [
+        "@ecma262_spec//:table-binary-unicode-properties.html",
+        "@ecma262_spec//:table-binary-unicode-properties-of-strings.html",
+        "@ucd_derived_core//file",
+        "@ucd_property_values//file",
+    ],
     outs = ["UnicodeTables.lean"],
-    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/frontend:unicode_tables) > $@",
-    tools = ["//devinfra/js/debundle/frontend:unicode_tables"],
+    # The js_binary launcher changes directories, so pass absolute paths.
+    cmd = """
+      BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/intrinsics:unicode_tables) \
+        "$$PWD/$(location @ucd_derived_core//file)" \
+        "$$PWD/$(location @ucd_property_values//file)" \
+        "$$PWD/$(location @ecma262_spec//:table-binary-unicode-properties.html)" \
+        "$$PWD/$(location @ecma262_spec//:table-binary-unicode-properties-of-strings.html)" > $@
+    """,
+    tools = ["//devinfra/js/debundle/intrinsics:unicode_tables"],
 )
 
 lean_library(
