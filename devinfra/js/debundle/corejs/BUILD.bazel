@@ -1583,6 +1583,7 @@ lean_library(
     deps = [
         ":runtime_ecmascript_spec_realm_table",
         ":state_realm_layout",
+        ":value_intrinsic_catalog",
     ],
 )
 

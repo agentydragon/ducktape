@@ -3,6 +3,7 @@ module
 public import Std.Data.HashMap
 public import CoreJS.State.RealmLayout
 public import CoreJS.Runtime.ECMAScript.SpecRealm.Table
+public import CoreJS.Value.IntrinsicCatalog
 
 @[expose] public section
 
@@ -54,6 +55,9 @@ def addr (id : Id) : Addr :=
     match addresses.get? id with
     | some a => a
     | none => panic! s!"no address for intrinsic {id}"
+
+/-- Resolve a fixed spec intrinsic whose spelling is checked against the generated catalog. -/
+def addrFixed (id : IntrinsicId) : Addr := addr id.handle
 
 /-- Primitive strings inherit from this realm slot even if the global String
 binding changes. Make region zero explicit for the reachability frame.

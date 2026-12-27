@@ -25,7 +25,7 @@ def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
     checkArrayIteratorNext
     return .array a 0
   if let .str text := value then
-    if method == .obj (SpecRealm.addr "%String.prototype[%Symbol.iterator%]%") then
+    if method == .obj (SpecRealm.addrFixed IntrinsicId.«%String.prototype[%Symbol.iterator%]%») then
       return .string (← readStringIterator text)
   let receiver ←
     requireIteratorObject "iterator method result is not an object" (← call method value [])
