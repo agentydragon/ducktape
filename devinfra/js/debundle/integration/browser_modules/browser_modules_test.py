@@ -59,12 +59,13 @@ inputs: { root: ., js_list_path: js-files.txt }
 chunks:
   loaders:
     file: entry.mjs
+    import_order: [loader]
     unassigned_mode: { kind: inline_in_entry }
     imports: [{ module: loader }]
 """
     config.write_text(layout)
     out = tmp_path / "split"
-    command = [debundle, "--spec-config", config, "--modules-root", modules, entry, out]
+    command: list[str | Path] = [debundle, "--spec-config", config, "--modules-root", modules, entry, out]
     refused = subprocess.run(command, capture_output=True, text=True, check=False)
     assert refused.returncode == 1, (refused.stdout, refused.stderr)
     assert "must stay in its original module" in json.loads(refused.stdout)["reason"]

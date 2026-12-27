@@ -26,6 +26,7 @@ chunks:
   provider:
     file: helper.mjs
     module_roots: [provider]
+    import_order: [count]
     unassigned_mode: { kind: inline_in_entry }
     imports: [{ module: count }]
 `

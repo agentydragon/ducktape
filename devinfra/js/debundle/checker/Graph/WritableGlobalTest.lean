@@ -14,7 +14,7 @@ open CoreJS CoreJS.LinkedBehavior SplitPlan Debundle.Checker
 
 private def readOutput (dir : String) : IO ESTree.Files := do
   let mut files : ESTree.Files := ∅
-  for name in ["entry.mjs", "saved.mjs"] do
+  for name in ["entry.mjs", "main/saved.mjs"] do
     let source ← IO.FS.readFile (System.FilePath.mk dir / name)
     let read ← IO.ofExcept (NativeJS.resolveSource source)
     files := files.insert name read.program
@@ -31,10 +31,10 @@ public def main (args : List String) : IO Unit := do
   let input ← IO.ofExcept (({ profile := .standaloneECMAScript } : GraphInput).push file)
   let state ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let move (id : Nat) : MoveOperation :=
-    { source := "entry.mjs", target := "saved.mjs", units := [id], importOrder := [] }
+    { source := "entry.mjs", target := "main/saved.mjs", units := [id], importOrder := [] }
   let moved ← IO.ofExcept ((GraphState.applyLayout state
-    { moves := [move 0], imports := [] } []).mapError (·.reason))
-  unless (moved.checked.program.find "saved.mjs").map (fun m => m.body.map Prod.fst) == some [0] do
+    { moves := [move 0], imports := [("entry.mjs", ["main/saved.mjs"])] } []).mapError (·.reason))
+  unless (moved.checked.program.find "main/saved.mjs").map (fun m => m.body.map Prod.fst) == some [0] do
     throw (IO.userError "the saved constructor did not move")
   let files ← readOutput out
   let check files profile := ConstructedOutput.checkConstructedOutput files moved.checked.program profile
@@ -50,7 +50,7 @@ public def main (args : List String) : IO Unit := do
     let link ← IO.ofExcept (checkLink program)
     let run := ReferenceRun.of link []
     discard <| IO.ofExcept run.certificate
-  let .error refusal := GraphState.applyLayout state { moves := [move 4], imports := [] } []
+  let .error refusal := GraphState.applyLayout state { moves := [move 4], imports := [("entry.mjs", ["main/saved.mjs"])] } []
     | throw (IO.userError "accepted a fresh lookup ahead of the callback")
   let some failure := refusal.scheduleFailure | throw (IO.userError refusal.reason)
   unless failure.units.any (·.id == 4) do

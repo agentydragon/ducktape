@@ -67,7 +67,7 @@ private def RunReport.fields (result : RunReport) (fields : List (String × Json
   let fields := if host.modules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson host.modules)]
   let fields := fields ++ host.rootUrl.toList.map fun url => ("rootUrl", .str url)
   let checked := result.progress.history
-  let refusalField (name : String) (refused : Option LogRefusal) : List (String × Json) :=
+  let refusalField (name : String) (refused : Option IndexedRefusal) : List (String × Json) :=
     (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
   let fields := fields ++ refusalField "refusal" result.progress.refusal
   let selectorFailureFields := match result.progress.selectorFailure.bind (·.selectorFailure) with
@@ -78,10 +78,10 @@ private def RunReport.fields (result : RunReport) (fields : List (String × Json
   let fields := fields ++ [("renameMembers", .bool (flagged.renames.getD false))]
   let fields := match result.startup with
     | none => fields
-    | some { proved, reference, entry, promised, hostEntries, startupBlocker } =>
+    | some { coverage, reference, entry, promised, hostEntries, startupBlocker } =>
       fields ++ startupBlocker.toList.map (fun b => ("startupBlocker", Json.str b)) ++
         [("entry", .str entry), ("guarantee", .str "all_outcomes"), ("hostPromisesUsed", .bool promised),
-          ("guarantees", .arr (proved.map Proved.toJson).toArray)] ++
+          ("guarantees", .arr #[Json.mkObj [("operation", .num 1), ("coverage", .str coverage.label)]])] ++
         (if hostEntries.isEmpty then [] else [("hostEntries", .arr (hostEntries.map (·.toJson)).toArray)]) ++ reference.toList.map (("reference", ·))
   fields
 

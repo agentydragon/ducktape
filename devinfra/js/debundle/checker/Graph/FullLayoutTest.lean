@@ -71,8 +71,7 @@ private def retainedProvider : IO Unit := do
     throw (IO.userError "accepted an order that schedules second.mjs before first.mjs")
   unless reordered.scheduleFailure.any (·.units.map (·.id) |>.isPerm [1, 2]) do throw (IO.userError reordered.reason)
   let order := [dep, "first.mjs", "second.mjs", "third.mjs"]
-  let state ← IO.ofExcept ((GraphState.applyLayout initial { moves, imports := [(entry, order)] } [])
-    .mapError (·.reason))
+  let state ← IO.ofExcept ((GraphState.applyLayout initial { moves, imports := [(entry, order)] } []).mapError (·.reason))
   let some main := state.layout.installed.find entry | throw (IO.userError "missing entry")
   let some firstImport := main.imports.find? (·.source == "first.mjs") | throw (IO.userError "lost the retained request")
   unless firstImport.names.isEmpty && state.layout.installed.evalOrder ==
@@ -136,7 +135,7 @@ def main : IO Unit := do
   let full ← IO.ofExcept (decode input dep "export function later() { return [, ...[]]; }")
   let initial ← IO.ofExcept (GraphState.init [] entry full)
   let moved ← IO.ofExcept ((GraphState.applyLayout initial
-    { moves := [⟨entry, "worker.mjs", [1], []⟩], imports := [] } []).mapError (·.reason))
+    { moves := [⟨entry, "worker.mjs", [1], []⟩], imports := [(entry, [dep, "worker.mjs"])] } []).mapError (·.reason))
   let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
   match accepted : moved.checkDeploymentStartup deployment with
   | .error why => throw (IO.userError why)

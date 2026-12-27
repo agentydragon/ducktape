@@ -17,7 +17,7 @@ private def add (input : GraphInput) (name text : String) : Except String GraphI
   input.push (← GraphModule.fromAST name parsed.program)
 
 private def move (graph : GraphState) (request : MoveOperation) : IO GraphState :=
-  IO.ofExcept ((GraphState.applyLayout graph { moves := [request], imports := [] } []).mapError (·.reason))
+  IO.ofExcept ((GraphState.applyLayout graph { moves := [request], imports := [(request.source, [request.target])] } []).mapError (·.reason))
 
 private def entry := "entry.mjs"
 private def valuesFile := "values.mjs"
@@ -30,13 +30,13 @@ private def interleaved : IO Unit := do
   let input ← IO.ofExcept (add input lib
     "const a = 7; const b = 7; const c = 7; export const result = a + b + c;")
   let graph ← IO.ofExcept (GraphState.init [] entry input)
-  let first : MoveOperation := ⟨lib, valuesFile, [0, 2], []⟩
-  let second : MoveOperation := ⟨valuesFile, "last.mjs", [2], []⟩
+  let first : MoveOperation := ⟨lib, valuesFile, [0], []⟩
+  let second : MoveOperation := ⟨lib, "last.mjs", [2], []⟩
   let final ← IO.ofExcept ((GraphState.applyLayout graph
-    { moves := [first, second], imports := [] } []).mapError (·.reason))
+    { moves := [first, second], imports := [(entry, [lib]), (lib, [valuesFile, "last.mjs"])] } []).mapError (·.reason))
   let verify := check graph.before [2, 4]
   let _ ← IO.ofExcept (verify [first, second] final.checked.program)
-  for bad in [{ second with units := [1] }, { second with source := lib }] do
+  for bad in [{ second with units := [0] }, { second with source := valuesFile }] do
     if (replay graph.before [2, 4] [first, bad]).isOk then
       throw (IO.userError "accepted a renumbered statement or stale source module")
 
@@ -50,10 +50,10 @@ private def wrongOwner : IO Unit := do
     let intended : MoveOperation := ⟨entry, valuesFile, [0], []⟩
     let other := { intended with units := [0, 1] }
     let .error _ := GraphState.applyLayout graph
-        { moves := [other, intended], imports := [] } [] |
+        { moves := [other, intended], imports := [(entry, [valuesFile])] } [] |
       throw (IO.userError "accepted two moves to the same target")
     let requested ← move graph intended
-    match accepted : GraphState.applyLayout graph { moves := [other], imports := [] } [] with
+    match accepted : GraphState.applyLayout graph { moves := [other], imports := [(entry, [valuesFile])] } [] with
     | .error why => throw (IO.userError why.reason)
     | .ok substituted =>
       let verify := check graph.before [3]

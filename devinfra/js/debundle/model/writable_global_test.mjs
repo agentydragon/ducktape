@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { hostFlags, standardBuiltins } from "../cli/check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/writable_global/entry.mjs");
 const source = readFileSync(fixture, "utf8");
@@ -94,28 +93,43 @@ assert.match(open.detail, /expected a binding in linked assignment/);
 
 const standalone = { version: 1, profile: "standalone_ecmascript" };
 
-function split(
-  text,
-  { deployment = standalone, flags = [], provider, imports = { "entry.mjs": ["saved.mjs"] }, unit = 0, status = 0 } = {}
-) {
+function split(text, { deployment = standalone, host, provider, binding = "saved", status = 0 } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "globals-"));
   const input = path.join(root, "entry.mjs");
   const config = path.join(root, "deployment.json");
-  const log = path.join(root, "move.json");
+  const spec = path.join(root, "config.yaml");
+  const modules = path.join(root, "modules");
   const out = path.join(root, "out");
   writeFileSync(input, text);
   if (provider) writeFileSync(path.join(root, "provider.mjs"), provider);
-  const move = {
-    source: provider ? "provider.mjs" : "entry.mjs",
-    target: "saved.mjs",
-    units: [unit],
-    importOrder: [],
-    imports,
+  const owner = provider ? "provider" : "main";
+  mkdirSync(path.join(modules, owner), { recursive: true });
+  writeFileSync(
+    path.join(modules, owner, "saved.yaml"),
+    `members:
+  - selector: { binding: { name: ${binding} } }
+imports: []
+`
+  );
+  const moved = {
+    module_roots: [owner],
+    import_order: ["saved"],
+    imports: [{ module: "saved" }],
   };
-  writeFileSync(log, JSON.stringify([move]));
+  const chunks = provider
+    ? { main: { file: "entry.mjs", imports: [{ chunk: "provider" }] }, provider: { file: "provider.mjs", ...moved } }
+    : { main: { file: "entry.mjs", ...moved } };
+  writeFileSync(
+    spec,
+    JSON.stringify({ main_chunk_id: "main", inputs: { root: ".", js_list_path: "js-files.txt" }, chunks, host })
+  );
   writeFileSync(config, JSON.stringify(deployment));
   const args = deployment ? ["--deployment", config] : [];
-  const result = spawnSync(process.env.DEBUNDLE, [...args, ...flags, input, log, out], { encoding: "utf8" });
+  const result = spawnSync(
+    process.env.DEBUNDLE,
+    [...args, "--spec-config", spec, "--modules-root", modules, input, out],
+    { encoding: "utf8" }
+  );
   assert.ifError(result.error);
   assert.equal(result.status, status, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
@@ -134,7 +148,7 @@ function split(
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "deployment", candidateCertifiedNormal: true });
   assert.deepEqual(
     verdict.modules.sort(),
-    provider ? ["entry.mjs", "provider.mjs", "saved.mjs"] : ["entry.mjs", "saved.mjs"]
+    provider ? ["entry.mjs", "provider.mjs", "provider/saved.mjs"] : ["entry.mjs", "main/saved.mjs"]
   );
   // Run both entries in pristine processes. Their identity and construction checks must actually execute.
   for (const file of [input, path.join(out, "entry.mjs")]) execFileSync(process.execPath, [file]);
@@ -143,7 +157,7 @@ function split(
 
 const out = split(source);
 execFileSync(process.env.WRITABLE_GLOBAL_RUNNER, [fixture, out], { stdio: "inherit" });
-const failure = split(source, { unit: 4, status: 1 }).refusal.scheduleFailure;
+const failure = split(source, { binding: "fresh", status: 1 }).refusal.scheduleFailure;
 assert.ok(failure.units.some(({ id }) => id === 4));
 
 // The argument never returns. Preserve its write and thrown identity,
@@ -226,7 +240,7 @@ split(
    function local(Int32Array) { Int32Array = 7; return Int32Array; }
    if (local(signed) !== 7 || Int32Array !== unsigned) throw "shadow leaked";`,
   {
-    imports: { "provider.mjs": ["saved.mjs"], "entry.mjs": ["provider.mjs"] },
+    binding: "signed",
     provider: "export const signed = Int32Array; export function replace() { Int32Array = Uint32Array; throw 19; }",
   }
 );
@@ -248,9 +262,9 @@ for (const deployment of [
 ]) {
   assert.match(split(source, { deployment, status: 1 }).reason, /requires exactly version 1 and profile/);
 }
-for (const [flags, reason] of [
-  [standardBuiltins, /writable globals.*host promises/],
-  [hostFlags({ globals: { Uint8Array: "absent" } }), /writable globals.*host promises/],
+for (const [host, reason] of [
+  [{ builtins: ["ecmascript"] }, /writable globals.*host promises/],
+  [{ globals: { Uint8Array: "absent" } }, /writable globals.*host promises/],
 ]) {
-  assert.match(split(source, { flags, status: 1 }).reason, reason);
+  assert.match(split(source, { host, status: 1 }).reason, reason);
 }

@@ -83,10 +83,10 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
       return ← refuse s!"--equivalence-only conflicts with {flag}"
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
     return ← refuse "--reference-error-realm conflicts with --deployment"
-  let input ← some <$> (readAuthored request).toBaseIO
+  let input ← (readAuthored request).toBaseIO
   -- An error in the spec is reported below, after the errors in the flags.
   let selected : Except String AuthoredSpec.HostSpec := match input with
-    | some (.ok input) => input.host flagged session
+    | .ok input => input.host flagged session
     | _ => pure flagged.host
   let host := selected.toOption.getD flagged.host
   let promises := host.promises.given
@@ -149,8 +149,7 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
       if flagged.goal.skipStartup then throw (IO.userError "standalone_ecmascript requires certified startup")
     if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
       throw (IO.userError "--reference-string-compilation requires `builtins: [ecmascript]` in the `host` section")
-    let some authoredInput := input | throw (IO.userError usage)
-    let authoredInput ← IO.ofExcept authoredInput
+    let authoredInput ← IO.ofExcept input
     let { options, entry, out, tree } := authoredInput
     if deployment.startup?.isSome && standIns then
       throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")

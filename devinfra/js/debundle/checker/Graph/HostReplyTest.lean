@@ -83,7 +83,7 @@ def test : IO Unit := do
     ("function unused() { return 0; } export const result = oracle(); " ++
       "if (result) throw 'normal reply'; else throw 'false reply';")
   let moved ← IO.ofExcept ((GraphState.applyLayout graph
-    { moves := [⟨graph.entry, "worker.mjs", [0], []⟩], imports := [] } []).mapError (·.reason))
+    { moves := [⟨graph.entry, "worker.mjs", [0], []⟩], imports := [(graph.entry, ["worker.mjs"])] } []).mapError (·.reason))
   checkSite graph.originalLink
   checkSite moved.layout.link
   let mutant := changedFalseBranch moved.layout.installed

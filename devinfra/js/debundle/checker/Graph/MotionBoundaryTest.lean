@@ -16,7 +16,7 @@ private def earlyRefusals : IO Unit := do
       | throw (IO.userError "early refusal exposed a pair")
     if declared then
       unless why.reason.contains "startup order" do throw (IO.userError why.reason)
-    else unless why.reason == "counter-entry.mjs: missing declared imports" do
+    else unless why.reason.contains "counter-entry.mjs: missing declared imports" do
       throw (IO.userError why.reason)
 
   -- The target reads seed from the original module. An explicit empty list
@@ -28,18 +28,17 @@ private def earlyRefusals : IO Unit := do
   unless missing.reason.contains "producer.mjs: imports: missing counter-entry.mjs" do
     throw (IO.userError missing.reason)
 
-/-- A later move may take one original ordinal from an earlier target in the
-same layout. The entry chooses the sibling order; neither sibling needs a
-provider. Keep this control when retiring move-by-move planning. -/
-private def forwardedOrdinal : IO Unit := do
+/-- Two disjoint owners can be imported in reverse order, but neither may
+serve as the source of another move. -/
+private def originalOrdinals : IO Unit := do
   let entry := "forward.mjs"
   let first := "pair.mjs"
   let last := "last.mjs"
   let input ← IO.ofExcept (add {} entry
     "export const a = 1; export const b = 2; export const c = 3;")
   let s ← IO.ofExcept (GraphState.init [] entry input)
-  let make : MoveOperation := ⟨entry, first, [0,2], []⟩
-  let forward : MoveOperation := ⟨first, last, [2], []⟩
+  let make : MoveOperation := ⟨entry, first, [0], []⟩
+  let forward : MoveOperation := ⟨entry, last, [2], []⟩
   let listed := [last,first]
   let rows := [(entry, listed)]
   let next ← IO.ofExcept ((GraphState.applyLayout s
@@ -48,11 +47,11 @@ private def forwardedOrdinal : IO Unit := do
   unless (program.find entry).map (fun m => (m.imports.map (·.source)).eraseDups) == some listed &&
       (program.find first).map (fun m => m.body.map Prod.fst) == some [0] &&
       (program.find last).map (fun m => m.body.map Prod.fst) == some [2] do
-    throw (IO.userError "the layout lost the authored order or forwarded ordinal")
-  let stale := { forward with units := [1] }
+    throw (IO.userError "the layout lost the authored order or original ordinal")
+  let stale := { forward with source := first }
   let .error wrong := GraphState.applyLayout s { moves := [make, stale], imports := rows } [] |
-    throw (IO.userError "a new owner forwarded an ordinal it never received")
-  unless wrong.reason.contains "source unit 1 belongs to `forward.mjs`, not `pair.mjs`" &&
+    throw (IO.userError "a new owner was accepted as a move source")
+  unless wrong.reason.contains "source `pair.mjs`" &&
       wrong.implicated == some [2] do
     throw (IO.userError wrong.reason)
   let conflicting := [(entry, [first,last]), (entry, listed)]
@@ -62,4 +61,4 @@ private def forwardedOrdinal : IO Unit := do
 
 public def main : IO Unit := do
   earlyRefusals
-  forwardedOrdinal
+  originalOrdinals

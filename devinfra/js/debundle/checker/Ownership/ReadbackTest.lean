@@ -226,20 +226,20 @@ private def nested : IO Unit := do
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let group : MoveOperation := ⟨entry, "pair.mjs", [0, 1], []⟩
-  let takeOne (ordinal : Nat) : MoveOperation := ⟨group.target, "single.mjs", [ordinal], []⟩
+  let group (ordinal : Nat) : MoveOperation := ⟨entry, "pair.mjs", [1 - ordinal], []⟩
+  let takeOne (ordinal : Nat) : MoveOperation := ⟨entry, "single.mjs", [ordinal], []⟩
   let split (ordinal : Nat) := do
     -- Keep both schedules in original order, regardless of which file runs first.
-    let targets := [group.target, (takeOne ordinal).target]
+    let targets := [(group ordinal).target, (takeOne ordinal).target]
     let order := if ordinal == 0 then targets.reverse else targets
     IO.ofExcept ((GraphState.applyLayout initial
-      { moves := [group, takeOne ordinal], imports := [(entry, order)] } []).mapError (·.reason))
+      { moves := [group ordinal, takeOne ordinal], imports := [(entry, order)] } []).mapError (·.reason))
   let left ← split 0
   let right ← split 1
-  let verify := PlacementIntent.check initial.before input.widths [group, takeOne 0]
+  let verify := PlacementIntent.check initial.before input.widths [group 0, takeOne 0]
   let _ ← IO.ofExcept (verify left.checked.program)
   if (verify right.checked.program).isOk then
-    throw (IO.userError "nested layout exchanged identical statements at different original ordinals")
+    throw (IO.userError "layout exchanged identical statements at different original ordinals")
 
 end Debundle.Checker
 

@@ -222,10 +222,10 @@ private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (
 /-- Retain the last completed check if a later operation fails. -/
 structure RunProgress where
   history : Receipt.History := {}
-  refusal : Option LogRefusal := none
+  refusal : Option IndexedRefusal := none
   selectorFailure : Option SelectorOutput.SelectorRefusal := none
 
-def RunProgress.refuse (progress : IO.Ref RunProgress) (r : LogRefusal) : IO Unit :=
+def RunProgress.refuse (progress : IO.Ref RunProgress) (r : IndexedRefusal) : IO Unit :=
   progress.modify fun p => { p with refusal := some r }
 
 /-- Start the link before resolving any selectors. The link stage in
@@ -286,7 +286,6 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     let names := plan.names
     let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
     let (⟨report⟩, source) ← timedStage "startup" fun _ => names.state.report guarantees
-      [(batch.check.ids.head!, batch.check.layout)]
     let comments ← IO.ofExcept commenting.get
     publishGraph (comments := comments) guarantees ⟨names.state, report, source⟩ files out work maxImportDepth
       spanned
@@ -296,19 +295,19 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
         obtain ⟨_, evidence, _⟩ := publication.staged.decoded full
         exact ⟨evidence.physical, evidence.exports⟩)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
-  let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
+  let explainLayout {σ : Type} (result : Except IndexedRefusal σ) : Except String (Except IndexedRefusal σ) :=
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
       let why ← Resolved.explainRefusal chunks resolved r.refusal
       return .error { r with refusal := why }
-  let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
+  let result ← timedStage "execute" fun _ => IO.ofExcept (explainLayout (SelectorReadback.execute init existing steps))
   if let .error _ := result then
     record { moves := batch.moves, rejected := some batch.check }
-  let run ← ofLog (RunProgress.refuse progress) guarantees.finding result
+  let run ← ofCheck (RunProgress.refuse progress) guarantees.finding result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.
-  let plan ← ofLog (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
+  let plan ← ofCheck (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
   record (batch.history plan.names.kept.toList)
   finishLayout trial (publish run plan)

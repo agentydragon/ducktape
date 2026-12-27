@@ -22,7 +22,7 @@ def Selection.moves (run : Selection initial existing) : List Move :=
   run.steps.toList.flatMap (·.moves)
 
 @[expose] def execute (initial : GraphState) (existing : List String) (steps : List ChunkPlan) :
-    Except LogRefusal (Selection initial existing) :=
+    Except IndexedRefusal (Selection initial existing) :=
   match ran : initial.applyLayout (ChunkPlan.layout steps) existing with
   | .error why => .error ⟨1, why⟩
   | .ok state => .ok ⟨steps.toArray, state, by rw [List.toList_toArray]; exact ran⟩
