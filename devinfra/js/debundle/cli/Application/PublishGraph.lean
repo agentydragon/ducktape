@@ -4,6 +4,7 @@ import Cli.Application.Profile
 public import Cli.Application.Startup
 public import Cli.Application.Publish
 public import Checker.Graph.Output
+public import Checker.Graph.Layout
 public import Checker.Graph.Realization
 public import Checker.Graph.Trace
 public import Checker.Spec.CommentPlacement
@@ -22,19 +23,16 @@ module's public exports, and start up like the original in every world that
 meets the assumptions in the `host` section. Without `placementOnly` they
 also start up normally. -/
 structure Publication (placementOnly : Bool) (input : GraphInput) (initial final : GraphState)
-    (accepted : List Operation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
+    (accepted : List MoveOperation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
   full : input.standIns = []
   decoded : actual = GraphRealization.decode input final tree
   realized : GraphRealization.Realized input initial final accepted tree
   exports : PreservesPublicExports initial.before.modules initial.installed final.layout.installed
   published : final.Published placementOnly actual
 
-/-- The AST route has no files to reread. A physical result must retain
-the readback of the same checked graph, including for a deployment replay. -/
+/-- A physical result retains the readback of the same checked graph,
+including for a deployment replay. -/
 inductive StartupEntry (context : CheckContext) : Bool → CoreJS.Program → Json → Prop where
-  | ast (graph : ReportedGraph context) (matched : MatchedStartup graph.val.promises graph.val.installed
-      graph.val.layout.installed graph.val.startupDisplay) :
-      StartupEntry context false graph.val.checked.program context.normalStartup
   | staged (graph : ReportedGraph context) (selected : context.deployment.startup? = none)
       (output : OutputLayout.For graph.val) (keys : List CoreJS.SharedMeta) (staticResolve : Bool)
       (read : ∃ files input initial ops tree,
@@ -74,11 +72,11 @@ private structure StageEvidence (state : GraphState) (placementOnly : Bool)
   published : state.Published placementOnly actual
   verified : post actual
 
-/-- Both request logs and authored placements stage the very state whose
-installed layout passed the publication gate. -/
+/-- Authored placements stage the state whose installed layout passed the
+publication gate. -/
 def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContext) (input : GraphInput)
     (out work : System.FilePath) (maxImportDepth : Option Nat) (parsed : Std.HashMap String (Task (Except String NativeJS.ResolvedProgram)) := {})
-    (initial : GraphState) (accepted : List Operation)
+    (initial : GraphState) (accepted : List MoveOperation)
     (selection : ModuleFiles.Readback → Except String CoreJS.Program → Prop)
     (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
       (input.standIns = [] → GraphRealization.FullDecode input checked.val tree actual) → GraphReport sink.toCheckContext checked.val →

@@ -23,8 +23,6 @@ py_binary(
         "BUILD.bazel",
         "//devinfra/js/debundle/checker:BUILD.bazel",
         "//devinfra/js/debundle/checker:proof_sources",
-        "//devinfra/js/debundle/operation_log:BUILD.bazel",
-        "//devinfra/js/debundle/operation_log:proof_sources",
     ] + glob([
         "*.lean",
         "Application/*.lean",
@@ -1157,9 +1155,9 @@ lean_library(
     deps = [
         ":reporting_refusal",
         "//devinfra/js/debundle/checker:graph_host_use",
+        "//devinfra/js/debundle/checker:graph_layout",
         "//devinfra/js/debundle/checker:startup_reference",
         "//devinfra/js/debundle/corejs:host_contract_promise",
-        "//devinfra/js/debundle/operation_log:operation",
     ],
 )
 
@@ -1230,28 +1228,12 @@ lean_library(
     deps = [
         ":application_publish",
         ":application_startup",
+        "//devinfra/js/debundle/checker:graph_layout",
         "//devinfra/js/debundle/checker:graph_output",
         "//devinfra/js/debundle/checker:graph_realization",
         "//devinfra/js/debundle/checker:graph_trace",
         "//devinfra/js/debundle/checker:graph_unit_trace",
         "//devinfra/js/debundle/checker:spec_comment_placement",
-    ],
-)
-
-lean_library(
-    name = "application_run_log",
-    testonly = False,
-    srcs = ["Application/RunLog.lean"],
-    import_prefix = "Cli",
-    module_system = True,
-    private_deps = [":application_profile"],
-    deps = [
-        ":application_publish_graph",
-        "//devinfra/js/debundle/checker:graph_discover",
-        "//devinfra/js/debundle/checker:spec_host",
-        "//devinfra/js/debundle/estree:units",
-        "//devinfra/js/debundle/operation_log:parse",
-        "//devinfra/js/debundle/split_plan:module_files",
     ],
 )
 
@@ -1313,11 +1295,10 @@ lean_library(
     srcs = ["Application/Run.lean"],
     import_prefix = "Cli",
     module_system = True,
-    private_deps = [
-        ":application_run_log",
-        "//devinfra/js/debundle/operation_log:parse",
+    deps = [
+        ":args",
+        ":reporting_verdict",
     ],
-    deps = [":reporting_verdict"],
 )
 
 lean_library(
@@ -1328,7 +1309,7 @@ lean_library(
     module_system = True,
     private_deps = [
         ":application_run",
-        "//devinfra/js/debundle/operation_log:fields",
+        "//devinfra/js/debundle/checker:spec_fields",
     ],
     deps = [":args"],
 )
@@ -1351,16 +1332,6 @@ assert_no_deps(
         "//devinfra/js/debundle/checker:startup_deployment_startup",
         "//devinfra/js/debundle/cli:main",
     ],
-)
-
-assert_no_deps(
-    name = "operation_log_no_selector_publication_test",
-    forbidden = [
-        "//devinfra/js/debundle/checker:spec_comments$",
-        "//devinfra/js/debundle/checker:ownership_realization$",
-        "//devinfra/js/debundle/checker:ownership_claims$",
-    ],
-    targets = ["//devinfra/js/debundle/cli:application_run_log"],
 )
 
 assert_no_deps(

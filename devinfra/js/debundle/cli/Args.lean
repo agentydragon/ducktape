@@ -35,7 +35,6 @@ def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String ResolvedArgs :
   }
 
 partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
-  | "--sequential" :: _ | "--exclude" :: _ => throw "authored specs require one complete batch; edit the spec instead"
   | "--spec-config" :: file :: rest => do
     if acc.specConfig.isSome then throw "--spec-config can be specified only once"
     resolvedArgs { acc with specConfig := some file } rest
@@ -49,15 +48,14 @@ partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String
   | rest => pure (acc, rest)
 
 def usage : String :=
-  "usage: debundle [FLAGS] SOURCE.js OPERATION.json OUT, " ++
-    "debundle [FLAGS] AST.json OPERATION.json, or debundle [FLAGS] [--renames=on|off] " ++
+  "usage: debundle [FLAGS] [--renames=on|off] " ++
     "--spec-config CONFIG.yaml --modules-root DIR [--modules-manifest FILE.json] " ++
     "(--chunk ID=MODULE)+ ENTRY.js OUT; " ++
     "with --equivalence-only use --trial-only before --spec-config and omit OUT, " ++
     "or use --trial-batch FILE.json ENTRY.js (use --selector-batch to stop after selection); " ++
     "for interactive equivalence trials use --repl ENTRY.js; " ++
-    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, --keep-going, " ++
-      "--host FILE.yaml (its `host` section, for an input without a spec), --graph-root DIR (without a spec), " ++
+    "FLAGS are --placement-only, --equivalence-only, --frame-map, --lower-all, " ++
+      "--host FILE.yaml and --graph-root DIR (for --repl), " ++
       "--deployment FILE.json, --reference-fresh-global KEY, " ++
       "--reference-absent-global NAME, --reference-error-realm node|standard, --reference-string-compilation, " ++
       "--max-import-depth N and --reference-budget-ms N"
@@ -82,7 +80,6 @@ structure Flags where
   goal : PublicationGoal := .startup
   frameMap : Bool := false
   standIns : Bool := true
-  keepGoing : Bool := false
   /-- `--renames=on|off`, for authored selector inputs. -/
   renames : Option Bool := none
   /-- The section that `hostFile` holds. -/
@@ -100,18 +97,16 @@ structure Flags where
   /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
   referenceBudgetMs : UInt32 := 20000
 
-/-- A host file can supply assumptions for an operation log. Only reference
-execution settings and partial publication conflict with exact equivalence. -/
+/-- Reference execution settings conflict with exact equivalence. -/
 def Flags.equivalenceConflict? (flags : Flags) : Option String :=
-  if flags.keepGoing then some "--keep-going"
-  else if flags.deployment.isSome then some "--deployment"
+  if flags.deployment.isSome then some "--deployment"
   else if flags.errorRealm.isSome then some "--reference-error-realm"
   else if flags.allowCompilation then some "--reference-string-compilation"
   else if !flags.freshGlobals.isEmpty then some "--reference-fresh-global"
   else if !flags.absentGlobals.isEmpty then some "--reference-absent-global"
   else none
 
-/-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`,
+/-- Leading `--lower-all`, `--renames=on|off`,
 `--host FILE.yaml`, `--graph-root DIR`, `--deployment FILE.json`, `--max-import-depth N` and
 `--reference-budget-ms N`, in any order. -/
 partial def flags (acc : Flags) : List String → Except String (Flags × List String)
@@ -123,7 +118,6 @@ partial def flags (acc : Flags) : List String → Except String (Flags × List S
     flags { acc with goal := .preview } rest
   | "--frame-map" :: rest => flags { acc with frameMap := true } rest
   | "--lower-all" :: rest => flags { acc with standIns := false } rest
-  | "--keep-going" :: rest => flags { acc with keepGoing := true } rest
   | "--renames=on" :: rest => flags { acc with renames := some true } rest
   | "--renames=off" :: rest => flags { acc with renames := some false } rest
   | "--host" :: file :: rest => do

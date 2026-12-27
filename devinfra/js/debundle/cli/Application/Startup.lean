@@ -24,7 +24,7 @@ open Lean (Json)
 
 namespace Debundle.Cli
 
-/-- Record a refused operation in `refusal` before failing. -/
+/-- Record a refused layout check in `refusal` before failing. -/
 def ofLog (refusal : LogRefusal → IO Unit) (finding : String → Json → IO Unit := fun _ _ => pure ()) :
     Except LogRefusal α → IO α
   | .ok value => pure value
@@ -180,12 +180,12 @@ structure ReportedGraph (context : CheckContext) where
   property : GraphReport context val
   source : Option (SourceRun context val)
 
-/-- Report what is proved about the accepted operations, and run the original
+/-- Report what is proved about the accepted layouts, and run the original
 once unless only the comparison was asked for. -/
 def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : ReportSink)
-    (accepted : List (Nat × Operation)) :
+    (accepted : List (Nat × Layout)) :
     IO (PLift (GraphReport sink.toCheckContext state) × Option (SourceRun sink.toCheckContext state)) := do
-  let moved := movedOperations accepted
+  let moved := movedLayouts accepted
   let hostEntries := state.hostEntries sink.host (sink.goal != .equivalence)
   sink.warnUnused hostEntries
   let report : Report := {

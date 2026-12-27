@@ -147,7 +147,7 @@ private def verifyAuthored {ps entry}
   let ⟨resolved⟩ ← IO.ofExcept (SelectorRealization.checkDeclarations inputs bindings layout)
   let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored run)
   let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.checkExecution covered.rows
-    (SelectorReadback.operations run.steps.toList) names.state)
+    (Resolved.ChunkPlan.layout run.steps.toList).moves names.state)
   let .isTrue kept := (inferInstance : Decidable (SelectorResolution.retained authored run.moves = true)) |
     throw (IO.userError "accepted move differs from the authored binding or alias")
   return fun tree actual read fullDecode report => do
@@ -286,11 +286,11 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     let names := plan.names
     let verify ← verifyAuthored guarantees loaded sources chunkModules layout plan initResult.property
     let (⟨report⟩, source) ← timedStage "startup" fun _ => names.state.report guarantees
-      (batch.check.toList.map fun check => (check.ids.head!, check.request))
+      [(batch.check.ids.head!, batch.check.layout)]
     let comments ← IO.ofExcept commenting.get
     publishGraph (comments := comments) guarantees ⟨names.state, report, source⟩ files out work maxImportDepth
       spanned
-      init (SelectorReadback.operations run.steps.toList)
+      init (Resolved.ChunkPlan.layout run.steps.toList).moves
       (AuthoredPublication loaded sources chunkModules plan) verify
       (fun _ _ publication full => by
         obtain ⟨_, evidence, _⟩ := publication.staged.decoded full
@@ -304,7 +304,7 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
       return .error { r with refusal := why }
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLog (SelectorReadback.execute init existing steps))
   if let .error _ := result then
-    record { moves := batch.moves, rejected := batch.check }
+    record { moves := batch.moves, rejected := some batch.check }
   let run ← ofLog (RunProgress.refuse progress) guarantees.finding result
   record batch.history
   -- Renames are numbered after all owners and import-only requests.

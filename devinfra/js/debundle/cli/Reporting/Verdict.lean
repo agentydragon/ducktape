@@ -15,15 +15,13 @@ structure RunReport where
   flags : Flags
   host : AuthoredSpec.HostSpec
   deployment : Deployment
-  authored : Bool
   progress : RunProgress
   warnings : List Json
   startup : Option Report
 
 structure PublicationReceipt where
   context : CheckContext
-  physical : Bool
-  done : Completion context physical
+  done : Completion context true
   frameMap : Option Json
   report : RunReport
 
@@ -33,7 +31,6 @@ inductive RunResult : Bool → Type where
   | selected (rows : List SelectionRow) (report : RunReport) : RunResult true
   | provisional (report : RunReport) : RunResult true
   | published (receipt : PublicationReceipt) : RunResult false
-  | partiallyPublished (receipt : PublicationReceipt) : RunResult false
   | rejected (reason : String) (report : Option RunReport) : RunResult trial
 
 abbrev TrialResult := RunResult true
@@ -77,9 +74,8 @@ private def RunReport.fields (result : RunReport) (fields : List (String × Json
     | none => []
     | some diagnostics => [("selectorFailure", diagnostics)]
   let fields := fields ++ selectorFailureFields
-  let fields := fields ++ checked.fields flagged.keepGoing
-  let fields := if result.authored then
-      fields ++ [("renameMembers", .bool (flagged.renames.getD false))] else fields
+  let fields := fields ++ checked.fields
+  let fields := fields ++ [("renameMembers", .bool (flagged.renames.getD false))]
   let fields := match result.startup with
     | none => fields
     | some { proved, reference, entry, promised, hostEntries, startupBlocker } =>
@@ -91,11 +87,9 @@ private def RunReport.fields (result : RunReport) (fields : List (String × Json
 
 private def PublicationReceipt.fields (receipt : PublicationReceipt) : List (String × Json) :=
   let done := receipt.done
-  let physical := receipt.physical
-  let scope := if physical then "files" else "ast"
   let fields := [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
       !SplitPlan.hostModuleName name)),
-    ("scope", .str scope), ("presentation", .str "common_display")]
+    ("scope", .str "files"), ("presentation", .str "common_display")]
   let fields := if receipt.context.goal == .equivalence then fields else
     fields ++ [("referenceFuel", Lean.toJson referenceFuel)]
   let evidence := if strict : receipt.context.goal.skipStartup = false then
@@ -108,7 +102,6 @@ def RunResult.status : RunResult trial → String
   | .provisional _ | .selected .. => "provisional"
   | .rejected .. => "rejected"
   | .published _ => "accepted"
-  | .partiallyPublished _ => "partial"
 
 def RunResult.toJson (result : RunResult trial) : Json :=
   verdict result.status (match result with
@@ -120,13 +113,12 @@ def RunResult.toJson (result : RunResult trial) : Json :=
       match report with
       | some details => details.fields fields
       | none => fields
-    | .published receipt | .partiallyPublished receipt => receipt.fields)
+    | .published receipt => receipt.fields)
 
 def RunResult.write (result : RunResult trial) : IO UInt32 := do
   IO.println result.toJson.compress
   return match result with
     | .rejected .. => 1
-    | .partiallyPublished _ => 2
     | .published _ | .provisional _ | .selected .. => 0
 
 end Debundle.Cli
