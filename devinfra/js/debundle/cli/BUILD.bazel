@@ -101,6 +101,7 @@ js_library(
         "host_promise_expectations.mjs",
         "moved_result.mjs",
         "tests/bindings/spec_helpers.mjs",
+        "tests/runtime/selector_spec.mjs",
     ],
     data = ["fixtures/deployment.json"],
     deps = [

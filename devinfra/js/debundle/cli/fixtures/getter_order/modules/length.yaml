@@ -1,0 +1,3 @@
+imports: [{ chunk: provider }]
+members:
+  - selector: { binding: { name: caught } }

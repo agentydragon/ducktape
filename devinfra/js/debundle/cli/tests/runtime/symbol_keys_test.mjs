@@ -3,25 +3,31 @@ import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { placement, standardBuiltins } from "../../check_move.mjs";
+import { placement } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "symbol_keys");
 
-function split(operations, { entry = path.join(fixture, "entry.mjs"), flags = [], expected = 0 } = {}) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "symbol-keys-"));
-  const log = path.join(root, "operations.json");
-  writeFileSync(log, JSON.stringify(operations));
-  const out = path.join(root, "out");
-  const verdict = placement([...flags, entry, log, out], expected);
+function split(
+  selectors,
+  { source = path.join(fixture, "entry.mjs"), owner = "names", host, ownerImports = [], expected = 0 } = {}
+) {
+  const sourceText = readFileSync(source, "utf8");
+  const spec = stageSpec(
+    sourceText,
+    selectors.map((name) => binding(name)),
+    { owner, host, ownerImports }
+  );
+  const { out } = spec;
+  const verdict = placement(specArgs(spec), expected);
   if (expected === 1) {
-    assert.equal(verdict.refusal.operation, 1);
     assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   }
   return { out, verdict };
 }
 
-function accept(operations, modules) {
-  const { out, verdict } = split(operations);
+function accept(selectors, modules, options = {}) {
+  const { out, verdict } = split(selectors, options);
   assert.deepEqual(verdict.modules.toSorted(), modules);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
@@ -37,40 +43,16 @@ test("the symbol-keys fixture iterates, counts and tags the class", () => {
 });
 
 test("a class with symbol and computed keys stays behind while the units around it move", () => {
-  accept(JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8")), ["entry.mjs", "names.mjs"]);
+  accept(["names"], ["entry.mjs", "main/names.mjs"]);
 });
 
 test("the class moves with the constants its computed keys read", () => {
-  accept(
-    [
-      {
-        source: "entry.mjs",
-        target: "catalog.mjs",
-        units: [0, 1, 2],
-        importOrder: [],
-        imports: { "entry.mjs": ["catalog.mjs"] },
-      },
-    ],
-    ["catalog.mjs", "entry.mjs"]
-  );
+  accept(["names", "prefix", "Catalog"], ["entry.mjs", "main/catalog.mjs"], { owner: "catalog" });
 });
 
 test("refuse moving the class ahead of the constants its definition reads", () => {
-  split(
-    [
-      {
-        source: "entry.mjs",
-        target: "catalog.mjs",
-        units: [2],
-        importOrder: ["entry.mjs"],
-        imports: { "entry.mjs": ["catalog.mjs"] },
-      },
-    ],
-    { expected: 1 }
-  );
+  split(["Catalog"], { owner: "catalog", ownerImports: [{ chunk: "main" }], expected: 1 });
 });
-
-const standard = standardBuiltins;
 
 test("a shadowed Symbol getter still runs where the class is initialized", () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "shadowed-symbol-"));
@@ -84,16 +66,5 @@ test("a shadowed Symbol getter still runs where the class is initialized", () =>
   assert.deepEqual(observeModule(entry), { output: "before\nkey\n", exports: {} });
   assert.deepEqual(observeModule(reordered), { output: "key\nbefore\n", exports: {} });
 
-  split(
-    [
-      {
-        source: "entry.mjs",
-        target: "catalog.mjs",
-        units: [0, 2],
-        importOrder: [],
-        imports: { "entry.mjs": ["catalog.mjs"] },
-      },
-    ],
-    { entry, flags: standard, expected: 1 }
-  );
+  split(["Symbol", "Catalog"], { source: entry, owner: "catalog", host: { builtins: ["ecmascript"] }, expected: 1 });
 });

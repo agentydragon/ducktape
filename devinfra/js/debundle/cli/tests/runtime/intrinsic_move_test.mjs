@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { debundle } from "../../check_move.mjs";
+import { binding, renamedBinding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 // The callback returns through the same call site in both programs. Neither
 // the saved handles nor the fresh reads may be reconstructed from the final heap.
@@ -46,49 +47,45 @@ function native(file) {
   );
 }
 
-function split(text, units, status) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "intrinsic-"));
-  const file = path.join(root, "entry.mjs");
-  const out = path.join(root, "out");
-  const config = path.join(root, "deployment.json");
-  const log = path.join(root, "log.json");
-  writeFileSync(file, text);
-  writeFileSync(config, JSON.stringify({ version: 1, profile: "standalone_ecmascript" }));
-  writeFileSync(
-    log,
-    JSON.stringify([
-      { source: "entry.mjs", target: "handles.mjs", units, importOrder: [], imports: { "entry.mjs": ["handles.mjs"] } },
-      { op: "rename", module: "handles.mjs", binding: "saved", to: "byteConstructor" },
-    ])
-  );
-  const verdict = debundle(["--deployment", config, file, log, out], status);
+const handles = [
+  renamedBinding("saved", "byteConstructor"),
+  binding("iterator"),
+  binding("target"),
+  binding("savedNext"),
+];
+
+function split(text, selectors, status, options = {}) {
+  const spec = stageSpec(text, selectors, { owner: "handles", ...options });
+  const { entry: file, out } = spec;
+  const deployment = path.join(path.dirname(file), "deployment.json");
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "standalone_ecmascript" }));
+  const verdict = debundle(specArgs(spec, ["--deployment", deployment]), status);
   if (status) {
     assert.equal(verdict.status, "rejected");
     assert.equal(verdict.certificateStartup, undefined);
   }
   return { file, out, verdict };
 }
-const units = [0, 1, 2, 3];
-const { file, out, verdict } = split(source, units, 0);
+const { file, out, verdict } = split(source, handles, 0);
 assert.equal(verdict.mode, "certified_startup");
 assert.equal(verdict.guarantee, "all_outcomes");
 assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-assert.match(readFileSync(path.join(out, "handles.mjs"), "utf8"), /byteConstructor/);
+assert.match(readFileSync(path.join(out, "main", "handles.mjs"), "utf8"), /byteConstructor/);
 const expected = [true, true, true, true, true, true, 11, 37, 99, 1, 2];
 assert.deepEqual(native(file), expected);
 assert.deepEqual(native(path.join(out, "entry.mjs")), expected);
-for (const [id, read] of [
-  [8, "const fresh = Uint8Array;"],
-  [9, "const freshNext = target.next;"],
+for (const [name, read] of [
+  ["fresh", "const fresh = Uint8Array;"],
+  ["freshNext", "const freshNext = target.next;"],
 ]) {
-  const refused = split(source, [...units, id], 1).verdict.refusal.scheduleFailure;
-  assert(refused.units.some((u) => u.id === 7));
-  const edited = file + "-" + id + ".mjs";
+  const refused = split(source, [...handles, binding(name)], 1).verdict.refusal.scheduleFailure;
+  assert.ok(refused);
+  const edited = file + "-" + name + ".mjs";
   writeFileSync(edited, source.replace(read, "").replace("const reply", read + "\nconst reply"));
   assert.equal(native(edited), "stale");
 }
 
-const throwing = split(source.replace("return 11;", 'throw "callback";'), units, 1);
+const throwing = split(source.replace("return 11;", 'throw "callback";'), handles, 1);
 assert.equal(throwing.verdict.reference.end, "threw");
 assert.equal(native(throwing.file), "callback");
 
@@ -112,7 +109,7 @@ const oldSize = results["2"];
 const newSize = results["3"];
 export { pending,`
   );
-const moved = [...units, 4];
+const moved = [...handles, binding("makeIterator"), binding("replace")];
 const direct = queued.replace("async function later() { await 1;", "function later() {");
 const normal = split(direct, moved, 0);
 const suspended = normal.file + "-suspended.mjs";

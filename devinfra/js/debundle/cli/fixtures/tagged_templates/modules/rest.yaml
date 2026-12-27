@@ -1,0 +1,4 @@
+imports: []
+members:
+  - selector: { binding: { name: invalid } }
+  - selector: { binding: { name: member } }

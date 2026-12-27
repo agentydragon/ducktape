@@ -1,23 +1,12 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { runSpec } from "../../cli_fixture.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "tagged_templates");
-const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
-
-function split(input, log, flags = []) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "tagged-templates-"));
-  const moves = path.join(root, "operations.json");
-  writeFileSync(moves, JSON.stringify(log));
-  const out = path.join(root, "out");
-  const verdict = debundle([...flags, path.join(fixture, input), moves, out]);
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  return { out, modules: verdict.modules.toSorted() };
-}
 
 // The checked graph runs each tag and mutates the Set during startup.
 // Node reports on the actual template objects returned by that graph.
@@ -43,22 +32,23 @@ test("each site has one frozen template object with its raw strings", () => {
 });
 
 test("moved sites keep their template object identity, strings and member receivers", () => {
-  const { out, modules } = split("entry.mjs", operations);
-  assert.deepEqual(modules, ["bar.mjs", "entry.mjs", "one.mjs", "rest.mjs"]);
+  const { out, verdict } = runSpec("tagged_templates", { modules: ["one.yaml", "rest.yaml", "bar.yaml"] });
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/bar.mjs", "main/one.mjs", "main/rest.mjs"]);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observe(out), original);
 });
 
-test("a graph input moves a unit beside its tagged templates", async () => {
-  const { out, modules } = split(
-    "consumer.mjs",
-    [{ ...operations[2], importOrder: [], imports: { "entry.mjs": ["bar.mjs"], "consumer.mjs": ["entry.mjs"] } }],
-    standardBuiltins
-  );
-  assert.deepEqual(modules, ["bar.mjs", "consumer.mjs", "entry.mjs"]);
-  for (const root of [fixture, out]) {
-    const consumer = await import(pathToFileURL(path.join(root, "consumer.mjs")));
-    assert.deepEqual(Object.keys(consumer), ["a", "b", "bar", "c", "count", "d", "repeated", "result"]);
-  }
-  assert.deepEqual(observe(out), original);
+test("a graph input keeps its tagged result when the provider constant moves", async () => {
+  const { importOutput, verdict } = runSpec("tagged_templates", {
+    entry: "graph/consumer.mjs",
+    config: "graph.yaml",
+    chunks: ["provider=graph/provider/entry.mjs"],
+    modules: ["graph/provider/bar.yaml"],
+  });
+  assert.ok(verdict.modules.includes("graph/provider/provider/bar.mjs"), JSON.stringify(verdict.modules));
+  const consumer = await importOutput();
+  assert.equal(consumer.bar, 7);
+  assert.deepEqual(consumer.result[0], ["a", "A"]);
+  assert.deepEqual(consumer.result[0].raw, ["a", "\\x41"]);
+  assert.equal(consumer.result[1], 1);
 });

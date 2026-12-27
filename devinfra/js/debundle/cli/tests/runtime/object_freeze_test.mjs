@@ -3,24 +3,17 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { runDebundle, standardBuiltins } from "../../check_move.mjs";
+import { runDebundle } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 const prologue = 'console.log("before");';
 const initializer = 'const options = Object.freeze({ enabled: true, mode: "basic" });';
 
-function split(source, units, flags, status) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "object-freeze-"));
-  const entry = path.join(dir, "entry.mjs");
-  const ops = path.join(dir, "operations.json");
-  const out = path.join(dir, "out");
-  writeFileSync(entry, source);
-  writeFileSync(
-    ops,
-    JSON.stringify([
-      { source: "entry.mjs", target: "options.mjs", units, importOrder: [], imports: { "entry.mjs": ["options.mjs"] } },
-    ])
-  );
-  const run = runDebundle(["--placement-only", ...flags, entry, ops, out]);
+function split(source, selectors, host, status) {
+  const spec = stageSpec(source, selectors, { owner: "options", host });
+  const { entry, out } = spec;
+  const dir = path.dirname(entry);
+  const run = runDebundle(specArgs(spec, ["--placement-only"]));
   assert.equal(run.status, status, run.stderr + run.stdout);
   const verdict = JSON.parse(run.stdout);
   if (status === 1) {
@@ -32,7 +25,7 @@ function split(source, units, flags, status) {
 }
 
 test("a replaced freeze method can report the reordered call", () => {
-  const { dir, entry } = split([prologue, initializer].join("\n"), [1], [], 1);
+  const { dir, entry } = split([prologue, initializer].join("\n"), [binding("options")], undefined, 1);
   const host = path.join(dir, "host.mjs");
   const reordered = path.join(dir, "reordered.mjs");
   writeFileSync(
@@ -46,7 +39,12 @@ test("a replaced freeze method can report the reordered call", () => {
 
 test("the ambient promise does not cover a local Object receiver", () => {
   const shadow = 'const Object = { freeze(value) { console.log("local freeze"); return value; } };';
-  const { dir, entry } = split([shadow, prologue, initializer].join("\n"), [0, 2], standardBuiltins, 1);
+  const { dir, entry } = split(
+    [shadow, prologue, initializer].join("\n"),
+    [binding("Object"), binding("options")],
+    { builtins: ["ecmascript"] },
+    1
+  );
   const reordered = path.join(dir, "reordered.mjs");
   writeFileSync(reordered, [shadow, initializer, prologue].join("\n"));
   assert.equal(observeModule(entry).output, "before\nlocal freeze\n");
@@ -59,8 +57,8 @@ test("freezing an existing receiver would change an earlier writable field", () 
   const freeze = "const same = Object.freeze(options);";
   const { dir, entry } = split(
     [record, assign, freeze, "console.log(same === options);"].join("\n"),
-    [0, 3],
-    standardBuiltins,
+    [binding("options"), binding("same")],
+    { builtins: ["ecmascript"] },
     1
   );
   const reordered = path.join(dir, "reordered.mjs");
@@ -71,7 +69,7 @@ test("freezing an existing receiver would change an earlier writable field", () 
 
 test("a property initializer with an observable call still runs in source order", () => {
   const effect = 'const options = Object.freeze({ enabled: (console.log("field"), true) });';
-  const { dir, entry } = split([prologue, effect].join("\n"), [1], standardBuiltins, 1);
+  const { dir, entry } = split([prologue, effect].join("\n"), [binding("options")], { builtins: ["ecmascript"] }, 1);
   const reordered = path.join(dir, "reordered.mjs");
   writeFileSync(reordered, [effect, prologue].join("\n"));
   assert.equal(observeModule(entry).output, "before\nfield\n");

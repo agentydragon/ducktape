@@ -2,9 +2,23 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { movedLeaf, certifyMove, stageMove, strictRefusal, standardBuiltins } from "../../check_move.mjs";
+import { certifyStartup, strictRefusal } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
-const flags = standardBuiltins;
+function sourceString(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) index += 1;
+      else
+        return `String.fromCharCode(${Array.from({ length: value.length }, (_, i) => value.charCodeAt(i)).join(",")})`;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return `String.fromCharCode(${Array.from({ length: value.length }, (_, i) => value.charCodeAt(i)).join(",")})`;
+    }
+  }
+  return JSON.stringify(value);
+}
 
 for (const [input, pattern, replacement] of [
   ["circle", /circle/g, "ring"],
@@ -31,13 +45,14 @@ for (const [input, pattern, replacement] of [
     const expected = input.replace(pattern, replacement);
     const source = `
       const re = ${pattern};
-      export const value = ${JSON.stringify(input)}.replace(re, ${JSON.stringify(replacement)});
-      if (value !== ${JSON.stringify(expected)} || re.lastIndex !== 0) throw 1;
+      export const value = ${sourceString(input)}.replace(re, ${sourceString(replacement)});
+      if (value !== ${sourceString(expected)} || re.lastIndex !== 0) throw 1;
     `;
-    const { entry, operation, out } = stageMove(source, [0], movedLeaf);
+    const spec = stageSpec(source, [binding("re")], { host: { builtins: ["ecmascript"] } });
+    const { entry, out } = spec;
     const original = observeModule(entry);
     assert.deepEqual(original, { exports: { value: expected }, output: "" });
-    certifyMove(entry, operation, out, flags);
+    certifyStartup(specArgs(spec));
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   });
 }
@@ -71,8 +86,8 @@ test("unsupported patterns and templates stop even on misses", () => {
   ]) {
     const source =
       "const re = " + pattern + "; " + JSON.stringify(input) + ".replace(re," + JSON.stringify(replacement) + ");";
-    const { entry, operation, out } = stageMove(source, [0], movedLeaf);
-    const verdict = strictRefusal([...flags, entry, operation, out]);
+    const spec = stageSpec(source, [binding("re")], { host: { builtins: ["ecmascript"] } });
+    const verdict = strictRefusal(specArgs(spec));
     assert.equal(verdict.reference.end, "stopped");
     assert.equal(verdict.reference.reason, "unimplemented host function %String.prototype.replace%", source);
   }

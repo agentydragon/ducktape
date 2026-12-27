@@ -1,35 +1,64 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { runDebundle, standardBuiltins } from "../../check_move.mjs";
+import { runDebundle } from "../../check_move.mjs";
+
+function sourceString(value) {
+  return `String.fromCharCode(${Array.from({ length: value.length }, (_, index) => value.charCodeAt(index)).join(",")})`;
+}
 
 // Move the actual RegExp object. The consumer checks every observation during
 // startup, then Node reads the public values from each graph in a fresh process.
 function check(pattern, body, expected, { refusal, error, cause } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "regexp-exec-"));
   const input = path.join(root, "entry.mjs");
-  const moves = path.join(root, "moves.json");
+  const config = path.join(root, "config.yaml");
+  const modulesRoot = path.join(root, "modules");
   const out = path.join(root, "out");
-  writeFileSync(path.join(root, "provider.mjs"), `export const re = ${pattern};`);
-  writeFileSync(input, 'import { re } from "./provider.mjs";\n' + body);
+  mkdirSync(modulesRoot);
+  mkdirSync(path.join(modulesRoot, "main"));
+  writeFileSync(path.join(root, "provider.mjs"), "export const present = true;");
+  writeFileSync(input, `import { present } from "./provider.mjs";\nconst re = ${pattern};\n` + body);
   writeFileSync(
-    moves,
-    JSON.stringify([
-      {
-        source: "provider.mjs",
-        target: "matcher.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "provider.mjs": ["matcher.mjs"], "entry.mjs": ["provider.mjs"] },
-      },
-    ])
+    config,
+    [
+      "main_chunk_id: main",
+      "inputs: { root: ., js_list_path: js-files.txt }",
+      'host: { builtins: ["ecmascript"] }',
+      "chunks:",
+      "  main:",
+      "    module_roots: [main]",
+      "    unassigned_mode: { kind: inline_in_entry }",
+      "    import_order: [matcher]",
+      "    imports: [{ module: matcher }, { chunk: provider }]",
+      "  provider:",
+      "    unassigned_mode: { kind: inline_in_entry }",
+      "    import_order: []",
+      "    imports: []",
+      "",
+    ].join("\n")
+  );
+  writeFileSync(
+    path.join(modulesRoot, "main", "matcher.yaml"),
+    "imports: []\nmembers:\n  - selector: { binding: { name: re } }\n"
   );
   const original = observeModule(input);
   assert.deepEqual(original, error ? { error, output: "" } : { exports: expected, output: "" });
-  const run = runDebundle([...standardBuiltins, input, moves, out]);
+  const run = runDebundle([
+    "--spec-config",
+    config,
+    "--modules-root",
+    modulesRoot,
+    "--chunk",
+    "main=entry.mjs",
+    "--chunk",
+    "provider=provider.mjs",
+    input,
+    out,
+  ]);
   assert.equal(run.status, refusal || error ? 1 : 0, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
   if (refusal || error) {
@@ -41,10 +70,9 @@ function check(pattern, body, expected, { refusal, error, cause } = {}) {
     return;
   }
   assert.equal(verdict.mode, "certified_startup");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "matcher.mjs", "provider.mjs"]);
+  assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "main/matcher.mjs", "provider.mjs"]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
   return out;
 }
@@ -73,7 +101,7 @@ test("a nonempty suffix uses UTF-16 offsets and ignores a numeric lastIndex with
     { result: ["two", 7, 8] }
   );
   // A copied original with an unused matcher would still load here.
-  renameSync(path.join(out, "matcher.mjs"), path.join(out, "detached.mjs"));
+  renameSync(path.join(out, "main", "matcher.mjs"), path.join(out, "main", "detached.mjs"));
   await assert.rejects(import(pathToFileURL(path.join(out, "entry.mjs"))), { code: "ERR_MODULE_NOT_FOUND" });
 });
 
@@ -134,7 +162,7 @@ test("a sticky suffix must start at the requested code unit, including inside a 
     if (re.exec("a.😀") !== null || re.lastIndex !== 0) throw 1;
     re.lastIndex = 3;
     const m = re.exec("a.😀");
-    if (m.index !== 3 || m[1] !== "\ude00" || re.lastIndex !== 4) throw 2;
+    if (m.index !== 3 || m[1].length !== 1 || m[1].charCodeAt(0) !== 0xde00 || re.lastIndex !== 4) throw 2;
     export const result = [m.index, m[1].length, re.lastIndex];
   `,
     { result: [3, 1, 4] }
@@ -232,7 +260,7 @@ test("anchored test accepts a lazy wildcard but declines greedy dot and lazy cla
 // runs to check each one before observing the emitted graph again in Node.
 function compareTest(re, inputs) {
   const result = inputs.map((input) => re.test(input));
-  const calls = inputs.map((input) => `re.test(${JSON.stringify(input)})`);
+  const calls = inputs.map((input) => `re.test(${sourceString(input)})`);
   const checks = result.map((answer, i) => `if (result[${i}] !== ${answer}) throw ${i};`);
   check(
     re.toString(),
@@ -377,8 +405,8 @@ test("the prefix captures a single original UTF-16 unit before the literal", () 
     const expected = text.replace(pattern, "[$1]");
     check(
       pattern.toString(),
-      `export const value = ${JSON.stringify(text)}.replace(re, "[$1]");
-       if (value !== ${JSON.stringify(expected)}) throw 1;`,
+      `export const value = ${sourceString(text)}.replace(re, "[$1]");
+       if (value !== ${sourceString(expected)}) throw 1;`,
       { value: expected }
     );
   }
@@ -407,7 +435,7 @@ test("a prefix scan counts its input bound in UTF-16 units even on a miss", () =
   for (const text of [limit, limit + "x"]) {
     check(
       "/(^|[^x])b/g",
-      `export const value = ${JSON.stringify(text)}.replace(re, "$1");`,
+      `export const value = ${sourceString(text)}.replace(re, "$1");`,
       { value: text },
       text === limit ? {} : { refusal: /unimplemented host function %String\.prototype\.replace%/ }
     );

@@ -1,34 +1,24 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { ecmascriptPromises, reportedHostPromises } from "../../host_promise_expectations.mjs";
-import { debundle, hostFlags, pageBuiltins, runDebundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle, runDebundle } from "../../check_move.mjs";
+import { binding, sourceMatch, specArgs, stageSpec } from "./selector_spec.mjs";
 
-const eLeaf = { target: "e.mjs", importOrder: [], imports: { "entry.mjs": ["e.mjs"] } };
-const freshLeaf = { target: "fresh.mjs", importOrder: [], imports: { "entry.mjs": ["fresh.mjs"] } };
-const guardLeaf = { target: "guard.mjs", importOrder: [], imports: { "entry.mjs": ["guard.mjs"] } };
-const markerLeaf = { target: "marker.mjs", importOrder: [], imports: { "entry.mjs": ["marker.mjs"] } };
-const probeLeaf = { target: "probe.mjs", importOrder: [], imports: { "entry.mjs": ["probe.mjs"] } };
-const rootLeaf = { target: "root.mjs", importOrder: [], imports: { "entry.mjs": ["root.mjs"] } };
-const valueLeaf = { target: "value.mjs", importOrder: [], imports: { "entry.mjs": ["value.mjs"] } };
+const standardBuiltins = { builtins: ["ecmascript"] };
+const pageBuiltins = { builtins: ["ecmascript", "window"] };
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "host_profile");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 
-function run(flags, operations, expectedExit, source = entry) {
-  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-profile-")), "out");
-  const verdict = debundle([...flags, source, operations, out], expectedExit);
-  return { verdict, out };
-}
-
-function operationsFile(unit, layout) {
-  const file = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-profile-ops-")), "operations.json");
-  writeFileSync(file, JSON.stringify([{ source: "entry.mjs", units: [unit], ...layout }]));
-  return file;
+function run({ flags = [], host, selectors, expectedExit, source = entry, owner = "probe" }) {
+  const spec = stageSpec(readFileSync(source, "utf8"), selectors, { owner, host });
+  const verdict = debundle(specArgs(spec, flags), expectedExit);
+  return { verdict, out: spec.out, entry: spec.entry };
 }
 
 test("the fixture logs the prologue and reads Math.PI and Math.E", () => {
@@ -57,8 +47,14 @@ for (const [reason, initializer] of [
 ]) {
   test(`${reason} keeps ${initializer} behind the prologue`, () => {
     const source = initializerSource(initializer);
-    const flags = ["--placement-only", ...standardBuiltins];
-    const { out } = run(flags, operationsFile(1, valueLeaf), 1, source);
+    const { out } = run({
+      flags: ["--placement-only"],
+      host: standardBuiltins,
+      selectors: [binding("value")],
+      expectedExit: 1,
+      source,
+      owner: "value",
+    });
     assert.equal(existsSync(out), false);
   });
 }
@@ -79,14 +75,19 @@ test("a fresh Math lookup cannot move ahead of a call that replaces the global",
   const early = path.join(dir, "early.mjs");
   writeFileSync(early, lookup + program.replace(lookup, ""));
   assert.deepEqual(observeModule(early).exports.result, [Math.PI, Math.PI, true]);
-  const flags = standardBuiltins;
-  const { verdict, out } = run(flags, operationsFile(3, freshLeaf), 1, source);
+  const { verdict, out } = run({
+    host: standardBuiltins,
+    selectors: [binding("fresh")],
+    expectedExit: 1,
+    source,
+    owner: "fresh",
+  });
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
 });
 
 test("ecmascript offers no Math.E read", () => {
-  const { verdict } = run(standardBuiltins, operationsFile(2, eLeaf), 1);
+  const { verdict } = run({ host: standardBuiltins, selectors: [binding("E")], expectedExit: 1, owner: "e" });
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.deepEqual(reportedHostPromises(verdict), ecmascriptPromises);
 });
@@ -94,12 +95,12 @@ test("ecmascript offers no Math.E read", () => {
 test("an unanswered typeof is not an undefined reply, and a reply does not supply the binding", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "typeof-guard-"));
   const source = path.join(dir, "entry.mjs");
-  const move = operationsFile(0, guardLeaf);
-  const premise = hostFlags({ globals: { deploymentFlag: "absent" } });
+  const selectors = [binding("kind")];
+  const premise = { globals: { deploymentFlag: "absent" } };
   const guard = 'const kind = typeof deploymentFlag; export const result = kind === "undefined" ? ';
   writeFileSync(source, guard + '"fallback" : typeof loaderHook;');
 
-  const unknown = run([], move, 1, source);
+  const unknown = run({ selectors, expectedExit: 1, source, owner: "guard" });
   assert.equal(unknown.verdict.reference.end, "stopped");
   assert.equal(unknown.verdict.reference.cause, "reference_world");
   assert.equal(unknown.verdict.reference.unansweredHostRef, undefined);
@@ -107,7 +108,7 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
   assert.equal(existsSync(unknown.out), false);
 
   // The fallback needs no answer for loaderHook.
-  const { verdict, out } = run(premise, move, 0, source);
+  const { verdict, out } = run({ host: premise, selectors, expectedExit: 0, source, owner: "guard" });
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.equal(verdict.reference.unansweredHostRef, undefined);
   const defined = path.join(dir, "defined.mjs");
@@ -121,7 +122,7 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
   writeFileSync(source, guard + "deploymentFlag === undefined : typeof loaderHook;");
   assert.equal(observeModule(source).error, "ReferenceError");
   assert.equal(observeModule(source, defined).exports.result, true);
-  const read = run(premise, move, 1, source);
+  const read = run({ host: premise, selectors, expectedExit: 1, source, owner: "guard" });
   assert.equal(read.verdict.reference.end, "stopped");
   assert.equal(read.verdict.reference.cause, "reference_world");
   assert.deepEqual(read.verdict.reference.unansweredHostRef, { kind: "binding", name: "deploymentFlag" });
@@ -132,14 +133,14 @@ test("an unanswered typeof is not an undefined reply, and a reply does not suppl
 test("moving a typeof initializer preserves the distinction between a name and a member read", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "typeof-member-"));
   const source = path.join(dir, "entry.mjs");
-  const move = operationsFile(0, probeLeaf);
-  const premise = hostFlags({ globals: { optionalService: "absent" } });
+  const selectors = [binding("result")];
+  const premise = { globals: { optionalService: "absent" } };
   const program = (operand) =>
     `const result = typeof ${operand} === "undefined" ? 7 : optionalService.value; export { result };`;
   writeFileSync(source, program("optionalService"));
-  const { verdict, out } = run(premise, move, 0, source);
+  const { verdict, out } = run({ host: premise, selectors, expectedExit: 0, source });
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "probe.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/probe.mjs"]);
   for (const file of [source, path.join(out, "entry.mjs")]) {
     assert.equal(observeModule(file).exports.result, 7);
   }
@@ -147,7 +148,7 @@ test("moving a typeof initializer preserves the distinction between a name and a
   // Moving the property access inside typeof forces the global read before the test.
   writeFileSync(source, program("optionalService.value"));
   assert.equal(observeModule(source).error, "ReferenceError");
-  const denied = run(premise, move, 1, source);
+  const denied = run({ host: premise, selectors, expectedExit: 1, source });
   assert.equal(denied.verdict.reference.end, "stopped");
   assert.equal(denied.verdict.reference.cause, "reference_world");
   assert.equal(denied.verdict.reference.ordinal, 0);
@@ -166,16 +167,16 @@ for (const [present, reply] of [
     const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-branch-"));
     const source = path.join(dir, "entry.mjs");
     writeFileSync(source, 'if ("x" in window) throw "present"; export const result = "y" in window;');
-    const move = operationsFile(0, guardLeaf);
-    const strict = run([], move, 1, source);
+    const selectors = [sourceMatch('if ("x" in window) throw "present";')];
+    const strict = run({ selectors, expectedExit: 1, source, owner: "guard" });
     assert.equal(strict.verdict.guarantee, "all_outcomes");
     assert.equal(strict.verdict.reference.end, "stopped");
     assert.match(strict.verdict.reason, /unsupported host reference window/);
     assert.equal(existsSync(strict.out), false);
 
     // Only use the preview to exercise the emitted JavaScript in Node.
-    const { verdict, out } = run(["--placement-only"], move, 0, source);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "guard.mjs"]);
+    const { verdict, out } = run({ flags: ["--placement-only"], selectors, expectedExit: 0, source, owner: "guard" });
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/guard.mjs"]);
 
     for (const file of [source, path.join(out, "entry.mjs")]) {
       const trace = [];
@@ -217,29 +218,37 @@ test("the inherited and global Array constructors dispatch identically", () => {
     source,
     "const marker = 1; export const result = [Array(2).length, [].constructor(2).length, [].constructor === Array];"
   );
-  const { verdict, out } = run(standardBuiltins, operationsFile(0, markerLeaf), 0, source);
+  const { verdict, out } = run({
+    host: standardBuiltins,
+    selectors: [binding("marker")],
+    expectedExit: 0,
+    source,
+    owner: "marker",
+  });
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.deepEqual(observeModule(source).exports.result, [2, 2, true]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(source));
 });
 
 const compile = "--reference-string-compilation";
-const bareGlobal = [...standardBuiltins, compile];
-const absentGlobal = (name) => [...hostFlags({ builtins: ["ecmascript"], globals: { [name]: "absent" } }), compile];
+const bareGlobal = { host: standardBuiltins, flags: [compile] };
+const absentGlobal = (name) => ({
+  host: { builtins: ["ecmascript"], globals: { [name]: "absent" } },
+  flags: [compile],
+});
 const absentService = absentGlobal("optionalService");
 const property = "global_property_undefined:optionalService";
 
 test("an isolated global property needs its own observation, which does not supply the binding", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-property-"));
   const source = path.join(dir, "entry.mjs");
-  const move = operationsFile(0, probeLeaf);
   const owner = 'const root = Function("return this")();';
   writeFileSync(
     source,
     owner + " Object.prototype.unrelated = 7; export const result = root.optionalService === undefined;"
   );
-  for (const flags of [bareGlobal, absentGlobal("other")]) {
-    const { verdict, out } = run(flags, move, 1, source);
+  for (const options of [bareGlobal, absentGlobal("other")]) {
+    const { verdict, out } = run({ ...options, selectors: [binding("root")], expectedExit: 1, source });
     assert.deepEqual(verdict.reference.unansweredHostRef, {
       kind: "property",
       receiver: "globalThis",
@@ -248,7 +257,7 @@ test("an isolated global property needs its own observation, which does not supp
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   }
-  const { verdict, out } = run(absentService, move, 0, source);
+  const { verdict, out } = run({ ...absentService, selectors: [binding("root")], expectedExit: 0, source });
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.ok(verdict.hostPromises.some(({ id, impliedBy }) => id === property && impliedBy === null));
   for (const file of [source, path.join(out, "entry.mjs")]) {
@@ -256,7 +265,7 @@ test("an isolated global property needs its own observation, which does not supp
   }
   writeFileSync(source, owner + " export const result = optionalService;");
   assert.equal(observeModule(source).error, "ReferenceError");
-  const denied = run(absentService, move, 1, source);
+  const denied = run({ ...absentService, selectors: [binding("root")], expectedExit: 1, source });
   assert.deepEqual(denied.verdict.reference.unansweredHostRef, { kind: "binding", name: "optionalService" });
   assert.equal(existsSync(denied.out), false);
 });
@@ -274,7 +283,13 @@ test("a property read promise cannot answer presence checks or authorize global 
   ]) {
     writeFileSync(source, `const root = globalThis; ${body}`);
     assert.deepEqual(observeModule(source).exports, { result: expected });
-    const { verdict, out } = run(absentService, operationsFile(0, rootLeaf), 1, source);
+    const { verdict, out } = run({
+      ...absentService,
+      selectors: [binding("root")],
+      expectedExit: 1,
+      source,
+      owner: "root",
+    });
     assert.equal(verdict.reference.reason, reason);
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
@@ -290,7 +305,13 @@ test("installing an inherited value or getter invalidates the global observation
   ]) {
     writeFileSync(source, `const root = globalThis; ${setup} export const result = root.optionalService;`);
     assert.deepEqual(observeModule(source).exports, { result: 7 });
-    const { verdict, out } = run(absentService, operationsFile(0, rootLeaf), 1, source);
+    const { verdict, out } = run({
+      ...absentService,
+      selectors: [binding("root")],
+      expectedExit: 1,
+      source,
+      owner: "root",
+    });
     assert.equal(verdict.reference.cause, "promise_violated");
     assert.equal(verdict.reference.reason, property);
     assert.equal(verdict.certificateStartup, undefined);
@@ -299,12 +320,12 @@ test("installing an inherited value or getter invalidates the global observation
 });
 
 test("string compilation needs the built-ins of a bare global object", () => {
-  for (const [flags, reason] of [
-    [[compile], /requires `builtins: \[ecmascript\]`/],
-    [[...pageBuiltins, compile], /requires `builtins: \[ecmascript\]`/],
-    [[...bareGlobal, compile], /only once/],
+  for (const [options, reason] of [
+    [{ flags: [compile] }, /requires `builtins: \[ecmascript\]`/],
+    [{ flags: [compile], host: pageBuiltins }, /requires `builtins: \[ecmascript\]`/],
+    [{ flags: [compile, compile], host: standardBuiltins }, /only once/],
   ]) {
-    const { verdict, out } = run(flags, operationsFile(0, probeLeaf), 1);
+    const { verdict, out } = run({ ...options, selectors: [sourceMatch(prologue)], expectedExit: 1 });
     assert.match(verdict.reason, reason);
     assert.equal(verdict.reference, undefined);
     assert.equal(existsSync(out), false);
@@ -329,7 +350,13 @@ test("an inherited getter installed inside a call invalidates even a temporary o
   `
   );
   assert.deepEqual(observeModule(source).exports, { result: 7 });
-  const { verdict, out } = run(absentService, operationsFile(0, rootLeaf), 1, source);
+  const { verdict, out } = run({
+    ...absentService,
+    selectors: [binding("root")],
+    expectedExit: 1,
+    source,
+    owner: "root",
+  });
   assert.equal(verdict.reference.cause, "promise_violated");
   assert.equal(verdict.reference.reason, property);
   assert.equal(verdict.certificateStartup, undefined);
@@ -339,22 +366,22 @@ test("an inherited getter installed inside a call invalidates even a temporary o
 test("an unknown method can move into an imported leaf without a startup witness", async () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "opaque-method-"));
   const source = path.join(dir, "entry.mjs");
-  const move = operationsFile(0, probeLeaf);
   writeFileSync(source, "const result = document.fooBar(123); export const answer = result;");
-  assert.equal(existsSync(run([], move, 1, source).out), false);
-  const { verdict, out } = run(["--equivalence-only"], move, 0, source);
+  const selectors = [binding("result")];
+  assert.equal(existsSync(run({ selectors, expectedExit: 1, source }).out), false);
+  const { verdict, out } = run({ flags: ["--equivalence-only"], selectors, expectedExit: 0, source });
   assert.equal(verdict.mode, "equivalence_only");
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference, undefined);
   assert.equal(verdict.referenceFuel, undefined);
   assert.equal(verdict.certificateStartup, undefined);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "probe.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/probe.mjs"]);
 
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
   try {
     for (const raises of [false, true]) {
       // Fresh paths also reload the imported leaf.
-      const split = raises ? run(["--equivalence-only"], move, 0, source).out : out;
+      const split = raises ? run({ flags: ["--equivalence-only"], selectors, expectedExit: 0, source }).out : out;
       const token = {};
       for (const file of [source, path.join(split, "entry.mjs")]) {
         const trace = [];
@@ -382,7 +409,7 @@ test("an unknown method can move into an imported leaf without a startup witness
   }
 
   writeFileSync(source, "document.first(); const result = document.fooBar(123); export const answer = result;");
-  const unsafe = run(["--equivalence-only"], operationsFile(1, probeLeaf), 1, source);
+  const unsafe = run({ flags: ["--equivalence-only"], selectors: [binding("result")], expectedExit: 1, source });
   assert.equal(existsSync(unsafe.out), false);
 });
 
@@ -398,7 +425,7 @@ for (const [name, statement] of [
     const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reachable-"));
     const source = path.join(dir, "entry.mjs");
     writeFileSync(source, `function start() { ${statement} } start(); const hidden = true;`);
-    const { out } = run(["--equivalence-only"], operationsFile(2, probeLeaf), 1, source);
+    const { out } = run({ flags: ["--equivalence-only"], selectors: [binding("hidden")], expectedExit: 1, source });
     assert.equal(existsSync(out), false);
   });
 }
@@ -407,8 +434,8 @@ test("equivalence preserves a thrown startup value", async () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "throws-"));
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, "const value = 17; throw value;");
-  const move = operationsFile(0, probeLeaf);
-  const { out } = run(["--equivalence-only"], move, 0, source);
+  const selectors = [binding("value")];
+  const { out } = run({ flags: ["--equivalence-only"], selectors, expectedExit: 0, source });
   for (const file of [source, path.join(out, "entry.mjs")]) {
     await assert.rejects(import(pathToFileURL(file).href), (error) => error === 17);
   }
@@ -416,7 +443,7 @@ test("equivalence preserves a thrown startup value", async () => {
     ["--placement-only", "--equivalence-only"],
     ["--equivalence-only", "--placement-only"],
   ]) {
-    assert.equal(existsSync(run(flags, move, 1, source).out), false);
+    assert.equal(existsSync(run({ flags, selectors, expectedExit: 1, source }).out), false);
   }
 });
 
@@ -424,12 +451,13 @@ test("equivalence refusals name the conflicting option in both reports", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "equivalence-flags-"));
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, "const value = 17; export const answer = value;");
-  const move = operationsFile(0, valueLeaf);
-  const flags = ["--equivalence-only", ...standardBuiltins];
-  run(flags, move, 0, source);
+  const selectors = [binding("value")];
+  const flags = ["--equivalence-only"];
+  const spec = stageSpec(readFileSync(source, "utf8"), selectors, { owner: "value", host: standardBuiltins });
+  runDebundle(specArgs(spec, flags));
   for (const conflict of ["--keep-going", "--reference-string-compilation"]) {
     const out = path.join(dir, "refused");
-    const result = runDebundle([...flags, conflict, source, move, out]);
+    const result = runDebundle(specArgs(spec, [...flags, conflict], out));
     assert.equal(result.status, 1);
     assert.equal(existsSync(out), false);
     const verdict = JSON.parse(result.stdout);

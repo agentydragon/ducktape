@@ -3,14 +3,13 @@ import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle } from "../../check_move.mjs";
+import { runSpec } from "../../cli_fixture.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "data_tables");
 
 test("allocation-only tables move to workers and keep their shared identities", () => {
-  const out = path.join(process.env.TEST_TMPDIR, "tables-split");
-  const verdict = debundle([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out]);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "index.mjs", "tables.mjs"]);
+  const { out, verdict } = runSpec("data_tables");
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/index.mjs", "main/tables.mjs"]);
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observeModule(path.join(fixture, "consumer.mjs"));

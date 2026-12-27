@@ -1,53 +1,46 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
-
-const angleLeaf = { target: "angle.mjs", importOrder: [], imports: { "entry.mjs": ["angle.mjs"] } };
-const cosineLeaf = { target: "cosine.mjs", importOrder: [], imports: { "entry.mjs": ["cosine.mjs"] } };
-const liveLeaf = { target: "live.mjs", importOrder: [], imports: { "entry.mjs": ["live.mjs"] } };
-const minLeaf = { target: "min.mjs", importOrder: [], imports: { "entry.mjs": ["min.mjs"] } };
-const otherLeaf = { target: "other.mjs", importOrder: [], imports: { "entry.mjs": ["other.mjs"] } };
-const savedLeaf = { target: "saved.mjs", importOrder: [], imports: { "entry.mjs": ["saved.mjs"] } };
-const workerLeaf = { target: "worker.mjs", importOrder: [], imports: { "entry.mjs": ["worker.mjs"] } };
+import { debundle } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "math_member");
 const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 
-function run(flags, unit, layout, expectedExit, source = entry) {
-  return runOperations(["--placement-only", ...flags], unit, layout, expectedExit, source);
+function run(selectors, owner, expectedExit, source = entry, host) {
+  return runSelectors(selectors, owner, expectedExit, source, { host, placementOnly: true });
 }
 
-function runOperations(flags, unit, layout, expectedExit, source) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-member-"));
-  const operations = path.join(dir, "operations.json");
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", units: [unit], ...layout }]));
-  const out = path.join(dir, "out");
-  const verdict = debundle([...flags, source, operations, out], expectedExit);
-  return { verdict, out };
+function runSelectors(selectors, owner, expectedExit, source, { host, placementOnly = false } = {}) {
+  const sourceText = readFileSync(source, "utf8");
+  const spec = stageSpec(
+    sourceText,
+    selectors.map((name) => binding(name)),
+    { owner, host }
+  );
+  const verdict = debundle(specArgs(spec, placementOnly ? ["--placement-only"] : []), expectedExit);
+  return { verdict, out: spec.out };
 }
-
-const standard = standardBuiltins;
 
 test("the fixture logs the prologue, then the Math reads", () => {
   assert.deepEqual(original, { output: "prologue\n1 true 2.718281828459045 2 undefined\n", exports: {} });
 });
 
 test("Math.min stays without a premise on the global Math", () => {
-  const { verdict } = run([], 1, minLeaf, 1);
+  const { verdict } = run(["MIN"], "min", 1);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
-for (const [unit, what] of [
-  [2, "a Number constant the model does not define (Math.E)"],
-  [3, "a call (Math.max(1, 2))"],
-  [4, "a key that is not a Math method (Math.tau)"],
+for (const [name, what] of [
+  ["E", "a Number constant the model does not define (Math.E)"],
+  ["MAX", "a call (Math.max(1, 2))"],
+  ["TAU", "a key that is not a Math method (Math.tau)"],
 ]) {
   test(`${what} stays under ecmascript`, () => {
-    const { verdict } = run(standard, unit, otherLeaf, 1);
+    const { verdict } = run([name], "other", 1, entry, { builtins: ["ecmascript"] });
     assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   });
 }
@@ -66,7 +59,7 @@ test("without a method promise, Math getters keep their observable order", () =>
     }`
   );
   assert.equal(observeModule(source, host).output, "max min ");
-  const { verdict, out } = run([], 1, workerLeaf, 1, source);
+  const { verdict, out } = run(["b"], "worker", 1, source);
   assert.equal(verdict.status, "rejected");
   assert.equal(existsSync(out), false);
 });
@@ -75,7 +68,7 @@ test("a shadowed Math binding cannot use evidence about the global Math", () => 
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "shadowed-math-"));
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, "const Math = {get min() { console.log('get'); }}; var x = Math.min; export {x};");
-  const { verdict, out } = run(standard, 1, workerLeaf, 1, source);
+  const { verdict, out } = run(["x"], "worker", 1, source, { builtins: ["ecmascript"] });
   assert.equal(verdict.status, "rejected");
   assert.equal(existsSync(out), false);
 });
@@ -84,7 +77,7 @@ test("ecmascript refuses to hoist a Math.min read across a write through an alia
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-alias-write-"));
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, "const alias = Math; alias.min = () => 7; var saved = Math.min; export {saved};");
-  const { verdict, out } = run(standard, 2, savedLeaf, 1, source);
+  const { verdict, out } = run(["saved"], "saved", 1, source, { builtins: ["ecmascript"] });
   assert.equal(verdict.status, "rejected");
   assert.equal(existsSync(out), false);
 });
@@ -102,14 +95,14 @@ test("strict startup moves a stored Math.atan2 and calls it by identity", () => 
     if (quadrant !== -Math.PI || !negativeZero || angle(true, null) !== Math.PI / 2) throw 2;
     `
   );
-  const { verdict, out } = runOperations(standard, 0, angleLeaf, 0, source);
+  const { verdict, out } = runSelectors(["angle"], "angle", 0, source, { host: { builtins: ["ecmascript"] } });
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const before = observeModule(source);
   assert.deepEqual(before.exports, { quadrant: -Math.PI, negativeZero: true });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
 
-  const missing = runOperations([], 0, angleLeaf, 1, source);
+  const missing = runSelectors(["angle"], "angle", 1, source);
   assert.deepEqual(missing.verdict.reference.unansweredHostRef, { kind: "binding", name: "Math" });
   assert.equal(existsSync(missing.out), false);
 });
@@ -119,7 +112,7 @@ test("a NaN first argument cannot hide an effectful second conversion", () => {
   const source = path.join(dir, "entry.mjs");
   writeFileSync(source, `const angle = Math.atan2; angle(0 / 0, { valueOf() { throw new Error(); } });`);
   assert.deepEqual(observeModule(source), { output: "", error: "Error" });
-  const { verdict, out } = runOperations(standard, 0, angleLeaf, 1, source);
+  const { verdict, out } = runSelectors(["angle"], "angle", 1, source, { host: { builtins: ["ecmascript"] } });
   assert.equal(verdict.reference.end, "stopped");
   assert.match(verdict.reference.reason, /%Math.atan2%/);
   assert.equal(verdict.certificateStartup, undefined);
@@ -141,7 +134,7 @@ test("strict startup calls stored trigonometric functions and a square root", ()
     if (cosine === sine || x !== 3 || !negativeY || !Object.is(root(-0), -0)) throw 1;
     `
   );
-  const { verdict, out } = runOperations(standard, 0, cosineLeaf, 0, source);
+  const { verdict, out } = runSelectors(["cosine"], "cosine", 0, source, { host: { builtins: ["ecmascript"] } });
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const before = observeModule(source);
   assert.deepEqual(before.exports, { x: 3, negativeY: true });
@@ -168,11 +161,11 @@ test("a computed Math write changes live reads but preserves the saved function"
   );
   const before = observeModule(source);
   assert.deepEqual(before.exports, { result: [3, 39, 7, 1] });
-  const { verdict, out } = runOperations(standard, 0, savedLeaf, 0, source);
+  const { verdict, out } = runSelectors(["saved"], "saved", 0, source, { host: { builtins: ["ecmascript"] } });
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
 
-  const hoist = runOperations(standard, 5, liveLeaf, 1, source);
+  const hoist = runSelectors(["live"], "live", 1, source, { host: { builtins: ["ecmascript"] } });
   assert.equal(hoist.verdict.status, "rejected");
   assert.equal(existsSync(hoist.out), false);
 });

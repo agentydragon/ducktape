@@ -1,0 +1,3 @@
+imports: [{ module: tables }]
+members:
+  - selector: { binding: { name: index } }

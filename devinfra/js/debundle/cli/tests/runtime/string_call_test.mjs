@@ -1,32 +1,21 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 const nodeErrors = ["--reference-error-realm", "node"];
 
+function sourceString(value) {
+  return `String.fromCharCode(${Array.from({ length: value.length }, (_, index) => value.charCodeAt(index)).join(",")})`;
+}
+
 function run(text, status, extraFlags = nodeErrors) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "string-"));
-  const entry = path.join(root, "entry.mjs");
-  const log = path.join(root, "moves.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, text);
-  writeFileSync(
-    log,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "value.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["value.mjs"] },
-      },
-    ])
-  );
-  const verdict = debundle([...standardBuiltins, ...extraFlags, entry, log, out], status);
+  const spec = stageSpec(text, [binding("a")], { owner: "value", host: { builtins: ["ecmascript"] } });
+  const { entry, out } = spec;
+  const verdict = debundle(specArgs(spec, extraFlags), status);
   assert.equal(verdict.mode, "certified_startup");
   if (status !== 0) assert.equal(verdict.certificateStartup, undefined);
   return { verdict, entry: pathToFileURL(entry), emitted: pathToFileURL(path.join(out, "entry.mjs")) };
@@ -52,9 +41,8 @@ test("primitive replace matches once by UTF-16 unit and expands string substitut
     ["😀", "😀", "\udfff"],
   ];
   const statements = cases.map(([text, search, replacement], i) => {
-    const quote = JSON.stringify;
     const expected = text.replace(search, replacement);
-    return `if (${quote(text)}.replace(${quote(search)}, ${quote(replacement)}) !== ${quote(expected)}) throw ${i};`;
+    return `if (${sourceString(text)}.replace(${sourceString(search)}, ${sourceString(replacement)}) !== ${sourceString(expected)}) throw ${i};`;
   });
   await certified(
     statements.join("\n") + 'export const result = "hello".replace("h", "y"); export { a };',
@@ -169,8 +157,8 @@ test("TypeError message conversion and options can run user code", () => {
 test("a string message retains isolated UTF-16 code units", async () => {
   await certified(
     String.raw`
-    const error = new TypeError("\ud800");
-    if (error.message !== "\ud800" || error.message.length !== 1) throw a;
+    const error = new TypeError(String.fromCharCode(0xd800));
+    if (error.message !== String.fromCharCode(0xd800) || error.message.length !== 1) throw a;
     export { a };
   `,
     { a: 2 }

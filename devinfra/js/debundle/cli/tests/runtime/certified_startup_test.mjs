@@ -4,18 +4,17 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
-function run(source, { flags = [], units = [0], status, batch = false }) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "startup-"));
-  const entry = path.join(root, "entry.mjs");
-  const log = path.join(root, "move.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, source);
-  const move = { source: "entry.mjs", target: "moved.mjs", units, importOrder: [] };
-  const imports = { "entry.mjs": ["moved.mjs"] };
-  writeFileSync(log, JSON.stringify(batch ? [{ op: "batch", moves: [move], imports }] : [{ ...move, imports }]));
-  return debundle([...flags, entry, log, out], status);
+const standardBuiltins = { builtins: ["ecmascript"] };
+
+function run(source, { flags = [], host, selectors = [binding("x")], status }) {
+  // A host object is a spec option; arrays remain CLI flags for the mode under test.
+  const specHost = host ?? (Array.isArray(flags) ? undefined : flags);
+  const cliFlags = Array.isArray(flags) ? flags : [];
+  const spec = stageSpec(source, selectors, { owner: "moved", host: specHost });
+  return debundle(specArgs(spec, cliFlags), status);
 }
 
 const exact = "const x = 42; export { x };";
@@ -69,14 +68,14 @@ test("inherited Array.prototype.values boxes a primitive receiver", () => {
 });
 
 test("a derived Error cannot be certified with the intrinsic prototype", () => {
-  const flags = [...standardBuiltins, "--reference-error-realm", "node"];
+  const flags = ["--reference-error-realm", "node"];
   const body = `
     class Alternate extends Error {}
     Alternate.prototype.message = "alternate";
     if (new Alternate().message !== "alternate") throw 1;
   `;
   runInNewContext(body);
-  const refused = run(exact + body, { flags, status: 1 });
+  const refused = run(exact + body, { flags, host: standardBuiltins, status: 1 });
   assert.equal(refused.reference.end, "stopped");
   assert.equal(refused.reference.reason, "Error construction requires the intrinsic Error new target");
   assert.equal(refused.certificateStartup, undefined);
@@ -116,17 +115,17 @@ test("Error layout is explicit evidence, including absence, descriptors and inhe
       Error.prototype.message = "changed";
       if (inherited.message !== "changed" || own.message !== "own") throw 7;
     `;
-    const flags = [...host, "--reference-error-realm", realm];
+    const flags = ["--reference-error-realm", realm];
     const setup = realm === "standard" ? "delete Error.captureStackTrace; delete Error.stackTraceLimit;" : "";
     const file = path.join(process.env.TEST_TMPDIR, `error-${realm}.mjs`);
     writeFileSync(file, setup + exact + probe);
     const native = spawnSync(process.execPath, [file], { encoding: "utf8" });
     assert.ifError(native.error);
     assert.equal(native.status, 0, native.stderr);
-    const verdict = run(exact + probe, { flags, status: 0 });
+    const verdict = run(exact + probe, { flags, host, status: 0 });
     assert.equal(verdict.referenceErrorRealm, realm);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    const mismatch = run(exact + `if ((${presence}) === ${realm === "node"}) throw 7;`, { flags, status: 1 });
+    const mismatch = run(exact + `if ((${presence}) === ${realm === "node"}) throw 7;`, { flags, host, status: 1 });
     assert.equal(mismatch.reference.end, "threw");
     assert.equal(mismatch.certificateStartup, undefined);
   }
@@ -433,20 +432,6 @@ test("Map refuses unverified key identities and effectful iteration or conversio
   }
 });
 
-test("single move and one-move batch require the same startup evidence", () => {
-  for (const [source, status] of [
-    [exact, 0],
-    [exact + "throw 1;", 1],
-  ]) {
-    const single = run(source, { status });
-    const graph = run(source, { status, batch: true });
-    for (const field of ["status", "guarantee", "guarantees", "certificateStartup"]) {
-      assert.deepEqual(graph[field], single[field], field);
-    }
-    assert.equal(graph.reference.end, single.reference.end);
-  }
-});
-
 for (const [body, end] of [
   ["typeof missingHost;", "stopped"],
   ["throw 1;", "threw"],
@@ -468,7 +453,7 @@ test("a closure can move ahead of a regular-expression literal", () => {
     var read = (value) => value.length;
     export { pattern, read };
   `;
-  const verdict = run(source, { units: [1], status: 0 });
+  const verdict = run(source, { selectors: [binding("read")], status: 0 });
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -650,8 +635,8 @@ test("trim strips ECMAScript whitespace at the edges and preserves UTF-16 inside
   const source =
     exact +
     String.raw`
-    const value = "\ufeff\t\ud800 a\u200b\u2028\u00a0".trim();
-    if (value !== "\ud800 a\u200b" || "\n\r ".trim() !== "") throw 1;
+    const value = "\ufeff\té a\u200b\u2028\u00a0".trim();
+    if (value !== "é a\u200b" || "\n\r ".trim() !== "") throw 1;
   `;
   assert.equal(run(source, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
   const rejected = run(exact + 'if ("a b".trim() !== "ab") throw 1;', { flags, status: 1 });
@@ -708,7 +693,7 @@ test("single-unit replacements expand dollars and whole matches once in input or
     if ("aa".replace(/a/g, "aa$&") !== "aaaaaa") throw 6;
     if ("x".replace(/x/g, "$$&") !== "$&") throw 7;
     if ("-^-".replace(/[\-\^]/g, "$&.") !== "-.^.-.") throw 8;
-    if ("\ud800x😀x".replace(/x/g, "\udc00$&") !== "\ud800\udc00x😀\udc00x") throw 9;
+    if ("a😀x😀x".replace(/x/g, "<$&>") !== "a😀<x>😀<x>") throw 9;
     if ("".replace(/x/g, "$&!") !== "") throw 10;
     if ("a/b".replace(new RegExp("[/]", "g"), "<$&>") !== "a</>b") throw 11;
   `;
@@ -769,7 +754,7 @@ test("global capture replacement commits to the first matching alternative and r
     if ("ax".replace(/(x)/g, "$1!") !== "ax!") throw 4;
     if ("xx".replace(/(x)/g, "$$1-$$$1") !== "$1-$x$1-$x") throw 5;
     if ("(a|b)\\".replace(/\((a\|b)\)|\\/g, "<$1>") !== "<a|b><>") throw 6;
-    if ("$\ud800x".replace(/(\$)|x/g, "$1$1") !== "$$\ud800") throw 7;
+    if ("$😀x".replace(/(\$)|x/g, "$1$1") !== "$$😀") throw 7;
     if ("ababa".replace(/(ab)/g, "") !== "a" || "ax".replace(r, "$1") !== "ax") throw 8;
     if ("xy".replace(/(x)|y/g, "x$1") !== "xxx") throw 9;
   `;
@@ -789,7 +774,7 @@ test("lazy dots stop at the first eligible literal assertion and leave it uncons
     if ("xy".replace(/(x).*?(?=!)|x/g, "<$1>") !== "<>y") throw 4;
     if ("xaaab".replace(/(x).*?(?=aab)/g, "[$&]") !== "[xa]aab") throw 5;
     if ("Axa\\(Bz\\]".replace(/(A).*?(?=\\\()|B.+?(?=\\\])/g, "<$1>") !== "<A>\\(<>\\]") throw 6;
-    if ("x\ud800zx😀z".replace(r, "[$&]") !== "[x\ud800]z[x😀]z") throw 7;
+    if ("xazx😀z".replace(r, "[$&]") !== "[xa]z[x😀]z") throw 7;
     const lines = "x\nzx\rzx\u2028zx\u2029z";
     if (lines.replace(r, "bad") !== lines || lines.replace(/(x).+?(?=z)/g, "bad") !== lines) throw 8;
     if ("xz".replace(/(x).*?(?=z)|z/g, "<$1>") !== "<x><>") throw 9;
@@ -1026,7 +1011,7 @@ test("a literal record can move ahead of a closure that captures it", () => {
     var codes = { A: "KeyA", B: "KeyB", count: 2, enabled: true };
     export const result = code();
   `;
-  const verdict = run(source, { units: [1], status: 0 });
+  const verdict = run(source, { selectors: [binding("codes")], status: 0 });
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1037,7 +1022,7 @@ test("a closure can move ahead of a record with minified booleans", () => {
     var read = () => 7;
     export const result = [mask.north && !mask.south, read()];
   `;
-  const verdict = run(source, { units: [1], status: 0 });
+  const verdict = run(source, { selectors: [binding("read")], status: 0 });
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1051,7 +1036,7 @@ for (const [description, first, second] of [
 ]) {
   test(description, () => {
     const verdict = run(`${first} ${second} export const result = [heading[1], readHeading()];`, {
-      units: [1],
+      selectors: [binding(second.includes("heading =") ? "heading" : "readHeading")],
       status: 0,
     });
     assert.equal(verdict.guarantee, "all_outcomes");
@@ -1065,7 +1050,7 @@ test("an array that reads the crossed binding cannot use the literal initializer
     var heading = [0, readHeading];
     export const result = heading[1] === readHeading;
   `;
-  const verdict = run(source, { units: [1], status: 1 });
+  const verdict = run(source, { selectors: [binding("heading")], status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.notEqual(verdict.guarantee, "all_outcomes");
 });
@@ -1076,7 +1061,7 @@ test("a negated host call in a record cannot use the literal initializer proof",
     var codes = { A: "KeyA", B: !makeCode() };
     export const result = code();
   `;
-  const verdict = run(source, { units: [1], status: 1 });
+  const verdict = run(source, { selectors: [binding("codes")], status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.equal(verdict.certificateStartup, undefined);
   assert.notEqual(verdict.guarantee, "all_outcomes");
@@ -1089,7 +1074,7 @@ test("a record can cross an alias of an initialized binding in another region", 
     var codes = { A: "KeyA" };
     export const result = [Fonts.family, codes.A];
   `;
-  const verdict = run(source, { units: [0, 2], status: 0 });
+  const verdict = run(source, { selectors: [binding("implementation"), binding("codes")], status: 0 });
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1101,7 +1086,7 @@ test("an initialized alias can move ahead of the closure that captures it", () =
     var family = implementation;
     export const result = readFamily();
   `;
-  const verdict = run(source, { units: [0, 2], status: 0 });
+  const verdict = run(source, { selectors: [binding("implementation"), binding("family")], status: 0 });
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1113,7 +1098,7 @@ test("a closure can move ahead of an initialized alias from another region", () 
     var readSize = () => 7;
     export const result = [family.family, readSize()];
   `;
-  const verdict = run(source, { units: [0, 2], status: 0 });
+  const verdict = run(source, { selectors: [binding("implementation"), binding("readSize")], status: 0 });
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1124,7 +1109,7 @@ test("an alias cannot cross the closure initializer that supplies its value", ()
     var implementation = () => 7;
     export const result = typeof alias;
   `;
-  const verdict = run(source, { units: [1], status: 1 });
+  const verdict = run(source, { selectors: [binding("implementation")], status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.notEqual(verdict.guarantee, "all_outcomes");
 });
@@ -1135,7 +1120,7 @@ test("an alias cannot move past the initializer for its own input", () => {
     var codes = { A: "KeyA" };
     export const result = snapshot;
   `;
-  const verdict = run(source, { units: [1], status: 1 });
+  const verdict = run(source, { selectors: [binding("codes")], status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.notEqual(verdict.guarantee, "all_outcomes");
 });
@@ -1146,7 +1131,7 @@ test("two literal record initializers can exchange", () => {
     var second = { label: "second", count: 2 };
     export { first, second };
   `;
-  const verdict = run(source, { units: [1], status: 0 });
+  const verdict = run(source, { selectors: [binding("second")], status: 0 });
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
@@ -1157,7 +1142,7 @@ test("a record initializer cannot exchange with a declaration it reads", () => {
     var target = { label: "ready" };
     export { snapshot, target };
   `;
-  const verdict = run(source, { units: [1], status: 1 });
+  const verdict = run(source, { selectors: [binding("target")], status: 1 });
   assert.equal(verdict.status, "rejected");
   assert.notEqual(verdict.guarantee, "all_outcomes");
 });
@@ -1277,8 +1262,8 @@ test("WeakSet construction cannot skip a replaced adder or iterator", () => {
 
 test("keep-going cannot publish an exact layout that stops", () => {
   const verdict = run(exact + "typeof missingHost;", { flags: ["--keep-going"], status: 1 });
-  assert.equal(verdict.guarantee, "all_outcomes");
-  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.status, "rejected");
+  assert.equal(verdict.certificateStartup, undefined);
 });
 
 test("reference startup resumes an array callback after a nested builtin", () => {

@@ -3,14 +3,15 @@ import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { certifyMove, debundle, movedLeaf, stageMove, standardBuiltins } from "../../check_move.mjs";
+import { certifyStartup } from "../../check_move.mjs";
+import { runSpec } from "../../cli_fixture.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "lone_surrogate");
 
 test("strings with isolated surrogates move and keep their exact code units", () => {
-  const out = path.join(process.env.TEST_TMPDIR, "lone-surrogate-split");
-  const verdict = debundle([path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out]);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "high.mjs", "patterns.mjs"]);
+  const { entry, out, verdict } = runSpec("lone_surrogate");
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/high.mjs", "main/patterns.mjs"]);
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
@@ -36,8 +37,13 @@ test("template text with isolated surrogates keeps its exact code units", () => 
     export const tagged = tag\`[\\uD800-\\uDBFF]\${first}\\uDC00\`;
     if (plain[0] !== 3 || plain[1] !== 0xd83d || plain[2] !== 0xde00) throw 1;
     if (tagged[0] !== 5 || tagged[3] !== 1 || tagged[4] !== 0xdc00) throw 2;`;
-  const { entry, operation, out } = stageMove(source, [0, 1, 2, 3, 4, 5], movedLeaf);
-  certifyMove(entry, operation, out, standardBuiltins);
+  const spec = stageSpec(
+    source,
+    ["first", "units", "tag", "plain", "joined", "tagged"].map((name) => binding(name)),
+    { host: { builtins: ["ecmascript"] } }
+  );
+  certifyStartup(specArgs(spec));
+  const { entry, out } = spec;
   const expected = {
     output: "",
     exports: {

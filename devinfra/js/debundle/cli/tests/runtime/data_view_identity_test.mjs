@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { createContext, runInContext } from "node:vm";
-import { movedLeaf, certifyMove, stageMove, standardBuiltins } from "../../check_move.mjs";
+import { certifyStartup } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 async function split(body) {
-  const { entry, operation, out } = stageMove("const convert = Object;\n" + body, [0], movedLeaf);
-  certifyMove(entry, operation, out, standardBuiltins);
-  return [await import(entry), await import(path.join(out, "entry.mjs"))];
+  const spec = stageSpec("const convert = Object;\n" + body, [binding("convert")], {
+    host: { builtins: ["ecmascript"] },
+  });
+  certifyStartup(specArgs(spec));
+  return [await import(spec.entry), await import(path.join(spec.out, "entry.mjs"))];
 }
 
 test("ordinary property identity survives replacement while evaluating later arguments", async () => {

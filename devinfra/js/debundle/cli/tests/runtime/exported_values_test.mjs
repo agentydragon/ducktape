@@ -3,18 +3,20 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { runSpec } from "../../cli_fixture.mjs";
 
-async function split(name, flags = []) {
+async function split(name, { ecmascript = false } = {}) {
   const input = path.join(import.meta.dirname, "../../fixtures", "exported_values", name);
-  const out = path.join(process.env.TEST_TMPDIR, name);
-  const entry = path.join(input, "entry.mjs");
-  const verdict = debundle([...flags, entry, path.join(input, "operations.json"), out]);
-  assert.ok(verdict.modules.includes("helper.mjs"));
+  const options = {
+    ecmascript,
+    ...(name === "provider" ? { chunks: ["collect=collect.mjs"] } : {}),
+  };
+  const { entry, out, verdict } = runSpec(`exported_values/${name}`, options);
+  assert.ok(verdict.modules.includes("main/helper.mjs"));
   await assert.rejects(import(path.join(input, "helper.mjs")), { code: "ERR_MODULE_NOT_FOUND" });
   const emitted = path.join(out, "entry.mjs");
   const entries = [await import(entry), await import(emitted)];
-  const helper = await import(path.join(out, "helper.mjs"));
+  const helper = await import(path.join(out, "main", "helper.mjs"));
   return { helper, entries, emitted };
 }
 
@@ -70,7 +72,7 @@ test("a moved function calls the original default provider", async () => {
 });
 
 test("the moved function saves the method at import but reads .call at invocation", async () => {
-  const { helper, entries } = await split("saved_method", standardBuiltins);
+  const { helper, entries } = await split("saved_method", { ecmascript: true });
   assert.equal(helper.format, entries[1].default);
   for (const { default: format } of entries) {
     assert.equal(format.name, "format");

@@ -4,19 +4,19 @@ import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
-import { certifyMove, stageMove, strictRefusal } from "../../check_move.mjs";
-
-const toolsLeaf = { target: "tools.mjs", importOrder: [], imports: { "entry.mjs": ["tools.mjs"] } };
+import { certifyStartup, strictRefusal } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
 const deployment = { version: 1, profile: "standalone_ecmascript" };
 
-function split(source, units, expected, expectedThrow) {
-  const { entry, operation, out } = stageMove(source, units, toolsLeaf);
+function split(source, selectors, expected, expectedThrow) {
+  const spec = stageSpec(source, selectors, { owner: "tools" });
+  const { entry, out } = spec;
   const config = path.join(path.dirname(entry), "deployment.json");
   writeFileSync(config, JSON.stringify(deployment));
-  const flags = ["--deployment", config];
+  const args = specArgs(spec, ["--deployment", config]);
   if (!expected) {
-    const verdict = strictRefusal([...flags, entry, operation, out]);
+    const verdict = strictRefusal(args);
     if (expectedThrow !== undefined) {
       assert.equal(verdict.reference.end, "threw", JSON.stringify(verdict));
       const observe = "try { await import(process.argv[1]); } catch (value) { console.log(JSON.stringify(value)); }";
@@ -25,9 +25,9 @@ function split(source, units, expected, expectedThrow) {
     }
     return verdict;
   }
-  const verdict = certifyMove(entry, operation, out, flags);
+  const verdict = certifyStartup(args);
   assert.deepEqual(verdict.deployment, deployment);
-  assert.ok(existsSync(path.join(out, "tools.mjs")));
+  assert.ok(existsSync(path.join(out, "main", "tools.mjs")));
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const consumer = "const api = await import(process.argv[1]); console.log(JSON.stringify(api.result));";
     const actual = execFileSync(process.execPath, ["--input-type=module", "-e", consumer, pathToFileURL(file).href]);
@@ -41,7 +41,7 @@ split(
    const label = String.fromCharCode(65 + width);
    if (!Array.isArray(names) || width !== 5 || label !== "F") throw "wrong shape";
    export const result = [names, width, label];`,
-  [0, 1, 2],
+  [binding("names"), binding("width"), binding("label")],
   [["north", "east"], 5, "F"]
 );
 
@@ -51,8 +51,8 @@ function checkObservation(builtin, setup, observation) {
   const source = `const saved = ${builtin};
     ${setup}
     const observed = ${observation};`;
-  split(`${source} if (observed) throw "marked"; export { saved };`, [0], null, "marked");
-  split(`${source} if (!observed) throw "marked"; export const result = [observed];`, [0], [true]);
+  split(`${source} if (observed) throw "marked"; export { saved };`, [binding("saved")], null, "marked");
+  split(`${source} if (!observed) throw "marked"; export const result = [observed];`, [binding("saved")], [true]);
 }
 
 // EvaluateCall and EvaluateNew get the callee before ArgumentListEvaluation.
@@ -122,7 +122,7 @@ await assert.rejects(
   import(`data:text/javascript,${encodeURIComponent(inherited)}`),
   (value) => value === "same String"
 );
-const unresolved = split(inherited, [0], null);
+const unresolved = split(inherited, [binding("saved")], null);
 assert.equal(unresolved.reference.end, "stopped");
 assert.match(unresolved.reference.reason, /primitive String constructor identity/);
 
@@ -133,7 +133,7 @@ split(
    const shadow = local(41);
    if (shadow !== 42 || pi !== 3.141592653589793 || Math.PI !== pi) throw "shadow";
    export const result = [pi, shadow];`,
-  [0],
+  [binding("pi")],
   [Math.PI, 42]
 );
 
@@ -148,15 +148,15 @@ const replaced = `const saved = Array;
   Array = saved;
   if (saved !== Array || saved === fresh || !original || changed || typeof Array !== "function") throw "stale";
   export const result = [original, changed];`;
-split(replaced, [0], [true, false]);
-const refusal = split(replaced, [0, 3], null);
+split(replaced, [binding("saved")], [true, false]);
+const refusal = split(replaced, [binding("saved"), binding("fresh")], null);
 assert.ok(refusal.refusal.scheduleFailure, refusal.reason);
 
 for (const array of ["[]", "Array()", "[1,2].slice(1)", "new Array(3)"]) {
   const source = `const saved = Array; const values = ${array};
     if (values.constructor === saved) throw "same constructor";
     export { values };`;
-  split(source, [0], null, "same constructor");
+  split(source, [binding("saved")], null, "same constructor");
 }
 
 split(
@@ -169,7 +169,7 @@ split(
    saved.prototype.constructor = saved;
    Array = saved;
    export const result = [values.length, [].constructor === Array];`,
-  [0],
+  [binding("saved")],
   [3, true]
 );
 
@@ -178,10 +178,10 @@ split(
 const changeStatic = `const saved = Array; Array.isArray = () => false;
   if (saved.isArray([])) throw "stale method";`;
 runInNewContext(changeStatic);
-assert.equal(split(changeStatic, [0], null).reference.end, "stopped");
+assert.equal(split(changeStatic, [binding("saved")], null).reference.end, "stopped");
 
 // Reaching an unsupported host binding still prevents publication.
-const stopped = split("const first = Math.PI; const outside = globalThis; export { first };", [0], null);
+const stopped = split("const first = Math.PI; const outside = globalThis; export { first };", [binding("first")], null);
 assert.equal(stopped.reference.end, "stopped");
 assert.match(stopped.reason, /globalThis/);
 
@@ -191,7 +191,7 @@ split(
    const answer = apply({ defineProperties(value) { return value + 1; } });
    if (answer !== 3) throw "wrong method";
    export const result = [answer];`,
-  [0],
+  [binding("apply")],
   [3]
 );
 
@@ -204,7 +204,7 @@ await assert.rejects(
   import(`data:text/javascript,${encodeURIComponent(same)}`),
   (error) => error === "same constructor"
 );
-const gated = split(same, [0], null);
+const gated = split(same, [binding("saved")], null);
 assert.equal(gated.reference.end, "stopped");
 assert.deepEqual(gated.reference.unansweredHostRef, { kind: "binding", name: "Object" });
 
@@ -241,7 +241,7 @@ const convert = `const saved = String;
   String = saved;
   if (text !== "42" || current !== "changed" || original !== "false") throw "wrong conversion";
   export const result = [text, current, original, saved(), saved(undefined)];`;
-split(convert, [0], ["42", "changed", "false", "", "undefined"]);
+split(convert, [binding("saved")], ["42", "changed", "false", "", "undefined"]);
 
 // Replacing the method must affect both string and RegExp searches, even
 // after a successful call through the original method.
@@ -255,7 +255,7 @@ split(
    const last = "ab".replace(/ab/g, "y");
    if (first !== "xb" || plain !== "override" || regex !== "override" || last !== "y") throw "stale method";
    export const result = [first, plain, regex, last];`,
-  [0],
+  [binding("saved")],
   ["xb", "override", "override", "y"]
 );
 
@@ -269,7 +269,7 @@ for (const [expression, native, reason] of [
 ]) {
   const source = `const first = 1; export const result = ${expression};`;
   execFileSync(process.execPath, ["--input-type=module", "-e", `${source} if (!(${native})) throw "wrong result";`]);
-  const declined = split(source, [0], null);
+  const declined = split(source, [binding("first")], null);
   assert.equal(declined.reference.end, "stopped");
   assert.match(declined.reference.reason, reason);
 }

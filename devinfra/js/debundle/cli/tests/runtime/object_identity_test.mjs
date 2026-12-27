@@ -2,21 +2,22 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { certifyMove, stageMove, standardBuiltins, strictRefusal } from "../../check_move.mjs";
+import { certifyStartup, strictRefusal } from "../../check_move.mjs";
+import { binding, specArgs, stageSpec } from "./selector_spec.mjs";
 
-const convertLeaf = { target: "convert.mjs", importOrder: [], imports: { "entry.mjs": ["convert.mjs"] } };
+const host = { builtins: ["ecmascript"] };
 
 function check(body, { refusal, expected = {} } = {}) {
-  const { entry, operation, out } = stageMove("const convert = Object;\n" + body, [0], convertLeaf);
-  const native = observeModule(entry);
+  const spec = stageSpec("const convert = Object;\n" + body, [binding("convert")], { owner: "convert", host });
+  const native = observeModule(spec.entry);
   assert.deepEqual(native, { output: "", exports: expected });
   if (refusal) {
-    const verdict = strictRefusal([...standardBuiltins, entry, operation, out]);
+    const verdict = strictRefusal(specArgs(spec));
     assert.equal(verdict.reference.end, "stopped", body);
     assert.equal(verdict.reference.reason, refusal, body);
   } else {
-    certifyMove(entry, operation, out, standardBuiltins);
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), native);
+    certifyStartup(specArgs(spec));
+    assert.deepEqual(observeModule(path.join(spec.out, "entry.mjs")), native);
   }
 }
 

@@ -1,0 +1,4 @@
+imports: [{ chunk: vendor }]
+members:
+  - selector: { binding: { name: early } }
+  - selector: { binding: { name: late } }

@@ -1,0 +1,3 @@
+imports: [{ chunk: collect }]
+members:
+  - selector: { binding: { name: unique } }

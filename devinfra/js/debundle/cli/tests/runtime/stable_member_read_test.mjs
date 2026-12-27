@@ -1,52 +1,57 @@
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import {
-  movedLeaf,
-  certifyMove,
-  refuseSchedule,
-  stageMove,
-  strictRefusal,
-  standardBuiltins,
-} from "../../check_move.mjs";
+import { certifyStartup, strictRefusal } from "../../check_move.mjs";
+import { binding, sourceMatch, specArgs, stageSpec } from "./selector_spec.mjs";
+
+function refuseSchedule(source, selectors, options = {}) {
+  const spec = stageSpec(source, selectors, options);
+  const verdict = strictRefusal(specArgs(spec));
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  return verdict;
+}
 
 test("an opaque call can replace Object.defineProperty before its capture", () => {
   const source = "report(0); var defineProperty = Object.defineProperty;";
-  refuseSchedule(source, [1], movedLeaf, standardBuiltins);
-  refuseSchedule(source, [1], movedLeaf);
+  refuseSchedule(source, [binding("defineProperty")], { host: { builtins: ["ecmascript"] } });
+  refuseSchedule(source, [binding("defineProperty")]);
 });
 
 test("an aliased write cannot cross the capture in either direction", () => {
   const alias = "var receiver = Object;";
   const write = 'receiver["defineProperty"] = () => 7;';
   const capture = "var saved = Object.defineProperty;";
-  for (const [source, units] of [
-    [[alias, write, capture], [2]],
+  for (const [source, selectors] of [
+    [[alias, write, capture], [binding("saved")]],
     [
       [alias, capture, write],
-      [0, 2],
+      [binding("receiver"), sourceMatch(write)],
     ],
   ]) {
-    refuseSchedule(source.join("\n"), units, movedLeaf, standardBuiltins);
+    refuseSchedule(source.join("\n"), selectors, { host: { builtins: ["ecmascript"] } });
   }
 });
 
 test("a refusal elsewhere does not blame a displaced capture", () => {
   // The second call passes the capture too, but it first fails to pass the first call.
   const source = "const saved = Math.min; report(0); report(1);";
-  const { reason, refusal } = refuseSchedule(source, [2], movedLeaf, standardBuiltins);
+  const { reason, refusal } = refuseSchedule(source, [sourceMatch("report(1);")], {
+    host: { builtins: ["ecmascript"] },
+  });
   assert.doesNotMatch(reason, /Math\.min/, JSON.stringify(refusal));
 });
 
 test("a literal initializer can cross the capture", async () => {
   const source = "const marker = 1; var saved = Object.defineProperty; export { marker, saved };";
-  const { entry, operation, out } = stageMove(source, [1], movedLeaf);
-  strictRefusal([entry, operation, out + "-unpromised"]);
-  certifyMove(entry, operation, out, standardBuiltins);
-  const split = await import(path.join(out, "moved.mjs"));
+  const spec = stageSpec(source, [binding("saved")], { host: { builtins: ["ecmascript"] } });
+  const { entry, out } = spec;
+  const unpromised = stageSpec(source, [binding("saved")], { host: { builtins: [] } });
+  strictRefusal(specArgs(unpromised, [], unpromised.out + "-unpromised"));
+  certifyStartup(specArgs(spec));
+  const split = await import(path.join(out, "main", "moved.mjs"));
   assert.equal(split.saved, Object.defineProperty);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const api = await import(file);
@@ -57,7 +62,9 @@ test("a literal initializer can cross the capture", async () => {
 
 test("the stable Object.defineProperty read promise does not make calls pure", () => {
   const source = 'const target = {}; report(target); Object.defineProperty(target, "key", { value: 1 });';
-  refuseSchedule(source, [0, 2], movedLeaf, standardBuiltins);
+  refuseSchedule(source, [binding("target"), sourceMatch('Object.defineProperty(target, "key", { value: 1 });')], {
+    host: { builtins: ["ecmascript"] },
+  });
 });
 
 test("without the promise, an accessor makes the property read observably reorderable", () => {
@@ -98,26 +105,25 @@ const refused = {
 
 for (const [name, record] of Object.entries(refused)) {
   test(`refuse a member read after ${name}`, () => {
-    const units = name.startsWith("a write") ? [1, 3] : [1, 2];
-    refuseSchedule(`report(0); ${record} ${read}`, units, movedLeaf);
+    refuseSchedule(`report(0); ${record} ${read}`, [binding("sizes"), binding("chosen")]);
   });
 }
 
 test("refuse a missing property read after a call that can extend the prototype", () => {
   const source = `report(0); var sizes = { small: 1 }; ${read}`;
-  refuseSchedule(source, [1, 2], movedLeaf, standardBuiltins);
+  refuseSchedule(source, [binding("sizes"), binding("chosen")], { host: { builtins: ["ecmascript"] } });
 });
 
 test("standard built-ins cannot hide an own field or a custom prototype", () => {
   for (const fields of ["small: 1, get large() { throw 1; }", "small: 1, __proto__: { get large() { throw 1; } }"]) {
     const source = `report(0); var sizes = { ${fields} }; ${read}`;
-    refuseSchedule(source, [1, 2], movedLeaf, standardBuiltins);
+    refuseSchedule(source, [binding("sizes"), binding("chosen")], { host: { builtins: ["ecmascript"] } });
   }
 });
 
 test("refuse a getter record ahead of a host call", () => {
   const source = `report(0); var sizes = { get large() { report(1); return 2; } }; ${read}`;
-  refuseSchedule(source, [1, 2], movedLeaf);
+  refuseSchedule(source, [binding("sizes"), binding("chosen")]);
 });
 
 // `SIDE_RESIZING_THRESHOLD = 2 * DEFAULT_TRANSFORM_HANDLE_SPACING`: the
@@ -125,39 +131,36 @@ test("refuse a getter record ahead of a host call", () => {
 const scaled = "var threshold = 2 * spacing; export { threshold };";
 
 test("move Number arithmetic when a retained read projects in only one schedule", () => {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "align-prefix-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const operation = path.join(tmp, "move.json");
-  const out = path.join(tmp, "out");
-  writeFileSync(
-    entry,
-    [
-      'const options = { label: "short" };',
-      "const label = options.label;",
-      "const angle = Math.PI;",
-      "const spacing = 3;",
-      "const threshold = 2 * spacing;",
-      "export { angle, label, threshold };",
-    ].join("\n")
+  const source = [
+    'const options = { label: "short" };',
+    "const label = options.label;",
+    "const angle = Math.PI;",
+    "const spacing = 3;",
+    "const threshold = 2 * spacing;",
+    "export { angle, label, threshold };",
+  ].join("\n");
+  const spec = stageSpec(
+    source,
+    ["options", "angle", "spacing", "threshold"].map((name) => binding(name)),
+    {
+      owner: "constants",
+      host: { builtins: ["ecmascript"] },
+    }
   );
-  writeFileSync(
-    operation,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "constants.mjs",
-        units: [0, 2, 3, 4],
-        importOrder: [],
-        imports: { "entry.mjs": ["constants.mjs"] },
-      },
-    ])
+  const { entry, out } = spec;
+  const unpromised = stageSpec(
+    source,
+    ["options", "angle", "spacing", "threshold"].map((name) => binding(name)),
+    {
+      owner: "constants",
+    }
   );
-  strictRefusal([entry, operation, out + "-unpromised"]);
-  certifyMove(entry, operation, out, standardBuiltins);
+  strictRefusal(specArgs(unpromised, [], unpromised.out + "-unpromised"));
+  certifyStartup(specArgs(spec));
   const expected = { output: "", exports: { angle: Math.PI, label: "short", threshold: 6 } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
-  assert.deepEqual(observeModule(path.join(out, "constants.mjs")), {
+  assert.deepEqual(observeModule(path.join(out, "main", "constants.mjs")), {
     output: "",
     exports: { options: { label: "short" }, angle: Math.PI, threshold: 6 },
   });
@@ -168,49 +171,60 @@ test("refuse moving arithmetic before a getter that changes its supplier", () =>
     const options = { get label() { spacing = 7; return "short"; } };
     const label = options.label; const angle = Math.PI;
     const threshold = 2 * spacing; export { label, angle, threshold };`;
-  const { entry, operation, out } = stageMove(source, [0, 1, 3, 4], movedLeaf);
+  const spec = stageSpec(
+    source,
+    ["spacing", "options", "angle", "threshold"].map((name) => binding(name)),
+    {
+      host: { builtins: ["ecmascript"] },
+    }
+  );
+  const { entry } = spec;
   assert.deepEqual(observeModule(entry), { output: "", exports: { label: "short", angle: Math.PI, threshold: 14 } });
-  strictRefusal([...standardBuiltins, entry, operation, out]);
+  strictRefusal(specArgs(spec));
 });
 
 test("refuse moving arithmetic ahead of its supplier even with a stable read", () => {
   const source = `const spacing = 3; const angle = Math.PI;
     const threshold = 2 * spacing; export { angle, threshold };`;
-  const { entry, operation, out } = stageMove(source, [1, 2], movedLeaf);
+  const spec = stageSpec(source, [binding("angle"), binding("threshold")], { host: { builtins: ["ecmascript"] } });
+  const { entry } = spec;
   assert.deepEqual(observeModule(entry), { output: "", exports: { angle: Math.PI, threshold: 6 } });
-  strictRefusal([...standardBuiltins, entry, operation, out]);
+  strictRefusal(specArgs(spec));
 });
 
 // `2 * {}` calls `valueOf`, which the host may change.
 test("refuse arithmetic over an object operand", () => {
-  refuseSchedule(`report(0); var spacing = {}; ${scaled}`, [1, 2], movedLeaf);
+  refuseSchedule(`report(0); var spacing = {}; ${scaled}`, [binding("spacing"), binding("threshold")]);
 });
 
-for (const [name, source, units] of [
-  ["a late const", 'report(0); const key = `[${prefix}]`; const prefix = "item"; export { key };', [1, 2]],
+for (const [name, source, selectors] of [
+  ["a late const", 'report(0); const key = `[${prefix}]`; const prefix = "item"; export { key };', ["key", "prefix"]],
   [
     "a binding that a crossed call reassigns",
     'let prefix = "item"; function rename() { prefix = "other"; } rename(); const key = `[${prefix}]`; export { key };',
-    [0, 1, 3],
+    ["prefix", "rename", "key"],
   ],
-  ["object coercion", "report(0); const prefix = {}; const key = `[${prefix}]`; export { key };", [1, 2]],
+  ["object coercion", "report(0); const prefix = {}; const key = `[${prefix}]`; export { key };", ["prefix", "key"]],
 ]) {
   test(`refuse a template over ${name}`, () => {
-    refuseSchedule(source, units, movedLeaf);
+    refuseSchedule(
+      source,
+      selectors.map((name) => binding(name))
+    );
   });
 }
 
-const ecmascript = standardBuiltins;
+const ecmascript = { host: { builtins: ["ecmascript"] } };
 
 test("refuse a membership branch when the key could be present", () => {
   for (const [record, intervening, args] of [
-    ["{}", "", []],
+    ["{}", "", {}],
     ["{ __proto__: { key: 1 } }", "", ecmascript],
     ["{}", "publish(props);", ecmascript],
     ["{ key: undefined }", "", ecmascript],
   ]) {
     const source = `report(0); var props = ${record}; ${intervening}
       var chosen = "key" in props ? fail() : 7; export { chosen };`;
-    refuseSchedule(source, [1, intervening ? 3 : 2], movedLeaf, args);
+    refuseSchedule(source, [binding("props"), binding("chosen")], args);
   }
 });
