@@ -28,7 +28,15 @@ message Source {
     ActionsSource actions = 1;
     GitHubSource github = 2;
     ThreadSource threads = 3;
+    SessionSource session = 4;
   }
+}
+
+// Watch one other Session. The sessions provider sends the current Dispatcher Session
+// as protobuf JSON, then coalesced snapshots on meaningful SessionStatus changes.
+message SessionSource {
+  // Canonical nonzero UUID, distinct from the receiving Session.
+  string session_id = 1;
 }
 
 // Follow posts and edits by other participants, in revision log order.

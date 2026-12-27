@@ -76,6 +76,8 @@ source. Diagrams shrink to the message width and viewport height, never below 60
 
 ## Notification diagnostics
 
+Session subscriptions show the watched Session ID and Dispatcher decision. The Dispatcher handles
+them internally, so the drawer skips the external provider pickup indicator.
 Subscription details show shared GitHub refresh state by category. Pull requests include separate rows for conversation comments and inline review comments, so an error or retry in one read does not hide the state of the other.
 
 ## Service responses

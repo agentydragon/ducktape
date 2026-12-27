@@ -15,7 +15,7 @@ Use the last subscription version as the list cursor. The caller-chosen creation
 to the Session. Repeating a creation request with the same key returns the original subscription
 even after cancellation. Cancelling a watch preserves the Action and earlier inbox entries.
 
-Subscription creation and views use a `source` that is a oneof: `actions` or `github`. The common envelope
+Subscription creation and views use a `source` that is a oneof with `actions`, `github`, `threads` or `session`. The common envelope
 owns session, idempotency, and lifetime. Actions owns its request ID and starting sequence.
 The CLI accepts this JSON with `notifications subscribe create --request-file`:
 
@@ -43,6 +43,14 @@ event can match multiple subscriptions. Payload content remains provider-defined
   "subscriptionIds": ["ecf2527e-12cc-4506-b21c-7f82669466ce"]
 }
 ```
+
+For Session status, use `"source": {"session": {"sessionId": "WATCHED_SESSION_ID"}}`. The outer
+`sessionId` selects a different receiving inbox. Both creation and renewal require inbox ownership
+and read access to the watched Session. The internal `sessions` provider rechecks the recipient's
+read access before delivery. The usual decision entry precedes the first snapshot. Snapshot payload
+bytes contain a protobuf JSON [Dispatcher Session](../../controlplane/session_dispatcher/api/session_dispatcher.proto).
+The [status comparison](../../controlplane/session_dispatcher/README.md#session-status-subscriptions)
+coalesces updates and excludes clock changes. No History or SessionSpec is included.
 
 An Action cancellation's `actor` is attribution: `account` retains a ServiceAccount namespace and
 name, `identity` retains an Identity name and UID, and `issuer` plus `subject` identifies an operator.
@@ -76,7 +84,7 @@ positive after a base change: rejecting it and polling does not guarantee a sett
 Neither those refs nor elapsed time
 proves a fresh conflict calculation. Read current state before acting on either kind of notice.
 
-A `source` with neither field set is rejected as `INVALID_ARGUMENT`. A service without the GitHub App refuses
+A `source` with no provider set is rejected as `INVALID_ARGUMENT`. A service without the GitHub App refuses
 a `github` source with `PERMISSION_DENIED`; no route lists enabled providers. Mailbox cursors,
 acknowledgement, and runner notices remain provider-neutral.
 
