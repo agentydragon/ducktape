@@ -191,13 +191,22 @@ const lodashReference = [
   "--reference-string-compilation",
   ...lodashAbsent.flatMap((key) => ["--reference-absent-global", key]),
 ];
-const flags = { lodash: lodashReference, zod: zodReference }[library] ?? [];
+const equivalence = process.argv.includes("--equivalence-only");
+const flags = equivalence ? ["--equivalence-only"] : ({ lodash: lodashReference, zod: zodReference }[library] ?? []);
+const started = performance.now();
 const verdict = runSplit(flags, spec, input, out, { renames: library !== "zod" });
-assert.equal(verdict.status, library === "lodash" ? "rejected" : "accepted", verdict.reason);
-assert.equal(verdict.mode, "certified_startup");
+const splitMs = Math.round(performance.now() - started);
+console.log(
+  "REAL_SPLIT",
+  JSON.stringify({ library, splitMs, status: verdict.status, mode: verdict.mode, reason: verdict.reason })
+);
+assert.equal(verdict.status, !equivalence && library === "lodash" ? "rejected" : "accepted", verdict.reason);
+assert.equal(verdict.mode, equivalence ? "equivalence_only" : "certified_startup");
 assert.equal(verdict.guarantee, "all_outcomes");
 let emitted = out;
-if (library === "lodash") {
+if (equivalence) {
+  assert.equal(verdict.certificateStartup, undefined);
+} else if (library === "lodash") {
   // Builtin function source is implementation-defined. The reference world
   // cannot supply it; even an exact movement proof must leave no output.
   assert.equal(verdict.reference.end, "stopped");
@@ -271,13 +280,15 @@ if (library === "semver") {
   assert.deepEqual(expected, ["1.0.0-beta.2", "1.4.0", true, false]);
   assert.deepEqual(checkRanges(graph.api), expected);
 }
-if (library === "zod") {
+if (library === "zod" && !equivalence) {
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.referenceErrorRealm, "node");
   assert.equal(verdict.referenceStringCompilation, true);
   assert.deepEqual(verdict.referenceFreshGlobals, freshGlobals);
   assert.deepEqual(verdict.referenceAbsentGlobals, ["navigator"]);
+}
 
+if (library === "zod") {
   const original = await entryGraph(input, { observe });
   // Compare plain results across realms without requiring shared prototypes.
   const expected = structuredClone(zodSmoke(original.api));
@@ -324,3 +335,7 @@ if (library === "zod") {
 }
 // Also exercise ordinary Node ESM, separately from the isolated host promises.
 assert.deepEqual(await smoke(library, entry), baseline);
+console.log(
+  "REAL_SPLIT",
+  JSON.stringify({ library, loaded: graph.modules.size, smoke: true, preview: emitted !== out })
+);
