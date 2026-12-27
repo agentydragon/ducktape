@@ -31,7 +31,8 @@ class EnvironmentControlClient:
         channel_credentials: grpc.ChannelCredentials | None = None,
         server_name: str | None = None,
     ) -> None:
-        # A template of `{namespace}`: `sessions.{namespace}.svc:8080`.
+        if "{namespace}" in control_target or (host_target and "{namespace}" in host_target):
+            raise ValueError("configure a resolved Runtime proxy endpoint")
         self.control_target = control_target
         self.host_target = host_target or control_target
         self.request_timeout_s = request_timeout_s
@@ -44,7 +45,17 @@ class EnvironmentControlClient:
     def _metadata(
         self, destination: SandboxDestination, expected_incarnation_uid: str | None = None
     ) -> tuple[tuple[str, str], ...]:
-        metadata = ((ENVIRONMENT_UID_HEADER, destination.target.uid),)
+        target = destination.target
+        if not target.name or not target.uid:
+            raise ValueError("an exact Environment name and UID are required")
+        legacy = target.namespace or destination.HasField("owner")
+        if legacy and (
+            not target.namespace
+            or destination.owner.namespace != target.namespace
+            or destination.owner.name != target.name
+        ):
+            raise ValueError("inconsistent legacy Environment destination")
+        metadata = ((ENVIRONMENT_UID_HEADER, target.uid),)
         if expected_incarnation_uid is not None:
             return (*metadata, (INCARNATION_UID_HEADER, expected_incarnation_uid))
         return metadata
@@ -95,9 +106,7 @@ class EnvironmentControlClient:
         expected_incarnation_uid: str | None,
     ) -> T:
         async with dial(
-            (target or self.control_target).format(namespace=destination.target.namespace),
-            channel_credentials=self.channel_credentials,
-            server_name=self.server_name,
+            target or self.control_target, channel_credentials=self.channel_credentials, server_name=self.server_name
         ) as channel:
             return await call_unary(
                 bind_call(channel),
@@ -111,9 +120,7 @@ class EnvironmentControlClient:
     ) -> list[harness_host_pb2.Session]:
         """Read live Session-host inventory through the Runtime gateway, fenced to this Sandbox identity."""
         async with dial(
-            self.host_target.format(namespace=destination.target.namespace),
-            channel_credentials=self.channel_credentials,
-            server_name=self.server_name,
+            self.host_target, channel_credentials=self.channel_credentials, server_name=self.server_name
         ) as channel:
             host: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(channel)
             request = harness_host_pb2.ListSessionsRequest()

@@ -18,14 +18,14 @@ func TestRuntimeFactsPreserveDirectSnapshot(t *testing.T) {
 	facts, err := runtimeFactsFromProto(&environmentruntimestatepb.EnvironmentRuntimeFacts{
 		QuiesceStage: sessionpb.QuiesceStage_QUIESCE_STAGE_FLUSHING,
 		IdleSince:    timestamppb.New(idle), SetupsRunning: true,
-		AutosuspendBlockers: []*environmentlifecyclepb.AutosuspendBlocker{{Reason: "ActiveTurn", SessionId: &sessionID}, {Reason: "Bootstrap"}},
+		AutosuspendBlockers: []*environmentlifecyclepb.AutosuspendBlocker{{Reason: "ActiveTurn", SessionId: &sessionID}, {Reason: "Admission"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := EnvironmentRuntimeFacts{
 		Stage: QuiesceFlushing, IdleSince: &idle, SetupsRunning: true,
-		AutosuspendBlockers: []environmentapi.AutosuspendBlocker{{Reason: environmentapi.AutosuspendBlockerActiveTurn, SessionID: &sessionID}, {Reason: "Bootstrap"}},
+		AutosuspendBlockers: []environmentapi.AutosuspendBlocker{{Reason: environmentapi.AutosuspendBlockerActiveTurn, SessionID: &sessionID}, {Reason: environmentapi.AutosuspendBlockerAdmission}},
 	}
 	if !reflect.DeepEqual(facts, want) {
 		t.Fatalf("facts = %+v, want %+v", facts, want)
@@ -41,9 +41,10 @@ func TestRuntimeFactsRejectMalformedSnapshots(t *testing.T) {
 	for name, invalid := range map[string]*environmentruntimestatepb.EnvironmentRuntimeFacts{
 		"unknown quiesce stage":          {QuiesceStage: sessionpb.QuiesceStage(99)},
 		"invalid timestamp":              {IdleSince: &timestamppb.Timestamp{Nanos: -1}},
+		"retired blocker":                {AutosuspendBlockers: []*environmentlifecyclepb.AutosuspendBlocker{{Reason: "Bootstrap"}}},
 		"unknown blocker":                {AutosuspendBlockers: []*environmentlifecyclepb.AutosuspendBlocker{{Reason: "FutureReason"}}},
 		"missing session ID":             {AutosuspendBlockers: []*environmentlifecyclepb.AutosuspendBlocker{{Reason: "ActiveTurn"}}},
-		"global blocker with session ID": {AutosuspendBlockers: []*environmentlifecyclepb.AutosuspendBlocker{{Reason: "Bootstrap", SessionId: &sessionID}}},
+		"global blocker with session ID": {AutosuspendBlockers: []*environmentlifecyclepb.AutosuspendBlocker{{Reason: "Admission", SessionId: &sessionID}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := runtimeFactsFromProto(invalid); err == nil {

@@ -6,8 +6,8 @@ js_test(
     data = [
         "//devinfra/js/debundle/cli:native_js_fixtures",
         "//devinfra/js/debundle/corejs",
-        "//devinfra/js/debundle/frontend:parser",
-        "//devinfra/js/debundle/frontend:scope_metadata",
+        "//devinfra/js/debundle/estree/acorn:parser",
+        "//devinfra/js/debundle/estree/acorn:scope_metadata",
         "//devinfra/js/debundle/integration/kanban:web_ui",
         "//devinfra/js/debundle/integration/library_splits:prepare",
     ],

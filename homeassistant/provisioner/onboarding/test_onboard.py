@@ -33,7 +33,7 @@ def settings(endpoint: HomeAssistantEndpoint) -> Settings:
             trusted_proxies=["127.0.0.1/32"],
             login_attempts_threshold=-1,
             ip_ban_enabled=True,
-            ssl_profile="modern",
+            ssl_profile="intermediate_v6",
             use_x_frame_options=True,
         ),
         core_config=CoreConfig(time_zone="Etc/GMT+5"),
@@ -191,6 +191,27 @@ async def test_configure_http_is_idempotent(monkeypatch, home_assistant_client, 
     await configure_http(home_assistant_client, settings.http_config, settings.owner_username, "secret-password")
 
     assert calls == [{"type": "http/config"}]
+
+
+async def test_configure_http_leaves_omitted_profile_to_ha(monkeypatch, home_assistant_client, settings):
+    config = HttpConfig.model_validate(settings.http_config.model_dump(exclude={"ssl_profile"}))
+    stable: dict[str, object] = {"server_port": 8123}
+    calls: list[str] = []
+
+    async def fake_websocket_command(message):
+        calls.append(message["type"])
+        if message["type"] == "http/config":
+            return {"stable": stable, "pending": None, "active_config_type": "stable"}
+        assert message["type"] == "http/config/configure"
+        assert "ssl_profile" not in message["config"]
+        stable.update(message["config"], ssl_profile="intermediate_v6", ssl_peer_certificate_remote=False)
+        return {"restart": False}
+
+    monkeypatch.setattr(home_assistant_client, "websocket_command", fake_websocket_command)
+    await configure_http(home_assistant_client, config, settings.owner_username, "secret-password")
+    await configure_http(home_assistant_client, config, settings.owner_username, "secret-password")
+
+    assert calls == ["http/config", "http/config/configure", "http/config"]
 
 
 async def test_configure_http_restarts_and_promotes(monkeypatch, home_assistant_client, settings):

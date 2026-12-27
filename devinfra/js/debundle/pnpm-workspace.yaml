@@ -1,5 +1,4 @@
 packages:
-  - frontend
   - integration/library_splits
 
 allowBuilds: {}

@@ -85,6 +85,37 @@ test("each iteration captures its own loop and body cells", () => {
   );
 });
 
+for (const kind of ["const", "let"]) {
+  test(`top-level for-in captures each ${kind} key separately and preserves the outer binding`, () => {
+    check(
+      `const key = "outer";
+       const readers = [];
+       const src = { a: 1, b: 2 };
+       for (${kind} key in src) readers.push(() => key);
+       export const result = [readers[0](), readers[1](), key];`,
+      [0],
+      { result: ["a", "b", "outer"] }
+    );
+  });
+
+  test(`the ${kind} head shadows the outer name while evaluating the for-in source`, () => {
+    const args = stage(`const key = { a: 1 }; for (${kind} key in key) {} export { key };`, [0]);
+    assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
+    assert.equal(strictRefusal(args).reference.cause, "engine_error");
+  });
+}
+
+test("a for-in key can be reassigned only with a mutable binding", () => {
+  const source = (kind) => `const src = { a: 1 };
+    let seen = "";
+    for (${kind} key in src) { key = "changed"; seen = key; }
+    export { seen };`;
+  check(source("let"), [0], { seen: "changed" });
+  const args = stage(source("const"), [0]);
+  assert.deepEqual(observeModule(args[0]), { output: "", error: "TypeError" });
+  assert.equal(strictRefusal(args).reference.cause, "engine_error");
+});
+
 test("a closure invoked before the local declaration cannot read the outer binding", () => {
   const args = stage("const n = 7; { const read = () => n; { read(); } let n = 1; } export { n };", [0]);
   assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });

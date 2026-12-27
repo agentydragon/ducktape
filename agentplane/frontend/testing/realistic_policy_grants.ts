@@ -324,15 +324,7 @@ export function realisticPolicyGrants(): {
       identity: { namespace, name: "ready-sandbox-coder-grant", uid: "binding-ready-coder" },
       subjectIdentityUid: "identity-coder",
       generation: "1",
-      ownerReferences: [
-        {
-          apiVersion: "agentplane.allegedly.works/v1alpha1",
-          kind: "Sandbox",
-          name: "ready-sandbox",
-          uid: "0f9c1d2e-0000-4000-8000-00000000a1b2",
-          controller: false,
-        },
-      ],
+      environmentOwner: { uid: "0f9c1d2e-0000-4000-8000-00000000a1b2" },
       spec: {
         subject: { identity: { uid: "identity-coder" } },
         policySetRefs: [{ uid: "set-github-agent" }, { uid: "set-rerun-failed-jobs" }],

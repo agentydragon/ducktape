@@ -321,7 +321,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
-				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
+				Target: &identitypb.EnvironmentTarget{Name: f.environment.Name, Uid: string(f.environment.UID)},
 			},
 			SessionId: "test-runner-exec-session",
 		},
@@ -385,7 +385,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) {
 	f := newEnvironmentFixture(t)
 	identity := &environmentreader.Identity{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}
-	c := &runtimeConnection{identity: identity, podUID: string(f.pod.UID), bootID: "boot", ended: make(chan struct{}), destination: runtimeDestination{identity: identity, podUID: string(f.pod.UID), peerURI: "test-peer", target: "localhost:9090"}}
+	c := &runtimeConnection{identity: identity, podUID: string(f.pod.UID), bootID: "boot", ended: make(chan struct{}), destination: runtimeDestination{identity: identity, podUID: string(f.pod.UID), peerURI: "spiffe://agentplane/" + f.namespace + "/" + f.environment.Name + "/test-peer", target: "localhost:9090"}}
 	gateway := assignedGateway(t, c)
 	server := &executorServer{server: gateway}
 	scope := &executorpb.ExecutionScope{
@@ -411,12 +411,19 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		t.Fatalf("unbound open used stale Runtime holder: %v", err)
 	}
 	c.bootID = "boot"
-	if _, connection, stop, err := server.executionConnection(t.Context(), unbound, true); err != nil {
-		t.Fatalf("unbound open did not resolve current Runtime: %v", err)
-	} else {
+	for _, destination := range []*identitypb.SandboxDestination{
+		scope.Destination,
+		{Target: &identitypb.EnvironmentTarget{Name: identity.Name, Uid: identity.Uid}},
+		{Target: &identitypb.EnvironmentTarget{Uid: identity.Uid}},
+	} {
+		unbound.Destination = destination
+		_, connection, stop, err := server.executionConnection(t.Context(), unbound, true)
+		if err != nil {
+			t.Fatalf("unbound open for %v did not resolve current Runtime: %v", destination, err)
+		}
 		stop()
-		if connection.podUID != string(f.pod.UID) {
-			t.Fatalf("bound stale Runtime: %q", connection.podUID)
+		if connection != c {
+			t.Fatalf("bound wrong Runtime for %v", destination)
 		}
 	}
 	_, _, _, err = server.executionConnection(t.Context(), scope, false)
@@ -440,6 +447,17 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 		code     codes.Code
 	}{
 		{name: "invalid scope", scope: &executorpb.ExecutionScope{Destination: scope.Destination, SessionId: scope.SessionId}, code: codes.InvalidArgument},
+		{name: "wrong name", scope: &executorpb.ExecutionScope{
+			Destination:            &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "another", Uid: identity.Uid}},
+			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, SessionId: scope.SessionId,
+		}, code: codes.InvalidArgument},
+		{name: "wrong legacy namespace", scope: &executorpb.ExecutionScope{
+			Destination: &identitypb.SandboxDestination{
+				Target: &identitypb.EnvironmentTarget{Namespace: "other", Name: identity.Name, Uid: identity.Uid},
+				Owner:  &identitypb.ServiceAccount{Namespace: "other", Name: identity.Name},
+			},
+			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, SessionId: scope.SessionId,
+		}, code: codes.InvalidArgument},
 		{name: "foreign Sandbox", scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
 				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: "another-sandbox"}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},

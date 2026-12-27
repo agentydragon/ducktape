@@ -38,34 +38,48 @@ def deleteProp? (base key : Val) : Search (Run s (fun w => (deleteProp base key 
 abbrev Invoke (n : Nat) := ∀ (s : Probe) (f this : Val) (args : List Val),
   Search (Symbolic s (fun w _ => (Machine.call n f this args : M w Val)))
 
-private def readDescriptor? (n : Nat) (call : Invoke n) (base : Val) (p : Option Property) :
-    Search (Run s (fun w => (match p with
-      | none => pure .undef
-      | some (.data v ..) => pure v
-      | some (.accessor .undef ..) => pure .undef
-      | some (.accessor getter ..) => Machine.call n getter base []
-      | some .unobserved => unknown "unobserved own property"
-      | some (.named key ..) => do return .str ((← getState).display.render key) : M w Val))) :=
-  match p with
+private def lookupRun {a : Addr} {k : PropertyKey} (info : Lookup s a k) :
+    Run s (fun w => (lookupProp a k : M w (Option Property))) :=
+  ⟨info.reads, [], .ok info.descriptor, fun _ t _ agree => ⟨trivial, fun _ => (info.correct t agree).2⟩⟩
+
+/-- Keep the continuation separate until the proxy guard has used the same
+lookup evidence. This lets the caller add the path to the footprint once. -/
+private structure AfterLookup {a : Addr} {k : PropertyKey} (info : Lookup s a k)
+    {α : Type} (m : ∀ w, M w α) where
+  action : ∀ w, M w α
+  run : Search (Run s action)
+  same : ∀ w (t : State w), lookupProp a k t = .ok info.descriptor t → m w t = action w t
+
+private def composeLookup {a : Addr} {k : PropertyKey} (info : Lookup s a k)
+    {α : Type} {g : ∀ w, Option Property → M w α}
+    (next : ∀ p, Search (Run s (fun w => g w p))) :
+    AfterLookup info (fun w => lookupProp a k >>= g w) :=
+  ⟨_, next info.descriptor, fun w t found => by rw [M.bind_apply, found]⟩
+
+private def ordinaryRead? (n : Nat) (call : Invoke n) {a : Addr} {k : PropertyKey} (info : Lookup s a k) :
+    AfterLookup info (fun w => (getOrdinaryFromWith (fun x => x) (Machine.call n) a (.obj a) k : M w Val)) := by
+  unfold getOrdinaryFromWith
+  refine composeLookup info (fun p => ?_)
+  exact match p with
   | none => return .ret Val.undef
   | some (.data v ..) => return .ret v
   | some (.accessor getter ..) =>
     match getter with
     | .undef => return .ret Val.undef
-    | .obj a => do return (← call s (.obj a) base []).run
+    | .obj f => do return (← call s (.obj f) (.obj a) []).run
     | _ => failure
   | _ => failure
 
 /-- A getter runs with the original receiver, including for an inherited property. -/
 private def getFromLookup? (n : Nat) (call : Invoke n) {a : Addr} {k : PropertyKey} (lookup : Lookup s a k) :
     Search (Run s (fun w => (getFrom (Machine.call n) a (.obj a) k : M w Val))) := do
-  let read ← readDescriptor? n call (.obj a) lookup.descriptor
+  let step := ordinaryRead? n call lookup
+  let read ← step.run
   return ⟨merge lookup.reads read.reads, read.edits, read.outcome, fun w t region agree => by
     have info := lookup.correct t (agree.mono fun _ mem => mem_merge.mpr (.inl mem))
     have body := read.runs w t region (agree.mono fun _ mem => mem_merge.mpr (.inr mem))
     refine ⟨body.1, fun host => ?_⟩
-    rw [getFrom_of_noProxy _ _ info.1]
-    simp only [getOrdinaryFromWith, M.bind_apply, info.2]
+    rw [getFrom_of_noProxy _ _ info.1, step.same w t info.2]
     exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
 
 private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
@@ -74,12 +88,46 @@ private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
 
 /-- Full ordinary lookup after the symbolic own-property fast path. -/
 def readProperty? (n : Nat) (call : Invoke n) (a : Addr) (key : Val) :
-    Search (Run s (fun w => (getProp (Machine.call n) (.obj a) key : M w Val))) := do
-  (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k =>
-    getFrom? n call a k
+    Search (Run s (fun w => (getProp (Machine.call n) (.obj a) key : M w Val))) := by
+  simp only [getProp, getPropWith]
+  refine compose (Run.ofBlind fun _ => blind_lift _) (fun k {_} => ?_)
+  exact getFrom? n call a k
 
-/-- A fresh property write depends on the absence of a descriptor on every
-object in the chain. In particular, it cannot skip an inherited setter. -/
+private def createOnReceiver (n : Nat) {a : Addr} {o : Obj} (name : String) (v : Val)
+    (found : s.objAt a = some o) (field : o.props.lookup (.str name) = none)
+    (own : a.region ≠ 0) (plain : o.proxy = none) (ordinary : o.array = false)
+    (view : o.integerView = none) (extensible : o.extensible = true) :
+    Run s (fun w => (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome)) :=
+  let f := Obj.withWrite (Obj.replaceData name v true true)
+  ⟨[.object a], [.replace a (f o)], .ok .applied, fun w t _ agree => by
+    have here := (agree.object (a := a) (by simp)).trans ((s.state_objAt a).trans found)
+    refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
+    rw [setOnReceiverWithOutcome_fresh name v _ here plain ordinary view extensible field]
+    rw [M.bind_apply, writeObj_of_region own, modifyObj_at here]
+    rfl⟩
+
+/-- Only a complete miss can create a property. Refuse every inherited
+descriptor, including a setter, before examining the receiver write. -/
+private def freshOutcome? (n : Nat) {a : Addr} (name : String) (v : Val) (info : Lookup s a (.str name))
+    (nonIndex : (integerIndex (.str name)).isCanonical = false)
+    (create : Run s (fun w => (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome))) :
+    AfterLookup info (fun w => (ordinarySetOutcome (Machine.call n) a (.obj a) (.str name) v
+      (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v) : M w SetOutcome)) := by
+  unfold ordinarySetOutcome
+  refine composeLookup info (fun p => ?_)
+  cases p with
+  | some => exact failure
+  | none =>
+    let missing : Run s (fun w => (inspectMissingIntegerIndex a (.str name) : M w (Option Addr))) :=
+      ⟨[], [], .ok none, fun _ _ _ _ => ⟨trivial, fun _ => by
+        simp [inspectMissingIntegerIndex, missingIntegerIndexOwner, nonIndex]; rfl⟩⟩
+    refine missing.bind (fun owner => ?_)
+    cases owner with
+    | none => exact pure create
+    | some => exact failure
+
+/-- Keep the own-data fast path. On a miss, use the same chain evidence for
+proxy exclusion and OrdinarySet so the search only pays for one walk. -/
 def setProperty? (n : Nat) (base key v : Val) :
     Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
   match base, key with
@@ -91,18 +139,24 @@ def setProperty? (n : Nat) (base key v : Val) :
         if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
             o.integerView = none ∧ o.extensible = true ∧ (integerIndex (.str name)).isCanonical = false then do
           let result ← lookup? s a (.str name)
-          if absent : result.descriptor = none then
-            let f := Obj.withWrite (Obj.replaceData name v true true)
-            return ⟨merge result.reads [.object a], [.replace a (f o)], .ok (), fun w t _ agree => by
-              obtain ⟨rfl, own, plain, ordinary, view, extensible, nonIndex⟩ := ok
-              have here := (agree.object (a := a) (mem_merge.mpr (.inr (by simp)))).trans ((s.state_objAt a).trans found)
-              have miss := (result.correct t (agree.mono fun _ mem => mem_merge.mpr (.inl mem))).2
-              rw [absent] at miss
-              refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
-              rw [setProp_fresh name v _ here plain ordinary view extensible field nonIndex miss,
-                writeObj_of_region own]
-              exact modifyObj_at here f⟩
-          else failure
+          let ⟨_, own, plain, ordinary, view, extensible, nonIndex⟩ := ok
+          let step := freshOutcome? n name v result nonIndex
+            (createOnReceiver n name v found field own plain ordinary view extensible)
+          let write ← compose step.run
+            (g := fun w outcome => (outcome.requireSuccess : M w Unit)) fun outcome {_} =>
+              match outcome with
+              | .applied => pure (.ret ())
+              | .rejected _ => failure
+          return ⟨merge (merge result.reads [.object a]) write.reads, write.edits, write.outcome,
+            fun w t region agree => by
+              have guards := agree.mono (ps := merge result.reads [.object a]) fun _ mem => mem_merge.mpr (.inl mem)
+              have here := (guards.object (a := a) (mem_merge.mpr (.inr (by simp)))).trans ((s.state_objAt a).trans found)
+              have info := result.correct t (guards.mono fun _ mem => mem_merge.mpr (.inl mem))
+              have body := write.runs w t region (agree.mono fun _ mem => mem_merge.mpr (.inr mem))
+              refine ⟨body.1, fun host => ?_⟩
+              rw [ok.1, setProp_of_noProxy name v _ here plain view info.1, M.bind_apply, step.same w t info.2]
+              rw [← M.bind_apply]
+              exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
         else failure
       | some _ => setOwn? n (.obj a) (.str text) v
     | _, _ => failure
@@ -126,11 +180,15 @@ private def copySpreadKeys? (n : Nat) (call : Invoke n) (target source : Addr) (
   | [], _ => return .ret ()
   | k :: keys, _ => do
     tick
-    (← readOwnProperty? source k).bind fun _ => do
-      Run.branch (fun _ => do
-        (← getFrom? n call source k).bind fun v => do
-          (← createData? target k v own).bind fun _ => copySpreadKeys? n call target source own keys)
-        fun _ => copySpreadKeys? n call target source own keys
+    -- Read the next own property from the state left by this getter and write.
+    by
+      refine compose (readOwnProperty? source k) (fun _ {_} => ?_)
+      repeat' first
+        | exact copySpreadKeys? n call target source own keys
+        | exact getFrom? n call source k
+        | exact createData? target k _ own
+        | refine Run.branch (fun _ => ?_) (fun _ => ?_)
+        | refine compose ?_ (fun _ {_} => ?_)
 
 private def keyOrder? (source : Addr) (loop : Bool) :
     Search (Run s (fun w => (getForKeyOrder source loop : M w Obj))) := do
@@ -149,31 +207,46 @@ private def levels? (watch : Bool) : (n : Nat) → (a : Addr) → {s : Probe} �
   | 0, _, _ => failure
   | n+1, a, _ => do
     tick
-    (← keyOrder? a true).bind fun o =>
-      Run.branch (fun _ => failure) fun _ => do
-        (← startWatch? watch a o).bind fun _ => by
-          cases h : o.proto with
-          | none => exact pure (.ret _)
-          | some b => exact do (← levels? watch n b).then_ fun _ _ => blind_pure _
+    by
+      simp only [forInLevels]
+      refine compose (keyOrder? _ _) (fun o {_} => ?_)
+      refine Run.branch (fun _ => failure) (fun _ => ?_)
+      refine compose (startWatch? _ _ _) (fun _ {_} => ?_)
+      cases o.proto <;> repeat' first
+        | exact levels? watch n _
+        | exact pure (.ret _)
+        | refine compose ?_ (fun _ {_} => ?_)
 
-def forInKeys? (a : Addr) : Search (Run s (fun w => (forInKeys (.obj a) : M w Val))) := do
-  (← levels? true 32 a).bind fun levels => do
-    (← alloc? (forInKeyTable levels)).then_ fun _ _ => blind_pure _
+def forInKeys? (a : Addr) : Search (Run s (fun w => (forInKeys (.obj a) : M w Val))) := by
+  simp only [forInKeys, forInBaseLevels, map_eq_pure_bind]
+  repeat' first
+    | exact levels? _ _ _
+    | exact alloc? _
+    | exact pure (.ret _)
+    | refine compose ?_ (fun _ {_} => ?_)
 
 def checkForInKeys? (a table : Addr) :
-    Search (Run s (fun w => (checkForInKeys (.obj a) (.obj table) : M w Val))) := do
-  (← object? table).bind fun _ => do
-    (← levels? false 32 a).bind fun _ => Run.branch (fun _ => return .ret Val.undef) fun _ => failure
+    Search (Run s (fun w => (checkForInKeys (.obj a) (.obj table) : M w Val))) := by
+  simp only [checkForInKeys, requireObj, pure_bind, forInBaseLevels]
+  repeat' first
+    | exact object? _
+    | exact levels? _ _ _
+    | refine Run.branch (fun _ => pure (.ret _)) (fun _ => failure)
+    | refine compose ?_ (fun _ {_} => ?_)
 
 def copySpread? (n : Nat) (call : Invoke n) (target : Addr) (excluded : List Name) (v : Val) :
     Search (Run s (fun w => (copySpread (Machine.call n) target excluded v : M w Unit))) :=
   match v with
   | .obj source => do
     if own : target.region ≠ 0 then
-      let order ← keyOrder? source false
-      let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
-        order.bind fun o => return .ret (Obj.orderedOwnKeys o)
-      keys.bind fun ks => copySpreadKeys? n call target source own (ks.filter fun k => !k.string?.any excluded.contains)
+      -- Let CoreJS filter the snapshot before any property reads.
+      by
+        simp only [copySpread, ownKeys]
+        repeat' first
+          | exact keyOrder? source false
+          | exact copySpreadKeys? n call target source own _
+          | exact pure (.ret _)
+          | refine compose ?_ (fun _ {_} => ?_)
     else failure
   | .undef | .null | .bigint _ | .num _ | .bool _ | .symbol _ => return .ret ()
   | _ => failure
@@ -192,11 +265,9 @@ private def descriptorField (n : Nat) (a : Addr) (k : String) {w : World} : M w 
 private def field? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
     Search (Run s (fun w => (descriptorField n a k : M w (Option Val)))) := do
   let info ← lookup? s a k
-  let found : Run s (fun w => (lookupProp a k : M w (Option Property))) :=
-    ⟨info.reads, [], .ok info.descriptor, fun _ t _ agree => ⟨trivial, fun _ => (info.correct t agree).2⟩⟩
   -- Presence leaves the state unchanged. Reuse its evidence only for this Get:
   -- a getter can change the descriptor before the next field is examined.
-  found.bind fun _ =>
+  (lookupRun info).bind fun _ =>
     Run.branch (fun _ => do
       let read : Run s (fun w => (getProp (Machine.call n) (.obj a) (.str k) : M w Val)) :=
         (← getFromLookup? n call info).cast fun _ _ _ _ => rfl
@@ -354,43 +425,43 @@ def defineProperties? (n : Nat) (call : Invoke n) (args : List Val) :
 private def ordinaryInstance? (n : Nat) (call : Invoke n) (v : Val) (ctor : Addr) :
     Search (Run s (fun w => (ordinaryInstance (Machine.call n) v (.obj ctor) : M w Val))) :=
   match v with
-  | .obj a => do
-    let proto : Run s (fun w => (getProp (Machine.call n) (.obj ctor) (.str "prototype") : M w Val)) :=
-      (← getFrom? n call ctor (.str "prototype")).cast fun _ _ _ _ => rfl
-    proto.bind fun
-      | .obj target => do
-        let object ← object? a
-        return (← object.bind (g := fun w o => (do return Val.bool (← chainContains target o.proto) : M w Val))
-          fun o => do
-            let chain : Run _ (fun w => (chainContains target o.proto : M w Bool)) ←
-              (← object? target).bind fun _ => walkPrototype? target o.proto
-            chain.then_ (g := fun w b => (pure (Val.bool b) : M w Val)) fun b _ => blind_pure (Val.bool b)).cast fun _ _ _ _ => rfl
-      | _ => failure
+  | .obj _ => by
+    simp only [ordinaryInstance, chainContains]
+    refine compose (readProperty? n call _ _) (fun proto {_} => ?_)
+    cases proto with
+    | obj _ =>
+      simp only [requireObj, pure_bind]
+      repeat' first
+        | exact object? _
+        | exact walkPrototype? _ _
+        | exact pure (.ret _)
+        | refine compose ?_ (fun _ {_} => ?_)
+    | _ => exact failure
   | .error .. | .host _ => failure
-  | .undef | .null | .bool _ | .num _ | .str _ | .bigint _ | .symbol _ => return .ret (Val.bool false)
+  | .undef | .null | .bool _ | .num _ | .str _ | .bigint _ | .symbol _ => return .ret _
 
-/-- InstanceofOperator resolves @@hasInstance before testing callability. -/
+private def hookTruth? (v : Val) : Search (Run s (fun w => (lift (toBoolean v w.hostObject) : M w Bool))) :=
+  if plain : Val.isHost v = false then
+    Run.ofBlind fun w => by rw [toBoolean_local plain w.hostObject World.probe.hostObject]; exact blind_lift _
+  else failure
+
+/-- Follow InstanceofOperator's binds: even a non-callable RHS can supply a
+custom method. Lookup, callability and invocation each see the preceding edits. -/
 def instanceOf? (n : Nat) (call : Invoke n) (v ctor : Val) :
     Search (Run s (fun w => (instanceOf (Machine.call n) v ctor : M w Val))) :=
   match ctor with
-  | .obj a => do
-    let method : Run s (fun w => (getProp (Machine.call n) (.obj a) (.symbol (.wellKnown .hasInstance)) : M w Val)) :=
-      (← getFrom? n call a (.symbol (.wellKnown .hasInstance))).cast fun _ _ _ _ => rfl
-    method.bind fun hook =>
-      Run.branch (fun _ => do
-        (← callable? a).bind fun _ =>
-          Run.branch (fun _ => ordinaryInstance? n call v a) fun _ => return .ret (Val.bool false))
-      fun _ =>
-        Run.branch (fun _ => do
-          (← callable? a).bind fun _ =>
-            Run.branch (fun _ => ordinaryInstance? n call v a) fun _ => Run.ofBlind fun _ => blind_throw _)
-        fun _ => do
-          (← call _ hook (.obj a) [v]).run.bind fun result => do
-            if plain : Val.isHost result = false then
-              Run.ofBlind fun w => by
-                rw [toBoolean_local plain w.hostObject World.probe.hostObject]
-                exact (blind_lift _).bind fun _ => blind_pure _
-            else failure
+  | .obj _ => by
+    simp only [instanceOf, requireObj, pure_bind]
+    repeat' first
+      | exact readProperty? n call _ _
+      | exact callable? _
+      | exact ordinaryInstance? n call _ _
+      | exact (do return (← call _ _ _ _).run)
+      | exact hookTruth? _
+      | exact pure (.ret _)
+      | exact Run.ofBlind fun _ => blind_throw _
+      | refine Run.branch (fun _ => ?_) (fun _ => ?_)
+      | refine compose ?_ (fun _ {_} => ?_)
   | _ => failure
 
 end Debundle.Checker.Footprint

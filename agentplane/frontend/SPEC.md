@@ -40,7 +40,8 @@ Sessions are archived, or a speech bubble when there is no confirmed link. The u
 at its upper left. The upper-right pencil indicates a nonblank Thread draft outside the editor.
 In both lists and the messenger header, each current Session icon shows its live inbox count at
 the lower right, including queued and delivered but unacknowledged entries. Reading the Thread
-does not acknowledge the Session’s inbox.
+does not acknowledge the Session’s inbox. Activate an inbox badge on a Thread or Session
+to open that Session’s live Notifications drawer without navigating or marking the Thread read.
 
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused
@@ -339,6 +340,10 @@ binding is permanent. Hover or focus previews the rules and the active bindings 
 the set. Activating a badge opens a read-only rules dialog, with links to the contributing rows
 in **Bindings**. Binding rows show the same badge and dialog with their own rule diagnostics;
 the binding row shows the expiry. The Sandbox Identity tab shows the Identity's bindings read-only and links to the Identity view, where operators grant and revoke policies. All workloads using the Identity share its grants.
+The Identity view revokes an operator-managed Environment grant using its typed Environment UID.
+The UI flags a retired Sandbox owner reference or mixed ownership as **Unsupported owner**.
+It excludes the binding from effective grants and account summaries, blocks Identity cleanup
+and disables revocation even with a matching Identity label.
 
 The New session form places editable **Session settings** first. Its separate **Sandbox identity**
 section shows the same policy set summary and links to the Identity's **Bindings** tab. It distinguishes an unassigned Identity from a missing Identity resource and waits for the
@@ -347,7 +352,9 @@ Identity and policy watches as § Waiting and stale content says. A draft surviv
 A Sandbox launch suggests the first preset-derived name available for both a Sandbox and an Identity.
 The Identity field suggests the Sandbox name, adding a numeric suffix if a manually entered name is
 already an Identity. Choosing an existing Identity in that field creates only the Sandbox and leaves
-that Identity and its grants unchanged, including when the launch fails. Launch and rebind requests
+that Identity and its grants unchanged, including when the launch fails. Show its current bindings,
+referenced policy sets, expirations and other Sandboxes using that UID read-only. Preset grants
+apply only to a new Identity. Launch and rebind requests
 carry the chosen Identity's UID. If its name is reused before submission, the operator chooses the
 replacement explicitly. Launching with a newly created Identity uses the UID PolicyService returns.
 

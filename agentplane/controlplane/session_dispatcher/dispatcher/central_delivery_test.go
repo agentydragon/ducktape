@@ -158,7 +158,7 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 }
 
 func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
-	environment := EnvironmentSnapshot{PlacementGeneration: 7, Name: "test-executor", Namespace: "test", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
+	environment := EnvironmentSnapshot{PlacementGeneration: 7, Name: "test-executor", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
 	proxy := &deliveryHost{t: t, environment: &environment, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
@@ -171,7 +171,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 		selected = sampler
 	}
 	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, env)}
-	host := &HarnessHostClient{Namespace: environment.Namespace, Timeout: time.Second}
+	host := &HarnessHostClient{Namespace: "test", Timeout: time.Second}
 	host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.RuntimeProxyURI, proxy)
 	target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
 	central := centralSampler(target, tls)

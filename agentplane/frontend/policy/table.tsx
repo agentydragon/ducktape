@@ -12,24 +12,21 @@ import { MarkGlyph } from "../ui/mark_glyph";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
-import { IDENTITY_UID_LABEL, policySetsByUid } from "./metadata";
+import { IDENTITY_UID_LABEL, policySetsByUid, unsupportedEnvironmentOwner } from "./metadata";
 import { PolicySetBadge } from "./set_badge";
 import { bindingState, matchesPolicySetVersion } from "./state";
 
 export const BINDING_GRANT_HELP =
   "Valid sets can still grant access when another set is missing or invalid. Egress diagnostics describe catalog rules; check your proxy for actual access.";
 
-function provenance(binding: PolicyBinding): "git" | "sandbox" | "sandboxGrant" | "identity" | "operator" {
+function provenance(binding: PolicyBinding): keyof typeof PROVENANCE {
+  if (unsupportedEnvironmentOwner(binding)) return "unsupported";
   if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return "git";
   if (binding.environmentOwner) return binding.environmentOwner.controllerManaged ? "sandbox" : "sandboxGrant";
-  if (binding.ownerReferences.some((owner) => owner.kind === "Sandbox")) {
-    return binding.ownerReferences.some((owner) => owner.controller && owner.kind === "Sandbox")
-      ? "sandbox"
-      : "sandboxGrant";
-  }
   return binding.labels[IDENTITY_UID_LABEL] ? "identity" : "operator";
 }
 const PROVENANCE = {
+  unsupported: "Unsupported owner",
   git: "from git",
   sandbox: "Sandbox",
   sandboxGrant: "Sandbox grant",
@@ -37,6 +34,7 @@ const PROVENANCE = {
   operator: "operator",
 } as const;
 const NOT_REVOCABLE = {
+  unsupported: "The binding has unsupported Environment ownership.",
   git: "Applied by Flux: remove it in the repository, or the next reconcile applies it again.",
   sandbox: "Kept equal to the Sandbox's policy sets by its controller, which would recreate it.",
   identity: "Owned by its identity, and deleted with it.",
@@ -141,9 +139,7 @@ export function BindingsTable({
         {bindings.map((binding) => {
           const name = binding.identity?.name ?? "";
           const source = provenance(binding);
-          const sandboxName = binding.ownerReferences.find((owner) => owner.kind === "Sandbox")?.name;
-          const sourceLabel =
-            source === "sandboxGrant" && sandboxName ? `Sandbox-owned: ${sandboxName}` : PROVENANCE[source];
+          const sourceLabel = PROVENANCE[source];
           const state = bindingState(binding, setsByUid);
           const diagnostics = binding.egressDiagnostics;
           const expires = binding.spec?.expiresAt;

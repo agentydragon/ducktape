@@ -1,7 +1,13 @@
-import type { PolicySet } from "../../policy/api/policy_service_pb";
+import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 
 /** PolicyBinding label that pins ownership to one Identity incarnation. */
 export const IDENTITY_UID_LABEL = "agentplane.allegedly.works/identity-uid";
+
+/** Retired or mixed Environment ownership must never fall back to the Identity label. */
+export function unsupportedEnvironmentOwner(binding: PolicyBinding): boolean {
+  if (binding.environmentOwner) return !binding.environmentOwner.uid || binding.ownerReferences.length !== 0;
+  return binding.ownerReferences.some((owner) => owner.kind === "Sandbox");
+}
 
 /**
  * PolicySets by UID. PolicyService pins each PolicyBinding reference by UID alone and serves it with an empty name,

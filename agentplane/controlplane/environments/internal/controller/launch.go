@@ -8,6 +8,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
@@ -34,9 +36,13 @@ func LaunchConfigMapName(environment string) string { return environment + "-lau
 
 // ensureLaunch keeps the Sandbox's launch ConfigMap. It returns why no Pod may start yet; a running
 // Pod is never stopped for it.
-func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *environmentapi.Environment) (*unready, error) {
+func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *environmentapi.Environment, issued requester.Issued) (*unready, error) {
+	expected, err := (workloadid.ID{Namespace: environment.Namespace, Name: environment.Name, CredentialID: issued.ID}).URI()
+	if err != nil || issued.URI != expected {
+		return nil, fmt.Errorf("issued control credential does not match Environment %q", environment.Name)
+	}
 	file := &envconfig.Launch{
-		Sandbox: &envconfig.Sandbox{Namespace: proto.String(environment.Namespace), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
+		Sandbox: &envconfig.Sandbox{ControlUri: proto.String(issued.URI), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
 	}
 	if environment.Spec.ScopeRuntimeState {
 		file.ScopeRuntimeState = proto.Bool(true)

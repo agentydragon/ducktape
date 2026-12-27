@@ -49,7 +49,8 @@ import { streamRegistry } from "../transport/stream_status";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
-import { useIdentities } from "../policy/watch";
+import { BindingExpiries } from "../identities/summary";
+import { useIdentities, usePolicyResources } from "../policy/watch";
 import {
   createEnvironment,
   createVolume,
@@ -137,6 +138,10 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
   const existing = !!currentIdentity || !!selectedIdentityUid;
   const identityChanged = existing && (!selectedIdentityUid || currentIdentity?.uid !== selectedIdentityUid);
   const nameError = sandboxNameError(sandboxName);
+
+  const previewUid = identityChanged ? undefined : selectedIdentityUid;
+  const policy = usePolicyResources(previewUid ? { case: "identityUid", value: previewUid } : undefined, previewUid);
+  const shared = rows.filter((row) => previewUid && row.identityUid === previewUid).map((row) => row.name);
 
   function pickIdentity(name: string): void {
     const uid = identities?.find((item) => item.identity?.name === name)?.identity?.uid;
@@ -359,6 +364,26 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                   : `Creates a new identity: ${identityName}`
             }
           />
+          {previewUid && policy.status && (
+            <Stack gap={4}>
+              <Text size="sm" fw={500}>
+                Current bindings (read-only)
+              </Text>
+              {policy.resources ? (
+                <LastSeen status={policy.status}>
+                  <BindingExpiries bindings={policy.resources.bindings} sets={policy.resources.sets} />
+                </LastSeen>
+              ) : (
+                <Placeholder
+                  waitingFor={policy.status.name}
+                  since={policy.status.connection.since}
+                  shape="lines"
+                  count={1}
+                />
+              )}
+              {fresh && shared.length > 0 && <Text size="sm">Also used by: {shared.join(", ")}</Text>}
+            </Stack>
+          )}
           {identities !== null && !existing && (
             <MultiSelect
               label="Policy sets"

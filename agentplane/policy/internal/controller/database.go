@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
@@ -163,7 +162,15 @@ func (r *OwnerCleanup) refresh(ctx context.Context) error {
 		if !ok {
 			return fmt.Errorf("%s %q record is %T", record.Kind, record.Name, record.Proto)
 		}
-		live, err := r.ownersLive(ctx, owned)
+		if refs := owned.GetOwnerReferences(); len(refs) != 0 {
+			failures = append(failures, fmt.Errorf("%s %q has unsupported owner %s/%s", record.Kind, record.Name, refs[0].GetKind(), refs[0].GetName()))
+			continue
+		}
+		owner := owned.GetEnvironmentOwner()
+		if owner == nil {
+			continue
+		}
+		live, err := r.environmentLive(ctx, owner.GetUid())
 		if err != nil {
 			failures = append(failures, fmt.Errorf("checking owners of %s %q: %w", record.Kind, record.Name, err))
 		} else if !live {
@@ -192,28 +199,6 @@ func (r *OwnerCleanup) refresh(ctx context.Context) error {
 		}
 	}
 	return errors.Join(failures...)
-}
-
-func (r *OwnerCleanup) ownersLive(ctx context.Context, record resolution.Ownership) (bool, error) {
-	if owner := record.GetEnvironmentOwner(); owner != nil {
-		return r.environmentLive(ctx, owner.GetUid())
-	}
-	refs := record.GetOwnerReferences()
-	if len(refs) == 0 {
-		return true, nil
-	}
-	for _, ref := range refs {
-		switch ref.GetKind() {
-		case reference.SandboxKind:
-			live, err := r.environmentLive(ctx, ref.GetUid())
-			if err != nil || live {
-				return live, err
-			}
-		default:
-			return false, fmt.Errorf("unsupported owner %s/%s", ref.GetKind(), ref.GetName())
-		}
-	}
-	return false, nil
 }
 
 // environmentLive asks EnvironmentService whether the Sandbox incarnation is recorded, a deleting one included.

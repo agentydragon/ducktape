@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { dump } from "../frontend/parser.mjs";
+import { dump } from "../estree/acorn/parser.mjs";
 
 function run(source) {
   const file = path.join(process.env.TEST_TMPDIR, "keys.jsonl");

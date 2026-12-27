@@ -33,6 +33,7 @@ from agentplane.app.testing.replication_source import SANDBOX, SESSION, Replicat
 from agentplane.app.testing.thread_browser import (
     BrowserApp,
     ThreadBrowser,
+    append_items,
     create_browser_session,
     message_composer,
     scripted_runner,
@@ -1899,6 +1900,51 @@ async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(threa
     await expect(pending).to_have_count(0)
     assert source.runner.commands.empty()
     await expect_archived_events(thread_browser.event_logs, thread.id, source.entries)
+
+
+@pytest.mark.parametrize("replay_after", [4 + 13 * 22])
+async def test_lost_submission_recovers_once_across_tabs(thread_browser: ThreadBrowser) -> None:
+    page, source, app = thread_browser.page, thread_browser.source, thread_browser.app
+    # Each ten-message turn adds 22 events. Block the follow just after the seeded history.
+    latest = append_items(thread_browser, "cross-tab", range(130))
+    await thread_browser.start_replay()
+    submissions: list[Request] = []
+
+    def record(request: Request) -> None:
+        if request.url.endswith("/SubmitInput"):
+            submissions.append(request)
+
+    page.context.on("request", record)
+    second = await page.context.new_page()
+    try:
+        async with held_submit_reply(page) as (replies, drop_reply):
+            composer = message_composer(page)
+            await composer.fill("Recover this submission across tabs")
+            await composer.press("Enter")
+            async with asyncio.timeout(15):
+                response = await replies.get()
+                command = await source.runner.commands.get()
+                assert (await app.replay_held()).cursor > latest.cursor
+            assert dispatched_command_id(await response.body()) == command.command_id
+            drop_reply.set()
+            await expect(page.locator('[data-stage="unconfirmed"]')).to_be_visible()
+
+        # Open a second tab while the first still waits for the admission in History.
+        await second.goto(page.url)
+        app.release_replay()
+        await expect_pending_message_bubble(second, command.submit_input.text)
+        source.confirm_input(command, message_id="recovered", turn_id=source.attached.active_turn_id)
+        for tab in (second, page):
+            await tab.bring_to_front()
+            await expect(tab.get_by_role("region", name="Input messages")).to_have_count(0)
+            bubble = tab.locator(".transcript-user-bubble")
+            await expect(bubble.locator(".transcript-verbatim")).to_have_text(command.submit_input.text)
+            await expect(bubble).to_have_css("font-style", "normal")
+        assert len(submissions) == 1
+        assert source.runner.commands.empty()
+    finally:
+        page.context.remove_listener("request", record)
+        await second.close()
 
 
 @pytest.mark.parametrize("replay_after", [4])

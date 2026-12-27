@@ -159,13 +159,10 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 					t.Fatalf("stored setup_script = %v, want %v", configuration, request)
 				}
 				destination := configuration.GetExecutor()
-				if request.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment == nil {
-					if destination.GetOwner() != nil || destination.GetTarget().GetName() != "" || destination.GetTarget().GetNamespace() != "" || destination.GetTarget().GetUid() != "sandbox-uid" {
-						t.Fatalf("UID-only executor = %v", destination)
-					}
-					return
-				}
-				if destination.GetTarget().GetNamespace() != "fixture" || destination.GetTarget().GetName() != "executor" || destination.GetTarget().GetUid() != "sandbox-uid" || destination.GetOwner().GetNamespace() != "fixture" || destination.GetOwner().GetName() != "executor" || configuration.GetExpectedIncarnationUid() != "" {
+				wantName := request.Spec.Placement.GetCentralSamplerV1().GetExecutorEnvironment().GetName()
+				target := destination.GetTarget()
+				if target.GetName() != wantName || target.GetUid() != "sandbox-uid" || target.GetNamespace() != "" ||
+					destination.GetOwner() != nil || configuration.GetExpectedIncarnationUid() != "" {
 					t.Fatalf("configuration=%v", configuration)
 				}
 			}

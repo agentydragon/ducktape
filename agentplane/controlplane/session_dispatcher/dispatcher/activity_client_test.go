@@ -57,7 +57,7 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 				name = "sampler/" + test.name
 			}
 			t.Run(name, func(t *testing.T) {
-				environment := EnvironmentSnapshot{Name: "wire-guard", Namespace: "test", UID: "sandbox-uid"}
+				environment := EnvironmentSnapshot{Name: "wire-guard", UID: "sandbox-uid"}
 				host := &activityWireHost{version: test.version, t: t}
 				serverURI := peertls.CentralSamplerURI
 				if !central {
@@ -80,7 +80,7 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 					sampler := &CentralActivityClient{Target: centralSampler(addr, tls), Timeout: 5 * time.Second}
 					err = sampler.WatchActivity(ctx, apply)
 				} else {
-					client := &HarnessHostClient{Namespace: environment.Namespace, Timeout: 5 * time.Second, TargetTemplate: addr, GatewayTLS: tls}
+					client := &HarnessHostClient{Namespace: "test", Timeout: 5 * time.Second, TargetTemplate: addr, GatewayTLS: tls}
 					err = client.WatchActivity(ctx, environment, apply)
 				}
 				if test.allowed {

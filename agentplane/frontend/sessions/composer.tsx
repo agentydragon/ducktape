@@ -54,11 +54,71 @@ export function ThreadComposer({
     });
   }
 
+  return (
+    <Composer
+      showInput={showInput}
+      drafts={drafts}
+      value={draft}
+      onChange={setDraft}
+      placeholder={
+        !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
+      }
+      activeTurn={running ? activeTurn : null}
+      resumeControl={resumeControl}
+      onInterrupt={onInterrupt}
+      canSend={canSend && !!draft.trim()}
+      onSend={submit}
+      activity={activity}
+    >
+      {children}
+    </Composer>
+  );
+}
+
+interface ComposerProps extends Pick<ThreadComposerProps, "activeTurn" | "onInterrupt" | "activity" | "children"> {
+  showInput?: boolean;
+  drafts?: ComposerDraftState;
+  resumeControl?: JSX.Element | null;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  readOnly?: boolean;
+  canSend: boolean;
+  onSend: () => void;
+  sending?: boolean;
+  sendRef?: Ref<HTMLButtonElement>;
+  label?: string;
+}
+
+/** Shared editor and controls. The caller owns submission, including when to retire the draft. */
+export function Composer({
+  showInput = true,
+  drafts,
+  value,
+  onChange,
+  placeholder,
+  readOnly,
+  canSend,
+  onSend,
+  activeTurn,
+  onInterrupt,
+  resumeControl,
+  children,
+  activity,
+  ...actions
+}: ComposerProps): JSX.Element {
   function composerKey(event: KeyboardEvent<HTMLTextAreaElement>): void {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    if (
+      readOnly ||
+      event.key !== "Enter" ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      event.altKey
+    )
+      return;
     event.preventDefault();
     if (!(event.ctrlKey || event.metaKey || event.shiftKey)) {
-      submit();
+      if (!event.repeat && canSend) onSend();
       return;
     }
     // Insert the newline by hand: the preventDefault above already swallowed whatever the browser
@@ -66,7 +126,7 @@ export function ThreadComposer({
     // caret at the end, so put it back where the newline went.
     const field = event.currentTarget;
     const at = field.selectionStart;
-    setDraft(`${draft.slice(0, at)}\n${draft.slice(field.selectionEnd)}`);
+    onChange(`${value.slice(0, at)}\n${value.slice(field.selectionEnd)}`);
     requestAnimationFrame(() => field.setSelectionRange(at + 1, at + 1));
   }
 
@@ -74,30 +134,36 @@ export function ThreadComposer({
     <>
       {showInput && (
         <Textarea
-          value={draft}
-          onChange={(event) => setDraft(event.currentTarget.value)}
+          value={value}
+          readOnly={readOnly}
+          onChange={(event) => onChange(event.currentTarget.value)}
           aria-label="Message"
-          placeholder={
-            !canSend && composerPlaceholder === DEFAULT_COMPOSER_PLACEHOLDER ? "Write a draft…" : composerPlaceholder
-          }
+          placeholder={placeholder}
           autosize
           minRows={COMPOSER_MIN_ROWS}
           maxRows={12}
           onKeyDown={composerKey}
         />
       )}
-      <Group className="agentplane-composer-controls" justify="space-between" gap="xs" wrap="nowrap" pb="xs">
+      <Group
+        className="agentplane-composer-controls"
+        justify="flex-end"
+        gap="xs"
+        wrap="nowrap"
+        pb={children ? "xs" : undefined}
+      >
         {children}
-        {showInput && <DraftPicker drafts={drafts} />}
+        {showInput && drafts && <DraftPicker drafts={drafts} />}
         {activity}
         <Group className="agentplane-composer-send" gap="xs" wrap="nowrap">
           {resumeControl ?? (
             <ComposerActions
-              activeTurn={running ? activeTurn : null}
+              activeTurn={activeTurn}
               onInterrupt={onInterrupt}
-              canSend={canSend && !!draft.trim()}
+              canSend={canSend}
               showSend={showInput}
-              onSend={submit}
+              onSend={onSend}
+              {...actions}
             />
           )}
         </Group>
@@ -244,7 +310,7 @@ export function DraftOnlyComposer({ drafts }: Pick<ThreadComposerProps, "drafts"
   );
 }
 
-export function ComposerActions({
+function ComposerActions({
   activeTurn,
   onInterrupt,
   canSend,
@@ -267,7 +333,7 @@ export function ComposerActions({
   return (
     <>
       <ActionIcon
-        size="lg"
+        size="2.25rem"
         variant="light"
         color="red"
         aria-label="Interrupt"
@@ -280,7 +346,7 @@ export function ComposerActions({
       {showSend && (
         <ActionIcon
           ref={sendRef}
-          size="lg"
+          size="2.25rem"
           aria-label={label}
           title={label}
           loading={sending}

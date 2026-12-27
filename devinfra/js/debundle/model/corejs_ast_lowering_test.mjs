@@ -3,9 +3,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acorn, dump as dumpSource, eslintScope } from "../frontend/parser.mjs";
-import { dumpParsed } from "../frontend/annotated_estree.mjs";
-import { parseModule } from "../frontend/scope_metadata.mjs";
+import { acorn, dump as dumpSource, eslintScope } from "../estree/acorn/parser.mjs";
+import { dumpParsed } from "../estree/acorn/annotated_estree.mjs";
+import { parseModule } from "../estree/acorn/scope_metadata.mjs";
 
 const dir = process.env.TEST_TMPDIR;
 function file(name, contents) {

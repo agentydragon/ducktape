@@ -10,6 +10,7 @@ go_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/canonicaluuid",
+        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/policy/api:policy_types_go_proto",
         "//agentplane/proto:kubernetes_go_proto",

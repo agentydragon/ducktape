@@ -90,11 +90,16 @@ its owned grants in one transaction. Other bindings referencing the Identity blo
 PolicyBinding responses carry the `identity-uid` label so readers can verify the incarnation while
 composing effective grants. Environment ownership is independent of this Identity pin.
 
-A stored PolicyBinding, PolicySet or EgressCredential can carry an `environment_owner` with
-the exact Environment UID and a flag for controller management. PolicyBinding responses
-expose the stored ownership. Readers also accept legacy `owner_references`, retaining their
-kind, name, UID and controller checks. An invalid typed UID or both formats on one record
-fails validation. Only an operator grant can be revoked through the Sandbox operation.
+PolicySets and PolicyBindings identify an owning Environment only by `environment_owner`.
+It carries the exact Environment UID and a flag for controller management. PolicyBinding
+responses expose both fields. PolicyService rejects a malformed UID, mixed ownership
+encodings or a retired Sandbox owner reference on either kind of record. It checks the
+stored owner even when previewing or deleting an Identity with owned bindings. A matching
+Identity label cannot turn an unsupported grant into an Identity grant. Watch readers
+withdraw an unsupported binding, including a replacement for a previously valid grant.
+Historical backfills preserve ownership evidence. Credential ownership is unchanged.
+
+Only a matching operator grant can be revoked through the Sandbox operation.
 Cleanup removes Environment-owned bindings and sets only after EnvironmentService reports
 the exact UID absent and the transaction confirms the same record UID and revision.
 An unavailable service or a deletion in progress leaves the grant in place.
@@ -102,17 +107,22 @@ An unavailable service or a deletion in progress leaves the grant in place.
 `PutSandboxLauncherGrant` writes the Environment UID in `environment_owner` on each new
 launcher PolicySet and PolicyBinding. It leaves `controller_managed` false and preserves
 the binding's separate launcher Identity pin and ownership label. A matching retry leaves
-each existing record and revision untouched, including legacy owners. If only the binding
-was revoked, reissuing the grant pins the new binding to the original set UID. A same-named
-Environment with a different UID cannot adopt the old grant. It must wait for cleanup
-before creating its own records.
+each existing record and revision untouched. If only the binding was revoked, reissuing
+the grant pins the new binding to the original set UID. A same-named Environment with a
+different UID must wait for cleanup before creating its own records.
 
-**Deployment gate.** The first new launcher grant can write typed ownership as soon as
-one upgraded writer serves traffic. Before deploying it, verify that every PolicyService
-replica, cleanup controller, watch consumer and UI understands both owner formats. Check
-rollback images too. An older service could treat a typed grant as unowned and allow a
-subject change or revocation through the Identity operation. After the first typed write,
-roll back only to a release that reads both formats. No historical records are converted.
+**Deployment and rollback.** The operator's retirement census found zero PolicySets and
+zero PolicyBindings with legacy Sandbox owners. Before deploying strict readers to another
+catalog or restoring a backup, confirm both counts are zero. An unsupported record can
+block a catalog read or cleanup sweep. Resolve any remaining grants with dual readers
+before proceeding. This change performs no data conversion.
+
+The rollback floor is #28380 (`b987d0f250`), which writes typed owners. Keep every launcher
+writer at or above that floor while strict readers are active. The dual readers introduced
+in #28369 (`f3f4736197`) understand typed grants, but that release still writes legacy owners.
+Restoring such a writer would require pausing grant issuance and restoring dual readers
+across PolicyService, cleanup, watch consumers and UI before resuming writes. Repeat the
+census before returning to strict readers.
 
 Workload credential verification already requests exact typed proof and keeps the legacy
 reply for older verifiers. Pod, VMI, Certificate and Secret coordinates retain their
@@ -120,7 +130,7 @@ Kubernetes meaning.
 
 `RevokeIdentityPolicyBinding` removes an Identity-owned grant, after checking the live Identity UID,
 the observed binding UID and revision, its subject and ownership. It refuses Flux-managed records
-and records with other owners. Sandbox-owned grants remain revocable through the Sandbox operation.
+and records with other owners. Only operator-managed Environment grants are revocable through the Sandbox operation.
 
 Both creates take an optional `idempotency_key` of 1 to 200 UTF-8 characters. An identical
 retry returns the original live record, even for concurrent requests. Reusing a key with a

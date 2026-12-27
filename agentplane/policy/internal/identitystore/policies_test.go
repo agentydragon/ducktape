@@ -5,9 +5,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
+	"github.com/agentydragon/ducktape/agentplane/policy/internal/sqlcdb"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -87,5 +90,38 @@ func TestPolicyEnvironmentOwnerRequiresOneCanonicalUID(t *testing.T) {
 	binding.OwnerReferences = []*kubernetespb.OwnerReference{{Kind: "Sandbox", Uid: binding.EnvironmentOwner.Uid}}
 	if _, err := record.storedProto(); err == nil {
 		t.Fatal("accepted both owner formats")
+	}
+}
+
+func TestRetiredSandboxGrantOwnership(t *testing.T) {
+	refs := []*kubernetespb.OwnerReference{{ApiVersion: "agentplane.allegedly.works/v1alpha1", Kind: "Sandbox", Name: "target", Uid: uuid.NewString()}}
+	binding := identityBinding()
+	b := binding.Proto.(*recordspb.PolicyBinding)
+	b.Labels = map[string]string{resolution.IdentityUIDLabel: identityUID}
+	b.OwnerReferences = refs
+	for _, record := range []PolicyRecord{
+		binding,
+		{Kind: Set, Name: "grant", Proto: &recordspb.PolicySet{OwnerReferences: refs}},
+	} {
+		if _, err := record.storedProto(); err == nil {
+			t.Errorf("accepted retired owner on %s write", record.Kind)
+		}
+		// An old writer or a historical backfill can bypass the current write check.
+		wire, err := proto.Marshal(record.Proto)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := sqlcdb.PolicyByNameRow{Kind: string(record.Kind), Name: record.Name, Record: wire, IdentityUID: ownerID(record.IdentityUID)}
+		if _, err := policyRecord(row, nil); err == nil {
+			t.Errorf("accepted retired owner on %s read", record.Kind)
+		}
+	}
+	credential := PolicyRecord{Kind: Credential, Name: "credential", Proto: &recordspb.EgressCredential{OwnerReferences: refs}}
+	if _, err := credential.storedProto(); err != nil {
+		t.Fatalf("credential ownership changed: %v", err)
+	}
+	b.OwnerReferences = []*kubernetespb.OwnerReference{{Kind: "Identity", Uid: identityUID}}
+	if _, err := binding.storedProto(); err != nil {
+		t.Fatalf("Identity ownership changed: %v", err)
 	}
 }

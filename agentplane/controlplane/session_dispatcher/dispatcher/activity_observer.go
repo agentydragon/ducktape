@@ -33,12 +33,11 @@ type SamplerActivityClient interface {
 
 // HostActivityObserver owns per-Sandbox watches independently of per-Session command delivery.
 type HostActivityObserver struct {
-	Store     *store.Store
-	Catalog   HostActivityCatalog
-	Client    HostActivityClient
-	Sampler   SamplerActivityClient
-	Hub       *wakeups.Hub
-	Namespace string
+	Store   *store.Store
+	Catalog HostActivityCatalog
+	Client  HostActivityClient
+	Sampler SamplerActivityClient
+	Hub     *wakeups.Hub
 }
 
 type activityRun struct {
@@ -49,7 +48,7 @@ type activityRun struct {
 }
 
 func (o *HostActivityObserver) Run(ctx context.Context) error {
-	if o.Store == nil || o.Catalog == nil || o.Client == nil || o.Hub == nil || o.Namespace == "" {
+	if o.Store == nil || o.Catalog == nil || o.Client == nil || o.Hub == nil {
 		return errors.New("host activity observer dependencies are required")
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -252,7 +251,7 @@ func (o *HostActivityObserver) release(ctx context.Context, owner store.Activity
 }
 
 func (o *HostActivityObserver) environmentState(ctx context.Context, key EnvironmentKey) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, EnvironmentSnapshot, error) {
-	snapshot := EnvironmentSnapshot{Name: key.Name, UID: key.UID, Namespace: o.Namespace}
+	snapshot := EnvironmentSnapshot{Name: key.Name, UID: key.UID}
 	object, found, err := o.Catalog.GetEnvironment(ctx, snapshot)
 	if err != nil {
 		return 0, snapshot, err

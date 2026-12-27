@@ -47,7 +47,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
-	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	sessionRules := sessionaccess.NewIndex()
 	sessionRules.PutIdentity(other.Identity)
@@ -116,7 +116,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	owned := seed(ownerEnvironment, store.SessionExecution{Identity: ownerIdentity},
 		store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}})
-	otherEnvironment := EnvironmentSnapshot{Name: other.Environment.Name, Namespace: other.Environment.Namespace, UID: string(other.Environment.UID)}
+	otherEnvironment := EnvironmentSnapshot{Name: other.Environment.Name, UID: string(other.Environment.UID)}
 	otherSession := seed(otherEnvironment, store.SessionExecution{Identity: otherIdentity},
 		store.IdentityCaller{Identity: otherIdentity, Proof: store.IdentitySVID{}})
 	platformSession := seed(ownerEnvironment, store.SessionExecution{Identity: otherIdentity}, testStoreCaller())
@@ -315,7 +315,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	policyError = errors.New("environment rule watch unavailable")
 	inventory.mu.Lock()
-	inventory.snapshot = EnvironmentSnapshot{Name: "replacement-sandbox", Namespace: ownerEnvironment.Namespace, UID: uuid.NewString()}
+	inventory.snapshot = EnvironmentSnapshot{Name: "replacement-sandbox", UID: uuid.NewString()}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); err != nil {
 		t.Fatalf("exact creator receipt retry after revocation and target loss: %v", err)

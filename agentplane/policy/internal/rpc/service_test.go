@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
@@ -25,7 +24,6 @@ import (
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/workloadprovisioner"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
@@ -385,49 +383,29 @@ func operatorBinding(environmentUID string) *identitystore.PolicyRecord {
 	operator := binding("operator-grant", "worker", "base")
 	stored := storedBinding(operator)
 	stored.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
-	stored.OwnerReferences = []*kubernetespb.OwnerReference{{
-		ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: "worker", Uid: environmentUID,
-	}}
+	stored.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: environmentUID}
 	return operator
 }
 
-func TestRevokeEnvironmentGrantByUID(t *testing.T) {
-	seed := operatorBinding("sandbox-uid")
-	identity := testIdentity("agent-worker")
-	api, state := fixture(t, testEnvironment("worker", "sandbox-uid"), identity)
-	storedBinding(seed).Spec.Subject.Identity = &resourcepb.IdentityRef{Uid: identity.UID}
-	seedPolicy(t, state.policies, seed)
-	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "other-uid", BindingUid: seed.UID.String()}
-	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.Aborted {
-		t.Fatalf("wrong owner: %v", err)
-	}
-	req.EnvironmentUid = "sandbox-uid"
-	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.NotFound {
-		t.Fatalf("deleted binding: %v", err)
-	}
-}
-
 func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
+	uid := uuid.NewString()
 	for _, test := range []struct {
 		name       string
 		binding    func() *identitystore.PolicyRecord
 		bindingUID string
 	}{
-		{name: "stale binding uid", binding: func() *identitystore.PolicyRecord { return operatorBinding("sandbox-uid") }, bindingUID: uuid.NewString()},
+		{name: "stale binding uid", binding: func() *identitystore.PolicyRecord { return operatorBinding(uid) }, bindingUID: uuid.NewString()},
 		{name: "Flux owned", binding: func() *identitystore.PolicyRecord {
-			item := operatorBinding("sandbox-uid")
+			item := operatorBinding(uid)
 			storedBinding(item).Labels = map[string]string{fluxKustomizationNameLabel: "agentplane-staging"}
 			return item
 		}},
 		{name: "Sandbox controller owned", binding: func() *identitystore.PolicyRecord {
-			item := operatorBinding("sandbox-uid")
-			storedBinding(item).OwnerReferences[0].Controller = true
+			item := operatorBinding(uid)
+			storedBinding(item).EnvironmentOwner.ControllerManaged = true
 			return item
 		}},
-		{name: "another Sandbox incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding("sandbox-old") }},
+		{name: "another Sandbox incarnation", binding: func() *identitystore.PolicyRecord { return operatorBinding(uuid.NewString()) }},
 		{name: "Identity owned, no Sandbox owner", binding: func() *identitystore.PolicyRecord {
 			item := binding("operator-grant", "worker", "base")
 			storedBinding(item).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
@@ -435,25 +413,25 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 			return item
 		}},
 		{name: "no owner", binding: func() *identitystore.PolicyRecord {
-			item := operatorBinding("sandbox-uid")
-			storedBinding(item).OwnerReferences = nil
+			item := operatorBinding(uid)
+			storedBinding(item).EnvironmentOwner = nil
 			return item
 		}},
 		{name: "another Identity", binding: func() *identitystore.PolicyRecord {
-			item := operatorBinding("sandbox-uid")
+			item := operatorBinding(uid)
 			storedBinding(item).Spec.Subject.Identity.Name = "other"
 			return item
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			seed := test.binding()
-			api, state := fixture(t, testEnvironment("worker", "sandbox-uid"), testIdentity("agent-worker"), testIdentity("other"), seed)
+			api, state := fixture(t, testEnvironment("worker", uid), testIdentity("agent-worker"), testIdentity("other"), seed)
 			bindingUID := test.bindingUID
 			if bindingUID == "" {
 				bindingUID = seed.UID.String()
 			}
 			_, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), &policypb.RevokeSandboxPolicyBindingRequest{
-				EnvironmentUid: "sandbox-uid", BindingName: "operator-grant", BindingUid: bindingUID,
+				EnvironmentUid: uid, BindingName: "operator-grant", BindingUid: bindingUID,
 			})
 			if status.Code(err) != codes.Aborted {
 				t.Fatalf("revoke result = %v", err)
@@ -1352,15 +1330,13 @@ func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 	check(stream, subject.UID, false)
 }
 
-func TestRevokeTypedEnvironmentGrant(t *testing.T) {
+func TestRevokeEnvironmentGrantByUID(t *testing.T) {
 	ctx := testContext(t)
 	env := testEnvironment("worker", uuid.NewString())
 	identity := testIdentity("agent-worker")
 	api, state := fixture(t, identity)
 	seed := operatorBinding(env.uid)
 	stored := storedBinding(seed)
-	stored.OwnerReferences = nil
-	stored.EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: env.uid}
 	stored.Labels = map[string]string{resolution.IdentityUIDLabel: identity.UID}
 	seedPolicy(t, state.policies, seed)
 	client := api["app"]
@@ -1382,14 +1358,4 @@ func TestRevokeTypedEnvironmentGrant(t *testing.T) {
 	}
 	_, err = client.RevokeSandboxPolicyBinding(ctx, req)
 	wantCode(t, "already revoked", err, codes.NotFound)
-}
-
-func TestControllerGrantCannotBeRevoked(t *testing.T) {
-	env := testEnvironment("worker", uuid.NewString())
-	seed := operatorBinding(env.uid)
-	storedBinding(seed).OwnerReferences = nil
-	storedBinding(seed).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: env.uid, ControllerManaged: true}
-	api, _ := fixture(t, env, testIdentity("agent-worker"), seed)
-	_, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: env.uid, BindingUid: seed.UID.String()})
-	wantCode(t, "controller grant", err, codes.Aborted)
 }

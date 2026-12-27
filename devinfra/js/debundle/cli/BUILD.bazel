@@ -393,7 +393,10 @@ cli_test(
 cli_test(
     name = "corpus_saved_closure_test",
     src = "tests/corpus/corpus_saved_closure_test.mjs",
-    fixtures = ["saved_closure"],
+    fixtures = [
+        "captures_replacement",
+        "saved_closure",
+    ],
 )
 
 cli_test(

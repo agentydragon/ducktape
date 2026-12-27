@@ -9,7 +9,10 @@ import { HashRouter, Route, Routes, useLocation, useMatch, useNavigate, useParam
 import { ActionRequests, ActionRequestsProvider } from "../actions/requests";
 import { ActionsAttentionBar } from "../actions/sidebar";
 import { Home } from "../sessions/home";
-import { RoutedSessionsLiveProvider } from "../sessions/live";
+import { SessionStatus_RequiredEnvironment } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { NotificationStatus } from "../notifications/notification_status";
+import { OpenInbox } from "../notifications/thread_notices";
+import { useRequiredSessionsLive, RoutedSessionsLiveProvider } from "../sessions/live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
@@ -258,8 +261,24 @@ function TopbarSpinner(): JSX.Element | null {
   return <ConnectionIndicator changes={useOffScreenChanges()} />;
 }
 
+// Keep the drawer open even when the Session acknowledges the last entry and its badge disappears.
+function SessionInbox({ sessionId, onClose }: { sessionId: string; onClose: () => void }): JSX.Element {
+  const thread = useRequiredSessionsLive().snapshot?.threads.find((t) => t.metadata.threadId === sessionId);
+  const deleted = thread?.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED;
+  return (
+    <NotificationStatus
+      sandbox={thread?.summary.environmentName || sessionId}
+      sessionIds={[sessionId]}
+      deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
+      opened
+      onClose={onClose}
+    />
+  );
+}
+
 /** The app, keeping threads in sync with `threadSync`. */
 export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Element {
+  const [inbox, setInbox] = useState<string>();
   // The app's one QueryClient: its mutation cache holds every change in flight, whichever screen started it.
   const [queryClient] = useState(createAppQueryClient);
   return (
@@ -273,7 +292,10 @@ export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Ele
                   <OperatorThreadStatesProvider>
                     <ThreadInventoryProvider>
                       <ThreadIndexProvider>
-                        <AppRoutes />
+                        <OpenInbox.Provider value={setInbox}>
+                          <AppRoutes />
+                          {inbox && <SessionInbox sessionId={inbox} onClose={() => setInbox(undefined)} />}
+                        </OpenInbox.Provider>
                       </ThreadIndexProvider>
                     </ThreadInventoryProvider>
                   </OperatorThreadStatesProvider>

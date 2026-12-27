@@ -900,7 +900,8 @@ lean_proof_test(
         "CoreJS.Runtime.GuardedPropertyWrite",
     ],
     required_theorems = [
-        "CoreJS.setProp_fresh",
+        "CoreJS.setOnReceiverWithOutcome_fresh",
+        "CoreJS.setProp_of_noProxy",
         "CoreJS.setProp_ownWritable",
     ],
     deps = [":runtime_guarded_property_write"],

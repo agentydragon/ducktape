@@ -80,12 +80,28 @@ async function render(
       watch.send({ frame: { case: "upsert", value: { identity: { name, uid: name } } } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
+  const bindings = rpcWatchRoute(PolicyService.method.watchPolicyBindings, (watch) => {
+    watch.send({
+      frame: {
+        case: "upsert",
+        value: { identity: { uid: "binding", name: "existing-binding" }, spec: { policySetRefs: [{ uid: "reader" }] } },
+      },
+    });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
+  const sets = rpcWatchRoute(PolicyService.method.watchPolicySets, (watch) => {
+    watch.send({ frame: { case: "upsert", value: { identity: { uid: "reader", name: "existing-reader" } } } });
+    watch.send({ frame: { case: "caughtUp", value: {} } });
+  });
   const inventory = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {
     if (!liveSandboxData.opening) return;
     for (const value of liveSandboxData.opening.environments) watch.send({ frame: { case: "upsert", value } });
     watch.send({ frame: { case: "caughtUp", value: {} } });
   });
-  vi.stubGlobal("fetch", rpcFetch([identities.route, inventory.route, assignments.route, volumes.route]));
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([bindings.route, sets.route, identities.route, inventory.route, assignments.route, volumes.route])
+  );
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
     name: "test-preset",
@@ -304,6 +320,7 @@ it("allows explicitly choosing a retained identity with its current grants", asy
   expect(input(container, "Policy sets")).toBeTruthy();
   await type(input(container, "Identity name"), "test-preset-1");
   expect(container.textContent).toContain("Uses this existing identity and its current grants.");
+  expect(container.textContent).toContain("existing-binding · existing-reader no expiry");
   const create = vi.spyOn(sandboxClient, "createEnvironment").mockResolvedValue(CREATED as never);
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   await act(async () => button.click());

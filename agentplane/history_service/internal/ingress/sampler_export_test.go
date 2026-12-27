@@ -274,7 +274,7 @@ func (f samplerExportFixture) openSessionWithPlacement(t *testing.T, identity *i
 			Cwd:       "/test-workspace",
 		},
 		ExecutionIdentity: identity,
-	}, testNamespace, api, &platformInstructions)
+	}, api, &platformInstructions)
 	if err != nil {
 		t.Fatal(err)
 	}

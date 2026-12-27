@@ -120,6 +120,33 @@ for (const form of forms) {
   }
 }
 
+for (const heritage of ["", "extends Base"]) {
+  test(`class Inner ${heritage} binds its name before static fields and blocks`, () => {
+    const move = (read) =>
+      split(
+        `let seen = 0;
+         class Base {}
+         const before = ${read};
+         const X = class Inner ${heritage} {
+           static self = Inner;
+           static { seen = this.self === this ? 1 : 2; }
+         };
+         export { before, seen };`,
+        [0, 1, 3]
+      );
+    const { entry, out, run } = move("0");
+    assertCertified(run);
+    const expected = { output: "", exports: { before: 0, seen: 1 } };
+    assert.deepEqual(observeModule(entry), expected);
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);
+
+    const conflict = move("seen");
+    assert.equal(conflict.run.status, 1, conflict.run.stdout + conflict.run.stderr);
+    assert.ok(JSON.parse(conflict.run.stdout).refusal.scheduleFailure);
+    assert.equal(existsSync(conflict.out), false);
+  });
+}
+
 test("a `const` class whose static initializer reads its own binding throws in both programs", () => {
   const source = "const X = class { static f = X; }; export { X };";
   // A startup that throws cannot be certified; the preview still keeps the throw.

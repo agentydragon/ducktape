@@ -260,7 +260,7 @@ _OWNERSHIP_TEST_DATA = _NATIVE_PARSE_DATA + [
     "source_pins.json",
     ":node_modules/zod",
     "//:node_modules/typescript",
-    "//devinfra/js/debundle/frontend:scope_metadata",
+    "//devinfra/js/debundle/estree/acorn:scope_metadata",
 ]
 
 js_test(

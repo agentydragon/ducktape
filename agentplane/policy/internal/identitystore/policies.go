@@ -46,15 +46,19 @@ type PolicyRecord struct {
 	IdentityOwned bool
 }
 
-// Never treat an invalid typed owner as an unowned record. Legacy owner lists
-// are preserved verbatim, including kinds that only their original readers know.
+// Validate on both read and write. Never strip a retired owner and expose
+// the remaining Identity label as an independent grant.
 func (p PolicyRecord) checkOwner() error {
 	record, ok := p.Proto.(resolution.Ownership)
 	if !ok {
 		return fmt.Errorf("%s %q has no ownership fields", p.Kind, p.Name)
 	}
-	if !resolution.ValidOwnership(record) {
-		return fmt.Errorf("%s %q has invalid or mixed Environment ownership", p.Kind, p.Name)
+	valid := resolution.ValidGrantOwnership
+	if p.Kind == Credential {
+		valid = resolution.ValidOwnership
+	}
+	if !valid(record) {
+		return fmt.Errorf("%s %q has invalid or unsupported Environment ownership", p.Kind, p.Name)
 	}
 	return nil
 }
@@ -96,7 +100,7 @@ func ownerID(id uuid.NullUUID) *uuid.UUID {
 }
 
 // Read the same fields for every lookup, excluding write-only projections.
-func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.PoliciesRow | sqlcdb.CreatedPolicyRow](result T, err error) (PolicyRecord, error) {
+func policyRecord[T sqlcdb.PolicyByNameRow | sqlcdb.PolicyByUIDRow | sqlcdb.PoliciesRow | sqlcdb.PoliciesForIdentityRow | sqlcdb.CreatedPolicyRow](result T, err error) (PolicyRecord, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return PolicyRecord{}, ErrPolicyNotFound
 	}
@@ -420,9 +424,21 @@ func (e *PolicyReferencesError) Error() string {
 }
 
 func (p *PolicyTx) deleteIdentityBindings(uid uuid.UUID, validateOnly bool) error {
-	names, err := p.q.OwnedPolicies(p.ctx, &uid)
+	// Validate stored owners under the same lock as DeleteOwned. A retired grant
+	// can carry identity_owned even though its Environment owner is unsupported.
+	rows, err := p.q.PoliciesForIdentity(p.ctx, &uid)
 	if err != nil {
 		return err
+	}
+	var names []string
+	for _, row := range rows {
+		record, err := policyRecord(row, nil)
+		if err != nil {
+			return err
+		}
+		if !record.IdentityOwned {
+			names = append(names, record.Name)
+		}
 	}
 	if len(names) != 0 {
 		return &PolicyReferencesError{Names: names}

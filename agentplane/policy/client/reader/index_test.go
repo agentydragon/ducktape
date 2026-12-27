@@ -242,7 +242,6 @@ func TestRetiredIdentityOwnerReferenceDoesNotGrantByName(t *testing.T) {
 	binding := &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "test-launcher"},
 		OwnerReferences: []*kubernetespb.OwnerReference{
-			{ApiVersion: resolution.IdentityOwnerAPIVersion, Kind: "Sandbox", Name: "target", Uid: "target-uid"},
 			{ApiVersion: resolution.IdentityOwnerAPIVersion, Kind: "Identity", Name: original.Name, Uid: original.UID},
 		},
 		Spec: &resourcepb.PolicyBindingSpec{
@@ -437,23 +436,30 @@ func TestMissingPinsNeverGrant(t *testing.T) {
 	}
 }
 
-func TestEnvironmentGrantRejectsAmbiguousWatchUpdate(t *testing.T) {
+func TestEnvironmentGrantRejectsUnsupportedWatchUpdate(t *testing.T) {
 	index := NewIndex(testRuleType, parseHosts)
 	index.PutPolicySet(testSet("test-own", 1))
 	subject := Identity{Name: "test-agent", UID: "subject-uid"}
 	index.PutIdentity(auth.Identity(subject))
 	binding := &policypb.PolicyBinding{
-		Identity:         &policypb.PolicyResourceIdentity{Name: "test-grant"},
-		EnvironmentOwner: &policypb.PolicyEnvironmentOwner{Uid: "11111111-2222-4333-8444-555555555555"},
-		Spec:             &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}, PolicySetRefs: testRefs("test-own")},
+		Identity: &policypb.PolicyResourceIdentity{Name: "test-grant"},
+		Labels:   map[string]string{resolution.IdentityUIDLabel: subject.UID},
+		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: subject.UID}}, PolicySetRefs: testRefs("test-own")},
 	}
-	index.PutBinding(binding)
-	if len(index.Grants(subject)) != 1 {
-		t.Fatal("typed Environment grant missing")
-	}
-	binding.OwnerReferences = []*kubernetespb.OwnerReference{{Kind: "Sandbox", Uid: binding.EnvironmentOwner.Uid}}
-	index.PutBinding(binding)
-	if len(index.Grants(subject)) != 0 {
-		t.Fatal("mixed ownership left the previous grant active")
+	owner := &policypb.PolicyEnvironmentOwner{Uid: "11111111-2222-4333-8444-555555555555"}
+	for _, mixed := range []bool{false, true} {
+		binding.EnvironmentOwner, binding.OwnerReferences = owner, nil
+		index.PutBinding(binding)
+		if len(index.Grants(subject)) != 1 {
+			t.Fatal("typed Environment grant missing")
+		}
+		binding.OwnerReferences = []*kubernetespb.OwnerReference{{Kind: "Sandbox", Name: "target", Uid: owner.Uid}}
+		if !mixed {
+			binding.EnvironmentOwner = nil
+		}
+		index.PutBinding(binding)
+		if len(index.Grants(subject)) != 0 {
+			t.Fatalf("retired ownership left the previous grant active (mixed=%t)", mixed)
+		}
 	}
 }

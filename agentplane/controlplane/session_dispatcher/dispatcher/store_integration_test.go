@@ -125,7 +125,7 @@ func (s oneEnvironment) GetEnvironmentSnapshot(_ context.Context, name string) (
 	if name != "sandbox-api" {
 		return EnvironmentSnapshot{}, false, nil
 	}
-	return EnvironmentSnapshot{Name: name, Namespace: caller.Namespace, UID: environmentUID, Blocker: s.blocker}, true, nil
+	return EnvironmentSnapshot{Name: name, UID: environmentUID, Blocker: s.blocker}, true, nil
 }
 
 type rejectingRuntime struct {
@@ -641,7 +641,7 @@ func TestWorkersProcessDifferentSessionsOnSameEnvironmentConcurrently(t *testing
 		}
 	}
 	runtime := &blockedSessionRuntime{entered: make(chan string, 2), release: make(chan struct{}, 2)}
-	environment := EnvironmentSnapshot{Name: environmentName, Namespace: "agentplane", UID: environmentUID, Incarnation: "pod-1"}
+	environment := EnvironmentSnapshot{Name: environmentName, UID: environmentUID, Incarnation: "pod-1"}
 	workers := []*DeliveryWorker{
 		{Store: queueStore, Catalog: testCatalog{environment: environment}, Wake: testWake{}, Delivery: runtime},
 		{Store: queueStore, Catalog: testCatalog{environment: environment}, Wake: testWake{}, Delivery: runtime},
@@ -757,7 +757,7 @@ func TestWorkerNotificationPreservesFailureBackoff(t *testing.T) {
 	}
 	runtime := &acceptingRuntime{calls: make(chan string, 1)}
 	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{EnvironmentSnapshot{
-		Name: "sandbox-rpc-backoff", Namespace: "agentplane", UID: uid, Incarnation: "pod-1",
+		Name: "sandbox-rpc-backoff", UID: uid, Incarnation: "pod-1",
 	}}, Wake: testWake{}, Delivery: runtime}
 	worker.init()
 	defer worker.queue.ShutDown()
@@ -794,7 +794,7 @@ func TestWorkerRequiresFreshLeaseBeforeDelivery(t *testing.T) {
 	}
 	runtime := &retryRuntime{commandID: "fenced-input"}
 	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{EnvironmentSnapshot{
-		Name: "sandbox-fenced", Namespace: "agentplane", UID: environmentUID, Incarnation: "pod-1",
+		Name: "sandbox-fenced", UID: environmentUID, Incarnation: "pod-1",
 	}}, Wake: testWake{}, Delivery: runtime}
 	worker.init()
 	defer worker.queue.ShutDown()
@@ -858,7 +858,7 @@ func TestWorkerRetriesUncertainRunnerReplyUnderCurrentOwner(t *testing.T) {
 	}
 	runtime := &retryRuntime{}
 	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{EnvironmentSnapshot{
-		Name: "sandbox-worker", Namespace: "agentplane", UID: environmentUID, Incarnation: "pod-1",
+		Name: "sandbox-worker", UID: environmentUID, Incarnation: "pod-1",
 	}}, Wake: testWake{}, Delivery: runtime}
 	worker.init()
 	workerCtx, cancel := context.WithCancel(ctx)
@@ -938,7 +938,7 @@ func TestWorkerSerializesCommandsPerSession(t *testing.T) {
 	}
 	runtime := &orderedRuntime{entered: make(chan string, 2), release: make(chan struct{}, 2)}
 	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{EnvironmentSnapshot{
-		Name: "sandbox-ordered", Namespace: "agentplane", UID: environmentUID, Incarnation: "pod-1",
+		Name: "sandbox-ordered", UID: environmentUID, Incarnation: "pod-1",
 	}}, Wake: testWake{}, Delivery: runtime}
 	worker.init()
 	defer worker.queue.ShutDown()
@@ -1107,7 +1107,7 @@ func TestEnvironmentCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 			service := &Service{
 				Store: restarted, DispatcherServices: sets.New(peertls.AppURI),
 				Environments: deletedDuringLookup{
-					snapshot: EnvironmentSnapshot{Name: "sandbox-api", Namespace: caller.Namespace, UID: uid},
+					snapshot: EnvironmentSnapshot{Name: "sandbox-api", UID: uid},
 					cleanup: func() {
 						if err := queueStore.EndEnvironment(ctx, uid); err != nil {
 							t.Fatal(err)
@@ -1248,7 +1248,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				ctx := t.Context()
 				queueStore := testStore(t, 3)
 				sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-				environment := EnvironmentSnapshot{Name: "test-materialization", Namespace: "test-namespace", UID: uid, Incarnation: "test-incarnation"}
+				environment := EnvironmentSnapshot{Name: "test-materialization", UID: uid, Incarnation: "test-incarnation"}
 				spec := sessionSpecFor(harness, environment.Name, uid)
 				if _, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil {
 					t.Fatal(err)
@@ -1355,7 +1355,7 @@ func TestUnprovenSessionFailureHoldsCommandsAndPreservesOtherPaths(t *testing.T)
 			ctx := t.Context()
 			queueStore := testStore(t, 3)
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-			environment := EnvironmentSnapshot{Name: "test-unproven", Namespace: "test-namespace", UID: uid, Incarnation: "test-incarnation"}
+			environment := EnvironmentSnapshot{Name: "test-unproven", UID: uid, Incarnation: "test-incarnation"}
 			spec := sessionSpecFor(harness, environment.Name, uid)
 			if _, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil {
 				t.Fatal(err)
@@ -1781,7 +1781,7 @@ func (r *placementRecorder) CreateSession(_ context.Context, _ EnvironmentSnapsh
 func TestDualPlacementReadersKeepLegacyQueueAndDelivery(t *testing.T) {
 	ctx := admitted(t)
 	queue := testStore(t, 3)
-	environment := EnvironmentSnapshot{Name: "executor", Namespace: caller.Namespace, UID: uuid.NewString(), Incarnation: uuid.NewString()}
+	environment := EnvironmentSnapshot{Name: "executor", UID: uuid.NewString(), Incarnation: uuid.NewString()}
 	catalog := testCatalog{environment: environment}
 	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
 		t.Run(harness.String(), func(t *testing.T) {

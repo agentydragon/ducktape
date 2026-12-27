@@ -122,35 +122,36 @@ def classParents? (n : Nat) (base : Val) :
 abbrev Evals (n : Nat) := ∀ (s : Probe) (env : Env) (e : Expr),
   Search (Run s (fun w => (Machine.hooks w n).expr env e))
 
-private def install? (key : Option PropertyKey) (target : Addr) (value : Val) (own : target.region ≠ 0) :
-    Search (Run s (fun w => (match key with
-      | some key => createData target key value
-      | none => pure () : M w Unit))) :=
-  match key with
-  | some key => createData? target key value own
-  | none => return .ret ()
-
 private def statics? (n : Nat) (eval : Evals n) (env : Env) (target : Addr) (own : target.region ≠ 0) :
     (rows : List (Option PropertyKey × Expr)) → (s : Probe) →
     Search (Run s (fun w => (evalStaticInitializers ((Machine.hooks w n).expr env) target rows : M w Unit)))
   | [], _ => return .ret ()
-  | (key, init) :: rest, s => do
-    (← eval s env init).bind fun value => do
-      (← install? key target value own).bind fun _ => statics? n eval env target own rest _
+  | (key, _) :: rest, _ => by
+    simp only [evalStaticInitializers]
+    refine compose (eval _ env _) (fun _ {_} => ?_)
+    cases key <;> repeat' first
+      | exact statics? n eval env target own rest _
+      | refine compose (createData? target _ _ own) (fun _ {_} => ?_)
+      | refine compose (pure (.ret ())) (fun _ {_} => ?_)
 
 private def initSelf? (env : Env) (self : Bool) (name : Name) (v : Val) :
     Search (Run s (fun w => (initSelf env self name v : M w Unit))) :=
   Run.branch (fun _ => initVar? env name v) (fun _ => return .ret ())
 
+-- The constructor update differs by class form. After it, follow CoreJS's
+-- binds to pick the order of self-binding and static initialization.
 def baseClassFinish? (n : Nat) (eval : Evals n) (env : Env) (name : DisplayName) (self : Bool) (ctor : Func)
     (members : List ClassMember) (c : Addr) (closed : Env) (keys : List (Bool × PropertyKey)) :
     Search (Run s (fun w => (Machine.baseClassFinish (Machine.hooks w n).expr env name self ctor members c closed
       keys : M w Val))) :=
-  if own : c.region ≠ 0 then do
-    return (← (← modifyObj? c _).bind fun _ => do
-      (← initSelf? env self name.spelling (.obj c)).bind fun _ => do
-        (← statics? n eval { env with this := .obj c, home := some c } c own (staticInitializers members keys) _).then_
-          (g := fun w _ => (pure (.obj c) : M w Val)) fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+  if own : c.region ≠ 0 then by
+    unfold Machine.baseClassFinish
+    refine compose (modifyObj? c _) (fun _ {_} => ?_)
+    repeat' first
+      | refine compose (initSelf? _ _ _ _) (fun _ {_} => ?_)
+      | exact do (← statics? n eval _ c own _ _).then_ fun _ _ => blind_pure _
+      | refine compose (statics? n eval _ c own _ _) (fun _ {_} => ?_)
+      | exact pure (.ret _)
   else failure
 
 def derivedClassFinish? (n : Nat) (eval : Evals n) (env : Env) (name : DisplayName) (self : Bool)
@@ -158,16 +159,14 @@ def derivedClassFinish? (n : Nat) (eval : Evals n) (env : Env) (name : DisplayNa
     (keys : List (Bool × PropertyKey)) :
     Search (Run s (fun w => (Machine.derivedClassFinish (Machine.hooks w n).expr env name self members ctor c ctorEnv
       keys : M w Val))) :=
-  if own : c.region ≠ 0 then do
-    let fields := (keys.zip (fieldInits members)).filterMap fun ((static, k), init) =>
-      if static then none else some (k, init)
-    let code : Run s (fun w => (if fields.isEmpty then pure () else
-        modifyObj c fun o => { o with code := some (derivedCtorCode ctorEnv ctor fields).1 } : M w Unit)) ←
-      Run.branch (fun _ => return .ret ()) (fun _ => modifyObj? c _)
-    return (← code.bind fun _ => do
-      (← initSelf? env self name.spelling (.obj c)).bind fun _ => do
-        (← statics? n eval { env with this := .obj c, home := some c } c own (staticInitializers members keys) _).then_
-          (g := fun w _ => (pure (.obj c) : M w Val)) fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+  if own : c.region ≠ 0 then by
+    unfold Machine.derivedClassFinish finishDerivedMembers
+    refine compose (Run.branch (fun _ => pure (.ret ())) (fun _ => modifyObj? c _)) (fun _ {_} => ?_)
+    repeat' first
+      | refine compose (initSelf? _ _ _ _) (fun _ {_} => ?_)
+      | exact do (← statics? n eval _ c own _ _).then_ fun _ _ => blind_pure _
+      | refine compose (statics? n eval _ c own _ _) (fun _ {_} => ?_)
+      | exact pure (.ret _)
   else failure
 
 end Debundle.Checker.Footprint

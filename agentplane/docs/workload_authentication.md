@@ -163,11 +163,10 @@ A PolicyService error on that read, or a stale Identity view, fails closed for e
 Controller gates only starts on a stale view. Headers, metadata and
 request bodies never select the subject.
 Services see every workload SVID as an `IdentityPrincipal` naming the Identity and its UID, with
-the caller Pod as provenance when the record binds one. It also carries the record (`auth.Workload`:
-namespace, name and its Sandbox as controller owner, or `NoController` for a record no Environment
-holds), so a service
-can pin state to a proven owner where the operation requires one. `AnySubject` with an
-`SVIDResolver` admits an Identity as an `IdentityAdmission`; handlers read `auth.Admitted`.
+the caller Pod as provenance when the record binds one. `auth.Workload` retains the canonical
+credential URI for revalidation and the exact Environment name and UID for an Environment-owned
+registration. Action boxes and standing workloads carry no Environment proof.
+`AnySubject` with an `SVIDResolver` admits an Identity as an `IdentityAdmission`; handlers read `auth.Admitted`.
 `auth.Caller` and `EffectiveCaller` do not convert that admission into a
 ServiceAccount proof. The Action Service's Gate calls `SVIDResolver.ResolveSubject` itself. A
 standing workload's Identity subject, like a bound one whose owner has not named its Pod yet, has
@@ -189,11 +188,18 @@ parses the workload URI and checks the calling service's grant before reading th
 Every reader must have an explicit namespace scope; there is no service-wide fallback.
 The verifier still verifies the presenting TLS peer and checks its own
 served namespace. It sends the canonical URI from that peer's leaf over service mTLS and uses the
-returned live Identity UID, accepted Pod or VMI binding, and controller and Pod provenance as
+returned live Identity UID, accepted Pod or VMI binding, and Environment and Pod provenance as
 required by its endpoint. PolicyService reads the registration and the Identity from its PostgreSQL
-database. It compares the exact URI and credential ID, and does not treat a
-controller reference as an independent liveness check of the owner. Neither a lookup grant nor a
+database. It compares the exact URI and credential ID, and does not treat an
+Environment binding as an independent liveness check of the owner. Neither a lookup grant nor a
 lookup result allows writes.
+
+New callers request `exact_proof` to receive the Identity and optional Environment as name/UID
+pairs. Old servers ignore the request flag and send the historical Identity and owner fields.
+New servers keep that response for old clients. The verifier accepts one encoding at a time
+and checks the legacy owner's API version, kind and controller flag. An Environment proof
+requires an accepted incarnation in either encoding. Retire the legacy response only after
+all verifiers have upgraded.
 
 A non-current credential or subject returns `NOT_FOUND`. An unavailable backend or no
 configured registration lookup returns `UNAVAILABLE`. The caller refuses the workload on
@@ -240,14 +246,14 @@ Every workload receiver must identify the credential from its own verified TLS p
 served namespaces and resolve the current Identity name and UID. The receiver still authorizes its
 own methods and resources. A registration lookup grants no permission to use a service.
 
-| Receiver                                                            | Proof used after lookup                                                                                                                                             | Authorization and other reads                                                                                                                                                                            |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Egress forward listener and Rules RPC](../egress/SPEC.md#identity) | Identity UID, registration identity and optional Pod name and UID. Bound registrations need accepted Pod proof. Standing credentials prove no Pod.                  | Uses effective egress policy for the exact Identity. Preserves separate policy, Secret and upstream address checks. Includes authorized standing-workload namespaces.                                    |
-| [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                                                | Requires live Action policy for the Identity. Box provisioning ensures and revokes its boxes' registrations through PolicyService, independently of admission.                                           |
-| [History](../history_service/README.md)                             | Identity name and UID to read retained Sessions. Workload journal writes additionally require the controlling Sandbox's API version, kind, namespace, name and UID. | Read scope is the exact recorded execution Identity. Journal ingress fences writes to the proven Sandbox. Service and Sampler writers retain separate admission rules.                                   |
-| [Session Dispatcher](../controlplane/session_dispatcher/README.md)  | Identity name and UID, optional Pod name and UID for attribution, and the controlling Sandbox API version, kind and name for direct mailbox sends.                  | Enforces Session ownership and cross-Identity inbox policy. Sandbox inventory and wake authorization have their own readers.                                                                             |
-| [EnvironmentService](../controlplane/environments/SPEC.md)          | Identity name and UID for direct workload reads and operations.                                                                                                     | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
-| [Inference HTTP and ModelConfig gRPC](../llm_ingress/README.md)     | Identity name and UID and optional Pod name and UID for verified attribution.                                                                                       | The same workload resolver is used by standalone ingress and the optional listener embedded in egress. Both retain their existing service caller and model routing policies.                             |
+| Receiver                                                            | Proof used after lookup                                                                                                                            | Authorization and other reads                                                                                                                                                                            |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Egress forward listener and Rules RPC](../egress/SPEC.md#identity) | Identity UID, registration identity and optional Pod name and UID. Bound registrations need accepted Pod proof. Standing credentials prove no Pod. | Uses effective egress policy for the exact Identity. Preserves separate policy, Secret and upstream address checks. Includes authorized standing-workload namespaces.                                    |
+| [Actions](../action_service/SPEC.md)                                | Identity name and UID for direct workload admission and attribution.                                                                               | Requires live Action policy for the Identity. Box provisioning ensures and revokes its boxes' registrations through PolicyService, independently of admission.                                           |
+| [History](../history_service/README.md)                             | Identity name and UID to read retained Sessions. Workload journal writes also require the proven Environment name and UID.                         | Read scope is the exact recorded execution Identity. Journal ingress fences writes to the proven Sandbox. Service and Sampler writers retain separate admission rules.                                   |
+| [Session Dispatcher](../controlplane/session_dispatcher/README.md)  | Identity name and UID, optional Pod name and UID for attribution, and the proven Environment name and UID for direct mailbox sends.                | Enforces Session ownership and cross-Identity inbox policy. Sandbox inventory and wake authorization have their own readers.                                                                             |
+| [EnvironmentService](../controlplane/environments/SPEC.md)          | Identity name and UID for direct workload reads and operations.                                                                                    | Authorizes against the target Sandbox and environment policy. `GetEnvironmentIdentityRecord` separately reads the target's registration by Sandbox identity. The controller also reconciles credentials. |
+| [Inference HTTP and ModelConfig gRPC](../llm_ingress/README.md)     | Identity name and UID and optional Pod name and UID for verified attribution.                                                                      | The same workload resolver is used by standalone ingress and the optional listener embedded in egress. Both retain their existing service caller and model routing policies.                             |
 
 No receiver or writer reads registrations from Kubernetes. The issuer still creates Certificates
 and reads their Secrets there, and Actions and the Sandbox Controller still manage their Pods and

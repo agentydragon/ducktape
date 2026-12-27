@@ -29,7 +29,7 @@ def settings_file(tmp_path, monkeypatch, endpoint: HomeAssistantEndpoint):
                     "trusted_proxies": ["127.0.0.1/32"],
                     "login_attempts_threshold": -1,
                     "ip_ban_enabled": True,
-                    "ssl_profile": "modern",
+                    "ssl_profile": "intermediate_v6",
                     "use_x_frame_options": True,
                 },
                 "core_config": {"time_zone": "Etc/GMT+5"},

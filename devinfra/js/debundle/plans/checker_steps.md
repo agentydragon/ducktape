@@ -120,7 +120,9 @@ a spec needs `ecmascript` to be accepted, or needs to move code across a patch.
 ## Later calls
 
 The [saved closure test](../cli/tests/corpus/corpus_saved_closure_test.mjs) compares alias writes,
-throws and queued reads in fresh Node processes. The [live alias test](../cli/examples/plain_trust/live_alias_test.mjs)
+throws and queued reads in fresh Node processes. Its second client checks that a queued callback
+sees a replacement through a live export while a saved reference still names the original function.
+The [live alias test](../cli/examples/plain_trust/live_alias_test.mjs)
 checks that two initially equal exports still change independently. Use these clients to state
 [the proof obligation](design_review.md#d-proof). Define which imports clients may use, including
 whether they can import a new module of the split directly. Startup equality alone does not prove

@@ -10,14 +10,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -218,9 +216,7 @@ func (s *Service) ListPolicySetNames(ctx context.Context, _ *policypb.ListPolicy
 			return nil, unavailable(ctx, err)
 		}
 		response.Names = append(response.Names, record.Name)
-		if strings.HasSuffix(record.Name, ".launcher") || set.GetEnvironmentOwner() != nil || slices.ContainsFunc(set.GetOwnerReferences(), func(owner *kubernetespb.OwnerReference) bool {
-			return owner.GetKind() == reference.SandboxKind
-		}) {
+		if strings.HasSuffix(record.Name, ".launcher") || set.GetEnvironmentOwner() != nil {
 			response.LauncherNames = append(response.LauncherNames, record.Name)
 		}
 	}

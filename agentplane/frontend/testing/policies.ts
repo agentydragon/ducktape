@@ -106,18 +106,7 @@ export const BINDINGS: PolicyBinding[] = [
     subjectIdentityUid: "identity-sandbox-policy-identity",
     generation,
     labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
-    ownerReferences:
-      source === "sandbox"
-        ? [
-            {
-              apiVersion: "agentplane.allegedly.works/v1alpha1",
-              kind: "Sandbox",
-              name: "ready-sandbox",
-              uid: "sandbox-uid",
-              controller: true,
-            },
-          ]
-        : [],
+    environmentOwner: source === "sandbox" ? { uid: "sandbox-uid", controllerManaged: true } : undefined,
     // PolicyService pins the subject and each set by UID alone; a missing set's UID is one no set has.
     spec: {
       subject: { identity: { uid: "identity-sandbox-policy-identity" } },

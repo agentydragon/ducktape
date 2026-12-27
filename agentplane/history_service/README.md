@@ -303,7 +303,7 @@ strict settings model refuses the key. Errors carry a gRPC status and fixed deta
 
 The first accepted push binds the Session to its writer and records the execution Sandbox in
 `session_history`. For Runtime the writer is its authenticated Identity incarnation (name and UID),
-and the Sandbox is the controller owner of its WorkloadCredential. For a central Session the writer
+and the Sandbox is the exact Environment proven by its workload registration. For a central Session the writer
 is the authorized sampler's service SVID, and the Sandbox comes from the sampler announcement.
 Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.

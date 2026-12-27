@@ -85,12 +85,12 @@
       "sha256": "Q1c5KcUMk2yGQ/b5WG7F/esrMZ6J2o0pIYrDbAfeSL0="
     },
     "skill-backtrace": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-backtrace%2Fsha256-f6080bef52a2/backtrace.skill",
-      "sha256": "9ggL71KicZOrT6Cl6KcdVw2XWqRcOfiRVT9hPb8B/gI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-backtrace%2Fsha256-132b6a28c9ed/backtrace.skill",
+      "sha256": "EytqKMntJrKuDNQmpC+8e///psSTqzgF/PyKaFot17I="
     },
     "skill-followups": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-followups%2Fsha256-33a2910cd075/followups.skill",
-      "sha256": "M6KRDNB1NaYZWpb/dZ5srDXiWBUsfs0I+R7DrZMvFeE="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-followups%2Fsha256-4f154aa1fb36/followups.skill",
+      "sha256": "TxVKofs29DD6A8TPMqh2+VeQGcxWXGeVg+hNeWScldw="
     },
     "skill-forensic_surgeon": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-forensic_surgeon%2Fsha256-b2a447c0540f/forensic_surgeon.skill",
@@ -145,8 +145,8 @@
       "sha256": "+Q4aG+jSQe3CtEczomZ4xCYURSf2ywInd9x7b4zytP0="
     },
     "skill-session_logs": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-session_logs%2Fsha256-2bc76abfa19f/session_logs.skill",
-      "sha256": "K8dqv6GfcSA/Wf3i4/yboICWk5cDuRw6lHeIt2XPtkA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-session_logs%2Fsha256-0bdc04fa4e04/session_logs.skill",
+      "sha256": "C9wE+k4ELhXwc+BCSfWu2tmnt2Yv7QP/NEqjiWiwKt0="
     },
     "skill-superforecaster": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-superforecaster%2Fsha256-e114b5e6dc93/superforecaster.skill",

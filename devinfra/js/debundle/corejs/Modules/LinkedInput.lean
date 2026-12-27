@@ -442,7 +442,9 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       | .try_ stmts handler cleanup => simpleBlockVars (.block stmts) &&
           handler.all (fun h => (ESTree.Scan.varNames (.block h.body)).isEmpty) &&
           cleanup.all (fun block => (ESTree.Scan.varNames (.block block)).isEmpty)
-      | .for_ .. => (ESTree.Scan.topDefs (.statement j)).isEmpty
+      -- A lexical for-in head has a fresh cell per iteration. Keep hoisted
+      -- vars in either the head or body on the retained path.
+      | .for_ .. | .forIn (.variable _) .. => (ESTree.Scan.topDefs (.statement j)).isEmpty
       | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.shared

@@ -118,7 +118,6 @@ lean_library(
         "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/corejs:__pkg__",
         "//devinfra/js/debundle/estree:__pkg__",
-        "//devinfra/js/debundle/frontend:__pkg__",
         "//devinfra/js/debundle/split_plan:__pkg__",
     ],
     deps = [
@@ -200,8 +199,8 @@ js_test(
         ":native_js",
         ":typed_differential",
         "//devinfra/js/debundle/cli:native_js_fixtures",
-        "//devinfra/js/debundle/frontend:native_js_fixtures",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:native_js_fixtures",
+        "//devinfra/js/debundle/estree/acorn:parser",
         "//devinfra/js/debundle/integration/kanban:web_ui",
         "//devinfra/js/debundle/integration/library_splits:native_js_fixtures",
     ] + glob(["testdata/*.mjs.txt"]),
@@ -210,7 +209,7 @@ js_test(
         "CORPUS_FILES": " ".join([
             "$(rootpaths //devinfra/js/debundle/cli:native_js_fixtures)",
             "$(rootpaths //devinfra/js/debundle/integration/library_splits:native_js_fixtures)",
-            "$(rootpaths //devinfra/js/debundle/frontend:native_js_fixtures)",
+            "$(rootpaths //devinfra/js/debundle/estree/acorn:native_js_fixtures)",
         ]),
         "KANBAN_WEB_UI": "$(rootpath //devinfra/js/debundle/integration/kanban:web_ui)",
         "NATIVE_JS": "$(rootpath :native_js)",
@@ -218,7 +217,7 @@ js_test(
     },
     no_copy_to_bin = [
         "//devinfra/js/debundle/cli:native_js_fixtures",
-        "//devinfra/js/debundle/frontend:native_js_fixtures",
+        "//devinfra/js/debundle/estree/acorn:native_js_fixtures",
     ],
 )
 

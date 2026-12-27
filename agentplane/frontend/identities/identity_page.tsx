@@ -50,23 +50,11 @@ function ManageBindings({
   });
   const granting = useMutationProgress(grantChange.mutationKey);
   function revokeTarget(binding: PolicyBinding) {
-    if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return;
+    if ("kustomize.toolkit.fluxcd.io/name" in binding.labels || binding.ownerReferences.length) return;
     const owner = binding.environmentOwner;
     if (owner) {
-      if (owner.controllerManaged || !owner.uid || binding.ownerReferences.length) return;
+      if (owner.controllerManaged || !owner.uid) return;
       return { revoke: revokeSandboxPolicyBinding, uid: owner.uid };
-    }
-    if (binding.ownerReferences.length) {
-      const legacy = binding.ownerReferences.find(
-        (ref) =>
-          ref.kind === "Sandbox" &&
-          ref.apiVersion === "agentplane.allegedly.works/v1alpha1" &&
-          !ref.controller &&
-          ref.name &&
-          ref.uid
-      );
-      if (legacy) return { revoke: revokeSandboxPolicyBinding, uid: legacy.uid };
-      return;
     }
     if (id.uid && binding.labels[IDENTITY_UID_LABEL] === id.uid) {
       return { revoke: revokeIdentityPolicyBinding, uid: id.uid };

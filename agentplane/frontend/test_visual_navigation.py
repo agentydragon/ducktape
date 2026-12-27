@@ -251,12 +251,17 @@ async def test_thread_row_archive_button_on_hover_or_keyboard_focus(view: Visual
     await page.mouse.move(0, 0)
     await expect(row).to_be_focused()
     await expect(archive).to_have_css("opacity", "0")
-    # Tab passes the row's status mark on the way to the archive button.
+    # Tab passes the status mark and inbox badge on the way to Archive.
+    inbox = row.get_by_role("button", name=re.compile("Open inbox:"))
     for _ in range(2):
         await page.keyboard.press("Tab")
+    await expect(inbox).to_be_focused()
+    await page.keyboard.press("Tab")
     await expect(archive).to_be_focused()
     await expect(archive).to_have_css("opacity", "1")
     await view.capture(name="keyboard-focus", target=sidebar)
+    await page.keyboard.press("Shift+Tab")
+    await expect(inbox).to_be_focused()
     for _ in range(2):
         await page.keyboard.press("Shift+Tab")
     await expect(row).to_be_focused()
@@ -663,12 +668,23 @@ async def test_paused_claude_in_sandbox_details(view: VisualPage, app: Agentplan
     await capture_paused_claude_harness_picker(view, app, "/sandboxes/ready-sandbox")
 
 
+async def _expect_matching_composer_controls(page: Page) -> None:
+    sizes = []
+    for label in ("Drafts", "Interrupt", "Send"):
+        button = page.get_by_role("button", name=re.compile(f"^{label}\\b"))
+        box = await button.bounding_box()
+        assert box is not None
+        sizes.extend([round(box["width"]), round(box["height"])])
+    assert len(set(sizes)) == 1, sizes
+
+
 @pytest.mark.parametrize("viewport", [SMALL_MOBILE], ids=["small-mobile"])
 async def test_phone_composer_controls_fit(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
     await _assert_phone_composer_layout(page)
+    await _expect_matching_composer_controls(page)
     await view.capture()
 
 
@@ -702,6 +718,26 @@ async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneF
     await page.get_by_role("button", name="More", exact=True).click()
     await expect(page.get_by_role("menu")).to_contain_text("Sandbox: ready-sandbox")
     await view.capture()
+
+
+async def test_authored_inbox_badge(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app("/threads")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    badge = sidebar.get_by_role("button", name=re.compile("Open inbox:"))
+    await badge.click()
+    drawer = page.get_by_role("dialog", name=re.compile("Notifications"))
+    await expect(drawer.get_by_text(f"Session {IDLE_THREAD}")).to_be_visible()
+    await expect(drawer.get_by_text("Entries after acknowledgement · 5 not acknowledged")).to_be_visible()
+    await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY)
+    await expect(drawer.get_by_text("Entries after acknowledgement · 6 not acknowledged")).to_be_visible()
+    await view.capture(name="linked-inbox")
+    await page.keyboard.press("Escape")
+    await expect(drawer).to_be_hidden()
+    await expect(page).to_have_url(re.compile("/threads$"))
+    await expect(badge).to_have_text("6")
+    await expect(sidebar.get_by_role("img", name="Unread changes")).to_be_visible()
 
 
 async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -831,7 +867,7 @@ async def test_authored_live_reorder(view: VisualPage, app: AgentplaneFixture) -
     await app.other_thread_reply("")
     await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
     page = view.page
-    rows = page.get_by_role("navigation").get_by_role("tabpanel", name="Threads").get_by_role("link")
+    rows = page.get_by_role("navigation").get_by_role("tabpanel", name="Threads").locator(".agentplane-thread-list-row")
     await expect(rows).to_have_count(2)
     await expect(rows.first).to_contain_text("public-coder")
     editor = page.get_by_role("textbox", name="Message", exact=True)
@@ -854,7 +890,9 @@ async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> Non
     await expect(page).to_have_url(re.compile("/threads/demo$"))
     await expect(sidebar.locator("strong").filter(has_text="database restart")).to_be_visible()
     await expect(
-        sidebar.get_by_role("link", name=re.compile("public-coder")).locator(".agentplane-thread-status-indicator")
+        sidebar.locator(".agentplane-thread-list-row")
+        .filter(has_text="public-coder")
+        .locator(".agentplane-thread-status-indicator")
     ).to_be_visible()
     await view.capture(name="thread-sidebar", target=sidebar)
     await sidebar.get_by_role("button", name="New thread", exact=True).click()
@@ -970,6 +1008,7 @@ async def test_authored_running(view: VisualPage, app: AgentplaneFixture) -> Non
     await expect(page.get_by_role("button", name="Interrupt")).to_be_enabled()
     await page.get_by_label("Message", exact=True).fill("Can you also compare the checkpoint times?")
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    await _expect_matching_composer_controls(page)
     await view.capture()
 
 
