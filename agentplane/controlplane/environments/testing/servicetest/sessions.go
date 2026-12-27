@@ -30,7 +30,7 @@ func NewControlPlane(t *testing.T, namespace string, objects client.WithWatch, p
 	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, Records: records.writes(objects), Identities: identities, WakeServiceCallers: wakeServiceCallers,
+		Namespace: namespace, Objects: objects, Records: records.writes(), Identities: identities, WakeServiceCallers: wakeServiceCallers,
 	})
 	if err != nil {
 		t.Fatal(err)

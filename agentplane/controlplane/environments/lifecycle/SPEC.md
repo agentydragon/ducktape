@@ -16,7 +16,7 @@ Dispatcher; the shared package has no budget dependency. Neither reconciles Sand
 readiness; those stay with the Sandbox Controller.
 
 Environments reads the current Sandbox record by namespace and name, verifies its UID,
-and reads the current controller-owned execution ServiceAccount or Identity. Explicit resume accepts
+and verifies the current Identity binding when required. Explicit resume accepts
 either an Identity with a live `environment` grant for `resume`, or an exact service-SPIFFE
 operator. Automatic wake accepts a live Identity matching the Sandbox's current Identity binding or
 an exact service-SPIFFE broker. A ServiceAccount caller holds neither grant. A replacement Sandbox,

@@ -510,7 +510,8 @@ message EnvironmentDescriptor {
   string uid = 34;
   // Unique among live Environments; the UID tells an Environment from a later one of the same name.
   string name = 35;
-  agentplane.proto.ServiceAccountIdentity execution_account = 2;
+  reserved 2;
+  reserved "execution_account";
   EnvironmentConfiguration configuration = 28;
   EnvironmentObservedState observed_state = 29;
   EnvironmentActions actions = 30;

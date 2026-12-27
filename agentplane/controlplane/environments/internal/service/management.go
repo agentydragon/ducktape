@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/management"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -191,16 +192,16 @@ func managementError(ctx context.Context, err error) error {
 		return err
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()
-	case errors.As(err, &missing), apierrors.IsNotFound(err):
+	case errors.As(err, &missing), errors.Is(err, recordstore.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
 	case errors.As(err, &invalid):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case apierrors.IsInvalid(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
-	case errors.As(err, &conflict), apierrors.IsAlreadyExists(err):
+	case errors.As(err, &conflict), errors.Is(err, recordstore.ErrNameTaken):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.As(err, &running), errors.As(err, &unknown), errors.As(err, &teardown), errors.As(err, &notStopped),
-		apierrors.IsConflict(err):
+		recordstore.IsConflict(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	default:
 		slog.ErrorContext(ctx, "environment management failed", "error", err)

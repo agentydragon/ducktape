@@ -200,7 +200,7 @@ func reconcileOnce(t *testing.T, r *Reconciler) {
 			t.Fatal(err)
 		}
 		sandbox, err := r.Rows.Get(context.Background(), sandboxKey)
-		if apierrors.IsNotFound(err) {
+		if errors.Is(err, recordstore.ErrNotFound) {
 			return
 		}
 		if err != nil {
@@ -719,7 +719,7 @@ func TestPodWithoutRuntimeVolume(t *testing.T) {
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) || getPVC(t, c) != nil ||
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) || getPVC(t, c) != nil ||
 		getRuntimePVC(t, c) != nil || getWorkspacePVC(t, c) != nil || getPod(t, c) != nil {
 		t.Fatalf("teardown incomplete: %v", err)
 	}
@@ -1177,7 +1177,7 @@ func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
 		t.Fatal("live children survived teardown")
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("expected teardown to finish: %v", err)
 	}
 }
@@ -1192,7 +1192,7 @@ func TestDeletionWithUnresolvedTemplate(t *testing.T) {
 		t.Fatal("launch ConfigMap survived teardown")
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("unresolved reference prevented deletion: %v", err)
 	}
 }
@@ -1237,7 +1237,7 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 		t.Errorf("stopStage = %q before the Sandbox saw its volumes go, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present after its finalizer's work: %v", err)
 	}
 	if registered(t, r, sandboxKey) {
@@ -1269,7 +1269,7 @@ func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
 	deleteSandbox(t, r)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("replacements blocked Sandbox deletion: %v", err)
 	}
 	for _, pvc := range claims {
@@ -1307,7 +1307,7 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present once its labelled PVC was gone: %v", err)
 	}
 	if getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(foreign)) == nil {
@@ -1358,7 +1358,7 @@ func TestDeletionLeavesAStateVolumeTheSandboxDoesNotOwn(t *testing.T) {
 	if getPod(t, c) != nil {
 		t.Error("a Sandbox that never ran was started to seal")
 	}
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("a Sandbox with nothing to seal or delete is still present: %v", err)
 	}
 }
@@ -2000,7 +2000,7 @@ func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
 		t.Fatal("delayed create was not cleaned up")
 	}
 	reconcileOnce(t, successor)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("not removed: %v", err)
 	}
 }

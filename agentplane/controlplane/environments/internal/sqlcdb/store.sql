@@ -21,11 +21,9 @@ LEFT JOIN environment_lifecycle l ON l.environment_uid = s.uid
 LEFT JOIN environment_record_details d ON d.environment_uid = s.uid
 LEFT JOIN environment_runner_credential c ON c.environment_uid = s.uid
 WHERE s.namespace = sqlc.arg(namespace) AND s.name > sqlc.arg(after_name)
+    AND (sqlc.narg(exact_uid)::uuid IS NULL OR s.uid = sqlc.narg(exact_uid))
     AND (sqlc.narg(exact_name)::text IS NULL OR s.name = sqlc.narg(exact_name))
 ORDER BY s.name LIMIT NULLIF(sqlc.arg(page_size)::bigint, 0);
-
--- name: SandboxName :one
-SELECT name FROM sandbox_record WHERE namespace = $1 AND uid = $2;
 
 -- name: TrySandboxLock :one
 SELECT pg_try_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text, 0))::boolean;

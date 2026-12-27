@@ -61,7 +61,7 @@ func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string
 		Namespace: namespace, RunnerSecurity: security,
 		RuntimeReaders:     settings.GetReaders(),
 		ControllerServices: settings.GetControllerCallers(),
-	}, recordstore.Reader{Store: rows, Objects: inventory}, rows, health, identities)
+	}, inventory, rows, health, identities)
 	if err != nil {
 		return nil, err
 	}

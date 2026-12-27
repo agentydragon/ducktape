@@ -51,7 +51,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: namespace, Objects: objects, Identities: identities,
-		Records: recordstore.Records{Objects: objects, Store: records},
+		Records: recordstore.Records{Store: records},
 	})
 	if err != nil {
 		t.Fatal(err)

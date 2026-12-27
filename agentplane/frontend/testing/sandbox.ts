@@ -14,12 +14,11 @@ import {
   type KubernetesDiagnostics,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-/** A fresh Sandbox with a fixed creation time, identity, and execution account. */
-export function testSandbox(name: string, uid: string, namespace = "agentplane-test"): EnvironmentDescriptor {
+/** A fresh Sandbox with a fixed creation time and identity. */
+export function testSandbox(name: string, uid: string): EnvironmentDescriptor {
   return create(EnvironmentDescriptorSchema, {
     uid,
     name,
-    executionAccount: { account: { namespace, name }, uid: `${uid}-account` },
     configuration: {},
     observedState: {
       createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
@@ -38,7 +37,7 @@ export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
   sandbox.kubernetesDiagnostics!.recordStatus = { conditions: [{ type: "Ready", status: "True" }] };
   sandbox.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
     name,
-    namespace: sandbox.executionAccount!.account!.namespace,
+    namespace: "agentplane-test",
     uid: `${uid}-pod`,
     nodeName: "test-node",
     ownerReferences: [

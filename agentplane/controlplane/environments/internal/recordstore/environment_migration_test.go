@@ -270,7 +270,7 @@ func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 		}
 	}
 	check(get(t, store, s))
-	page, _, err := store.List(ctx, s.Namespace, "", 1)
+	page, _, err := store.ListPage(ctx, s.Namespace, "", 1)
 	if err != nil || len(page) != 1 {
 		t.Fatalf("page: %v %v", page, err)
 	}

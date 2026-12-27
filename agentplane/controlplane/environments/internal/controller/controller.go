@@ -867,13 +867,13 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	// A template appearing or changing retries the Sandboxes that name it; one already running is
 	// unaffected until its next start.
 	byTemplate := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, template client.Object) []reconcile.Request {
-		var sandboxes sandboxapi.SandboxList
-		if err := r.sandboxes(r.Kube.client).List(ctx, &sandboxes, client.InNamespace(template.GetNamespace())); err != nil {
+		sandboxes, _, err := r.Rows.ListPage(ctx, template.GetNamespace(), "", 0)
+		if err != nil {
 			ctrl.LoggerFrom(ctx).Error(err, "listing the Sandboxes naming a changed template failed", "template", template.GetName())
 			return nil
 		}
 		var out []reconcile.Request
-		for _, s := range sandboxes.Items {
+		for _, s := range sandboxes {
 			if s.Spec.Template == template.GetName() {
 				out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&s)})
 			}
@@ -918,7 +918,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	// An Identity appearing or going retries every Sandbox, through the PolicyService view.
 	changes := make(chan event.GenericEvent)
-	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.sandboxes(r.Kube.client), namespace: r.Namespace, changes: changes}); err != nil {
+	if err := mgr.Add(identityChangeSource{view: r.Identities, rows: r.Rows, namespace: r.Namespace, changes: changes}); err != nil {
 		return err
 	}
 	if r.Claims.Enabled() && r.Namespace == "" {
@@ -936,11 +936,15 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return setup.Complete(r)
 }
 
+type sandboxLister interface {
+	ListPage(context.Context, string, string, int64) ([]sandboxapi.Sandbox, string, error)
+}
+
 // identityChangeSource translates one PolicyService cache change into events for every Sandbox
 // naming an Identity. The manager owns the source lifetime and cancels it on shutdown.
 type identityChangeSource struct {
-	view    *identitycache.Cache
-	objects client.Reader
+	view *identitycache.Cache
+	rows sandboxLister
 	// namespace holds the Sandboxes.
 	namespace string
 	changes   chan<- event.GenericEvent
@@ -957,9 +961,10 @@ func (s identityChangeSource) Start(ctx context.Context) error {
 			return nil // WaitAfter fails only when ctx ends: the manager is stopping.
 		}
 		version = snapshot.Version
-		var sandboxes sandboxapi.SandboxList
+		var sandboxes []sandboxapi.Sandbox
 		if err := retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
-			err := s.objects.List(ctx, &sandboxes, client.InNamespace(s.namespace))
+			var err error
+			sandboxes, _, err = s.rows.ListPage(ctx, s.namespace, "", 0)
 			if err != nil {
 				ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after an Identity change failed; retrying")
 			}
@@ -967,9 +972,9 @@ func (s identityChangeSource) Start(ctx context.Context) error {
 		}); err != nil {
 			return nil // Every failure is retried, so only ctx ending stops it: the manager is stopping.
 		}
-		for i := range sandboxes.Items {
+		for i := range sandboxes {
 			select {
-			case s.changes <- event.GenericEvent{Object: &sandboxes.Items[i]}:
+			case s.changes <- event.GenericEvent{Object: &sandboxes[i]}:
 			case <-ctx.Done():
 				return nil
 			}

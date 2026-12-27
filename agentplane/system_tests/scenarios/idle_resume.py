@@ -64,7 +64,6 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     )
     assert view.kubernetes_diagnostics.HasField("pod")
     assert view.identity_name
-    assert not view.HasField("execution_account")
     old_pod = view.kubernetes_diagnostics.pod
 
     harness = session_pb2.HARNESS_CODEX

@@ -2,6 +2,7 @@ package runtimeproxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -22,7 +22,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -112,14 +111,13 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 	readCtx, release := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
 	defer release()
 	var wanted *runtimeDestination
-	var sandbox sandboxapi.Sandbox
-	err := g.objects.Get(readCtx, client.ObjectKey{Namespace: g.config.Namespace, Name: name}, &sandbox)
+	sandbox, err := g.sandboxes.rows.Get(readCtx, client.ObjectKey{Namespace: g.config.Namespace, Name: name})
 	switch {
-	case apierrors.IsNotFound(err):
+	case errors.Is(err, recordstore.ErrNotFound):
 	case err != nil:
 		return fmt.Errorf("read Sandbox: %w", err)
 	default:
-		destination, err := g.runtimeDestination(readCtx, &sandbox)
+		destination, err := g.runtimeDestination(readCtx, sandbox)
 		if _, verdict := status.FromError(err); !verdict {
 			return err
 		}
@@ -203,7 +201,7 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 	for {
 		backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
 		if err := retry.Do(ctx, backoff, func(ctx context.Context) error {
-			recorded, _, err := rows.List(ctx, g.config.Namespace, "", 0)
+			recorded, _, err := rows.ListPage(ctx, g.config.Namespace, "", 0)
 			if err != nil {
 				slog.Warn("Environment Runtime discovery could not list Sandbox rows", "error", err)
 				return retry.RetryableError(err)

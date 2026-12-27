@@ -3,13 +3,11 @@ package sandboxreader_test
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"sync/atomic"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
@@ -17,46 +15,21 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-var (
-	namespaces atomic.Int32
-	apiClient  client.WithWatch
-)
+var namespaces atomic.Int32
 
-// TestMain runs one API server for every test; each test works in a namespace of its own, with Sandbox records of its
-// own.
 func TestMain(m *testing.M) {
-	os.Exit(policyservicetesting.RunTests(func() int {
-		return recordstoretesting.RunTests(func() int { return runWithAPIServer(m) })
-	}))
+	os.Exit(policyservicetesting.RunTests(func() int { return recordstoretesting.RunTests(m.Run) }))
 }
 
-func runWithAPIServer(m *testing.M) int {
-	return kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
-		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme} {
-			if err := add(scheme); err != nil {
-				return err
-			}
-		}
-		apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme})
-		return err
-	})
-}
-
-// fixture is one test's namespace on the shared API server, and its Sandbox records.
 type fixture struct {
 	t         *testing.T
 	namespace string
@@ -69,28 +42,14 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := fixture{t: t, namespace: fmt.Sprintf("test-%d", namespaces.Add(1))}
-	f.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: f.namespace}})
 	f.policy = policyservicetesting.New(t, f.namespace, peertls.SandboxControllerURI)
 	f.rows, f.db = recordstoretesting.Listening(t)
 	return f
 }
 
-// create stores object, filling in what the API server assigns, such as its UID.
-func (f fixture) create(object client.Object) {
-	f.t.Helper()
-	if err := apiClient.Create(context.Background(), object); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
-// objects reads Sandboxes from the test's records and every other kind from the API server, as Environments reads.
-func (f fixture) objects() client.Reader {
-	return recordstore.Reader{Store: f.rows, Objects: apiClient}
-}
-
 func (f fixture) reader() *sandboxreader.Reader {
 	f.t.Helper()
-	reader, err := sandboxreader.New(f.namespace, f.objects(), f.identities())
+	reader, err := sandboxreader.New(f.namespace, f.rows, f.identities())
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -112,164 +71,8 @@ func (f fixture) sandbox(name string) *sandboxapi.Sandbox {
 	return resource
 }
 
-// executionAccount is the ServiceAccount named for Sandbox sandbox-a, with owner as its only owner reference.
-func (f fixture) executionAccount(owner metav1.OwnerReference) *corev1.ServiceAccount {
-	f.t.Helper()
-	account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
-		Namespace: f.namespace, Name: "sandbox-a", OwnerReferences: []metav1.OwnerReference{owner},
-	}}
-	f.create(account)
-	return account
-}
-
 func (f fixture) target(name string, uid types.UID) *sandboxreader.Identity {
 	return &sandboxreader.Identity{Namespace: f.namespace, Name: name, Uid: string(uid)}
-}
-
-func sandboxControllerReference(name string, uid types.UID, controller *bool) metav1.OwnerReference {
-	return metav1.OwnerReference{
-		APIVersion: sandboxapi.GroupVersion.String(), Kind: reference.SandboxKind,
-		Name: name, UID: uid, Controller: controller,
-	}
-}
-
-func TestExecutionAccountRequiresTheExactLiveControllerOwnedAccount(t *testing.T) {
-	controlled := true
-	foreign := false
-	f := newFixture(t)
-	resource := f.sandbox("sandbox-a")
-	account := f.executionAccount(sandboxControllerReference("sandbox-a", resource.UID, &controlled))
-	identity, found, err := f.reader().ExecutionAccount(context.Background(), f.target("sandbox-a", resource.UID))
-	if err != nil || !found || !proto.Equal(identity, &sandboxreader.ServiceAccountIdentity{
-		Account: &identitypb.ServiceAccount{Namespace: f.namespace, Name: "sandbox-a"}, Uid: string(account.UID),
-	}) {
-		t.Fatalf("ExecutionAccount() = %#v, %v, %v", identity, found, err)
-	}
-
-	cases := []struct {
-		name  string
-		owner func(types.UID) metav1.OwnerReference
-	}{
-		{"foreign Sandbox UID", func(types.UID) metav1.OwnerReference {
-			return sandboxControllerReference("sandbox-a", "other-uid", &controlled)
-		}},
-		{"foreign Sandbox name", func(uid types.UID) metav1.OwnerReference {
-			return sandboxControllerReference("sandbox-b", uid, &controlled)
-		}},
-		{"non-controlling reference", func(uid types.UID) metav1.OwnerReference {
-			return sandboxControllerReference("sandbox-a", uid, &foreign)
-		}},
-		{"reference without controller bit", func(uid types.UID) metav1.OwnerReference {
-			return sandboxControllerReference("sandbox-a", uid, nil)
-		}},
-		{"wrong API version", func(uid types.UID) metav1.OwnerReference {
-			return metav1.OwnerReference{APIVersion: "other/v1", Kind: reference.SandboxKind, Name: "sandbox-a", UID: uid, Controller: &controlled}
-		}},
-		{"wrong kind", func(uid types.UID) metav1.OwnerReference {
-			return metav1.OwnerReference{APIVersion: sandboxapi.GroupVersion.String(), Kind: "Other", Name: "sandbox-a", UID: uid, Controller: &controlled}
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newFixture(t)
-			resource := f.sandbox("sandbox-a")
-			f.executionAccount(tc.owner(resource.UID))
-			got, found, err := f.reader().ExecutionAccount(context.Background(), f.target("sandbox-a", resource.UID))
-			if err != nil || found || got != nil {
-				t.Fatalf("ExecutionAccount() = %#v, %v, %v; want no usable identity", got, found, err)
-			}
-		})
-	}
-}
-
-func TestExecutionAccountFailsClosedForMissingOrReplacedResources(t *testing.T) {
-	controlled := true
-	t.Run("replaced Sandbox UID", func(t *testing.T) {
-		f := newFixture(t)
-		resource := f.sandbox("sandbox-a")
-		f.executionAccount(sandboxControllerReference("sandbox-a", resource.UID, &controlled))
-		got, found, err := f.reader().ExecutionAccount(context.Background(), f.target("sandbox-a", "uid-old"))
-		if err != nil || found || got != nil {
-			t.Fatalf("ExecutionAccount() = %#v, %v, %v; want no usable identity", got, found, err)
-		}
-	})
-	t.Run("missing ServiceAccount", func(t *testing.T) {
-		f := newFixture(t)
-		resource := f.sandbox("sandbox-a")
-		got, found, err := f.reader().ExecutionAccount(context.Background(), f.target("sandbox-a", resource.UID))
-		if err != nil || found || got != nil {
-			t.Fatalf("ExecutionAccount() = %#v, %v, %v; want no usable identity", got, found, err)
-		}
-	})
-	t.Run("deleting ServiceAccount", func(t *testing.T) {
-		f := newFixture(t)
-		resource := f.sandbox("sandbox-a")
-		account := &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
-			Namespace: f.namespace, Name: "sandbox-a", Finalizers: []string{"agentplane.allegedly.works/test-keep"},
-			OwnerReferences: []metav1.OwnerReference{sandboxControllerReference("sandbox-a", resource.UID, &controlled)},
-		}}
-		f.create(account)
-		if err := apiClient.Delete(context.Background(), account); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			account.Finalizers = nil
-			_ = apiClient.Update(context.Background(), account)
-		})
-		if err := apiClient.Get(context.Background(), client.ObjectKeyFromObject(account), account); err != nil || account.DeletionTimestamp == nil {
-			t.Fatalf("the account is not being deleted: %v", err)
-		}
-		got, found, err := f.reader().ExecutionAccount(context.Background(), f.target("sandbox-a", resource.UID))
-		if err != nil || found || got != nil {
-			t.Fatalf("ExecutionAccount() = %#v, %v, %v; want no usable identity", got, found, err)
-		}
-	})
-}
-
-// failingObjectReader fails reads of one kind, a fault neither the records nor the API server produce on demand.
-type failingObjectReader struct {
-	client.Reader
-	sandboxErr, accountErr error
-}
-
-func (r failingObjectReader) Get(ctx context.Context, key types.NamespacedName, object client.Object, options ...client.GetOption) error {
-	switch object.(type) {
-	case *sandboxapi.Sandbox:
-		if r.sandboxErr != nil {
-			return r.sandboxErr
-		}
-	case *corev1.ServiceAccount:
-		if r.accountErr != nil {
-			return r.accountErr
-		}
-	}
-	return r.Reader.Get(ctx, key, object, options...)
-}
-
-func TestExecutionAccountPropagatesKubernetesReadErrorsWithoutIdentity(t *testing.T) {
-	controlled := true
-	f := newFixture(t)
-	resource := f.sandbox("sandbox-a")
-	f.executionAccount(sandboxControllerReference("sandbox-a", resource.UID, &controlled))
-	for _, tc := range []struct {
-		name string
-		fail failingObjectReader
-	}{
-		{name: "Sandbox read", fail: failingObjectReader{sandboxErr: errors.New("api unavailable")}},
-		{name: "ServiceAccount read", fail: failingObjectReader{accountErr: errors.New("api unavailable")}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			tc.fail.Reader = f.objects()
-			reader, err := sandboxreader.New(f.namespace, tc.fail, f.identities())
-			if err != nil {
-				t.Fatal(err)
-			}
-			got, found, err := reader.ExecutionAccount(context.Background(), f.target("sandbox-a", resource.UID))
-			if err == nil || found || got != nil {
-				t.Fatalf("ExecutionAccount() = %#v, %v, %v; want error and no usable identity", got, found, err)
-			}
-		})
-	}
 }
 
 func TestGetReadsTheSandboxAndItsIdentity(t *testing.T) {
@@ -285,18 +88,20 @@ func TestGetReadsTheSandboxAndItsIdentity(t *testing.T) {
 }
 
 // uidlessReader reads Sandboxes without their UID, which no record holds.
-type uidlessReader struct{ client.Reader }
+type uidlessReader struct{ sandboxreader.Records }
 
-func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName, object client.Object, options ...client.GetOption) error {
-	err := r.Reader.Get(ctx, key, object, options...)
-	object.SetUID("")
-	return err
+func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName) (*sandboxapi.Sandbox, error) {
+	object, err := r.Records.Get(ctx, key)
+	if err == nil {
+		object.UID = ""
+	}
+	return object, err
 }
 
 func TestGetRefusesWhatHasNoSandboxOrNoUsableIdentity(t *testing.T) {
 	f := newFixture(t)
 	f.sandbox("no-uid")
-	reader, err := sandboxreader.New(f.namespace, uidlessReader{f.objects()}, f.identities())
+	reader, err := sandboxreader.New(f.namespace, uidlessReader{f.rows}, f.identities())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,15 +141,16 @@ func TestIncarnationHoldsARequestToTheSandboxItNames(t *testing.T) {
 	}
 }
 
-func TestNewRequiresANamespaceAClientAndAnIdentityReader(t *testing.T) {
-	identities := newFixture(t).identities()
-	if _, err := sandboxreader.New("", apiClient, identities); err == nil {
+func TestNewRequiresANamespaceRecordsAndAnIdentityReader(t *testing.T) {
+	f := newFixture(t)
+	identities := f.identities()
+	if _, err := sandboxreader.New("", f.rows, identities); err == nil {
 		t.Error("an empty namespace was accepted")
 	}
 	if _, err := sandboxreader.New("test-namespace", nil, identities); err == nil {
-		t.Error("a missing client was accepted")
+		t.Error("missing records was accepted")
 	}
-	if _, err := sandboxreader.New("test-namespace", apiClient, nil); err == nil {
+	if _, err := sandboxreader.New("test-namespace", f.rows, nil); err == nil {
 		t.Error("a missing Identity reader was accepted")
 	}
 }
