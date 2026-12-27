@@ -125,12 +125,27 @@ test("source reads the current receiver, including a shadowing property", () => 
   );
 });
 
+test("instanceof invokes an inherited hook on a noncallable receiver", () => {
+  const setup = [
+    "const proto = { [Symbol.hasInstance](x) { return this.enabled && x === 7; } };",
+    "const rhs = { __proto__: proto, enabled: true };",
+  ];
+  const check = "const hit = 7 instanceof rhs;";
+  compare(setup, check, "1", "hit", value(1, true), value(1, true), true, standardBuiltins);
+  compare(setup, check, "rhs.enabled = false", "hit", value(false, true), value(false, false), false, standardBuiltins);
+});
+
 test("for-in visits inherited keys in order and observes shadowing", () => {
-  const setup = ["const src = { __proto__: { a: 0, b: 1 }, a: 2, c: 3 };", 'const seen = { keys: "" };'];
+  const setup = [
+    "const proto = { a: 0, b: 1 };",
+    "const src = { __proto__: proto, a: 2, c: 3 };",
+    'const seen = { keys: "" };',
+  ];
   const loop = "(() => { for (var k in src) seen.keys += k; })();";
   const expected = value(1, "acb");
   compare(setup, loop, "1", "seen.keys", expected, expected, true);
   compare(setup, loop, "delete src.a", "seen.keys", value(true, "acb"), value(true, "cab"));
+  compare(setup, loop, "delete proto.b", "seen.keys", value(true, "acb"), value(true, "ac"));
 });
 
 test("export helper installs lazy getters through a captured defineProperty", () => {

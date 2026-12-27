@@ -209,6 +209,26 @@ test("native descriptor aliases keep symbol keys distinct and read descriptor fi
   assert.equal(opaque.certificateStartup, undefined);
 });
 
+test("for-in watches the entire prototype chain through the last key", () => {
+  const enumerate = (depth, body = "") => `
+    const root = { __proto__: null, inherited: 1 };
+    let src = root;
+    for (let i = 1; i < ${depth}; i++) src = { __proto__: src };
+    let seen = "";
+    (() => { for (var key in src) { seen += key; ${body} } })();
+    if (seen !== "inherited") throw seen;`;
+  const supported = enumerate(32);
+  runInNewContext(supported);
+  run(exact + supported, { status: 0 });
+  for (const [body, reason] of [
+    [enumerate(33), "for-in prototype chain exceeds the supported depth"],
+    [enumerate(2, "root.extra = 1; delete root.extra;"), "for-in enumeration changed before the next key"],
+  ]) {
+    runInNewContext(body);
+    assert.equal(run(exact + body, { status: 1 }).reference.reason, reason);
+  }
+});
+
 test("instanceof distinguishes inherited intrinsic, absent and noncallable methods", () => {
   const flags = standardBuiltins;
   const body = `
