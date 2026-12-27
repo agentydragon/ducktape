@@ -9,8 +9,12 @@ state and the workspace, or refuse the change before starting an incompatible wo
 
 `stateVolume` holds runner journals, native harness persistence and the Session records a
 successor Environment needs; a HarnessStore Volume can fill it and move between Environments.
-`runtimeVolume` holds the Runtime's own records and, for Firecracker, the launcher's checkpoints; it
-is always the Sandbox's own claim. `workspaceVolume` holds the agent's working files independently
+`runtimeVolume` holds the Runtime's own records and, for Firecracker, the launcher's checkpoints.
+KubeVirt and Firecracker require this Sandbox-owned claim. A native Pod can omit `runtimeVolume`
+and the corresponding mounts when its Runtime needs no retained storage. The controller then skips
+the claim through launch, suspension and final quiesce. Removing the declaration leaves a previous
+claim and its UID binding intact. Redeclaring it reuses the same claim after validation.
+`workspaceVolume` holds the agent's working files independently
 of that state. The Sandbox owns each of these PVCs that it created; stopping or replacing an
 incarnation never deletes them. Deleting the Sandbox removes its owned PVCs after quiesce.
 
@@ -32,7 +36,7 @@ controller adds a virtiofs filesystem. The guest must mount the corresponding di
 the checked-in runner guest currently expects a disk workspace, so a VM directory-tree workspace
 also needs suitable guest configuration before activation.
 
-The state and Runtime volumes require an explicit `layout: {type: DirectoryTree}` on a
+Declared state and Runtime volumes require an explicit `layout: {type: DirectoryTree}` on a
 `Filesystem` claim, or an ext4 `RawDiskImage` for Firecracker: a Pod mounts each PVC and a VM
 mounts them through virtiofs at `/state` and `/runtime`. The controller records the layout on each
 PVC and pins its name, UID and layout in `Sandbox.status.volumes.{state,runtime}` before attaching
@@ -70,8 +74,9 @@ rejects working directories outside the configured root, including retained path
 
 ## Template examples
 
-These are workspace excerpts; the surrounding template still declares its Pod or VM, state
-volume and Runtime volume. They do not change deployed templates or existing PVCs.
+These workspace excerpts assume a workload and state volume. VM templates also need a Runtime
+volume. Deployed Pod templates still declare one for run-once bootstrap. Roll out the updated
+CRD and all Environments readers before omitting it in any Pod template.
 
 After the accepting CRD schema and controller images are pinned, a state volume can declare its
 currently supported layout explicitly:

@@ -126,6 +126,23 @@ async def test_template_cel_relationships_and_opaque_fields(environment_template
                 }
             await templates.check(f"firecracker-layout-{index}", spec, valid)
 
+        for backend, spec in (
+            ("pod", _template_spec(pod=True, vm=False)),
+            ("vm", _template_spec()),
+            ("firecracker", _template_spec(vm=False, firecracker=True)),
+        ):
+            del spec["runtimeVolume"]
+            created = await templates.check(f"{backend}-no-runtime", spec, backend == "pod")
+            if created is not None:
+                assert "runtimeVolume" not in created
+
+        no_runtime = _template_spec(pod=True, vm=False)
+        del no_runtime["runtimeVolume"]
+        no_runtime["workspaceVolume"] = {"name": "workspace", "claim": {}, "layout": {"type": "DirectoryTree"}}
+        await templates.check("pod-no-runtime-with-workspace", no_runtime, True)
+        no_runtime["workspaceVolume"]["name"] = "state"
+        await templates.check("pod-no-runtime-shared-name", no_runtime, False)
+
         no_workspace = _template_spec(vm=False, firecracker=True)
         del no_workspace["workspaceVolume"]
         await templates.check("firecracker-no-workspace", no_workspace, False)

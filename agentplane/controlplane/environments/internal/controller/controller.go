@@ -126,6 +126,8 @@ func (u *unready) retryAfterOrZero() time.Duration {
 //
 // +kubebuilder:object:generate=false
 type workload struct {
+	// Use one template snapshot for claim selection and the new incarnation it will serve.
+	template *recordstore.Template
 	pod      *corev1.Pod
 	vm       *kubevirtv1.VirtualMachine
 	vmi      *kubevirtv1.VirtualMachineInstance
@@ -192,12 +194,12 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 		return ctrl.Result{}, err
 	}
 	r.trackRuntime(sandbox, w)
-	blocked, err := r.ensureStateVolume(ctx, sandbox)
+	blocked, err := r.ensureStateVolume(ctx, sandbox, &w)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	if blocked == nil {
-		if blocked, err = r.ensureRuntimeVolume(ctx, sandbox); err != nil {
+		if blocked, err = r.ensureRuntimeVolume(ctx, sandbox, &w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -275,11 +277,11 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	if needsQuiesce {
 		var blocked *unready
 		if sandbox.Spec.HarnessStoreUID != "" {
-			if blocked, err := r.ensureStateVolume(ctx, sandbox); blocked != nil || err != nil {
+			if blocked, err := r.ensureStateVolume(ctx, sandbox, &w); blocked != nil || err != nil {
 				return w, blocked, err
 			}
 		}
-		if blocked, err := r.ensureRuntimeVolume(ctx, sandbox); blocked != nil || err != nil {
+		if blocked, err := r.ensureRuntimeVolume(ctx, sandbox, &w); blocked != nil || err != nil {
 			return w, blocked, err
 		}
 		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Session Dispatcher
@@ -519,7 +521,7 @@ func validTemplate(template *recordstore.Template) *unready {
 // yet, and stops the one of a Sandbox that is not. A running incarnation keeps its kind and spec
 // whatever the template now says. It returns the workload the Sandbox now has.
 func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
-	var template *recordstore.Template
+	template := w.template
 	decide := func() workloadDecision { return decideWorkload(sandbox, w, running, gate, template, r.Kube.kubeVirt) }
 	d := decide()
 	if d.action == loadTemplate {
@@ -607,10 +609,17 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 		podTemplate = template.Spec.Pod
 	}
 	spec := podTemplate.Spec.DeepCopy()
-	volume, runtimeVolume := template.Spec.StateVolume.Name, template.Spec.RuntimeVolume.Name
-	for _, name := range []string{volume, runtimeVolume} {
-		if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == name }) {
-			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, name)}
+	type managedVolume struct{ name, claim string }
+	managed := []managedVolume{{template.Spec.StateVolume.Name, stateClaimName(sandbox)}}
+	if runtime := template.Spec.RuntimeVolume; runtime != nil {
+		managed = append(managed, managedVolume{runtime.Name, RuntimeVolumeName(sandbox.Name)})
+	}
+	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
+		managed = append(managed, managedVolume{workspace.Name, workspaceClaimName(sandbox)})
+	}
+	for _, volume := range managed {
+		if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume.name }) {
+			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, volume.name)}
 		}
 	}
 	// A Sandbox acts as its Identity through its workload credential, never a ServiceAccount token.
@@ -626,22 +635,11 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 			return nil, blocked
 		}
 	}
-	spec.Volumes = append(spec.Volumes, corev1.Volume{
-		Name: volume,
-		VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-			ClaimName: stateClaimName(sandbox),
-		}},
-	}, corev1.Volume{
-		Name: runtimeVolume,
-		VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-			ClaimName: RuntimeVolumeName(sandbox.Name),
-		}},
-	})
-	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
+	for _, volume := range managed {
 		spec.Volumes = append(spec.Volumes, corev1.Volume{
-			Name: workspace.Name,
+			Name: volume.name,
 			VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: workspaceClaimName(sandbox),
+				ClaimName: volume.claim,
 			}},
 		})
 	}
