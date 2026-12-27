@@ -195,6 +195,7 @@ go_test(
         "//agentplane/controlplane/environments/testing/testscheme",
         "//agentplane/identity/credentials/issuer",
         "//agentplane/identity/credentials/registration",
+        "//agentplane/identity/credentials/requester",
         "//agentplane/net/peertls",
         "//agentplane/policy/testing/policyservice",
         "//agentplane/proto:session_go_proto",

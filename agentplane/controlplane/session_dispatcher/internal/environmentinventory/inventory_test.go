@@ -32,9 +32,9 @@ func idleSuspended() *environmentpb.EnvironmentDescriptor {
 
 func TestEnvironmentSnapshotPreservesWakeAndStopFacts(t *testing.T) {
 	environment := idleSuspended()
-	inventory := &Inventory{namespace: "test-namespace"}
+	inventory := &Inventory{}
 	view := inventory.environmentSnapshot(environment)
-	if view.Blocker != "sandbox_suspended" || view.UID != environmentTestUID || view.Namespace != "test-namespace" ||
+	if view.Blocker != "sandbox_suspended" || view.UID != environmentTestUID || view.Name != environment.Name ||
 		!view.WakeOnSend || view.WakeGeneration != 4 || view.ManualStop || view.Deleting {
 		t.Fatalf("wrong live Sandbox view: %+v", view)
 	}
@@ -79,7 +79,7 @@ func TestFollowOpensFromUpsertsAndKeepsChangesThroughACheckpoint(t *testing.T) {
 		environments: scriptedSource{frames: []*environmentpb.WatchEnvironmentsResponse{
 			upsert("test-a", "uid-a"), caughtUp, upsert("test-b", "uid-b"), caughtUp,
 		}},
-		namespace: "test-namespace", synced: make(chan struct{}),
+		synced: make(chan struct{}),
 		// test-gone is from an earlier stream: the opening upserts replace it.
 		current:  map[string]*environmentpb.EnvironmentDescriptor{"uid-gone": {Name: "test-gone", Uid: "uid-gone"}},
 		handlers: map[int]func(dispatcher.EnvironmentKey){},
@@ -110,11 +110,32 @@ func (s exactSource) GetEnvironment(_ context.Context, request *environmentpb.Ge
 	return s.result, nil
 }
 
+func TestLiveEnvironmentRequiresExactNameAndUID(t *testing.T) {
+	inventory := &Inventory{environments: exactSource{result: idleSuspended()}}
+	for _, snapshot := range []dispatcher.EnvironmentSnapshot{
+		{Name: "test-box"}, {UID: environmentTestUID}, {Name: "other", UID: environmentTestUID},
+	} {
+		if _, found, err := inventory.GetEnvironment(t.Context(), snapshot); err == nil || found {
+			t.Fatalf("accepted incomplete or mismatched snapshot %v", snapshot)
+		}
+	}
+	snapshot := dispatcher.EnvironmentSnapshot{Name: "test-box", UID: environmentTestUID}
+	if _, found, err := inventory.GetEnvironment(t.Context(), snapshot); err != nil || !found {
+		t.Fatalf("exact lookup = %v, %v", found, err)
+	}
+	replacement := idleSuspended()
+	replacement.Uid = "replacement"
+	inventory.environments = exactSource{result: replacement}
+	if _, found, err := inventory.GetEnvironment(t.Context(), snapshot); err == nil || found {
+		t.Fatal("accepted a same-name replacement")
+	}
+}
+
 func TestResolvePlacementByUIDRequiresExactLiveResponse(t *testing.T) {
 	live := idleSuspended()
-	inventory := &Inventory{namespace: "test-namespace", environments: exactSource{result: live}}
+	inventory := &Inventory{environments: exactSource{result: live}}
 	view, found, err := inventory.GetEnvironmentByUID(t.Context(), live.Uid)
-	if err != nil || !found || view.UID != live.Uid || view.Name != live.Name || view.Namespace != inventory.namespace {
+	if err != nil || !found || view.UID != live.Uid || view.Name != live.Name {
 		t.Fatalf("live UID lookup: %+v, %v, %v", view, found, err)
 	}
 	for _, wrong := range []*environmentpb.EnvironmentDescriptor{nil, {Name: live.Name, Uid: "replacement"}, {Uid: live.Uid}} {

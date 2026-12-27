@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -123,7 +124,13 @@ async def _runner(
     assert set(volumes.values()) == set(expected.values())
     control = runtime_control(gateway, box, config.state_dir.parent)
     async with model_config() as endpoint:
-        command = launches.command(config, control=control, ingress=ingress, model_config_target=endpoint)
+        # The successor keeps the Environment UID but receives a fresh control credential.
+        command = launches.command(
+            replace(config, launch=replace(config.launch, sandbox=box.identity)),
+            control=control,
+            ingress=ingress,
+            model_config_target=endpoint,
+        )
         path = Path(command[2])
         settings = json_format.Parse(await asyncio.to_thread(path.read_text), config_pb2.Configuration())
         settings.state_dir = "/state"

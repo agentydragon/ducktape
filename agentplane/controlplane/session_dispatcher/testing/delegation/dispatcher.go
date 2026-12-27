@@ -95,11 +95,11 @@ func (i Inventory) GetEnvironmentByUID(ctx context.Context, uid string) (dispatc
 		return dispatcher.EnvironmentSnapshot{}, false, err
 	}
 	record := response.GetEnvironment()
-	return dispatcher.EnvironmentSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
+	return dispatcher.EnvironmentSnapshot{Name: record.GetName(), UID: record.GetUid()}, true, nil
 }
 
 func (i Inventory) GetEnvironment(ctx context.Context, environment dispatcher.EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
-	if environment.UID != i.Target.Uid || environment.Name != i.Target.Name || environment.Namespace != i.Target.Namespace {
+	if environment.UID != i.Target.Uid || environment.Name != i.Target.Name {
 		return nil, false, nil
 	}
 	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})

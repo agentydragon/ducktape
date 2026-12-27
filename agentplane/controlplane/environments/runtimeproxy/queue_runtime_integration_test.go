@@ -136,7 +136,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	f := newEnvironmentFixture(t)
 	environmentUID := string(f.environment.UID)
 	catalog := queueCatalog{dispatcher.EnvironmentSnapshot{
-		Name: testSandbox, Namespace: f.namespace, UID: environmentUID, Incarnation: string(f.pod.UID),
+		Name: testSandbox, UID: environmentUID, Incarnation: string(f.pod.UID),
 	}}
 	service := dispatcher.NewIsolatedServiceForTest(db, 4)
 	service.Environments = catalog

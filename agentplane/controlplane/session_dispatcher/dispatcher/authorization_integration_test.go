@@ -284,7 +284,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnEnvironmentIdentitySessions(t *te
 	policy := policyservice.New(t, caller.Namespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
-	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
@@ -319,7 +319,7 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
@@ -349,7 +349,7 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 10)
 	ownerIdentity := &identitypb.Identity{Name: "authority-owner", Uid: "00000000-0000-4000-8000-00000000a003"}
 	inventory := &authorityInventory{
-		snapshot: EnvironmentSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: authorityEnvironmentUID},
+		snapshot: EnvironmentSnapshot{Name: caller.Name, UID: authorityEnvironmentUID},
 		identity: ownerIdentity,
 	}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
@@ -386,7 +386,7 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 func TestCreateSessionRejectsMissingIdentityEvenWhenEnvironmentLookupSucceeds(t *testing.T) {
 	queueStore := testStore(t, 3)
 	inventory := &authorityInventory{
-		snapshot:        EnvironmentSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: authorityEnvironmentUID},
+		snapshot:        EnvironmentSnapshot{Name: caller.Name, UID: authorityEnvironmentUID},
 		identityMissing: true,
 	}
 	peers := authorityClients(t, queueStore, inventory, nil)
@@ -403,7 +403,7 @@ func TestCreateSessionRejectsMissingIdentityEvenWhenEnvironmentLookupSucceeds(t 
 func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	queueStore := testStore(t, 3)
 	identity := &identitypb.Identity{Name: "durable-retry-identity", Uid: "00000000-0000-4000-8000-00000000a005"}
-	snapshot := EnvironmentSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: uuid.NewString()}
+	snapshot := EnvironmentSnapshot{Name: caller.Name, UID: uuid.NewString()}
 	inventory := &authorityInventory{snapshot: snapshot, identity: identity}
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component

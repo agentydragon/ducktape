@@ -79,7 +79,15 @@ func (c *controllerCompute) Reconcile(ctx context.Context, intent compute.Intent
 
 func (r *Reconciler) reconcileComputeCredentials(ctx context.Context, environment *environmentapi.Environment, w workload, needsRuntime bool) (workload, *unready, error) {
 	backend := &controllerCompute{reconciler: r, environment: environment, workload: w, step: computeStepCredentials, needsRuntime: needsRuntime}
-	return backend.run(ctx, computeGoal(environmentRunning(environment)))
+	w, gate, err := backend.run(ctx, computeGoal(environmentRunning(environment)))
+	// Normal starts and deletion-time recovery both need the new credential
+	// pinned before compute starts. While issuance is pending or a VM awaits
+	// its instance, leave the previous launch intact.
+	if err != nil || gate != nil || w.credential.ID == "" {
+		return w, gate, err
+	}
+	gate, err = r.Kube.ensureLaunch(ctx, environment, w.credential)
+	return w, gate, err
 }
 
 func computeGoal(running bool) compute.Goal {

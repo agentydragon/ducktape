@@ -47,10 +47,8 @@ class NativeEnvironmentClients:
         """Address this exact Sandbox through the Environments Service."""
         if not target.name or not target.uid:
             raise ValueError("runner status requires an Environment name and UID")
-        namespace = self.cluster.namespace
         destination = identity_pb2.SandboxDestination(
-            owner=identity_pb2.ServiceAccount(namespace=namespace, name=target.name),
-            target=identity_pb2.EnvironmentTarget(namespace=namespace, name=target.name, uid=target.uid),
+            target=identity_pb2.EnvironmentTarget(name=target.name, uid=target.uid)
         )
         return EnvironmentRunner(self.control, destination, host_control=self.host_control)
 

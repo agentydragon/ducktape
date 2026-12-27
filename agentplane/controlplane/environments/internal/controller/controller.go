@@ -193,11 +193,6 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, environment *environmen
 	if identityGate != nil {
 		gate = identityGate
 	}
-	if launchGate, err := r.Kube.ensureLaunch(ctx, environment); err != nil {
-		return ctrl.Result{}, err
-	} else if gate == nil {
-		gate = launchGate
-	}
 	if blocked == nil {
 		if blocked, err = r.validateCompute(ctx, environment, w); err != nil {
 			return ctrl.Result{}, err

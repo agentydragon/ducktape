@@ -30,7 +30,7 @@ Readiness depends on the bound listener, synchronized policy watches and a LISTE
 serves this procedure over Connect and forwards it on its existing EnvironmentService connection.
 The Controller needs no HTTP listener. Other service roles, workload Identities, bearer credentials and
 delegated envelopes grant no backend access. No new settings or manifest grants are needed. The
-request names an exact Environment namespace/name/UID. Environments reads the Sandbox uncached
+request names an exact Environment UID. Environments reads the Sandbox uncached
 before and after the Runtime call; same-name replacement is `NOT_FOUND`, and a changed workload
 incarnation is `ABORTED`.
 
@@ -325,12 +325,36 @@ another transport. No per-Sandbox control Service is created.
 
 ## Launch
 
-- Every Sandbox owns a ConfigMap `<sandbox>-launch`. Its binary `launch.pb` carries the Sandbox
-  namespace, name and UID, Session storage scope and optional HarnessStore
-  Volume UID. A Pod mounts it read-only in the `environment-runtime` container. A KubeVirt VM
+- After issuance the controller writes the owned ConfigMap `<sandbox>-launch` before starting
+  compute, including a recovery start to seal Sessions. Its binary `launch.pb` carries the exact
+  Environment name and UID, the issued control URI, Session storage scope and optional HarnessStore
+  Volume UID. Pending issuance leaves the previous file intact. A Pod mounts it read-only
+  in the `environment-runtime` container. A KubeVirt VM
   gets a virtio disk with serial `agentplane-launch`. A Pod template missing that container or
   defining the launch volume itself cannot start.
 - A ConfigMap of that name that the Sandbox does not own starts nothing.
+
+### Rolling upgrade of Environment addresses
+
+1. Upgrade Runtime readers on all active and restartable Pod and KubeVirt images.
+   Upgrade History ingress and the sampler's retained configuration reader
+   before switching either writer. Include recovery starts and retained checkpoints in this
+   inventory. An old Runtime requires the old launch and executor fields.
+2. Enable the controller writer only when launch readers accept the control URI. The URI is
+   an opaque credential pin. The issuer's registration scope and Kubernetes object coordinates
+   remain backend concerns. A Runtime reading an old launch checks the name and registration
+   namespace against its credential. If both forms are present, both must agree.
+3. Enable the sampler writer once every execution and journal reader accepts exact name and UID.
+   The gateway checks the live assignment before returning a replacement incarnation. Runtime
+   also checks the destination and incarnation. Old destinations must carry both the namespace
+   and a matching owner. Neither selects an Identity. Retain the old sampler setting while old
+   binaries still need it. Python `EnvironmentControlClient` callers must supply resolved
+   proxy endpoints. Resolve any `{namespace}` template from deployment settings before
+   constructing the client. Destinations never select the endpoint.
+4. To roll back, stop the new writers first. Keep dual readers until new launches are regenerated
+   and affected Sessions and journals retire or undergo a coordinated migration. Do not rewrite
+   retained executor bytes, History pins or immutable checkpoint inputs in place. Remove legacy
+   decoders and reserve retired wire tags only after the last old artifact and writer is gone.
 
 ## Deletion
 

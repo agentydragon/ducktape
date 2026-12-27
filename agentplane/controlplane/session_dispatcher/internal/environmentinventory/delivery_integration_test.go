@@ -118,7 +118,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		servicetest.SeedSpec{Template: "test-template", Identity: identity, Running: true})
 	records.SetReadiness(t, environmentName, metav1.Condition{Status: metav1.ConditionTrue, Reason: "TestReady"})
 	plane := servicetest.NewControlPlane(t, namespace, objects, policy, records, nil)
-	catalog, err := NewSource(plane.Sessions, namespace, policy.View())
+	catalog, err := NewSource(plane.Sessions, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

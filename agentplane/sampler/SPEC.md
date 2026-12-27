@@ -4,8 +4,7 @@
 
 The authenticated sampler listener serves `agentplane.harness_host.HarnessHost` and
 `SamplerAdminService`. Creation and the four commands use the same admission, immutable configuration,
-service owner, command idempotency and turn fencing. HarnessHost creation requires the configured
-`environment_namespace`; its four request fields are `session_id`, `spec`, `setup_script`, and
+service owner, command idempotency and turn fencing. HarnessHost creation takes `session_id`, `spec`, `setup_script`, and
 `execution_identity`.
 
 `ListSessions` and `WatchSessions` send the shared Session status version in initial metadata and
@@ -31,11 +30,13 @@ reading Session rows, and slow sends are bounded by the RPC timeout.
 `HarnessHost.CreateSession` binds a canonical public Session UUID
 to a `SessionSpec` whose `central_sampler_v1` placement carries either `executor_environment`
 or `executor_environment_uid`. Supplying both is invalid even if the UIDs match.
-The authenticated caller’s exact service SPIFFE ID is its owner key. For the current named
-placement the sampler keeps the executor name and UID, owner name and configured
-`environment_namespace` in its fixed `SandboxDestination`. A UID-only placement yields a
-UID-only destination. Deploy compatible readers throughout the execution and History paths
-before enabling UID-only writers.
+The authenticated caller’s exact service SPIFFE ID is its owner key. For a named placement,
+the sampler writes the executor name and UID to its fixed `SandboxDestination`. A UID-only
+placement yields a UID-only destination. Neither form writes a namespace or owner.
+Existing settings files can still supply `environment_namespace`. It has no role in admission
+or routing. Retries preserve the original destination, including any legacy namespace and
+matching owner, and its History journal pin. Deploy compatible readers throughout the
+execution and History paths before enabling UID-only writers.
 The public creation request carries no executor destination or expected incarnation.
 Its first fresh Executor `OpenSession` through Environments omits that precondition. Environments resolves the exact
 Sandbox and verifies its current Runtime connection, binds the forwarded request to that

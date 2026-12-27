@@ -66,7 +66,8 @@ func ingressConnection(c *samplerconfig.Settings) *samplerconfig.Connection {
 
 func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 	for name, mutate := range map[string]func(*samplerconfig.Settings){
-		"fixture": func(*samplerconfig.Settings) {},
+		"fixture":             func(*samplerconfig.Settings) {},
+		"no legacy namespace": func(c *samplerconfig.Settings) { c.EnvironmentNamespace = nil },
 		"History and Gateway over the central Sampler SVID": func(c *samplerconfig.Settings) {
 			useGateway(c)
 			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
@@ -125,7 +126,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		field  string // "" for message-level rules
 		rule   string
 	}{
-		{"missing namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = nil }, "environment_namespace", "required"},
 		{"invalid namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String("Upper") }, "environment_namespace", "string.pattern"},
 		{"long namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String(strings.Repeat("a", 64)) }, "environment_namespace", "string.max_len"},
 		{"empty platform guide", func(c *samplerconfig.Settings) { c.PlatformInstructions = proto.String(" \n\t") }, "platform_instructions", "string.pattern"},

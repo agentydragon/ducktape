@@ -53,7 +53,7 @@ func (s identityEnvironments) GetEnvironmentSnapshot(_ context.Context, name str
 
 func (s identityEnvironments) GetEnvironment(_ context.Context, target dispatcher.EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	item, found := s[target.Name]
-	if !found || target.Namespace != item.snapshot.Namespace || target.UID != item.snapshot.UID {
+	if !found || target.Name != item.snapshot.Name || target.UID != item.snapshot.UID {
 		return nil, false, nil
 	}
 	return item.environment, item.environment != nil, nil
@@ -97,7 +97,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	inventory := identityEnvironments{}
 	environmentRules := access.NewIndex()
 	for _, workload := range []workloadauthtesting.Workload{owner, other} {
-		snapshot := dispatcher.EnvironmentSnapshot{Name: workload.Environment.Name, Namespace: workload.Environment.Namespace, UID: string(workload.Environment.UID)}
+		snapshot := dispatcher.EnvironmentSnapshot{Name: workload.Environment.Name, UID: string(workload.Environment.UID)}
 		identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}
 		environment := &environmentpb.EnvironmentDescriptor{
 			Name: snapshot.Name, Uid: snapshot.UID,

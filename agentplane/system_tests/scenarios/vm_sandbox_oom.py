@@ -319,11 +319,7 @@ async def _host_session(
     control: EnvironmentControlClient, view: environment_service_pb2.EnvironmentDescriptor
 ) -> list[harness_host_pb2.Session]:
     assert view.kubernetes_diagnostics.HasField("pod")
-    namespace = view.kubernetes_diagnostics.pod.namespace
-    destination = identity_pb2.SandboxDestination(
-        owner=identity_pb2.ServiceAccount(namespace=namespace, name=view.name),
-        target=identity_pb2.EnvironmentTarget(namespace=namespace, name=view.name, uid=view.uid),
-    )
+    destination = identity_pb2.SandboxDestination(target=identity_pb2.EnvironmentTarget(name=view.name, uid=view.uid))
     return await control.runner(destination).list_sessions(expected_incarnation_uid=view.kubernetes_diagnostics.pod.uid)
 
 
