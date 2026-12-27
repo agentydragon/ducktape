@@ -30,7 +30,7 @@ func (h *Handler) ListDraftThreads(ctx context.Context, _ *apppb.ListDraftThread
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Could not list draft presence", err)
 	}
-	result := &apppb.ListDraftThreadsResponse{AccountKey: threadstore.DraftAccountKey(operator)}
+	result := &apppb.ListDraftThreadsResponse{AccountKey: threadstore.OperatorKey(operator)}
 	for _, id := range ids {
 		if _, err := h.requireSession(ctx, id); err != nil {
 			switch status.Code(err) {
@@ -51,7 +51,7 @@ func (h *Handler) draftScope(ctx context.Context, attachment *apppb.DraftAttachm
 	switch target := attachment.GetTarget().(type) {
 	case *apppb.DraftAttachment_SessionId:
 		scope, err := h.operatorScope(ctx, target.SessionId)
-		return scope, threadstore.DraftAccountKey(scope.Operator), err
+		return scope, threadstore.OperatorKey(scope.Operator), err
 	case *apppb.DraftAttachment_AuthoredThreadId:
 		return authoredDraftScope(ctx, target.AuthoredThreadId)
 	default:
@@ -68,7 +68,7 @@ func authoredDraftScope(ctx context.Context, authored string) (threadstore.Opera
 	if err != nil {
 		return threadstore.OperatorScope{}, "", err
 	}
-	account := threadstore.DraftAccountKey(operator)
+	account := threadstore.OperatorKey(operator)
 	// Reserve the empty issuer (rejected by verifiedOperator) for authored
 	// drafts. Even identical Thread and Session UUIDs have disjoint revision,
 	// replay and presence keys. The account digest includes issuer and subject.

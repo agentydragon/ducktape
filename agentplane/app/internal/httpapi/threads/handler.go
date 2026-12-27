@@ -22,10 +22,17 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type OperatorThreadStateStore interface {
+	AdvanceThreadSeen(context.Context, threadstore.OperatorScope, int64) error
+	OperatorThreadStates(context.Context, threadstore.Operator) (map[string]threadstore.OperatorThreadState, error)
+	SetThreadTitle(context.Context, threadstore.OperatorScope, string) error
+}
+
 // Store is the app-owned Thread metadata store.
 type Store interface {
 	NoticeStore
 	DraftStore
+	OperatorThreadStateStore
 	GetThread(context.Context, uuid.UUID) (*threadstore.Thread, error)
 	ListPage(context.Context, int, *threadstore.PageCursor) (threadstore.Page, error)
 	Rename(context.Context, uuid.UUID, *string) (threadstore.Thread, error)

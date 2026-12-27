@@ -18,3 +18,12 @@
   opacity: 1;
   pointer-events: auto;
 }
+
+.authored-unread {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mantine-primary-color-filled);
+}

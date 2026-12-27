@@ -68,7 +68,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	defer db.Close()
 	db.SetConnMaxLifetime(30 * time.Minute)
 
-	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, threads.DraftChannel, session.SessionUpdatesChannel)
+	wakeupHub, err := wakeups.Listen(ctx, config.DatabaseURL, threads.UpdatesChannel, threads.DraftChannel, threads.OperatorThreadStateChannel, session.SessionUpdatesChannel)
 	if err != nil {
 		return fmt.Errorf("start PostgreSQL update listener: %w", err)
 	}

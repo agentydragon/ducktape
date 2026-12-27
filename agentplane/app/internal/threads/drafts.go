@@ -19,15 +19,15 @@ import (
 
 const DraftChannel = "agentplane_draft_changes"
 
-// DraftAccountKey partitions operator notifications without putting account details on LISTEN.
-func DraftAccountKey(operator Operator) string {
+// OperatorKey partitions operator notifications without putting account details on LISTEN.
+func OperatorKey(operator Operator) string {
 	data, _ := json.Marshal([2]string{operator.Issuer, operator.Subject})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
 func DraftKey(scope OperatorScope) string {
-	return DraftAccountKey(scope.Operator) + ":" + scope.ThreadID.String()
+	return OperatorKey(scope.Operator) + ":" + scope.ThreadID.String()
 }
 
 func commitDraft(ctx context.Context, tx *sql.Tx, scope OperatorScope) error {
@@ -35,7 +35,7 @@ func commitDraft(ctx context.Context, tx *sql.Tx, scope OperatorScope) error {
 		return err
 	}
 	if scope.Issuer != "" {
-		if err := postgres.Notify(ctx, tx, DraftChannel, DraftAccountKey(scope.Operator)); err != nil {
+		if err := postgres.Notify(ctx, tx, DraftChannel, OperatorKey(scope.Operator)); err != nil {
 			return err
 		}
 	}
