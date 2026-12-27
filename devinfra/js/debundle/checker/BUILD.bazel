@@ -707,7 +707,7 @@ lean_library(
     srcs = ["Footprint/Arrays.lean"],
     import_prefix = "Checker",
     module_system = True,
-    deps = [":footprint_prototype"],
+    deps = [":footprint_objects"],
 )
 
 lean_library(

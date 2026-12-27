@@ -186,7 +186,6 @@ lean_library(
     private_deps = ["//devinfra/js/debundle/estree:map"],
     deps = [
         ":module_path",
-        "//devinfra/js/debundle/estree:decode",
         "//devinfra/js/debundle/estree:output_check",
         "//devinfra/js/debundle/estree:print",
         "//devinfra/js/debundle/estree:stand_in_summary",

@@ -89,9 +89,10 @@ skips both expressions.
 Synchronous top-level `for-of` uses the iterator protocol. A lexical head shadows outer bindings
 while evaluating the iterable and has fresh cells for each value. A `var` head shares the module
 binding. Identifier and member assignment targets are evaluated after each iterator step.
-An early exit closes an unfinished iterator. The footprint checker follows the live native array
-cursor, including binding defaults, rest, calls in the body and writes before a throw. It checks
-the iterator's return method on early exit. `for await` remains unsupported.
+An early exit closes an unfinished iterator. The footprint checker follows live native array
+cursors and local iterator objects. It caches `next` on acquisition, reads `done` before `value`,
+and looks up `return` on early exit. Cleanup writes survive even if the body threw. In that case
+the original throw wins over a cleanup throw. `for await` remains unsupported.
 
 Flat assignment patterns in either loop can write existing module identifiers. Array targets
 use iterator assignment, including elisions. Nonempty object patterns read static fields in
@@ -149,7 +150,7 @@ A setter call it cannot follow still prevents a summary.
 Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
 enumerability again before reading each key: a previous getter can have changed it. Array patterns and
 spread follow the native iterator, checking its method and cached `next`, reading the live length and elements,
-and checking `return` on early close. Custom iterators, proxies and calls the checker cannot follow still stop it.
+and checking `return` on early close. Host iterators, proxies and calls the checker cannot follow still stop it.
 
 ### Classes
 

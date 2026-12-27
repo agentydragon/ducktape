@@ -29,8 +29,7 @@ private def spec : SplitPlan.ModuleAssignment :=
     modules :=
       [("part1.mjs", [0, 1]), ("part2.mjs", [2]),
         ("entry.mjs", [3, 4])]
-    order := ["part1.mjs", "part2.mjs"]
-    sequential := true }
+    order := ["part1.mjs", "part2.mjs"] }
 
 public def main : IO Unit := do
   let plan := SplitPlan.mkPlan bundle spec
@@ -69,5 +68,6 @@ public def main : IO Unit := do
   unless value == -7 do
     throw (IO.userError "closure captured the wrong cell")
   let reversed : SplitPlan.ModuleAssignment := { spec with order := ["part2.mjs", "part1.mjs"] }
-  unless !decide (OrderKept statements (SplitPlan.mkPlan bundle reversed)) do
-    throw (IO.userError "inverted authored order unexpectedly preserved source order")
+  let reversedPlan := SplitPlan.mkPlan bundle reversed
+  unless reversedPlan.evalOrder == output.evalOrder do
+    throw (IO.userError "import priority unexpectedly inferred an evaluation schedule")

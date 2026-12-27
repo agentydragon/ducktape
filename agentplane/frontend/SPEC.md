@@ -399,6 +399,11 @@ when the descriptor does not include both Identity fields.
 An operator can set, rename, or clear a Session name from the thread view. An unnamed Thread displays
 its ID as a placeholder; clearing the name restores that placeholder.
 
+The Session header and **More** menu show the Sandbox name from inventory for the Dispatcher's
+placement UID, including a central sampler's executor UID. Without that inventory row, use the
+History name only for the same UID, then fall back to the UID. A recorded name alone never
+selects a live Sandbox or supplies a link to a same-name replacement.
+
 ## Thread command outcomes
 
 The thread shows command failures, refusals, unconfirmed Dispatcher receipts and unknown delivery

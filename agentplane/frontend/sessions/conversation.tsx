@@ -36,7 +36,6 @@ import { useThreadSync, type ThreadWindow } from "./thread_sync";
 import { ThreadCommandOutcome, ThreadFeedStatus } from "../../history_service/api/history_service_pb";
 import { historyRows } from "./history_rows";
 import { useRequiredSessionsLive } from "./live";
-import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { streamRegistry, type StreamStatus, useOptionalStreamStatus } from "../transport/stream_status";
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
 import { pendingSentMessage } from "./thread_cards";
@@ -232,6 +231,8 @@ interface ThreadConversationProps {
   traceSearch: TraceSearch | null;
   langfuseSearch: LangfuseSearch | null;
   sandbox?: EnvironmentDescriptor;
+  sandboxLabel: string;
+  inventoryFresh: boolean;
   delivery: ThreadDeliveryState;
 }
 
@@ -249,6 +250,8 @@ function ConversationBody({
   traceSearch,
   langfuseSearch,
   sandbox,
+  sandboxLabel,
+  inventoryFresh,
   delivery,
   stream,
 }: ThreadConversationProps & {
@@ -261,8 +264,6 @@ function ConversationBody({
   const summary = thread.summary;
   const attachment = summary.attached;
   const spec = attachment?.spec;
-  const sandboxName = summary.environmentName ?? "";
-  const sandboxUID = summary.environmentUid;
   const lastModelActivityAt = timestampLabel(summary.lastModelActivityAt);
   const idleSince = timestampLabel(summary.idleSince);
   const activityAge = modelActivityAge(lastModelActivityAt, now);
@@ -302,12 +303,6 @@ function ConversationBody({
   // Dispatcher admission does not require a running native harness or a current observation.
   const canSend = threadCanAcceptInput && (available || canQueueCommands);
   const activeTurn = observed?.activeTurnId || null;
-  const sandboxesLive = useRequiredSandboxesLive();
-  const inventoryFresh = sandboxInventoryFresh(sandboxesLive);
-  const currentSandbox = sandboxesLive.snapshot?.find(
-    (candidate) =>
-      !thread.historical && Boolean(sandboxUID) && candidate.name === sandboxName && candidate.uid === sandboxUID
-  );
   const status = threadStatusFromSnapshot(snapshotThread, activityFresh);
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
@@ -321,7 +316,7 @@ function ConversationBody({
       : sandboxTraceIdentity
         ? langfuseSandboxTraceUrl(langfuseSearch, sandboxTraceIdentity)
         : null;
-  const sandboxAutosuspend = autosuspendHint(currentSandbox, inventoryFresh, now);
+  const sandboxAutosuspend = autosuspendHint(sandbox, inventoryFresh, now);
   const [picker, setPicker] = useState(() => modelPicker(null, Harness.UNSPECIFIED));
   const [modelError, setModelError] = useState<string | null>(null);
   const selectedModel = controls?.appliedModel ?? spec?.model;
@@ -689,7 +684,7 @@ function ConversationBody({
                   Notifications
                 </Button>
                 <NotificationStatus
-                  sandbox={sandboxName}
+                  sandbox={sandboxLabel}
                   sessionIds={[thread.metadata.threadId]}
                   deletedEnvironmentSessionIds={
                     thread.session?.status?.requiredEnvironment === SessionStatus_RequiredEnvironment.DELETED
@@ -714,7 +709,7 @@ function ConversationBody({
                 ) : (
                   <>
                     {/* Always here: the topbar drops the same label when the thread's name leaves it no room. */}
-                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Sandbox: {sandboxName}</Menu.Label>
+                    <Menu.Label style={{ overflowWrap: "anywhere" }}>Sandbox: {sandboxLabel}</Menu.Label>
                     <Menu.Label>Harness: {harnessLabel(harness)}</Menu.Label>
                   </>
                 )}

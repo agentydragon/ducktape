@@ -421,15 +421,6 @@ def Footprint.toJson (f : Footprint) : Json :=
       ("assigns", Lean.toJson f.assigns), ("fallback", Lean.toJson f.fallback),
       ("rawEager", Lean.toJson f.rawEager), ("rawLazy", Lean.toJson f.rawLazy)]
 
-def Footprint.ofJson (j : Json) : Except String Footprint := do
-  let get {α} [Lean.FromJson α] (k : String) : Except String α := do
-    let v ← j.getObjVal? k
-    Lean.fromJson? v
-  return { defs := ← get "defs", eager := ← get "eager", lazy := ← get "lazy", deps := ← get "deps",
-           hoisted := ← get "hoisted", effect := ← get "effect", writes := ← get "writes",
-           assigns := ← get "assigns", fallback := ← get "fallback", rawEager := ← get "rawEager",
-           rawLazy := ← get "rawLazy" }
-
 end ESTree.Scan
 
 end

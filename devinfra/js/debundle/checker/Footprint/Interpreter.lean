@@ -216,7 +216,7 @@ private def enterExpr? (n : Nat) (env : Env) (e : Expr) (s : Probe) :
 /-- Variables, `typeof` on a variable and named bindings go through the
 symbolic rules in `enter?` first. Keep the other exclusions explicit: even a
 state-independent prefix (e.g. pushing a super access) may be unsupported. -/
-private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
+private def enterLiteral? (n : Nat) (call : Calls n) (c : Control) (s : Probe) :
     Search (Run s (fun w => enter (Machine.hooks w n) c)) := by
   cases c with
   | expr env e => exact enterExpr? n env e s
@@ -236,15 +236,15 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
   | bind env kind pattern v =>
     cases pattern with
     | name => exact failure
-    | array elems rest => exact arrayBind? n env kind elems rest v
+    | array elems rest => exact arrayBind? n call env kind elems rest v
     | object =>
       cases v with
       | undef | null => exact failure
       | _ => independent
     | defaultValue => independent
-  | assignElems env targets source cursor => exact assignElems? n env targets source cursor
-  | bindElems env kind elems cursor rest => exact bindElems? n env kind elems cursor rest
-  | bindRest env kind cursor rest => exact bindRest? n env kind cursor rest
+  | assignElems env targets source cursor => exact assignElems? n call env targets source cursor
+  | bindElems env kind elems cursor rest => exact bindElems? n call env kind elems cursor rest
+  | bindRest env kind cursor rest => exact bindRest? n call env kind cursor rest
   | chain env steps value receiver short =>
     cases steps with
     | nil => independent
@@ -255,7 +255,7 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
         | true => independent
       | _ => cases short <;> independent
   | forOfNext env kind pat body cursor => exact do
-    (← iteratorStep? n cursor true).then_ fun step _ => by
+    (← iteratorStep? n call cursor true).then_ fun step _ => by
       cases step with
       | none => exact blind_pure _
       | some pair => cases pair; exact blind_pure _
@@ -285,7 +285,7 @@ private def storeOpen? (env : Env) (kind : DeclKind) (x : Name) (v : Val) : Sear
     do return (← writeVar? env x v).cast fun _ _ _ _ _ => by rw [ite_eq_left var]
   else do return (← initOpen? env x v).cast fun _ _ _ _ _ => by rw [ite_eq_right var]
 
-private def enter? (n : Nat) (c : Control) (s : Probe) :
+private def enter? (n : Nat) (call : Calls n) (c : Control) (s : Probe) :
     Search (Symbolic s (fun w _ => enter (Machine.hooks w n) c)) :=
   match c with
   | .bind env kind (.name x) v =>
@@ -305,7 +305,7 @@ private def enter? (n : Nat) (c : Control) (s : Probe) :
           return (← (← unary? .typeof v).lift?).cast fun _ σ _ _ _ => by rw [Fill.fixed plain σ]
         else failure)).cast fun _ _ _ _ _ => by
           simp only [enter, absent, Bool.false_eq_true, ↓reduceIte, bind_assoc]
-  | c => do (← enterLiteral? n c s).lift?
+  | c => do (← enterLiteral? n call c s).lift?
 
 /-- A class method, getter or setter on the prototype or the constructor. -/
 private def member? (env : Env) (proto c : Addr) (static : Bool) (k : Val) (kind : Machine.MethodKind) (f : Func)
@@ -404,14 +404,14 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
     else failure
   | .propKey _ _ (.init ..), _ => by independent
   | .forOfSource env kind pat body, .val v => do
-    return (← (← acquire? n v).then_
+    return (← (← acquire? n call v).then_
       (g := fun w cursor => (pure (.forOfNext env kind pat body cursor, []) : M w Next))
       fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
   | .forOfTurn env kind pat body next, .flow flow => by
     simp only [resume, Ret.flow?, pure_bind]
     cases flow <;> first
       | exact pure (.ret _)
-      | exact do (← close? n next _).then_ fun _ _ => blind_pure _
+      | exact do (← close? n call next _).then_ fun _ _ => blind_pure _
   | .loopInit env init test update body post, .flow _ => do
     let fresh := perIterationBindings init
     return (← (← copyBindings? env fresh).then_
@@ -439,9 +439,9 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
           fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
   | .derivedMembers env name self members ctor c ctorEnv, .keys keys => do
     return (← give? (← derivedClassFinish? n eval env name self members ctor c ctorEnv keys)).cast fun _ _ _ _ => rfl
-  | .argHead env true es, .val v => spread? n env es v
-  | .assignSource env targets, .val v => assignSource? n env targets v
-  | .assignStep env rest source cursor, .ref ref => assignStep? n env rest source cursor ref
+  | .argHead env true es, .val v => spread? n call env es v
+  | .assignSource env targets, .val v => assignSource? n call env targets v
+  | .assignStep env rest source cursor, .ref ref => assignStep? n call env rest source cursor ref
   | .memberKey env proto c (.method static _ f) ms, .val k => do
     return (← member? env proto c static k .method f ms).cast fun _ _ _ _ => rfl
   | .memberKey env proto c (.getter static _ f) ms, .val k => do
@@ -645,7 +645,7 @@ private def resume? (answers : Answers) (n : Nat) (call : Calls n) (construct : 
       return ran.cast fun _ σ _ _ _ => by rw [Fill.fixed plain.1 σ, Fill.fixed plain.2 σ]
     else failure
 
-private def unwind? (n : Nat) (v : Val) (f : Frame) (s : Probe) :
+private def unwind? (n : Nat) (call : Calls n) (v : Val) (f : Frame) (s : Probe) :
     Search (Run s (fun w => unwind (Machine.hooks w n) v f)) := by
   cases f with
   | «catch» env param handler =>
@@ -657,13 +657,13 @@ private def unwind? (n : Nat) (v : Val) (f : Frame) (s : Probe) :
   | assignStep _ _ _ cursor | assignRest _ _ _ cursor =>
     cases cursor with
     | none => independent
-    | some c => exact close? n c (.error v)
+    | some c => exact close? n call c (.error v)
   | bindElemGuard env kind elems cursor rest =>
     cases cursor with
     | none => independent
-    | some c => exact unwindElem? n env kind elems c rest v
+    | some c => exact unwindElem? n call env kind elems c rest v
   | forOfTurn _ _ _ _ next => exact do
-    (← close? (α := Flow) n next (.error v)).then_ fun _ _ => blind_pure _
+    (← close? (α := Flow) n call next (.error v)).then_ fun _ _ => blind_pure _
   | _ => independent
 
 /-- Put a transition's result, or the throw it ends with, back over the frames. -/
@@ -687,13 +687,13 @@ private def step? (answers : Answers) (n : Nat) (call : Calls n) (construct : Co
   | (.ret r, f :: k) => do return (finish k (← resume? answers n call construct eval r f s)).cast fun _ _ _ _ _ => rfl
   | (.raise v, f :: k) =>
     if plain : closed f = true then do
-      return (finish k (← (← unwind? n v f s).lift?)).cast fun _ σ _ _ _ => by
+      return (finish k (← (← unwind? n call v f s).lift?)).cast fun _ σ _ _ _ => by
         change Machine.step _ (.raise v, fill σ f :: fill σ k) _ = _
         rw [Fill.fixed plain σ]; rfl
     else failure
   | (c, k) =>
     if ok : evaluates c then do
-      return (finish k (← enter? n c s)).cast fun w σ _ _ _ => by
+      return (finish k (← enter? n call c s)).cast fun w σ _ _ _ => by
         change Machine.step _ (fill σ c, fill σ k) _ = _
         rw [fill_evaluates ok, step_enter _ ok]
     else failure
