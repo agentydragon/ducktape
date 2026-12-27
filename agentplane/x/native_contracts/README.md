@@ -7,6 +7,7 @@ Runtime in its PID1 container, PostgreSQL, and the existing envtest Kubernetes A
 bbr test //agentplane/x/native_contracts:test_recovery --nocache_test_results
 bbr test //agentplane/x/native_contracts:test_admission_reply_loss --nocache_test_results
 bbr test //agentplane/x/native_contracts:test_quiesce_cutoff --nocache_test_results
+bbr test //agentplane/x/native_contracts:test_runtime_volume_upgrade --nocache_test_results
 ```
 
 The four `test_recovery` cases exercise:
@@ -28,6 +29,14 @@ The four `test_recovery` cases exercise:
   without changing the sealed journal. A new Pod incarnation adopts the retained Session and completes
   the next input.
 
+The Runtime volume upgrade case starts the current runner with the old three-claim Pod
+layout and `runtime_dir`. It seals a Claude Session, suspends the Sandbox, updates the template
+and resumes through the Environment API. A directory per envtest PVC UID backs each rendered
+mount in Docker. The successor must continue the conversation and workspace without access to
+the retired volume. The [VM controller test](../../controlplane/environments/internal/controller/vm_test.go)
+separately exercises a persisted legacy binding and a halted VM. Neither case boots an old
+binary or a KubeVirt guest.
+
 These complement owner tests, including Runtime journal/admission, the native adapter restart
 matrix, Gateway incarnation fencing, History ingress ordering and service authorization. Direct
 Runtime retry is distinct from the separate admission-reply-loss contract: one Dispatcher
@@ -42,9 +51,8 @@ Suspending History tests unavailability; it does not establish a History process
 database failover or packaged Deployment rollout.
 
 The provider and model configuration are scripted. API requests, TokenReview, workload
-certificates, service transports, databases and the pinned native harness are real. Sandbox,
-WorkloadCredential and Pod status are authored by the fixture; no controller, kubelet,
-scheduler, Cilium, browser or app runs. PostgreSQL, Runtime's Debian base and Ryuk remain OCI
+certificates, service transports, databases and the pinned native harness are real. The fixture runs the Sandbox controller and supplies
+certificate issuance and kubelet observations. No kubelet, scheduler, Cilium, browser or app runs. PostgreSQL, Runtime's Debian base and Ryuk remain OCI
 inputs; the service OCI graph and K3s are absent. Fresh case-owned databases, API namespaces,
 credentials, homes and journals isolate tests; only intentional in-case restarts reuse a journal.
 
