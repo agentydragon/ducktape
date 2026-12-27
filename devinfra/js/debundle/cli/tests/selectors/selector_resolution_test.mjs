@@ -752,7 +752,14 @@ test("a gap skips statements without losing the prefix binding or either mismatc
     assert.equal(source.slice(hint.source_span.start, hint.source_span.end), "void b;");
     const two = await attempt("two", template.replace("void 1;", "void 1; STMT_LIST_more;"));
     rejected(two, /noMatch/);
-    assert.equal(two.verdict.selectorFailure.first_mismatch, undefined);
+    const twoHint = two.verdict.selectorFailure.first_mismatch;
+    assert.equal(twoHint.template_index, 4);
+    assert.equal(twoHint.body_index, 3 + skipped.length);
+    assert.deepEqual(twoHint.incompatible_binding, { template: "start", source: "b" });
+    assert.deepEqual(twoHint.gaps, [
+      { template_index: 1, body_start: 2, body_end: 2 + skipped.length },
+      { template_index: 3, body_start: 3 + skipped.length, body_end: 3 + skipped.length },
+    ]);
   }
 });
 

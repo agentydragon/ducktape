@@ -201,18 +201,19 @@ rows that binding eliminated. The field is absent when no projected-reference ch
 conflict.
 
 For a single top-level `STMT_LIST`, `gap.template_index` counts the gap as one template item.
-The half-open interval `[gap.body_start, gap.body_end)` identifies the source statements skipped
-by this comparison. A gap can skip zero statements. Identifier bindings carry across it.
+With two gaps, `gaps` lists the same objects in template order. The half-open interval
+`[body_start, body_end)` identifies the source statements skipped by that gap; a gap can skip zero
+statements. Identifier bindings carry across each gap.
 
 For a deferred `AST_CONTAINS_BINDING` predicate, the hint uses the exact bindings from the replay
 that found no matches. An unresolved anchor or a replay error leaves that selector without a hint.
 
 The hint compares at most 32 complete windows using the first two fixed statements as anchors. It favors the
-longest matching prefix, then the earliest start, then the shortest gap. An internal gap can skip up to
-seven statements in a probe; a leading or trailing gap takes width zero. If the first fixed statement
-differs, the second must match. A refusal probes at most one template of up to 16 items with
-at least two fixed statements and at most one gap, with a separate limit of
-4,096 matching steps. A missing range, an exhausted probe or no nearby match leaves the hint absent.
+longest matching prefix, then the earliest start, then the fewest skipped statements in total. An internal gap
+can skip up to seven statements in a probe; a leading or trailing gap takes width zero. If the first fixed
+statement differs, the second must match. A refusal probes at most one template of up to 16 items with at
+least two fixed statements and at most two gaps, with a separate limit of 4,096 matching steps. A missing
+range, an exhausted probe or no nearby match leaves the hint absent.
 The window is a suggestion for inspection and makes no ownership claim.
 
 When a multi-statement selector and another owner claim the same source unit,
