@@ -8,8 +8,12 @@ import (
 
 	"github.com/pressly/goose/v3"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
+
+// Background tracks resumable migrations for this database.
+var Background = background.Set{Table: "action_service_background_migration"}
 
 //go:embed *.sql
 var scripts embed.FS
@@ -18,7 +22,10 @@ var schema = migrate.Schema{
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(26, &goose.GoFunc{RunTx: binaryErrors}, nil),
 		goose.NewGoMigration(28, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
-		goose.NewGoMigration(29, &goose.GoFunc{RunTx: Background.Enqueue(threadResultsName)}, nil),
+		goose.NewGoMigration(30, &goose.GoFunc{RunTx: Background.Retire(
+			[]string{"action_execution"},
+			"thread_results",
+		)}, nil),
 	},
 	Files: scripts, Table: "action_service_goose_version",
 	// Retain the advisory lock key shared with the retired Alembic migration path.

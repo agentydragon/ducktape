@@ -19,22 +19,23 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 )
 
+// Background tracks resumable migrations for this database.
+var Background = background.Set{Table: "history_service_background_migration"}
+
 //go:embed *.sql
 var scripts embed.FS
 
 // Schema is the History database's Goose migrations.
-func Schema(options background.Options) migrate.Schema {
+func Schema() migrate.Schema {
 	return migrate.Schema{
 		GoMigrations: []*goose.Migration{
 			goose.NewGoMigration(38, &goose.GoFunc{RunTx: binaryAttachments}, nil),
 			goose.NewGoMigration(39, &goose.GoFunc{RunTx: binaryEntities}, nil),
 			goose.NewGoMigration(41, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
-			goose.NewGoMigration(42, &goose.GoFunc{RunTx: Background.Enqueue("event_block_metadata")}, nil),
-			goose.NewGoMigration(43, &goose.GoFunc{RunDB: Background.RequireFinished("event_block_metadata", options)}, nil),
-			goose.NewGoMigration(46, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_rows")}, nil),
-			goose.NewGoMigration(47, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_blocks")}, nil),
-			goose.NewGoMigration(49, &goose.GoFunc{RunTx: Background.Enqueue("feed_placement_uid")}, nil),
-			goose.NewGoMigration(50, &goose.GoFunc{RunTx: Background.Enqueue("summary_placement_uid")}, nil),
+			goose.NewGoMigration(51, &goose.GoFunc{RunTx: Background.Retire(
+				[]string{"session_history", "thread_history_summary", "session_event_block", "session_event"},
+				"event_block_metadata", "response_summary_rows", "response_summary_blocks", "feed_placement_uid", "summary_placement_uid",
+			)}, nil),
 		},
 		Files: scripts, Table: "history_service_goose_version", LockID: 0x4849_5354,
 	}
