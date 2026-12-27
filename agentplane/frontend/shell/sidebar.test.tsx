@@ -298,8 +298,8 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   await pushThreadChange(stream);
   await pushSandboxChanges(sandboxStream, [
     sandbox("test-sandbox", {
-      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
-      kubernetesDiagnostics: { pod: undefined, recordStatus: {} },
+      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED, conditions: [] },
+      kubernetesDiagnostics: { pod: undefined },
     }),
     sandbox("test-threadless", { kubernetesDiagnostics: { pod: undefined } }),
   ]);

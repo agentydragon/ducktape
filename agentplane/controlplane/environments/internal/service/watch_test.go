@@ -318,6 +318,16 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 	if err != nil || ready.GetEnvironment().GetObservedState().GetReadiness().GetState() != environmentpb.ReadinessState_READINESS_STATE_READY {
 		t.Fatalf("next snapshot = %v, %v, want Ready without an unchanged intermediate snapshot", ready, err)
 	}
+	// A controller condition can change independently of readiness and the live Pod.
+	sandbox = f.sandbox(t)
+	sandbox.Status.Conditions = append(sandbox.Status.Conditions, metav1.Condition{
+		Type: "WorkspaceReady", Status: metav1.ConditionFalse, Reason: "WaitingForClaim", LastTransitionTime: metav1.Now(),
+	})
+	f.record(t, sandbox)
+	update, err := stream.Recv()
+	if conditions := update.GetEnvironment().GetObservedState().GetConditions(); err != nil || len(conditions) != 2 || conditions[1].GetReason() != "WaitingForClaim" {
+		t.Fatalf("condition-only update = %v, %v", update, err)
+	}
 	cancel()
 	if _, err := stream.Recv(); status.Code(err) != codes.Canceled {
 		t.Fatalf("canceled watch = %v, want Canceled", err)
