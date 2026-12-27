@@ -21,7 +21,7 @@
 //   - the members of the host's prototypes: the model's lists must be Node's.
 //
 // The world. The model asks a world about the host functions that work on primitives (`worldFunction` of
-// `Runtime/HostCall/Interaction.lean`, listed by `corejs --host-names`). Node supplies the recorded world. Each
+// `Runtime/HostCall/Interaction.lean`, listed by `HostNames.lean`). Node supplies the recorded world. Each
 // program runs in Node first, with those functions wrapped. We record each call from a program file with a primitive
 // receiver and primitive arguments, except signatures CoreJS evaluates locally. Node still runs those calls and we
 // compare the program's output and completion. The model then runs in the world that answers exactly the recorded calls
@@ -34,10 +34,10 @@
 // reached code the model does not define; what it printed before must be the start of what Node prints) or "fuel".
 // Fails on any disagreement, on "fuel", and on an "unknown" the model blames on itself.
 //
-// `COREJS` and `EVALORDER` are the executables.
+// `COREJS` and `EVALORDER` are the executables. `HOST_NAMES` points to the generated host inventory.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -173,9 +173,7 @@ const sameRun = (a, b) => a.end === b.end && a.detail === b.detail && same(a.out
 
 // The world: the host functions the model asks about, wrapped while a program runs in Node.
 checkpoint("reading host names");
-const hostNames = spawnSync(corejs, ["--host-names"], { encoding: "utf8" });
-assert.equal(hostNames.status, 0, `corejs --host-names failed: ${hostNames.stderr}`);
-const host = JSON.parse(hostNames.stdout);
+const host = JSON.parse(readFileSync(process.env.HOST_NAMES, "utf8"));
 const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "bigint", "string"].includes(typeof v);
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;

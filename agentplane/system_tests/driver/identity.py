@@ -131,7 +131,7 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
         if foreign:
             async with policy_manager_client(cluster) as manager:
                 for binding in foreign:
-                    await manager.delete_policy_binding(binding.identity.name, record_uid=binding.identity.uid)
+                    await manager.delete_policy_binding(record_uid=binding.identity.uid)
 
         # Claims and runner WorkloadCredentials can outlive the Sandbox briefly. Let PolicyService
         # keep refusing the UID-fenced delete until those references have cleared.

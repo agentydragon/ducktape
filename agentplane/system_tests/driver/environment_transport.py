@@ -125,7 +125,7 @@ class EnvironmentServiceClient:
         return (await self.unary(self.stub.CreateEnvironmentTemplate, request)).template
 
     async def delete_template(self, template: environment_service_pb2.EnvironmentTemplate) -> None:
-        request = environment_service_pb2.DeleteEnvironmentTemplateRequest(name=template.name, uid=template.uid)
+        request = environment_service_pb2.DeleteEnvironmentTemplateRequest(uid=template.uid)
         await self.unary(self.stub.DeleteEnvironmentTemplate, request)
 
     async def environment_updates(

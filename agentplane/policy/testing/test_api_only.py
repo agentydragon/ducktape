@@ -9,7 +9,6 @@ import grpc
 import pytest
 import pytest_bazel
 
-from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI
 from agentplane.policy.api import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.policy.testing.policy_controller_process import (
@@ -41,22 +40,21 @@ async def catalog(tmp_path: Path, empty_postgres_url: str) -> AsyncIterator[Poli
         yield controller
 
 
-async def test_policy_cleanup_distinguishes_absent_and_replaced_records(catalog: PolicyController) -> None:
+async def test_policy_cleanup_never_deletes_a_replacement(catalog: PolicyController) -> None:
     name = "cleanup"
     key = str(uuid4())
     spec = {"rules": [{"type": "egress", "hosts": ["example.org"], "paths": ["/public"]}]}
     async with catalog.client(POLICY_MANAGER_URI) as manager:
         original = await manager.create_policy_set(name, spec, idempotency_key=key)
         assert await manager.get_policy_set(name, create_idempotency_key=key) == original
-        await manager.delete_policy_set(name, record_uid=original.identity.uid)
-        await manager.delete_policy_set(name, record_uid=original.identity.uid)
+        await manager.delete_policy_set(record_uid=original.identity.uid)
+        await manager.delete_policy_set(record_uid=original.identity.uid)
         assert await manager.get_policy_set(name) is None
 
         replacement = await manager.create_policy_set(name, spec, idempotency_key=str(uuid4()))
         assert await manager.get_policy_set(name, create_idempotency_key=key) is None
-        with pytest.raises(ServiceError) as stale:
-            await manager.delete_policy_set(name, record_uid=original.identity.uid)
-        assert stale.value.code == grpc.StatusCode.ABORTED
+        # The original UID is gone. Cleanup stays idempotent even after the name is reused.
+        await manager.delete_policy_set(record_uid=original.identity.uid)
         assert await manager.get_policy_set(name) == replacement
 
 
@@ -89,7 +87,7 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
         writer = rpc.PolicyServiceStub(writer_channel)
         manager_rpc = rpc.PolicyServiceStub(manager_channel)
         grant = pb.GrantIdentityPolicyBindingRequest(
-            identity_name=identity.identity.name, identity_uid=identity.identity.uid, policy_sets=[policy.identity.name]
+            identity_uid=identity.identity.uid, policy_sets=[policy.identity.name]
         )
         with pytest.raises(grpc.aio.AioRpcError) as refused:
             await reader.GrantIdentityPolicyBinding(grant, timeout=_TIMEOUT)
@@ -121,7 +119,7 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             with pytest.raises(grpc.aio.AioRpcError) as stale:
                 await manager_rpc.DeletePolicyBinding(revoke, timeout=_TIMEOUT)
             assert stale.value.code() == grpc.StatusCode.ABORTED
-            revoke.record_uid = binding.identity.uid
+            revoke = pb.DeletePolicyBindingRequest(record_uid=binding.identity.uid)
             await manager_rpc.DeletePolicyBinding(revoke, timeout=_TIMEOUT)
             removed = await anext(frames)
             assert removed.HasField("removed")
@@ -161,9 +159,7 @@ async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyContr
 
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
             await actions.RevokeSandboxPolicyBinding(
-                pb.RevokeSandboxPolicyBindingRequest(
-                    environment_uid=sandbox_uid, binding_name="test-binding", binding_uid=str(uuid4())
-                ),
+                pb.RevokeSandboxPolicyBindingRequest(environment_uid=sandbox_uid, binding_uid=str(uuid4())),
                 timeout=_TIMEOUT,
             )
         assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE

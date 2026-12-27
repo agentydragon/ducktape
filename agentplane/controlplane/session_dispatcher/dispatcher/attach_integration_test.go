@@ -55,6 +55,42 @@ func (p *handoffPeer) RestoreHandoff(_ context.Context, req *harnesshostpb.Resto
 	return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: p.inspect.Previous.PlacementGeneration + 1}, nil
 }
 
+func TestJournalExporterIdentityPin(t *testing.T) {
+	ctx := admitted(t)
+	queue := testStore(t, 3)
+	id := uuid.NewString()
+	if _, err := createSession(queue, ctx, id, "host", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pin := &harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"}
+	data, err := store.Wire(pin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2, harness_store_uid=$3, state_value=$4 WHERE session_id=$1", id, data, pin.HarnessStoreUid, store.SessionAcceptedState); err != nil {
+		t.Fatal(err)
+	}
+	auth := JournalAuthorization{Store: queue}
+	idOnly := testExecutionIdentity()
+	idOnly.Name = ""
+	req := &dispatcherpb.CheckJournalExporterRequest{
+		SessionId: id, ExecutionIdentity: idOnly, EnvironmentUid: environmentUID,
+		HarnessStoreUid: pin.HarnessStoreUid, PlacementGeneration: 1,
+	}
+	if _, err := auth.CheckJournalExporter(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	req.ExecutionIdentity.Name = "stale"
+	if _, err := auth.CheckJournalExporter(ctx, req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("stale name: %v", err)
+	}
+	req.ExecutionIdentity.Name = ""
+	req.ExecutionIdentity.Uid = uuid.NewString()
+	if _, err := auth.CheckJournalExporter(ctx, req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("wrong UID: %v", err)
+	}
+}
+
 func TestAttachRetryKeepsDestinationAndGeneration(t *testing.T) {
 	ctx := admitted(t)
 	queue := testStore(t, 3)

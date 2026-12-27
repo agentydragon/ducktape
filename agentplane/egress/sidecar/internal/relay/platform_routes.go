@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -166,6 +168,15 @@ func (d *platformRouteDispatcher) forward(server any, workload grpc.ServerStream
 		return status.Errorf(codes.Unimplemented, "no platform route for gRPC method %q", method)
 	}
 	prefix := method[:separator+1]
+	if method == discovery.Method {
+		services := metadata.ValueFromIncomingContext(workload.Context(), discovery.RouteHeader)
+		if len(services) != 1 || strings.Contains(services[0], "/") {
+			return status.Error(codes.InvalidArgument, "expected one reflection service name")
+		}
+		// Only the reflection method can select a configured route this way.
+		// Forward the original gRPC method, never a caller-supplied method.
+		prefix = "/" + services[0] + "/"
+	}
 	forwarder, exists := d.byService[prefix]
 	if !exists {
 		return status.Errorf(codes.Unimplemented, "no platform route for gRPC service %q", prefix)

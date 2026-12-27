@@ -33,7 +33,7 @@ import { sessionActivityFresh } from "../sessions/thread_status";
 import { pendingThread, threadPath } from "../sessions/authored_client";
 import { NewThreadForm } from "../sessions/new_thread_form";
 import { SandboxThreadsPlaceholder, SandboxThreadsTable } from "../sessions/sandbox_threads";
-import { useThreadsLive } from "../sessions/live";
+import { useSessionsLive } from "../sessions/live";
 import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { langfuseSandboxTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
@@ -181,7 +181,7 @@ export function SandboxPage({
     () => (threadUID ? { sandboxUID: threadUID, limit: threadLimit, search: null, includeArchived } : null),
     [threadUID, threadLimit, includeArchived]
   );
-  const threadLive = useThreadsLive(threadRequest, null, true);
+  const threadLive = useSessionsLive(threadRequest, null, true);
   // Never combine policy or thread data from an old incarnation with its same-name replacement. Through an inventory
   // reconnect, the exact-UID Environment watch follows the last row seen, for display only; only a current inventory
   // picks the target.

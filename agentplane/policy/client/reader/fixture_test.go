@@ -70,7 +70,7 @@ func (f *faults) WatchPolicySets(ctx context.Context, request *policypb.WatchPol
 
 func (f *faults) ReportPolicyBindingCondition(ctx context.Context, request *policypb.ReportPolicyBindingConditionRequest, options ...grpc.CallOption) (*policypb.ReportPolicyBindingConditionResponse, error) {
 	f.mu.Lock()
-	f.reports[request.GetName()] = append(f.reports[request.GetName()], request.GetCondition().GetStatus())
+	f.reports[request.GetUid()] = append(f.reports[request.GetUid()], request.GetCondition().GetStatus())
 	f.mu.Unlock()
 	return f.PolicyServiceClient.ReportPolicyBindingCondition(ctx, request, options...)
 }

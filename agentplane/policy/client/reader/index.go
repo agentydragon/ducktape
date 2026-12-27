@@ -140,6 +140,11 @@ func (i *Index[R]) replaceBindings(bindings []*policypb.PolicyBinding, removed [
 // putBinding is called with mu held.
 func (i *Index[R]) putBinding(binding *policypb.PolicyBinding) {
 	name := binding.GetIdentity().GetName()
+	if !resolution.ValidOwnership(binding) {
+		// A malformed replacement must also withdraw the previous grant.
+		delete(i.bindings, name)
+		return
+	}
 	i.bindings[name] = proto.CloneOf(binding)
 	if expiresAt := binding.GetSpec().GetExpiresAt(); expiresAt != nil {
 		if remaining := expiresAt.AsTime().Sub(i.now()); remaining > 0 {

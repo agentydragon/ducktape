@@ -21,6 +21,7 @@ go_library(
         "//agentplane/egress/internal/identity",
         "//agentplane/egress/internal/tunnelconn",
         "//agentplane/egress/sidecar:config_go_proto",
+        "//agentplane/grpc/discovery",
         "//agentplane/grpc/rpcerror",
         "//agentplane/net/httpconnect",
         "//agentplane/net/listener",

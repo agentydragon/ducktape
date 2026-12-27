@@ -55,10 +55,10 @@ class PolicyClient:
         )
         return response.record if response is not None else None
 
-    async def delete_egress_credential(self, name: str, *, record_uid: str) -> None:
+    async def delete_egress_credential(self, *, record_uid: str) -> None:
         await self._allow_missing(
             self._service.DeleteEgressCredential,
-            policy_service_pb2.DeleteEgressCredentialRequest(name=name, record_uid=record_uid),
+            policy_service_pb2.DeleteEgressCredentialRequest(record_uid=record_uid),
         )
 
     async def create_policy_set(
@@ -117,19 +117,14 @@ class PolicyClient:
                         f"PolicyBinding/{name} generation {binding.generation} needs {condition_type}"
                     )
 
-    async def delete_policy_set(self, name: str, *, record_uid: str) -> None:
+    async def delete_policy_set(self, *, record_uid: str) -> None:
         await self._allow_missing(
-            self._service.DeletePolicySet, policy_service_pb2.DeletePolicySetRequest(name=name, record_uid=record_uid)
+            self._service.DeletePolicySet, policy_service_pb2.DeletePolicySetRequest(record_uid=record_uid)
         )
 
-    async def delete_policy_binding(self, name: str, *, record_uid: str | None = None) -> None:
-        if record_uid is None:
-            if (found := await self.get_policy_binding(name)) is None:
-                return
-            record_uid = found.identity.uid
+    async def delete_policy_binding(self, *, record_uid: str) -> None:
         await self._allow_missing(
-            self._service.DeletePolicyBinding,
-            policy_service_pb2.DeletePolicyBindingRequest(name=name, record_uid=record_uid),
+            self._service.DeletePolicyBinding, policy_service_pb2.DeletePolicyBindingRequest(record_uid=record_uid)
         )
 
     async def bindings_for_identity(self, identity_uid: str) -> list[policy_service_pb2.PolicyBinding]:
@@ -185,9 +180,7 @@ class PolicyClient:
         await call_unary(
             self._service.GrantIdentityPolicyBinding,
             policy_service_pb2.GrantIdentityPolicyBindingRequest(
-                identity_name=identity.identity.name,
-                identity_uid=identity.identity.uid,
-                policy_sets=sorted(policy_sets),
+                identity_uid=identity.identity.uid, policy_sets=sorted(policy_sets)
             ),
             timeout_s=self._timeout_s,
         )

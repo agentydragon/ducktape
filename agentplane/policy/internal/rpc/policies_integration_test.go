@@ -451,6 +451,37 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	if err != nil || retry.GetBinding().GetSpec().GetSubject().GetIdentity().GetName() != "" || retry.GetBinding().GetSpec().GetSubject().GetIdentity().GetUid() != request.IdentityUid || retry.GetBinding().GetSubjectIdentityUid() != request.IdentityUid {
 		t.Fatalf("launcher binding = %v, %v", retry, err)
 	}
+	// Simulate the next writer after the reader rollout. Retrying the legacy
+	// request must reuse both records without replacing their ownership or pins.
+	if err := f.store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		for _, kind := range []identitystore.PolicyKind{identitystore.Set, identitystore.Binding} {
+			record, err := tx.Policy(kind, "target.launcher")
+			if err != nil {
+				return err
+			}
+			owner := &policypb.PolicyEnvironmentOwner{Uid: environment.uid}
+			switch stored := record.Proto.(type) {
+			case *recordspb.PolicySet:
+				stored.OwnerReferences, stored.EnvironmentOwner = nil, owner
+			case *recordspb.PolicyBinding:
+				stored.OwnerReferences, stored.EnvironmentOwner = nil, owner
+			}
+			if err := tx.Update(&record); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	typed, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: "target.launcher"})
+	if err != nil || typed.GetBinding().GetIdentity().GetUid() != retry.GetBinding().GetIdentity().GetUid() ||
+		typed.GetBinding().GetEnvironmentOwner().GetUid() != environment.uid || len(typed.GetBinding().GetOwnerReferences()) != 0 {
+		t.Fatalf("typed launcher retry = %v, %v", typed, err)
+	}
 	// Neither a changed principal nor a subset of the original operations is a replay.
 	changed := proto.CloneOf(request)
 	changed.Subject.Identity.Name = "other"
@@ -868,4 +899,32 @@ func TestRetiredSetFieldsStayReserved(t *testing.T) {
 	if refs := binding.Fields().ByName("policy_set_refs"); refs == nil || refs.Number() != 5 {
 		t.Error("policy_set_refs must remain field 5")
 	}
+}
+
+func TestTypedOwnerPinsBindingSubject(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	set := policySet("test-set")
+	seedPolicy(t, f.store, set)
+	record := binding("grant", "", "test-set")
+	storedBinding(record).Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: f.launcherIdentity(t, "worker")}}
+	storedBinding(record).EnvironmentOwner = &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}
+	seedPolicy(t, f.store, record)
+	changed := proto.CloneOf(storedBinding(record).Spec)
+	changed.Subject.Identity.Uid = f.launcherIdentity(t, "other")
+	_, err := f.provider.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{RecordUid: record.UID.String(), Spec: changed})
+	wantCode(t, "retarget owned grant", err, codes.FailedPrecondition)
+}
+
+func TestTypedOwnerProtectsCredential(t *testing.T) {
+	f := openPolicyFixture(t)
+	ctx := testContext(t)
+	record := newRecord(identitystore.Credential, "managed", &recordspb.EgressCredential{
+		Generation: 1, EnvironmentOwner: &policypb.PolicyEnvironmentOwner{Uid: uuid.NewString()}, Spec: testBearerCredentialSpec(),
+	})
+	seedPolicy(t, f.store, &record)
+	_, err := f.provider.UpdateEgressCredential(ctx, &policypb.UpdateEgressCredentialRequest{RecordUid: record.UID.String(), Spec: testBearerCredentialSpec()})
+	wantCode(t, "managed credential update", err, codes.FailedPrecondition)
+	_, err = f.provider.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{RecordUid: record.UID.String()})
+	wantCode(t, "managed credential delete", err, codes.FailedPrecondition)
 }

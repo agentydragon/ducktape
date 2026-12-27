@@ -12,7 +12,7 @@ import { createAppQueryClient } from "../transport/query";
 import { threadMetadataRoute } from "../testing/thread_metadata";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Home } from "./home";
-import { RoutedThreadsLiveProvider } from "./live";
+import { RoutedSessionsLiveProvider } from "./live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
 import { Sidebar } from "../shell/sidebar";
 import { rpcWatchRoute } from "../testing/rpc_watch";
@@ -64,12 +64,12 @@ async function render() {
   container = await renderWithMantine(
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter>
-        <RoutedThreadsLiveProvider>
+        <RoutedSessionsLiveProvider>
           <SandboxesLiveProvider>
             <Sidebar settingsOpen={false} onOpenSettings={() => undefined} open onClose={() => undefined} />
             <Home />
           </SandboxesLiveProvider>
-        </RoutedThreadsLiveProvider>
+        </RoutedSessionsLiveProvider>
       </MemoryRouter>
     </QueryClientProvider>
   );

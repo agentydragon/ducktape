@@ -33,10 +33,8 @@ group, so another service joins as one more group under them.
 
 | Command                                                                                                                                                                                                   | Request                                                                     |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `actions groups`                                                                                                                                                                                          | `ActionService.ListActionGroups`                                            |
-| `actions list [GROUP]`                                                                                                                                                                                    | the same, one Action per line                                               |
-| `actions show GROUP/ACTION`                                                                                                                                                                               | `ActionService.GetAction`                                                   |
-| `actions policy`                                                                                                                                                                                          | `ActionService.GetActionPolicy`                                             |
+| `rpc SERVICE [METHOD [REQUEST]]`                                                                                                                                                                          | Discover or invoke a unary RPC; calls print the full response               |
+| `actions list [GROUP]`                                                                                                                                                                                    | ListActionGroups, flattened to one Action per line                          |
 | `guide [PATH]`                                                                                                                                                                                            | Read `/index.md` or a listed Markdown path from the docs service.           |
 | `actions submit GROUP/ACTION --title TEXT [--description TEXT] [--arguments JSON\|@FILE\|-] [--key KEY] [--wait [--until decision\|terminal]]`                                                            | `SubmitActionRequest`, then optional watch                                  |
 | `actions get {ID \| --key KEY}`                                                                                                                                                                           | `GetActionRequest` or `ListActionRequests` by key                           |
@@ -46,14 +44,6 @@ group, so another service joins as one more group under them.
 | `actions events ID [--after SEQUENCE]`                                                                                                                                                                    | `ListActionRequestEvents`, paged                                            |
 | `actions cancel ID`                                                                                                                                                                                       | `CancelActionRequest`                                                       |
 | `session-dispatcher create SESSION_UUID [--sandbox NAME \| --sandbox-uid SANDBOX_UID] --spec JSON\|@FILE\|- --identity-uid IDENTITY_UID [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcherService.CreateSession` and optional Environment discovery |
-| `session-dispatcher submit-input SESSION_ID --command-id ID --text TEXT`                                                                                                                                  | `SessionDispatcherService.SubmitInput`                                      |
-| `session-dispatcher list [--limit N] [--after TOKEN]`                                                                                                                                                     | `SessionDispatcherService.ListSessions`                                     |
-| `session-dispatcher get-dispatch COMMAND_ID`                                                                                                                                                              | `SessionDispatcherService.GetDispatch`                                      |
-| `session-dispatcher cancel-dispatch COMMAND_ID`                                                                                                                                                           | `SessionDispatcherService.CancelDispatch`                                   |
-| `session-dispatcher interrupt-turn SESSION_ID --command-id ID --turn-id ID`                                                                                                                               | `SessionDispatcherService.InterruptTurn`                                    |
-| `history get-session-summary SESSION_ID`                                                                                                                                                                  | `HistoryService.GetSessionSummary`                                          |
-| `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                     | `HistoryService.ReadSessionEvents`                                          |
-| `environments list [--limit N] [--after TOKEN]`                                                                                                                                                           | `EnvironmentService.ListEnvironments`                                       |
 | `environments get {NAME \| --uid UID}`                                                                                                                                                                    | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`               |
 | `environments resume UID --resume-token TOKEN`                                                                                                                                                            | `EnvironmentService.ResumeEnvironment`                                      |
 | `notifications subscribe session SESSION_ID [--lifetime-days N] [--key KEY] [--session INBOX_SESSION_ID]`                                                                                                 | `SessionDispatcherService.CreateSubscription`                               |
@@ -61,15 +51,11 @@ group, so another service joins as one more group under them.
 | `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                            | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                      | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe create --request-file FILE\|-`                                                                                                                                                   | `SessionDispatcherService.CreateSubscription` from protobuf JSON            |
-| `notifications inbox get SESSION_ID`                                                                                                                                                                      | `SessionDispatcherService.GetMailboxStatus`                                 |
-| `notifications inbox read SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                        | `SessionDispatcherService.ReadMailbox`, one page                            |
-| `notifications inbox ack SESSION_ID --through CURSOR`                                                                                                                                                     | `SessionDispatcherService.AcknowledgeMailbox`                               |
 | `notifications subscriptions`                                                                                                                                                                             | `SessionDispatcherService.ListSubscriptions`, paged                         |
 | `notifications subscription ID`                                                                                                                                                                           | `SessionDispatcherService.GetSubscription`                                  |
 | `notifications renew ID [--lifetime-days N]`                                                                                                                                                              | `GetSubscription`, then `RenewSubscription` with its version                |
 | `notifications cancel ID`                                                                                                                                                                                 | `SessionDispatcherService.CancelSubscription`                               |
 | `notifications send SESSION_ID {--body TEXT \| --body-file FILE\|-} [--from-session ID] [--key KEY]`                                                                                                      | `SessionDispatcherService.AppendMailboxMessage`                             |
-| `notifications message ID`                                                                                                                                                                                | `SessionDispatcherService.GetMailboxMessage`                                |
 | `egress rules`                                                                                                                                                                                            | `EgressRulesService.GetRules`                                               |
 
 Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--after`, as does the one-page inbox read.
@@ -87,10 +73,24 @@ does not retry a resume mutation; an uncertain reply exits `14` (`execution_unkn
 can refresh the exact target and use only a fresh descriptor's token for another explicit request.
 It never replays earlier input or exec.
 
+RPC discovery prints standard [protobuf descriptors](https://github.com/protocolbuffers/protobuf/blob/main/src/google/protobuf/descriptor.proto)
+in ProtoJSON. `agentplane rpc sessions | jq -r '.method[].name'` lists methods from the
+`ServiceDescriptorProto`. Add a method for its `method` (`MethodDescriptorProto`), `input`
+and `output` (both `DescriptorProto`). For example,
+`agentplane rpc sessions GetDispatch | jq '.input.field[].jsonName'` shows request keys.
+
+Supply a ProtoJSON request (inline, `@FILE` or `-` for stdin) to invoke a unary method.
+Use `{}` for an empty request. Calls return the full ProtoJSON response.
+For example, `agentplane rpc sessions GetDispatch '{"commandId":"ID"}'` returns a receipt
+under `.dispatch`. Use `CancelDispatch` with the same request to cancel a queued command.
+Reflection and invocation share a deadline and the configured endpoint credentials. The server
+authorizes each call separately. `rpc threads` uses `AGENTPLANE_THREADS_URL` and optional
+`AGENTPLANE_THREADS_CREDENTIAL` where configured.
+
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get_session` Action
-with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
+`rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use the `sessions/get_session` Action
+with the same ID. After an unknown input outcome, use `rpc sessions GetDispatch` with the same
 command ID.
 
 `create` requires `--identity-uid UID` and a placement kind in `--spec`, such as
@@ -118,7 +118,7 @@ workloads call the local gRPC route, which authenticates with the workload SPIFF
 checks the exact Identity incarnation. Event pages include removed ranges and settlements, so callers
 must account for coverage rather than assuming the entries are complete.
 
-`agentplane session-dispatcher list` discovers current Dispatcher Session records, including waiting and failed
+`agentplane rpc sessions ListSessions '{"limit":50}'` discovers current Dispatcher Session records, including waiting and failed
 materialization with no History yet. It requires only the Sessions URL and never contacts an
 environment. Results use retained owner authorization; the configured service-caller read scope
 also applies. `--limit` is 1-100 (default 50), and `--after` accepts the returned continuation token.
@@ -130,7 +130,7 @@ environment-free central Sessions.
 Dispatcher lists only Session records visible to the caller; History separately scopes retained reads
 to its recorded Identity. Environment discovery lists current Sandboxes bound to the calling Identity.
 Follow the continuation returned by each service. An empty list or `NOT_FOUND` can mean a target falls
-outside that view. For a task requiring broader access, use `agentplane actions show GROUP/ACTION` to
+outside that view. For a task requiring broader access, use `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'` to
 look for an offered service profile and `agentplane guide /actions/session_delegation.md` for the read workflow.
 
 Left out on purpose:
@@ -148,7 +148,7 @@ Left out on purpose:
 ## Output
 
 - **`--json`** prints one value for a unary command and one value per line for a list, in the service's
-  order. `session-dispatcher list` returns the page object, including `nextPageToken`, so scripts can resume.
+  order. `rpc sessions ListSessions '{"limit":50}'` returns the page object, including `nextPageToken`, so scripts can resume.
   `jq` reads either form, and `jq -s` collects line-oriented lists. Action and Session
   commands print canonical ProtoJSON from the generated gRPC messages: protobuf field names are lowerCamelCase,
   enum values keep their protobuf names, and 64-bit integers such as `version` are strings. For example,
@@ -169,18 +169,12 @@ Left out on purpose:
 
 - `notifications` and `egress` commands emit ProtoJSON. A subscription RPC response wraps each answer in
   a named field (`{"subscription": {...}}`, `{"subscriptions": [...]}`); the `notifications` commands
-  generally print that field's value. `notifications inbox read --json` prints the full response with its
-  `inbox`, `entries` and optional `notice`; `notifications inbox ack --json` prints the updated inbox.
-  Their gateway field names are camelCase, with `int64` values such as cursors and `version` as strings.
-- `notifications inbox read` prints one bounded page of at most 100 entries, each with its stored content as
-  given (an event's payload or a message's body, quoted in text mode; base64 bytes under `--json`). Reads do not
-  acknowledge. `--after` is exclusive, starts at 0, and can be set to the last cursor you handled.
-  Acknowledgement advances the handled prefix across every subscription in the inbox, so pass `--through` only
-  after processing every entry up to that cursor. The inbox, send and message commands call the Session Dispatcher
-  (`AGENTPLANE_SESSIONS_URL`), not the GitHub Observer.
-- **`actions groups --json` is large:** the service returns every Action's full description and input
+  generally print that field's value. Reflected RPCs always print the whole response.
+- `rpc sessions ReadMailbox` returns `mailbox` and up to 100 `entries` after the exclusive `afterCursor`.
+  Use `rpc sessions AcknowledgeMailbox` with `throughCursor` only after processing the entire prefix.
+- **`rpc actions ListActionGroups '{}'` is large:** the service returns every Action's full description and input
   schema inline. `actions list` prints the same Actions one per line.
-- **Without `--json`** prints concise text, one line per item. Text is not a stable interface; a script
+- **Without `--json`** (except RPC calls) prints concise text, one line per item. Text is not a stable interface; a script
   uses `--json`.
 - **Never TTY-dependent.** An agent's shell may or may not allocate a terminal, so output mode, color,
   paging and prompting do not depend on one. The CLI never prompts.
@@ -233,7 +227,7 @@ Credential scope:
   prints the value and has no flag to supply another credential, bypass the proxy, or skip certificate
   verification.
 - First-party service calls use the Sandbox's bound Identity via its workload SVID
-  ([workload authentication](../docs/workload_authentication.md)). `actions policy` reports that Identity.
+  ([workload authentication](../docs/workload_authentication.md)). `rpc actions GetActionPolicy '{}'` reports that Identity.
   A separately granted Kubernetes credential lets the egress proxy impersonate its named
   ServiceAccount for Kubernetes API calls.
 - A destination and Session ID address an inbox. They are not credentials.
@@ -391,8 +385,8 @@ is omitted without it.
 | `events`                   | `after_sequence` and `limit`, at most 128 a page | follows pages; `--after SEQUENCE` |
 | `subscriptions`            | `afterId`, 128 a page                            | follows pages; `--after ID`       |
 
-`session-dispatcher list` reads one page of up to 100 Sessions (`--limit` defaults to 50); use its opaque
-`nextPageToken` with `--after`. The lists in the table follow server pages until `--limit` items (default 50; `0` is unlimited). To resume, pass the
+`rpc sessions ListSessions '{"limit":50}'` reads one page of up to 100 Sessions; use its opaque
+`nextPageToken` with `pageToken`. The lists in the table follow server pages until `--limit` items (default 50; `0` is unlimited). To resume, pass the
 last printed item's `id` or `sequence` to `--after`; text mode prints that hint on stderr when the limit
 cut the list. A list prints only once complete, so a failure on a later page leaves stdout empty.
 
@@ -402,7 +396,7 @@ mutations. `events` has no `--follow` because the service has no push source for
 
 `SIGINT` and `SIGTERM` end the local command and exit `128 + signal`; they do not issue a remote cancel,
 and a mutation's outcome may be unknown. Use the command's caller-held ID to inspect the result where a
-read operation exists before deciding what to do next. `session-dispatcher get-dispatch` also reads interrupt
+read operation exists before deciding what to do next. `rpc sessions GetDispatch` also reads interrupt
 receipts. `actions cancel` and
 `notifications cancel` are explicit operations, and neither implies the other.
 

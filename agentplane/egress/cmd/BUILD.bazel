@@ -26,6 +26,7 @@ go_library(
         "//agentplane/egress/internal/rules",
         "//agentplane/egress/internal/upstream",
         "//agentplane/egress/migrations",
+        "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",

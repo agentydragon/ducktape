@@ -53,7 +53,6 @@ async def test_workload_session_binding(
         proc = await asyncio.create_subprocess_exec(
             binary,
             "--json",
-            "session-dispatcher",
             *args,
             env={"AGENTPLANE_SESSIONS_URL": sessions_url},
             stdout=asyncio.subprocess.PIPE,
@@ -76,6 +75,7 @@ async def test_workload_session_binding(
     )
     session_id = str(uuid4())
     create = (
+        "session-dispatcher",
         "create",
         session_id,
         "--sandbox-uid",
@@ -103,7 +103,7 @@ async def test_workload_session_binding(
                 ]
             },
         )
-        await manager.create_policy_binding(
+        binding = await manager.create_policy_binding(
             "bind", {"subject": {"identity": {"name": identity.name}}, "policySetRefs": [{"name": "bind"}]}
         )
         await manager.wait_for_binding("bind", "EnvironmentReady", timeout_s=15, poll_s=0.1)
@@ -115,22 +115,22 @@ async def test_workload_session_binding(
         assert retained.placement == spec.placement
         assert created["placement"] == MessageToDict(spec.placement)
         assert created["identity"] == MessageToDict(identity)
-        await manager.delete_policy_binding("bind")
+        await manager.delete_policy_binding(record_uid=binding.identity.uid)
 
     # A fresh creation is denied again, but replay returns the original receipt.
     other_id = str(uuid4())
-    denied = await cli("create", other_id, *create[2:], denied=True)
+    denied = await cli("session-dispatcher", "create", other_id, *create[3:], denied=True)
     assert denied["error"]["code"] == "PERMISSION_DENIED", denied
     recovered = await cli(*create)
     # Pinning the same UID in the spec recovers the receipt without discovery.
-    pinned = ("create", session_id, "--identity-uid", identity.uid, "--spec")
+    pinned = ("session-dispatcher", "create", session_id, "--identity-uid", identity.uid, "--spec")
     by_spec = await cli(*pinned, MessageToJson(spec))
     for field in ("sessionId", "identity", "placement", "createdAt"):
         assert recovered[field] == by_spec[field] == created[field]
     spec.placement.environment_hosted.environment_uid = str(uuid4())
     conflict = await cli(*pinned, MessageToJson(spec), denied=True)
     assert conflict["error"]["code"] == "ALREADY_EXISTS", conflict
-    listed = await cli("list")
+    listed = await cli("rpc", "sessions", "ListSessions", '{"limit":50}')
     assert not any(row["sessionId"] == other_id for row in listed["sessions"])
     (existing,) = [row for row in listed["sessions"] if row["sessionId"] == session_id]
     assert existing["identity"] == created["identity"]

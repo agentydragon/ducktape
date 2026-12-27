@@ -225,7 +225,7 @@ async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
         async for attempt in exception_attempts(timeout=30, interval=1):
             with attempt:
                 raw = await command(
-                    json_command("notifications", "inbox", "read", session, "--after", "0", "--limit", "100")
+                    json_command("rpc", "sessions", "ReadMailbox", json.dumps({"sessionId": session, "limit": 100}))
                 )
                 inbox = json_format.Parse(raw, session_dispatcher_pb2.ReadMailboxResponse())
                 events = [entry.event for entry in inbox.entries if entry.event.provider == "actions"]
@@ -234,6 +234,11 @@ async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
 
         assert list(events[-1].subscription_ids) == [subscription]
         await command(
-            json_command("notifications", "inbox", "ack", session, "--through", str(inbox.entries[-1].cursor))
+            json_command(
+                "rpc",
+                "sessions",
+                "AcknowledgeMailbox",
+                json.dumps({"sessionId": session, "throughCursor": str(inbox.entries[-1].cursor)}),
+            )
         )
         await agent.model.reply(request, Text("Read and acknowledged."))

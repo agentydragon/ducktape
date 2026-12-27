@@ -76,7 +76,7 @@ Pod replacement, and wake with deployed services.
   authority. Pages are current reads, not a frozen snapshot: concurrent creation before the cursor
   is seen on a fresh listing. Session rows remain after Environment deletion. This includes today's
   environment-bound central Sessions without defining environment-free
-  central Sessions. The CLI exposes it as `agentplane session-dispatcher list`;
+  central Sessions. The CLI exposes it as `agentplane rpc sessions ListSessions '{"limit":50}'`;
   `agentplane session-dispatcher create` creates one. The `sessions/get_session` Action reads this
   record alone; the Session's independent History summary answers through `history/get_session_summary`.
 - **Watching Sessions**: `WatchSessions` streams the same authorized records, including Sessions

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   grant: vi.fn(),
   revoke: vi.fn(),
+  revokeSandbox: vi.fn(),
 }));
 vi.mock("../sandboxes/live", () => ({
   useRequiredSandboxesLive: () => ({ snapshot: [] }),
@@ -31,7 +32,7 @@ vi.mock("./client", () => ({
   checkIdentityDelete: mocks.check,
   grantIdentityPolicyBinding: mocks.grant,
   revokeIdentityPolicyBinding: mocks.revoke,
-  revokeSandboxPolicyBinding: mocks.revoke,
+  revokeSandboxPolicyBinding: mocks.revokeSandbox,
 }));
 let container: HTMLDivElement;
 afterEach(async () => {
@@ -51,6 +52,36 @@ it("revokes an Identity-owned grant using its exact Identity and binding UIDs", 
   if (!revoke) throw new Error("no revoke button");
   await act(async () => revoke.click());
   await vi.waitFor(() => expect(mocks.revoke).toHaveBeenCalledWith("uid-shared", "uid-own-launch"));
+});
+
+it("uses Environment ownership before the Identity label and withholds controller grants", async () => {
+  mocks.revokeSandbox.mockResolvedValue(undefined);
+  const subject = identity("shared");
+  const owned = (name: string, controllerManaged: boolean) =>
+    create(PolicyBindingSchema, {
+      ...bindingFields(name, "shared", subject.identity!.uid),
+      environmentOwner: { uid: "environment-uid", controllerManaged },
+    });
+  const legacy = create(PolicyBindingSchema, {
+    ...bindingFields("legacy", "shared", subject.identity!.uid),
+    ownerReferences: [
+      { kind: "Sandbox", apiVersion: "agentplane.allegedly.works/v1alpha1", name: "worker", uid: "old-uid" },
+    ],
+  });
+  await render(subject, [owned("grant", false), owned("managed", true), legacy]);
+  await act(async () => bindingsTab().click());
+  expect(container.textContent).toContain("Sandbox grant");
+  expect(container.textContent).toContain("Sandbox-owned: worker");
+  expect(container.querySelector('[aria-label="Revoke managed"]')).toBeNull();
+  await act(async () => revokeButton("grant").click());
+  await act(async () => revokeButton("legacy").click());
+  await vi.waitFor(() =>
+    expect(mocks.revokeSandbox.mock.calls).toEqual([
+      ["environment-uid", "uid-grant"],
+      ["old-uid", "uid-legacy"],
+    ])
+  );
+  expect(mocks.revoke).not.toHaveBeenCalled();
 });
 
 it("holds and reports only the binding being revoked while another one is revoked too", async () => {
@@ -108,15 +139,18 @@ function identity(name: string, labels: Record<string, string> = {}): Identity {
   });
 }
 function binding(name: string, subject: string, ownerUid: string | null) {
-  return create(PolicyBindingSchema, {
+  return create(PolicyBindingSchema, bindingFields(name, subject, ownerUid));
+}
+function bindingFields(name: string, subject: string, ownerUid: string | null) {
+  return {
     identity: { namespace: "fake-policies", name, uid: `uid-${name}` },
     subjectIdentityUid: ownerUid ?? `uid-${subject}`,
-    labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
+    labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : undefined,
     spec: {
       subject: { identity: { name: subject, uid: ownerUid ?? `uid-${subject}` } },
       policySetRefs: [{ uid: "base-uid" }],
     },
-  });
+  };
 }
 const onDeleted = vi.fn();
 async function render(

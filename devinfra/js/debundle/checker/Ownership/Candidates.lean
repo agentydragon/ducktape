@@ -52,6 +52,7 @@ structure Identity where
   canonicalModulePath : String
   selection : Selection
   selectorIndex : Nat
+  multiStatement : Bool
   groupIndex : Nat
   selectorPreview : String
   note : Option String := none
@@ -577,6 +578,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     selection
     selectorIndex
     groupIndex := selectorIndex
+    multiStatement := template.body.size > 1
     selectorPreview := sourceMatch.matchSource
     note := sourceMatch.note
     comment := match sourceMatch.kind with

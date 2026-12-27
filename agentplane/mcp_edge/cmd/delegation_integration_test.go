@@ -83,6 +83,15 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			t.Fatalf("missing granted tool %q in %v", name, toolNames(catalog.Tools))
 		}
 	}
+	definition := callToolJSON(t, session, "get_action", map[string]any{
+		"group": "sessions", "name": "create", "include_fields": []string{"input_schema"},
+	})
+	checkSessionReferenceSchema(t, definition["input_schema"])
+	for _, tool := range catalog.Tools {
+		if tool.Name == "sessions__create" {
+			checkSessionReferenceSchema(t, tool.InputSchema)
+		}
+	}
 	for _, name := range []string{
 		"sessions__submit_input", "sessions__get_session", "sessions__get_dispatch",
 		"sessions__cancel_dispatch", "sessions__interrupt_turn", "history__list_session_turns", "history__wait_for_turn",
@@ -158,5 +167,38 @@ func delegationTool(t *testing.T, ctx context.Context, session *mcp.ClientSessio
 		}
 		name = "get_action_result"
 		arguments = map[string]any{"request_id": requestID, "wait": map[string]any{"wait_seconds": 30, "wait_until": "terminal"}}
+	}
+}
+
+func checkSessionReferenceSchema(t *testing.T, raw any) {
+	t.Helper()
+	data, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := &structpb.Struct{}
+	if err := protojson.Unmarshal(data, schema); err != nil {
+		t.Fatal(err)
+	}
+	properties := func(node *structpb.Struct) map[string]*structpb.Value {
+		return node.GetFields()["properties"].GetStructValue().GetFields()
+	}
+	identity := properties(schema)["identity"].GetStructValue()
+	fields := properties(identity)
+	required := identity.GetFields()["required"].GetListValue().GetValues()
+	if fields["name"] != nil || fields["uid"] == nil || len(required) != 1 || required[0].GetStringValue() != "uid" {
+		t.Errorf("expected UID-only Identity, got %v", identity)
+	}
+	spec := properties(schema)["spec"].GetStructValue()
+	placement := properties(spec)["placement"].GetStructValue()
+	for _, target := range []struct{ kind, uid, legacy string }{
+		{"environment_hosted", "environment_uid", "environment"},
+		{"central_sampler_v1", "executor_environment_uid", "executor_environment"},
+	} {
+		branch := properties(placement)[target.kind].GetStructValue()
+		props := properties(branch)
+		if props[target.legacy] != nil || props[target.uid].GetStructValue().GetFields()["type"].GetStringValue() != "string" {
+			t.Errorf("expected only a scalar %s target in %s, got %v", target.uid, target.kind, branch)
+		}
 	}
 }

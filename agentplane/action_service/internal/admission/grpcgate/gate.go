@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
@@ -26,6 +28,7 @@ import (
 // it cannot, it admits nothing. An implementation logs its refusals.
 type Callers interface {
 	AdmitsIdentity(identity auth.Identity) (admitted, available bool)
+	PolicyHealth() (changed <-chan struct{}, available bool)
 }
 
 // ErrDraining is a call that reaches a service that no longer accepts work.
@@ -49,6 +52,8 @@ type Options struct {
 	// SVID resolves verified workload certificates on the shared TLS listener; operator tokens still use OIDC.
 	SVID    *auth.SVIDResolver
 	Callers Callers
+	// PolicyRecoveryWait bounds the wait before admitting a new RPC; zero disables it.
+	PolicyRecoveryWait time.Duration
 	// Operators verifies an operator's token; nil admits no operator.
 	Operators *operatoroidc.Verifier
 	// ConnectionDelegation carries method-scoped authority for the MCP edge. Only the Action
@@ -69,6 +74,7 @@ const (
 )
 
 var methodPolicies = map[string]methodPolicy{
+	discovery.Method: methodServiceReaderAction,
 	action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName:                      methodServiceReaderAction,
 	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
 	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,
@@ -118,6 +124,7 @@ type Gate struct {
 	operatorServices     sets.Set[string]
 	svid                 *auth.SVIDResolver
 	callers              Callers
+	policyRecoveryWait   time.Duration
 	operators            *operatoroidc.Verifier
 	connectionDelegation auth.Methods
 	sessionDelegation    auth.Methods
@@ -135,6 +142,7 @@ func New(options Options) *Gate {
 		failure:        options.ErrorMapper,
 		serviceReaders: sets.New(options.ServiceReaders...), operatorServices: sets.New(options.OperatorServices...),
 		svid: options.SVID, callers: options.Callers, operators: options.Operators,
+		policyRecoveryWait:   options.PolicyRecoveryWait,
 		connectionDelegation: options.ConnectionDelegation,
 		sessionDelegation:    options.SessionDelegation,
 		draining:             draining, drain: drain,
@@ -436,6 +444,13 @@ func (g *Gate) admit(ctx context.Context, authenticate func(context.Context) (Ad
 		return nil, g.failure(ctx, ErrDraining)
 	}
 	admitted, err := authenticate(ctx)
+	if err == errCallersUnavailable && g.policyRecoveryWait > 0 {
+		if err := g.waitForPolicy(ctx); err != nil {
+			return nil, err
+		}
+		// Revalidate credentials and bindings once, before invoking any handler.
+		admitted, err = authenticate(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -443,6 +458,31 @@ func (g *Gate) admit(ctx context.Context, authenticate func(context.Context) (Ad
 		ctx = admitted.authContext
 	}
 	return context.WithValue(ctx, admissionKey{}, admitted), nil
+}
+
+func (g *Gate) waitForPolicy(ctx context.Context) error {
+	wait, cancel := context.WithTimeoutCause(ctx, g.policyRecoveryWait, errCallersUnavailable)
+	defer cancel()
+	for {
+		changed, available := g.callers.PolicyHealth()
+		if g.draining.Err() != nil {
+			return g.failure(ctx, ErrDraining)
+		}
+		if wait.Err() != nil {
+			if ctx.Err() != nil {
+				return status.FromContextError(ctx.Err()).Err()
+			}
+			return context.Cause(wait)
+		}
+		if available {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-g.draining.Done():
+		case <-wait.Done():
+		}
+	}
 }
 
 // UnaryInterceptor admits a unary call and answers its failure.

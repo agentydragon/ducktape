@@ -12,6 +12,8 @@ import type { ThreadEntity, ThreadPayloadReference } from "../../history_service
 export interface ThreadWindow {
   /** The thread's entities and pending commands, in no particular order. */
   rows: ThreadEntity[];
+  /** Includes older context fetched by command ID. Match confirmations here, but render only rows. */
+  held: readonly ThreadEntity[];
   /** Whether `rows` reach the thread as it was when the window opened, or when a reader came back to it. */
   caughtUp: boolean;
   /** Whether rows exist before the oldest held; `loadOlder` loads the next page of them. */

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -80,6 +82,9 @@ func environmentEndpoint(t *testing.T, fixture *environmentFixture) string {
 	t.Helper()
 	server := fixture.newServer()
 	environmentpb.RegisterEnvironmentServiceServer(server, fixture)
+	if err := discovery.Register(server, &environmentpb.EnvironmentService_ServiceDesc); err != nil {
+		t.Fatal(err)
+	}
 	address := grpcserver.Serve(t, server)
 	return "http://" + address
 }
@@ -333,8 +338,8 @@ func (f *environmentFixture) CreateEnvironment(_ context.Context, r *environment
 }
 
 func TestCreateWithIndependentVolumes(t *testing.T) {
-	code, out, stderr := invoke(environmentVars(environmentEndpoint(t, &environmentFixture{})), "environments", "create", "box", "--identity-uid", "owner", "--template", "pod", "--harness-store-uid", "state", "--workspace-volume-uid", "tree")
-	if code != 0 || !strings.Contains(out, "uid=new") {
+	code, out, stderr := invoke(environmentVars(environmentEndpoint(t, &environmentFixture{})), "rpc", "environments", "CreateEnvironment", `{"name":"box","actingIdentityUid":"owner","template":"pod","harnessStoreUid":"state","workspaceVolumeUid":"tree"}`)
+	if code != 0 || !strings.Contains(out, `"new"`) {
 		t.Fatalf("%d: %s %s", code, out, stderr)
 	}
 }
@@ -342,7 +347,7 @@ func TestCreateWithIndependentVolumes(t *testing.T) {
 func TestVolumeRejectsMixedCredentials(t *testing.T) {
 	env := environmentVars("https://example.invalid")
 	env["AGENTPLANE_ENVIRONMENTS_CERT_FILE"] = "/unused"
-	code, _, stderr := invoke(env, "environments", "volumes", "list")
+	code, _, stderr := invoke(env, "rpc", "environments", "ListVolumes", "{}")
 	if code == 0 || !strings.Contains(stderr, "no bearer credential") {
 		t.Fatalf("%d %s", code, stderr)
 	}

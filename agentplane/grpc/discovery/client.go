@@ -1,0 +1,64 @@
+package discovery
+
+import (
+	"context"
+	"fmt"
+
+	"google.golang.org/grpc/metadata"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	v1 "google.golang.org/grpc/reflection/grpc_reflection_v1"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
+)
+
+// RouteHeader selects an existing service prefix when several services
+// share a sidecar listener. Reflection itself has the same path for all of them.
+const RouteHeader = "agentplane-reflection-service"
+
+// Service resolves an API and its transitive imports on a fresh stream.
+// Keep the peer's definitions isolated from compiled-in descriptor versions.
+func Service(ctx context.Context, cc grpc.ClientConnInterface, name protoreflect.FullName) (protoreflect.ServiceDescriptor, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, RouteHeader, string(name))
+	stream, err := v1.NewServerReflectionClient(cc).ServerReflectionInfo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := stream.Send(&v1.ServerReflectionRequest{MessageRequest: &v1.ServerReflectionRequest_FileContainingSymbol{FileContainingSymbol: string(name)}}); err != nil {
+		return nil, err
+	}
+	response, err := stream.Recv()
+	if err != nil {
+		return nil, err
+	}
+	if failure := response.GetErrorResponse(); failure != nil {
+		return nil, status.Error(codes.Code(failure.GetErrorCode()), failure.GetErrorMessage())
+	}
+	set := new(descriptorpb.FileDescriptorSet)
+	for _, raw := range response.GetFileDescriptorResponse().GetFileDescriptorProto() {
+		file := new(descriptorpb.FileDescriptorProto)
+		if err := proto.Unmarshal(raw, file); err != nil {
+			return nil, fmt.Errorf("decode reflected file: %w", err)
+		}
+		set.File = append(set.File, file)
+	}
+	files, err := protodesc.NewFiles(set)
+	if err != nil {
+		return nil, fmt.Errorf("resolve reflected files: %w", err)
+	}
+	desc, err := files.FindDescriptorByName(name)
+	if err != nil {
+		return nil, fmt.Errorf("resolve %s: %w", name, err)
+	}
+	svc, ok := desc.(protoreflect.ServiceDescriptor)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a service", name)
+	}
+	return svc, nil
+}

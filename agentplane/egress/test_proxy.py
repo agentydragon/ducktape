@@ -553,7 +553,8 @@ async def register_runner(
 
 async def revoke_binding(policy: PolicyController) -> None:
     async with policy.client(POLICY_MANAGER_URI) as manager:
-        await manager.delete_policy_binding(BINDING)
+        if (binding := await manager.get_policy_binding(BINDING)) is not None:
+            await manager.delete_policy_binding(record_uid=binding.identity.uid)
 
 
 @dataclass(frozen=True)

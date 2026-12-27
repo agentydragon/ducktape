@@ -399,6 +399,10 @@ source_matches:
     const collision = await attempt("collision", gap, [["other", claim(effect)]]);
     rejected(collision, /shares a resolved source unit/);
     assert.equal(collision.verdict.selectorFailure.counts.unsatisfiable, 2);
+    const capture = collision.verdict.selectorFailure.first_conflicting_capture;
+    assert.deepEqual(capture.owners, ["effect", "other"]);
+    assert.deepEqual(capture.entity, { anonymous_statement: 0 });
+    assert.equal(source.slice(capture.source_span.start, capture.source_span.end), effect);
     const invalid = /claim_statement requires a fixed final statement/;
     rejected(await attempt("trailing", `${effect} STMT_LIST;`), invalid);
     rejected(await attempt("deferred", "void AST_CONTAINS_BINDING(missing); STMT_LIST;"), invalid);
@@ -638,6 +642,40 @@ test("all structural claimants receive the same source unit witness", async () =
       });
     }
   }
+});
+
+test("a grouped template points to its first conflicting capture in binding order", async () => {
+  const source = 'void "🦆"; const a = 7; const b = 2, c = 5; export const result = a + b + c;';
+  const attempt = (label, value) =>
+    runSpec(
+      label,
+      source,
+      [
+        [
+          "group",
+          "imports: []\nsource_matches:\n" +
+            `  - match: 'const start = 7; const left = 2, right = ${value};'\n    bindings: [start, right, left]\n`,
+        ],
+        pin(["second", "b", "secondValue"]),
+        pin(["third", "c", "thirdValue"]),
+      ],
+      [],
+      { chunkImports: modulesOf("group", "second", "third") }
+    );
+  const conflict = await attempt("group-conflict", 5);
+  rejected(conflict, /duplicate_claim/);
+  const capture = conflict.verdict.selectorFailure.first_conflicting_capture;
+  assert.equal(capture.logical_module, "group");
+  assert.equal(capture.selector_index, 0);
+  assert.equal(capture.target_position, 1);
+  assert.equal(capture.target_binding, "right");
+  assert.equal(capture.binding, "c");
+  assert.deepEqual(capture.owners, ["group", "third"]);
+  assert.equal(source.slice(capture.source_span.start, capture.source_span.end), "c = 5");
+  const mismatch = await attempt("group-mismatch", 6);
+  rejected(mismatch, /noMatch/);
+  assert.equal(mismatch.verdict.selectorFailure.counts.no_match, 3);
+  assert.equal(mismatch.verdict.selectorFailure.first_conflicting_capture, undefined);
 });
 
 test("duplicate pin ownership retains unrelated selector failures", async () => {

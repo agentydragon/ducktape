@@ -58,7 +58,7 @@ ts_library(
         "//agentplane/frontend/sandboxes:live",
         "//agentplane/frontend/sessions:authored",
         "//agentplane/frontend/sessions:live",
-        "//agentplane/frontend/sessions:thread_list",
+        "//agentplane/frontend/sessions:session_list",
         "//agentplane/frontend/sessions:thread_view_recorder",
         "//agentplane/frontend/ui:icons",
         "//util/frontend:resize_handle",

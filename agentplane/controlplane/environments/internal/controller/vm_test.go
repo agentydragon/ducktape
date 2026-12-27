@@ -572,3 +572,67 @@ func TestHaltedVMKeepsItsWorkspaceVolume(t *testing.T) {
 		t.Errorf("restarted VM workspace volume = %v, want the PVC", v)
 	}
 }
+
+// A halted pre-retirement VM still describes its last boot, including the
+// Runtime virtiofs share. The next start must rebuild the attachments while
+// retaining the binding needed to clean up the old claim at deletion.
+func TestResumeVMWithRetiredRuntimeClaim(t *testing.T) {
+	t.Parallel()
+	r, c := newReconciler(t, true, testWorkspaceVMTemplate("guest:v1"))
+	reconcileOnce(t, r)
+	box := getEnvironment(t, r)
+	legacy, err := r.Kube.createClaim(t.Context(), box, sandboxName+"-runtime", testClaim(),
+		"agentplane.allegedly.works/runtime-volume-record", stateVolumeRecord{Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	box.Status.Volumes.Runtime = &environmentapi.StateBinding{Name: legacy.Name, UID: string(legacy.UID), Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}}
+	if err := r.Rows.WriteStatus(t.Context(), box); err != nil {
+		t.Fatal(err)
+	}
+	vm := getVM(t, c)
+	instance := &vm.Spec.Template.Spec
+	instance.Volumes = append(instance.Volumes, pvcVolume("runtime", legacy.Name))
+	instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems, kubevirtv1.Filesystem{Name: "runtime", Virtiofs: &kubevirtv1.FilesystemVirtiofs{}})
+	if err := c.Update(t.Context(), vm); err != nil {
+		t.Fatal(err)
+	}
+	setRunning(t, r, false)
+	reconcileOnce(t, r)
+	if halted := getVM(t, c); runtimecredentials.VMRunning(halted) || volume(halted, "runtime") == nil {
+		t.Fatal("expected the suspended VM to retain its original Runtime attachment")
+	}
+
+	replaceTemplate(t, r, testWorkspaceVMTemplate("guest:v2"))
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+	resumed := getVM(t, c)
+	if !runtimecredentials.VMRunning(resumed) || volume(resumed, "root").ContainerDisk.Image != "guest:v2" {
+		t.Fatalf("upgraded VM did not start: %s", runningReason(t, r))
+	}
+	if !apiequality.Semantic.DeepEqual(getEnvironment(t, r).Status.Volumes, box.Status.Volumes) {
+		t.Fatal("resume changed the recorded claim bindings")
+	}
+	for name, pvc := range map[string]*corev1.PersistentVolumeClaim{"state": getPVC(t, c), workspaceVolume: getWorkspacePVC(t, c)} {
+		v := volume(resumed, name)
+		if pvc == nil || !pvc.DeletionTimestamp.IsZero() || v == nil || v.PersistentVolumeClaim == nil || v.PersistentVolumeClaim.ClaimName != pvc.Name {
+			t.Fatalf("missing retained %s attachment", name)
+		}
+	}
+	if string(getPVC(t, c).UID) != box.Status.Volumes.State.UID || string(getWorkspacePVC(t, c).UID) != box.Status.Volumes.Workspace.UID {
+		t.Fatal("resume replaced a durable claim")
+	}
+	if old := getRuntimePVC(t, c); old == nil || old.UID != legacy.UID || !old.DeletionTimestamp.IsZero() {
+		t.Fatal("resume removed or replaced the retired claim")
+	}
+	spec := resumed.Spec.Template.Spec
+	for _, v := range spec.Volumes {
+		if v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == legacy.Name) {
+			t.Fatalf("resumed VM still attaches retired volume %q", v.Name)
+		}
+	}
+	if slices.ContainsFunc(spec.Domain.Devices.Filesystems, func(f kubevirtv1.Filesystem) bool { return f.Name == "runtime" }) ||
+		slices.ContainsFunc(spec.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == "runtime" }) {
+		t.Fatal("resumed VM still requires a Runtime device")
+	}
+}

@@ -268,6 +268,9 @@ func (e competingLaunchEnvironment) CreateEnvironment(ctx context.Context, reque
 	if request.GetActingIdentityUid() == "" {
 		return nil, status.Error(codes.FailedPrecondition, "launch omitted its Identity UID")
 	}
+	if sender := request.GetLaunchOrigin().GetCallerIdentity(); sender.GetUid() == "" || sender.GetName() != "" {
+		return nil, status.Error(codes.FailedPrecondition, "expected a UID-only launcher")
+	}
 	competing := proto.CloneOf(request)
 	competing.WakeOnSend = true
 	if _, err := e.EnvironmentServiceClient.CreateEnvironment(ctx, competing, options...); err != nil {

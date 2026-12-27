@@ -17,9 +17,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 
 
-def _policy_manager(
-    monkeypatch: pytest.MonkeyPatch, delete: Callable[[str, str], Awaitable[None]]
-) -> list[tuple[str, ...]]:
+def _policy_manager(monkeypatch: pytest.MonkeyPatch, delete: Callable[[str], Awaitable[None]]) -> list[tuple[str, ...]]:
     operations: list[tuple[str, ...]] = []
 
     class Manager:
@@ -34,9 +32,9 @@ def _policy_manager(
             result.identity.uid = f"{name}-uid"
             return result
 
-        async def delete_policy_set(self, name: str, *, record_uid: str) -> None:
-            operations.append(("delete", name, record_uid))
-            await delete(name, record_uid)
+        async def delete_policy_set(self, *, record_uid: str) -> None:
+            operations.append(("delete", record_uid))
+            await delete(record_uid)
 
     @asynccontextmanager
     async def manager(_cluster: Cluster) -> AsyncIterator[Manager]:
@@ -53,7 +51,7 @@ async def test_policy_scope_finishes_deletion_before_propagating_cancellation(mo
     finish_deletion = asyncio.Event()
     deleted = asyncio.Event()
 
-    async def delete(_name: str, _record_uid: str) -> None:
+    async def delete(_record_uid: str) -> None:
         deleting.set()
         await finish_deletion.wait()
         deleted.set()
@@ -82,14 +80,14 @@ async def test_policy_scope_finishes_deletion_before_propagating_cancellation(mo
         await task
 
     assert deleted.is_set()
-    assert operations == [("create", "test-policy"), ("delete", "test-policy", "test-policy-uid")]
+    assert operations == [("create", "test-policy"), ("delete", "test-policy-uid")]
 
 
 async def test_policy_scope_preserves_primary_failure_when_cleanup_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
     original_error = ValueError("scenario failed")
 
-    async def delete(_name: str, _record_uid: str) -> None:
+    async def delete(_record_uid: str) -> None:
         raise RuntimeError("sensitive cleanup details")
 
     _policy_manager(monkeypatch, delete)
@@ -110,9 +108,9 @@ async def test_policy_scope_preserves_primary_failure_when_cleanup_fails(monkeyp
 async def test_policy_scope_attempts_all_deletions_and_aggregates_failures(monkeypatch: pytest.MonkeyPatch) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
 
-    async def delete(name: str, _record_uid: str) -> None:
-        if name in {"test-policy-a", "test-policy-c"}:
-            raise RuntimeError(name)
+    async def delete(record_uid: str) -> None:
+        if record_uid in {"test-policy-a-uid", "test-policy-c-uid"}:
+            raise RuntimeError(record_uid)
 
     operations = _policy_manager(monkeypatch, delete)
 
@@ -126,11 +124,11 @@ async def test_policy_scope_attempts_all_deletions_and_aggregates_failures(monke
         await scenario()
 
     assert operations[3:] == [
-        ("delete", "test-policy-c", "test-policy-c-uid"),
-        ("delete", "test-policy-b", "test-policy-b-uid"),
-        ("delete", "test-policy-a", "test-policy-a-uid"),
+        ("delete", "test-policy-c-uid"),
+        ("delete", "test-policy-b-uid"),
+        ("delete", "test-policy-a-uid"),
     ]
-    assert [str(error) for error in raised.value.exceptions] == ["test-policy-c", "test-policy-a"]
+    assert [str(error) for error in raised.value.exceptions] == ["test-policy-c-uid", "test-policy-a-uid"]
 
 
 if __name__ == "__main__":

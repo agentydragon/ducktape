@@ -5,6 +5,8 @@ import (
 	"maps"
 	"net"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_adminpb"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
@@ -42,6 +44,7 @@ func newAdminServer(
 		egressrulespb.EgressRulesService_GetRules_FullMethodName: auth.AnySubject(authentication),
 	}
 	methods := auth.HealthMethods()
+	methods[discovery.Method] = auth.AnySubject(authentication)
 	maps.Copy(methods, rulesMethods)
 	// The forward listener's TLS identity, admitting certificate-free TLS for probes.
 	// Rules and Admin retain their separate per-method authentication policies.
@@ -69,6 +72,9 @@ func newAdminServer(
 	// Readiness is live policy and acknowledged admission writes; liveness is the process answering.
 	healthpb.RegisterHealthServer(server, probes.NewReadiness(admin.Readiness(options.Index, options.HistoryHealth)))
 	egressrulespb.RegisterEgressRulesServiceServer(server, rules.NewService(index))
+	if err := discovery.Register(server, &egressrulespb.EgressRulesService_ServiceDesc); err != nil {
+		return nil, err
+	}
 	if service != nil {
 		egressadminpb.RegisterEgressAdminServiceServer(server, service)
 	}

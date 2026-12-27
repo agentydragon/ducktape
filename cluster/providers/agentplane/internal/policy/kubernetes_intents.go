@@ -26,12 +26,12 @@ func egressCredentialOperations(service policypb.PolicyServiceClient) records.Op
 			_, err := service.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: name, IdempotencyKey: key, Spec: spec})
 			return err
 		},
-		Update: func(ctx context.Context, key records.Key, spec *policypb.EgressCredentialSpec) error {
-			_, err := service.UpdateEgressCredential(ctx, &policypb.UpdateEgressCredentialRequest{Name: key.Name, RecordUid: key.UID, Spec: spec})
+		Update: func(ctx context.Context, uid string, spec *policypb.EgressCredentialSpec) error {
+			_, err := service.UpdateEgressCredential(ctx, &policypb.UpdateEgressCredentialRequest{RecordUid: uid, Spec: spec})
 			return err
 		},
-		Delete: func(ctx context.Context, key records.Key) error {
-			_, err := service.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{Name: key.Name, RecordUid: key.UID})
+		Delete: func(ctx context.Context, uid string) error {
+			_, err := service.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{RecordUid: uid})
 			return err
 		},
 	}

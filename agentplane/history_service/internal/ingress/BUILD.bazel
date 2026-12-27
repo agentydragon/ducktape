@@ -17,6 +17,7 @@ go_library(
         "//agentplane/history_service/internal/storage",
         "//agentplane/identity/auth",
         "//agentplane/proto:event_log_go_proto",
+        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
         "@com_github_google_uuid//:uuid",

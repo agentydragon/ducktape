@@ -3,14 +3,12 @@ package sessiondispatcher
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -25,35 +23,11 @@ For combined Dispatcher and History reads, use agentplane guide /actions/session
 
 func (a *commands) dispatcherCommand() *cobra.Command {
 	return invocation.Group("session-dispatcher", "Call the Session Dispatcher", dispatcherHelp,
-		a.createSessionCommand(), a.attachSessionCommand(), a.listSessionsCommand(), a.submitInputCommand(), a.getDispatchCommand(),
-		a.cancelDispatchCommand(), a.interruptTurnCommand())
+		a.createSessionCommand())
 }
 
 func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherServiceClient, []string) error) func(*cobra.Command, []string) error {
 	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherServiceClient, run)
-}
-
-func (a *commands) attachSessionCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "attach SESSION_ID GENERATION ENVIRONMENT_UID",
-		Short: "Resume a detached native Session on an exact Environment with its retained storage",
-		Long:  "Use the placement generation from list. After a timeout repeat the same arguments. Queued input resumes on success.",
-		Args:  cobra.ExactArgs(3),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
-			generation, err := strconv.ParseInt(args[1], 10, 64)
-			if err != nil || generation < 1 || !canonicaluuid.Valid(args[0]) || !canonicaluuid.Valid(args[2]) {
-				return invocation.UsageFailure("expected a Session UUID, positive generation and Environment UUID")
-			}
-			response, err := client.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
-				SessionId: args[0], ExpectedGeneration: generation,
-				EnvironmentUid: args[2],
-			})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Session{response.GetSession()}, sessionLine, protojson.MarshalOptions{})
-		}),
-	}
 }
 
 func (a *commands) createSessionCommand() *cobra.Command {
@@ -184,156 +158,6 @@ func (a *commands) discoverSandboxUID(ctx context.Context, name, identityUID str
 	return descriptor.GetUid(), nil
 }
 
-func (a *commands) submitInputCommand() *cobra.Command {
-	var commandID, text string
-	command := &cobra.Command{
-		Use:   "submit-input SESSION_ID --command-id ID --text TEXT",
-		Short: "Queue input for a Session",
-		Long: `For follow-ups with an existing worker, prefer agentplane notifications send when authorized.
-It uses inbox access without Action approval. See agentplane guide /notifications/messages.md.
-
-Calls SessionDispatcherService.SubmitInput. The caller supplies COMMAND_ID; it is an idempotency key and is
-never generated or replaced by this CLI. The response is the Dispatcher record, not proof that the
-runner received the input. After an unknown outcome, use get-dispatch with the same command ID.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
-			if args[0] == "" || commandID == "" {
-				return invocation.UsageFailure("SESSION_ID and --command-id must be non-empty")
-			}
-			response, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-				SessionId: args[0], CommandId: commandID, Text: text,
-			})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			if response.GetDispatch() == nil {
-				return invocation.InvalidResponse("SubmitInput returned no dispatch")
-			}
-			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Dispatch{response.GetDispatch()}, dispatchLine, protojson.MarshalOptions{})
-		}),
-	}
-	command.Flags().StringVar(&commandID, "command-id", "", "caller-held idempotency key for this input")
-	command.Flags().StringVar(&text, "text", "", "text to submit to the Session")
-	for _, flag := range []string{"command-id", "text"} {
-		_ = command.MarkFlagRequired(flag)
-	}
-	return command
-}
-
-func (a *commands) listSessionsCommand() *cobra.Command {
-	var limit uint32
-	var pageToken string
-	command := &cobra.Command{
-		Use:   "list [--limit N] [--after TOKEN]",
-		Short: "Discover current Dispatcher Sessions",
-		Long: `Lists one bounded page in Session ID order, including waiting and failed Sessions.
-This reads the Dispatcher only: the environment and History may be unavailable or have no record yet.
-The caller sees only records authorized by its retained owner identity or configured backend authority.
-This is not retained History or environment-free central Session discovery.`,
-		Args: cobra.NoArgs,
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, _ []string) error {
-			if limit < 1 || limit > 100 {
-				return invocation.UsageFailure("--limit must be between 1 and 100")
-			}
-			response, err := client.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{Limit: limit, PageToken: pageToken})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			if a.JSON() {
-				return invocation.ShowProto(a.Invocation, []*dispatcherpb.ListSessionsResponse{response}, nil, protojson.MarshalOptions{})
-			}
-			if err := invocation.ShowProto(a.Invocation, response.GetSessions(), sessionLine, protojson.MarshalOptions{}); err != nil {
-				return err
-			}
-			if response.GetNextPageToken() != "" {
-				fmt.Fprintf(a.Stderr(), "more may follow: --after %s\n", response.GetNextPageToken())
-			}
-			return nil
-		}),
-	}
-	command.Flags().Uint32Var(&limit, "limit", 50, "maximum Sessions returned (1-100)")
-	command.Flags().StringVar(&pageToken, "after", "", "continue with the previous page's nextPageToken")
-	return command
-}
-
-func (a *commands) getDispatchCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "get-dispatch COMMAND_ID",
-		Short: "Read a Dispatcher command record",
-		Long:  "Calls SessionDispatcherService.GetDispatch. Use the caller-held COMMAND_ID to inspect an input's authoritative Dispatcher receipt after an unknown outcome.",
-		Args:  cobra.ExactArgs(1),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
-			if args[0] == "" {
-				return invocation.UsageFailure("COMMAND_ID must not be empty")
-			}
-			response, err := client.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args[0]})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			if response.GetDispatch() == nil {
-				return invocation.InvalidResponse("GetDispatch returned no dispatch")
-			}
-			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Dispatch{response.GetDispatch()}, dispatchLine, protojson.MarshalOptions{})
-		}),
-	}
-}
-
-func (a *commands) cancelDispatchCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "cancel-dispatch COMMAND_ID",
-		Short: "Cancel a queued command before delivery begins",
-		Long: `Calls SessionDispatcherService.CancelDispatch for the caller-held COMMAND_ID. It only cancels while the
-Dispatcher has not begun forwarding the command. QUEUED alone does not prove cancellability after a
-lost reply. After an unknown outcome, use get-dispatch with the same COMMAND_ID.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
-			if args[0] == "" {
-				return invocation.UsageFailure("COMMAND_ID must not be empty")
-			}
-			response, err := client.CancelDispatch(ctx, &dispatcherpb.CancelDispatchRequest{CommandId: args[0]})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			if response.GetDispatch() == nil {
-				return invocation.InvalidResponse("CancelDispatch returned no dispatch")
-			}
-			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Dispatch{response.GetDispatch()}, dispatchLine, protojson.MarshalOptions{})
-		}),
-	}
-}
-
-func (a *commands) interruptTurnCommand() *cobra.Command {
-	var commandID, turnID string
-	command := &cobra.Command{
-		Use:   "interrupt-turn SESSION_ID --command-id ID --turn-id ID",
-		Short: "Interrupt the Session's current turn",
-		Long: `Queues an interrupt for the exact turn. COMMAND_ID is caller-held and is
-the idempotency key; it is not generated or replaced by this CLI.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
-			if args[0] == "" || commandID == "" || turnID == "" {
-				return invocation.UsageFailure("SESSION_ID, --command-id and --turn-id must be non-empty")
-			}
-			response, err := client.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-				SessionId: args[0], CommandId: commandID, TurnId: turnID,
-			})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			if response.GetDispatch() == nil {
-				return invocation.InvalidResponse("InterruptTurn returned no dispatch")
-			}
-			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Dispatch{response.GetDispatch()}, dispatchLine, protojson.MarshalOptions{})
-		}),
-	}
-	command.Flags().StringVar(&commandID, "command-id", "", "caller-held idempotency key")
-	command.Flags().StringVar(&turnID, "turn-id", "", "ID of the turn to interrupt")
-	for _, flag := range []string{"command-id", "turn-id"} {
-		_ = command.MarkFlagRequired(flag)
-	}
-	return command
-}
-
 func (a *commands) readSessionSpec(source, additionalInstructions string) (*sessionpb.SessionSpec, error) {
 	data, err := a.ReadValue("--spec", source)
 	if err != nil {
@@ -394,23 +218,6 @@ func createdSessionLine(session *dispatcherpb.Session) (string, error) {
 		line = invocation.Fields(line, "Identity "+name)
 	}
 	return invocation.Fields(line, "Identity UID "+identity.GetUid()), nil
-}
-
-func dispatchLine(dispatch *dispatcherpb.Dispatch) (string, error) {
-	if dispatch.GetCommandId() == "" {
-		return "", invocation.InvalidResponse("no command ID in the dispatch")
-	}
-	line := invocation.Fields(
-		dispatch.GetCommandId(),
-		invocation.EnumSuffix(dispatchstate.NormalizeDeliveryState(dispatch.GetState()).String(), "DELIVERY_STATE_"),
-		invocation.EnumSuffix(dispatch.GetOperation().String(), "OPERATION_"),
-		dispatch.GetSessionId(),
-		"Environment UID "+dispatch.GetEnvironmentUid(),
-	)
-	if dispatch.Reason != nil {
-		line += invocation.Fields("reason", fmt.Sprintf("%q", dispatch.GetReason()))
-	}
-	return line, nil
 }
 
 type commands struct{ *invocation.Invocation }

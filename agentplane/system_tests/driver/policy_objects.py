@@ -180,11 +180,11 @@ class PolicyObjects:
                         uid = record.identity.uid
                     match owned.kind:
                         case "set":
-                            await manager.delete_policy_set(owned.name, record_uid=uid)
+                            await manager.delete_policy_set(record_uid=uid)
                         case "binding":
-                            await manager.delete_policy_binding(owned.name, record_uid=uid)
+                            await manager.delete_policy_binding(record_uid=uid)
                         case "credential":
-                            await manager.delete_egress_credential(owned.name, record_uid=uid)
+                            await manager.delete_egress_credential(record_uid=uid)
                 except BaseException as error:
                     failures.append(error)
         if failures:

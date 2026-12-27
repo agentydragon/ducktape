@@ -221,6 +221,7 @@ function useThread(): ThreadState {
         ? null
         : {
             rows: state.rows as ThreadEntity[],
+            held: state.held,
             caughtUp: state.caughtUp,
             olderAvailable: state.olderAvailable,
             loadingOlderSince: state.loadingOlderSince,

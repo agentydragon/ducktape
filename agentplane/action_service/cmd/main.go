@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
@@ -340,7 +342,11 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
 func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.PolicyServiceClient, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
 	var err error
-	options := grpcgate.Options{ErrorMapper: rpc.Failure, Callers: callers, ServiceReaders: c.settings.GetServiceReaders(), OperatorServices: c.settings.GetOperatorServices()}
+	options := grpcgate.Options{
+		ErrorMapper: rpc.Failure, Callers: callers,
+		ServiceReaders: c.settings.GetServiceReaders(), OperatorServices: c.settings.GetOperatorServices(),
+		PolicyRecoveryWait: c.settings.GetPolicyRecoveryWait().AsDuration(),
+	}
 	if service := c.settings.GetConnectionDelegationService(); service != "" {
 		options.ConnectionDelegation, err = actionConnectionDelegation(service, identities)
 		if err != nil {
@@ -671,6 +677,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})
 	action_servicepb.RegisterActionServiceServer(grpcServer, actionAPI)
+	if err := discovery.Register(grpcServer, &action_servicepb.ActionService_ServiceDesc); err != nil {
+		return err
+	}
 	previews := rpc.IntegrationPreviews{
 		GitHub: make(map[string]rpc.GitHubPreviewProvider), Tana: make(map[string]rpc.TanaPreviewProvider),
 		GoogleCalendar: make(map[string]rpc.CalendarPreviewProvider),

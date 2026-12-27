@@ -5,12 +5,12 @@ import { IconPlus } from "../ui/icons";
 import type { JSX } from "react";
 import { Link } from "react-router";
 
-import { ThreadList } from "./thread_list";
-import { useDetailedThreadListing } from "./live";
+import { SessionList } from "./session_list";
+import { useDetailedSessionListing } from "./live";
 import { TopbarActions, TopbarTitle } from "../shell/topbar";
 
 export function Home(): JSX.Element {
-  useDetailedThreadListing();
+  useDetailedSessionListing();
   return (
     <section aria-label="Sandboxes and sessions">
       <TopbarTitle>
@@ -24,7 +24,7 @@ export function Home(): JSX.Element {
         </Button>
       </TopbarActions>
       {/* The page is the route's whole content, so nothing stands in the way of a navigation. */}
-      <ThreadList detailed onNavigate={() => undefined} />
+      <SessionList detailed onNavigate={() => undefined} />
     </section>
   );
 }

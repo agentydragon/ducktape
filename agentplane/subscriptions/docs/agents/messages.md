@@ -19,7 +19,7 @@ worker finishes its previous one. Check [delivery](#follow-a-message) and ask
 for a reply when you need to know the worker picked up the task.
 
 It appends an
-inbox entry under the sender's inbox grant. `session-dispatcher submit-input`
+inbox entry under the sender's inbox grant. `rpc sessions SubmitInput`
 and the `sessions/submit_input` Action queue a Session command and require
 access to the target Session under the caller's Identity. A cross-Identity
 inbox grant does not authorize those commands.
@@ -67,7 +67,7 @@ woke the parent.
 
 ## Follow a message
 
-`agentplane notifications message ID` answers for your own messages, with
+`agentplane rpc sessions GetMailboxMessage '{"messageId":"ID"}'` answers for your own messages, with
 independent facts:
 
 - `covered`: a notice named the message to the recipient Session. It says nothing of whether the agent

@@ -36,10 +36,10 @@ shows where each check lives.
    separately from certification and reproduce any blocker on a synthetic
    input. [Lodash](integration/library_splits/lodash/README.md) still
    needs implementation-defined function text for strict startup.
-3. **Make selector failures actionable.** Start with the first conflicting
-   capture in a multi-statement template. Show its source span and the
-   competing owners for the same input in the [diagnostics](#selector-outcome-diagnostics).
-   Keep the interactive budget. The author chooses the fix.
+3. **Make selector failures actionable.** For multi-statement templates that
+   have no match, locate the first mismatch in a nearby window. Keep these
+   [diagnostics](#selector-outcome-diagnostics) separate from the
+   [ownership witness](SPEC.md#outcomes) for conflicting captures.
 4. **Identify exhausted resources.** Carry the source site, operation and
    limit through the [verdict](cli/STARTUP.md).
    Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).
@@ -108,7 +108,7 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 - **Report actual `root_url` use.** [Host diagnostics](checker/Graph/HostUse.lean) search raw source for the root. With `root_url: /app/`, a comment containing `/app/` can count as a use while `import "/a\x70p/new.mjs"` can be missed. Test both and derive usage from resolution decisions on decoded specifiers.
 
-- **Name the conflicting CLI flag.** For `--equivalence-only --keep-going`, [the CLI](cli/Main.lean) gives different refusal reasons on stderr and stdout. Emit the same reason naming `--keep-going` in both and check that `--equivalence-only --host` still works with a valid host file and no spec.
+- **Name the conflicting CLI flag.** For `--equivalence-only --keep-going`, [the CLI](cli/Application/Run.lean) gives different refusal reasons on stderr and stdout. Emit the same reason naming `--keep-going` in both and check that `--equivalence-only --host` still works with a valid host file and no spec.
 
 - **Selector regex search (low priority).** Revisit [the matcher](selector/Regex.lean) if a real spec stalls on a long string. In a copy of [syntax_ranges](cli/fixtures/syntax_ranges/), replace the first regex with `a+b` and its input string with only `a`s. At `ff128927`, a no-match took about 0.09 s for 256 characters, 0.30 s for 512 and 2.06 s for 1,024 (whole CLI, one run each). Search starts over at every offset and scans lists of positions to discard duplicates. Try carrying active positions across the input in one pass, preserving anchors and Unicode digit matching.
 

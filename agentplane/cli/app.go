@@ -5,7 +5,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/environments"
-	"github.com/agentydragon/ducktape/agentplane/cli/internal/history"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/notifications"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/cli/internal/session_dispatcher"
@@ -64,6 +63,6 @@ func (a *app) root() *cobra.Command {
 	root.SetErr(a.Stderr())
 	root.CompletionOptions.DisableDefaultCmd = true
 	a.BindFlags(root)
-	root.AddCommand(a.guideCommand(), actions.Command(a.Invocation), sessiondispatcher.Command(a.Invocation), history.Command(a.Invocation), notifications.Command(a.Invocation), a.egressCommand(), environments.Command(a.Invocation))
+	root.AddCommand(a.rpcCommand(), a.guideCommand(), actions.Command(a.Invocation), sessiondispatcher.Command(a.Invocation), notifications.Command(a.Invocation), a.egressCommand(), environments.Command(a.Invocation))
 	return root
 }
