@@ -8,12 +8,19 @@ import { createContext, useContext, type Context, type JSX, type ReactNode } fro
 import type { StreamConnection } from "../transport/stream_reader";
 import type { ThreadEntity, ThreadPayloadReference } from "../../history_service/api/history_service_pb";
 
+/** Match confirmations across all retained history, even outside the displayed window. */
+export function confirmedCommandIds(held: readonly ThreadEntity[]): ReadonlySet<string> {
+  return new Set(
+    held.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
+  );
+}
+
 /** The rows a reader holds of a thread: its tail, and as far back as it has loaded. */
 export interface ThreadWindow {
   /** The thread's entities and pending commands, in no particular order. */
   rows: ThreadEntity[];
-  /** Includes older context fetched by command ID. Match confirmations here, but render only rows. */
-  held: readonly ThreadEntity[];
+  /** Includes confirmations fetched by command ID before the first displayed row. */
+  confirmedIds: ReadonlySet<string>;
   /** Whether `rows` reach the thread as it was when the window opened, or when a reader came back to it. */
   caughtUp: boolean;
   /** Whether rows exist before the oldest held; `loadOlder` loads the next page of them. */

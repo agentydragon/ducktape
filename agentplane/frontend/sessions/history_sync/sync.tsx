@@ -5,7 +5,16 @@
  * a screen, or folds the Events this browser saved of it and follows on from where they end. A
  * reader who leaves a thread keeps its window, suspended, and comes back to it following on.
  */
-import { createContext, type JSX, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  type JSX,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import type { IBackoff } from "cockatiel";
 
@@ -16,7 +25,13 @@ import { followSessionSummaries } from "../../transport/history_service_client";
 import { historyReads } from "./reads";
 import type { ThreadEntity, ThreadPayloadReference } from "../../../history_service/api/history_service_pb";
 import { ThreadCache } from "../thread_cache";
-import type { Payload, PayloadExtent, ThreadState, ThreadSync } from "../thread_sync";
+import {
+  confirmedCommandIds,
+  type Payload,
+  type PayloadExtent,
+  type ThreadState,
+  type ThreadSync,
+} from "../thread_sync";
 import { HistoryWindow, NO_WINDOW, opening, type HistoryReads } from "./window";
 
 interface SessionState {
@@ -215,13 +230,14 @@ function useThread(): ThreadState {
   const thread = useContext(ThreadContext);
   const { window: shown, error } = useSession();
   const state = useSyncExternalStore(shown?.subscribe ?? noSubscription, shown?.getState ?? (() => NO_WINDOW));
+  const confirmedIds = useMemo(() => confirmedCommandIds(state.held), [state.held]);
   return {
     window:
       thread === null || shown === null
         ? null
         : {
             rows: state.rows as ThreadEntity[],
-            held: state.held,
+            confirmedIds,
             caughtUp: state.caughtUp,
             olderAvailable: state.olderAvailable,
             loadingOlderSince: state.loadingOlderSince,
