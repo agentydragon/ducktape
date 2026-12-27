@@ -32,9 +32,9 @@ theorem Inv.findOnPrototype {α : Type} [HasVisible α] {s : State W} (inv : Inv
     (h : ∀ a o, V a.region → Visible V o → Visible V (test a o)) {steps : Nat} {a : Addr} (start : V a.region) :
     Visible V (findOnPrototype s test steps a) := by
   induction steps generalizing a with
-  | zero => simp [CoreJS.findOnPrototype]
+  | zero => simp [CoreJS.findOnPrototype_zero]
   | succ steps ih =>
-    unfold CoreJS.findOnPrototype
+    rw [CoreJS.findOnPrototype_succ]
     split
     · simp
     · rename_i o found
