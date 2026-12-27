@@ -81,7 +81,7 @@ def chart(app: App) -> Chart:
             ),
         ),
     )
-    username = ha.MANAGED_READER_TOKEN.read_only_user
+    username = ha.AGENTPLANE_READER_TOKEN.read_only_user
     assert username is not None
     password = SecretRef(namespace=NAMESPACE, name=f"{username}-login")
     mint_bearer_secret(chart, password.name, target=password)
@@ -98,7 +98,7 @@ def chart(app: App) -> Chart:
             ),
         ),
     )
-    for token in (ha.HA_MCP_TOKEN, ha.MANAGED_READER_TOKEN):
+    for token in (ha.HA_MCP_TOKEN, ha.AGENTPLANE_READER_TOKEN):
         LongLivedAccessToken(
             chart,
             f"token-{token.client_name}",

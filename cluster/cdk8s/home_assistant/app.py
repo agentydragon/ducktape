@@ -124,18 +124,7 @@ HA_MCP_TOKEN = tokens.TokenConfig(
     secret_namespace=NAMESPACE,
     description="Long-lived token of Home Assistant's local owner, which ha-mcp copies",
 )
-# Keep the existing ESO source until the new reader has been verified.
 AGENTPLANE_READER_TOKEN = tokens.TokenConfig(
-    client_name="agentplane-egress",
-    read_only_user="agentplane-reader",
-    secret_name="agentplane-home-assistant-token",
-    secret_namespace=NAMESPACE,
-    description=(
-        "Long-lived token of Home Assistant's read-only agentplane-reader user, which agentplane-staging's egress "
-        "proxy presents"
-    ),
-)
-MANAGED_READER_TOKEN = tokens.TokenConfig(
     client_name="agentplane-egress-reader",
     read_only_user="agentplane-reader",
     secret_name="agentplane-reader-home-assistant-token",

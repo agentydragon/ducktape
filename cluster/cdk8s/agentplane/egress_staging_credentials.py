@@ -679,7 +679,7 @@ def _home_assistant_readonly(
         credential=credential,
         description=(
             "A long-lived token of `agentplane-reader`, a Home Assistant user in the read-only "
-            "group, which the Home Assistant provisioner (homeassistant/provisioner) creates and "
+            "group, which the Home Assistant Crossplane provider creates and "
             "keeps valid; ESO copies it into this namespace. Home Assistant refuses that user every service "
             "call, and the `home-assistant-reads` PolicySet presents the token only on GETs of "
             "entity states and their history."
