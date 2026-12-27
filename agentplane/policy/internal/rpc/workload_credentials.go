@@ -8,11 +8,14 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -89,12 +92,20 @@ func (s *Service) ResolveWorkloadCredential(ctx context.Context, request *policy
 		slog.WarnContext(ctx, "resolving workload credential", "error", err)
 		return nil, status.Error(codes.Unavailable, "workload credential lookup unavailable")
 	}
-	out := &policypb.ResolveWorkloadCredentialResponse{
-		Identity: &policypb.PolicyResourceIdentity{Namespace: s.namespace, Name: resolved.Subject.Name, Uid: string(resolved.Subject.UID)},
-	}
-	if owner := resolved.Owner; owner != nil {
-		out.Owner = &kubernetespb.OwnerReference{
-			ApiVersion: owner.APIVersion, Kind: owner.Kind, Name: owner.Name, Uid: string(owner.UID), Controller: true,
+	out := &policypb.ResolveWorkloadCredentialResponse{}
+	env := resolved.Environment
+	if request.GetExactProof() {
+		out.Subject = &identitypb.Identity{Name: resolved.Subject.Name, Uid: string(resolved.Subject.UID)}
+		if env != nil {
+			out.Environment = &resourcepb.SandboxTarget{Name: env.Name, Uid: string(env.UID)}
+		}
+	} else {
+		// Keep old verifiers functional while PolicyService and its callers roll independently.
+		out.Identity = &policypb.PolicyResourceIdentity{Namespace: s.namespace, Name: resolved.Subject.Name, Uid: string(resolved.Subject.UID)}
+		if env != nil {
+			out.Owner = &kubernetespb.OwnerReference{
+				ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: env.Name, Uid: string(env.UID), Controller: true,
+			}
 		}
 	}
 	switch binding := resolved.Binding.(type) {

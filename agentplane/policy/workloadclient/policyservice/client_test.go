@@ -11,11 +11,15 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type lookupFunc func(context.Context, *policypb.ResolveWorkloadCredentialRequest, ...grpc.CallOption) (*policypb.ResolveWorkloadCredentialResponse, error)
@@ -95,7 +99,7 @@ func TestPolicyServiceLookupKeepsProofAndFailsClosed(t *testing.T) {
 	}
 	uri, _ := peer.Workload.URI()
 	if uri != testURI || peer.Subject.Name != "test-identity" || peer.Subject.UID != "identity-uid" ||
-		peer.Owner == nil || peer.Owner.Name != "test-runner" || peer.Owner.UID != "sandbox-uid" ||
+		peer.Environment == nil || peer.Environment.Name != "test-runner" || peer.Environment.UID != "sandbox-uid" ||
 		peer.Binding != (registration.VMIIncarnation{UID: "vmi-uid"}) ||
 		peer.Pod == nil || peer.Pod.UID != "pod-uid" || peer.Pod.Name != "test-launcher" {
 		t.Fatalf("resolved incomplete or incorrect proof: %+v", peer)
@@ -141,6 +145,41 @@ func TestIncompletePositiveLookupCannotAuthorizeAWorkload(t *testing.T) {
 			}
 			if peer, err := selected.Resolve(t.Context(), testLeaf(t)); !errors.Is(err, resolver.ErrUnavailable) || !reflect.DeepEqual(peer, resolver.Peer{}) {
 				t.Fatalf("lookup returned malformed proof but resolved %+v, %v", peer, err)
+			}
+		})
+	}
+}
+
+func TestExactProof(t *testing.T) {
+	id, err := workloadid.Parse(testURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := &policypb.ResolveWorkloadCredentialResponse{
+		Subject:         &identitypb.Identity{Name: "subject", Uid: "identity-uid"},
+		Environment:     &resourcepb.SandboxTarget{Name: "sandbox", Uid: "environment-uid"},
+		AcceptedBinding: &policypb.ResolveWorkloadCredentialResponse_PodUid{PodUid: "pod-uid"},
+	}
+	peer, err := resolvedPeer(id, proof)
+	if err != nil || peer.Subject.UID != "identity-uid" || peer.Environment == nil || peer.Environment.UID != "environment-uid" {
+		t.Fatalf("exact proof = %+v, %v", peer, err)
+	}
+	for name, mutate := range map[string]func(*policypb.ResolveWorkloadCredentialResponse){
+		"mixed identity": func(p *policypb.ResolveWorkloadCredentialResponse) {
+			p.Identity = &policypb.PolicyResourceIdentity{Namespace: "other"}
+		},
+		"mixed owner": func(p *policypb.ResolveWorkloadCredentialResponse) {
+			p.Owner = &kubernetespb.OwnerReference{Uid: "other"}
+		},
+		"unbound":         func(p *policypb.ResolveWorkloadCredentialResponse) { p.AcceptedBinding = nil },
+		"missing UID":     func(p *policypb.ResolveWorkloadCredentialResponse) { p.Environment.Uid = "" },
+		"missing subject": func(p *policypb.ResolveWorkloadCredentialResponse) { p.Subject = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			invalid := proto.CloneOf(proof)
+			mutate(invalid)
+			if _, err := resolvedPeer(id, invalid); !errors.Is(err, resolver.ErrUnavailable) {
+				t.Fatalf("malformed proof = %v", err)
 			}
 		})
 	}

@@ -61,29 +61,17 @@ type IdentityPrincipal struct {
 	PodUID   string
 }
 
-// Workload is the WorkloadCredential an SVID was issued under: provenance, never the subject. A
-// destination that pins state to the workload's owner (History pins a Session to its Sandbox)
-// reads Owner.
+// Workload retains the authenticated credential for stream revalidation.
+// Only Environment runners carry an Environment. Action boxes and standing
+// workloads have the zero value. The subject remains the exact Identity.
 type Workload struct {
-	Namespace, Name string
-	Owner           WorkloadOwner
+	CredentialURI string
+	Environment   Environment
 }
 
-// WorkloadOwner is a WorkloadCredential's controller: a ControllerOwner, or NoController.
-type WorkloadOwner interface{ isWorkloadOwner() }
-
-// ControllerOwner is the record's controller owner reference, such as the Sandbox whose runner the
-// credential authenticates. It names an object in the record's namespace.
-type ControllerOwner struct {
-	APIVersion, Kind, Name, UID string
+type Environment struct {
+	Name, UID string
 }
-
-// NoController is a record with no controller owner, which no owner revokes: a standing
-// workload, or an Identity's sandbox box, which lives until it is disposed of.
-type NoController struct{}
-
-func (ControllerOwner) isWorkloadOwner() {}
-func (NoController) isWorkloadOwner()    {}
 
 // Subject is a verified workload: a ServiceAccount Principal, or an IdentityPrincipal, which only
 // a workload SVID yields.

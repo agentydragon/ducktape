@@ -15,7 +15,6 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
@@ -112,11 +111,10 @@ func samplerServiceWriter(caller pusher) (storage.ServiceWriter, bool) {
 	}
 }
 
-// newIdentityPusher pins an Identity runner to the Sandbox that controls its workload credential, as
-// the Sandbox controller's ownerReference names it. A record no Sandbox controls writes no history.
+// newIdentityPusher requires the exact Environment proven by the live registration.
 func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
-	owner, ok := caller.Workload.Owner.(auth.ControllerOwner)
-	if !ok || owner.APIVersion != reference.EnvironmentAPIVersion || owner.Kind != reference.SandboxKind || owner.UID == "" {
+	owner := caller.Workload.Environment
+	if owner.Name == "" || owner.UID == "" {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
 	}
 	return identityPusher{

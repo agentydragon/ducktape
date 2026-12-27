@@ -236,6 +236,8 @@ message ResolveWorkloadCredentialRequest {
   // registration namespace, name and credential ID. Never taken from a request header or body
   // supplied by the workload to the verifier.
   string uri = 1;
+  // Older servers ignore this and return the legacy identity and owner pair.
+  bool exact_proof = 2;
 }
 
 message ResolveWorkloadCredentialResponse {
@@ -251,6 +253,10 @@ message ResolveWorkloadCredentialResponse {
   }
   // The Pod the owner named for this binding, once known. For a VMI, this is its launcher Pod.
   ResolvedWorkloadPod pod = 5;
+  // Exact proof replaces fields 1 and 2 together. Only an Environment runner
+  // has an environment. Its name and UID must both be populated.
+  agentplane.proto.Identity subject = 6;
+  agentplane.policy.resource.v1.SandboxTarget environment = 7;
 }
 
 message ResolvedWorkloadPod {
