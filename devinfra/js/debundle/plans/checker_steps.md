@@ -48,8 +48,11 @@ that caused refusals. Trace those operations before extending coverage further. 
 missing property rule from a receiver lost after an unknown call. Prototype reads account for six of the
 ten distinct unsummarized statements.
 
-The [footprint interpreter](../checker/Footprint/Interpreter.lean) follows ordinary loops but still
-needs a rule for `for…of`. Array patterns and spread stop at custom iterators. Distinguish those
+The [footprint interpreter](../checker/Footprint/Interpreter.lean) follows synchronous `for…of`,
+array patterns and spread over native array cursors and local iterator objects. It tracks the cached
+`next` and the live `return` method, including cleanup writes before a throw. Primitive string
+iteration needs a machine cursor that supports early exits. A customized native array iterator
+`return`, host iterators and calls without summaries still stop the search. Distinguish those
 limits from [lowering](../corejs/Lowering/FromESTree.lean): top-level `while` and `for…of` lower
 to CoreJS and have [execution tests](../model/corejs_ast_lowering_test.mjs).
 
