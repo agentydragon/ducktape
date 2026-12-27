@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"bufio"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -12,67 +11,11 @@ import (
 	"math/big"
 	"net"
 	"net/netip"
-	"sync"
 	"time"
 )
 
 // tlsRecordHandshake is the first byte of a TLS ClientHello.
 const tlsRecordHandshake = 0x16
-
-// readBufferedConn serves bytes the CONNECT parser already read ahead before the live connection.
-type readBufferedConn struct {
-	net.Conn
-	reader *bufio.Reader
-}
-
-func (c *readBufferedConn) Read(p []byte) (int, error) { return c.reader.Read(p) }
-
-// closeNotifyConn reports Close so the single-connection listener can end its server.
-type closeNotifyConn struct {
-	net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func (c *closeNotifyConn) Close() error {
-	c.once.Do(func() { close(c.closed) })
-	return c.Conn.Close()
-}
-
-// singleConnListener accepts one connection, then blocks until that connection closes or the
-// listener does, so the http.Server serving it ends with the connection.
-type singleConnListener struct {
-	conn   net.Conn
-	closed <-chan struct{}
-	once   sync.Once
-
-	done      chan struct{}
-	closeOnce sync.Once
-}
-
-func newSingleConnListener(conn net.Conn, closed <-chan struct{}) *singleConnListener {
-	return &singleConnListener{conn: conn, closed: closed, done: make(chan struct{})}
-}
-
-func (l *singleConnListener) Accept() (net.Conn, error) {
-	var conn net.Conn
-	l.once.Do(func() { conn = l.conn })
-	if conn != nil {
-		return conn, nil
-	}
-	select {
-	case <-l.closed:
-	case <-l.done:
-	}
-	return nil, net.ErrClosed
-}
-
-func (l *singleConnListener) Close() error {
-	l.closeOnce.Do(func() { close(l.done) })
-	return nil
-}
-
-func (l *singleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }
 
 // leafIssuer signs a short-lived interception certificate per handshake. One leaf key
 // is reused and nothing is cached, so client-chosen names cannot grow memory.
