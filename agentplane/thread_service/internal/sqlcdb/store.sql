@@ -20,7 +20,7 @@ WITH visible AS (
     WHERE sqlc.arg(is_operator)::boolean OR
           (NOT t.revoked AND t.agent_name = sqlc.arg(agent_name)::text AND t.agent_uid = sqlc.arg(agent_uid)::text)
 )
-SELECT t.* FROM thread t JOIN visible v USING (thread_id)
+SELECT sqlc.embed(t), v.updated_at::timestamptz AS last_activity_at FROM thread t JOIN visible v USING (thread_id)
 WHERE sqlc.arg(after_id)::text = '' OR
       (v.updated_at, v.thread_id) < (
           SELECT updated_at, thread_id FROM visible
@@ -29,8 +29,9 @@ WHERE sqlc.arg(after_id)::text = '' OR
 ORDER BY v.updated_at DESC, v.thread_id DESC LIMIT sqlc.arg(page_size);
 
 -- name: GetThread :one
-SELECT * FROM thread
-WHERE thread_id = sqlc.arg(thread_id)
+SELECT sqlc.embed(t), COALESCE(r.recorded_at, t.created_at)::timestamptz AS last_activity_at
+FROM thread t LEFT JOIN revision r ON r.thread_id = t.thread_id AND r.change_no = t.last_change
+WHERE t.thread_id = sqlc.arg(thread_id)
   AND (sqlc.arg(is_operator)::boolean OR
        (NOT revoked AND agent_name = sqlc.arg(agent_name)::text AND agent_uid = sqlc.arg(agent_uid)::text));
 

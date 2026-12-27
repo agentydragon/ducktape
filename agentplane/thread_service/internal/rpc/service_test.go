@@ -79,10 +79,34 @@ func TestAuthoredThread(t *testing.T) {
 		t.Fatalf("other reader: %v", err)
 	}
 	direct := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, ""))
+	inventory, err := direct.WatchThreads(ctx, &pb.WatchThreadsRequest{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := func(want, removed string) *pb.Thread {
+		t.Helper()
+		f, err := inventory.Recv()
+		if err != nil || f.GetUpsert().GetThreadId() != want {
+			t.Fatalf("want upsert %s: %v %v", want, f, err)
+		}
+		if removed != "" {
+			if drop, err := inventory.Recv(); err != nil || drop.GetRemoved() != removed {
+				t.Fatalf("want removal %s: %v %v", removed, drop, err)
+			}
+		}
+		if end, err := inventory.Recv(); err != nil || end.GetCaughtUp() == nil {
+			t.Fatalf("want checkpoint: %v %v", end, err)
+		}
+		return f.GetUpsert()
+	}
+	if initial := window(id, ""); initial.LastActivityAt == nil || !proto.Equal(initial.LastActivityAt, initial.CreatedAt) {
+		t.Fatal(initial)
+	}
 	newer := "ffffffff-ffff-4fff-bfff-ffffffffffff"
 	if _, err := app.CreateThread(ctx, &pb.CreateThreadRequest{ThreadId: newer, Agent: agent}); err != nil {
 		t.Fatal(err)
 	}
+	window(newer, id)
 	listed, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{Limit: 1})
 	if err != nil || len(listed.Threads) != 1 || listed.Threads[0].ThreadId != newer {
 		t.Fatalf("newest first: %v %v", listed, err)
@@ -97,6 +121,9 @@ func TestAuthoredThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if active := window(id, newer); !proto.Equal(active.LastActivityAt, first.Message.RecordedAt) {
+		t.Fatal(active)
+	}
 	reordered, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{Limit: 1})
 	if err != nil || len(reordered.Threads) != 1 || reordered.Threads[0].ThreadId != id {
 		t.Fatalf("recent post moves older thread first: %v %v", reordered, err)
@@ -105,6 +132,7 @@ func TestAuthoredThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	window(id, "")
 	watch, err := direct.WatchThread(ctx, &pb.WatchThreadRequest{ThreadId: id, AfterChange: second.Message.Change})
 	if err != nil {
 		t.Fatal(err)
@@ -158,6 +186,7 @@ func TestAuthoredThread(t *testing.T) {
 	if snapshot, err := observer.Recv(); err != nil || !proto.Equal(snapshot.Thread, latest.Thread) {
 		t.Fatalf("browser checkpoint: %v %v", snapshot, err)
 	}
+	window(id, "")
 	if _, err := app.RevokeParticipant(ctx, &pb.RevokeParticipantRequest{ThreadId: id, Agent: agent}); err != nil {
 		t.Fatal(err)
 	}
@@ -167,6 +196,7 @@ func TestAuthoredThread(t *testing.T) {
 	if _, err := actions.PostThreadMessage(asAgent, post); status.Code(err) != codes.NotFound {
 		t.Fatalf("revoked: %v", err)
 	}
+	window(newer, id)
 	if revoked, err := observer.Recv(); err != nil || !revoked.GetThread().GetRevoked() {
 		t.Fatalf("revocation: %v %v", revoked, err)
 	}

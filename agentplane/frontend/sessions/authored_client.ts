@@ -1,3 +1,4 @@
+import type { Client } from "@connectrpc/connect";
 import { binaryClient } from "../transport/connect";
 import { followFrames, type FrameHandlers } from "../transport/stream_reader";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
@@ -5,7 +6,7 @@ import { getSession } from "./session_client";
 import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { ThreadService, type Message, type ReadThreadResponse, type Thread } from "../../thread_service/api/threads_pb";
 
-const threads = binaryClient(ThreadService, "/upstream/threads");
+export const threads: Client<typeof ThreadService> = binaryClient(ThreadService, "/upstream/threads");
 
 export const pendingThread = (session: string): string => "agentplane:authored:pending:" + session;
 export const threadPath = (id: string, session: string): string =>
@@ -47,10 +48,6 @@ export function attachedID(s: MailboxSubscription): string | undefined {
   return provider?.case === "threads" ? provider.value.threadId : undefined;
 }
 
-export const THREAD_PAGE_SIZE = 10;
-export async function listThreads(after: string): Promise<Thread[]> {
-  return (await threads.listThreads({ afterThreadId: after, limit: THREAD_PAGE_SIZE })).threads;
-}
 export function readThread(threadId: string, before?: bigint, limit = 50): Promise<ReadThreadResponse> {
   return threads.readThread({
     threadId,

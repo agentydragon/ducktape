@@ -41,14 +41,33 @@ func thread(row sqlcdb.Thread) *pb.Thread {
 }
 
 func (s Store) Create(ctx context.Context, r *pb.CreateThreadRequest) (*pb.Thread, error) {
-	row, err := s.queries.CreateThread(ctx, r.ThreadId, r.Agent.GetName(), r.Agent.GetUid())
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	q := s.queries.WithTx(tx)
+	row, err := q.CreateThread(ctx, r.ThreadId, r.Agent.GetName(), r.Agent.GetUid())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.AlreadyExists, "thread ID already bound")
 	}
 	if err != nil {
 		return nil, err
 	}
-	return thread(row), nil
+	// A retry may return an existing Thread that already has messages.
+	t := thread(row)
+	t.LastActivityAt = t.CreatedAt
+	if row.LastChange > 0 {
+		current, err := q.GetThread(ctx, Participant{Operator: true}.lookup(r.ThreadId))
+		if err != nil {
+			return nil, err
+		}
+		t.LastActivityAt = timestamppb.New(current.LastActivityAt)
+	}
+	if err := postgres.Notify(ctx, tx, ChangesChannel, r.ThreadId); err != nil {
+		return nil, err
+	}
+	return t, tx.Commit()
 }
 
 func (s Store) Revoke(ctx context.Context, r *pb.RevokeParticipantRequest) error {
@@ -75,7 +94,9 @@ func (s Store) List(ctx context.Context, p Participant, after string, limit int3
 	}
 	out := new(pb.ListThreadsResponse)
 	for _, row := range rows {
-		out.Threads = append(out.Threads, thread(row))
+		t := thread(row.Thread)
+		t.LastActivityAt = timestamppb.New(row.LastActivityAt)
+		out.Threads = append(out.Threads, t)
 	}
 	return out, nil
 }
@@ -111,7 +132,7 @@ func (s Store) Get(ctx context.Context, p Participant, r *pb.ReadThreadMessageRe
 	if err != nil {
 		return nil, err
 	}
-	return get(ctx, q, thread(row), r.MessageId, r.Revision)
+	return get(ctx, q, thread(row.Thread), r.MessageId, r.Revision)
 }
 
 // Read pins an upper bound before selecting immutable revisions. A concurrent edit
@@ -127,7 +148,8 @@ func (s Store) Read(ctx context.Context, p Participant, r *pb.ReadThreadRequest)
 	if err != nil {
 		return nil, err
 	}
-	t := thread(row)
+	t := thread(row.Thread)
+	t.LastActivityAt = timestamppb.New(row.LastActivityAt)
 	var rows []sqlcdb.Revision
 	if after, ok := r.Cursor.(*pb.ReadThreadRequest_AfterChange); ok {
 		if after.AfterChange > t.LastChange {
