@@ -1,23 +1,22 @@
 // Publish a staged sibling directory in one operation. Never emulate exclusive
 // rename with a separate existence check, even on an unsupported filesystem.
-#if defined(__linux__)
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
-#include <fcntl.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-#elif defined(_WIN32)
-#include <windows.h>
-#endif
-
-#include <errno.h>
-#include <stdio.h>
 #include <lean/lean.h>
 
-#if defined(__linux__) && !defined(RENAME_NOREPLACE)
-// Linux UAPI value, also for libc headers predating the renameat2 wrapper.
-#define RENAME_NOREPLACE 1
+#if defined(__linux__) && !defined(__ANDROID__)
+// leanc's Linux sysroot omits fcntl.h and sys/syscall.h. Use the Linux
+// UAPI numbers for the two 64-bit Lean targets and libc's syscall entry.
+extern long syscall(long, ...);
+extern int *__errno_location(void);
+#if defined(__x86_64__) && defined(__LP64__)
+#define DEBUNDLE_RENAMEAT2 316
+#elif defined(__aarch64__) && defined(__LP64__)
+#define DEBUNDLE_RENAMEAT2 276
+#endif
+#elif defined(_WIN32)
+#include <windows.h>
+#else
+#include <errno.h>
+#include <stdio.h>
 #endif
 
 #if defined(_WIN32)
@@ -30,9 +29,12 @@ static DWORD promote(const char *stage, const char *out) {
 }
 #else
 static int promote(const char *stage, const char *out) {
-#if defined(__linux__) && defined(SYS_renameat2)
-    // Some libc versions lack the wrapper even when the kernel supports it.
-    return syscall(SYS_renameat2, AT_FDCWD, stage, AT_FDCWD, out, RENAME_NOREPLACE) == 0 ? 0 : errno;
+#if defined(DEBUNDLE_RENAMEAT2)
+    const long cwd = -100; // AT_FDCWD
+    const long no_replace = 1; // RENAME_NOREPLACE
+    return syscall(DEBUNDLE_RENAMEAT2, cwd, stage, cwd, out, no_replace) == 0 ? 0 : *__errno_location();
+#elif defined(__linux__)
+    return 95; // EOPNOTSUPP
 #elif defined(__APPLE__) && defined(RENAME_EXCL)
     return renamex_np(stage, out, RENAME_EXCL) == 0 ? 0 : errno;
 #else

@@ -174,7 +174,7 @@ def test_failed_retry_invalidates_previous_verdict(authored_materialization: tup
     verdict = json.loads(str(exc.value).partition("\n")[2])
     assert verdict["status"] == "rejected"
     assert verdict["reference"]["end"] == "normal"
-    assert "directory not empty" in verdict["reason"].lower()
+    assert "without replacing an existing path" in verdict["reason"]
     assert (out / "main" / "answer.mjs").read_bytes() == published
     assert not report.exists()
 
