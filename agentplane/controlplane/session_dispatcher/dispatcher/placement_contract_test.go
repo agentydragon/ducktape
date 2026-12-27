@@ -28,7 +28,7 @@ func TestDescribeSessionKeepsPlacementAndHidesPrivateInstructions(t *testing.T) 
 				Instructions: "private opening instructions",
 			}
 			row := &store.Session{
-				SessionID: target.Uid, SandboxName: target.Name, SandboxUID: target.Uid,
+				SessionID: target.Uid, EnvironmentName: target.Name, EnvironmentUID: target.Uid,
 				Placement: test.kind, Spec: spec, State: store.SessionWaitingState, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 			}
 			opening, err := DescribeSession(row)

@@ -35,13 +35,13 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	owner := &identitypb.Identity{Name: "owner", Uid: uuid.NewString()}
 	other := &identitypb.Identity{Name: "other", Uid: uuid.NewString()}
 	queueStore := testStore(t, 10)
-	sandbox := SandboxSnapshot{Name: "service-target", Namespace: "test", UID: uuid.NewString()}
-	inventory := &authorityInventory{sandbox: sandbox, identity: owner}
+	environment := EnvironmentSnapshot{Name: "service-target", Namespace: "test", UID: uuid.NewString()}
+	inventory := &authorityInventory{snapshot: environment, identity: owner}
 	seed := func(identity *identitypb.Identity) string {
 		t.Helper()
 		id := uuid.NewString()
 		spec := &sessionpb.SessionSpec{}
-		_, err := createSessionForCaller(queueStore, t.Context(), id, sandbox.Name, sandbox.UID, spec, nil, identity, store.ServiceCaller{SPIFFEID: peertls.AppURI})
+		_, err := createSessionForCaller(queueStore, t.Context(), id, environment.Name, environment.UID, spec, nil, identity, store.ServiceCaller{SPIFFEID: peertls.AppURI})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +67,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	rules := access.NewIndex()
 	rules.PutIdentity(auth.Identity{Name: owner.Name, UID: owner.Uid})
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, &Service{Store: queueStore, Sandboxes: inventory, DispatcherServices: sets.New(peertls.AppURI), SessionRules: createRules(owner), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
+		dispatcherpb.RegisterSessionDispatcherServer(server, &Service{Store: queueStore, Environments: inventory, DispatcherServices: sets.New(peertls.AppURI), SessionRules: createRules(owner), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
 	}, peertls.AppURI, peertls.ActionsURI, peertls.SessionDispatcherURI)
 	client := func(serviceID string) dispatcherpb.SessionDispatcherClient {
 		t.Helper()
@@ -105,10 +105,10 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	if _, err := actions.GetSession(delegated, &dispatcherpb.GetSessionRequest{SessionId: foreign}); status.Code(err) != codes.NotFound {
 		t.Fatalf("delegator inherited component authority: %v", err)
 	}
-	if _, err := actions.CreateSession(delegated, nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, owner)); status.Code(err) != codes.PermissionDenied {
+	if _, err := actions.CreateSession(delegated, nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, owner)); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted delegated lifecycle: %v", err)
 	}
-	appRequest := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, owner)
+	appRequest := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, owner)
 	for range 2 {
 		if _, err := app.CreateSession(t.Context(), appRequest); err != nil {
 			t.Fatalf("direct service native creation/receipt: %v", err)
@@ -117,7 +117,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	addEnvironmentGrant(rules, "service-bind-session", auth.Identity{Name: owner.Name, UID: owner.Uid}, "bind_session", &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)
-	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, owner)
+	request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, owner)
 	if _, err := actions.CreateSession(delegated, request); err != nil {
 		t.Fatalf("granted service-delegated native creation: %v", err)
 	}
@@ -144,8 +144,8 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 func TestUnattributedRowsStayReadable(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 3)
-	const sessionID, commandID, sandboxName = "test-legacy-session", "test-legacy-command", "test-legacy-sandbox"
-	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandboxName, sandboxUID, input(commandID, "test legacy input")); err != nil {
+	const sessionID, commandID, environmentName = "test-legacy-session", "test-legacy-command", "test-legacy-sandbox"
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentName, environmentUID, input(commandID, "test legacy input")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queueStore.DB.ExecContext(ctx, `UPDATE session SET service_spiffe_id=NULL WHERE session_id=$1`, sessionID); err != nil {

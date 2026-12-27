@@ -16,13 +16,13 @@ import (
 
 type activityWireHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer
-	version []string
-	sandbox *SandboxSnapshot
-	t       *testing.T
+	version     []string
+	environment *EnvironmentSnapshot
+	t           *testing.T
 }
 
 func (h *activityWireHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
-	checkHostMetadata(h.t, stream.Context(), h.sandbox)
+	checkHostMetadata(h.t, stream.Context(), h.environment)
 	if _, ok := stream.Context().Deadline(); ok {
 		h.t.Error("header timeout must not bound the lifetime of the activity stream")
 	}
@@ -57,11 +57,11 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 				name = "sampler/" + test.name
 			}
 			t.Run(name, func(t *testing.T) {
-				sandbox := SandboxSnapshot{Name: "wire-guard", Namespace: "test", UID: "sandbox-uid"}
+				environment := EnvironmentSnapshot{Name: "wire-guard", Namespace: "test", UID: "sandbox-uid"}
 				host := &activityWireHost{version: test.version, t: t}
 				serverURI := peertls.CentralSamplerURI
 				if !central {
-					host.sandbox = &sandbox
+					host.environment = &environment
 					serverURI = peertls.RuntimeProxyURI
 				}
 				addr, tls := serveSessionsTLS(t, serverURI, host)
@@ -80,8 +80,8 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 					sampler := &CentralActivityClient{Target: centralSampler(addr, tls), Timeout: 5 * time.Second}
 					err = sampler.WatchActivity(ctx, apply)
 				} else {
-					client := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: 5 * time.Second, TargetTemplate: addr, GatewayTLS: tls}
-					err = client.WatchActivity(ctx, sandbox, apply)
+					client := &HarnessHostClient{Namespace: environment.Namespace, Timeout: 5 * time.Second, TargetTemplate: addr, GatewayTLS: tls}
+					err = client.WatchActivity(ctx, environment, apply)
 				}
 				if test.allowed {
 					if applied != 1 || err != sentinel {

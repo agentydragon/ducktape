@@ -22,7 +22,7 @@ func TestSessionActivityReadAndWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := store.AcquireActivity(ctx, row.SandboxUID)
+	owner, err := store.AcquireActivity(ctx, row.EnvironmentUID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,27 +13,27 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 )
 
-func sessionSpecFor(harness sessionpb.Harness, sandboxName, sandboxUID string) *sessionpb.SessionSpec {
-	target := &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID}
+func sessionSpecFor(harness sessionpb.Harness, environmentName, environmentUID string) *sessionpb.SessionSpec {
+	target := &sessionpb.ExactEnvironment{Name: environmentName, Uid: environmentUID}
 	return &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, target)}
 }
 
-func nativeCreateRequest(sessionID, sandboxName, sandboxUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
+func nativeCreateRequest(sessionID, environmentName, environmentUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
 	return &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID, Identity: identity,
-		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CODEX, sandboxName, sandboxUID),
+		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CODEX, environmentName, environmentUID),
 	}
 }
 
-func testPlacement(spec *sessionpb.SessionSpec, sandboxName, sandboxUID string) placement.SessionPlacement {
+func testPlacement(spec *sessionpb.SessionSpec, environmentName, environmentUID string) placement.SessionPlacement {
 	if placement.PlacementOf(spec) == "" {
-		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID})
+		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: environmentName, Uid: environmentUID})
 	}
 	return placement.PlacementOf(spec)
 }
 
-func createSession(s *store.Store, ctx context.Context, sessionID, sandboxName, sandboxUID string, spec *sessionpb.SessionSpec, setupScript *string) (*store.Session, error) {
-	return createSessionForCaller(s, ctx, sessionID, sandboxName, sandboxUID, spec, setupScript, testExecutionIdentity(), testStoreCaller())
+func createSession(s *store.Store, ctx context.Context, sessionID, environmentName, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string) (*store.Session, error) {
+	return createSessionForCaller(s, ctx, sessionID, environmentName, environmentUID, spec, setupScript, testExecutionIdentity(), testStoreCaller())
 }
 
 func testExecutionIdentity() *identitypb.Identity {
@@ -43,8 +43,8 @@ func testExecutionIdentity() *identitypb.Identity {
 // testStoreCaller is the privileged component caller store fixtures write as.
 func testStoreCaller() store.ServiceCaller { return store.ServiceCaller{SPIFFEID: peertls.AppURI} }
 
-func createSessionForCaller(s *store.Store, ctx context.Context, sessionID, sandboxName, sandboxUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller store.Caller) (*store.Session, error) {
-	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, sandboxName, sandboxUID, testPlacement(spec, sandboxName, sandboxUID),
+func createSessionForCaller(s *store.Store, ctx context.Context, sessionID, environmentName, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller store.Caller) (*store.Session, error) {
+	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentName, environmentUID, testPlacement(spec, environmentName, environmentUID),
 		spec, setupScript, store.SessionExecution{Identity: executionIdentity}, caller, nil)
 }
 

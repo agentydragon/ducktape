@@ -32,7 +32,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const identitySandboxUID = "00000000-0000-4000-8000-000000009021"
+const identityEnvironmentUID = "00000000-0000-4000-8000-000000009021"
 
 // identityCatalog is a live Sandbox view whose named Identity a test sets.
 type identityCatalog struct {
@@ -40,7 +40,7 @@ type identityCatalog struct {
 	identity *identitypb.Identity
 }
 
-func (c *identityCatalog) GetExecutionIdentity(context.Context, SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (c *identityCatalog) GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	return c.identity, true, nil
 }
 
@@ -50,7 +50,7 @@ type placingRuntime struct {
 	placed chan store.SessionExecution
 }
 
-func (r *placingRuntime) CreateSession(_ context.Context, _ SandboxSnapshot, _ string, _ *sessionpb.SessionSpec, _ *string, execution store.SessionExecution) error {
+func (r *placingRuntime) CreateSession(_ context.Context, _ EnvironmentSnapshot, _ string, _ *sessionpb.SessionSpec, _ *string, execution store.SessionExecution) error {
 	r.placed <- execution
 	return nil
 }
@@ -90,8 +90,8 @@ func serveIdentitySVIDsWithPolicy(
 	queueStore, databaseURL := testStoreWithURL(t, 10)
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
-		Store:     queueStore,
-		Sandboxes: inventory, EnvironmentRules: rules, PolicyReady: policyReady, Hub: hub, WatchLease: 10 * time.Second,
+		Store:        queueStore,
+		Environments: inventory, EnvironmentRules: rules, PolicyReady: policyReady, Hub: hub, WatchLease: 10 * time.Second,
 	}
 	for _, change := range configure {
 		change(service)
@@ -118,12 +118,12 @@ func serveIdentitySVIDsWithPolicy(
 	return queueStore, dial
 }
 
-func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
+func TestSessionExecutesAsTheIdentityItsEnvironmentNamedAtCreation(t *testing.T) {
 	ctx := context.Background()
 	queueStore, databaseURL := testStoreWithURL(t, 10)
 	named := &identitypb.Identity{Name: "named-identity", Uid: "00000000-0000-4000-8000-0000000090a1"}
-	snapshot := SandboxSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: identitySandboxUID}
-	inventory := &authorityInventory{sandbox: snapshot, identity: named}
+	snapshot := EnvironmentSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: identityEnvironmentUID}
+	inventory := &authorityInventory{snapshot: snapshot, identity: named}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	client := authorityClients(t, queueStore, inventory, hub).component
 	open := func() string {
@@ -143,7 +143,7 @@ func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 		t.Fatalf("GetSession reads the Session as executing as %v (%v), want %v", read.GetSession().GetIdentity(), err, named)
 	}
 
-	catalog := &identityCatalog{testCatalog: testCatalog{sandbox: snapshot}, identity: named}
+	catalog := &identityCatalog{testCatalog: testCatalog{environment: snapshot}, identity: named}
 	runtime := &placingRuntime{placed: make(chan store.SessionExecution, 2)}
 	worker := &DeliveryWorker{Store: queueStore, Catalog: catalog, Delivery: runtime}
 	worker.init()
@@ -187,14 +187,14 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
-	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
-	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 
 	queueStore, client := serveIdentitySVIDs(t, policy, inventory)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	createRequest := func(sessionID string) *dispatcherpb.CreateSessionRequest {
-		return nativeCreateRequest(sessionID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
+		return nativeCreateRequest(sessionID, ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity)
 	}
 
 	ownerClient := client(owner.URI)
@@ -202,7 +202,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("Identity caller CreateSession on a Sandbox acting as it: %v, want PermissionDenied", err)
 	}
 	owned, ownedSpec := uuid.NewString(), &sessionpb.SessionSpec{}
-	if _, err := createSessionForCaller(queueStore, ctx, owned, ownerSandbox.Name, ownerSandbox.UID,
+	if _, err := createSessionForCaller(queueStore, ctx, owned, ownerEnvironment.Name, ownerEnvironment.UID,
 		ownedSpec, nil,
 		ownerIdentity, store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed the Identity's Session: %v", err)
@@ -225,16 +225,16 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 
 	// Another Identity's Session and a Session a privileged component created for another Identity.
-	otherSandbox := SandboxSnapshot{Name: other.Sandbox.Name, Namespace: other.Sandbox.Namespace, UID: string(other.Sandbox.UID)}
+	otherEnvironment := EnvironmentSnapshot{Name: other.Sandbox.Name, Namespace: other.Sandbox.Namespace, UID: string(other.Sandbox.UID)}
 	otherSession, otherSpec := uuid.NewString(), &sessionpb.SessionSpec{}
-	if _, err := createSessionForCaller(queueStore, ctx, otherSession, otherSandbox.Name, otherSandbox.UID,
+	if _, err := createSessionForCaller(queueStore, ctx, otherSession, otherEnvironment.Name, otherEnvironment.UID,
 		otherSpec, nil,
 		otherIdentity,
 		store.IdentityCaller{Identity: otherIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed another Identity's Session: %v", err)
 	}
 	platformSession := uuid.NewString()
-	if _, err := createSessionForCaller(queueStore, ctx, platformSession, ownerSandbox.Name, ownerSandbox.UID, &sessionpb.SessionSpec{}, nil, otherIdentity,
+	if _, err := createSessionForCaller(queueStore, ctx, platformSession, ownerEnvironment.Name, ownerEnvironment.UID, &sessionpb.SessionSpec{}, nil, otherIdentity,
 		testStoreCaller()); err != nil {
 		t.Fatalf("seed a platform-created Session for another Identity: %v", err)
 	}
@@ -284,20 +284,20 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 // A Sandbox naming an Identity whose managed ServiceAccount is absent runs its Sessions as that
 // Identity alone: its Identity writes to them, the Dispatcher places and delivers them
 // recording no ServiceAccount, and strands them once the Sandbox names another Identity.
-func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
+func TestAnIdentityRunEnvironmentNeedsNoManagedServiceAccount(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-run-policies"
 	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-run")
 	named := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
-	queueStore, client := serveIdentitySVIDs(t, policy, &authorityInventory{sandbox: sandbox, identity: named})
+	environment := EnvironmentSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	queueStore, client := serveIdentitySVIDs(t, policy, &authorityInventory{snapshot: environment, identity: named})
 	ownerClient := client(owner.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
 	sessionID, spec := uuid.NewString(), &sessionpb.SessionSpec{}
-	if _, err := createSessionForCaller(queueStore, ctx, sessionID, sandbox.Name, sandbox.UID,
+	if _, err := createSessionForCaller(queueStore, ctx, sessionID, environment.Name, environment.UID,
 		spec, nil, named, store.IdentityCaller{Identity: named, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed an Identity-run Session: %v", err)
 	}
@@ -309,7 +309,7 @@ func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 		}
 	}
 
-	catalog := &identityCatalog{testCatalog: testCatalog{sandbox: sandbox}, identity: named}
+	catalog := &identityCatalog{testCatalog: testCatalog{environment: environment}, identity: named}
 	runtime := &placingRuntime{acceptingRuntime: acceptingRuntime{calls: make(chan string, 2)}, placed: make(chan store.SessionExecution, 1)}
 	worker := &DeliveryWorker{Store: queueStore, Catalog: catalog, Delivery: runtime}
 	worker.init()

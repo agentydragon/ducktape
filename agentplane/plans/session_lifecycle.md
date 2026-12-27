@@ -70,7 +70,7 @@ cannot serialize deletion against creation, reopen or handoff.
 
 [`SANDBOX_DELETE_OPEN_SESSIONS`](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions)
 compares backend refusal and explicit or default cascade. Account for
-out-of-band loss under every option. Closing on every `EndSandbox`
+out-of-band loss under every option. Closing on every `EndEnvironment`
 would cancel subscriptions, stop collection and strand retained input.
 Resolve [pending notices](task_dag.md#mailbox_notice_deleted_environment--resolve-notices-without-a-live-placement)
 for recoverable and permanently lost placements separately. No blanket

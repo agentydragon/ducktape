@@ -18,38 +18,38 @@ import (
 )
 
 type Dispatch struct {
-	DeliveryAttempted       bool
-	Position                int64
-	CommandID, SessionID    string
-	SandboxName, SandboxUID string
-	WakeFromIncarnation     *string
-	WakeRequestedAt         *time.Time
-	Operation               commandpb.Operation
-	Command                 *commandpb.Command
-	State                   dispatcherpb.DeliveryState
-	Reason                  string
-	Admission               *eventlogpb.EventEntry
-	DeliveryBlocker         *environmentpb.DeliveryBlocker
-	WakeAssessment          *environmentpb.WakeAssessment
-	Attribution             Attribution
-	Traceparent             string
-	CreatedAt, UpdatedAt    time.Time
+	DeliveryAttempted               bool
+	Position                        int64
+	CommandID, SessionID            string
+	EnvironmentName, EnvironmentUID string
+	WakeFromIncarnation             *string
+	WakeRequestedAt                 *time.Time
+	Operation                       commandpb.Operation
+	Command                         *commandpb.Command
+	State                           dispatcherpb.DeliveryState
+	Reason                          string
+	Admission                       *eventlogpb.EventEntry
+	DeliveryBlocker                 *environmentpb.DeliveryBlocker
+	WakeAssessment                  *environmentpb.WakeAssessment
+	Attribution                     Attribution
+	Traceparent                     string
+	CreatedAt, UpdatedAt            time.Time
 }
 
 // dispatchFrom converts a stored dispatch row. Its Sandbox address is the receipt's, when it has one.
 func dispatchFrom(r sqlcdb.Dispatch) (*Dispatch, error) {
 	d := &Dispatch{
 		DeliveryAttempted: r.DeliveryAttempted, Position: r.Position, CommandID: r.CommandID, SessionID: r.SessionID,
-		SandboxName: r.SandboxName, SandboxUID: r.SandboxUID,
+		EnvironmentName: r.SandboxName, EnvironmentUID: r.SandboxUID,
 		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
 		Operation: commandpb.Operation(r.OperationValue), State: dispatcherpb.DeliveryState(r.StateValue),
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 	if r.ReceiptName.Valid {
-		d.SandboxName = r.ReceiptName.String
+		d.EnvironmentName = r.ReceiptName.String
 	}
 	if r.ReceiptUID != nil {
-		d.SandboxUID = r.ReceiptUID.String()
+		d.EnvironmentUID = r.ReceiptUID.String()
 	}
 	d.Command = &commandpb.Command{}
 	if err := proto.Unmarshal(r.Command, d.Command); err != nil {
@@ -102,8 +102,8 @@ func operation(command *commandpb.Command) (commandpb.Operation, error) {
 
 // Enqueue appends a command for its authenticated caller. It applies the Session's retained owner
 // and target binding in the same transaction, including for privileged service callers.
-func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID string, command *commandpb.Command, caller Caller) (*Dispatch, error) {
-	if command == nil || command.GetCommandId() == "" || sessionID == "" || sandboxName == "" {
+func (s *Store) Enqueue(ctx context.Context, sessionID, environmentName, environmentUID string, command *commandpb.Command, caller Caller) (*Dispatch, error) {
+	if command == nil || command.GetCommandId() == "" || sessionID == "" || environmentName == "" {
 		return nil, errors.New("command_id, session_id and sandbox are required")
 	}
 	if err := ValidateCaller(caller); err != nil {
@@ -123,15 +123,15 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 	}
 	var result *Dispatch
 	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		fence := s.lockLiveSandbox(ctx, q, sandboxUID)
-		if fence != nil && (!errors.Is(fence, ErrSandboxDeleted) || op != commandpb.Operation_OPERATION_SUBMIT_INPUT) {
+		fence := s.lockLiveEnvironment(ctx, q, environmentUID)
+		if fence != nil && (!errors.Is(fence, ErrEnvironmentDeleted) || op != commandpb.Operation_OPERATION_SUBMIT_INPUT) {
 			return fence
 		}
 		if err := sessionLock(ctx, q, sessionID); err != nil {
 			return err
 		}
 		if fence != nil {
-			retained, err := q.RetainsDetachedInput(ctx, sessionID, sandboxUID)
+			retained, err := q.RetainsDetachedInput(ctx, sessionID, environmentUID)
 			if err != nil {
 				return err
 			}
@@ -140,14 +140,14 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 			}
 		}
 		var err error
-		result, err = s.enqueueLocked(ctx, tx, q, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller)
+		result, err = s.enqueueLocked(ctx, tx, q, sessionID, environmentName, environmentUID, command, op, data, wakeAssessment, caller)
 		return err
 	})
 	return result, err
 }
 
 // enqueueLocked stores the command in tx, which already holds the Sandbox deletion fence and Session lock.
-func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, sessionID, sandboxName, sandboxUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
+func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, sessionID, environmentName, environmentUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
 	session, err := shareSessionForCaller(ctx, q, sessionID, caller)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -155,7 +155,7 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries
 	if err != nil {
 		return nil, err
 	}
-	if session.SandboxName != sandboxName || session.SandboxUID != sandboxUID {
+	if session.EnvironmentName != environmentName || session.EnvironmentUID != environmentUID {
 		return nil, ErrNotAuthorized
 	}
 	// A command ID is global, even when two senders race through different
@@ -195,7 +195,7 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries
 		return nil, err
 	}
 	row, err := q.InsertDispatch(ctx, sqlcdb.InsertDispatchParams{
-		CommandID: command.GetCommandId(), SessionID: sessionID, SandboxName: sandboxName, SandboxUID: sandboxUID,
+		CommandID: command.GetCommandId(), SessionID: sessionID, SandboxName: environmentName, SandboxUID: environmentUID,
 		OperationValue: int32(op), Command: data, StateValue: int32(QueueState),
 		Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
 		ActorIdentityName: attribution.identityName, ActorIdentityUID: attribution.identityUID,

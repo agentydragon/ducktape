@@ -33,10 +33,10 @@ func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 	ctx := admitted(t)
 	const sessionID, commandID, issueID = "workset-session", "workset-command", "workset-issue"
 	queueStore, databaseURL := testStoreWithURL(t, 5)
-	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-sandbox", sandboxUID, input(commandID, "authored payload")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-sandbox", environmentUID, input(commandID, "authored payload")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-sandbox", sandboxUID, input(issueID, "issue payload")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, "workset-sandbox", environmentUID, input(issueID, "issue payload")); err != nil {
 		t.Fatal(err)
 	}
 	owner := claimSessionOwner(t, queueStore, sessionID)
@@ -96,7 +96,7 @@ func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 	if err := service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{WorksetSessionId: "other-session", ResumeToken: settled.GetResumeToken()}, &collectedWatch{ctx: ctx}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("cross-Session token: %v", err)
 	}
-	stranger := store.IdentityCaller{Identity: &identitypb.Identity{Name: "unrelated", Uid: sandboxUID}}
+	stranger := store.IdentityCaller{Identity: &identitypb.Identity{Name: "unrelated", Uid: environmentUID}}
 	hidden, _, err := queueStore.ReadDispatchWorkset(ctx, sessionID, stranger, 0, false)
 	if err != nil || len(hidden.GetRecentAdmittedOrCancelled()) != 0 {
 		t.Fatalf("another Identity saw the workset: %v, %v", hidden, err)
@@ -106,7 +106,7 @@ func TestDispatchWorksetTracksDeliveryAndCurrentCoverage(t *testing.T) {
 func TestDispatchWorksetRPCReportsEachBound(t *testing.T) {
 	const sessionID = "workset-rpc-session"
 	queueStore, databaseURL := testStoreWithURL(t, 2048)
-	if _, err := enqueueWithSession(t, queueStore, t.Context(), sessionID, "workset-rpc-sandbox", sandboxUID, input("head", "large payload omitted")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, t.Context(), sessionID, "workset-rpc-sandbox", environmentUID, input("head", "large payload omitted")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queueStore.DB.ExecContext(t.Context(), `INSERT INTO dispatch
