@@ -1293,28 +1293,49 @@ build_test(
 )
 
 lean_library(
+    name = "reporting_verdict",
+    testonly = False,
+    srcs = ["Reporting/Verdict.lean"],
+    import_prefix = "Cli",
+    module_system = True,
+    deps = [":application_run_authored"],
+)
+
+lean_library(
+    name = "application_run",
+    testonly = False,
+    srcs = ["Application/Run.lean"],
+    import_prefix = "Cli",
+    module_system = True,
+    private_deps = [
+        ":application_run_log",
+        "//devinfra/js/debundle/operation_log:parse",
+    ],
+    deps = [":reporting_verdict"],
+)
+
+lean_library(
+    name = "repl",
+    testonly = False,
+    srcs = ["REPL.lean"],
+    import_prefix = "Cli",
+    module_system = True,
+    private_deps = [
+        ":application_run",
+        "//devinfra/js/debundle/operation_log:fields",
+    ],
+    deps = [":args"],
+)
+
+lean_library(
     name = "main",
     testonly = False,
     srcs = ["Main.lean"],
     import_prefix = "Cli",
     module_system = True,
-    private_deps = [
-        ":application_publish",
-        ":application_run_log",
-        ":reporting_guarantee",
-        ":reporting_refusal",
-        "//devinfra/js/debundle/checker:ownership_receipt",
-        "//devinfra/js/debundle/checker:startup_deployment_request",
-        "//devinfra/js/debundle/checker:statement_fresh_global",
-        "//devinfra/js/debundle/operation_log:fields",
-        "//devinfra/js/debundle/operation_log:parse",
-        "//devinfra/js/debundle/split_plan:module_files",
-    ],
+    private_deps = [":repl"],
     visibility = ["//devinfra/js/debundle:__pkg__"],
-    deps = [
-        ":application_run_authored",
-        ":args",
-    ],
+    deps = [":application_run"],
 )
 
 assert_no_deps(

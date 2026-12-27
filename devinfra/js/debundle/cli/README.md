@@ -4,6 +4,36 @@
 runs like the original. [SPEC](SPEC.md#acceptance) holds the contract, [ALGORITHM](ALGORITHM.md) says which moves pass
 and how to read a refusal, and the [glossary](../docs/glossary.md) defines the terms.
 
+## Try a YAML split
+
+From the repository root, run the [plain trust example](examples/plain_trust/).
+Its [selectors](examples/plain_trust/modules/lib/cell.yaml) move the variable
+`left` and its writer `writeLeft` from `provider.mjs` into `provider/cell.mjs`.
+
+```sh
+example="$PWD/devinfra/js/debundle/cli/examples/plain_trust"
+out="$(mktemp -d)/split"
+bb run //devinfra/js/debundle -- --equivalence-only \
+  --spec-config "$example/config.yaml" --modules-root "$example/modules" \
+  --chunk main=entry.mjs --chunk provider=provider.mjs --chunk relay=relay.mjs \
+  "$example/input/entry.mjs" "$out"
+```
+
+Look for `"status":"accepted"` in the JSON verdict. Then exercise the emitted entry:
+
+```sh
+node --input-type=module - "$out/entry.mjs" <<'JS'
+const api = await import(process.argv[2]);
+api.setFirst(7);
+console.log(api.first, api.second, api.snapshot);
+JS
+```
+
+Expect `7 0 0`. The re-exported binding tracks the write through the new module.
+The other binding and the snapshot taken at startup stay at zero.
+
+## Usage
+
 ```sh
 debundle [FLAGS] --spec-config CONFIG.yaml --modules-root DIR [--chunk ID=MODULE]... ENTRY.js OUT
 debundle [FLAGS] SOURCE.js OPERATIONS.json OUT
