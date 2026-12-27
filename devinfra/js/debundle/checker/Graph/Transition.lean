@@ -324,7 +324,7 @@ private def LinkedGraph.planDeclared (state : LinkedGraph) (parts : Array GraphP
     let next ← (draft.select part (i + 1) r).mapError fun why => err (inFile part r why)
     drafts := drafts.insert part.file.name next
     taken := taken.insert r.target
-    selected := selected.push (r.units.map fun id => GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat id))
+    selected := selected.push (r.units.map fun ordinal => GraphUnitId.forOrdinal part.base ordinal)
   let result ← parts.mapM fun part => do
     let some draft := drafts[part.file.name]? | return part
     (part.finishDeclared draft).mapError fun why =>

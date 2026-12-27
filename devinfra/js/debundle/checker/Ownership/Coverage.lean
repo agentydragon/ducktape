@@ -50,9 +50,10 @@ def membersAgree (chunks : List ChunkPlacement) (move : Move) : Bool :=
   | none => false
   | some chunk =>
     move.members == move.operation.units.filterMap fun i =>
-      let names := chunk.placement.members[i]?.getD []
+      let ordinal := i.toNat
+      let names := chunk.placement.members[ordinal]?.getD []
       if names.isEmpty then none else some {
-        ordinal := i
+        ordinal
         claims := names.map fun (source, readable) => { source, readable }
       }
 

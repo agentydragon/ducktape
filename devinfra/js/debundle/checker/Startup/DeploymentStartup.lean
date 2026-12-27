@@ -41,17 +41,24 @@ def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise)
       ("created", Lean.toJson (MessageChannels.count state.channels)),
       ("startedPorts", Lean.toJson (MessageChannels.started state.channels))])]
 
-/-- Report a constructor site only when the specialized world guarantees
-the intrinsic binding. The machine runs the actual statement. -/
+/-- A native collection constructor site whose intrinsic binding is guaranteed
+by the specialized world. `position` is its execution-schedule position;
+`unit` is the graph-wide source identity. The machine runs the actual statement. -/
+structure CollectionSite where
+  position : Nat
+  unit : GraphUnitId
+  binding : String
+  deriving Repr, BEq, DecidableEq
+
 private def collectionSites (premises : HostPremises) (units : List LinkedUnit) :
-    Except String (Array (Nat × Nat × String)) := do
+    Except String (Array CollectionSite) := do
   let mut sites := #[]
   for u in units, position in [:units.length] do
     if let .decl _ _ (.new (.prim (.globalRef binding) []) []) := u.stmt then
       if let some k := CollectionKind.all.find? (·.global == binding) then
         unless premises.refs.lookup (.binding k.global) == some (.identity k.identity) do
           throw s!"unit {u.id}: cannot discharge the native {binding} lookup at this site"
-        sites := sites.push (position, u.id, binding)
+        sites := sites.push { position, unit := GraphUnitId.ofNat u.id, binding }
   return sites
 
 /-- Observations project the same complete machine state after both job drains. -/
@@ -137,10 +144,10 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     have final := (state.layout.certified.runs execution.admitted state.startupDisplay _).mp
       ⟨referenceFuel, execution.completed, nofun⟩
     let observations := deployedObservations (deployment := deployment) (ps := state.promises) execution.final
-    let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
-      let source ← state.locateUnitSource (GraphUnitId.ofNat id)
-      return Lean.Json.mkObj [("position", Lean.toJson position), ("module", .str source.module),
-        ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", .str binding)]
+    let describe := fun (sites : Array CollectionSite) => sites.mapM fun site => do
+      let source ← state.locateUnitSource site.unit
+      return Lean.Json.mkObj [("position", Lean.toJson site.position), ("module", .str source.module),
+        ("ordinal", Lean.toJson source.ordinal.toNat), ("constructor", .str site.binding)]
     let left ← describe originalSites
     let right ← describe candidateSites
     return { candidate, installed, admitted := execution.admitted, units := execution.units

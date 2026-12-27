@@ -241,8 +241,10 @@ private def nested : IO Unit := do
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
-  let group (ordinal : Nat) : MoveOperation := ⟨entry, "pair.mjs", [1 - ordinal], []⟩
-  let takeOne (ordinal : Nat) : MoveOperation := ⟨entry, "single.mjs", [ordinal], []⟩
+  let group (ordinal : Nat) : MoveOperation :=
+    ⟨entry, "pair.mjs", [FileUnitOrdinal.ofNat (1 - ordinal)], []⟩
+  let takeOne (ordinal : Nat) : MoveOperation :=
+    ⟨entry, "single.mjs", [FileUnitOrdinal.ofNat ordinal], []⟩
   let split (ordinal : Nat) := do
     -- Keep both schedules in original order, regardless of which file runs first.
     let targets := [(group ordinal).target, (takeOne ordinal).target]

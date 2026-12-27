@@ -507,7 +507,7 @@ def carries (source : Checked input) (pin : Pin) (move : Move) : Bool :=
     match source.index.getD pin.binding [] with
     | [i] => move.operation.source == source.chunk.file &&
         move.operation.target == moduleTarget source.chunk.file source.chunk.chunk pin.owner &&
-        move.operation.units.contains i &&
+        move.operation.units.contains (FileUnitOrdinal.ofNat i) &&
         move.hasClaim i pin.binding pin.readable
     | _ => false
   else true
@@ -546,7 +546,7 @@ theorem Published.selected {sources : List (Checked input)} {run : Selection ini
       (pin.binding, pin.readable) ∈ names source.chunk i ∧
       move.operation.source = source.chunk.file ∧
       move.operation.target = moduleTarget source.chunk.file source.chunk.chunk pin.owner ∧
-      i ∈ move.operation.units ∧
+      FileUnitOrdinal.ofNat i ∈ move.operation.units ∧
       (⟨pin.binding, pin.readable⟩ : Resolved.MemberClaim) ∈ move.claimsFor i ∧
       requested (sources.map (·.chunk)) run.moves =
         .ok ((run.moves.map (·.operation)).map PlacementIntent.selection) ∧
@@ -561,7 +561,8 @@ theorem Published.selected {sources : List (Checked input)} {run : Selection ini
     simp only [Bool.and_eq_true, beq_iff_eq] at same
     cases claim with
     | mk source readable => simp_all
-  exact ⟨i, unique, placed, named, carriesMove.1.1.1, carriesMove.1.1.2, carriesMove.1.2,
+  have selectedUnit : FileUnitOrdinal.ofNat i ∈ move.operation.units := carriesMove.1.2
+  exact ⟨i, unique, placed, named, carriesMove.1.1.1, carriesMove.1.1.2, selectedUnit,
     hasClaim, proof.graph.exactSelections.rows, proof.graph.selected⟩
 
 end Debundle.Checker.SelectorResolution
