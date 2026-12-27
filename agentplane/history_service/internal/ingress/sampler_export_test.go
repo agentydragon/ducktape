@@ -484,6 +484,14 @@ func bulkJournalReclamation(t *testing.T, migrate bool) {
 		t.Fatalf("lost reply shortened Sampler journal: %d entries, %v", len(events), err)
 	}
 	if migrate {
+		before, err := f.source.Outbox().ExportSnapshot(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := before.Description.GetExecutor().GetTarget()
+		identity := before.Description.GetAttached().GetExecutionIdentity()
+		postgres.Exec(t, f.samplerDB, `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+			id, before.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
 		options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
 		if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, f.samplerDB); err != nil {
 			t.Fatal(err)

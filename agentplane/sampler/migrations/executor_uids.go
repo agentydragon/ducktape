@@ -27,7 +27,8 @@ func executorCandidates(ctx context.Context, tx *sql.Tx, after *string, limit in
 	var step background.Step[string]
 	rows, err := tx.QueryContext(ctx, `
 		SELECT s.id, s.source_id, s.configuration, p.binding, p.writer_service_uri
-		FROM sampler_session s LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
+		FROM sampler_executor_selection a JOIN sampler_session s ON s.id=a.session_id
+		LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
 		WHERE $1::varchar IS NULL OR s.id > $1 ORDER BY s.id LIMIT $2`, after, limit)
 	if err != nil {
 		return step, nil, err
@@ -146,6 +147,7 @@ type executorChange struct {
 	id               string
 	before, after    []byte
 	pin, replacement []byte
+	reviewed         *ingresspb.SamplerJournalBinding
 }
 
 func checkedConfiguration(id string, stored []byte) (*sessionconfig.Configuration, error) {
@@ -212,6 +214,7 @@ func (u *executorChange) prepare(source, writer string) error {
 	if err != nil || c.Executor.Target.Name == "" {
 		return err
 	}
+	u.reviewed = proto.CloneOf(executorBinding(c, source))
 	c.Executor.Owner = nil
 	c.Executor.Target.Namespace, c.Executor.Target.Name = "", ""
 	encoder := proto.MarshalOptions{Deterministic: true}
@@ -223,6 +226,21 @@ func (u *executorChange) prepare(source, writer string) error {
 }
 
 func (u executorChange) apply(ctx context.Context, tx *sql.Tx) error {
+	// Consume the exact reviewed address in the same transaction as both
+	// writes. A rebind may change the incarnation but never these fields.
+	r := u.reviewed
+	result, err := tx.ExecContext(ctx, `
+		DELETE FROM sampler_executor_selection
+		WHERE session_id=$1 AND source_id=$2 AND identity_name=$3 AND identity_uid=$4
+		  AND environment_uid=$5 AND environment_name=$6 AND environment_namespace=$7`,
+		r.SessionId, r.SourceId, r.ExecutionIdentity.Name, r.ExecutionIdentity.Uid,
+		r.Executor.Uid, r.Executor.Name, r.Executor.Namespace)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return errors.New("sampler executor no longer matches the reviewed selection")
+	}
 	update := func(query string, before, after []byte) error {
 		result, err := tx.ExecContext(ctx, query, u.id, before, after)
 		if err != nil {

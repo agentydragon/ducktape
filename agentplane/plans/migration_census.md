@@ -162,13 +162,13 @@ fences, journal cursors or seals. On isolated fixtures retry the original create
 handoff, reject a changed UID, and verify a stopped sampler can reopen with its original
 executor and History protection binding. Check retained Action arguments and results,
 Runtime storage, launch files, checkpoints and restartable images separately. Do not
-rewrite receipts, executor bytes or journal pins to clear a count. Before sampler Goose 79,
+rewrite receipts, executor bytes or journal pins to clear a count. Before selecting Sessions,
 follow the [executor migration checks](../sampler/README.md#running). The sampler census
 does not inspect `sampler_journal_protection.binding` or verify external routing labels.
 
 ### Deleted executor checks
 
-Before sampler Goose 79, compare read-only snapshots by UID. Keep payloads inside the
+Compare read-only snapshots by UID. Keep payloads inside the
 authorized environment and report aggregate counts. Repeat after draining named writers
 and open streams: a sampler lease alone does not establish whether a stream is open.
 
@@ -187,8 +187,12 @@ and open streams: a sampler lease alone does not establish whether a stream is o
    [prefix protection](../history_service/internal/storage/protection.go). Removing
    the executor name cannot grant that authority. Preserve the writer and cursor.
 
-Hold the release for missing evidence, conflicting pins or unresolved writer exceptions.
-The job runs automatically and cannot exclude a subset of deleted targets.
+Leave Sessions with missing evidence, conflicting pins or unresolved writer exceptions
+out of `sampler_executor_selection`. Check Policy's `workload_registration` by
+`environment_uid`, compare the namespace and names, and confirm that
+`workload_registration_issued_uri` records the expected URI for that registration UID.
+A revoked registration can corroborate a deleted target's history but cannot
+authorize a live connection. Recheck deleted targets separately from live ones.
 
 ## Actions (actions)
 

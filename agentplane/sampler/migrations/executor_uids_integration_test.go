@@ -58,7 +58,7 @@ func migratedDB(t *testing.T) *sql.DB {
 	return db
 }
 
-func insertSession(t *testing.T, db *sql.DB, session string) string {
+func insertSession(t *testing.T, db *sql.DB, session string) {
 	t.Helper()
 	var conversation string
 	if err := db.QueryRowContext(t.Context(), `WITH c AS (
@@ -67,7 +67,14 @@ func insertSession(t *testing.T, db *sql.DB, session string) string {
 	SELECT $1,id,'owner','','model','medium','source',5 FROM c RETURNING conversation_id`, session).Scan(&conversation); err != nil {
 		t.Fatal(err)
 	}
-	return conversation
+}
+
+func selectExecutor(t *testing.T, db *sql.DB, c *sessionconfig.Configuration) {
+	t.Helper()
+	target := c.Executor.Target
+	postgres.Exec(t, db, `INSERT INTO sampler_executor_selection
+		VALUES ($1,'source',$2,$3,$4,$5,$6)`, c.SessionId, c.ExecutionIdentity.Name,
+		c.ExecutionIdentity.Uid, target.Uid, target.Name, target.Namespace)
 }
 
 func runBatch[C any](t *testing.T, db *sql.DB, batch func(context.Context, *sql.Tx) (background.Step[C], error)) background.Step[C] {
@@ -134,6 +141,7 @@ func TestExecutorUIDsRevisitBusySessionsAndPins(t *testing.T) {
 			insertExecutorPin(t, db, id, executorPin(t, c))
 		}
 		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+		selectExecutor(t, db, c)
 	}
 	postgres.Exec(t, db, `UPDATE sampler_conversation SET owner=gen_random_uuid(),lease_until=now()+interval '1 hour'
 		WHERE id=(SELECT conversation_id FROM sampler_session WHERE id='a')`)
@@ -199,6 +207,7 @@ func TestExecutorUIDsBusyCurrentRowsDoNotForceAnotherPass(t *testing.T) {
 			c.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
 		}
 		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+		selectExecutor(t, db, oldExecutor(id))
 		insertExecutorPin(t, db, id, executorPin(t, c))
 	}
 	busy, err := db.BeginTx(t.Context(), nil)
@@ -215,12 +224,13 @@ func TestExecutorUIDsBusyCurrentRowsDoNotForceAnotherPass(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, want := range []int64{1, 0} {
+	for i, want := range []int64{1, 0} {
+		last := []string{"d", "c"}[i]
 		step := runBatch(t, db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
 			return executorUIDs(4)(ctx, tx, nil)
 		})
-		if step.Next == nil || *step.Next != "d" || step.Rows != want || step.Skipped != 0 {
-			t.Fatalf("expected %d updates and no skips through d: %+v", want, step)
+		if step.Next == nil || *step.Next != last || step.Rows != want || step.Skipped != 0 {
+			t.Fatalf("expected %d updates and no skips through %s: %+v", want, last, step)
 		}
 	}
 
@@ -237,6 +247,7 @@ func TestExecutorUIDsRecheckCandidatesAfterScan(t *testing.T) {
 	db := migratedDB(t)
 	c := oldExecutor("a")
 	insertSession(t, db, c.SessionId)
+	selectExecutor(t, db, c)
 	postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$1 WHERE id='a'", placementWire(t, c))
 	step := runBatch(t, db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
 		step, ids, err := executorCandidates(ctx, tx, nil, 1)
@@ -267,6 +278,7 @@ func TestExecutorUIDsResumeAfterLargeConfiguration(t *testing.T) {
 			c.Spec.Instructions = strings.Repeat("x", 2<<20)
 		}
 		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+		selectExecutor(t, db, c)
 	}
 	page := func(after *string) background.Step[string] {
 		t.Helper()
@@ -305,6 +317,7 @@ func TestExecutorUIDsRequireExactOriginalPin(t *testing.T) {
 		insertSession(t, db, id)
 		c := oldExecutor(id)
 		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+		selectExecutor(t, db, oldExecutor(id))
 		insertExecutorPin(t, db, id, executorPin(t, c))
 	}
 	c := oldExecutor("b")
@@ -355,5 +368,65 @@ func TestExecutorUIDsRequireExactOriginalPin(t *testing.T) {
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM central_sampler_background_migration WHERE name=$1 AND finished_at IS NOT NULL AND rows_done=2", executorUIDsName) != 1 {
 		t.Fatal("incorrect completion after repair")
+	}
+}
+
+func TestExecutorUIDsOnlyMigrateReviewedSessions(t *testing.T) {
+	db := migratedDB(t)
+	ctx := t.Context()
+	for _, id := range []string{"a", "b", "c"} {
+		insertSession(t, db, id)
+		c := oldExecutor(id)
+		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+		insertExecutorPin(t, db, id, executorPin(t, c))
+	}
+	unchanged := func(id string) {
+		t.Helper()
+		c := oldExecutor(id)
+		if postgres.Count(t, db, `SELECT count(*) FROM sampler_session s
+			JOIN sampler_journal_protection p ON p.session_id=s.id
+			WHERE s.id=$1 AND s.configuration=$2 AND p.binding=$3`,
+			id, placementWire(t, c), executorPin(t, c)) != 1 {
+			t.Fatalf("unexpected executor or pin change for %s", id)
+		}
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM central_sampler_background_migration WHERE name=$1", executorUIDsName) != 0 {
+		t.Fatal("enqueued before any selection")
+	}
+	step := runBatch(t, db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
+		return executorUIDs(4)(ctx, tx, nil)
+	})
+	if step.Next != nil || step.Skipped != 0 || step.Rows != 0 {
+		t.Fatalf("empty selection: %+v", step)
+	}
+	finish := Background.RequireFinished(executorUIDsName, testOptions)
+	selectExecutor(t, db, oldExecutor("c"))
+	if err := finish(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	unchanged("a")
+	unchanged("b")
+	// Later selections sort before the completed page. A stale second
+	// selection must also roll back the first rewrite and both approvals.
+	selectExecutor(t, db, oldExecutor("a"))
+	stale := oldExecutor("b")
+	stale.ExecutionIdentity.Uid = "other"
+	selectExecutor(t, db, stale)
+	if err := finish(ctx, db); err == nil {
+		t.Fatal("accepted a stale execution identity")
+	}
+	unchanged("a")
+	unchanged("b")
+	if postgres.Count(t, db, "SELECT count(*) FROM sampler_executor_selection") != 2 {
+		t.Fatal("consumed selection on rollback")
+	}
+	postgres.Exec(t, db, "DELETE FROM sampler_executor_selection WHERE session_id='b'")
+	if err := finish(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	unchanged("b")
+	if postgres.Count(t, db, "SELECT count(*) FROM sampler_executor_selection") != 0 ||
+		postgres.Count(t, db, "SELECT count(*) FROM central_sampler_background_migration WHERE name=$1 AND finished_at IS NOT NULL AND rows_done=2", executorUIDsName) != 1 {
+		t.Fatal("expected exactly two completed rewrites")
 	}
 }

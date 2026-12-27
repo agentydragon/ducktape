@@ -79,7 +79,7 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	}{
 		{"namespace_owner", historical, false},
 		{"migrated_executor", migrated, true},
-		{"uid_only", current, true},
+		{"uid_only", current, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -144,6 +144,11 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 			before := protect()
 			if tc.migrate {
 				options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+				if target := tc.admission.Executor.Target; target.Name != "" {
+					identity := tc.admission.ExecutionIdentity
+					postgres.Exec(t, store.DB(), `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+						session.ID, session.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
+				}
 				if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
 					t.Fatal(err)
 				}
@@ -221,6 +226,9 @@ func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
 			ExecutionIdentity: original.ExecutionIdentity, Executor: original.Executor.Target,
 		},
 		beforeReply: func() {
+			target, identity := original.Executor.Target, original.ExecutionIdentity
+			postgres.Exec(t, store.DB(), `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+				session.ID, session.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
 			if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
 				t.Fatal(err)
 			}
