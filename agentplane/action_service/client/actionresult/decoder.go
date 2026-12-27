@@ -9,7 +9,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/protobuf/types/known/anypb"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
@@ -76,17 +75,4 @@ func (r RPCResult) MarshalJSON() ([]byte, error) {
 		return encoded, err
 	}
 	return json.Marshal(map[string]json.RawMessage{r.Field: encoded})
-}
-
-// RenderRPCResult resolves only generated message types linked into the service.
-func RenderRPCResult(data []byte, field string) (json.RawMessage, error) {
-	var value anypb.Any
-	if err := proto.Unmarshal(data, &value); err != nil {
-		return nil, err
-	}
-	message, err := value.UnmarshalNew()
-	if err != nil {
-		return nil, err
-	}
-	return RPCResult{Message: message, Field: field}.MarshalJSON()
 }

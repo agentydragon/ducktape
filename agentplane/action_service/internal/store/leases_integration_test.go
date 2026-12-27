@@ -441,7 +441,7 @@ func TestServiceResultStoredAsWrappedJSON(t *testing.T) {
 	if err := f.FinishExecution(t.Context(), allowed.ID, claim.Lease, ExecutionOutcome{State: ExecutionSucceeded, RPCResult: result}); err != nil {
 		t.Fatal(err)
 	}
-	if postgres.Count(t, f.db, "SELECT count(*) FROM action_execution WHERE request_id=$1 AND result IS NOT NULL AND result_proto IS NULL AND result_field IS NULL", allowed.ID) != 1 {
+	if postgres.Count(t, f.db, "SELECT count(*) FROM action_execution WHERE request_id=$1 AND result IS NOT NULL", allowed.ID) != 1 {
 		t.Fatal("expected JSON-only storage")
 	}
 	jsonassert.SameValue(t, f.get(t, allowed.ID).Execution.Result, []byte(`{"receipt":{"connection_age_seconds":1.5}}`))

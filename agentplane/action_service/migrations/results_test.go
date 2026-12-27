@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -20,9 +21,7 @@ func envelope(t *testing.T, name string, wire string) []byte {
 
 func TestResultConversion(t *testing.T) {
 	db := cloneDatabase(t)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 31)
 	seed(t, db)
 	// Old EnvironmentHostedPlacement.environment with name "a", uid "b".
 	data := envelope(t, "agentplane.proto.EnvironmentHostedPlacement", "\x0a\x06\x0a\x01a\x12\x01b")
@@ -87,5 +86,17 @@ func TestRestoreEnvironmentResults(t *testing.T) {
 		if err := json.Unmarshal(got, &fields); err != nil || fields[test.key] == nil {
 			t.Fatalf("missing %s in %s", test.key, got)
 		}
+	}
+}
+
+func TestLateBinaryWriteBlocksJSONOnlyReader(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 32)
+	seed(t, db)
+	postgres.Exec(t, db, `INSERT INTO action_execution(id, request_id, state, created_at, result_proto)
+		SELECT gen_random_uuid(), id, 'succeeded', now(), $1 FROM action_request`,
+		envelope(t, "agentplane.thread_service.api.threads.ReadThreadResponse", ""))
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("allowed a JSON-only reader with an unconverted execution")
 	}
 }
