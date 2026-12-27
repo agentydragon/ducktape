@@ -45,7 +45,12 @@ subject and Thread ID. Lists and search use that operator’s title.
 The topbar uses the same inline editor as a Session: Enter or blur saves, Escape cancels, and blank
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
 
-TODO: Consider generated titles and archiving Threads.
+TODO: Let each operator **Archive** a Thread and **Restore** it from an **Archived** view.
+Keep Threads in the main list until that operator archives them. Archiving preserves drafts and
+leaves attached Sessions and other operators’ lists unchanged. A new reply returns the Thread to
+the operator’s main list as unread.
+
+TODO: Consider generated titles.
 
 The Thread list, messenger and composer use the full pane width, like Sessions.
 The messenger at `/threads/:id` reads authored messages directly. The topbar links to `/threads` and shows
