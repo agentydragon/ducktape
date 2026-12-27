@@ -82,10 +82,10 @@ for (const [i, row] of rows.entries()) {
   console.log(`${library} #${i + 1}: ${why}`);
   for (const stop of [failure.original, failure.candidate]) {
     if (!stop) continue;
-    const { unit, obstacle } = stop;
+    const { unit, probe } = stop;
     const { range } = failure.units.find((u) => u.id === unit).source;
     const site = range.join(":");
-    const reason = obstacle === "unsummarized" ? constructs.get(site) : obstacle;
+    const reason = probe ? `probe (host promises: ${probe.hostPromises}): ${probe.reason}` : constructs.get(site);
     assert.ok(reason, `no top-level unit at ${site}`);
     const sites = stops.get(reason) ?? new Set();
     sites.add(site);

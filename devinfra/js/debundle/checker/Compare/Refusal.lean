@@ -3,6 +3,7 @@ module
 public import Checker.Footprint.Edit
 public import CoreJS.Modules.ProgramLink
 import CoreJS.Machine.Basic
+import CoreJS.Modules.LinkWorld
 
 public section
 
@@ -45,7 +46,7 @@ def Why.label : Why → String
 /-- What stops the checker at a statement. -/
 inductive Obstacle where
   /-- The model has no answer here, such as for an external call. -/
-  | unknown (reason : UnknownReason)
+  | unknown (reason : UnknownReason) (hostPromises : Bool)
   /-- The model runs it, but its effect summary is missing or relies on
   content that is no longer known. -/
   | unsummarized
@@ -70,9 +71,10 @@ structure Refusal where
 
 /-- Run the statement once in the model to see where it stops. This only
 serves the explanation. -/
-def stopAt (s : State World.probe) (u : LinkedUnit) : Stop :=
-  ⟨u.id, match Machine.execStmt 1000 u.env u.stmt { s with region := u.id+1 } with
-    | .unknown why _ => .unknown why
+def stopAt (w : World) (hostPromises : Bool) (s : State World.probe) (u : LinkedUnit) : Stop :=
+  let state := LinkedBehavior.linkState w s.display s
+  ⟨u.id, match Machine.execStmt 1000 u.env u.stmt { state with region := u.id+1 } with
+    | .unknown why _ => .unknown why hostPromises
     | _ => .unsummarized⟩
 
 private def Point.region? : Point → Option Nat
@@ -100,7 +102,9 @@ def Refusal.explain (r : Refusal) (show_ : Nat → String) : String :=
     | none, some (n+1) => s!"what {show_ n} creates"
     | _, _ => "a built-in object"
   let because (s : Stop) := match s.obstacle with
-    | .unknown reason => s!"Probing {show_ s.id} without host promises stopped: {reason}."
+    | .unknown reason promised =>
+      let mode := if promised then "with available host promises" else "without host promises"
+      s!"Probing {show_ s.id} {mode} stopped: {reason}."
     | .unsummarized => s!"The checker cannot summarize the effect of {show_ s.id}."
   let reached := match r.left, r.right with
     | some s, some t => if s.id = t.id then because s else s!"{because s} {because t}"
