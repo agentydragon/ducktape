@@ -89,6 +89,8 @@ retain their creation records and are never reapplied from a changed template.
 
 ## Upgrading Environments with legacy launch scripts
 
+See [why we retired run-once bootstrap](../../docs/adr_environment_bootstrap.md).
+
 Remove bootstrap from presets and creation requests first. Allow any running script to finish.
 Roll out Environments before replacing Runtime images. An old controller with a configured script
 waits for a result that a new Runtime never sends. During the rollout, an exact retry can still
