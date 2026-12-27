@@ -210,6 +210,16 @@ async def test_resume_without_runtime_volume(
                         break
                 else:
                     raise AssertionError("Runtime observation ended before the seal was pending")
+                pod = await client.CoreV1Api(sandbox.server.api).read_namespaced_pod(sandbox.name, sandbox.namespace)
+                assert pod.metadata.uid == sandbox.pod_uid
+                assert pod.metadata.deletion_timestamp is None
+                pending = await service.GetEnvironment(
+                    pb.GetEnvironmentRequest(environment_uid=sandbox.uid), timeout=10
+                )
+                observed = pending.environment.observed_state
+                assert observed.runtime_incarnation_uid == sandbox.pod_uid
+                assert observed.stop_stage == "Quiescing"
+                assert observed.quiesced_incarnation_uid != sandbox.pod_uid
                 async with sandbox.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
                     registration = await policy.inspect_workload_registration(sandbox.registration_owner)
                     assert registration is not None
