@@ -194,6 +194,7 @@ runtime_integration_test(
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:native_gateway_fixtures",

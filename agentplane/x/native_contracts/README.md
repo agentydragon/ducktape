@@ -51,8 +51,9 @@ Suspending History tests unavailability; it does not establish a History process
 database failover or packaged Deployment rollout.
 
 The provider and model configuration are scripted. API requests, TokenReview, workload
-certificates, service transports, databases and the pinned native harness are real. The fixture runs the Sandbox controller and supplies
-certificate issuance and kubelet observations. No kubelet, scheduler, Cilium, browser or app runs. PostgreSQL, Runtime's Debian base and Ryuk remain OCI
+certificates, service transports, databases and the pinned native harness are real. The fixture
+runs the Sandbox controller and supplies certificate issuance and kubelet observations.
+No kubelet, scheduler, Cilium, browser or app runs. PostgreSQL, Runtime's Debian base and Ryuk remain OCI
 inputs; the service OCI graph and K3s are absent. Fresh case-owned databases, API namespaces,
 credentials, homes and journals isolate tests; only intentional in-case restarts reuse a journal.
 

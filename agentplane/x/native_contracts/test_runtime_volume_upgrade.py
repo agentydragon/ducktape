@@ -34,7 +34,7 @@ from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_cont
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
-from agentplane.proto import session_pb2
+from agentplane.proto import event_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import runtime_control
@@ -62,12 +62,13 @@ def _template(*, legacy: bool) -> pb.CreateEnvironmentTemplateRequest:
         "volumeMounts": mounts,
     }
     request = pb.CreateEnvironmentTemplateRequest(name="upgrade")
-    request.spec.update(
+    json_format.ParseDict(
         {
             "pod": {"spec": {"containers": [runner], "volumes": volumes}},
             "stateVolume": {"name": "state", "layout": {"type": "DirectoryTree"}, "claim": _CLAIM},
             "workspaceVolume": {"name": "workspace", "layout": {"type": "DirectoryTree"}, "claim": _CLAIM},
-        }
+        },
+        request.spec,
     )
     return request
 
@@ -84,10 +85,15 @@ async def sandbox(
     async with environment_cluster(api_server, policy_controllers, template=_template(legacy=True)) as box:
         await client.CoreV1Api(api_server.api).create_namespaced_persistent_volume_claim(
             box.namespace,
-            {
-                "metadata": {"name": _RUNTIME, "labels": {SANDBOX_LABEL: box.name, SANDBOX_UID_LABEL: box.uid}},
-                "spec": _CLAIM,
-            },
+            client.V1PersistentVolumeClaim(
+                metadata=client.V1ObjectMeta(
+                    name=_RUNTIME, labels={SANDBOX_LABEL: box.name, SANDBOX_UID_LABEL: box.uid}
+                ),
+                spec=client.V1PersistentVolumeClaimSpec(
+                    access_modes=["ReadWriteOnce"],
+                    resources=client.V1VolumeResourceRequirements(requests={"storage": "1Gi"}),
+                ),
+            ),
         )
         yield box
 
@@ -165,7 +171,7 @@ async def test_resume_without_runtime_volume(
     assert set(claims) == {f"{sandbox.name}-state", f"{sandbox.name}-workspace", _RUNTIME}
     service = sandbox.site.service
     async with _runner(sandbox, gateway_service, config, ingress, storage, legacy=True) as old:
-        spec = launches.spec(session_pb2.HARNESS_CLAUDE, Path("/workspace"), sandbox.identity)
+        spec = launches.spec(session_pb2.HARNESS_CLAUDE, Path("/workspace/project"), sandbox.identity)
         session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
         first = await dispatcher.submit_input(session_id, str(uuid4()), "Remember APRICOT")
         await admitted(dispatcher, first)
@@ -173,23 +179,32 @@ async def test_resume_without_runtime_volume(
         await recorded(history_service, session_id, 0)
         result = await asyncio.to_thread(
             old.container.get_wrapped_container().exec_run,
-            ["sh", "-ec", "echo kept >/workspace/marker; echo retired >/runtime/marker"],
+            ["sh", "-ec", "echo kept >/workspace/project/marker; echo retired >/runtime/marker"],
         )
         assert result.exit_code == 0, result.output
 
-        # The envtest controller observes the seal but leaves initiating
-        # Quiesce to the fixture. Keep the old Runtime alive until stopped.
-        controller = gateway_service.environment_runtime_client(SANDBOX_CONTROLLER_URI, request_timeout_s=30)
-        await controller.runner_unary(sandbox.destination, lambda stub: stub.Quiesce, session_pb2.QuiesceRequest())
+        # Request suspension first so the controller won't try to replace a
+        # sealed Pod while the desired mode is still running. The envtest
+        # controller observes the seal but leaves Quiesce to the fixture.
         await sandbox.site.suspend(sandbox.uid)
+        controller = gateway_service.environment_runtime_client(SANDBOX_CONTROLLER_URI, request_timeout_s=30)
+        await controller.runner_unary(
+            sandbox.destination,
+            lambda stub: stub.Quiesce,
+            session_pb2.QuiesceRequest(),
+            expected_incarnation_uid=sandbox.pod_uid,
+        )
+        async for attempt in assertion_attempts(timeout=30, interval=0.1, reraise=True):
+            with attempt:
+                sealed = await history_service.reader.read_session_events(session_id, limit=1000)
+                assert sealed.feed_state.HasField("sealed")
+        cursor = sealed.feed_state.sealed.cursor
+        assert cursor == sealed.entries[-1].cursor > 0
         async for attempt in assertion_attempts(timeout=45, interval=0.2, reraise=True):
             with attempt:
                 view = await service.GetEnvironment(pb.GetEnvironmentRequest(environment_uid=sandbox.uid), timeout=10)
                 assert view.environment.observed_state.stop_stage == "Stopped"
                 assert not (await client.CoreV1Api(sandbox.server.api).list_namespaced_pod(sandbox.namespace)).items
-        sealed = await history_service.reader.read_session_events(session_id, limit=1000)
-        cursor = sealed.feed_state.sealed.cursor
-        assert cursor == sealed.entries[-1].cursor > 0
 
     assert await _claims(sandbox) == claims
     template = (
@@ -209,7 +224,8 @@ async def test_resume_without_runtime_volume(
     assert await _claims(successor) == claims
     async with _runner(successor, gateway_service, config, ingress, storage, legacy=False) as new:
         result = await asyncio.to_thread(
-            new.container.get_wrapped_container().exec_run, ["sh", "-ec", "test ! -e /runtime; cat /workspace/marker"]
+            new.container.get_wrapped_container().exec_run,
+            ["sh", "-ec", "test ! -e /runtime; cat /workspace/project/marker"],
         )
         assert result.exit_code == 0, result.output
         assert result.output == b"kept\n", result.output
@@ -225,7 +241,8 @@ async def test_resume_without_runtime_volume(
         history = list((await history_service.reader.read_session_events(session_id, limit=1000)).entries)
         events.assert_contiguous(history)
         assert history[: len(sealed.entries)] == list(sealed.entries)
-        assert len(events.of_kind(history, "turn_completed")) == 2
+        completed = [entry.event.turn_completed.status for entry in events.of_kind(history, "turn_completed")]
+        assert completed == [event_pb2.TURN_STATUS_COMPLETED] * 2
         assert (storage / claims[_RUNTIME] / "marker").read_text() == "retired\n"
 
 
