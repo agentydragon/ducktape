@@ -286,6 +286,12 @@ test("a property read promise cannot answer presence checks or authorize global 
       7,
       "a property of host value globalThis is written",
     ],
+    // A missing host reply must stop startup, even inside a catch-all.
+    [
+      "let caught = false; try { root.optionalService = () => 7; } catch { caught = true; } export const result = caught;",
+      false,
+      "an object is written to a property of host value globalThis",
+    ],
   ]) {
     writeFileSync(source, `const root = globalThis; ${body}`);
     assert.deepEqual(observeModule(source).exports, { result: expected });
@@ -299,6 +305,35 @@ test("a property read promise cannot answer presence checks or authorize global 
     assert.equal(verdict.reference.reason, reason);
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
+  }
+});
+
+test("catching a throw after a completed host write preserves the replacement", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "write-then-throw-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    `
+    const root = globalThis;
+    const saved = Array;
+    const replacement = () => 7;
+    let observed;
+    try {
+      root.Array = replacement;
+      throw replacement;
+    } catch (error) {
+      if (error !== Array) throw 1;
+      observed = Array;
+    }
+    root.Array = saved;
+    if (observed !== replacement || Array !== saved) throw 2;
+    export const result = observed();
+  `
+  );
+  const { verdict, out } = run({ host: standardBuiltins, selectors: [binding("root")], expectedExit: 0, source });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  for (const file of [source, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(file).exports, { result: 7 });
   }
 });
 
