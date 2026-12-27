@@ -97,7 +97,6 @@ def settings(
     history_tls: peertls_config_pb2.ClientTLS | None = None,
 ) -> config_pb2.Settings:
     return config_pb2.Settings(
-        environment_namespace="test",
         rpc=listener_pb2.Listener(
             listen_address="127.0.0.1:0",
             tls=listener_pb2.TLS(cert_file="/fixture/tls.crt", key_file="/fixture/tls.key"),

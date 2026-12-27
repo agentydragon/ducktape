@@ -366,14 +366,9 @@ async def test_process_output_resume_files_and_incarnation_fence(
 ) -> None:
     scope = executor_pb2.ExecutionScope(
         destination=identity_pb2.SandboxDestination(
-            owner=identity_pb2.ServiceAccount(
-                namespace=runner.config.launch.sandbox.namespace, name=runner.config.launch.sandbox.name
-            ),
             target=identity_pb2.EnvironmentTarget(
-                namespace=runner.config.launch.sandbox.namespace,
-                name=runner.config.launch.sandbox.name,
-                uid=runner.config.launch.sandbox.uid,
-            ),
+                name=runner.config.launch.sandbox.name, uid=runner.config.launch.sandbox.uid
+            )
         ),
         expected_incarnation_uid=runner.gateway.control.incarnation_uid,
         session_id="test-execution-session",
