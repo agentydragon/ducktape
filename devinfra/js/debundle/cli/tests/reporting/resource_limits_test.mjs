@@ -276,7 +276,7 @@ for (const name of ["Map", "Set"]) {
       try { new ${name}(input); } catch (e) { return e; }
     `,
       37,
-      { cause: "model", reason: new RegExp(name + " requires a dense array") }
+      { cause: "resource_limit", resource: { operation: "array_snapshot", limit: 4098, requested: 4294967295 } }
     );
   });
 }

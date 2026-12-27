@@ -91,7 +91,7 @@ theorem CheckedLink.ready_root (l : CheckedLink p w d) : l.ready.region = 0 := b
       simp only [found, lift, pure, Res.ok.injEq] at scopes
       exact scopes.2.symm
     | error err =>
-      cases err <;> simp [found, lift, unknown, throwErr, throwVal] at scopes
+      cases err <;> simp [found, lift, resourceLimit, unknown, throwErr, throwVal] at scopes
   obtain ⟨_, final, initialized, done⟩ := bind_ok run
   have ready : final = l.ready := (Res.ok.inj done).2
   rw [← ready]

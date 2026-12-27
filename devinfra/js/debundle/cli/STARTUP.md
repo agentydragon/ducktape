@@ -48,17 +48,23 @@ The source site is the enclosing statement (`module`, `ordinal`, `range`,
 `position`), when available. A stop during the job drain reports `phase: "jobs"`
 instead of blaming the statement that queued the job.
 
-| Operation                                                                  | Counted work (default limit)                                         |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `string_replace_input`, `string_replace_template`, `string_replace_output` | UTF-16 units in the input, template or complete output (65,536 each) |
-| `string_replace_search`                                                    | Product of input and needle lengths, each plus one (1,048,576)       |
-| `proxy_get`, `proxy_set`                                                   | Nested Proxy dispatches per path (32)                                |
-| `proxy_own_keys`                                                           | Entries in the array-like trap result (1,024)                        |
-| `typed_array_allocate`, `typed_array_copy`                                 | Bytes in a new backing store (4,194,304)                             |
+| Operation                                                                    | Counted work (default limit)                                                                                               |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `string_replace_input`, `string_replace_template`, `string_replace_output`   | UTF-16 units in the input, template or complete output (65,536 each)                                                       |
+| `string_replace_search`                                                      | Product of input and needle lengths, each plus one (1,048,576)                                                             |
+| `proxy_get`, `proxy_set`                                                     | Nested Proxy dispatches per path (32)                                                                                      |
+| `proxy_own_keys`                                                             | Entries in the array-like trap result (1,024)                                                                              |
+| `typed_array_allocate`, `typed_array_copy`                                   | Bytes in a new backing store (4,194,304)                                                                                   |
+| `for_in_depth`                                                               | Objects in the prototype chain for enumeration (32)                                                                        |
+| `array_snapshot`                                                             | Indices in a snapshot under the native iterator guards (stored property count plus 4,096)                                  |
+| `bigint_shift`, `bigint_multiply`, `bigint_exponentiate`, `bigint_magnitude` | Magnitude bits (1,048,576). The first three reject definite overflow before allocation; the last checks a computed result. |
 
 An unsupported `Symbol.replace` lookup still reports `model`. An invalid
 typed-array length can throw a RangeError. Increasing the reference time
-budget cannot raise an operation limit.
+budget cannot raise an operation limit. A guard that declines a fast path
+can still pass the request to a host. For example, a declined RegExp
+replacement [falls back to the world](../corejs/Runtime/ECMAScript/String/ReplaceProof.lean);
+an unanswered call there reports `reference_world`.
 
 ## Configure the run
 

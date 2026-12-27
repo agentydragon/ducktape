@@ -19,7 +19,7 @@ def Next.map (next : Next S F) (state : S → T) (frame : F → G) : Next T G :=
 
 def Next.withFrame (state : S) (request : Request) (frame : F) : Next S F :=
   match request with
-  | .done _ | .throw _ | .unknown _ => ⟨request, state, none⟩
+  | .done _ | .throw _ | .unknown _ | .resource _ => ⟨request, state, none⟩
   | _ => ⟨request, state, some frame⟩
 
 def continueWith (tag : P → F) (state : S) (next : Request × Option P) : Next S F :=

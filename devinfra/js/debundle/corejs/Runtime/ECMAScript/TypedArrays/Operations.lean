@@ -125,6 +125,7 @@ def bufferView (memory : Memory) (kind : Kind) (target : WVal) (name : String)
   let offset ← match offset with
     | .ok offset => pure offset
     | .error (.error errorKind message) => return (.throw (.error errorKind message), memory)
+    | .error (.resource bound) => return (.resource bound, memory)
     | .error (.unknown reason) => return (.unknown reason, memory)
   if offset % kind.width != 0 then
     return (.throw (.error .range "typed-array byte offset is not aligned"), memory)
@@ -141,6 +142,7 @@ def bufferView (memory : Memory) (kind : Kind) (target : WVal) (name : String)
       match toIndex value with
       | .ok length => pure length
       | .error (.error errorKind message) => return (.throw (.error errorKind message), memory)
+      | .error (.resource bound) => return (.resource bound, memory)
       | .error (.unknown reason) => return (.unknown reason, memory)
   if length > (bytes.size - offset) / kind.width then
     return (.throw (.error .range "typed-array view exceeds the buffer"), memory)
@@ -153,6 +155,7 @@ def construct (memory : Memory) (kind : Kind) (target : WVal) (args : List WVal)
     match toNumber primitive.val with
     | .ok n => allocateLength memory kind target n
     | .error (.error kind message) => (.throw (.error kind message), memory)
+    | .error (.resource bound) => (.resource bound, memory)
     | .error (.unknown reason) => (.unknown reason, memory)
   | [a@(.handle _)] => (.numericArray a, { memory with pendingCopy := some (kind, target) })
   | [.host name] => bufferView memory kind target name none none
@@ -222,6 +225,7 @@ def write (receiver key : String) (value : Primitive) (memory : Memory) : Option
   let index ← index? key
   match toNumber value.val with
   | .error (.error kind message) => return (.error kind message, memory)
+  | .error (.resource bound) => return (.resource bound, memory)
   | .error (.unknown reason) => return (.unknown reason, memory)
   | .ok n =>
     if index ≥ view.length then return (.ret .undef, memory)

@@ -32,7 +32,7 @@ theorem worldAnswer.keeps {α β : Type} [HasVisible β] {op : HostInteraction �
   · exact ⟨.inr rfl, trivial⟩
 
 theorem fromWorld.keeps {result : HostResult} : Keeps (W := W) V (fromWorld result) (fromWorld result) :=
-  .read fun _ _ => by cases result <;> simp [fromWorld]
+  .read fun _ _ => by cases result <;> simp [fromWorld, resourceLimit]
 
 theorem toW.keeps {v : Val} (h : Visible V v) : Keeps (W := W) V (toW v) (toW v) := by
   cases v with

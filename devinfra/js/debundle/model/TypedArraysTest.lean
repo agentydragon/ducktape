@@ -42,6 +42,7 @@ private def write (memory : TypedArrays.Memory) (receiver key : String) (value :
   | .error _ message => throw s!"typed-array write failed: {message}"
   | .throw _ => throw "typed-array write threw"
   | .unknown reason => throw s!"typed-array write stopped: {reason}"
+  | .resource bound => throw (UnknownReason.resource bound).message
   | .ret _ => throw "typed-array write returned an unexpected value"
 
 private def rangeError (memory : TypedArrays.Memory) (kind : IntegerViewKind) (args : List WVal) : Bool :=

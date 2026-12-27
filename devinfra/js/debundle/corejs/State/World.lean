@@ -47,6 +47,8 @@ identifies what the evaluator counts. -/
 inductive ResourceOperation where
   | stringReplaceInput | stringReplaceTemplate | stringReplaceSearch | stringReplaceOutput
   | proxyGet | proxySet | proxyOwnKeys
+  | forInDepth | arraySnapshot
+  | bigintMagnitude | bigintShift | bigintMultiply | bigintExponentiate
   | typedArrayAllocate | typedArrayCopy
   deriving BEq
 
@@ -55,6 +57,12 @@ def ResourceOperation.label : ResourceOperation → String
   | .stringReplaceTemplate => "string_replace_template"
   | .stringReplaceSearch => "string_replace_search"
   | .stringReplaceOutput => "string_replace_output"
+  | .forInDepth => "for_in_depth"
+  | .arraySnapshot => "array_snapshot"
+  | .bigintMagnitude => "bigint_magnitude"
+  | .bigintShift => "bigint_shift"
+  | .bigintMultiply => "bigint_multiply"
+  | .bigintExponentiate => "bigint_exponentiate"
   | .proxyGet => "proxy_get"
   | .proxySet => "proxy_set"
   | .proxyOwnKeys => "proxy_own_keys"
@@ -110,6 +118,7 @@ inductive Request where
 
 /-- How a call of a host function ends. The world can also report an unrepresentable result. -/
 inductive HostResult where
+  | resource (bound : ResourceLimit)
   | ret (v : Primitive)
   | throw (v : Primitive)
   | error (kind : ErrorKind) (msg : String)

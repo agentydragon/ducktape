@@ -23,8 +23,10 @@ def startForInWatch (watch : Bool) (addr : Addr) (o : Obj) : M W Unit :=
     modifyObj addr fun o => { o with forInRevision := some 0 }
   else pure ()
 
+def forInDepthLimit : Nat := 32
+
 def forInLevels (watch : Bool) : Nat → Addr → M W (List ForInLevel)
-  | 0, _ => unknown "for-in prototype chain exceeds the supported depth"
+  | 0, _ => resourceLimit ⟨.forInDepth, forInDepthLimit, none⟩
   | n + 1, a => do
     let obj ← getForKeyOrder a (forInLoop := true)
     if !ordinaryForIn obj then
@@ -66,7 +68,7 @@ def forInKeyTable (levels : List ForInLevel) : Obj :=
 
 def forInBaseLevels (watch : Bool) : Val → M W (List ForInLevel)
   | .undef | .null => pure []
-  | .obj addr => forInLevels watch 32 addr
+  | .obj addr => forInLevels watch forInDepthLimit addr
   | _ => unknown "for-in requires a modeled ordinary object"
 
 def forInKeys (base : Val) : M W Val := do
