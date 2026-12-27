@@ -329,7 +329,6 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     deps = [
-        ":statement_checkpoint",
         "//devinfra/js/debundle/corejs:modules_checked_link",
         "//devinfra/js/debundle/corejs:modules_entry_exports",
     ],
