@@ -20,10 +20,14 @@ namespace Debundle.Checker
 
 open CoreJS
 
-/-- The planner's row for each node of `file`, inside the original lexical
-scope of `original`, whose unit IDs start at `base`. -/
-def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
-    Except String (Array SplitPlan.UnitSummary) := do
+/-- Every source node has a summary, but only executable nodes have a statement.
+Both tables use ordinals in the original file, independent of current ownership. -/
+structure SourceRows where
+  statements : Std.HashMap FileUnitOrdinal CoreJS.Stmt
+  summaries : Array SplitPlan.UnitSummary
+
+def SourceRows.prepare (file : GraphModule) (base : GraphUnitId) (original : CoreJS.Module) :
+    Except String SourceRows := do
   let rowList ← graphUnitsToFileOrdinals base file.nodes.size original.body
   let rows := Std.HashMap.ofList rowList
   let mut summaries : Array SplitPlan.UnitSummary := #[]
@@ -35,7 +39,7 @@ def summarizeNodes (file : GraphModule) (base : GraphUnitId) (original : CoreJS.
           throw s!"unsupported omitted source node {i}"
         pure default
     summaries := summaries.push summary
-  return summaries
+  return ⟨rows, summaries⟩
 
 /-- Original syntax, its offset in the authenticated node array, and the current
 owners of its executable rows. Each generated module has exactly one source file. -/
@@ -44,9 +48,9 @@ structure GraphPart where
   base : GraphUnitId
   original : CoreJS.Module
   modules : List CoreJS.Module
-  /-- `summarizeNodes`, shared by every move out of this part. -/
-  summaries : Thunk (Except String (Array SplitPlan.UnitSummary)) :=
-    Thunk.mk fun _ => summarizeNodes file base original
+  /-- Build the original ordinal index and summaries together on the first move. -/
+  sourceRows : Thunk (Except String SourceRows) :=
+    Thunk.mk fun _ => SourceRows.prepare file base original
   /-- The module uses a stand-in: it cannot be a move's source, and its output is its input bytes. -/
   standIn : Bool := false
   /-- Display names of the original module's bindings, shared by every module split from it. -/
@@ -69,12 +73,10 @@ ordering to the final import check in `settle`. -/
 private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignment)
     (priority : Option (String → List String)) : Except String (List CoreJS.Module) := do
   let providers := ImportProviders.index part.original.imports
-  let rowList ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body
-  let rows := Std.HashMap.ofList rowList
-  let summaries ← part.summaries.get
-  let (bundle, plan) := SplitPlan.planFile summaries part.original.exports spec
+  let rows ← part.sourceRows.get
+  let (bundle, plan) := SplitPlan.planFile rows.summaries part.original.exports spec
   let rowsOf := bundle.toArray
-  let lookup (id : Nat) := rows[FileUnitOrdinal.ofNat id]?
+  let lookup (id : Nat) := rows.statements[FileUnitOrdinal.ofNat id]?
   let modules ← plan.mods.mapM fun planned => do
     let m := moduleOfIndexed lookup rowsOf plan planned
     -- A generated module borrows only the original import bindings its body uses,

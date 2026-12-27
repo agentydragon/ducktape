@@ -111,6 +111,20 @@ private def omissions : IO Unit := do
   if (SelectorResolution.certify input modules partialChunk emptyReceipt).isOk then
     throw (IO.userError "lost structural owner and its resolver evidence")
 
+private def claimDeclarations : IO Unit := do
+  let source := "import {x as local} from './dep.mjs'; const a = local; export {a};"
+  let (input, chunk, _) ← IO.ofExcept (resolve source #[member "part" "a" "first"])
+  let _ ← IO.ofExcept (Resolved.steps input [chunk] [])
+  -- Claims must name declarations, even on an otherwise unselected row.
+  -- Only the import itself gets the suggestion to move a user instead.
+  for (i, name, message) in [(0, "local", "cannot move import binding `local`"),
+      (1, "local", "does not declare `local`"), (2, "a", "does not declare `a`")] do
+    let rows := chunk.placement.members.set! i [(name, "first")]
+    let invalid := { chunk with placement := { chunk.placement with members := rows } }
+    let .error why := Resolved.steps input [invalid] []
+      | throw (IO.userError s!"accepted a claim on {name} at unit {i}")
+    unless why.contains message do throw (IO.userError why)
+
 private def controls : IO Unit := do
   let (input, chunk, _) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
     #[member "left" "a" "a", member "right" "b" "b"])
@@ -295,6 +309,7 @@ public def main : IO Unit := do
   Debundle.Checker.structuralWitness
   Debundle.Checker.anonymousWitness
   Debundle.Checker.omissions
+  Debundle.Checker.claimDeclarations
   Debundle.Checker.controls
   Debundle.Checker.renamedOwners
   Debundle.Checker.nested

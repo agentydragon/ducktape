@@ -167,13 +167,17 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
     let rows ← (graphUnitsToFileOrdinals base module.nodes.size original.body).mapError fun why =>
       s!"chunk {chunk}: {why}"
     let rows := Std.HashMap.ofList rows
-    let summaries := module.nodes.mapIdx fun i node =>
-      (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default
-    let members ← placement.members.mapIdxM fun i names => do
-      let some summary := summaries[i]? | throw s!"chunk {chunk}: missing summary for unit {i}"
-      let some node := module.nodes[i]? | throw s!"chunk {chunk}: missing source unit {i}"
+    -- Only claimed names need declarations. Reads, writes and effects are
+    -- computed later by GraphPart when it builds the layout.
+    for h : i in [:placement.members.size] do
+      let names := placement.members[i]
+      if names.isEmpty then continue
+      let defs := match rows[FileUnitOrdinal.ofNat i]? with
+        | some stmt => stmt.bindings.map Prod.fst
+        | none => []
       for (source, _) in names do
-        unless summary.defs.contains source do
+        unless defs.contains source do
+          let some node := module.nodes[i]? | throw s!"chunk {chunk}: missing source unit {i}"
           let imported := match node.item with
             | .import_ decl => decl.specifiers.any (fun spec => Selector.Source.importName spec == source)
             | _ => false
@@ -184,13 +188,12 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
           (field "units" <| SplitPlan.PlacementError.index i <| field "members" <| key source <|
             invalid reason)
             |>.mapError SplitPlan.PlacementError.display
-      return names
     let mut moves := #[]
     for row in placement.owners do
       let owner := row.owner
       let selected := (spec.modules.lookup (owner ++ ".mjs")).getD []
       let claims ← selected.filterMapM fun i => do
-        let some names := members[i]? | throw s!"chunk {chunk}: missing member row for unit {i}"
+        let some names := placement.members[i]? | throw s!"chunk {chunk}: missing member row for unit {i}"
         return if names.isEmpty then none else some (i, names)
       moves := moves.push ({
         chunk, owner
