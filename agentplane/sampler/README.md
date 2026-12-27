@@ -79,8 +79,9 @@ Goose 77 enqueues `session_placement_uids`. Before upgrading, confirm all servin
 images read both placement formats and write UID-only placements on admission (#28425).
 A nested writer can insert behind the scan cursor. The job visits stopped and active Sessions
 and changes only `configuration.spec.placement` when the nested name and UID match the retained
-executor. The executor, incarnation and History protection binding stay intact. Busy rows get
-another pass. An invalid binding, unknown field or configuration that cannot round-trip exactly
+executor. The executor, incarnation and History protection binding stay intact. Only nested
+placements need a row lock. A busy or concurrently changed candidate gets another pass.
+An invalid binding, unknown field or configuration that cannot round-trip exactly
 rolls back the batch and records `last_error` without advancing the cursor.
 
 After completion, repeat the [retained-data census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).

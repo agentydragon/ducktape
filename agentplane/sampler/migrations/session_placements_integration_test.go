@@ -80,8 +80,17 @@ func TestPlacementUIDsSkipLockedAndRevisitLatestConfiguration(t *testing.T) {
 	if step := page(nil); step.Rows != 1 || step.Skipped != 0 {
 		t.Fatalf("second pass = %+v, want only b", step)
 	}
-	if step := page(nil); step.Rows != 0 || step.Skipped != 0 {
-		t.Fatalf("repeat rewrote current placements: %+v", step)
+	// A busy Session that already has a UID must not force another pass.
+	busy, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Rollback()
+	if _, err := busy.ExecContext(ctx, "SELECT id FROM sampler_session WHERE id='a' FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	if step := page(nil); step.Next == nil || *step.Next != "b" || step.Rows != 0 || step.Skipped != 0 {
+		t.Fatalf("repeat with a locked current placement = %+v, want no writes or skips through b", step)
 	}
 	var stored []byte
 	if err := db.QueryRowContext(ctx, "SELECT configuration FROM sampler_session WHERE id='b'").Scan(&stored); err != nil {
