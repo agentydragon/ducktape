@@ -171,6 +171,16 @@ public def main : IO Unit := do
     [inherited, .expr (.prim .defineProperties [.var "box", .obj [data]]), label]
   check "definition bypasses inherited setter" .swap [inherited, saved, defineMany [data], label] (ps := [.ecmascript])
   check "assignment can reach inherited setter" .opaque [inherited, put 2, label]
+  -- A non-enumerable value would fail descriptor conversion if read.
+  let hidden := Expr.prim .defineProperty [.obj [], .str "hidden", .obj [.init (.str "value") (.num 0)]]
+  check "skip non-enumerable descriptor" .swap
+    [box, .expr (.prim .defineProperties [.var "box", hidden]), label]
+  let removeLater := PropDef.getter (.str "first") (.mk (.fixed "") .method false []
+    [.expr (.delete .this (.str "later")), .ret (.obj [])] none)
+  check "earlier getter deletes a snapshotted key" .swap
+    [box, saved, defineMany [removeLater, .init (.str "later") (.num 0)], label] (ps := [.ecmascript])
+  check "present invalid descriptor" .opaque
+    [box, saved, defineMany [.init (.str "later") (.num 0)], label] (ps := [.ecmascript])
   let late := defineMany [data, .getter (.str "later") (.mk (.fixed "") .method false []
     [assign 1, .throw .undef] none)]
   check "later conversion throws before definitions" .keep

@@ -278,6 +278,12 @@ def defineProperty? (n : Nat) (call : Invoke n) (args : List Val) :
     else failure
   | _ => failure
 
+private def descriptor? (n : Nat) (call : Invoke n) (v : Val) :
+    Search (Run s (fun w => (toDesc (Machine.call n) v : M w Desc))) :=
+  match v with
+  | .obj a => toDesc? n call a
+  | _ => failure
+
 /-- The keys are fixed, but each own descriptor is read after all effects
 of converting earlier entries. No target definitions occur in this phase. -/
 private def collectDefinitions? (n : Nat) (call : Invoke n) (source : Addr) :
@@ -287,15 +293,18 @@ private def collectDefinitions? (n : Nat) (call : Invoke n) (source : Addr) :
   | [], _ => return .ret []
   | k :: keys, _ => do
     tick
-    (← readOwnProperty? source k).bind fun
-      | none => collectDefinitions? n call source keys
-      | some _ =>
-        Run.branch (fun _ => do
-          (← readProperty? n call source (propertyKeyValue k)).bind fun
-            | .obj a => do
-              (← toDesc? n call a).bind fun _ => do
-                (← collectDefinitions? n call source keys).then_ fun _ _ => blind_pure _
-            | _ => failure) fun _ => collectDefinitions? n call source keys
+    -- Unfold just this iteration. Each recursive leaf uses the smaller
+    -- snapshot tail, from the state left by this branch.
+    by
+      simp only [collectDefineProperties]
+      refine compose (readOwnProperty? source k) (fun own {_} => ?_)
+      cases own <;> repeat' first
+        | exact collectDefinitions? n call source keys
+        | exact readProperty? n call source _
+        | exact descriptor? n call _
+        | exact pure (.ret _)
+        | refine Run.branch (fun _ => ?_) (fun _ => ?_)
+        | refine compose ?_ (fun _ {_} => ?_)
 
 private def applyDefinitions? (target : Addr) (own : target.region ≠ 0) :
     (ds : List (PropertyKey × Desc)) → {s : Probe} →
