@@ -99,7 +99,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
                 "--json",
                 "environments",
                 "get",
-                name,
+                "--uid",
                 target["uid"],
                 container=ENVIRONMENT_RUNTIME_CONTAINER,
             )

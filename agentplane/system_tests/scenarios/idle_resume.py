@@ -76,7 +76,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     # cannot give this authenticated Identity permission to control the Environment lifecycle.
     assert view.actions.resume_token
     resume_command = shlex.join(
-        [CLI, "--json", "environments", "resume", view.name, view.uid, "--resume-token", view.actions.resume_token]
+        [CLI, "--json", "environments", "resume", view.uid, "--resume-token", view.actions.resume_token]
     )
     denied_turn = await model.run_shell(agent.run, resume_command + " || true")
     denied = denied_turn.shell_json(resume_command + " || true")
