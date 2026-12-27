@@ -108,7 +108,7 @@ theorem PreservesRequests.emitted {inputs bindings layout tree}
 /-- Keep all input modules, including untouched dependencies, and add one
 destination for each requested owner. Do not consult the output plan. -/
 def inventory (sources : List (SelectorResolution.Checked input)) : List String :=
-  input.files.toList.map (·.1.name) ++
+  input.files.toList.map (·.source.name) ++
     sources.flatMap fun source =>
       (requestedOwners [source]).eraseDups.map fun (chunk, owner) =>
         moduleTarget source.chunk.file chunk owner
