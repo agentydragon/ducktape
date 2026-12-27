@@ -13,7 +13,7 @@ import (
 // EnvironmentReader is the EnvironmentService read behind the Sandbox checks: one exact Environment incarnation,
 // NotFound when it is gone or replaced, and its deletion request while it is being torn down.
 type EnvironmentReader interface {
-	GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest, options ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
+	GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest, options ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error)
 }
 
 // liveEnvironment is what the Sandbox checks need of one Environment incarnation.
@@ -32,7 +32,7 @@ func (s *Service) environment(ctx context.Context, uid string) (liveEnvironment,
 	if s.environments == nil {
 		return liveEnvironment{}, errEnvironmentEvidenceUnavailable
 	}
-	descriptor, err := s.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
+	response, err := s.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
 		EnvironmentUid: uid,
 	})
 	if status.Code(err) == codes.NotFound {
@@ -45,6 +45,7 @@ func (s *Service) environment(ctx context.Context, uid string) (liveEnvironment,
 		slog.ErrorContext(ctx, "PolicyService Environment read failed", "error", err)
 		return liveEnvironment{}, status.Error(codes.Unavailable, "Sandbox is unavailable")
 	}
+	descriptor := response.GetEnvironment()
 	if uid == "" || descriptor.GetUid() != uid {
 		return liveEnvironment{}, errEnvironmentNotFound
 	}

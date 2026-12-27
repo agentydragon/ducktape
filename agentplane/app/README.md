@@ -224,7 +224,7 @@ use the [Session Dispatcher](../controlplane/session_dispatcher/dispatcher/READM
 configured preset, applies the caller's overrides, validates the current Sandbox UID, expands the
 Session ID in `cwd`, and creates app-owned Thread metadata before submitting the resolved spec to
 the Dispatcher with `CreateSession`. Dispatcher owns the durable logical Session, delivery and
-materialization status. Session reads use `SessionDispatcher.GetSession`, which
+materialization status. Session reads use `SessionDispatcherService.GetSession`, which
 the app exposes only to an authenticated operator browser session and forwards with the app's
 service SVID.
 The partial `spec` is a `Struct` validated as strict `SessionSpec` ProtoJSON: absent keys retain
@@ -405,7 +405,7 @@ History values. Sessions without History appear with their materialization state
 Pod does not remove a Session. Archived Threads stay hidden unless the operator chooses **Show archived**.
 The archived count uses the same Dispatcher membership and Sandbox UID filter.
 
-The Egress log follows `EgressAdmin.WatchDecisions` over Connect.
+The Egress log follows `EgressAdminService.WatchDecisions` over Connect.
 The browser follows the exact Environment target and filters by its Identity, clearing the displayed
 window when either observation becomes stale. A Sandbox without an Identity has no egress log. An
 initial Egress snapshot and subsequent additions and removals maintain the recent window for that
@@ -457,7 +457,7 @@ Session. Dispatcher owns the archive flag and enforces archived Sessions being c
 
 ## Sidebar inventory updates
 
-The browser follows `SessionDispatcher.WatchSessions` over Connect. The App checks its
+The browser follows `SessionDispatcherService.WatchSessions` over Connect. The App checks its
 operator-only caller policy and current browser OIDC login; request cancellation, logout, expiry
 and drain end the stream and its upstream native gRPC call. Dispatcher authenticates the App as
 `spiffe://agentplane/app` under the existing service caller grant. Each browser stream has one
@@ -652,7 +652,7 @@ away commits, Escape restores, and a blank name keeps the stored one.
 Each current account has a **View grants** disclosure, reusing the Sandbox bindings list and Action-policy
 renderer. It watches PolicyBindings for the account and PolicySets through the app's
 PolicyService Connect facade. The disclosure is read-only and does not calculate arbitrary Kubernetes RBAC.
-Egress credential descriptions and target methods come from the EgressAdmin credential watch through
+Egress credential descriptions and target methods come from the EgressAdminService credential watch through
 the App Connect facade. The watch exposes presentation metadata, never credential sources or values.
 
 The browser reads and updates Connections through the app's authenticated BFF under

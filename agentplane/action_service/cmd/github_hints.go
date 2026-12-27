@@ -14,7 +14,7 @@ import (
 // retain its result while Observer is slow or unavailable.
 type githubHints chan *readspb.NudgeRequest
 
-func (h githubHints) run(ctx context.Context, client readspb.GitHubHintsClient) {
+func (h githubHints) run(ctx context.Context, client readspb.GitHubHintsServiceClient) {
 	for {
 		select {
 		case <-ctx.Done():

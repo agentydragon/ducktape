@@ -106,7 +106,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return err
 	}
 	defer dispatcherConnection.Close()
-	dispatcher := dispatcherpb.NewSessionDispatcherClient(dispatcherConnection)
+	dispatcher := dispatcherpb.NewSessionDispatcherServiceClient(dispatcherConnection)
 	runner := transaction.New(db)
 	subscriptions := subscriptionstore.New(db, runner)
 	retryMetrics, err := subscriptions.RegisterMailboxRetryMetrics(otel.Meter("agentplane/github_observer/subscriptions"))
@@ -177,10 +177,10 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	if err != nil {
 		return err
 	}
-	methods[readspb.GitHubReads_GetRepositoryVisibility_FullMethodName] = reads
-	methods[readspb.GitHubObservations_GetBranch_FullMethodName] = reads
-	methods[readspb.GitHubObservations_GetPullRequest_FullMethodName] = reads
-	methods[readspb.GitHubHints_Nudge_FullMethodName] = reads
+	methods[readspb.GitHubReadsService_GetRepositoryVisibility_FullMethodName] = reads
+	methods[readspb.GitHubObservationsService_GetBranch_FullMethodName] = reads
+	methods[readspb.GitHubObservationsService_GetPullRequest_FullMethodName] = reads
+	methods[readspb.GitHubHintsService_Nudge_FullMethodName] = reads
 	visibility, err := publicrepo.NewVisibility(publicrepo.GitHubAPIBaseURL)
 	if err != nil {
 		return err
@@ -202,10 +202,10 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	grpcServer := grpc.NewServer(serverOptions...)
 	dispatcherProvider := rpc.NewProvider(options)
 	healthpb.RegisterHealthServer(grpcServer, health)
-	readspb.RegisterGitHubHintsServer(grpcServer, hints)
-	readspb.RegisterGitHubReadsServer(grpcServer, &publicrepo.Server{Visibility: visibility})
+	readspb.RegisterGitHubHintsServiceServer(grpcServer, hints)
+	readspb.RegisterGitHubReadsServiceServer(grpcServer, &publicrepo.Server{Visibility: visibility})
 	if c.githubEnabled() {
-		readspb.RegisterGitHubObservationsServer(grpcServer, &snapshot.Server{DB: db, AppID: int64(app.GetAppId()), MaxAge: durations.AppFreshness(app)})
+		readspb.RegisterGitHubObservationsServiceServer(grpcServer, &snapshot.Server{DB: db, AppID: int64(app.GetAppId()), MaxAge: durations.AppFreshness(app)})
 	}
 	routes := newRoutes(webhookHandler)
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}

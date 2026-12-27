@@ -144,7 +144,7 @@ func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
 func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *testing.T) {
 	base := `dispatcher_service_delegation:
   actors: [{spiffe_id: "spiffe://agentplane/actions"}]
-  methods: [/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput]
+  methods: [/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput]
 `
 	c, err := loadTestConfig(t, requiredFile+base)
 	if err != nil {
@@ -152,13 +152,13 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 	}
 	d := c.settings.GetDispatcherServiceDelegation()
 	if len(d.GetActors()) != 1 || d.GetActors()[0].GetSpiffeId() != peertls.ActionsURI ||
-		!slices.Equal(d.GetMethods(), []string{"/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput"}) {
+		!slices.Equal(d.GetMethods(), []string{"/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput"}) {
 		t.Fatalf("Dispatcher service delegation = %v", d)
 	}
 
 	for name, settings := range map[string]string{
-		"EnvironmentService method": strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput", "/agentplane.environments.v1.EnvironmentService/ListEnvironments", 1),
-		"unknown method":            strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput", "/agentplane.runner_gateway.dispatcher.SessionDispatcher/NotAnRPC", 1),
+		"EnvironmentService method": strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput", "/agentplane.environments.v1.EnvironmentService/ListEnvironments", 1),
+		"unknown method":            strings.Replace(base, "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput", "/agentplane.runner_gateway.dispatcher.SessionDispatcherService/NotAnRPC", 1),
 		"Identity URI actor":        strings.Replace(base, "spiffe://agentplane/actions", "spiffe://agentplane/test/sandbox/credential-id", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -166,6 +166,17 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 				t.Fatal("invalid Dispatcher service delegation was accepted")
 			}
 		})
+	}
+}
+
+// CLEANUP(added 2026-12-27): Remove with delegatedMethods.
+func TestDispatcherServiceDelegationAcceptsThePreSuffixServiceName(t *testing.T) {
+	settings := `dispatcher_service_delegation:
+  actors: [{spiffe_id: "spiffe://agentplane/actions"}]
+  methods: [/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput]
+`
+	if _, err := loadTestConfig(t, requiredFile+settings); err != nil {
+		t.Fatal(err)
 	}
 }
 

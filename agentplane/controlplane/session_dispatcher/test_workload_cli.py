@@ -39,7 +39,7 @@ async def sessions_url(gateway_service: DispatcherProcess, sandbox: EnvironmentC
         workload_uri=sandbox.environment_runtime_identity_uri,
         target=gateway_service.target,
         server_uri=SESSION_DISPATCHER_URI,
-        service_prefix="/agentplane.runner_gateway.dispatcher.SessionDispatcher/",
+        service_prefix="/agentplane.runner_gateway.dispatcher.SessionDispatcherService/",
     ) as origin:
         yield origin
 

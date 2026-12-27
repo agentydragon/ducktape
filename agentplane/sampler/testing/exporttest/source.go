@@ -37,7 +37,7 @@ func (s *Source) Outbox() historyexport.Outbox { return s.store }
 // ReclaimJournal exercises the operator's read-only comparison and protected
 // deletion against the test ingress. Small pages and a one-entry tail force
 // multiple transactions on the short fixture journal.
-func (s *Source) ReclaimJournal(ctx context.Context, historyDB *sql.DB, id, target string, client ingresspb.SamplerJournalRetentionClient) (uint64, error) {
+func (s *Source) ReclaimJournal(ctx context.Context, historyDB *sql.DB, id, target string, client ingresspb.SamplerJournalRetentionServiceClient) (uint64, error) {
 	options := sessionstore.JournalBulkOptions{
 		JournalProtectionOptions: sessionstore.JournalProtectionOptions{MaxEntries: 3, LockBudget: sessionstore.JournalLockBudget{Wait: sessionstore.DefaultJournalLockWait, Hold: sessionstore.DefaultJournalLockHold}},
 		Destination:              target, RecentTail: 1,

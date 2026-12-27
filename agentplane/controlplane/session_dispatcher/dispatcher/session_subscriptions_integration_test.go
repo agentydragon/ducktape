@@ -57,10 +57,11 @@ func TestSessionSubscriptionDelivery(t *testing.T) {
 	if _, err := peers.otherIdentity.CreateSubscription(ctx, req); status.Code(err) != codes.NotFound {
 		t.Fatalf("foreign inbox: %v", err)
 	}
-	sub, err := client.CreateSubscription(ctx, req)
+	created, err := client.CreateSubscription(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sub := created.GetSubscription()
 	changed, stop, err := hub.SubscribeKey(store.MailboxNotifyChannel, inbox)
 	if err != nil {
 		t.Fatal(err)
@@ -232,10 +233,11 @@ func TestSessionSubscriptionRechecksReadGrant(t *testing.T) {
 	if _, err := client.CreateSubscription(ctx, sessionSubscriptionRequest(target, inbox)); status.Code(err) != codes.NotFound {
 		t.Fatalf("read granted inbox management: %v", err)
 	}
-	sub, err := client.CreateSubscription(ctx, req)
+	created, err := client.CreateSubscription(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
+	sub := created.GetSubscription()
 	check := func(want int64) {
 		t.Helper()
 		if err := peers.service.reconcileSessionSubscriptions(ctx); err != nil {

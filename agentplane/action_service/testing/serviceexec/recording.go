@@ -43,7 +43,7 @@ const (
 
 type RecordingBackend struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	historypb.UnimplementedHistoryServiceServer
 	T      *testing.T
 	Direct bool
@@ -87,7 +87,7 @@ func (b *RecordingBackend) ListEnvironments(ctx context.Context, request *enviro
 	}, nil
 }
 
-func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
+func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.GetEnvironmentResponse, error) {
 	b.assertCaller(ctx)
 	b.GotGet = proto.CloneOf(request)
 	// The Sandbox acts as the delegating Identity.
@@ -101,7 +101,7 @@ func (b *RecordingBackend) GetEnvironment(ctx context.Context, request *environm
 			descriptor.IdentityUid = proto.String(uid)
 		}
 	}
-	return descriptor, nil
+	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
 }
 
 func (b *RecordingBackend) recordedIdentity() *identitypb.Identity {
@@ -135,7 +135,7 @@ func (b *RecordingBackend) GetSession(ctx context.Context, request *dispatcherpb
 	return &dispatcherpb.GetSessionResponse{Session: proto.CloneOf(b.Opening)}, nil
 }
 
-func (b *RecordingBackend) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
+func (b *RecordingBackend) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.GetSessionSummaryResponse, error) {
 	b.assertCaller(ctx)
 	b.GotSummary = proto.CloneOf(request)
 	if b.SummaryErr != nil {
@@ -144,7 +144,7 @@ func (b *RecordingBackend) GetSessionSummary(ctx context.Context, request *histo
 	if b.Summary == nil {
 		return nil, status.Error(codes.NotFound, "summary not found")
 	}
-	return proto.CloneOf(b.Summary), nil
+	return &historypb.GetSessionSummaryResponse{Summary: proto.CloneOf(b.Summary)}, nil
 }
 
 func (b *RecordingBackend) FollowSession(request *historypb.FollowSessionRequest, stream historypb.HistoryService_FollowSessionServer) error {
@@ -278,7 +278,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(serverTLS)))
 	environmentpb.RegisterEnvironmentServiceServer(server, backend)
-	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	historypb.RegisterHistoryServiceServer(server, backend)
 	serverAddr := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
@@ -289,7 +289,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	t.Cleanup(func() { _ = connection.Close() })
 	delegated := Peers{
 		Environment: environmentpb.NewEnvironmentServiceClient(connection),
-		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(connection),
+		Dispatcher:  dispatcherpb.NewSessionDispatcherServiceClient(connection),
 		History:     historypb.NewHistoryServiceClient(connection),
 	}
 	if omitDispatcher {
@@ -310,12 +310,12 @@ func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, construc
 	backend.Direct = true
 	server := grpc.NewServer()
 	environmentpb.RegisterEnvironmentServiceServer(server, backend)
-	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	historypb.RegisterHistoryServiceServer(server, backend)
 	conn := grpcserver.ConnectInMemory(t, server)
 	service := Peers{
 		Environment: environmentpb.NewEnvironmentServiceClient(conn),
-		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(conn),
+		Dispatcher:  dispatcherpb.NewSessionDispatcherServiceClient(conn),
 		History:     historypb.NewHistoryServiceClient(conn),
 		Identities:  identities,
 	}
@@ -341,10 +341,10 @@ func RequestForGroup(group, action string, args any) store.ExecutionRequest {
 	}
 }
 
-func (b *RecordingBackend) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (b *RecordingBackend) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.GetSubscriptionResponse, error) {
 	b.assertCaller(ctx)
 	if b.Subscription == nil || r.GetSessionId() != b.Subscription.SessionId || r.GetSubscriptionId() != b.Subscription.SubscriptionId {
 		return nil, status.Error(codes.NotFound, "not owned")
 	}
-	return b.Subscription, nil
+	return &dispatcherpb.GetSubscriptionResponse{Subscription: b.Subscription}, nil
 }

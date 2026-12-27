@@ -17,7 +17,7 @@ import (
 // JournalAuthorization exposes only a comparison with committed placement.
 // A pending destination cannot export until CompleteHandoff publishes it.
 type JournalAuthorization struct {
-	dispatcherpb.UnimplementedJournalAuthorizationServer
+	dispatcherpb.UnimplementedJournalAuthorizationServiceServer
 	Store *store.Store
 }
 
@@ -35,7 +35,7 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dis
 	return &dispatcherpb.CheckJournalExporterResponse{}, nil
 }
 
-type NativeHistory = ingress.NativeJournalPlacementClient
+type NativeHistory = ingress.NativeJournalPlacementServiceClient
 
 func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, req *dispatcherpb.AttachSessionRequest) (harnessHostTarget, error) {
 	var zero harnessHostTarget

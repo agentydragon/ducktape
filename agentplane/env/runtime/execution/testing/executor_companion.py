@@ -71,7 +71,7 @@ def inspect_executor_companion(path: Path) -> ExecutorCompanionStatus:
     with grpc.insecure_channel(
         f"unix://{path}", options=(("grpc.enable_retries", 0), ("grpc.use_local_subchannel_pool", 1))
     ) as channel:
-        status = control_pb2_grpc.CompanionControlStub(channel).Inspect(control_pb2.InspectRequest(), timeout=2)
+        status = control_pb2_grpc.CompanionControlServiceStub(channel).Inspect(control_pb2.InspectRequest(), timeout=2)
         return ExecutorCompanionStatus(
             generation=status.generation,
             owned=status.owned,

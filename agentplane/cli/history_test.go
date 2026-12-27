@@ -17,11 +17,11 @@ type historyFixture struct {
 	unaryLog
 }
 
-func (f *historyFixture) GetSessionSummary(_ context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
+func (f *historyFixture) GetSessionSummary(_ context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.GetSessionSummaryResponse, error) {
 	if request.GetSessionId() == "foreign" {
 		return nil, status.Error(codes.NotFound, "not found")
 	}
-	return &historypb.SessionSummary{SessionId: request.GetSessionId()}, nil
+	return &historypb.GetSessionSummaryResponse{Summary: &historypb.SessionSummary{SessionId: request.GetSessionId()}}, nil
 }
 
 func (f *historyFixture) ReadSessionEvents(_ context.Context, _ *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {

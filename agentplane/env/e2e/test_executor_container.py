@@ -335,7 +335,9 @@ async def test_executor_exit_does_not_join_escaped_output_readers(harness: sessi
         async with grpc.aio.insecure_channel(
             f"unix://{socket_path}", options=(("grpc.enable_retries", 0), ("grpc.use_local_subchannel_pool", 1))
         ) as channel:
-            stub: control_pb2_grpc.CompanionControlAsyncStub = control_pb2_grpc.CompanionControlStub(channel)
+            stub: control_pb2_grpc.CompanionControlServiceAsyncStub = control_pb2_grpc.CompanionControlServiceStub(
+                channel
+            )
             claim = stub.Claim(control_pb2.ClaimRequest(environment={"PATH": "/usr/bin:/bin"}))
             response = await asyncio.wait_for(claim.read(), timeout=5)
             assert isinstance(response, control_pb2.ClaimResponse)

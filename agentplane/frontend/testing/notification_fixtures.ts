@@ -19,7 +19,7 @@ import {
   MailboxNoticeWait,
   type MailboxStatusSchema,
   type MailboxSubscriptionSchema,
-  SessionDispatcher,
+  SessionDispatcherService,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { SourceFailureKind, type SubscriptionSchema } from "../../subscriptions/api/notifications_pb";
 
@@ -123,9 +123,9 @@ function mailboxStatusFixture(session: string, extra: boolean): MailboxStatusIni
 function mailboxStatusFrames(
   session: string,
   extra: boolean
-): MessageInitShape<typeof SessionDispatcher.method.watchMailboxStatus.output>[] {
+): MessageInitShape<typeof SessionDispatcherService.method.watchMailboxStatus.output>[] {
   return [
-    create(SessionDispatcher.method.watchMailboxStatus.output, {
+    create(SessionDispatcherService.method.watchMailboxStatus.output, {
       frame: { case: "status", value: mailboxStatusFixture(session, extra)! },
     }),
   ];
@@ -136,7 +136,7 @@ function mailboxEntryFrames(
   session: string,
   afterCursor: bigint,
   extra: boolean
-): MessageInitShape<typeof SessionDispatcher.method.followMailbox.output>[] {
+): MessageInitShape<typeof SessionDispatcherService.method.followMailbox.output>[] {
   const showExtra = extra && session === IDLE_THREAD;
   const action = (cursor: number, state: string) =>
     mailboxEvent(cursor, "actions", `${ACTION_REQUEST_ID}/${cursor}`, { state });
@@ -239,7 +239,7 @@ function subscriptionExamples() {
 
 function dispatcherSubscriptionFrames(
   session: string
-): MessageInitShape<typeof SessionDispatcher.method.watchSubscriptions.output>[] | undefined {
+): MessageInitShape<typeof SessionDispatcherService.method.watchSubscriptions.output>[] | undefined {
   if (session !== IDLE_THREAD) return undefined;
   const watch = (
     version: number,
@@ -325,7 +325,7 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
   };
 
   return [
-    rpcRoute(SessionDispatcher.method.watchMailboxStatus, (input, signal) => {
+    rpcRoute(SessionDispatcherService.method.watchMailboxStatus, (input, signal) => {
       const session = input.sessionId;
       if (mailboxStatusFixture(session, hasFlag("notificationExtraEntry")) === undefined)
         return noMailbox("unknown Session");
@@ -335,28 +335,28 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
       else if (droppedNotificationStreams.has(session)) return UNANSWERED;
       else droppedNotificationStreams.add(session);
       return liveRpcWatch(
-        SessionDispatcher.method.watchMailboxStatus,
+        SessionDispatcherService.method.watchMailboxStatus,
         unavailable ? [] : mailboxStatusFrames(session, hasFlag("notificationExtraEntry")),
         () => mailboxStatusFrames(session, hasFlag("notificationExtraEntry")),
         signal,
         drop
       );
     }),
-    rpcRoute(SessionDispatcher.method.followMailbox, (input, signal) => {
+    rpcRoute(SessionDispatcherService.method.followMailbox, (input, signal) => {
       const session = input.sessionId;
       if (mailboxStatusFixture(session, hasFlag("notificationExtraEntry")) === undefined)
         return noMailbox("unknown Session");
       const unavailable = hasFlag("notificationStatusUnavailable");
       const after = input.afterCursor;
       return liveRpcWatch(
-        SessionDispatcher.method.followMailbox,
+        SessionDispatcherService.method.followMailbox,
         unavailable ? [] : mailboxEntryFrames(session, after, hasFlag("notificationExtraEntry")),
         () => mailboxEntryFrames(session, after, hasFlag("notificationExtraEntry")),
         signal,
         unavailable
       );
     }),
-    rpcRoute(SessionDispatcher.method.watchSubscriptions, (input, signal) => {
+    rpcRoute(SessionDispatcherService.method.watchSubscriptions, (input, signal) => {
       if (hasFlag("authoredThreads"))
         return rpcWatch(
           [
@@ -369,7 +369,7 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
                 },
               },
             },
-            create(SessionDispatcher.method.watchSubscriptions.output, {
+            create(SessionDispatcherService.method.watchSubscriptions.output, {
               frame: { case: "caughtUp" as const, value: {} },
             }),
           ],
@@ -381,7 +381,11 @@ export function notificationRoutes(hasFlag: (flag: NotificationFixtureFlag) => b
       return rpcWatch(
         input.afterVersion === 0n
           ? frames
-          : [create(SessionDispatcher.method.watchSubscriptions.output, { frame: { case: "caughtUp", value: {} } })],
+          : [
+              create(SessionDispatcherService.method.watchSubscriptions.output, {
+                frame: { case: "caughtUp", value: {} },
+              }),
+            ],
         signal
       );
     }),

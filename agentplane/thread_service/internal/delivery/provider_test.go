@@ -26,7 +26,7 @@ var database *pgtest.Database
 func TestMain(m *testing.M) { os.Exit(pgtest.RunIntegrationTests(m.Run, migrations.Up, &database)) }
 
 type receiver struct {
-	pb.SessionDispatcherClient
+	pb.SessionDispatcherServiceClient
 	seen []*pb.DeliverProviderObservationRequest
 }
 

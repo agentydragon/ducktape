@@ -79,7 +79,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, &Service{
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, &Service{
 		Store: queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
 		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("sampler.example:8080")},
@@ -91,7 +91,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	client := dispatcherpb.NewSessionDispatcherClient(connection)
+	client := dispatcherpb.NewSessionDispatcherServiceClient(connection)
 	requestID, executionID := uuid.NewString(), uuid.NewString()
 	actingFor := func(identity *identitypb.Identity) context.Context {
 		t.Helper()

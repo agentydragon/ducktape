@@ -1,5 +1,5 @@
 import { HistoryService } from "../../../history_service/api/history_service_pb";
-import { SessionDispatcher } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { SessionDispatcherService } from "../../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import type { ThreadView } from "../client";
 import { rpcWatchRoute, type ServedRpcWatch } from "../../testing/rpc_watch";
 import type { RpcRoute } from "../../testing/connect_fetch";
@@ -7,7 +7,7 @@ import { maskSessionSummary } from "./session_summary_mask";
 
 export interface ThreadListWatchRoutes {
   routes: RpcRoute[];
-  sessions: ServedRpcWatch<typeof SessionDispatcher.method.watchSessions>[];
+  sessions: ServedRpcWatch<typeof SessionDispatcherService.method.watchSessions>[];
   summaries: ServedRpcWatch<typeof HistoryService.method.watchSessionSummaries>[];
 }
 
@@ -19,7 +19,7 @@ export function threadListWatchRoutes(
     historical?: () => readonly ThreadView[];
   } = {}
 ): ThreadListWatchRoutes {
-  const sessions = rpcWatchRoute(SessionDispatcher.method.watchSessions, (watch) => {
+  const sessions = rpcWatchRoute(SessionDispatcherService.method.watchSessions, (watch) => {
     for (const [index, thread] of (sources.sessions ?? threads)().entries()) {
       if (thread.session)
         watch.send({
@@ -29,7 +29,7 @@ export function threadListWatchRoutes(
     }
     watch.send({ frame: { case: "caughtUp", value: {} }, resumeToken: "test-snapshot-token" });
   });
-  const historical = rpcWatchRoute(SessionDispatcher.method.watchHistoricalThreads, (watch) => {
+  const historical = rpcWatchRoute(SessionDispatcherService.method.watchHistoricalThreads, (watch) => {
     for (const thread of (sources.historical ?? threads)()) {
       if (!thread.historical) continue;
       watch.send({

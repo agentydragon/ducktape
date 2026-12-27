@@ -644,7 +644,10 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 storage_class=storage_class,
                 capacity_bytes=10 << 30,
             )
-            volume: environment_service_pb2.Volume = await environment.unary(environment.stub.CreateVolume, request)
+            created: environment_service_pb2.CreateVolumeResponse = await environment.unary(
+                environment.stub.CreateVolume, request
+            )
+            volume = created.volume
             assert volume.claim_uid
             return volume
 
@@ -654,9 +657,10 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
 
         async def check_reservation(uid: str) -> None:
             for volume in (state, workspace):
-                observed: environment_service_pb2.Volume = await environment.unary(
+                read: environment_service_pb2.GetVolumeResponse = await environment.unary(
                     environment.stub.GetVolume, environment_service_pb2.GetVolumeRequest(uid=volume.request.uid)
                 )
+                observed = read.volume
                 assert observed.environment_uid == uid
                 assert observed.claim_uid == volume.claim_uid
                 pvc = await cluster.get_object("pvc", volume.claim_name)

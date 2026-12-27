@@ -13,11 +13,11 @@ _SERVICES = {
     "web-push": "agentplane.action_service.WebPushService",
     "connections": "agentplane.mcp_edge.ConnectionService",
     "environments": "agentplane.environments.v1.EnvironmentService",
-    "dispatcher": "agentplane.runner_gateway.dispatcher.SessionDispatcher",
+    "dispatcher": "agentplane.runner_gateway.dispatcher.SessionDispatcherService",
     "history": "agentplane.history_service.HistoryService",
     "threads": "agentplane.thread_service.api.threads.ThreadService",
     "policy": "agentplane.policy.v1.PolicyService",
-    "egress": "agentplane.egress.EgressAdmin",
+    "egress": "agentplane.egress.EgressAdminService",
 }
 
 

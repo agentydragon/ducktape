@@ -13,7 +13,7 @@ import (
 )
 
 type unhealthyControl struct {
-	controlpb.UnimplementedCompanionControlServer
+	controlpb.UnimplementedCompanionControlServiceServer
 	behavior string
 	called   chan struct{}
 }
@@ -39,7 +39,7 @@ func TestHealthUnavailable(t *testing.T) {
 				}
 				server := grpc.NewServer()
 				called = make(chan struct{}, 1)
-				controlpb.RegisterCompanionControlServer(server, &unhealthyControl{behavior: behavior, called: called})
+				controlpb.RegisterCompanionControlServiceServer(server, &unhealthyControl{behavior: behavior, called: called})
 				go func() { _ = server.Serve(listener) }()
 				defer server.Stop()
 			}

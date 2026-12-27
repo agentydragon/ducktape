@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
-import { EgressAdmin, Decision_Outcome } from "../../egress/api/egress_admin_pb";
+import { EgressAdminService, Decision_Outcome } from "../../egress/api/egress_admin_pb";
 import { EgressLog } from "./egress";
 
 afterEach(() => {
@@ -33,7 +33,7 @@ const LATE = {
 };
 
 function mount() {
-  const { served } = stubRpcWatchFetch(EgressAdmin.method.watchDecisions);
+  const { served } = stubRpcWatchFetch(EgressAdminService.method.watchDecisions);
   const container = document.createElement("div");
   const root = createRoot(container);
   const render = (uid: string) =>

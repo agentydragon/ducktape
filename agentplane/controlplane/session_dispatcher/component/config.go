@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -49,6 +50,25 @@ func LoadConfig() (Config, error) {
 	return c, nil
 }
 
+// CLEANUP(added 2026-12-27): Remove once control_plane_workload.py names SessionDispatcherService
+//
+//	methods in dispatcher_service_delegation and the staging sessions image serves that name.
+//
+// delegatedMethods reads methods named under SessionDispatcher, the service's name before it took the
+// Service suffix, as the same methods of SessionDispatcherService. The staging settings keep the old
+// names until this image is pinned, because an older image refuses methods it does not serve.
+func delegatedMethods(methods []string) []string {
+	const formerPrefix = "/agentplane.runner_gateway.dispatcher.SessionDispatcher/"
+	resolved := make([]string, 0, len(methods))
+	for _, method := range methods {
+		if name, ok := strings.CutPrefix(method, formerPrefix); ok {
+			method = "/" + dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName + "/" + name
+		}
+		resolved = append(resolved, method)
+	}
+	return resolved
+}
+
 // validate checks what config.proto cannot express: SPIFFE caller grammar, the delegation method table, the
 // PolicyService peer and the database URL. Its errors never echo the database URL.
 func (c Config) validate() error {
@@ -61,9 +81,9 @@ func (c Config) validate() error {
 			return fmt.Errorf("dispatcher_service_delegation: %w", err)
 		}
 		dispatcherMethods := dispatcher.Methods(auth.Rule{})
-		for _, method := range d.GetMethods() {
+		for _, method := range delegatedMethods(d.GetMethods()) {
 			if _, ok := dispatcherMethods[method]; !ok {
-				return fmt.Errorf("dispatcher_service_delegation method %q must belong to SessionDispatcher", method)
+				return fmt.Errorf("dispatcher_service_delegation method %q must belong to SessionDispatcherService", method)
 			}
 		}
 	}

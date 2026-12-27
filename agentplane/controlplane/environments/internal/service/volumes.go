@@ -51,7 +51,7 @@ func volumeUID(raw string) (uuid.UUID, error) {
 	return id, nil
 }
 
-func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (*pb.Volume, error) {
+func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (*pb.CreateVolumeResponse, error) {
 	if err := s.volumeManager(ctx); err != nil {
 		return nil, err
 	}
@@ -86,10 +86,14 @@ func (s *Service) CreateVolume(ctx context.Context, r *pb.CreateVolumeRequest) (
 		}
 		return nil, status.Error(codes.Unavailable, "PVC provisioning unconfirmed; retry with the same volume UID")
 	}
-	return s.readVolume(ctx, id)
+	volume, err := s.readVolume(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.CreateVolumeResponse{Volume: volume}, nil
 }
 
-func (s *Service) GetVolume(ctx context.Context, r *pb.GetVolumeRequest) (*pb.Volume, error) {
+func (s *Service) GetVolume(ctx context.Context, r *pb.GetVolumeRequest) (*pb.GetVolumeResponse, error) {
 	if err := s.volumeManager(ctx); err != nil {
 		return nil, err
 	}
@@ -97,7 +101,11 @@ func (s *Service) GetVolume(ctx context.Context, r *pb.GetVolumeRequest) (*pb.Vo
 	if err != nil {
 		return nil, err
 	}
-	return s.readVolume(ctx, id)
+	volume, err := s.readVolume(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &pb.GetVolumeResponse{Volume: volume}, nil
 }
 
 func (s *Service) readVolume(ctx context.Context, id uuid.UUID) (*pb.Volume, error) {

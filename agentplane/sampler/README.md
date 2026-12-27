@@ -44,7 +44,7 @@ protocol and export contracts remain in `api`, `protocol`, `providers` and `hist
 is no Go implementation package at the service root.
 
 The [HarnessHost API](../harness_host/harness_host.proto) and
-[SamplerAdmin API](api/sampler_admin.proto) are usable without the integration app.
+[SamplerAdminService API](api/sampler_admin.proto) are usable without the integration app.
 `service_callers` grants the lifecycle and command API. `admin_service_callers` separately grants
 `Compact` and `RecoverSession`. Both use the same mTLS listener and retain the exact caller SPIFFE ID
 for Session ownership. Use HarnessHost for current status and History for exported evidence.

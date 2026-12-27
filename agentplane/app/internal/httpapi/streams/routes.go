@@ -39,7 +39,7 @@ type ConnectProcedure struct {
 }
 
 type EnvironmentInventory interface {
-	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
+	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error)
 }
 
 type Federator interface {
@@ -260,11 +260,12 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 		return
 	}
 	defer cancel()
-	environment, err := r.deps.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
+	read, err := r.deps.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
 	if err != nil {
 		environmentHTTPErrorToRaw(w, err)
 		return
 	}
+	environment := read.GetEnvironment()
 	if environment.GetUid() != uid || environment.GetName() == "" {
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment identity is incomplete or mismatched")
 		return

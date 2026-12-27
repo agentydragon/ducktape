@@ -22,7 +22,7 @@ func reconcile(ctx context.Context, s *Provider, c *watchClient) error {
 }
 
 type watchClient struct {
-	pb.SessionDispatcherClient
+	pb.SessionDispatcherServiceClient
 	watch     *pb.ProviderSubscription
 	decisions []*pb.DecideProviderSubscriptionRequest
 	loseReply bool
@@ -83,7 +83,7 @@ func TestGitHubAuthorizationBeforeDecision(t *testing.T) {
 }
 
 type receiptClient struct {
-	pb.SessionDispatcherClient
+	pb.SessionDispatcherServiceClient
 	outcome  pb.ProviderDelivery_Outcome
 	observed *pb.DeliverProviderObservationRequest
 }

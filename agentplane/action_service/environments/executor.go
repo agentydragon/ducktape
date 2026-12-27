@@ -83,12 +83,13 @@ func Descriptor(ctx context.Context, p serviceexec.SelectedPeers, target contrac
 	if err != nil {
 		return nil, serviceexec.ReadFailure("Environment Service", err)
 	}
+	descriptor := response.GetEnvironment()
 	if p.Service || target.Name != "" {
-		if response.GetName() == "" || target.Name != "" && response.GetName() != target.Name || response.GetUid() != target.UID {
+		if descriptor.GetName() == "" || target.Name != "" && descriptor.GetName() != target.Name || descriptor.GetUid() != target.UID {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
 		}
 	}
-	return response, nil
+	return descriptor, nil
 }
 
 func (e *executor) getEnvironment(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {

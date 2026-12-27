@@ -21,7 +21,7 @@ import (
 
 // Service projects the admitted caller's effective egress rules.
 type Service struct {
-	egressrulespb.UnimplementedEgressRulesServer
+	egressrulespb.UnimplementedEgressRulesServiceServer
 	index *policy.Index
 }
 

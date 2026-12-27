@@ -69,7 +69,7 @@ class ThreadHTTP:
             if summary.status_code == httpx.codes.NOT_FOUND:
                 continue
             summary.raise_for_status()
-            history_sandbox = summary.json().get("environmentName")
+            history_sandbox = summary.json()["summary"].get("environmentName")
             if sandbox is None or history_sandbox == sandbox:
                 threads.append(metadata)
         return threads

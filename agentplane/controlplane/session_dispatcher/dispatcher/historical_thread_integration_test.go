@@ -36,10 +36,10 @@ func TestHistoricalThreadLifecycle(t *testing.T) {
 	methods := Methods(rule)
 	maps.Copy(methods, AdmissionMethods(appOnly, appOnly))
 	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, peertls.AppURI, peertls.GitHubObserverURI)
-	app := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.AppURI))
-	other := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.GitHubObserverURI))
+	app := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(conn, peertls.AppURI))
+	other := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(conn, peertls.GitHubObserverURI))
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	id := "00000000-0000-4000-8000-000000000001"

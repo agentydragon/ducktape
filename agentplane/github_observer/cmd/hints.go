@@ -14,7 +14,7 @@ import (
 )
 
 type hintServer struct {
-	readspb.UnimplementedGitHubHintsServer
+	readspb.UnimplementedGitHubHintsServiceServer
 	state *githubstate.State
 	appID int64
 }

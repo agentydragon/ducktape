@@ -35,11 +35,12 @@ class ControllerSite(EnvironmentSite):
 
     async def find(self, name: str) -> pb.EnvironmentDescriptor | None:
         try:
-            return await self.service.GetEnvironmentByName(pb.GetEnvironmentByNameRequest(name=name), timeout=10)
+            response = await self.service.GetEnvironmentByName(pb.GetEnvironmentByNameRequest(name=name), timeout=10)
         except grpc.aio.AioRpcError as exc:
             if exc.code() != grpc.StatusCode.NOT_FOUND:
                 raise
             return None
+        return response.environment
 
     async def create(self, name: str, identity_uid: str) -> pb.CreateEnvironmentResponse:
         return await self.service.CreateEnvironment(

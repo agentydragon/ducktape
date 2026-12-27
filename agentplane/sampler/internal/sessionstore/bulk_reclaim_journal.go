@@ -93,7 +93,7 @@ func (s *Store) PreviewJournalPrefix(ctx context.Context, historyDB *sql.DB, id 
 // ReclaimJournalRange applies one reviewed interval (after, through]. Each
 // page commits separately. On error the result covers confirmed commits only.
 // An ambiguous commit requires a new preview, never a blind retry.
-func (s *Store) ReclaimJournalRange(ctx context.Context, client ingresspb.SamplerJournalRetentionClient, id string, after, through uint64, o JournalBulkOptions) (JournalReclaimResult, error) {
+func (s *Store) ReclaimJournalRange(ctx context.Context, client ingresspb.SamplerJournalRetentionServiceClient, id string, after, through uint64, o JournalBulkOptions) (JournalReclaimResult, error) {
 	result := JournalReclaimResult{Through: after}
 	if err := o.validate(id); err != nil {
 		return result, err

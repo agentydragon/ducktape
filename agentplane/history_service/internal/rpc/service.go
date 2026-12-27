@@ -164,8 +164,12 @@ func (s *Service) ReadSessionObservations(ctx context.Context, request *historyp
 	return serve(ctx, s, request, (*reads.Reader).ReadSessionObservations)
 }
 
-func (s *Service) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
-	return serve(ctx, s, request, (*reads.Reader).GetSessionSummary)
+func (s *Service) GetSessionSummary(ctx context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.GetSessionSummaryResponse, error) {
+	summary, err := serve(ctx, s, request, (*reads.Reader).GetSessionSummary)
+	if err != nil {
+		return nil, err
+	}
+	return &historypb.GetSessionSummaryResponse{Summary: summary}, nil
 }
 
 func (s *Service) BatchGetSessionSummaries(ctx context.Context, request *historypb.BatchGetSessionSummariesRequest) (*historypb.BatchGetSessionSummariesResponse, error) {

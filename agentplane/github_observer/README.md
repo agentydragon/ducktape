@@ -16,7 +16,7 @@ failures. Both providers require a Dispatcher with streaming support.
 
 ## Reads for Actions
 
-The [GitHubReads RPC](api/reads.proto) admits only the Actions service SVID. For
+The [GitHubReadsService RPC](api/reads.proto) admits only the Actions service SVID. For
 `github_public_repository`, Observer asks GitHub anonymously. Concurrent requests for the same
 repository share one in-flight lookup. Each later decision requires fresh evidence. A missing
 peer, timeout, redirect or rate limit leaves the rule unmatched. No installation permissions
@@ -63,7 +63,7 @@ preparation tokens alone cannot answer those questions. Execution stays in Actio
 
 ### Watch snapshots and anonymous quota
 
-Actions can call GitHubObservations with a live watch ID. Observer validates the installation
+Actions can call GitHubObservationsService with a live watch ID. Observer validates the installation
 generation and access deadline and returns the last branch or PR observation. Check runs,
 commit statuses and reviews have independent freshness timestamps. Recheck preconditions
 at execution time; never authorize a mutation from a watch snapshot.
@@ -92,7 +92,7 @@ Serving needs a PostgreSQL database and a Dispatcher endpoint with client TLS. V
 subscription through a newly opened harness after rollout.
 
 The service logs JSON to stderr. `request_timeout` (default 15s) bounds backend work.
-The TLS listener (`rpc.listen_address`) serves `grpc.health.v1` and the Actions-only [`GitHubReads`, `GitHubObservations` and `GitHubHints`](api/reads.proto).
+The TLS listener (`rpc.listen_address`) serves `grpc.health.v1` and the Actions-only [`GitHubReadsService`, `GitHubObservationsService` and `GitHubHintsService`](api/reads.proto).
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.
 The App reads [subscription diagnostics](../subscriptions/docs/api.md#session-subscription-diagnostics) from Dispatcher.
 Health probes need no bearer. Service `""` reports readiness (the LISTEN connection and a database

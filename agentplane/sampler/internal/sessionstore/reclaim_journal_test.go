@@ -21,7 +21,7 @@ import (
 )
 
 type reclaimHistory struct {
-	ingresspb.SamplerJournalRetentionClient
+	ingresspb.SamplerJournalRetentionServiceClient
 	storeID     uuid.UUID
 	lastCursor  uint64
 	protected   uint64

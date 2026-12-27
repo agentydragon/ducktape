@@ -20,8 +20,8 @@ const deliveryStatePrefix = "DELIVERY_STATE_"
 const mailboxWaitPrefix = "MAILBOX_NOTICE_WAIT_"
 
 // mailboxCall runs a command against the Session Dispatcher, which owns every Session's mailbox.
-func (a *commands) mailboxCall(run func(context.Context, dispatcherpb.SessionDispatcherClient, []string) error) func(*cobra.Command, []string) error {
-	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherClient, run)
+func (a *commands) mailboxCall(run func(context.Context, dispatcherpb.SessionDispatcherServiceClient, []string) error) func(*cobra.Command, []string) error {
+	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherServiceClient, run)
 }
 
 func (a *commands) inboxCommand() *cobra.Command {
@@ -34,10 +34,10 @@ func (a *commands) getInboxCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get SESSION_ID",
 		Short: "Show one Session inbox",
-		Long: `SessionDispatcher.GetMailboxStatus. Reports the inbox's cursors, the latest notice and its delivery
+		Long: `SessionDispatcherService.GetMailboxStatus. Reports the inbox's cursors, the latest notice and its delivery
 state, and why the next notice has not been sent. Exit 5 when you may not read that Session's inbox.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			response, err := svc.GetMailboxStatus(ctx, &dispatcherpb.GetMailboxStatusRequest{SessionId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -53,12 +53,12 @@ func (a *commands) readInboxCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "read SESSION_ID [--after CURSOR] [--limit N]",
 		Short: "Read one page of inbox entries",
-		Long: `SessionDispatcher.ReadMailbox. Reads are non-destructive and return one contiguous page.
+		Long: `SessionDispatcherService.ReadMailbox. Reads are non-destructive and return one contiguous page.
 Continue after the last returned entry's cursor. Text output prints each entry with its stored content
 as given, event payloads and message bodies quoted; --json prints the full response. At most 100
 entries per page.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			if after < 0 {
 				return invocation.UsageFailure("--after must not be negative")
 			}
@@ -82,7 +82,7 @@ func (a *commands) ackInboxCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "ack SESSION_ID --through CURSOR",
 		Short: "Acknowledge a handled inbox prefix",
-		Long: `SessionDispatcher.AcknowledgeMailbox. Acknowledgement covers every entry through the cursor. Read and
+		Long: `SessionDispatcherService.AcknowledgeMailbox. Acknowledgement covers every entry through the cursor. Read and
 handle the whole contiguous prefix first. The cursor never moves backwards, and one beyond the inbox's last
 entry is refused.`,
 		Args: cobra.ExactArgs(1),
@@ -95,7 +95,7 @@ entry is refused.`,
 			}
 			return nil
 		},
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			response, err := svc.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{SessionId: args[0], ThroughCursor: through})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -202,7 +202,7 @@ func (a *commands) sendCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "send SESSION_ID {--body TEXT | --body-file FILE} [--from-session ID] [--key KEY]",
 		Short: "Message another Session",
-		Long: `SessionDispatcher.AppendMailboxMessage: puts the text in the inbox of that Session, which notices it like
+		Long: `SessionDispatcherService.AppendMailboxMessage: puts the text in the inbox of that Session, which notices it like
 any entry. Your own Identity's Sessions take messages without a grant; for any other Session a
 session_inbox_access rule bound to your Identity must allow send_message to its Sandbox, else exit 1
 (PERMISSION_DENIED). The text is sent as given, from --body or --body-file (- reads stdin). --from-session is
@@ -215,7 +215,7 @@ already accepted. The key with another message exits 4. Exit 5 when there is no 
 reach it. Exit 3 is UNAVAILABLE (retry with the key) or RESOURCE_EXHAUSTED (too many of your messages there
 await acknowledgement: wait, do not send more).`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			message := &dispatcherpb.MailboxMessage{IdempotencyKey: key, Body: body}
 			if bodyFile != "" {
 				text, err := a.ReadFile("--body-file", bodyFile)
@@ -272,12 +272,12 @@ func (a *commands) messageCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "message ID",
 		Short: "Follow a message you sent",
-		Long: `SessionDispatcher.GetMailboxMessage: whether a notice named it to the recipient (covered) and whether the
+		Long: `SessionDispatcherService.GetMailboxMessage: whether a notice named it to the recipient (covered) and whether the
 recipient acknowledged its inbox through it (acknowledged). The facts are independent, and neither says the
 recipient did what you asked. Exit 5 for an unknown ID or a message another Identity sent; it never means the
 message was not delivered.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			response, err := svc.GetMailboxMessage(ctx, &dispatcherpb.GetMailboxMessageRequest{MessageId: args[0]})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)

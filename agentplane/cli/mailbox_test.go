@@ -22,7 +22,7 @@ var mailboxTime = time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC)
 // mailboxServer is the Session Dispatcher's mailbox API with canned answers. The CLI reaches it directly over
 // gRPC, so its typed requests and status codes are what the Dispatcher would see.
 type mailboxServer struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 
 	status func(*dispatcherpb.GetMailboxStatusRequest) (*dispatcherpb.MailboxStatus, error)
 	read   func(*dispatcherpb.ReadMailboxRequest) (*dispatcherpb.ReadMailboxResponse, error)
@@ -62,7 +62,7 @@ func (s *mailboxServer) GetMailboxMessage(_ context.Context, request *dispatcher
 func serveMailbox(t *testing.T, servicer *mailboxServer) map[string]string {
 	t.Helper()
 	server := servicer.newServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, servicer)
 	return map[string]string{"AGENTPLANE_SESSIONS_URL": "http://" + grpcserver.Serve(t, server), "AGENTPLANE_SESSION_ID": "test-session"}
 }
 

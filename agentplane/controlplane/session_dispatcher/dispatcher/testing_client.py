@@ -21,8 +21,8 @@ class SessionDispatcherClient:
     """Keep transport concerns beside the generated stub, not RPC business logic."""
 
     def __init__(self, channel: grpc.aio.Channel, *, request_timeout_s: float) -> None:
-        self.stub: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub = (
-            session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
+        self.stub: session_dispatcher_pb2_grpc.SessionDispatcherServiceAsyncStub = (
+            session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
         )
         self.request_timeout_s = request_timeout_s
 

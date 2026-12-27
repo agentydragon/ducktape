@@ -67,7 +67,7 @@ func (c *queueRecoveryCatalog) EnvironmentExists(ctx context.Context, key Enviro
 	return live && environment.UID == key.UID, err
 }
 
-func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog EnvironmentCatalog, runtime SessionDelivery) (dispatcherpb.SessionDispatcherClient, func()) {
+func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog EnvironmentCatalog, runtime SessionDelivery) (dispatcherpb.SessionDispatcherServiceClient, func()) {
 	t.Helper()
 	queue := store.NewIsolatedStoreForTest(postgres.Open(t, databaseURL), 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel, store.SessionNotifyChannel)
@@ -83,7 +83,7 @@ func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog Environ
 	var server *grpc.Server
 	connections := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(s *grpc.Server) {
 		server = s
-		dispatcherpb.RegisterSessionDispatcherServer(s, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(s, service)
 	}, peertls.AppURI)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -98,7 +98,7 @@ func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog Environ
 	})
 	t.Cleanup(stop)
 	channeltest.ClosedWithin(t, 10*time.Second, worker.Ready, "Dispatcher worker ready")
-	return dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connections, peertls.AppURI)), stop
+	return dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connections, peertls.AppURI)), stop
 }
 
 func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
@@ -115,7 +115,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 
 	identity := testExecutionIdentity()
 	sessionID, commandID := uuid.NewString(), uuid.NewString()
-	create := func(client dispatcherpb.SessionDispatcherClient, id string) *dispatcherpb.Session {
+	create := func(client dispatcherpb.SessionDispatcherServiceClient, id string) *dispatcherpb.Session {
 		t.Helper()
 		opened, err := client.CreateSession(ctx, nativeCreateRequest(id, environment.Name, environment.UID, identity))
 		if err != nil || opened.GetSession().GetStatus().GetMaterialization() != store.SessionWaitingState {
@@ -123,7 +123,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 		}
 		return opened.GetSession()
 	}
-	enqueue := func(client dispatcherpb.SessionDispatcherClient, session, command string) *dispatcherpb.Dispatch {
+	enqueue := func(client dispatcherpb.SessionDispatcherServiceClient, session, command string) *dispatcherpb.Dispatch {
 		t.Helper()
 		receipt, err := client.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
 			SessionId: session, CommandId: command, Effort: "low",
@@ -203,7 +203,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	create(peer, deletionSession)
 	queuedForDeletion := enqueue(peer, deletionSession, deletionCommand)
 	replacement, _ := startQueueRecoveryReplica(t, databaseURL, catalog, runtime)
-	watches := []dispatcherpb.SessionDispatcher_WatchDispatchesClient{
+	watches := []dispatcherpb.SessionDispatcherService_WatchDispatchesClient{
 		watchQueuedDispatch(t, ctx, peer, deletionSession, deletionCommand),
 		watchQueuedDispatch(t, ctx, replacement, deletionSession, deletionCommand),
 	}
@@ -254,7 +254,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	}
 }
 
-func watchQueuedDispatch(t *testing.T, ctx context.Context, client dispatcherpb.SessionDispatcherClient, session, command string) dispatcherpb.SessionDispatcher_WatchDispatchesClient {
+func watchQueuedDispatch(t *testing.T, ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, session, command string) dispatcherpb.SessionDispatcherService_WatchDispatchesClient {
 	t.Helper()
 	watch, err := client.WatchDispatches(ctx, &dispatcherpb.WatchDispatchesRequest{Filter: testSessionDispatchFilter(session, command)})
 	if err != nil {
@@ -271,7 +271,7 @@ func watchQueuedDispatch(t *testing.T, ctx context.Context, client dispatcherpb.
 	return watch
 }
 
-func watchDispatchState(t *testing.T, watch dispatcherpb.SessionDispatcher_WatchDispatchesClient, command string, want dispatcherpb.DeliveryState) *dispatcherpb.Dispatch {
+func watchDispatchState(t *testing.T, watch dispatcherpb.SessionDispatcherService_WatchDispatchesClient, command string, want dispatcherpb.DeliveryState) *dispatcherpb.Dispatch {
 	t.Helper()
 	for {
 		frame, err := watch.Recv()

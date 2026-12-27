@@ -22,7 +22,7 @@ use the egress sidecar's platform routes. The Sandbox's identity reaches its run
 through the Sandbox's launch ConfigMap (a Pod mounts it, a VM gets it as a disk). Session launch
 defaults live in the app's preset catalog and are resolved before an opening reaches the Dispatcher.
 Deletion first has the runner seal every
-Session: the controller calls `GatewayLifecycle.Quiesce` through the Runtime Gateway and sets the
+Session: the controller calls `GatewayLifecycleService.Quiesce` through the Runtime Gateway and sets the
 `Quiesced` condition. Suspension seals the same way before the Pod stops, recorded as
 `status.quiescedIncarnation`. The controller uses `lifecycle_gateway_target` with the client certificate
 from `runner_gateway_tls`.

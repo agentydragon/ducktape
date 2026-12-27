@@ -17,7 +17,7 @@ import (
 )
 
 type Server struct {
-	readspb.UnimplementedGitHubObservationsServer
+	readspb.UnimplementedGitHubObservationsServiceServer
 	DB     *sql.DB
 	AppID  int64
 	MaxAge time.Duration

@@ -1,15 +1,15 @@
 import { Code, ConnectError, type CallOptions, type Client } from "@connectrpc/connect";
 
 import {
-  SessionDispatcher,
+  SessionDispatcherService,
   type WatchHistoricalThreadsResponse,
   type WatchSessionsResponse,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { binaryClient, followConnect } from "./connect";
 import type { FrameHandlers } from "./stream_reader";
 
-export const sessionDispatcherClient: Client<typeof SessionDispatcher> = binaryClient(
-  SessionDispatcher,
+export const sessionDispatcherClient: Client<typeof SessionDispatcherService> = binaryClient(
+  SessionDispatcherService,
   "/upstream/dispatcher"
 );
 

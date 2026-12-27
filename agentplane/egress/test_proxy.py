@@ -823,7 +823,7 @@ async def test_rules_grpc_resolves_its_own_svid_and_returns_the_credential_descr
     async with grpc.aio.secure_channel(
         f"localhost:{egress.replica.admin_listener.port}", rules_credentials(egress, egress.client_certificate)
     ) as channel:
-        client = egress_rules_pb2_grpc.EgressRulesStub(channel)
+        client = egress_rules_pb2_grpc.EgressRulesServiceStub(channel)
         request = egress_rules_pb2.GetRulesRequest()
         response = await client.GetRules(
             request, metadata=(("x-agentplane-subject", f"{SANDBOX_NAMESPACE}/{ENVIRONMENT_B}"),), timeout=5
@@ -858,7 +858,7 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
         ),
         platform_routes={
             "rules": PlatformRoute(
-                service_prefixes=["/agentplane.egress.EgressRules/"],
+                service_prefixes=["/agentplane.egress.EgressRulesService/"],
                 upstream=f"localhost:{egress.replica.admin_listener.port}",
                 transport=RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=EGRESS_PROXY_URI)),
             )
@@ -866,7 +866,7 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
     ) as sidecar:
         listener = sidecar.platform_route_listener
         async with grpc.aio.insecure_channel(f"{listener.host}:{listener.port}") as channel:
-            response = await egress_rules_pb2_grpc.EgressRulesStub(channel).GetRules(
+            response = await egress_rules_pb2_grpc.EgressRulesServiceStub(channel).GetRules(
                 egress_rules_pb2.GetRulesRequest(),
                 metadata=(
                     ("authorization", f"Bearer {caller_token}"),
@@ -897,7 +897,7 @@ async def test_rules_grpc_refuses_forged_and_expired_clients(egress: Egress) -> 
             f"localhost:{egress.replica.admin_listener.port}", rules_credentials(egress, certificate)
         ) as channel:
             with pytest.raises(grpc.aio.AioRpcError) as failure:
-                await egress_rules_pb2_grpc.EgressRulesStub(channel).GetRules(
+                await egress_rules_pb2_grpc.EgressRulesServiceStub(channel).GetRules(
                     egress_rules_pb2.GetRulesRequest(), timeout=5
                 )
             assert failure.value.code() == grpc.StatusCode.UNAVAILABLE

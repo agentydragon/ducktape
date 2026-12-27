@@ -11,7 +11,7 @@ import (
 )
 
 type Server struct {
-	readspb.UnimplementedGitHubReadsServer
+	readspb.UnimplementedGitHubReadsServiceServer
 	Visibility *Visibility
 }
 

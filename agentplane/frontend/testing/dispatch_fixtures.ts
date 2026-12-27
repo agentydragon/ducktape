@@ -4,7 +4,7 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { timestampAgo } from "./clock";
 import { LocalCommands } from "../sessions/local_commands";
 import {
-  SessionDispatcher,
+  SessionDispatcherService,
   DispatchSchema,
   DispatchWorksetSchema,
   DeliveryState,
@@ -37,7 +37,7 @@ const noticeAcknowledgements: Map<
 /** RPC fixtures for command admission and Dispatcher delivery state. */
 export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
   return [
-    rpcRoute(SessionDispatcher.method.batchGetDispatches, (input) => ({
+    rpcRoute(SessionDispatcherService.method.batchGetDispatches, (input) => ({
       results: input.commandIds.map((commandId) => {
         const detail = dispatchDetails.get(commandId);
         if (!detail || detail.sessionId !== input.sessionId)
@@ -51,7 +51,7 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
       }),
     })),
     // These scenes seed browser-local commands with no corresponding stored records.
-    rpcRoute(SessionDispatcher.method.listSessionDispatches, ({ sessionId }) => {
+    rpcRoute(SessionDispatcherService.method.listSessionDispatches, ({ sessionId }) => {
       const dispatches = [...dispatchDetails.values()]
         .filter((row) => row.sessionId === sessionId && String(row.commandId).startsWith("4d396206-"))
         .reverse()
@@ -61,7 +61,7 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
         });
       return { coverage: ListSessionDispatchesResponse_Coverage.RETAINED_DISPATCH_ROWS, dispatches };
     }),
-    rpcRoute(SessionDispatcher.method.getDispatch, (input) => ({
+    rpcRoute(SessionDispatcherService.method.getDispatch, (input) => ({
       dispatch: create(DispatchSchema, { ...COMMAND_TARGET, ...dispatchDetails.get(input.commandId) }),
     })),
     rpcRoute(AppService.method.listCommandNoticeAcknowledgements, (input) => ({
@@ -89,7 +89,7 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
       ]);
       return {};
     }),
-    rpcRoute(SessionDispatcher.method.watchDispatches, (input, signal) => {
+    rpcRoute(SessionDispatcherService.method.watchDispatches, (input, signal) => {
       const worksetId = input.worksetSessionId;
       if (worksetId) {
         return rpcWatch(
@@ -137,10 +137,10 @@ export function commandRoutes(flags: ReadonlySet<string>): RpcRoute[] {
     }),
     // No runner here admits a command, so one the page delivers on load stays unadmitted.
     ...[
-      SessionDispatcher.method.submitInput,
-      SessionDispatcher.method.changeModel,
-      SessionDispatcher.method.changeReasoningEffort,
-      SessionDispatcher.method.interruptTurn,
+      SessionDispatcherService.method.submitInput,
+      SessionDispatcherService.method.changeModel,
+      SessionDispatcherService.method.changeReasoningEffort,
+      SessionDispatcherService.method.interruptTurn,
     ].map((method) =>
       rpcRoute(method, () => {
         if (flags.has("commandAdmissionTimedOut")) {

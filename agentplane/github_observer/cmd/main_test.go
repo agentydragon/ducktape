@@ -130,7 +130,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	db := testDatabase(t)
 	peers := peertlstesting.NewCA(t)
 	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(s *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(s, openingDispatcher{})
+		dispatcherpb.RegisterSessionDispatcherServiceServer(s, openingDispatcher{})
 	})
 
 	c := config{
@@ -286,8 +286,8 @@ func TestOnlyActionsCanRequestVisibilityOrNudge(t *testing.T) {
 	// A malformed target distinguishes reaching the handler from rejection by
 	// the admission interceptor without contacting GitHub.
 	for caller, conn := range service.callers {
-		_, err := readspb.NewGitHubReadsClient(conn).GetRepositoryVisibility(t.Context(), &readspb.GetRepositoryVisibilityRequest{}, grpc.WaitForReady(true))
-		_, hintErr := readspb.NewGitHubHintsClient(conn).Nudge(t.Context(), &readspb.NudgeRequest{})
+		_, err := readspb.NewGitHubReadsServiceClient(conn).GetRepositoryVisibility(t.Context(), &readspb.GetRepositoryVisibilityRequest{}, grpc.WaitForReady(true))
+		_, hintErr := readspb.NewGitHubHintsServiceClient(conn).Nudge(t.Context(), &readspb.NudgeRequest{})
 		for _, err := range []error{err, hintErr} {
 			code := status.Code(err)
 			if caller == "actions" {

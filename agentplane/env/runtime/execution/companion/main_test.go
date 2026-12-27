@@ -23,7 +23,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func startCompanion(t *testing.T, config Config) (context.Context, controlpb.CompanionControlClient, *controlpb.InspectResponse) {
+func startCompanion(t *testing.T, config Config) (context.Context, controlpb.CompanionControlServiceClient, *controlpb.InspectResponse) {
 	t.Helper()
 	supervisor, err := supervision.NewPID1Supervisor()
 	if err != nil {
@@ -50,10 +50,10 @@ func startCompanion(t *testing.T, config Config) (context.Context, controlpb.Com
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	client := controlpb.NewCompanionControlClient(connection)
+	client := controlpb.NewCompanionControlServiceClient(connection)
 	initial := waitForIdle(t, client, "")
 	healthStatus, err := healthpb.NewHealthClient(connection).Check(ctx, &healthpb.HealthCheckRequest{
-		Service: controlpb.CompanionControl_ServiceDesc.ServiceName,
+		Service: controlpb.CompanionControlService_ServiceDesc.ServiceName,
 	})
 	if err != nil || healthStatus.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Fatalf("gRPC health = %+v, %v", healthStatus, err)
@@ -189,7 +189,7 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 			defer connection.Close()
 			leaseCtx, release := context.WithCancel(ctx)
 			defer release()
-			leaseClient := controlpb.NewCompanionControlClient(connection)
+			leaseClient := controlpb.NewCompanionControlServiceClient(connection)
 			stream, err := leaseClient.Claim(leaseCtx, &controlpb.ClaimRequest{
 				Environment: map[string]string{"PATH": "/usr/bin:/bin", "READY_FILE": ready, "EXIT_FILE": exit},
 			})
@@ -239,7 +239,7 @@ func TestClaimStreamOwnsExecutorUntilCanceledOrFenced(t *testing.T) {
 	}
 }
 
-func waitForIdle(t *testing.T, client controlpb.CompanionControlClient, previous string) *controlpb.InspectResponse {
+func waitForIdle(t *testing.T, client controlpb.CompanionControlServiceClient, previous string) *controlpb.InspectResponse {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

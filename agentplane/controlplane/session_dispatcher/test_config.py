@@ -88,7 +88,7 @@ def _delegation() -> Change:
         settings.dispatcher_service_delegation.CopyFrom(
             delegation_pb2.ServiceDelegation(
                 actors=[delegation_pb2.ServiceDelegator(spiffe_id="spiffe://agentplane/actions")],
-                methods=["/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput"],
+                methods=["/agentplane.runner_gateway.dispatcher.SessionDispatcherService/SubmitInput"],
             )
         )
 
