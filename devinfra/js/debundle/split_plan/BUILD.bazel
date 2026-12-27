@@ -45,6 +45,7 @@ lean_library(
     deps = [
         ":bundle",
         ":module_order",
+        "//devinfra/js/debundle/estree:module_request",
     ],
 )
 
@@ -211,7 +212,10 @@ lean_library(
         ":split_plan_consumers",
         "//devinfra/js/debundle/corejs:__pkg__",
     ],
-    deps = [":bundle"],
+    deps = [
+        ":bundle",
+        "//devinfra/js/debundle/estree:module_request",
+    ],
 )
 
 executable_test(

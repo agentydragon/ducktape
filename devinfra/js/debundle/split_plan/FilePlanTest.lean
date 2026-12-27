@@ -11,7 +11,7 @@ def main : IO Unit := do
   let moved : Array UnitSummary := #[{ src := "let x = 1;", defs := ["x"] }]
   let spec : ModuleAssignment :=
     { entry := "entry.mjs", modules := [("entry.mjs", []), ("provider.mjs", [0])] }
-  let aliases := [("first", "x"), ("second", "x")]
+  let aliases := [{ publicName := "first", localName := "x" }, { publicName := "second", localName := "x" }]
   for exports in [[], aliases] do
     let plan := planFile moved exports spec
     let some entry := plan.find spec.entry | throw (IO.userError "missing entry")
@@ -30,10 +30,12 @@ def main : IO Unit := do
   let rows : Array UnitSummary := #[
     { src := "const x = () => z, y = 1;", defs := ["x", "y"], lazy := ["z"] },
     { src := "const z = y;", defs := ["z"], eager := ["y"] }]
-  let plan := planFile rows [("z", "x")] { spec with modules := [("entry.mjs", [1]), ("provider.mjs", [0])] }
+  let plan := planFile rows [{ publicName := "z", localName := "x" }]
+    { spec with modules := [("entry.mjs", [1]), ("provider.mjs", [0])] }
   let some entry := plan.find spec.entry | throw (IO.userError "missing entry")
   unless entry.imports == [("provider.mjs", ["y", "x"])] &&
-      entry.namedExportsFrom rows == [("z$1", "z"), ("z", "x")] do
+      entry.namedExportsFrom rows == [{ publicName := "z$1", localName := "z" },
+        { publicName := "z", localName := "x" }] do
     throw (IO.userError "body reference order or public alias reservation changed")
 
 end

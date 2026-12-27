@@ -74,7 +74,7 @@ def check (target : String) (linked : List String) (files : ESTree.Files)
       let mut b := { b with scripts := name :: b.scripts }
       for req in imports do
         if linked.contains req.source then
-          let edge : LinkedRequest := ⟨name, req.source, req.names.map Prod.fst⟩
+          let edge : LinkedRequest := ⟨name, req.source, req.names.map (·.imported)⟩
           b := { b with requests := edge :: b.requests }
         else
           b ← visit k req.source b

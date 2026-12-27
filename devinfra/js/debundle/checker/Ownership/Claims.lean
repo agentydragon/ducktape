@@ -182,9 +182,9 @@ private def exportPins (files : GraphInput) (file : String) (input : SelectorCan
     return input.modules.map fun m => { m with sourceExports := exports }
   let some (_, source, _) := found | throw { reason := s!"missing source chunk {file}" }
   let mut bindings : Std.HashMap String String := {}
-  for (pub, binding) in source.exports do
-    if bindings.contains pub then throw { reason := s!"{file}: duplicate public export {repr pub}" }
-    bindings := bindings.insert pub binding
+  for export in source.exports do
+    if bindings.contains export.publicName then throw { reason := s!"{file}: duplicate public export {repr export.publicName}" }
+    bindings := bindings.insert export.publicName export.localName
   input.modules.mapM fun m => do
     let members ← m.spec.members.mapM fun member => do
       unless member.binding.byExport do return member

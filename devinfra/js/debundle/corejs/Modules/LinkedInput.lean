@@ -172,7 +172,7 @@ theorem sourceItemOrdinalsPermProjections (items : List SourceItem) :
 
 private inductive ParsedSourceItem where
   | executable (statement : Stmt) (syntaxNode : ESTree.ModuleItem)
-  | localExport (names : List (Name × Name))
+  | localExport (names : List ESTree.ExportBinding)
   | omitted
 
 private def ParsedSourceItem.sourceItem (ordinal : Nat) : ParsedSourceItem → SourceItem
@@ -241,7 +241,7 @@ def numberedSyntax (unit : Nat) : ESTree.ModuleItem → ESTree.Node
 
 private structure Parsed (nodeCount : Nat) where
   imports : List Import
-  exports : List (Name × Name)
+  exports : List ESTree.ExportBinding
   sourceItems : Array ParsedSourceItem
   templates : List TemplateSite
 
@@ -566,8 +566,9 @@ private def namespaceImport (fixed : ESTree.Files) (path : String) (d : ESTree.I
       pure ()
   if exports.isEmpty then
     throw "namespace provider has no named exports"
-  let names := exports.toList.mergeSort.map fun x => (x, s!":namespace:{source}:{localName}:{x}")
-  return (⟨source, names⟩, (localName, names.map Prod.snd))
+  let names := exports.toList.mergeSort.map fun x =>
+    { imported := x, localName := s!":namespace:{source}:{localName}:{x}" : ESTree.ImportBinding }
+  return (⟨source, names⟩, (localName, names.map (·.localName)))
 
 private def namespaceCaptures (captures : List (Name × List Name)) (stmt : Stmt) :
     Except String Stmt := do
@@ -623,7 +624,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
       imports :=
         imports.push (← (ModuleInput.importDecl path d).mapError StructuralRefusal.unclassified)
   let names :=
-    namespaces.toList.map Prod.fst ++ imports.toList.flatMap fun i => i.names.map Prod.snd
+    namespaces.toList.map Prod.fst ++ imports.toList.flatMap fun i => i.names.map (·.localName)
   let declaring := declaringUnits nodes base origins
   let mut exports := #[]
   let mut sourceItems : Array ParsedSourceItem := Array.replicate nodes.size .omitted
@@ -672,7 +673,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
         sourceItems := sourceItems.set! i (.executable s (.statement (.declaration declaration)))
         executables := executables + 1
         for name in names do
-          exports := exports.push (name, name)
+          exports := exports.push { publicName := name, localName := name }
     | .exportDefault d =>
       let unitOrigin ← origin
       let lowered :=
@@ -684,7 +685,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
       templates := templates ++ sites.toArray
       sourceItems := sourceItems.set! i (.executable s j.item)
       executables := executables + 1
-      exports := exports.push ("default", name)
+      exports := exports.push { publicName := "default", localName := name }
     | .exportAll _ =>
       throw (.unclassified s!"statement {i}: unsupported statement ExportAllDeclaration")
     | .statement stmt =>
@@ -838,7 +839,7 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
     let array :=
       Expr.prim (.templateArray true) (.prim (.templateArray false) raw.toList :: cooked.toList)
     body := body.push (regions + body.size, Stmt.decl .const site.binding array)
-  let registry : Module := ⟨provider, [], body.toList, names.map fun name => (name, name)⟩
+  let registry : Module := ⟨provider, [], body.toList, names.map fun name => { publicName := name, localName := name }⟩
   let modules :=
     free.map fun (m, free) =>
       let needs := (free.filter table.contains).eraseDups
@@ -846,7 +847,7 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
       else
         { m with
           imports :=
-            { source := provider, names := needs.map fun name => (name, name) } :: m.imports }
+            { source := provider, names := needs.map fun name => { imported := name, localName := name } } :: m.imports }
   let modules := modules.map fun m =>
     if m.name == p.entry && !m.imports.any (·.source == provider) then
       { m with imports := { source := provider, names := [] } :: m.imports }
@@ -864,15 +865,15 @@ private def scopes (p : Program) : Except String (List (Module × Env)) := do
     | throw "the linked linker could not allocate declaration cells"
   for m in p.modules do
     let locals := (m.scope frames).map Prod.fst
-    unless (locals ++ m.imports.flatMap (fun i => i.names.map Prod.snd)).Nodup do
+    unless (locals ++ m.imports.flatMap (fun i => i.names.map (·.localName))).Nodup do
       throw s!"{m.name}: repeated local or imported binding"
-    unless (m.exports.map Prod.fst).Nodup do
+    unless (m.exports.map (·.publicName)).Nodup do
       throw s!"{m.name}: repeated exported name"
   let linked ← (p.scopes frames p.loaded).mapError explain
   for (m, env) in linked do
-    for (publicName, localName) in m.exports do
-      unless (env.vars.lookup localName).isSome do
-        throw s!"{m.name}: unbound export {publicName}"
+    for binding in m.exports do
+      unless (env.vars.lookup binding.localName).isSome do
+        throw s!"{m.name}: unbound export {binding.publicName}"
   return linked
 
 /-! The one-pass decoded source shape is available before construction-specific
@@ -947,7 +948,7 @@ def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base
 /-- Select the captured member, the conditional writer calling it, and an exported
 sequence-bodied wrapper calling the writer. Selection controls *which* source rows
 to lower. The decoder keeps the original expressions, parameters and scopes. -/
-private def fieldHelperRows? (nodes : Array ESTree.TopLevel) (exports : List (String × String))
+private def fieldHelperRows? (nodes : Array ESTree.TopLevel) (exports : List ESTree.ExportBinding)
     (base : Nat) : Option (Std.HashSet Nat) := do
   let declarations := nodes.zipIdx.filterMap fun (node, i) => do
     let #[{ id := .identifier id, init := some e, .. }] := ESTree.Units.declarators node | none
@@ -964,7 +965,7 @@ private def fieldHelperRows? (nodes : Array ESTree.TopLevel) (exports : List (St
   let (_, _, p) ← declarations.find? fun (name, e, _) =>
     match e with
     | .arrow { body := .expression (.sequence #[.call (.identifier id) _ false, .identifier _]), async := false, .. } =>
-      id.binding == some .module && id.name == writer && exports.any (·.2 == name)
+      id.binding == some .module && id.name == writer && exports.any (·.localName == name)
     | _ => false
   return ({} : Std.HashSet Nat).insertMany [c, w, p]
 

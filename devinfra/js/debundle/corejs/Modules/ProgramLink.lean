@@ -152,6 +152,9 @@ theorem Module.scope_eq_indexedScope : @Module.scope = @Module.indexedScope := b
 
 /-- Follow local export aliases through imports until the declaring module supplies
 the live cell. The specification and compiled linker differ only in scope lookup. -/
+def Module.exportLocal? (m : Module) (name : Name) : Option Name :=
+  (m.exports.map fun binding => (binding.publicName, binding.localName)).lookup name
+
 def Program.resolveImportCellWith (P : Program) (scope : Module → List (Name × Addr)) :
     Nat → String → Name → Except Abort Addr
   | 0, _, _ => .error (.error .syntax "cyclic re-export of an imported binding")
@@ -159,13 +162,12 @@ def Program.resolveImportCellWith (P : Program) (scope : Module → List (Name �
     let some m :=
       P.find source | throw (.unknown "model: an import of a module that is not in the program")
     let some x :=
-      m.exports.lookup name | throw (.error .syntax s!"the module {source} does not export {name}")
+      m.exportLocal? name | throw (.error .syntax s!"the module {source} does not export {name}")
     if let some a := (scope m).lookup x then
       return a
     let request :=
       m.imports.findSome? fun i =>
-        (i.names.find? (fun (_, localName) => localName == x)).map fun (publicName, _) =>
-          (i.source, publicName)
+        (i.names.find? (·.localName == x)).map fun binding => (i.source, binding.imported)
     let some (provider, publicName) :=
       request | throw (.error .syntax s!"the export {name} of {source} is unbound")
     P.resolveImportCellWith scope fuel provider publicName
@@ -184,17 +186,17 @@ def Program.importCell (P : Program) (frames : List (Nat × List (Name × Addr))
 
 theorem Program.importCell_local {P : Program} {frames : List (Nat × List (Name × Addr))}
     {source : String} {name x : Name} {m : Module} {a : Addr} (hmod : P.find source = some m)
-    (hexp : m.exports.lookup name = some x) (hcell : (m.scope frames).lookup x = some a) :
+    (hexp : m.exportLocal? name = some x) (hcell : (m.scope frames).lookup x = some a) :
     P.importCell frames source name = .ok a := by
   simp only [Program.importCell, Program.resolveImportCell, Program.resolveImportCellWith, hmod, hexp, hcell]
   rfl
 
 def Program.importCells (P : Program) (frames : List (Nat × List (Name × Addr))) (source : String) :
-    List (Name × Name) → Except Abort (List (Name × Addr))
+    List ESTree.ImportBinding → Except Abort (List (Name × Addr))
   | [] => pure []
-  | (name, x) :: rest => do
-    let a ← P.importCell frames source name
-    pure ((x, a) :: (← P.importCells frames source rest))
+  | binding :: rest => do
+    let a ← P.importCell frames source binding.imported
+    pure ((binding.localName, a) :: (← P.importCells frames source rest))
 
 /-- The bindings a module's `import`s give it, under their local names. -/
 def Program.imported (P : Program) (frames : List (Nat × List (Name × Addr))) :
@@ -250,18 +252,18 @@ structure Provider where
   imports : List Import
 
 def Provider.ofScope (scope : Module → List (Name × Addr)) (m : Module) : Provider :=
-  ⟨(m.exports.lookup ·), ((scope m).lookup ·), m.imports⟩
+  ⟨(m.exportLocal? ·), ((scope m).lookup ·), m.imports⟩
 
 /-- `Provider.ofScope` with an index for each list. -/
 def Provider.indexed (index : Std.HashMap Nat (List (Name × Addr))) (m : Module) : Provider :=
-  let exports := bindingMap m.exports
+  let exports := bindingMap (m.exports.map fun binding => (binding.publicName, binding.localName))
   let cells := bindingMap (m.scopeIn index)
   ⟨(exports[·]?), (cells[·]?), m.imports⟩
 
 private theorem Provider.indexed_eq (frames : List (Nat × List (Name × Addr))) :
     Provider.indexed (frameIndex frames) = Provider.ofScope (Module.scope frames) := by
   funext m
-  simp only [Provider.indexed, Provider.ofScope, bindingMap_lookup, Module.scope_eq_scopeIn]
+  simp only [Provider.indexed, Provider.ofScope, bindingMap_lookup, Module.scope_eq_scopeIn, Module.exportLocal?]
 
 abbrev Providers := Std.HashMap String Provider
 
@@ -287,8 +289,7 @@ def Providers.resolve (table : Providers) : Nat → String → Name → Except A
       return a
     let request :=
       m.imports.findSome? fun i =>
-        (i.names.find? (fun (_, localName) => localName == x)).map fun (publicName, _) =>
-          (i.source, publicName)
+        (i.names.find? (·.localName == x)).map fun binding => (i.source, binding.imported)
     let some (provider, publicName) :=
       request | throw (.error .syntax s!"the export {name} of {source} is unbound")
     table.resolve fuel provider publicName
@@ -306,11 +307,11 @@ private theorem Program.resolveImportCell_eq (P : Program) (frames : List (Nat �
     | some m => simp only [Option.map_some, Provider.ofScope, ih]
 
 def Providers.importCells (table : Providers) (fuel : Nat) (source : String) :
-    List (Name × Name) → Except Abort (List (Name × Addr))
+    List ESTree.ImportBinding → Except Abort (List (Name × Addr))
   | [] => pure []
-  | (name, x) :: rest => do
-    let a ← table.resolve fuel source name
-    pure ((x, a) :: (← table.importCells fuel source rest))
+  | binding :: rest => do
+    let a ← table.resolve fuel source binding.imported
+    pure ((binding.localName, a) :: (← table.importCells fuel source rest))
 
 def Providers.imported (table : Providers) (fuel : Nat) : List Import → Except Abort (List (Name × Addr))
   | [] => pure []
@@ -340,7 +341,7 @@ private theorem Program.importCells_eq (P : Program) (frames : List (Nat × List
     ∀ names, P.importCells frames source names =
       (P.providers (frameIndex frames)).importCells ((P.modules.map (·.exports.length)).sum + 1) source names
   | [] => rfl
-  | (name, x) :: rest => by
+  | binding :: rest => by
     simp only [Program.importCells, Providers.importCells, Program.importCell,
       Program.resolveImportCell_eq, Program.importCells_eq P frames source rest]
 

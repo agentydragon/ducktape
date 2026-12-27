@@ -175,15 +175,15 @@ def importDecl (importer : String) (d : ESTree.ImportDeclaration) : Except Strin
   let source ← importSource importer d
   let host := SplitPlan.hostModuleName source
   if let (true, #[.namespace l]) := (host, d.specifiers) then
-    return { source, names := [(namespaceExport, ← ESTreeName.identifier l)] }
+    return { source, names := [{ imported := namespaceExport, localName := ← ESTreeName.identifier l }] }
   let names ←
     d.specifiers.toList.mapM fun
       | .named imported l => do
         let imported ← ESTreeName.moduleExportName imported
         if host && imported == namespaceExport then throw "unsupported string export name \"*\" of a host module"
-        return (imported, ← ESTreeName.identifier l)
+        return { imported, localName := ← ESTreeName.identifier l }
       -- `import d from` imports the exported name `default`.
-      | .default l => return ("default", ← ESTreeName.identifier l)
+      | .default l => return { imported := "default", localName := ← ESTreeName.identifier l }
       | .namespace _ => throw "expected a named or default import"
   return { source, names }
 

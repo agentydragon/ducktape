@@ -23,7 +23,7 @@ structure Hoist where
 
 structure Summary where
   imports : List ImportDeclaration
-  exports : List (String × String)
+  exports : List ExportBinding
   decls : List (String × VariableKind)
   funs : List Hoist
   free : List String
@@ -145,7 +145,7 @@ def helperCandidate (program : Program) : Bool :=
 def summarize (program : Program) (writtenImports : List String) : Except String Summary := do
   let some sourceText := program.sourceText | throw "missing source text"
   let mut imports := #[]
-  let mut exports : Array (String × String) := #[]
+  let mut exports : Array ExportBinding := #[]
   let mut scanned : Scan := {}
   for top in program.body do
     match top.item with
@@ -156,10 +156,15 @@ def summarize (program : Program) (writtenImports : List String) : Except String
     | .exportNamed d =>
       if d.source.isSome then throw "unsupported re-export from another module"
       if let some decl := d.declaration then
-        exports := exports ++ (declarationNames decl).map fun name => (name, name)
+        exports := exports ++ (declarationNames decl).map fun name =>
+          { publicName := name, localName := name }
       for spec in d.specifiers do
-        exports := exports.push (← exportName spec.exported, ← exportName spec.local_)
-    | .exportDefault decl => exports := exports.push ("default", ← defaultExport decl)
+        exports := exports.push {
+          publicName := ← exportName spec.exported
+          localName := ← exportName spec.local_ }
+    | .exportDefault decl => exports := exports.push {
+        publicName := "default"
+        localName := ← defaultExport decl }
     | .statement _ => pure ()
     scanned ← scan scanned (.ofModuleItem top.item)
   let free := scanned.usedImports.toList.mergeSort fun a b => !(List.lex (utf16 b) (utf16 a))

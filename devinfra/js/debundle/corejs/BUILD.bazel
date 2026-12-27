@@ -1062,7 +1062,10 @@ lean_library(
     srcs = ["Syntax/Basic.lean"],
     import_prefix = "CoreJS",
     module_system = True,
-    deps = [":value_js_string"],
+    deps = [
+        ":value_js_string",
+        "//devinfra/js/debundle/estree:module_request",
+    ],
 )
 
 lean_library(

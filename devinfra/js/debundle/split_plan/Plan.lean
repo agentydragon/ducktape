@@ -2,6 +2,7 @@ module
 
 public import SplitPlan.Bundle
 public import SplitPlan.ModuleOrder
+public import ESTree.ModuleRequest
 
 @[expose] public section
 
@@ -49,10 +50,10 @@ structure PlannedModule where
   A name is a top-level binding of `src`, under the name it has there and in the bundle. -/
   imports : List (ModName × List Name)
   /-- glue exports, `export { local as public }` each: (public name, local name) -/
-  exports : List (Name × Name)
+  exports : List ESTree.ExportBinding
   /-- Public bindings retained by a file's entry independently of statement ownership.
   Unlike glue exports these may name imports from a moved declaration. -/
-  entryExports : List (Name × Name) := []
+  entryExports : List ESTree.ExportBinding := []
   deriving Repr
 
 structure ModulePlan where
@@ -82,34 +83,34 @@ def PlannedModule.declares (B : UnitSummaries) (m : PlannedModule) (u : Name) : 
 /-- Original exports, whether represented by source statements or held at the file entry. -/
 def PlannedModule.publishedFrom (arr : Array UnitSummary) (m : PlannedModule) : List (Name × Option Name) :=
   (m.stmts.flatMap fun i => (arr.getD i default).exports) ++
-    m.entryExports.map fun (pub, loc) => (pub, some loc)
+    m.entryExports.map fun e => (e.publicName, some e.localName)
 
 def PlannedModule.published (B : UnitSummaries) (m : PlannedModule) : List (Name × Option Name) :=
   m.publishedFrom B.toArray
 
 /-- Every name the module exports: by its own `export` statements, then by its glue. -/
 def PlannedModule.publicNames (B : UnitSummaries) (m : PlannedModule) : List Name :=
-  (m.published B).map (·.1) ++ m.exports.map (·.1)
+  (m.published B).map (·.1) ++ m.exports.map (·.publicName)
 
 /-- The public name and local binding for each export backed by a binding. -/
-def localExports (published : List (Name × Option Name)) : List (Name × Name) :=
-  published.filterMap fun (pub, loc) => loc.map (pub, ·)
+def localExports (published : List (Name × Option Name)) : List ESTree.ExportBinding :=
+  published.filterMap fun (pub, loc) => loc.map fun localName => { publicName := pub, localName }
 
-def PlannedModule.namedExportsFrom (arr : Array UnitSummary) (m : PlannedModule) : List (Name × Name) :=
+def PlannedModule.namedExportsFrom (arr : Array UnitSummary) (m : PlannedModule) : List ESTree.ExportBinding :=
   m.exports ++ localExports (m.publishedFrom arr)
 
-def PlannedModule.namedExports (B : UnitSummaries) (m : PlannedModule) : List (Name × Name) :=
+def PlannedModule.namedExports (B : UnitSummaries) (m : PlannedModule) : List ESTree.ExportBinding :=
   m.namedExportsFrom B.toArray
 
 /-- The module publishes its binding `u`, possibly under another name. -/
 def PlannedModule.exportsLocal (B : UnitSummaries) (m : PlannedModule) (u : Name) : Bool :=
-  (m.namedExports B).any (·.2 == u)
+  (m.namedExports B).any (·.localName == u)
 
 /-- The public name an importer asks for. Multiple exports of one binding use the first. -/
-def exportNameFor (exports : List (Name × Name)) (u : Name) : Name :=
-  ((exports.find? (·.2 == u)).map (·.1)).getD u
+def exportNameFor (exports : List ESTree.ExportBinding) (u : Name) : Name :=
+  ((exports.find? (·.localName == u)).map (·.publicName)).getD u
 
-def ModulePlan.namedExports (B : UnitSummaries) (P : ModulePlan) (src : ModName) : List (Name × Name) :=
+def ModulePlan.namedExports (B : UnitSummaries) (P : ModulePlan) (src : ModName) : List ESTree.ExportBinding :=
   ((P.find src).map (·.namedExports B)).getD []
 
 def ModulePlan.exportsName (B : UnitSummaries) (P : ModulePlan) (src : ModName) (u : Name) : Bool :=
@@ -168,7 +169,7 @@ def Linkable (B : UnitSummaries) (P : ModulePlan) : Prop :=
       (m.imports.map (·.1)).Nodup ∧
       (m.imports.flatMap (·.2)).Nodup ∧
       (∀ e ∈ m.imports, ∀ u ∈ e.2, m.declares B u = false) ∧
-      (∀ e ∈ m.exports, m.declares B e.2 = true)
+      (∀ e ∈ m.exports, m.declares B e.localName = true)
 
 /-- No module exports a name twice: its own `export` statements and its glue publish different names.
 (`export { X as u }` next to a glue export of a local `u` would be a duplicate export, or one name for two bindings.) -/
@@ -179,7 +180,7 @@ def ExportsUnique (B : UnitSummaries) (P : ModulePlan) : Prop :=
 def Hygienic (B : UnitSummaries) (P : ModulePlan) : Prop :=
   ∀ m ∈ P.mods,
     (∀ i ∈ m.stmts, ∀ u ∈ (B.stmt i).eager ++ (B.stmt i).lazy, P.resolve B m u = P.declaredIn B u) ∧
-    (∀ e ∈ m.entryExports, P.resolve B m e.2 = P.declaredIn B e.2)
+    (∀ e ∈ m.entryExports, P.resolve B m e.localName = P.declaredIn B e.localName)
 
 /-- Code that assigns a name sits in the module that declares it. ES imports are read-only:
 assigning one throws a `TypeError`. (What a call to such code changes is `writes`, and is ordered by `conflict`.) -/

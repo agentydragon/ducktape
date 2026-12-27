@@ -88,7 +88,7 @@ private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignmen
         m.body.foldl (fun used (_, stmt) => used.insertMany stmt.free) {}
       external := ImportProviders.usedBy providers used
     let imports := external ++ m.imports
-    let imported := imports.flatMap fun req => req.names.map Prod.snd
+    let imported := imports.flatMap fun req => req.names.map (·.localName)
     for (id, _) in m.body do
       if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"

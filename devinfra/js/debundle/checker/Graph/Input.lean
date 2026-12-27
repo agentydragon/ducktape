@@ -72,7 +72,7 @@ def hostModuleSource (specifier : String) (exports : List String) : String :=
 def GraphInput.pushHostModule (input : GraphInput) (name : String) : Except String GraphInput := do
   let some specifier := ModuleInput.hostSpecifier? name | throw s!"{name} does not name a host module"
   let requested := input.files.toList.flatMap fun (_, original, _) =>
-    (original.imports.filter (·.source == name)).flatMap (·.names.map Prod.fst)
+    (original.imports.filter (·.source == name)).flatMap (·.names.map (·.imported))
   let parsed ← NativeJS.resolveSource (hostModuleSource specifier requested.eraseDups)
   let next ← input.push (← GraphModule.fromAST name parsed.program (some []))
   let some (_, original, _) := next.files.back? | throw s!"{name}: missing host module"

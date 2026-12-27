@@ -31,7 +31,9 @@ theorem lookup_eq_of_perm {names exported : Bindings} (perm : names.Perm exporte
 
 def resolve (entry : String) (linked : List (Module × Env)) : Except String Bindings := do
   let some (m, env) := linked.find? (fun (m, _) => m.name == entry) | throw "missing linked entry"
-  m.exports.mapM fun (publicName, localName) => do
+  m.exports.mapM fun binding => do
+    let publicName := binding.publicName
+    let localName := binding.localName
       let some cell := env.vars.lookup localName | throw s!"unbound entry export {publicName}"
       return (publicName, cell)
 

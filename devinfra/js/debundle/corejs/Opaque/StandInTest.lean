@@ -47,10 +47,12 @@ def main : IO Unit := do
   require summary.writtenImports.isEmpty "unexpected import write"
   let build := fun s => StandIn.ofSummary "lib/vendor.js" s 7
   let m ← IO.ofExcept (build summary)
-  require (m.imports == [⟨"lib/helper.js", [("helper", "h"), ("unused", "unused")]⟩,
-    ⟨"lib/base.js", [("default", "base")]⟩]) "imports differ"
-  require (m.exports == [("exported", "exported"), ("rows", "table"), ("Widget", "Widget"),
-    ("make", "make"), ("default", "render")]) "exports differ"
+  require (m.imports == [⟨"lib/helper.js", [{ imported := "helper", localName := "h" },
+    { imported := "unused", localName := "unused" }]⟩,
+    ⟨"lib/base.js", [{ imported := "default", localName := "base" }]⟩]) "imports differ"
+  require (m.exports == [{ publicName := "exported", localName := "exported" },
+    { publicName := "rows", localName := "table" }, { publicName := "Widget", localName := "Widget" },
+    { publicName := "make", localName := "make" }, { publicName := "default", localName := "render" }]) "exports differ"
   let [(7, .opaque 7 decls funs free .world)] := m.body | throw (IO.userError "expected one opaque world unit")
   require (decls == [("table", .const), ("count", .let_), ("legacy", .var), ("loopVar", .var),
     ("Widget", .let_)]) "declarations differ"
@@ -62,7 +64,7 @@ def main : IO Unit := do
   let [(_, .opaque _ _ hoists _ _)] := generators.body | throw (IO.userError "expected generator stand-in")
   require (hoists == [("g", 1, .generator false), ("h", 0, .generator true)]) "generator hoists differ"
 
-  require (build {summary with exports := [("x", "missing")]} matches .error _)
+  require (build {summary with exports := [{ publicName := "x", localName := "missing" }]} matches .error _)
     "accepted an export of a missing binding"
   let written ← IO.ofExcept (summarize r#"import { x } from "./x.js"; x = 1;"#)
   require (written.writtenImports == ["x"]) "missing import write"
