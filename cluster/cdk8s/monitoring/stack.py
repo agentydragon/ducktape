@@ -28,6 +28,54 @@ OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/monitoring"
 _HELM_REPOSITORY = "prometheus-community"
 
 
+# Only namespaced managed resources from the in-repo providers. Keep the
+# metric definitions and list/watch grants in lockstep; no core Secret access.
+_MANAGED_RESOURCES = (
+    ("attic.m.allegedly.works", "Cache", "caches"),
+    ("buildbuddy.m.allegedly.works", "APIKey", "apikeys"),
+    ("buildbuddy.m.allegedly.works", "Secret", "secrets"),
+    ("homeassistant.m.allegedly.works", "Installation", "installations"),
+    ("homeassistant.m.allegedly.works", "User", "users"),
+    ("homeassistant.m.allegedly.works", "LongLivedAccessToken", "longlivedaccesstokens"),
+    ("agentplane.m.allegedly.works", "Identity", "identities"),
+    ("agentplane.m.allegedly.works", "PolicySet", "policysets"),
+    ("agentplane.m.allegedly.works", "PolicyBinding", "policybindings"),
+    ("agentplane.m.allegedly.works", "EnvironmentTemplate", "environmenttemplates"),
+    ("agentplane.m.allegedly.works", "StandingWorkloadRegistration", "standingworkloadregistrations"),
+    ("agentplane.m.allegedly.works", "EgressCredential", "egresscredentials"),
+)
+
+
+def _managed_state_metrics(group: str, kind: str) -> dict[str, object]:
+    return {
+        "groupVersionKind": {"group": group, "version": "v1alpha1", "kind": kind},
+        "labelsFromPath": {
+            "namespace": ["metadata", "namespace"],
+            "name": ["metadata", "name"],
+            "paused": ["metadata", "annotations", "crossplane.io/paused"],
+        },
+        "metrics": [
+            {
+                "name": "crossplane_generation",
+                "help": "Desired generation of a Crossplane managed resource.",
+                "each": {"type": "Gauge", "gauge": {"path": ["metadata", "generation"]}},
+            },
+            {
+                "name": "crossplane_synced_generation",
+                "help": "Generation reported in the Crossplane Synced condition.",
+                "each": {
+                    "type": "Gauge",
+                    "gauge": {
+                        "path": ["status", "conditions", "[type=Synced]"],
+                        "labelsFromPath": {"status": ["status"]},
+                        "valueFrom": ["observedGeneration"],
+                    },
+                },
+            },
+        ],
+    }
+
+
 def _flux_state_metrics(
     group: str, version: str, kind: str, prefix: str, *extra_metrics: dict[str, object]
 ) -> dict[str, object]:
@@ -317,6 +365,7 @@ def _values() -> dict[str, object]:
                         ("source.toolkit.fluxcd.io", "gitrepositories"),
                         ("volsync.backube", "replicationsources"),
                         ("pool.kubevirt.io", "virtualmachinepools"),
+                        *((group, plural) for group, _, plural in _MANAGED_RESOURCES),
                     )
                 ]
             },
@@ -344,6 +393,7 @@ def _values() -> dict[str, object]:
                                     }
                                 ],
                             },
+                            *(_managed_state_metrics(group, kind) for group, kind, _ in _MANAGED_RESOURCES),
                             _flux_state_metrics("kustomize.toolkit.fluxcd.io", "v1", "Kustomization", "kustomization"),
                             _flux_state_metrics("helm.toolkit.fluxcd.io", "v2", "HelmRelease", "helmrelease"),
                             _flux_state_metrics(

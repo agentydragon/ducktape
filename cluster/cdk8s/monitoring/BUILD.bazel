@@ -349,6 +349,7 @@ py_library(
         "control-plane-lease-put-latency-warning.promql",
         "control-plane-pod-system-disk-writer-high-warning.promql",
         "control-plane-system-disk-busy-warning.promql",
+        "crossplane-reconciliation-stalled.promql",
         "disk-usage-application-used-bytes.promql",
         "disk-usage-component-used-bytes.promql",
         "disk-usage-pvc-filesystem-info.promql",
@@ -402,6 +403,7 @@ py_test(
     data = [
         "testdata/alloy_roaming_rules.yaml",
         "testdata/client_certificate_rules.yaml",
+        "testdata/crossplane_rules.yaml",
         "testdata/disk_usage_rules.yaml",
         "testdata/github_quota_rules.yaml",
         "testdata/io_pressure_rules.yaml",

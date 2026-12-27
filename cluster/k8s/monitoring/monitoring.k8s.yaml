@@ -199,6 +199,462 @@ spec:
                     help: Desired number of virtual machines in the pool.
                     name: kubevirt_vmpool_desired_replicas
               - groupVersionKind:
+                  group: attic.m.allegedly.works
+                  kind: Cache
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: buildbuddy.m.allegedly.works
+                  kind: APIKey
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: buildbuddy.m.allegedly.works
+                  kind: Secret
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: homeassistant.m.allegedly.works
+                  kind: Installation
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: homeassistant.m.allegedly.works
+                  kind: User
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: homeassistant.m.allegedly.works
+                  kind: LongLivedAccessToken
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: agentplane.m.allegedly.works
+                  kind: Identity
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: agentplane.m.allegedly.works
+                  kind: PolicySet
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: agentplane.m.allegedly.works
+                  kind: PolicyBinding
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: agentplane.m.allegedly.works
+                  kind: EnvironmentTemplate
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: agentplane.m.allegedly.works
+                  kind: StandingWorkloadRegistration
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
+                  group: agentplane.m.allegedly.works
+                  kind: EgressCredential
+                  version: v1alpha1
+                labelsFromPath:
+                  name:
+                    - metadata
+                    - name
+                  namespace:
+                    - metadata
+                    - namespace
+                  paused:
+                    - metadata
+                    - annotations
+                    - crossplane.io/paused
+                metrics:
+                  - each:
+                      gauge:
+                        path:
+                          - metadata
+                          - generation
+                      type: Gauge
+                    help: Desired generation of a Crossplane managed resource.
+                    name: crossplane_generation
+                  - each:
+                      gauge:
+                        labelsFromPath:
+                          status:
+                            - status
+                        path:
+                          - status
+                          - conditions
+                          - "[type=Synced]"
+                        valueFrom:
+                          - observedGeneration
+                      type: Gauge
+                    help: Generation reported in the Crossplane Synced condition.
+                    name: crossplane_synced_generation
+              - groupVersionKind:
                   group: kustomize.toolkit.fluxcd.io
                   kind: Kustomization
                   version: v1
@@ -387,6 +843,90 @@ spec:
               - pool.kubevirt.io
             resources:
               - virtualmachinepools
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - attic.m.allegedly.works
+            resources:
+              - caches
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - buildbuddy.m.allegedly.works
+            resources:
+              - apikeys
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - buildbuddy.m.allegedly.works
+            resources:
+              - secrets
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - homeassistant.m.allegedly.works
+            resources:
+              - installations
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - homeassistant.m.allegedly.works
+            resources:
+              - users
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - homeassistant.m.allegedly.works
+            resources:
+              - longlivedaccesstokens
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - agentplane.m.allegedly.works
+            resources:
+              - identities
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - agentplane.m.allegedly.works
+            resources:
+              - policysets
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - agentplane.m.allegedly.works
+            resources:
+              - policybindings
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - agentplane.m.allegedly.works
+            resources:
+              - environmenttemplates
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - agentplane.m.allegedly.works
+            resources:
+              - standingworkloadregistrations
+            verbs:
+              - list
+              - watch
+          - apiGroups:
+              - agentplane.m.allegedly.works
+            resources:
+              - egresscredentials
             verbs:
               - list
               - watch
