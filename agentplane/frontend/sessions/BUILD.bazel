@@ -1402,6 +1402,7 @@ ts_library(
         "//agentplane/frontend/transport:stream_reader",
         "//agentplane/frontend/transport:stream_status",
         "//agentplane/frontend/ui:change_failure",
+        "//agentplane/frontend/ui:icon_with_badges",
         "//agentplane/frontend/ui:icons",
         "//agentplane/frontend/ui:inline_name",
         "//agentplane/frontend/ui:last_seen",

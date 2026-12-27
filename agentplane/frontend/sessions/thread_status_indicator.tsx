@@ -2,7 +2,7 @@
 import { Box, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 
-import { useHasDraft } from "./draft_presence";
+import { useHasDraft, authoredDraftKey } from "./draft_presence";
 import { IconPencil } from "../ui/icons";
 import { IconWithBadges } from "../ui/icon_with_badges";
 import { MarkGlyph } from "../ui/mark_glyph";
@@ -11,8 +11,25 @@ import { ThreadNoticeBadge } from "../notifications/thread_notices";
 import type { MailboxStatus } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import "./thread_status_indicator.css";
 
+function DraftBadge({ draftKey }: { draftKey?: string }): JSX.Element | null {
+  const hasDraft = useHasDraft(draftKey);
+  return hasDraft ? (
+    <Tooltip label="Unsent draft" withArrow>
+      <span role="img" aria-label="Unsent draft" style={{ display: "inline-flex" }}>
+        <IconPencil aria-hidden="true" />
+      </span>
+    </Tooltip>
+  ) : null;
+}
+
+export function AuthoredDraftBadge({ id }: { id: string }): JSX.Element {
+  return <DraftBadge draftKey={authoredDraftKey(id)} />;
+}
+
 export function ThreadStatusIndicator({
   threadId,
+  unreadBadge,
+  authoredId,
   kind,
   label,
   status,
@@ -21,6 +38,8 @@ export function ThreadStatusIndicator({
   stale = false,
 }: {
   threadId?: string;
+  authoredId?: string;
+  unreadBadge?: JSX.Element | null;
   kind: ThreadStatusKind;
   label: string;
   status?: MailboxStatus;
@@ -28,7 +47,6 @@ export function ThreadStatusIndicator({
   closed?: boolean;
   stale?: boolean;
 }): JSX.Element {
-  const hasDraft = useHasDraft(threadId);
   return (
     <span
       className="agentplane-thread-status-indicator"
@@ -37,14 +55,9 @@ export function ThreadStatusIndicator({
       aria-label={label}
     >
       <IconWithBadges
+        upperStart={unreadBadge}
         upperEnd={
-          hasDraft && (
-            <Tooltip label="Unsent draft" withArrow>
-              <span role="img" aria-label="Unsent draft" style={{ display: "inline-flex" }}>
-                <IconPencil aria-hidden="true" />
-              </span>
-            </Tooltip>
-          )
+          authoredId ? <AuthoredDraftBadge id={authoredId} /> : threadId ? <DraftBadge draftKey={threadId} /> : null
         }
         lowerStart={
           closed && (

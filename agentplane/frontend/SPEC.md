@@ -22,6 +22,10 @@ Message previews render single-line Markdown. Attached Sessions show their activ
 when their subscriptions are available. Session links follow Dispatcher subscription updates
 and expire at the subscription deadline.
 
+Every row has a fixed-width leading icon: Session status, an archive box when all known previous
+Sessions are archived, or a speech bubble when there is no confirmed link. The unread dot sits
+at its upper left. The upper-right pencil indicates a nonblank Thread draft outside the editor.
+
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused
 tab for 400 ms advances that position. Older tabs cannot move it backwards. The sidebar, list and messenger share one

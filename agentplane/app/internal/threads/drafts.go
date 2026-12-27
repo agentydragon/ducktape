@@ -34,10 +34,13 @@ func commitDraft(ctx context.Context, tx *sql.Tx, scope OperatorScope) error {
 	if err := postgres.Notify(ctx, tx, DraftChannel, DraftKey(scope)); err != nil {
 		return err
 	}
-	if scope.Issuer != "" {
-		if err := postgres.Notify(ctx, tx, DraftChannel, OperatorKey(scope.Operator)); err != nil {
-			return err
-		}
+	account := OperatorKey(scope.Operator)
+	if scope.Issuer == "" {
+		// Authored drafts use the verified operator's account key as their subject.
+		account = scope.Subject
+	}
+	if err := postgres.Notify(ctx, tx, DraftChannel, account); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
