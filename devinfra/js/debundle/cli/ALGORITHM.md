@@ -77,7 +77,7 @@ For a member target (`for (obj[key] in src)`), each iteration evaluates the rece
 property expression before assigning the enumerated name and entering the body. Empty enumeration
 skips both expressions.
 
-Regardless of the head, a direct `var` declaration in the body block can share a module
+For both classical `for` and `for-in`, a direct `var` declaration in the body block shares a module
 binding across iterations. The binding exists even when there are no keys. As in standalone
 blocks, nested `var` declarations, destructuring and initializers that infer a function or class
 name stay on the opaque path.

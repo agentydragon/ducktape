@@ -437,7 +437,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       | .if_ _ yes no => simpleBlockVars yes && no.all simpleBlockVars
       -- The head and body use separate binders. A lexical head gets a
       -- fresh cell even when a direct body var belongs to the module.
-      | .for_ (some (.variable { kind := .var, .. })) _ _ body
+      | .for_ _ _ _ body
       | .forIn (.variable _) _ body => simpleBlockVars body
       -- An assignment head declares nothing. Require a local module binding
       -- before lowering its per-key assignment, even if no keys are visited.
@@ -450,7 +450,6 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       | .try_ stmts handler cleanup => simpleBlockVars (.block stmts) &&
           handler.all (fun h => (ESTree.Scan.varNames (.block h.body)).isEmpty) &&
           cleanup.all (fun block => (ESTree.Scan.varNames (.block block)).isEmpty)
-      | .for_ .. => (ESTree.Scan.topDefs (.statement j)).isEmpty
       | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.shared
