@@ -1,7 +1,7 @@
 # What a split guarantees to clients and deployments
 
-The checker proves one thing: the split module graph [behaves like the original graph](../cli/ALGORITHM.md). Two more things
-must be true of a deployed split, and the checker does not prove them.
+The checker proves that the split module graph [behaves like the original graph](../cli/ALGORITHM.md).
+Deployments must also respect the client and host boundaries below.
 
 ## Public clients
 
@@ -9,8 +9,9 @@ Name the public entry points, including subpaths. What clients see through them 
 aliases, calls, mutation, identity, effects before a throw, and evaluation order where they can observe it. A client that
 reads a public default before a reassignment gets a different function than one that reads it after.
 
-New files are private. A client that imports or lists them is outside the guarantee, unless the deployment hides them.
-Checking one caller says something about that caller only.
+The [finite client proof](../checker/Graph/Client.lean) covers the checked public entry after normal CoreJS
+startup. It includes saving a closure before another call replaces it and reading the live binding in a
+microtask. It does not cover other subpaths, clients that import or list private files, or arbitrary host code.
 
 ## Deployment realization
 

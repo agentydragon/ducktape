@@ -29,11 +29,28 @@ theorem lookup_eq_of_perm {names exported : Bindings} (perm : names.Perm exporte
     exact lookup_of_mem (perm.mem_iff.mp (lookup_mem found)) fun _ h =>
       nodup_keys unique (perm.mem_iff.mpr h) (lookup_mem found)
 
-def resolve (entry : String) (linked : List (Module × Env)) : Except String Bindings := do
+def resolveCells (entry : String) (linked : List (Module × Env)) : Except String Bindings := do
   let some (m, env) := linked.find? (fun (m, _) => m.name == entry) | throw "missing linked entry"
   m.exports.mapM fun (publicName, localName) => do
       let some cell := env.vars.lookup localName | throw s!"unbound entry export {publicName}"
       return (publicName, cell)
+
+/-- Standalone programs can reach the checker without the input scope check.
+A permutation of repeated names need not preserve lookup. -/
+def resolve (entry : String) (linked : List (Module × Env)) : Except String Bindings := do
+  let cells ← resolveCells entry linked
+  if (cells.map Prod.fst).Nodup then return cells
+  else Except.error s!"{entry}: repeated public export name"
+
+theorem resolve_unique {entry linked cells} (ok : resolve entry linked = .ok cells) :
+    (cells.map Prod.fst).Nodup := by
+  cases h : resolveCells entry linked with
+  | error e => simp [resolve, h, bind, Except.bind] at ok
+  | ok xs =>
+    by_cases unique : (xs.map Prod.fst).Nodup
+    · simp [resolve, h, bind, Except.bind, unique, pure, Except.pure] at ok
+      exact ok ▸ unique
+    · simp [resolve, h, bind, Except.bind, unique] at ok
 
 def label (name : Name) : String :=
   if name.length ≤ 80 then name.quote else (name.take 80).toString.quote ++ "…"

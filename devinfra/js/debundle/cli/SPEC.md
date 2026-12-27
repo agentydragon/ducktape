@@ -40,14 +40,15 @@ source checkpoint followed by a successful FIFO drain at the final display
 and chosen budget in an admitted world. Transfer both states to the
 reinstalled output in the same world and display, at a bound of its own. Matching stops, throws,
 exhaustion or a successful prefix cannot witness normal startup. A timeout
-or missing evidence blocks publication. Startup certification makes no
-claim about calls or loads after the drain. They need their own evidence.
+or missing evidence blocks publication. After the drain, the
+[finite CoreJS client theorem](../checker/Graph/Client.lean) covers calls
+through the public entry and saved references, including queued live reads.
 
 `--placement-only` explicitly requests the exploratory contract described below. It checks the layout the same way but can publish it with an incomplete reference execution. The Bazel rule defaults to certified publication. [Certified startup](STARTUP.md)
 
 ### Extending the guarantee
 
-Equivalence for [later calls](../plans/checker_steps.md#later-calls) is a research objective. It does not gate certified startup. Extend coverage
+For [later calls](../plans/checker_steps.md#later-calls) outside that client language, extend coverage
 one claim at a time, stating which calls, replies and observations the
 proof covers. A stronger claim needs its own evidence on the installed
 output before the verdict can advertise it. Keep the existing checks for

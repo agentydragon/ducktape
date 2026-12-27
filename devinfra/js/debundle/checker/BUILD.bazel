@@ -1016,6 +1016,33 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "graph_client",
+    testonly = False,
+    srcs = ["Graph/Client.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":graph_trace"],
+)
+
+lean_proof_test(
+    name = "graph_client_axioms_test",
+    modules = ["Checker.Graph.Client"],
+    required_theorems = [
+        "Debundle.Checker.GraphState.Published.client",
+        "Debundle.Checker.GraphState.Published.clientsAfterStartup",
+    ],
+    deps = [":graph_client"],
+)
+
+executable_test(
+    name = "graph_client_test",
+    src = "Graph/ClientTest.lean",
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":graph_client"],
+)
+
 lean_proof_test(
     name = "startup_display_axioms_test",
     modules = [
