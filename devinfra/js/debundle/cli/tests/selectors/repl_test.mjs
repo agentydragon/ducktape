@@ -77,6 +77,7 @@ async function startSession(t, flags = [], sessionEntry = entry) {
     assert.ok((await lines.next()).done, "Unexpected extra stdout");
     assert.equal(stderr.match(/debundle-profile parse /g)?.length, 1, stderr);
     assert.equal(stderr.match(/debundle-profile discover /g)?.length, 1, stderr);
+    assert.equal(stderr.match(/debundle-profile schedule_link /g)?.length, 1, stderr);
     assert.doesNotMatch(stderr, /debundle-profile (startup|publish) /);
   }
 
