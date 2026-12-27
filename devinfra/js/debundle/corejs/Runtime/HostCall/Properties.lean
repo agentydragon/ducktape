@@ -166,37 +166,40 @@ def readIntrinsicPrototype (constructor owner handle : String) (prototype : Addr
   else
     unknown s!"ambient {constructor}.prototype has an unsupported identity"
 
+/-- After observed properties and Symbol, try intrinsic constants and
+prototypes, inherited methods, then the host's own answer. -/
+def intrinsicHostMember (name k : String) : M W Val :=
+  match intrinsicConstant? name k with
+  | some value => pure value.val
+  | none =>
+    if name == IntrinsicName.object && k == "prototype" then
+      readIntrinsicPrototype "Object" IntrinsicName.object Object.prototypeHandle objectProto
+    else if name == IntrinsicName.array && k == "prototype" then
+      readIntrinsicPrototype "Array" IntrinsicName.array Array.prototypeHandle arrayProto
+    else if name == IntrinsicName.function && k == "prototype" then
+      readIntrinsicPrototype "Function" IntrinsicName.function Function.prototypeHandle functionProto
+    else if name == Error.identity && k == "prototype" then
+      readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto
+    else if name == DOMException.identity && k == "prototype" then
+      readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
+    else if let some expected := HostPremises.inheritedFunctionMethod? name k then
+      readInheritedHostMethod name k expected
+    -- [Map.prototype](https://tc39.es/ecma262/#sec-map.prototype) and
+    -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) are fixed
+    -- data properties. No getter can run here. Reuse the live prototype
+    -- objects, including any writes to their methods.
+    else if name == CollectionKind.map.identity && k == "prototype" then
+      pure (.obj (collectionProto .map))
+    else if name == CollectionKind.set.identity && k == "prototype" then
+      pure (.obj (collectionProto .set))
+    else readObservedRef (.property name k)
+
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
 def hostMember (name k : String) : M W Val :=
   if observedHostProperty name k then readObservedRef (.property name k)
-  else
-    if name == IntrinsicName.symbol then symbolMember k
-    else
-      match intrinsicConstant? name k with
-      | some value => pure value.val
-      | none =>
-        if name == IntrinsicName.object && k == "prototype" then
-          readIntrinsicPrototype "Object" IntrinsicName.object Object.prototypeHandle objectProto
-        else if name == IntrinsicName.array && k == "prototype" then
-          readIntrinsicPrototype "Array" IntrinsicName.array Array.prototypeHandle arrayProto
-        else if name == IntrinsicName.function && k == "prototype" then
-          readIntrinsicPrototype "Function" IntrinsicName.function Function.prototypeHandle functionProto
-        else if name == Error.identity && k == "prototype" then
-          readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto
-        else if name == DOMException.identity && k == "prototype" then
-          readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
-        else if let some expected := HostPremises.inheritedFunctionMethod? name k then
-          readInheritedHostMethod name k expected
-        -- [Map.prototype](https://tc39.es/ecma262/#sec-map.prototype) and
-        -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) are fixed
-        -- data properties. No getter can run here. Reuse the live prototype
-        -- objects, including any writes to their methods.
-        else if name == CollectionKind.map.identity && k == "prototype" then
-          pure (.obj (collectionProto .map))
-        else if name == CollectionKind.set.identity && k == "prototype" then
-          pure (.obj (collectionProto .set))
-        else readObservedRef (.property name k)
+  else if name == IntrinsicName.symbol then symbolMember k
+  else intrinsicHostMember name k
 
 end CoreJS
 
