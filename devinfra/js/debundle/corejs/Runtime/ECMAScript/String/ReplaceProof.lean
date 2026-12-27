@@ -57,20 +57,15 @@ theorem regexp_dispatch {s : State W} {a : Addr} {obj proto : Obj}
     | some method => cases method <;> rfl
   have other : "%String.prototype.replace%".startsWith "get %TypedArray.prototype." = false :=
     String.startsWith_string_eq_false_iff.mpr (by decide)
-  have answered : hostAnswers s "%String.prototype.replace%" (.str text) args =
-      (guardedWordReplacement obj proto text replacement).isSome := by
-    unfold hostAnswers
-    rw [other, primitive]
-    simp only [args, regexpWordReplacement?, found, root]
-    cases guardedWordReplacement obj proto text replacement <;> rfl
-  change (if hostAnswers s "%String.prototype.replace%" (.str text) args then
-      hostCallWith "%String.prototype.replace%" (.str text) args
-        (regexpWordReplacement? s "%String.prototype.replace%" (.str text) args)
-    else (do
+  have notGetter : "%String.prototype.replace%".dropPrefix? "get %TypedArray.prototype." = none := by
+    rw [String.dropPrefix?_eq_dropPrefix?_toSlice, String.Slice.dropPrefix?_eq_none_iff,
+      String.startsWith_toSlice, other]
+  change dispatchHost s "%String.prototype.replace%" (.str text) args (fun op => op) (do
       let receiver ← toW (.str text)
       let inputs ← args.mapM toW
-      body hostCode [] (.host "%String.prototype.replace%" receiver inputs false))) s = _
-  rw [answered]
+      body hostCode [] (.host "%String.prototype.replace%" receiver inputs false)) s = _
+  unfold dispatchHost
+  rw [notGetter, primitive]
   have prepared : regexpWordReplacement? s "%String.prototype.replace%" (.str text) args =
       guardedWordReplacement obj proto text replacement := by
     simp only [args, regexpWordReplacement?, found, root]
@@ -79,11 +74,6 @@ theorem regexp_dispatch {s : State W} {a : Addr} {obj proto : Obj}
   cases guard : guardedWordReplacement obj proto text replacement with
   | none => rfl
   | some pair =>
-    have notGetter : "%String.prototype.replace%".dropPrefix? "get %TypedArray.prototype." = none := by
-      rw [String.dropPrefix?_eq_dropPrefix?_toSlice, String.Slice.dropPrefix?_eq_none_iff,
-        String.startsWith_toSlice, other]
-    change hostCallRemaining "%String.prototype.replace%" (.str text) args (some pair) s = _
-    simp only [hostCallRemaining, notGetter]
     change regexpWordReplace (.obj a) (some pair) s = _
     simp only [regexpWordReplace, M.bind_apply, getNonProxyObj, found, plain, root, ordinary,
       Option.isSome_none, Bool.false_eq_true, ↓reduceIte]

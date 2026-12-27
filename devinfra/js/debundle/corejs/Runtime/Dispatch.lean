@@ -78,72 +78,44 @@ def callableToStringEligible (s : State W) (this : Val) (args : List Val) : Bool
     (W.hostObject name).any (·.builtinFunctionTag) && functionTag? s name == some false
   | _, _ => false
 
-def callableToString (this : Val) (args : List Val) : M W Val := fun s =>
-  if callableToStringEligible s this args then .ok (.str "[object Function]") s
-  else .unknown (.model "Object.prototype.toString needs a verified builtin tag and absent @@toStringTag") s
-
-def hostCallRemaining (name : String) (this : Val) (args : List Val)
-    (prepared : Option (Bool × JSString)) : M W Val :=
-  if let some (text, search, replacement) := StringReplace.args? name this args then
-    StringReplace.run text search replacement
-  else if let some key := name.dropPrefix? "get %TypedArray.prototype." then
-    integerViewGetter (key.dropSuffix "%").toString this
-  else if regexpWordReplaceCall name this args then
-    match args with
-    | search :: _ :: _ => regexpWordReplace search prepared
-    | _ => unknown "RegExp replacement needs a search value and replacement string"
-  else
-    match worldArgs name this args with
-    | none => unknown s!"host function {name} is called"
-    | some (this, args) =>
-      worldAnswer (.call name this args) fromWorld
-
-/-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
-functions to the world's step. -/
-def hostCallWith (name : String) (this : Val) (args : List Val)
-    (prepared : Option (Bool × JSString)) : M W Val :=
-  if name == IntrinsicName.throwTypeError then Error.raiseType "strict arguments callee"
-  else if name == IntrinsicName.symbol then symbolCreate (args.headD .undef)
-  else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
-  else if name == IntrinsicName.symbolKeyFor then symbolKeyFor (args.headD .undef)
-  -- The evaluator has already evaluated every argument. Only an absent
-  -- first argument defaults to the empty string; explicit undefined does not.
-  else if name == "%String%" then do
+/-- Select the action once. The machine supplies its lift for synchronous
+operations (including primitive world steps) and the conversation to use
+when the world needs the original receiver and argument list. -/
+def dispatchHost {α : Type} (state : State W) (name : String) (this : Val) (args : List Val)
+    (run : M W Val → α) (converse : α) : α :=
+  let first := args.headD .undef
+  if name == IntrinsicName.throwTypeError then run (Error.raiseType "strict arguments callee")
+  else if name == IntrinsicName.symbol then run (symbolCreate first)
+  else if name == IntrinsicName.symbolFor then run (symbolFor first)
+  else if name == IntrinsicName.symbolKeyFor then run (symbolKeyFor first)
+  -- Only an absent argument defaults to the empty string.
+  else if name == "%String%" then run do
     let text ← lift (stringCallText (args.headD (.str "")))
     pure (.str text)
-  else if name == IntrinsicName.array then constructArray args
-  else if name == Array.isArrayHandle then arrayIsArray (args.headD .undef)
-  else if name == IntrinsicName.regExp then constructRegExp args
-  else if name == IntrinsicName.object then objectIdentity (args.headD .undef)
-  else if name == Object.prototypeToStringHandle then callableToString this args
-  else if name == Object.createHandle then objectCreate args
-  else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
-  else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
-  else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
-  else hostCallRemaining name this args prepared
-
-def hostCall (name : String) (this : Val) (args : List Val) : M W Val := fun s =>
-  hostCallWith name this args (regexpWordReplacement? s name this args) s
-
-/-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
-(`Told.host`). -/
-def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
-    (prepared : Option (Bool × JSString) := regexpWordReplacement? state name this args) : Bool :=
-  name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
-    name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
-    name == "%String%" || name == IntrinsicName.array ||
-    (name == Array.isArrayHandle && !(args.headD .undef matches .host _)) ||
-    name == IntrinsicName.regExp ||
-    name == Object.createHandle ||
-    (name == Object.freezeHandle && !(args.headD .undef matches .host _ | .error ..)) ||
-    ((IntegrityCall.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
-    ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
-    (StringReplace.args? name this args).isSome ||
-    name.startsWith "get %TypedArray.prototype." ||
-    prepared.isSome ||
-    (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
-     else if name == Object.prototypeToStringHandle then callableToStringEligible state this args
-     else (worldArgs name this args).isSome)
+  else if name == IntrinsicName.array then run (constructArray args)
+  else if name == Array.isArrayHandle then
+    if first matches .host _ then converse else run (arrayIsArray first)
+  else if name == IntrinsicName.regExp then run (constructRegExp args)
+  else if name == IntrinsicName.object then
+    if objectIdentityEligible state first then run (pure first) else converse
+  else if name == Object.prototypeToStringHandle then
+    if callableToStringEligible state this args then run (pure (.str "[object Function]")) else converse
+  else if name == Object.createHandle then run (objectCreate args)
+  else if name == Object.freezeHandle then
+    if first matches .host _ | .error .. then converse else run (objectFreeze first)
+  else if let some call := IntegrityCall.ofIntrinsic? name then
+    if first matches .host _ | .error .. then converse else run (integrityCall call first)
+  else if let some kind := OwnKeyKind.ofIntrinsic? name then
+    if first matches .host _ | .error .. then converse else run (reflectedOwnKeys kind first)
+  else if let some (text, search, replacement) := StringReplace.args? name this args then
+    run (StringReplace.run text search replacement)
+  else if let some key := name.dropPrefix? "get %TypedArray.prototype." then
+    run (integerViewGetter (key.dropSuffix "%").toString this)
+  else if let some prepared := regexpWordReplacement? state name this args then
+    run (regexpWordReplace first (some prepared))
+  else if let some (receiver, inputs) := worldArgs name this args then
+    run (worldAnswer (.call name receiver inputs) fromWorld)
+  else converse
 
 /-- [Map](https://tc39.es/ecma262/#sec-map-iterable) and
 [Set](https://tc39.es/ecma262/#sec-set-iterable) via a derived constructor's

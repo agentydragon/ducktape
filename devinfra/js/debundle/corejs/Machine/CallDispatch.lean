@@ -37,7 +37,7 @@ def State.programGenerator (s : State W) : Val → Bool
 tells them apart from the program's opaque code of the same number by the parts it chooses, or by the callee. -/
 def hostCode : Nat := 0
 
-/-- A call of a host value: the world's step for a call `hostCall` answers, else a conversation in which the world is
+/-- A call of a host value: a synchronous operation for a call `dispatchHost` handles, else a conversation in which the world is
 handed the receiver and the arguments. -/
 abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
@@ -52,10 +52,8 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
     if state.programGenerator this && IntrinsicName.resumesGenerator name then
       sync (unknown "resuming a generator requires suspension semantics")
     else
-      -- The guard computes the replacement. Consume it before any intervening effect.
-      let prepared := regexpWordReplacement? state name this args
-      if hostAnswers state name this args prepared then sync (hostCallWith name this args prepared)
-      else opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+      dispatchHost state name this args (fun op => sync op) do
+        opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
 
 /-- [Object(value)](https://tc39.es/ecma262/#sec-object-value) with the
 active heap function itself as NewTarget. A host code name alone cannot

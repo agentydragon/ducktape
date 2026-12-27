@@ -33,7 +33,7 @@ function the world made or a statement declared), as a call of `callee` with `th
 `fn`; or how the last request ended. -/
 inductive Told where
   | run (code part : Nat) (callee this : WVal) (args : List WVal) (construct : Bool)
-  /-- A call (`construct`: a `new`) of the host value `fn` that `hostCall` does not answer. What it does is the
+  /-- A call (`construct`: a `new`) of the host value `fn` that requires a conversation. What it does is the
   world's, which may make requests about the objects it is handed. -/
   | host (fn : String) (this : WVal) (args : List WVal) (construct : Bool)
   | value (v : WVal)
