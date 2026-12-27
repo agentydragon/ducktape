@@ -111,6 +111,74 @@ func TestExecutorUIDsRevisitBusySessionsAndPins(t *testing.T) {
 	}
 }
 
+func TestExecutorUIDsBusyCurrentRowsDoNotForceAnotherPass(t *testing.T) {
+	db := migratedDB(t)
+	for _, id := range []string{"a", "b", "c", "d"} {
+		insertSession(t, db, id)
+		c := oldExecutor(id)
+		if id != "d" {
+			c.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
+		}
+		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+		insertExecutorPin(t, db, id, executorPin(t, c))
+	}
+	busy, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Rollback()
+	for _, query := range []string{
+		"SELECT id FROM sampler_session WHERE id='a' FOR UPDATE",
+		"SELECT id FROM sampler_conversation WHERE id=(SELECT conversation_id FROM sampler_session WHERE id='b') FOR UPDATE",
+		"SELECT session_id FROM sampler_journal_protection WHERE session_id='c' FOR UPDATE",
+	} {
+		if _, err := busy.ExecContext(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range []int64{1, 0} {
+		step := runBatch(t, db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
+			return executorUIDs(4)(ctx, tx, nil)
+		})
+		if step.Next == nil || *step.Next != "d" || step.Rows != want || step.Skipped != 0 {
+			t.Fatalf("expected %d updates and no skips through d: %+v", want, step)
+		}
+	}
+
+	// A current configuration still has to match its pin, even on a busy Session.
+	postgres.Exec(t, db, "UPDATE sampler_journal_protection SET binding=$1 WHERE session_id='a'", executorPin(t, oldExecutor("a")))
+	if _, err := postgresBatch(t.Context(), db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
+		return executorUIDs(4)(ctx, tx, nil)
+	}); err == nil {
+		t.Fatal("ignored a mismatched pin on a busy UID-only Session")
+	}
+}
+
+func TestExecutorUIDsRecheckCandidatesAfterScan(t *testing.T) {
+	db := migratedDB(t)
+	c := oldExecutor("a")
+	insertSession(t, db, c.SessionId)
+	postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$1 WHERE id='a'", placementWire(t, c))
+	step := runBatch(t, db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
+		step, ids, err := executorCandidates(ctx, tx, nil, 1)
+		if err != nil || len(ids) != 1 {
+			t.Fatalf("expected one candidate: %v, %v", ids, err)
+		}
+		// Other transactions rebind the incarnation and create the first
+		// History pin between the page snapshot and the Session lock.
+		c.ExpectedIncarnationUid = "replacement"
+		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$1 WHERE id='a'", placementWire(t, c))
+		insertExecutorPin(t, db, "a", executorPin(t, c))
+		return migrateExecutorCandidates(ctx, tx, step, ids)
+	})
+	c.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
+	if step.Rows != 1 || step.Skipped != 0 || postgres.Count(t, db, `SELECT count(*)
+		FROM sampler_session s JOIN sampler_journal_protection p ON p.session_id=s.id
+		WHERE s.id='a' AND s.configuration=$1 AND p.binding=$2`, placementWire(t, c), executorPin(t, c)) != 1 {
+		t.Fatalf("lost replacement incarnation or first pin: %+v", step)
+	}
+}
+
 func TestExecutorUIDsResumeAfterLargeConfiguration(t *testing.T) {
 	db := migratedDB(t)
 	for _, id := range []string{"a", "b"} {

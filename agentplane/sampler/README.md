@@ -98,13 +98,14 @@ existing History journal pins by Session and source. Hold the upgrade on discrep
 unverifiable addresses. The sampler database alone cannot verify external labels. Never
 resolve an old name to a new UID.
 
-The job locks the Conversation and Session, skips live owners and revisits busy rows.
-It checks the original executor against the placement and any local History protection
-binding, then removes the legacy routing fields from both in one transaction. It preserves
-the incarnation, execution Identity, source, destination, writer, store and cursors. History
-already checks UID-only requests against the same journal. Its data stays intact. If a proof
-crosses the commit, retry from the last locally verified cursor. An invalid configuration
-or pin stops the batch without advancing its cursor.
+The job checks each executor against the placement and any local History protection
+binding without taking row locks. Only legacy addresses need a second read under
+Conversation, Session and protection row locks. The job revisits busy candidates and
+live owners on later passes. It removes the legacy routing fields from both copies in
+one transaction, preserving the incarnation, execution Identity, source, destination,
+writer, store and cursors. History already checks UID-only requests against the same
+journal. Its data stays intact. If a proof crosses the commit, retry from the last locally
+verified cursor. An invalid configuration or pin stops the batch without advancing its cursor.
 
 Keep both readers through rollout and rollback. A rollback must tolerate already converted
 rows. After completion, repeat the census and check for both `namespace_owner` and

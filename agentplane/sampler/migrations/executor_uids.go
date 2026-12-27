@@ -9,108 +9,135 @@ import (
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 )
 
-const executorUIDsName = "session_executor_uids"
+const (
+	executorUIDsName  = "session_executor_uids"
+	executorPageBytes = 2 << 20
+)
+
+// Serving writers cannot restore a legacy address. Validate the whole page
+// from one snapshot, but never let a busy UID-only Session force another pass.
+func executorCandidates(ctx context.Context, tx *sql.Tx, after *string, limit int) (background.Step[string], pq.StringArray, error) {
+	var step background.Step[string]
+	rows, err := tx.QueryContext(ctx, `
+		SELECT s.id, s.source_id, s.configuration, p.binding, p.writer_service_uri
+		FROM sampler_session s LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
+		WHERE $1::varchar IS NULL OR s.id > $1 ORDER BY s.id LIMIT $2`, after, limit)
+	if err != nil {
+		return step, nil, err
+	}
+	defer rows.Close()
+	var ids pq.StringArray
+	var size int
+	for size < executorPageBytes && rows.Next() {
+		var u executorChange
+		var source string
+		var writer sql.NullString
+		if err := rows.Scan(&u.id, &source, &u.before, &u.pin, &writer); err != nil {
+			return step, nil, err
+		}
+		c, err := u.validate(source, writer.String)
+		if err != nil {
+			return step, nil, err
+		}
+		if c.Executor.Target.Name != "" {
+			ids = append(ids, u.id)
+		}
+		step.Next = &u.id
+		size += len(u.before) + len(u.pin)
+	}
+	return step, ids, errors.Join(rows.Err(), rows.Close())
+}
 
 // A Runtime compares the full scope of an open executor connection. Leave a
 // live owner's address alone and fence new claims until both writes commit.
 // Journal maintenance takes the same Session lock before pinning or advancing.
 func executorUIDs(limit int) background.Batch[string] {
 	return func(ctx context.Context, tx *sql.Tx, after *string) (background.Step[string], error) {
-		var step background.Step[string]
-		rows, err := tx.QueryContext(ctx, `
-			WITH page AS MATERIALIZED (
-				SELECT id FROM sampler_session WHERE $1::varchar IS NULL OR id > $1 ORDER BY id LIMIT $2
-			), locked AS (
-				SELECT s.id FROM page JOIN sampler_session s USING (id)
-				JOIN sampler_conversation c ON c.id=s.conversation_id
-				FOR UPDATE OF c, s SKIP LOCKED
-			)
-			SELECT page.id, locked.id IS NOT NULL FROM page LEFT JOIN locked USING (id) ORDER BY page.id`, after, limit)
-		if err != nil {
+		step, candidates, err := executorCandidates(ctx, tx, after, limit)
+		if err != nil || len(candidates) == 0 {
 			return step, err
 		}
-		defer rows.Close()
-		var ids pq.StringArray
-		for rows.Next() {
-			var id string
-			var locked bool
-			if err := rows.Scan(&id, &locked); err != nil {
-				return step, err
-			}
-			step.Next = &id
-			if locked {
-				ids = append(ids, id)
-			} else {
-				step.Skipped++
-			}
-		}
-		if err := rows.Err(); err != nil || len(ids) == 0 {
+		return migrateExecutorCandidates(ctx, tx, step, candidates)
+	}
+}
+
+// The first scan supplies only keys. Derive both writes from the latest
+// configuration and pin after acquiring the serving writers' locks.
+func migrateExecutorCandidates(ctx context.Context, tx *sql.Tx, step background.Step[string], candidates pq.StringArray) (background.Step[string], error) {
+	var ids pq.StringArray
+	err := tx.QueryRowContext(ctx, `
+	SELECT ARRAY(
+		SELECT s.id FROM sampler_session s JOIN sampler_conversation c ON c.id=s.conversation_id
+		WHERE s.id=ANY($1::varchar[]) FOR UPDATE OF c, s SKIP LOCKED
+	)`, candidates).Scan(&ids)
+	step.Skipped = int64(len(candidates) - len(ids))
+	if err != nil || len(ids) == 0 {
+		return step, err
+	}
+	// A separate statement sees a first pin committed just before the
+	// Session lock. Distinguish an absent pin from one we could not lock.
+	data, err := tx.QueryContext(ctx, `
+	WITH pins AS (
+		SELECT session_id, binding, writer_service_uri FROM sampler_journal_protection
+		WHERE session_id=ANY($1::varchar[]) FOR UPDATE SKIP LOCKED
+	)
+	SELECT s.id, s.source_id, s.configuration,
+	       c.owner IS NOT NULL AND (c.lease_until IS NULL OR c.lease_until > clock_timestamp()),
+	       p.session_id IS NOT NULL, pins.binding, pins.writer_service_uri
+	FROM sampler_session s JOIN sampler_conversation c ON c.id=s.conversation_id
+	LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
+	LEFT JOIN pins ON pins.session_id=s.id
+	WHERE s.id=ANY($1::varchar[]) ORDER BY s.id`, ids)
+	if err != nil {
+		return step, err
+	}
+	defer data.Close()
+	var changes []executorChange
+	var size int
+	for size < executorPageBytes && data.Next() {
+		var u executorChange
+		var source string
+		var owned, pinned bool
+		var writer sql.NullString
+		if err := data.Scan(&u.id, &source, &u.before, &owned, &pinned, &u.pin, &writer); err != nil {
 			return step, err
 		}
-		// A separate statement sees a first pin committed just before the
-		// Session lock. Distinguish an absent pin from one we could not lock.
-		data, err := tx.QueryContext(ctx, `
-			WITH pins AS (
-				SELECT session_id, binding, writer_service_uri FROM sampler_journal_protection
-				WHERE session_id=ANY($1::varchar[]) FOR UPDATE SKIP LOCKED
-			)
-			SELECT s.id, s.source_id, s.configuration,
-			       c.owner IS NOT NULL AND (c.lease_until IS NULL OR c.lease_until > clock_timestamp()),
-			       p.session_id IS NOT NULL, pins.binding, pins.writer_service_uri
-			FROM sampler_session s JOIN sampler_conversation c ON c.id=s.conversation_id
-			LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
-			LEFT JOIN pins ON pins.session_id=s.id
-			WHERE s.id=ANY($1::varchar[]) ORDER BY s.id`, ids)
-		if err != nil {
+		// A configuration or pin could have grown since the scan.
+		// Leave any unvisited suffix for the next page.
+		size += len(u.before) + len(u.pin)
+		if size >= executorPageBytes {
+			step.Next = &u.id
+		}
+		if pinned && !writer.Valid {
+			step.Skipped++
+			continue
+		}
+		if err := u.prepare(source, writer.String); err != nil {
 			return step, err
 		}
-		defer data.Close()
-		var changes []executorChange
-		var size int
-		for size < 2<<20 && data.Next() {
-			var u executorChange
-			var source string
-			var owned, pinned bool
-			var writer sql.NullString
-			if err := data.Scan(&u.id, &source, &u.before, &owned, &pinned, &u.pin, &writer); err != nil {
-				return step, err
-			}
-			// Return any unvisited suffix (including skipped keys) to the
-			// next page. Always make progress on a single large configuration.
-			size += len(u.before) + len(u.pin)
-			if size >= 2<<20 {
-				step.Next = &u.id
-			}
-			if pinned && !writer.Valid {
+		if u.after != nil {
+			if owned {
 				step.Skipped++
 				continue
 			}
-			if err := u.prepare(source, writer.String); err != nil {
-				return step, err
-			}
-			if u.after != nil {
-				if owned {
-					step.Skipped++
-					continue
-				}
-				changes = append(changes, u)
-			}
+			changes = append(changes, u)
 		}
-		if err := errors.Join(data.Err(), data.Close()); err != nil {
+	}
+	if err := errors.Join(data.Err(), data.Close()); err != nil {
+		return step, err
+	}
+	for _, u := range changes {
+		if err := u.apply(ctx, tx); err != nil {
 			return step, err
 		}
-		for _, u := range changes {
-			if err := u.apply(ctx, tx); err != nil {
-				return step, err
-			}
-			step.Rows++
-		}
-		return step, nil
+		step.Rows++
 	}
+	return step, nil
 }
 
 type executorChange struct {
@@ -119,39 +146,45 @@ type executorChange struct {
 	pin, replacement []byte
 }
 
-func (u *executorChange) prepare(source, writer string) error {
+func executorBinding(c *sessionconfig.Configuration, source string) *ingresspb.SamplerJournalBinding {
+	return &ingresspb.SamplerJournalBinding{
+		SessionId: c.SessionId, SourceId: source, ExecutionIdentity: c.ExecutionIdentity, Executor: c.Executor.Target,
+	}
+}
+
+func (u executorChange) validate(source, writer string) (*sessionconfig.Configuration, error) {
 	c, err := checkedConfiguration(u.id, u.before)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if source == "" || c.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid == "" {
-		return errors.New("missing journal source or unfinished sampler placement migration")
-	}
-	target := c.Executor.Target
-	encoder := proto.MarshalOptions{Deterministic: true}
-	expected := &ingresspb.SamplerJournalBinding{
-		SessionId: u.id, SourceId: source, ExecutionIdentity: c.ExecutionIdentity, Executor: target,
+		return nil, errors.New("missing journal source or unfinished sampler placement migration")
 	}
 	if u.pin != nil {
 		var binding ingresspb.SamplerJournalBinding
-		if writer != peertls.CentralSamplerURI || proto.Unmarshal(u.pin, &binding) != nil || !proto.Equal(&binding, expected) {
-			return errors.New("sampler executor migration found a conflicting History pin")
+		if writer != peertls.CentralSamplerURI || proto.Unmarshal(u.pin, &binding) != nil || !proto.Equal(&binding, executorBinding(c, source)) {
+			return nil, errors.New("sampler executor migration found a conflicting History pin")
 		}
 		// As with configuration, reject duplicate fields merged by decoding.
-		wire, err := encoder.Marshal(&binding)
+		wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(&binding)
 		if err != nil || !bytes.Equal(wire, u.pin) {
-			return errors.New("sampler History pin does not round-trip exactly")
+			return nil, errors.New("sampler History pin does not round-trip exactly")
 		}
 	}
-	if target.Name == "" {
-		return nil // checkedConfiguration already ruled out orphaned namespace or owner.
+	return c, nil
+}
+
+func (u *executorChange) prepare(source, writer string) error {
+	c, err := u.validate(source, writer)
+	if err != nil || c.Executor.Target.Name == "" {
+		return err
 	}
 	c.Executor.Owner = nil
-	target.Namespace, target.Name = "", ""
+	c.Executor.Target.Namespace, c.Executor.Target.Name = "", ""
+	encoder := proto.MarshalOptions{Deterministic: true}
 	u.after, err = encoder.Marshal(c)
 	if err == nil && u.pin != nil {
-		// expected shares the verified target with c. No other pin field changes.
-		u.replacement, err = encoder.Marshal(expected)
+		u.replacement, err = encoder.Marshal(executorBinding(c, source))
 	}
 	return err
 }
