@@ -307,6 +307,12 @@ is the authorized sampler's service SVID, and the Sandbox comes from the sampler
 Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
+When a Runtime announcement supplies a hosted placement, its UID must match the
+authenticated Environment before History binds the writer. A retained binary placement
+may also carry a name, which must match when supplied. History rejects mixed encodings
+even if both UIDs agree. Older streams without a placement still use the authenticated
+Environment.
+
 For new placement-aware Runtime streams, History calls Dispatcher's
 `JournalAuthorizationService.CheckJournalExporter` over service mTLS before binding and at each
 write boundary. The authenticated Sandbox, execution Identity, Session, HarnessStore and

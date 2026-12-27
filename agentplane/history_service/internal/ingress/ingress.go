@@ -195,6 +195,12 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return status.Error(codes.PermissionDenied, "a delegating sampler announces a central Session")
 		case identityPusher:
 			environmentUID = caller.environment.UID
+			// Older streams can omit placement. Check every supplied host before
+			// binding a writer, including streams without a HarnessStore.
+			if host := announce.GetSpec().GetPlacement().GetEnvironmentHosted(); host != nil &&
+				!sessionplacement.MatchesHost(host, environmentUID, caller.environment.Name) {
+				return status.Error(codes.InvalidArgument, "native placement does not match the authenticated host")
+			}
 		}
 	}
 	// The Dispatcher records the Identity a Session executes as; only a writer that can vouch for it
@@ -236,7 +242,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	c.log = c.log.With("session_id", sessionID)
 	if announce.GetExporterGeneration() != 0 || announce.GetHarnessStoreUid() != "" {
 		placement := announce.GetSpec().GetPlacement()
-		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || placement.GetEnvironmentHosted() == nil || environmentUID == "" || sessionplacement.TargetUID(placement) != environmentUID {
+		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || placement.GetEnvironmentHosted() == nil || environmentUID == "" {
 			return status.Error(codes.InvalidArgument, "incomplete native exporter")
 		}
 		if c.service == nil || c.service.Placement == nil {

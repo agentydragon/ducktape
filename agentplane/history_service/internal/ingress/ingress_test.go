@@ -3,6 +3,7 @@ package ingress
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -457,6 +459,62 @@ func TestAWorkloadCertificateMixedWithAnUnknownBearerIsUnauthenticated(t *testin
 	c.send(announce(uuid.New(), 0, ""))
 	if got := c.refused(); got != codes.Unauthenticated {
 		t.Fatalf("refused with %v, want Unauthenticated", got)
+	}
+}
+
+func TestNativePlacementMatchesAuthenticatedEnvironment(t *testing.T) {
+	ingress := newIngress(t)
+	env := defaultRunnerOf(t).Environment
+	uid, other := string(env.UID), uuid.NewString()
+	// Old EnvironmentHostedPlacement field 1 contained a name (1) and UID (2).
+	legacy := func(name, id string) []byte {
+		var target []byte
+		if name != "" {
+			target = protowire.AppendString(protowire.AppendTag(target, 1, protowire.BytesType), name)
+		}
+		if id != "" {
+			target = protowire.AppendString(protowire.AppendTag(target, 2, protowire.BytesType), id)
+		}
+		return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), target)
+	}
+	for _, tc := range []struct {
+		name     string
+		scalar   string
+		retained []byte
+		valid    bool
+	}{
+		{"scalar UID", uid, nil, true},
+		{"legacy named", "", legacy(env.Name, uid), true},
+		{"legacy UID only", "", legacy("", uid), true},
+		{"missing UID", "", nil, false},
+		{"wrong scalar UID", other, nil, false},
+		{"legacy name only", "", legacy(env.Name, ""), false},
+		{"legacy wrong UID", "", legacy(env.Name, other), false},
+		{"legacy wrong name", "", legacy("other", uid), false},
+		{"mixed matching", uid, legacy(env.Name, uid), false},
+		{"mixed conflicting", uid, legacy(env.Name, other), false},
+		{"duplicate legacy targets", "", append(legacy(env.Name, uid), legacy(env.Name, other)...), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := uuid.New()
+			frame := announce(id, 0, "")
+			host := &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: tc.scalar, Harness: sessionpb.Harness_HARNESS_CODEX}
+			host.ProtoReflect().SetUnknown(tc.retained)
+			frame.GetAnnounce().Spec = &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{
+				Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: host},
+			}}
+			c := ingress.push(t, frame)
+			if tc.valid {
+				c.acknowledged(0, false)
+				return
+			}
+			if count, code := c.acknowledgementsUntilRefused(); count != 0 || code != codes.InvalidArgument {
+				t.Fatalf("got %d acknowledgements, %v", count, code)
+			}
+			if _, err := ingress.history.ReadPage(t.Context(), id, 0, 1); !errors.Is(err, storage.ErrNotFound) {
+				t.Fatalf("rejected announcement left history: %v", err)
+			}
+		})
 	}
 }
 

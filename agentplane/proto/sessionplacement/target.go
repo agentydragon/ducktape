@@ -26,31 +26,48 @@ func ForHarness(harness sessionpb.Harness, uid string) *sessionpb.SessionPlaceme
 // field 1 used to contain a message with name (1) and UID (2).
 func TargetUID(placement *sessionpb.SessionPlacement) string {
 	if hosted := placement.GetEnvironmentHosted(); hosted != nil {
-		return retainedUID(hosted.GetEnvironmentUid(), hosted.ProtoReflect().GetUnknown())
+		uid, _ := retainedTarget(hosted.GetEnvironmentUid(), hosted.ProtoReflect().GetUnknown())
+		return uid
 	}
 	central := placement.GetCentralSamplerV1()
 	if central == nil {
 		return ""
 	}
-	return retainedUID(central.GetExecutorEnvironmentUid(), central.ProtoReflect().GetUnknown())
+	uid, _ := retainedTarget(central.GetExecutorEnvironmentUid(), central.ProtoReflect().GetUnknown())
+	return uid
 }
 
-func retainedUID(uid string, unknown []byte) string {
+// MatchesHost checks a hosted announcement against its authenticated Environment.
+// A legacy name, when present, is an additional pin and never substitutes for the UID.
+func MatchesHost(host *sessionpb.EnvironmentHostedPlacement, uid, name string) bool {
+	if host == nil || uid == "" {
+		return false
+	}
+	got, legacy := retainedTarget(host.GetEnvironmentUid(), host.ProtoReflect().GetUnknown())
+	if got != uid {
+		return false
+	}
+	pin, ok := uniqueBytes(legacy, 1)
+	return ok && (pin == nil || string(pin) == name)
+}
+
+// Keep the original nested target available to readers that can verify its name.
+func retainedTarget(uid string, unknown []byte) (string, []byte) {
 	legacy, ok := uniqueBytes(unknown, 1)
 	if !ok {
-		return ""
+		return "", nil
 	}
 	if legacy == nil {
-		return uid
+		return uid, nil
 	}
 	if uid != "" {
-		return ""
+		return "", nil
 	}
 	value, ok := uniqueBytes(legacy, 2)
 	if !ok {
-		return ""
+		return "", nil
 	}
-	return string(value)
+	return string(value), legacy
 }
 
 func uniqueBytes(wire []byte, field protowire.Number) ([]byte, bool) {
