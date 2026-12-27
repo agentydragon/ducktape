@@ -75,7 +75,7 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	}
 	t.Logf("400 environments: %v", time.Since(start))
 	if got := postgres.Count(t, db, `SELECT count(*) FROM environment_spec e JOIN environment_lifecycle l USING(environment_uid)
- JOIN environment_create_receipt r USING(environment_uid) WHERE e.bootstrap_utf8=''::bytea`); got != 400 {
+ JOIN environment_create_receipt r USING(environment_uid)`); got != 400 {
 		t.Fatalf("projected %d rows", got)
 	}
 	var data []byte
@@ -110,6 +110,30 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	postgres.Exec(t, db, "DELETE FROM sandbox_record WHERE uid=$1", first.UID)
 	if got := postgres.Count(t, db, "SELECT count(*) FROM environment_create_receipt"); got != 399 {
 		t.Fatalf("receipts after delete: %d", got)
+	}
+}
+
+func TestEnvironmentSpecWriterCutover(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 19)
+	first := seedLegacyInventory(t, db, 1)
+	migratetest.UpTo(t, db, schema, 34)
+	// An older writer may have stored arbitrary bytes. Setting the default
+	// must leave existing rows intact until the ordinary projection replaces them.
+	postgres.Exec(t, db, "UPDATE environment_spec SET bootstrap_utf8=decode('610062','hex')")
+	migratetest.UpTo(t, db, schema, 36)
+	if postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE bootstrap_utf8=decode('610062','hex')") != 1 {
+		t.Fatal("setting the default rewrote the old spec")
+	}
+	store := &Store{db: db, queries: sqlcdb.New(db)}
+	s := get(t, store, first)
+	s.Spec.Running = false
+	if err := store.WriteSpec(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM environment_spec WHERE NOT desired_running AND bootstrap_utf8=''::bytea") != 1 {
+		t.Fatal("current writer did not use the empty default")
 	}
 }
 
@@ -297,8 +321,6 @@ func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	if err := store.Create(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	// An old controller may have stored arbitrary script bytes before this reader started.
-	postgres.Exec(t, store.db, "UPDATE environment_spec SET bootstrap_utf8=decode('610062','hex') WHERE environment_uid=$1", s.UID)
 	s.Status.Conditions = []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Fixture", Message: "ok\x00", LastTransitionTime: metav1.Now().Rfc3339Copy()}}
 	s.Status.Incarnation = &environmentapi.Incarnation{Name: "runtime", UID: "incarnation"}
 	if err := store.WriteStatus(ctx, s); err != nil {
