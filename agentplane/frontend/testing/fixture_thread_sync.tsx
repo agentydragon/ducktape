@@ -58,9 +58,11 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
     const threadId = useThreadId();
     if (shownState === "unavailable") return { window: null, error: FIXTURE_SYNC_ERROR };
     if (shownState === "waiting") return { window: null, error: null };
+    const rows = shownState === "catchingUp" ? [] : threads.rows(threadId);
     return {
       window: {
-        rows: shownState === "catchingUp" ? [] : threads.rows(threadId),
+        rows,
+        held: rows,
         caughtUp: shownState !== "catchingUp" && shownState !== "savedCatchingUp",
         olderAvailable: false,
         loadingOlderSince: null,
