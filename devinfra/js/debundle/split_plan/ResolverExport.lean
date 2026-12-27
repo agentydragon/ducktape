@@ -76,10 +76,9 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
   unless placement.chunk == chunk do
     field "chunk_id" (invalid "resolved placement chunk ID differs")
   let owners := placement.owners
-  let paths := owners.map (· ++ ".mjs")
+  field "import_order" (PlacementError.lift (validateModulePaths owners))
   unless graphModuleName entry do PlacementError.lift (validateModulePaths [entry])
-  field "import_order" (PlacementError.lift (validateModulePaths paths))
-  unless (entry :: paths).Nodup do
+  unless owners.Nodup && !owners.any (fun owner => owner ++ ".mjs" == entry) do
     field "import_order" (invalid "duplicate module in resolved placement")
   let mut groups : Std.HashMap String (List Nat) := {}
   unless placement.units.size == unitCount do
@@ -93,7 +92,6 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
       | some owner => do
         unless allowed.contains owner do
           field "units" <| index i <| field "owner" <| invalid s!"resolved owner {owner} absent from import priority"
-        pure ()
         groups := groups.insert owner (i :: groups.getD owner [])
   unless owners.all groups.contains do
     field "import_order" (invalid "resolved import priority includes an owner with no units")

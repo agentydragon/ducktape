@@ -163,34 +163,21 @@ private def verifyAuthored {ps entry}
 
 /-- Immutable source data shared across candidate layouts. Unselected dependencies
 need neither hashing nor rename analysis. -/
-structure IndexedSource where
-  file : GraphModule
-  original : CoreJS.Module
-  base : GraphUnitId
+structure IndexedSource extends SourceEntry where
   digest : Thunk String
   facts : Thunk RenameFacts
 
-private structure SourceIndexes where
-  byFile : Std.HashMap String IndexedSource
-  sourceIndex : Std.HashMap String SourceEntry
-
-private def indexSources (files : GraphInput) : SourceIndexes := Id.run do
-  let sourceIndex := files.sourceIndex
-  let byFile := sourceIndex.map fun _ item =>
-    let file := item.file
-    { file
-      original := item.original
-      base := item.base
-      digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
-      facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
-  return { byFile, sourceIndex }
+private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource :=
+  files.sourceIndex.map fun _ item =>
+    { toSourceEntry := item
+      digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 item.file.source.toUTF8)
+      facts := Thunk.mk fun _ => RenameFacts.ofNodes item.file.nodes }
 
 /-- Selector batches share discovery and the source index without starting a link. -/
 structure SelectionInput where
   parsed : ParsedModule
   files : GraphInput
   byFile : Std.HashMap String IndexedSource
-  sourceIndex : Std.HashMap String SourceEntry
   host : AuthoredSpec.HostSpec
   promises : List CoreJS.HostPromise
   name : String
@@ -264,7 +251,8 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
   let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
-  let steps ← timedStage "plan" fun _ => IO.ofExcept (Resolved.planStepsIndexed files input.sourceIndex layout)
+  let steps ← timedStage "plan" fun _ =>
+    IO.ofExcept (Resolved.planSteps files (fun name => input.byFile[name]?.map (·.toSourceEntry)) layout)
   let batch := Receipt.batch steps
   let resolved := batch.moves.map Prod.snd
   -- Targets do not depend on which earlier moves were applied.
@@ -344,9 +332,7 @@ def prepareAuthoredInput (source : EntryFile)
       (CoreJS.HostPromise.sharedMeta promises) host.modules host.rootUrl staticResolve collectConstructorOffsets
       profile parsed.usedBaseUrl
     let files := { files with repeatSelections := true }
-    let indexed := indexSources files
-    return { parsed, files, byFile := indexed.byFile, sourceIndex := indexed.sourceIndex,
-             host, promises, name }
+    return { parsed, files, byFile := indexSources files, host, promises, name }
 
 private def selectChunks (input : SelectionInput) (tree : AuthoredSpec.Tree) (sources : List String)
     (bindings : Std.HashMap String String) (progress : IO.Ref RunProgress) (guarantees : ReportSink) :

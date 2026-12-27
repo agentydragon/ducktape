@@ -145,13 +145,13 @@ def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Exce
     return { chunk := c.chunk, file := c.file, ownership := c.placement.ownership,
              members := c.placement.members, requests, owners }
 
-def planStepsIndexed (input : GraphInput) (sources : Std.HashMap String SourceEntry)
+def planSteps (input : GraphInput) (lookup : String → Option SourceEntry)
     (layout : CompleteLayout) : Except String (List ChunkPlan) := do
   let mut result := #[]
   for placement in layout do
     let chunk := placement.chunk
     let file := placement.file
-    let some ⟨module, original, base⟩ := sources[file]?
+    let some ⟨module, original, base⟩ := lookup file
       | throw s!"chunk {chunk}: module {file} is not reached from the entry"
     if input.standIns.contains file then throw s!"chunk {chunk}: module {file} was read as an opaque stand-in"
     let spec ← (SplitPlan.resolvedOwnershipSpec placement.ownership chunk file module.nodes.size).mapError
@@ -198,13 +198,10 @@ def planStepsIndexed (input : GraphInput) (sources : Std.HashMap String SourceEn
     result := result.push ({ moves := moves.toList, imports := (file, placement.requests) } : ChunkPlan)
   return result.toList
 
-/-- Compatibility entry point for callers that do not retain the source index. -/
-def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List ChunkPlan) :=
-  planStepsIndexed input input.sourceIndex layout
-
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
     Except String (List ChunkPlan) := do
-  planSteps input (← complete chunks bindings)
+  let sources := input.sourceIndex
+  planSteps input (fun name => sources[name]?) (← complete chunks bindings)
 
 /-- Explain each back edge of a refusal (`Graph.BackEdge`) with the resolver's
 ownership: for each reading module, its owner, the binding's readable name,
