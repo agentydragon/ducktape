@@ -1,4 +1,4 @@
-package sandboxapi
+package environmentapi
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-type SandboxSpec struct {
+type EnvironmentSpec struct {
 	// Immutable references to independently managed storage. Empty selects template-owned storage.
 	WorkspaceVolumeUID string `json:"workspaceVolumeUID,omitempty"`
 	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
@@ -197,10 +197,10 @@ func (a *RuntimeAssignment) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type SandboxStatus struct {
-	RuntimeAssignment *RuntimeAssignment `json:"runtimeAssignment,omitempty"`
-	Volumes           *SandboxVolumes    `json:"volumes,omitempty"`
-	Incarnation       *Incarnation       `json:"incarnation,omitempty"`
+type EnvironmentStatus struct {
+	RuntimeAssignment *RuntimeAssignment  `json:"runtimeAssignment,omitempty"`
+	Volumes           *EnvironmentVolumes `json:"volumes,omitempty"`
+	Incarnation       *Incarnation        `json:"incarnation,omitempty"`
 	// IdleSuspendAt is the controller's next attempt to suspend an idle Sandbox, when one is scheduled.
 	IdleSuspendAt *metav1.Time `json:"idleSuspendAt,omitempty"`
 	// IdleSuspendBlockers are the live runner facts keeping autosuspend from suspending this Sandbox.
@@ -232,7 +232,7 @@ type WorkspaceBinding struct {
 	Layout templatespec.VolumeLayout `json:"layout"`
 }
 
-type SandboxVolumes struct {
+type EnvironmentVolumes struct {
 	State *StateBinding `json:"state,omitempty"`
 	// Runtime is the Sandbox's own Runtime volume claim.
 	Runtime   *StateBinding     `json:"runtime,omitempty"`
@@ -253,10 +253,10 @@ const (
 	OperatingModeSuspended OperatingMode = "Suspended"
 )
 
-// Sandbox is one Environments record. UID identifies an incarnation of the
+// Environment is one Environments record. UID identifies an incarnation of the
 // reusable namespace/name key. Revision fences writes and controller actions.
 // Generation advances with desired state, independently of status writes.
-type Sandbox struct {
+type Environment struct {
 	Namespace string
 	Name      string
 	UID       types.UID
@@ -268,23 +268,23 @@ type Sandbox struct {
 	DeletionTimestamp *metav1.Time
 	Labels            map[string]string `json:"labels,omitempty"`
 	Annotations       map[string]string `json:"annotations,omitempty"`
-	Spec              SandboxSpec
-	Status            SandboxStatus
+	Spec              EnvironmentSpec
+	Status            EnvironmentStatus
 }
 
-func (s *Sandbox) Key() types.NamespacedName {
+func (s *Environment) Key() types.NamespacedName {
 	return types.NamespacedName{Namespace: s.Namespace, Name: s.Name}
 }
 
 // IdleAtCurrentGeneration reports whether idle suspension still overrides
 // the run request. A wake advances the generation before status catches up.
-func (s *Sandbox) IdleAtCurrentGeneration() bool {
+func (s *Environment) IdleAtCurrentGeneration() bool {
 	return s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByIdle &&
 		s.Status.SuspendedAtWakeGeneration != nil && *s.Status.SuspendedAtWakeGeneration == s.Spec.WakeGeneration
 }
 
 // StopRequested reports whether an operator or the Sandbox's owner asked it to stop: it is set not to run, or it was
 // suspended on request.
-func (s *Sandbox) StopRequested() bool {
+func (s *Environment) StopRequested() bool {
 	return !s.Spec.Running || (s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByRequested)
 }

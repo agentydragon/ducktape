@@ -1,6 +1,6 @@
 """Exercise the generated template schema through Kubernetes admission, including CEL.
 
-The template rules sit on `SandboxTemplateSpec`, which the Crossplane provider's `EnvironmentTemplate` CRD
+The template rules sit on `EnvironmentTemplateSpec`, which the Crossplane provider's `EnvironmentTemplate` CRD
 embeds as `spec.forProvider`.
 """
 

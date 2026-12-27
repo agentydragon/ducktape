@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -62,14 +62,14 @@ func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmen
 	}, nil
 }
 
-func (s *Service) diagnosticEnvironment(ctx context.Context, target *sandboxreader.Identity) (sandboxreader.View, error) {
-	view, err := s.sandboxes.Get(ctx, target.GetName())
+func (s *Service) diagnosticEnvironment(ctx context.Context, target *environmentreader.Identity) (environmentreader.View, error) {
+	view, err := s.environments.Get(ctx, target.GetName())
 	if status.Code(err) == codes.NotFound || err == nil && view.Identity.Uid != target.GetUid() {
-		return sandboxreader.View{}, status.Error(codes.NotFound, "environment not found")
+		return environmentreader.View{}, status.Error(codes.NotFound, "environment not found")
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "Runtime diagnostics Sandbox read failed", "error", err)
-		return sandboxreader.View{}, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
+		return environmentreader.View{}, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	return view, nil
 }

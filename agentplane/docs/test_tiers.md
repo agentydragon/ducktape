@@ -24,7 +24,7 @@ test an expensive sleep. In order of preference:
 
 1. **Cause the condition directly** where the test still proves the same thing: expire the lease row or
    move the stored deadline, then wake the waiter through the path it already listens on. Examples:
-   `TestSandboxOwnerTakeover` sets `controller_until` to now; the Dispatcher's `expireSessionLease` test
+   `TestEnvironmentOwnerTakeover` sets `controller_until` to now; the Dispatcher's `expireSessionLease` test
    helper ends a delivery lease; Go component tests use `testing/synctest` or an injected `Now`. One test of the real timer in the cheapest tier covers the duration itself (e.g.
    `postgres/lease`'s `TestExpiredLeaseIsTakenOverAndItsFenceRejected`).
 2. **Otherwise make the duration a setting**, e.g. when the timer lives only in a process's memory.

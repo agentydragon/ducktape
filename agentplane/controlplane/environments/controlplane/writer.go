@@ -28,7 +28,7 @@ func (g *writerGate) run(ctx context.Context, name string, work func(context.Con
 	drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.timeout)
 	defer cancel()
 	return postgres.Transaction(drain, g.locks, sql.TxOptions{}, func(tx *sql.Tx) error {
-		acquired, err := recordstore.TrySandboxLock(drain, tx, g.namespace, name)
+		acquired, err := recordstore.TryEnvironmentLock(drain, tx, g.namespace, name)
 		if err != nil {
 			return err
 		}

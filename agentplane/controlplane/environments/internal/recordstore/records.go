@@ -6,8 +6,8 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -21,7 +21,7 @@ type Records struct {
 	Store *Store
 }
 
-func (r Records) Get(ctx context.Context, key types.NamespacedName) (*sandboxapi.Sandbox, error) {
+func (r Records) Get(ctx context.Context, key types.NamespacedName) (*environmentapi.Environment, error) {
 	return r.Store.Get(ctx, key)
 }
 
@@ -31,7 +31,7 @@ func IsConflict(err error) bool {
 }
 
 // CreateWithReceipt commits the launch and its immutable retry evidence together.
-func (r Records) CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error {
+func (r Records) CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller string, request *environmentpb.CreateEnvironmentRequest) error {
 	original := proto.CloneOf(request)
 	original.ActingIdentityUid = "" // Stored separately as the initial Identity pin.
 	wire, err := proto.Marshal(original)
@@ -41,18 +41,18 @@ func (r Records) CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sand
 	receipt := &sqlcdb.ProjectCreateReceiptParams{
 		CreatorSpiffeID: caller, InitialIdentityUID: request.GetActingIdentityUid(), RequestProto: wire,
 	}
-	return r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults, receipt)
+	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, receipt)
 }
 
-func (r Records) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return r.Store.create(ctx, sandbox, r.IndependentVolumeDefaults, nil)
+func (r Records) Create(ctx context.Context, environment *environmentapi.Environment) error {
+	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, nil)
 }
 
 // WriteSpec applies change to the spec of sandbox as read, writes the spec over that record, and sets sandbox to the
 // result.
-func (r Records) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error {
-	change(&sandbox.Spec)
-	return r.Store.writeSpec(ctx, sandbox, r.WakeDebit)
+func (r Records) WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error {
+	change(&environment.Spec)
+	return r.Store.writeSpec(ctx, environment, r.WakeDebit)
 }
 
 // WriterKey uses the empty name for namespace-wide claim sync.
@@ -60,9 +60,9 @@ func WriterKey(namespace, name string) string { return "agentplane/sandbox/" + n
 
 // WriteBinding excludes a concurrent claim sync from the start of registration
 // until the new key is visible to its list. Independent binds can overlap.
-func (r Records) WriteBinding(ctx context.Context, sandbox *sandboxapi.Sandbox, register func(context.Context) error) error {
-	return r.Store.writeSpec(ctx, sandbox, func(ctx context.Context, tx *sql.Tx) error {
-		acquired, err := r.Store.queries.WithTx(tx).TryBindingLock(ctx, WriterKey(sandbox.Namespace, ""))
+func (r Records) WriteBinding(ctx context.Context, environment *environmentapi.Environment, register func(context.Context) error) error {
+	return r.Store.writeSpec(ctx, environment, func(ctx context.Context, tx *sql.Tx) error {
+		acquired, err := r.Store.queries.WithTx(tx).TryBindingLock(ctx, WriterKey(environment.Namespace, ""))
 		if err != nil {
 			return err
 		}
@@ -75,8 +75,8 @@ func (r Records) WriteBinding(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 
 // RequestDeletion marks the record sandbox was read as deleted. The controller tears the Sandbox down, then removes
 // it.
-func (r Records) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return r.Store.RequestDeletion(ctx, sandbox)
+func (r Records) RequestDeletion(ctx context.Context, environment *environmentapi.Environment) error {
+	return r.Store.RequestDeletion(ctx, environment)
 }
 
 // MatchesCreation uses the immutable Environment UID, never a reusable name

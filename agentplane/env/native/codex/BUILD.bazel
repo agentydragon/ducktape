@@ -24,6 +24,25 @@ py_library(
 )
 
 py_test(
+    name = "test_websocket",
+    size = "medium",
+    srcs = ["test_websocket.py"],
+    data = [":pinned_cli"],  # keep: launched by conftest.py
+    deps = [
+        ":conftest",
+        ":wire",
+        "//:conftest",
+        "//agentplane/env/native:conftest",
+        "//agentplane/env/native/codex/testing:frames",
+        "//agentplane/env/native/codex/testing:harness",
+        "//agentplane/env/native/codex/testing:model",
+        "//agentplane/env/native/codex/testing:responses",
+        "//agentplane/env/native/codex/testing:responses_sse",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
     name = "test_wire",
     srcs = ["test_wire.py"],
     deps = [

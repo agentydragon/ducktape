@@ -10,13 +10,13 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
@@ -140,7 +140,7 @@ func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
 }
 
-func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
+func TestManagerCacheSyncNeedsOnlyGrantedEnvironmentWatchKinds(t *testing.T) {
 	const ns = "sandbox-controller-watch-contract"
 	kube := kubeapiserver.StartForTest(t, kubeapiserver.WithAPIServerFlag("authorization-mode", "RBAC"))
 	ctx := context.Background()
@@ -187,7 +187,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	rows, _ := recordstoretesting.Listening(t)
 	r := &Reconciler{
 		Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute},
-		Claims:    sandboxclaims.Disabled(),
+		Claims:    environmentclaims.Disabled(),
 		Kube:      NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows), Identities: policyservicetesting.New(t, ns, peertls.SandboxControllerURI).View(),
 		States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: ns, Templates: testTemplates{},
 	}
@@ -263,7 +263,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 		AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 		Resources:   corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")}},
 	}
-	template, err := rows.CreateTemplate(ctx, "environment-runtime", &templatespec.SandboxTemplateSpec{
+	template, err := rows.CreateTemplate(ctx, "environment-runtime", &templatespec.EnvironmentTemplateSpec{
 		Pod:           &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer, Image: "example.invalid/runner:v1"}}}},
 		StateVolume:   templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: claim},
 		RuntimeVolume: &templatespec.StateVolume{Name: "runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: claim},
@@ -273,7 +273,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 	}
 	r := &Reconciler{
 		Ownership:      Ownership{Holder: "first", Duration: 3 * time.Minute},
-		Claims:         sandboxclaims.Disabled(),
+		Claims:         environmentclaims.Disabled(),
 		Kube:           NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, rows),
 		RepairInterval: 2 * time.Second,
 		Quiescer:       noSessions{},
@@ -319,11 +319,11 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	key := types.NamespacedName{Namespace: ns, Name: "sandbox"}
 	// The helper returns once the view holds the Identity, so the Sandbox below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
-	acting := &sandboxapi.IdentityRef{Name: agent.Name, UID: agent.UID}
-	sandbox := &sandboxapi.Sandbox{Name: key.Name, Namespace: ns, Spec: sandboxapi.SandboxSpec{
+	acting := &environmentapi.IdentityRef{Name: agent.Name, UID: agent.UID}
+	environment := &environmentapi.Environment{Name: key.Name, Namespace: ns, Spec: environmentapi.EnvironmentSpec{
 		Template: template.Name, Running: true, Identity: acting,
 	}}
-	if err := rows.Create(ctx, sandbox); err != nil {
+	if err := rows.Create(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
 	var pod corev1.Pod
@@ -332,7 +332,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		if err != nil || objects.Get(ctx, key, &pod) != nil || current.Status.RunnerCredential == nil {
 			return false
 		}
-		sandbox = current
+		environment = current
 		return current.Status.RunnerCredential.PodUID == string(pod.UID)
 	})
 	// The apiserver keeps both trust sources: the cluster bundle and the workload CA alone.
@@ -357,7 +357,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		return objects.Get(ctx, launchKey, &launch) == nil && slices.Equal(launch.BinaryData[LaunchFile], wantLaunch) && launch.Data["unrelated"] == "keep"
 	})
 	version := launch.ResourceVersion
-	if blocked, err := r.Kube.ensureLaunch(ctx, sandbox); blocked != nil || err != nil {
+	if blocked, err := r.Kube.ensureLaunch(ctx, environment); blocked != nil || err != nil {
 		t.Fatalf("unchanged launch apply: %v, %v", blocked, err)
 	}
 	if err := objects.Get(ctx, launchKey, &launch); err != nil || launch.ResourceVersion != version {
@@ -380,7 +380,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			if err := objects.Create(ctx, test.foreign); err != nil {
 				t.Fatal(err)
 			}
-			other := &sandboxapi.Sandbox{Name: test.name, Namespace: ns, Spec: sandboxapi.SandboxSpec{Template: template.Name, Running: true, Identity: acting}}
+			other := &environmentapi.Environment{Name: test.name, Namespace: ns, Spec: environmentapi.EnvironmentSpec{Template: template.Name, Running: true, Identity: acting}}
 			if err := rows.Create(ctx, other); err != nil {
 				t.Fatal(err)
 			}
@@ -403,7 +403,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		other := &sandboxapi.Sandbox{Name: "template-watch", Namespace: ns, Spec: sandboxapi.SandboxSpec{Template: changed.Name, Running: true, Identity: acting}}
+		other := &environmentapi.Environment{Name: "template-watch", Namespace: ns, Spec: environmentapi.EnvironmentSpec{Template: changed.Name, Running: true, Identity: acting}}
 		if err := rows.Create(ctx, other); err != nil {
 			t.Fatal(err)
 		}
@@ -452,24 +452,24 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vmSandbox := &sandboxapi.Sandbox{
+	vmEnvironment := &environmentapi.Environment{
 		Name: "vm-without-api", Namespace: ns,
-		Spec: sandboxapi.SandboxSpec{Template: vmTemplate.Name, Running: true, Identity: acting},
+		Spec: environmentapi.EnvironmentSpec{Template: vmTemplate.Name, Running: true, Identity: acting},
 	}
-	if err := rows.Create(ctx, vmSandbox); err != nil {
+	if err := rows.Create(ctx, vmEnvironment); err != nil {
 		t.Fatal(err)
 	}
-	vmKey := vmSandbox.Key()
+	vmKey := vmEnvironment.Key()
 	eventually.Eventually(t, "the Running reason KubeVirtMissing", func() bool { return runningReasonIs(ctx, rows, vmKey, "KubeVirtMissing") })
 }
 
 // runningReasonIs reports whether the named Sandbox's row has a Running condition with reason.
 func runningReasonIs(ctx context.Context, rows *recordstore.Store, key client.ObjectKey, reason string) bool {
-	sandbox, err := rows.Get(ctx, key)
+	environment, err := rows.Get(ctx, key)
 	if err != nil {
 		return false
 	}
-	condition := meta.FindStatusCondition(sandbox.Status.Conditions, sandboxapi.ConditionRunning)
+	condition := meta.FindStatusCondition(environment.Status.Conditions, environmentapi.ConditionRunning)
 	return condition != nil && condition.Reason == reason
 }
 
@@ -477,6 +477,6 @@ func runningReasonIs(ctx context.Context, rows *recordstore.Store, key client.Ob
 // is final at once.
 type noSessions struct{}
 
-func (noSessions) Quiesce(context.Context, *sandboxapi.Sandbox, *time.Time) (QuiesceResult, error) {
+func (noSessions) Quiesce(context.Context, *environmentapi.Environment, *time.Time) (QuiesceResult, error) {
 	return QuiesceResult{}, nil
 }

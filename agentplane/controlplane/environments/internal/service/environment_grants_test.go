@@ -9,10 +9,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
@@ -20,13 +20,13 @@ import (
 )
 
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-agent"}
-	objects := readerWithSandboxes(t, sandbox)
+	environment := environmentObject(environmentUID)
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "test-agent"}
+	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
-	sandbox.Spec.Identity.UID = identity.UID
-	objects.record(t, sandbox)
+	environment.Spec.Identity.UID = identity.UID
+	objects.record(t, environment)
 	rules := access.NewIndex()
 	rules.PutIdentity(identity)
 	var policyError error
@@ -39,13 +39,13 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	}
 	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
 	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
-	target := &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
+	target := &identitypb.EnvironmentTarget{Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID)}
 	get := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
 	view, err := rpc.GetEnvironment(ctx, get)
 	if err != nil || view.GetActions().GetResumeEligibility() != nil || view.GetActions().GetResumeToken() != "" {
 		t.Fatalf("ungranted projection = %v, %v", view, err)
 	}
-	token := lifecycle.NewResumeToken(target, sandbox.Spec.WakeGeneration)
+	token := lifecycle.NewResumeToken(target, environment.Spec.WakeGeneration)
 	request := &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: target.GetUid(), ResumeToken: token}
 	if _, err := rpc.ResumeEnvironment(ctx, request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted own resume = %v", err)
@@ -54,7 +54,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-resume", Uid: policySetUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{"resume"}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}})
 	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}}}})
 	view, err = rpc.GetEnvironment(ctx, get)
-	if err != nil || view.GetActions().GetResumeToken() != token || view.GetActions().GetWakeGeneration() != sandbox.Spec.WakeGeneration {
+	if err != nil || view.GetActions().GetResumeToken() != token || view.GetActions().GetWakeGeneration() != environment.Spec.WakeGeneration {
 		t.Fatalf("granted projection = %v, %v", view, err)
 	}
 	if _, err := rpc.ResumeEnvironment(ctx, request); err != nil {
@@ -79,14 +79,14 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 }
 
 func TestDelegatedEnvironmentRead(t *testing.T) {
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-agent"}
-	objects := readerWithSandboxes(t, sandbox)
+	environment := environmentObject(environmentUID)
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "test-agent"}
+	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
 	worker := policy.CreateIdentityAndWait(t, "test-agent")
 	identity := policy.CreateIdentityAndWait(t, "test-parent")
-	sandbox.Spec.Identity.UID = worker.UID
-	objects.record(t, sandbox)
+	environment.Spec.Identity.UID = worker.UID
+	objects.record(t, environment)
 	rules := access.NewIndex()
 	rules.PutIdentity(identity)
 	var policyError error
@@ -99,7 +99,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	}
 	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
 	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
-	target := &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
+	target := &identitypb.EnvironmentTarget{Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID)}
 	get := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
 
 	check := func(visible bool) {
@@ -122,7 +122,7 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	check(false)
 	const setUID = "00000000-0000-4000-8000-00000000000d"
 	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}}}})
-	selector := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: sandbox.Name, Uid: string(sandbox.UID)}}
+	selector := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: environment.Name, Uid: string(environment.UID)}}
 	grant := func(op string) {
 		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-read", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{op}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}})
 	}
@@ -130,13 +130,13 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	check(false)
 	grant("read")
 	check(true)
-	if _, err := rpc.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: target.GetUid(), ResumeToken: lifecycle.NewResumeToken(target, sandbox.Spec.WakeGeneration)}); status.Code(err) != codes.PermissionDenied {
+	if _, err := rpc.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: target.GetUid(), ResumeToken: lifecycle.NewResumeToken(target, environment.Spec.WakeGeneration)}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("read-only resume: %v", err)
 	}
 	policyError = errors.New("watch unavailable")
 	check(false)
 	policyError = nil
-	selector.Sandbox = &resourcepb.SandboxTarget{Name: sandbox.Name, Uid: "another-uid"}
+	selector.Sandbox = &resourcepb.SandboxTarget{Name: environment.Name, Uid: "another-uid"}
 	grant("read")
 	check(false)
 	selector = &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: worker.Name, Uid: identity.UID}}

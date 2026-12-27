@@ -1,4 +1,4 @@
-package sandboxreader_test
+package environmentreader_test
 
 import (
 	"context"
@@ -8,15 +8,15 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -46,9 +46,9 @@ func newFixture(t *testing.T) fixture {
 	return f
 }
 
-func (f fixture) reader() *sandboxreader.Reader {
+func (f fixture) reader() *environmentreader.Reader {
 	f.t.Helper()
-	reader, err := sandboxreader.New(f.namespace, f.rows, f.identities())
+	reader, err := environmentreader.New(f.namespace, f.rows, f.identities())
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -60,23 +60,23 @@ func (f fixture) identities() auth.IdentityUIDReader {
 	return f.policy.View()
 }
 
-func (f fixture) sandbox(name string) *sandboxapi.Sandbox {
+func (f fixture) environment(name string) *environmentapi.Environment {
 	f.t.Helper()
-	resource := &sandboxapi.Sandbox{
+	resource := &environmentapi.Environment{
 		Namespace: f.namespace, Name: name,
-		Spec: sandboxapi.SandboxSpec{Template: "test-template"},
+		Spec: environmentapi.EnvironmentSpec{Template: "test-template"},
 	}
 	recordstoretesting.Record(f.t, f.db, resource)
 	return resource
 }
 
-func (f fixture) target(name string, uid types.UID) *sandboxreader.Identity {
-	return &sandboxreader.Identity{Namespace: f.namespace, Name: name, Uid: string(uid)}
+func (f fixture) target(name string, uid types.UID) *environmentreader.Identity {
+	return &environmentreader.Identity{Namespace: f.namespace, Name: name, Uid: string(uid)}
 }
 
-func TestGetReadsTheSandboxAndItsIdentity(t *testing.T) {
+func TestGetReadsTheEnvironmentAndItsIdentity(t *testing.T) {
 	f := newFixture(t)
-	resource := f.sandbox("sandbox-a")
+	resource := f.environment("sandbox-a")
 	view, err := f.reader().Get(context.Background(), "sandbox-a")
 	if err != nil {
 		t.Fatal(err)
@@ -87,9 +87,9 @@ func TestGetReadsTheSandboxAndItsIdentity(t *testing.T) {
 }
 
 // uidlessReader reads Sandboxes without their UID, which no record holds.
-type uidlessReader struct{ sandboxreader.Records }
+type uidlessReader struct{ environmentreader.Records }
 
-func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName) (*sandboxapi.Sandbox, error) {
+func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName) (*environmentapi.Environment, error) {
 	object, err := r.Records.Get(ctx, key)
 	if err == nil {
 		object.UID = ""
@@ -97,10 +97,10 @@ func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName) (*sand
 	return object, err
 }
 
-func TestGetRefusesWhatHasNoSandboxOrNoUsableIdentity(t *testing.T) {
+func TestGetRefusesWhatHasNoEnvironmentOrNoUsableIdentity(t *testing.T) {
 	f := newFixture(t)
-	f.sandbox("no-uid")
-	reader, err := sandboxreader.New(f.namespace, uidlessReader{f.rows}, f.identities())
+	f.environment("no-uid")
+	reader, err := environmentreader.New(f.namespace, uidlessReader{f.rows}, f.identities())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,14 +111,14 @@ func TestGetRefusesWhatHasNoSandboxOrNoUsableIdentity(t *testing.T) {
 	}
 }
 
-func TestIncarnationHoldsARequestToTheSandboxItNames(t *testing.T) {
+func TestIncarnationHoldsARequestToTheEnvironmentItNames(t *testing.T) {
 	f := newFixture(t)
-	a, b := f.sandbox("sandbox-a"), f.sandbox("sandbox-b")
+	a, b := f.environment("sandbox-a"), f.environment("sandbox-b")
 	reader := f.reader()
 	cases := []struct {
-		name, sandbox string
-		uid           types.UID
-		want          codes.Code
+		name, environment string
+		uid               types.UID
+		want              codes.Code
 	}{
 		{"named incarnation", "sandbox-a", a.UID, codes.OK},
 		{"no name", "", a.UID, codes.InvalidArgument},
@@ -129,7 +129,7 @@ func TestIncarnationHoldsARequestToTheSandboxItNames(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			view, err := reader.Incarnation(context.Background(), c.sandbox, string(c.uid))
+			view, err := reader.Incarnation(context.Background(), c.environment, string(c.uid))
 			if status.Code(err) != c.want {
 				t.Fatalf("code = %v (%v), want %v", status.Code(err), err, c.want)
 			}
@@ -143,43 +143,43 @@ func TestIncarnationHoldsARequestToTheSandboxItNames(t *testing.T) {
 func TestNewRequiresANamespaceRecordsAndAnIdentityReader(t *testing.T) {
 	f := newFixture(t)
 	identities := f.identities()
-	if _, err := sandboxreader.New("", f.rows, identities); err == nil {
+	if _, err := environmentreader.New("", f.rows, identities); err == nil {
 		t.Error("an empty namespace was accepted")
 	}
-	if _, err := sandboxreader.New("test-namespace", nil, identities); err == nil {
+	if _, err := environmentreader.New("test-namespace", nil, identities); err == nil {
 		t.Error("missing records was accepted")
 	}
-	if _, err := sandboxreader.New("test-namespace", f.rows, nil); err == nil {
+	if _, err := environmentreader.New("test-namespace", f.rows, nil); err == nil {
 		t.Error("a missing Identity reader was accepted")
 	}
 }
 
-func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.T) {
+func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveEnvironment(t *testing.T) {
 	f := newFixture(t)
-	named := &sandboxapi.Sandbox{
+	named := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "names-identity",
-		Spec: sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
+		Spec: environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
 	}
-	nameOnly := &sandboxapi.Sandbox{
+	nameOnly := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "name-only-identity",
-		Spec: sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
+		Spec: environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
 	}
-	dangling := &sandboxapi.Sandbox{
+	dangling := &environmentapi.Environment{
 		Namespace: f.namespace, Name: "names-missing-identity",
-		Spec: sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
+		Spec: environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
 	named.Spec.Identity.UID = identity.UID
-	for _, sandbox := range []*sandboxapi.Sandbox{named, nameOnly, dangling} {
-		recordstoretesting.Record(f.t, f.db, sandbox)
+	for _, environment := range []*environmentapi.Environment{named, nameOnly, dangling} {
+		recordstoretesting.Record(f.t, f.db, environment)
 	}
-	unnamed := f.sandbox("names-no-identity")
+	unnamed := f.environment("names-no-identity")
 	reader := f.reader()
 	for _, tc := range []struct {
-		name    string
-		sandbox *sandboxreader.Identity
-		want    *identitypb.Identity
-		found   bool
+		name        string
+		environment *environmentreader.Identity
+		want        *identitypb.Identity
+		found       bool
 	}{
 		{"named Identity", f.target("names-identity", named.UID), &identitypb.Identity{Name: "present-identity", Uid: identity.UID}, true},
 		{"name only is not resolved", f.target("name-only-identity", nameOnly.UID), nil, false},
@@ -189,7 +189,7 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		{"absent Sandbox", f.target("absent", "uid-absent"), nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, found, err := reader.ExecutionIdentity(context.Background(), tc.sandbox)
+			got, found, err := reader.ExecutionIdentity(context.Background(), tc.environment)
 			if err != nil || found != tc.found || !proto.Equal(got, tc.want) {
 				t.Fatalf("ExecutionIdentity = %v, %v, %v; want %v, %v", got, found, err, tc.want, tc.found)
 			}

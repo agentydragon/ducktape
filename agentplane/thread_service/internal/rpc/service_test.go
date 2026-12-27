@@ -79,12 +79,16 @@ func TestAuthoredThread(t *testing.T) {
 		t.Fatalf("other reader: %v", err)
 	}
 	direct := pb.NewThreadServiceClient(grpcmethods.AsCaller(server, ""))
-	listed, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{})
-	if err != nil || len(listed.Threads) != 1 || listed.Threads[0].ThreadId != id {
-		t.Fatalf("member list: %v %v", listed, err)
+	newer := "ffffffff-ffff-4fff-bfff-ffffffffffff"
+	if _, err := app.CreateThread(ctx, &pb.CreateThreadRequest{ThreadId: newer, Agent: agent}); err != nil {
+		t.Fatal(err)
 	}
-	next, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{AfterThreadId: id})
-	if err != nil || len(next.Threads) != 0 {
+	listed, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{Limit: 1})
+	if err != nil || len(listed.Threads) != 1 || listed.Threads[0].ThreadId != newer {
+		t.Fatalf("newest first: %v %v", listed, err)
+	}
+	next, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{AfterThreadId: newer})
+	if err != nil || len(next.Threads) != 1 || next.Threads[0].ThreadId != id {
 		t.Fatalf("exclusive list cursor: %v %v", next, err)
 	}
 
@@ -92,6 +96,10 @@ func TestAuthoredThread(t *testing.T) {
 	first, err := actions.PostThreadMessage(asAgent, post)
 	if err != nil {
 		t.Fatal(err)
+	}
+	reordered, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{Limit: 1})
+	if err != nil || len(reordered.Threads) != 1 || reordered.Threads[0].ThreadId != id {
+		t.Fatalf("recent post moves older thread first: %v %v", reordered, err)
 	}
 	second, err := app.PostThreadMessage(ctx, &pb.PostThreadMessageRequest{ThreadId: id, Body: "second", IdempotencyKey: "post"})
 	if err != nil {

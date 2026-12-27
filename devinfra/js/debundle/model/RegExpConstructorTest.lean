@@ -45,10 +45,15 @@ private def scenario : M World.probe (List Val) := do
   let lines ← newRegExp [.str "[^/\n]+/\r\n\u2028\u2029", .str "u"]
   let escapedLines ← newRegExp [.str "[^\\\n]/\\\r\\\u2028\\\u2029"]
   let paired ← newRegExp [.str "\\\\\n/", .str "gu"]
+  let empty ← newRegExp [.str ""]
+  let omitted ← call regexpConstructor .undef []
+  let absent ← newRegExp [.undef, .str "g"]
   return (← observe combiningMarks) ++ (← observe alternateRange) ++ (← observe anchoredSequence) ++
     (← observe composed) ++ (← observe slash) ++ (← observe escaped) ++ (← observe path) ++
     (← observe letter) ++ (← observe script) ++ (← observe reversed) ++
-    (← observe lines) ++ (← observe escapedLines) ++ (← observe paired)
+    (← observe lines) ++ (← observe escapedLines) ++ (← observe paired) ++
+    (← observe empty) ++ (← observe omitted) ++ (← observe absent) ++
+    [← getProp call (.obj regexpProto) (.str "source")]
 
 private def render : Val → String
   | .str value => value.toString?.getD "ill-formed string"

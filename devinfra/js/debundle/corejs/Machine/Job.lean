@@ -38,46 +38,35 @@ theorem runJob_reaction (kind : ReactionType) (capability : Option PromiseCapabi
       simp only [M.bind_apply, getState, map_eq_pure_bind]
       cases call fuel cap.reject .undef [e] state <;> rfl
 
-/-- The array dequeue agrees with the FIFO list view for every outcome,
-including failures after dispatch. -/
+/-- Install the exact remainder returned by the queue before dispatch,
+including when the handler or its resolver fails. -/
 theorem stepJob_eq :
-    stepJob fuel s = match s.jobs.toList with
-      | [] => .ok none s
-      | job :: later =>
-        ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := later.toArray } := by
-  unfold stepJob
-  rw [← Array.getElem?_toList]
-  cases fifo : s.jobs.toList with
-  | nil => rfl
-  | cons job later =>
-    have tail : s.jobs.eraseIdxIfInBounds 0 = later.toArray := by
-      apply Array.toList_inj.mp
-      simp [Array.toList_eraseIdxIfInBounds, fifo]
-    rw [tail]
-    rfl
+    stepJob fuel s = match s.jobs with
+      | .empty => .ok none s
+      | .next job later =>
+        ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := .advance later } := rfl
 
 theorem stepJob_none_iff :
-    stepJob fuel s = .ok none t ↔ s.jobs = #[] ∧ s = t := by
-  cases fifo : s.jobs.toList with
-  | nil => simp [stepJob_eq, show s.jobs = #[] from Array.toList_inj.mp fifo]
-  | cons job later =>
-    have ne : s.jobs ≠ #[] := by intro h; simp [h] at fifo
+    stepJob fuel s = .ok none t ↔ s.jobs = .empty ∧ s = t := by
+  cases fifo : s.jobs with
+  | empty => simp [stepJob_eq, fifo]
+  | next job later =>
     simp only [stepJob_eq, fifo, map_eq_pure_bind, M.bind_apply]
-    cases executeJob fuel job { s with jobs := later.toArray } <;> simp [ne, pure]
+    cases executeJob fuel job { s with jobs := .advance later } <;> simp [pure]
 
 /-- The reported job is the actual head. Its activation starts with exactly
 the old tail, with every other component of the state unchanged. -/
 theorem stepJob_some_iff {job : Job} {r : ReactionResult W} :
     stepJob fuel s = .ok (some (job, r)) t ↔
-      ∃ later, s.jobs.toList = job :: later ∧
-        executeJob fuel job { s with jobs := later.toArray } = .ok r t := by
+      ∃ later, s.jobs = .next job later ∧
+        executeJob fuel job { s with jobs := .advance later } = .ok r t := by
   constructor
   · intro ran
     simp only [stepJob_eq, map_eq_pure_bind, M.bind_apply] at ran
     split at ran
     · cases ran
     · rename_i head later fifo
-      cases exec : executeJob fuel head { s with jobs := later.toArray } <;>
+      cases exec : executeJob fuel head { s with jobs := .advance later } <;>
         rw [exec] at ran <;> cases ran
       exact ⟨later, fifo, exec⟩
   · rintro ⟨later, fifo, exec⟩
@@ -90,18 +79,18 @@ state. No claim about which promise a host resolver settles is needed. -/
 theorem stepJob_calls {kind : ReactionType} {cap : PromiseCapability} {handler arg : Val}
     {r : ReactionResult W}
     (ran : stepJob fuel s = .ok (some (.reaction kind (some cap) (some handler) arg, r)) t) :
-    ∃ later answer, s.jobs.toList = .reaction kind (some cap) (some handler) arg :: later ∧
+    ∃ later answer, s.jobs = .next (.reaction kind (some cap) (some handler) arg) later ∧
       r.resolverResult = some answer ∧
       match r.completion with
       | .ok v =>
-        call fuel handler .undef [arg] { s with jobs := later.toArray } = .ok v r.returned ∧
+        call fuel handler .undef [arg] { s with jobs := .advance later } = .ok v r.returned ∧
         call fuel cap.resolve .undef [v] r.returned = .ok answer t
       | .error e =>
-        call fuel handler .undef [arg] { s with jobs := later.toArray } = .throw e r.returned ∧
+        call fuel handler .undef [arg] { s with jobs := .advance later } = .throw e r.returned ∧
         call fuel cap.reject .undef [e] r.returned = .ok answer t := by
   obtain ⟨later, fifo, exec⟩ := stepJob_some_iff.mp ran
   simp only [executeJob, M.bind_apply, attempt, getState, map_eq_pure_bind] at exec
-  cases invoked : call fuel handler .undef [arg] { s with jobs := later.toArray } with
+  cases invoked : call fuel handler .undef [arg] { s with jobs := .advance later } with
   | ok v mid =>
     cases resolved : call fuel cap.resolve .undef [v] mid <;>
       simp only [invoked, M.bind_apply, resolved] at exec <;> cases exec
@@ -115,20 +104,20 @@ theorem stepJob_calls {kind : ReactionType} {cap : PromiseCapability} {handler a
 /-- For a known reaction without a result capability, a successful step
 reports exactly the head and calls the handler with the old tail. There is
 no resolver, so the handler's return state is the final state of the step. -/
-theorem stepJob_noCapability_iff {kind : ReactionType} {handler arg : Val} {later : List Job}
+theorem stepJob_noCapability_iff {kind : ReactionType} {handler arg : Val} {later : Std.Queue Job}
     {job : Job} {r : ReactionResult W}
-    (fifo : s.jobs.toList = .reaction kind none (some handler) arg :: later) :
+    (fifo : s.jobs = .next (.reaction kind none (some handler) arg) later) :
     stepJob fuel s = .ok (some (job, r)) t ↔
       .reaction kind none (some handler) arg = job ∧
-      ∃ value, call fuel handler .undef [arg] { s with jobs := later.toArray } = .ok value t ∧
+      ∃ value, call fuel handler .undef [arg] { s with jobs := .advance later } = .ok value t ∧
         r = ⟨.ok value, t, none⟩ := by
   rw [stepJob_some_iff]
-  simp only [fifo, List.cons.injEq]
+  simp only [fifo, JobQueue.next.injEq]
   constructor
   · rintro ⟨tail, ⟨head, rest⟩, exec⟩
     subst job tail
     simp only [executeJob, M.bind_apply, attempt, getState] at exec
-    cases invoked : call fuel handler .undef [arg] { s with jobs := later.toArray } <;>
+    cases invoked : call fuel handler .undef [arg] { s with jobs := .advance later } <;>
       rw [invoked] at exec <;> cases exec
     exact ⟨rfl, _, rfl, rfl⟩
   · rintro ⟨rfl, value, invoked, rfl⟩
@@ -139,8 +128,8 @@ theorem stepJob_noCapability_iff {kind : ReactionType} {handler arg : Val} {late
 /-- Recover the original queue when only the reported reaction is known. -/
 theorem stepJob_noCapability {kind : ReactionType} {handler arg : Val} {r : ReactionResult W}
     (ran : stepJob fuel s = .ok (some (.reaction kind none (some handler) arg, r)) t) :
-    ∃ later value, s.jobs.toList = .reaction kind none (some handler) arg :: later ∧
-      call fuel handler .undef [arg] { s with jobs := later.toArray } = .ok value t ∧
+    ∃ later value, s.jobs = .next (.reaction kind none (some handler) arg) later ∧
+      call fuel handler .undef [arg] { s with jobs := .advance later } = .ok value t ∧
       r = ⟨.ok value, t, none⟩ := by
   obtain ⟨later, fifo, _⟩ := stepJob_some_iff.mp ran
   obtain ⟨_, value, called, result⟩ := (stepJob_noCapability_iff fifo).mp ran
@@ -148,18 +137,18 @@ theorem stepJob_noCapability {kind : ReactionType} {handler arg : Val} {r : Reac
 
 /-- Unfold one positive-budget drain into the original job operation. This
 equation includes all failures, even a stop after a handler returned. -/
-theorem drainJobs_cons {job : Job} {later : List Job} (fifo : s.jobs.toList = job :: later) :
+theorem drainJobs_cons {job : Job} {later : Std.Queue Job} (fifo : s.jobs = .next job later) :
     drainJobs fuel (budget + 1) s =
-      (runJob fuel job >>= fun _ => drainJobs fuel budget) { s with jobs := later.toArray } := by
+      (runJob fuel job >>= fun _ => drainJobs fuel budget) { s with jobs := .advance later } := by
   rw [drainJobs, M.bind_apply]
   simp only [stepJob_eq, fifo, map_eq_pure_bind, runJob, M.bind_apply]
-  cases executeJob fuel job { s with jobs := later.toArray } <;> rfl
+  cases executeJob fuel job { s with jobs := .advance later } <;> rfl
 
 /-- An empty FIFO reaches the checkpoint even with no job budget left.
 It can still report an error from an earlier callback. -/
-theorem drainJobs_of_empty (empty : s.jobs = #[]) :
+theorem drainJobs_of_empty (empty : s.jobs = .empty) :
     drainJobs fuel budget s = finishCheckpoint s := by
-  cases budget <;> simp [drainJobs, stepJob, M.bind_apply, empty]
+  cases budget <;> simp [drainJobs, stepJob, M.bind_apply, empty, JobQueue.isEmpty]
 
 /-- Finishing inspects the accumulated errors without changing the state. -/
 theorem finishCheckpoint_ok_iff :

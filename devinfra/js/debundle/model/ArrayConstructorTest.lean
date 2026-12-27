@@ -48,13 +48,28 @@ private def ownData (o : Obj) (key : String) (value : Val) : Bool :=
 
 private def lengthIs (o : Obj) (n : Nat) (writable : Bool := true) : Bool :=
   match o.props.lookup (.str "length") with
-  | some (.data (.num value) w false false) => value == Float.ofNat n && w == writable
+  | some (.data (.num value) w false false) => value.toBits == (Float.ofNat n).toBits && w == writable
   | _ => false
 
 private def rangeError (m : M World.probe Val) : M World.probe Bool := do
   match ← attempt m with
   | .error (.error .range _) => pure true
   | _ => pure false
+
+private def singleArgument (make : List Val → M World.probe Val) : M World.probe (List Bool) := do
+  let array (arg : Val) : M World.probe Obj := do
+    let .obj a ← make [arg] | throwErr .type "expected an array"
+    getNonProxyObj a
+  let zero ← array (.num (-0.0))
+  let max ← array (.num 4294967295)
+  let number ← array (.num 2)
+  let text ← array (.str "2")
+  pure [lengthIs zero 0, zero.props.length == 1,
+    lengthIs max 4294967295, max.props.length == 1,
+    lengthIs number 2, number.props.length == 1,
+    lengthIs text 1, ownData text "0" (.str "2"),
+    ← rangeError (make [.num (-1)]), ← rangeError (make [.num 2.5]),
+    ← rangeError (make [.num 4294967296])]
 
 private def scenario : M World.probe (List Bool) := do
   let .obj sparse ← Machine.construct 30 ctor ctor [.num 3] | throwErr .type "Array constructor failed"
@@ -69,9 +84,6 @@ private def scenario : M World.probe (List Bool) := do
   let .obj denseTwo ← Machine.construct 30 ctor ctor [.num 1, .num 2] |
     throwErr .type "dense Array constructor failed"
   let two ← getNonProxyObj denseTwo
-  let .obj maximum ← Machine.construct 30 ctor ctor [.num 4294967295] |
-    throwErr .type "maximum Array length failed"
-  let max ← getNonProxyObj maximum
   let setter ← alloc
     { proto := some functionProto, props := [],
       code := some (.closure (.mk (.fixed "set") .method false ["v"] [.ret .undef])
@@ -88,11 +100,7 @@ private def scenario : M World.probe (List Bool) := do
       ownData frozenLength "2" (.str "last"), lengthIs frozenLength 3 false,
       ownData one "0" .undef, lengthIs one 1,
       ownData two "0" (.num 1), ownData two "1" (.num 2), lengthIs two 2,
-      lengthIs max 4294967295, (max.props.lookup (.str "0")).isNone,
-      (afterSetter.props.lookup (.str "0")).isNone, lengthIs afterSetter 3,
-      ← rangeError (Machine.construct 30 ctor ctor [.num 2.5]),
-      ← rangeError (Machine.call 30 ctor .undef [.num (-1)]),
-      ← rangeError (Machine.construct 30 ctor ctor [.num 4294967296])]
+      (afterSetter.props.lookup (.str "0")).isNone, lengthIs afterSetter 3]
 
 private def observedPrototypeScenario : M (prototypeWorld "%Array.prototype%") (List Bool) := do
   let call := Machine.call 30
@@ -302,6 +310,8 @@ def main : IO Unit := do
   match ModelTest.runValue 30 ⟨[], .undef, none⟩ same (initialState world 1 []) with
   | .ok (.bool true) _ => pure ()
   | _ => throw (IO.userError "the global and inherited Array did not compare as the same constructor")
+  printScenario (singleArgument (Machine.call 30 ctor .undef))
+  printScenario (singleArgument (Machine.construct 30 ctor ctor))
   printScenario scenario
   printScenario observedPrototypeScenario
   printScenario arrayBrandScenario

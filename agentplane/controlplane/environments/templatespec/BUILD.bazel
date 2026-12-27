@@ -12,7 +12,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec",
     visibility = [
         "//agentplane/controlplane/environments:__subpackages__",
-        "//agentplane/controlplane/environments/sandboxapi:__pkg__",
+        "//agentplane/controlplane/environments/environmentapi:__pkg__",
     ],
     deps = [
         "@io_k8s_api//core/v1:core",

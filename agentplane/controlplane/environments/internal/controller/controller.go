@@ -13,11 +13,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/kubeobserve"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -79,7 +79,7 @@ type Reconciler struct {
 	// Identities supplies whole Identity observations through PolicyService; required.
 	Identities *identitycache.Cache
 	// Claims holds the claim of each Sandbox on the Identity it names; required, and Disabled makes no claim.
-	Claims *sandboxclaims.Owner
+	Claims *environmentclaims.Owner
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
 	// Rows holds the Sandbox records (records.go); required, listening, and with Namespace.
@@ -91,13 +91,13 @@ type Reconciler struct {
 }
 
 // StateVolumeName is the Sandbox's state PVC.
-func StateVolumeName(sandbox string) string { return sandbox + "-state" }
+func StateVolumeName(environment string) string { return environment + "-state" }
 
 // RuntimeVolumeName is the Sandbox's Runtime PVC.
-func RuntimeVolumeName(sandbox string) string { return sandbox + "-runtime" }
+func RuntimeVolumeName(environment string) string { return environment + "-runtime" }
 
 // WorkspaceVolumeName is the Sandbox's retained workspace PVC.
-func WorkspaceVolumeName(sandbox string) string { return sandbox + "-workspace" }
+func WorkspaceVolumeName(environment string) string { return environment + "-workspace" }
 
 // unready is why the Sandbox cannot run; its reason and message go on the Running condition.
 //
@@ -131,7 +131,7 @@ type workload struct {
 	launcher *corev1.Pod
 	// credential is the one the current or next incarnation runs with, once issued.
 	credential                  requester.Issued
-	credentialBinding           *sandboxapi.RunnerCredential
+	credentialBinding           *environmentapi.RunnerCredential
 	runtimeIncarnationPublished bool
 }
 
@@ -143,57 +143,57 @@ func (w workload) incarnation() *corev1.Pod {
 	return w.launcher
 }
 
-func previouslyPublishedRuntimeIncarnation(sandbox *sandboxapi.Sandbox, w workload) bool {
+func previouslyPublishedRuntimeIncarnation(environment *environmentapi.Environment, w workload) bool {
 	incarnation := w.incarnation()
-	previous := sandbox.Status.Incarnation
+	previous := environment.Status.Incarnation
 	return incarnation != nil && incarnation.UID != "" && previous != nil &&
 		previous.Name == incarnation.Name && previous.UID == string(incarnation.UID)
 }
 
 // reconcileOwned runs only after acquiring the current Sandbox observation.
-func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.Sandbox) (ctrl.Result, error) {
-	if err := r.Kube.recoverCreate(ctx, sandbox); err != nil {
+func (r *Reconciler) reconcileOwned(ctx context.Context, environment *environmentapi.Environment) (ctrl.Result, error) {
+	if err := r.Kube.recoverCreate(ctx, environment); err != nil {
 		if errors.Is(err, errUnconfirmed) {
 			unconfirmedCreates.Inc()
-			meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
-				Type: sandboxapi.ConditionRunning, Status: metav1.ConditionUnknown, Reason: "ChildCreateUnconfirmed", Message: err.Error(), ObservedGeneration: sandbox.Generation,
+			meta.SetStatusCondition(&environment.Status.Conditions, metav1.Condition{
+				Type: environmentapi.ConditionRunning, Status: metav1.ConditionUnknown, Reason: "ChildCreateUnconfirmed", Message: err.Error(), ObservedGeneration: environment.Generation,
 			})
-			return ctrl.Result{}, errors.Join(err, r.Rows.WriteStatus(ctx, sandbox))
+			return ctrl.Result{}, errors.Join(err, r.Rows.WriteStatus(ctx, environment))
 		}
 		return ctrl.Result{}, err
 	}
-	w, err := r.Kube.workload(ctx, sandbox)
+	w, err := r.Kube.workload(ctx, environment)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	r.trackRuntime(sandbox, w)
-	if !sandbox.DeletionTimestamp.IsZero() {
-		r.idle.forget(sandbox.Key())
-		w, blocked, err := r.finalize(ctx, sandbox, w)
+	r.trackRuntime(environment, w)
+	if !environment.DeletionTimestamp.IsZero() {
+		r.idle.forget(environment.Key())
+		w, blocked, err := r.finalize(ctx, environment, w)
 		if err != nil || blocked == nil {
 			return ctrl.Result{}, err
 		}
-		return r.updateStatus(ctx, sandbox, w, blocked, nil)
+		return r.updateStatus(ctx, environment, w, blocked, nil)
 	}
-	if changed, err := r.bindDefaults(ctx, sandbox); changed || err != nil {
+	if changed, err := r.bindDefaults(ctx, environment); changed || err != nil {
 		return ctrl.Result{}, err
 	}
 	// Nothing may start without a live Identity, so nothing needs a credential.
-	identityGate, err := r.identityGate(ctx, sandbox, w)
+	identityGate, err := r.identityGate(ctx, environment, w)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	w, credentialGate, err := r.reconcileComputeCredentials(ctx, sandbox, w, sandboxRunning(sandbox) && identityGate == nil)
+	w, credentialGate, err := r.reconcileComputeCredentials(ctx, environment, w, environmentRunning(environment) && identityGate == nil)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	r.trackRuntime(sandbox, w)
-	blocked, err := r.ensureStateVolume(ctx, sandbox, &w)
+	r.trackRuntime(environment, w)
+	blocked, err := r.ensureStateVolume(ctx, environment, &w)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	if blocked == nil {
-		if blocked, err = r.ensureRuntimeVolume(ctx, sandbox, &w); err != nil {
+		if blocked, err = r.ensureRuntimeVolume(ctx, environment, &w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -201,29 +201,29 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 	if identityGate != nil {
 		gate = identityGate
 	}
-	if launchGate, err := r.Kube.ensureLaunch(ctx, sandbox); err != nil {
+	if launchGate, err := r.Kube.ensureLaunch(ctx, environment); err != nil {
 		return ctrl.Result{}, err
 	} else if gate == nil {
 		gate = launchGate
 	}
 	if blocked == nil {
-		if blocked, err = r.validateCompute(ctx, sandbox, w); err != nil {
+		if blocked, err = r.validateCompute(ctx, environment, w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
 	var idle idleCheck
-	if blocked == nil && sandboxRunning(sandbox) && !sandboxQuiescing(sandbox) {
-		if idle, err = r.suspendIfIdle(ctx, sandbox, w); err != nil {
+	if blocked == nil && environmentRunning(environment) && !environmentQuiescing(environment) {
+		if idle, err = r.suspendIfIdle(ctx, environment, w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
-	if blocked == nil && (idle.lameduck || !sandboxRunning(sandbox) || sandboxQuiescing(sandbox)) {
-		if blocked, err = r.quiesceBeforeStop(ctx, sandbox, w); err != nil {
+	if blocked == nil && (idle.lameduck || !environmentRunning(environment) || environmentQuiescing(environment)) {
+		if blocked, err = r.quiesceBeforeStop(ctx, environment, w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
 	if blocked == nil {
-		if w, blocked, err = r.reconcileCompute(ctx, sandbox, w, sandboxRunning(sandbox), gate); err != nil {
+		if w, blocked, err = r.reconcileCompute(ctx, environment, w, environmentRunning(environment), gate); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -231,57 +231,57 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 	if statusBlocked == nil {
 		statusBlocked = credentialGate
 	}
-	result, err := r.updateStatus(ctx, sandbox, w, statusBlocked, idle.suspendAt)
+	result, err := r.updateStatus(ctx, environment, w, statusBlocked, idle.suspendAt)
 	result.RequeueAfter = earliest(result.RequeueAfter, idle.recheck)
 	return result, err
 }
 
-func (r *KubernetesBackend) workload(ctx context.Context, sandbox *sandboxapi.Sandbox) (workload, error) {
+func (r *KubernetesBackend) workload(ctx context.Context, environment *environmentapi.Environment) (workload, error) {
 	// A cache miss can reset the credential of a healthy incarnation just
 	// as it can authorize teardown. Use the live workload for both decisions.
-	observed, err := kubeobserve.Read(ctx, r.uncached, sandbox, r.kubeVirt)
+	observed, err := kubeobserve.Read(ctx, r.uncached, environment, r.kubeVirt)
 	return workload{pod: observed.Pod, vm: observed.VM, vmi: observed.VMI, launcher: observed.Launcher}, err
 }
 
 // finalize seals the Sandbox's Sessions, then tears its workload and volumes down, then lets the
 // Sandbox go. Each step's watch event runs the next. It returns why
 // the Sandbox is still there, or nil once its record is released.
-func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (workload, *unready, error) {
-	pvc, err := r.Kube.stateVolume(ctx, sandbox)
+func (r *Reconciler) finalize(ctx context.Context, environment *environmentapi.Environment, w workload) (workload, *unready, error) {
+	pvc, err := r.Kube.stateVolume(ctx, environment)
 	if err != nil {
 		return w, nil, err
 	}
-	own := pvc != nil && ownedBy(pvc, sandbox)
-	if sandbox.Spec.HarnessStoreUID != "" {
+	own := pvc != nil && ownedBy(pvc, environment)
+	if environment.Spec.HarnessStoreUID != "" {
 		// A retained store is not labelled as a Sandbox child. A previously
 		// published incarnation still has to seal before the reservation is released.
 		own = true
 	}
 	// Without an owned state PVC the Sandbox never had an Environment Runtime. A retained published
 	// incarnation still needs sealing even when its Pod disappeared before deletion.
-	needsQuiesce := own && !sandboxSessionsQuiesced(sandbox)
+	needsQuiesce := own && !environmentSessionsQuiesced(environment)
 	var runtimeUID string
 	if needsQuiesce {
-		runtimeUID = unquiescedRuntime(sandbox)
+		runtimeUID = unquiescedRuntime(environment)
 		needsQuiesce = runtimeUID != ""
 	}
 	if needsQuiesce {
 		var blocked *unready
-		if sandbox.Spec.HarnessStoreUID != "" {
-			if blocked, err := r.ensureStateVolume(ctx, sandbox, &w); blocked != nil || err != nil {
+		if environment.Spec.HarnessStoreUID != "" {
+			if blocked, err := r.ensureStateVolume(ctx, environment, &w); blocked != nil || err != nil {
 				return w, blocked, err
 			}
 		}
-		if blocked, err := r.ensureRuntimeVolume(ctx, sandbox, &w); blocked != nil || err != nil {
+		if blocked, err := r.ensureRuntimeVolume(ctx, environment, &w); blocked != nil || err != nil {
 			return w, blocked, err
 		}
 		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Session Dispatcher
 		// refuses every new Session and command for a deleting Sandbox.
-		w, credentialGate, err := r.reconcileComputeCredentials(ctx, sandbox, w, true)
+		w, credentialGate, err := r.reconcileComputeCredentials(ctx, environment, w, true)
 		if err != nil {
 			return w, nil, err
 		}
-		w, blocked, err = r.reconcileCompute(ctx, sandbox, w, true, credentialGate)
+		w, blocked, err = r.reconcileCompute(ctx, environment, w, true, credentialGate)
 		if err != nil || blocked != nil {
 			return w, blocked, err
 		}
@@ -293,64 +293,64 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 			// The Gateway must never receive an old incarnation's Quiesce for this Pod.
 			return w, &unready{reason: "Starting", message: "publishing the replacement incarnation before quiescing", retryAfter: time.Second}, nil
 		}
-		blocked, err = r.quiesce(ctx, sandbox, w, runtimeUID)
+		blocked, err = r.quiesce(ctx, environment, w, runtimeUID)
 		if err != nil || blocked == nil {
 			return w, blocked, err
 		}
 		if blocked.retryAfter == 0 {
-			meta.SetStatusCondition(&sandbox.Status.Conditions, metav1.Condition{
-				Type: sandboxapi.ConditionQuiesced, Status: metav1.ConditionTrue, Reason: "Quiesced", Message: blocked.message, ObservedGeneration: sandbox.Generation,
+			meta.SetStatusCondition(&environment.Status.Conditions, metav1.Condition{
+				Type: environmentapi.ConditionQuiesced, Status: metav1.ConditionTrue, Reason: "Quiesced", Message: blocked.message, ObservedGeneration: environment.Generation,
 			})
 		}
 		return w, blocked, nil
 	}
-	if blocked, err := r.reconcileComputeRemoval(ctx, sandbox, w); err != nil || blocked != nil {
+	if blocked, err := r.reconcileComputeRemoval(ctx, environment, w); err != nil || blocked != nil {
 		return w, blocked, err
 	}
 	// Nothing runs as the Sandbox any more. Its registration is revoked, and the Policy Controller
 	// collects its Certificates and their Secrets.
-	requests, err := r.runtimeCredentialRequests(ctx, sandbox)
+	requests, err := r.runtimeCredentialRequests(ctx, environment)
 	if err != nil {
 		return w, nil, err
 	}
-	if err := requests.Revoke(ctx, sandbox); err != nil {
+	if err := requests.Revoke(ctx, environment); err != nil {
 		return w, nil, err
 	}
-	return w, nil, r.Rows.Remove(ctx, sandbox)
+	return w, nil, r.Rows.Remove(ctx, environment)
 }
 
 // unquiescedRuntime conservatively seals a published incarnation after takeover.
 // Losing controller memory cannot establish that an Environment Runtime never admitted work.
-func unquiescedRuntime(sandbox *sandboxapi.Sandbox) string {
-	if sandbox.Status.Incarnation == nil {
+func unquiescedRuntime(environment *environmentapi.Environment) string {
+	if environment.Status.Incarnation == nil {
 		return ""
 	}
-	runtimeUID := sandbox.Status.Incarnation.UID
-	if sandboxQuiescedIncarnation(sandbox, runtimeUID) {
+	runtimeUID := environment.Status.Incarnation.UID
+	if environmentQuiescedIncarnation(environment, runtimeUID) {
 		return ""
 	}
 	return runtimeUID
 }
 
-func (r *Reconciler) trackRuntime(sandbox *sandboxapi.Sandbox, w workload) {
+func (r *Reconciler) trackRuntime(environment *environmentapi.Environment, w workload) {
 	if r.States == nil {
 		return
 	}
 	pod := w.incarnation()
-	if !previouslyPublishedRuntimeIncarnation(sandbox, w) {
+	if !previouslyPublishedRuntimeIncarnation(environment, w) {
 		pod = nil
 	}
 	credentialID := ""
 	if pod != nil {
-		credentialID = pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+		credentialID = pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	}
 	if w.vmi != nil {
-		credentialID = w.vmi.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+		credentialID = w.vmi.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	}
-	r.States.Track(runtimeTarget(sandbox, pod, credentialID))
+	r.States.Track(runtimeTarget(environment, pod, credentialID))
 }
 
-func runtimeTarget(sb *sandboxapi.Sandbox, pod *corev1.Pod, credentialID string) RuntimeTarget {
+func runtimeTarget(sb *environmentapi.Environment, pod *corev1.Pod, credentialID string) RuntimeTarget {
 	target := RuntimeTarget{Namespace: sb.Namespace, Name: sb.Name, EnvironmentUID: string(sb.UID), CredentialID: credentialID}
 	if pod != nil {
 		target.IncarnationUID = string(pod.UID)
@@ -361,12 +361,12 @@ func runtimeTarget(sb *sandboxapi.Sandbox, pod *corev1.Pod, credentialID string)
 
 // quiesceBeforeStop holds a Sandbox that is to stop while its current Environment Runtime has
 // Sessions to seal. Published incarnations remain subject to sealing after takeover.
-func (r *Reconciler) quiesceBeforeStop(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
+func (r *Reconciler) quiesceBeforeStop(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	pod := w.incarnation()
 	if pod == nil {
 		return nil, nil
 	}
-	runtimeUID := unquiescedRuntime(sandbox)
+	runtimeUID := unquiescedRuntime(environment)
 	if runtimeUID == "" || runtimeUID != string(pod.UID) {
 		return nil, nil
 	}
@@ -378,23 +378,23 @@ func (r *Reconciler) quiesceBeforeStop(ctx context.Context, sandbox *sandboxapi.
 		if err := r.Kube.deleteUnscheduled(ctx, pod); err != nil {
 			return nil, err
 		}
-		if attempt := sandbox.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == runtimeUID {
-			sandbox.Status.QuiesceAttempt = nil
+		if attempt := environment.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == runtimeUID {
+			environment.Status.QuiesceAttempt = nil
 		}
 		return nil, nil
 	}
-	if !sandboxQuiescing(sandbox) {
-		if held := r.holdSuspend(sandbox, runtimeUID); held != nil {
+	if !environmentQuiescing(environment) {
+		if held := r.holdSuspend(environment, runtimeUID); held != nil {
 			return held, nil
 		}
 	}
-	return r.quiesce(ctx, sandbox, w, runtimeUID)
+	return r.quiesce(ctx, environment, w, runtimeUID)
 }
 
 // holdSuspend keeps delivery fenced until Session setup finishes. The next
 // Runtime fact enqueues the Sandbox. Deletion bypasses this check.
-func (r *Reconciler) holdSuspend(sandbox *sandboxapi.Sandbox, runtimeUID string) *unready {
-	facts := r.States.Snapshot(sandbox, runtimeUID).Facts
+func (r *Reconciler) holdSuspend(environment *environmentapi.Environment, runtimeUID string) *unready {
+	facts := r.States.Snapshot(environment, runtimeUID).Facts
 	if facts.SetupsRunning {
 		return &unready{reason: "SuspendPending", message: "a Session's setup is running; the suspend waits for it"}
 	}
@@ -410,36 +410,36 @@ func (r *Reconciler) holdSuspend(sandbox *sandboxapi.Sandbox, runtimeUID string)
 // A Runtime that reports `Quiesced` on its direct state stream is recorded without another call. Other
 // stage reports enqueue the Sandbox; the persisted deadline throttles calls while a stage is absent
 // or stalled.
-func (r *Reconciler) quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, runtimeUID string) (*unready, error) {
-	snapshot := r.States.Snapshot(sandbox, runtimeUID)
+func (r *Reconciler) quiesce(ctx context.Context, environment *environmentapi.Environment, w workload, runtimeUID string) (*unready, error) {
+	snapshot := r.States.Snapshot(environment, runtimeUID)
 	facts := snapshot.Facts
 	if snapshot.fresh(r.Now()) && facts.Stage == QuiesceQuiesced {
-		sandbox.Status.QuiescedIncarnation = &runtimeUID
-		sandbox.Status.QuiesceAttempt = nil
+		environment.Status.QuiescedIncarnation = &runtimeUID
+		environment.Status.QuiesceAttempt = nil
 		return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "the Environment Runtime has quiesced every Session"}, nil
 	}
-	if attempt := sandbox.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == runtimeUID {
+	if attempt := environment.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == runtimeUID {
 		if remaining := attempt.AttemptedAt.Add(quiesceDeadline).Sub(r.Now()); remaining > 0 {
 			return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "waiting to retry Environment Runtime quiescence", retryAfter: remaining}, nil
 		}
 	}
 	// Publish the control-call phase with its durable attempt. A prior SuspendPending status has
 	// no stop stage, and the Gateway must be able to route this Quiesce before outer status update.
-	sandbox.Status.OperatingMode = sandboxOperatingMode(sandbox)
-	sandbox.Status.SuspendedBy, sandbox.Status.SuspendedAtWakeGeneration = sandboxSuspension(sandbox)
-	sandbox.Status.StopStage = observedstate.StopStageQuiescing
-	if err := r.recordQuiesce(ctx, sandbox, w, runtimeUID, snapshot); err != nil {
-		return nil, fmt.Errorf("recording quiesce attempt for %s: %w", sandbox.Name, err)
+	environment.Status.OperatingMode = environmentOperatingMode(environment)
+	environment.Status.SuspendedBy, environment.Status.SuspendedAtWakeGeneration = environmentSuspension(environment)
+	environment.Status.StopStage = observedstate.StopStageQuiescing
+	if err := r.recordQuiesce(ctx, environment, w, runtimeUID, snapshot); err != nil {
+		return nil, fmt.Errorf("recording quiesce attempt for %s: %w", environment.Name, err)
 	}
-	result, err := r.sendQuiesce(ctx, sandbox, nil)
+	result, err := r.sendQuiesce(ctx, environment, nil)
 	if err != nil {
 		return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: err.Error(), retryAfter: quiesceDeadline}, nil
 	}
 	if result.Quiescing {
 		return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "the Environment Runtime has not finished quiescing", retryAfter: quiesceDeadline}, nil
 	}
-	sandbox.Status.QuiescedIncarnation = &runtimeUID
-	sandbox.Status.QuiesceAttempt = nil
+	environment.Status.QuiescedIncarnation = &runtimeUID
+	environment.Status.QuiesceAttempt = nil
 	return &unready{reason: "Quiescing", stage: observedstate.StopStageQuiescing, message: "the Environment Runtime has quiesced every Session"}, nil
 }
 
@@ -452,25 +452,25 @@ func (r *KubernetesBackend) deleteIfLive(ctx context.Context, obj client.Object)
 	return client.IgnoreNotFound(r.client.Delete(ctx, obj, client.Preconditions{UID: &uid}))
 }
 
-func (r *KubernetesBackend) stateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*corev1.PersistentVolumeClaim, error) {
-	return r.claim(ctx, sandbox, stateClaimName(sandbox))
+func (r *KubernetesBackend) stateVolume(ctx context.Context, environment *environmentapi.Environment) (*corev1.PersistentVolumeClaim, error) {
+	return r.claim(ctx, environment, stateClaimName(environment))
 }
 
 // claimConflict is why the Sandbox cannot use a PVC of its name: it is another's, or going.
-func claimConflict(pvc *corev1.PersistentVolumeClaim, sandbox *sandboxapi.Sandbox, reason string) *unready {
-	if ownedBy(pvc, sandbox) && pvc.DeletionTimestamp.IsZero() {
+func claimConflict(pvc *corev1.PersistentVolumeClaim, environment *environmentapi.Environment, reason string) *unready {
+	if ownedBy(pvc, environment) && pvc.DeletionTimestamp.IsZero() {
 		return nil
 	}
 	return &unready{reason: reason, message: fmt.Sprintf("PVC %s belongs to another Sandbox or is being deleted", pvc.Name)}
 }
 
-func (r *Reconciler) template(ctx context.Context, sandbox *sandboxapi.Sandbox) (*recordstore.Template, *unready, error) {
-	if sandbox.Spec.TemplateUID == "" {
-		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("Sandbox has no recorded UID for template %s", sandbox.Spec.Template)}, nil
+func (r *Reconciler) template(ctx context.Context, environment *environmentapi.Environment) (*recordstore.Template, *unready, error) {
+	if environment.Spec.TemplateUID == "" {
+		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("Sandbox has no recorded UID for template %s", environment.Spec.Template)}, nil
 	}
-	template, err := r.Templates.TemplateByUID(ctx, sandbox.Spec.TemplateUID)
+	template, err := r.Templates.TemplateByUID(ctx, environment.Spec.TemplateUID)
 	if errors.Is(err, recordstore.ErrTemplateNotFound) {
-		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("template %s (UID %s) not found", sandbox.Spec.Template, sandbox.Spec.TemplateUID)}, nil
+		return nil, &unready{reason: "TemplateNotFound", message: fmt.Sprintf("template %s (UID %s) not found", environment.Spec.Template, environment.Spec.TemplateUID)}, nil
 	}
 	if err != nil {
 		return nil, nil, err
@@ -498,14 +498,16 @@ func validTemplate(template *recordstore.Template) *unready {
 // converge starts a Pod or VM for a Sandbox that is to run and has none, unless gate says why not
 // yet, and stops the one of a Sandbox that is not. A running incarnation keeps its kind and spec
 // whatever the template now says. It returns the workload the Sandbox now has.
-func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
+func (r *Reconciler) converge(ctx context.Context, environment *environmentapi.Environment, w workload, running bool, gate *unready) (workload, *unready, error) {
 	template := w.template
-	decide := func() workloadDecision { return decideWorkload(sandbox, w, running, gate, template, r.Kube.kubeVirt) }
+	decide := func() workloadDecision {
+		return decideWorkload(environment, w, running, gate, template, r.Kube.kubeVirt)
+	}
 	d := decide()
 	if d.action == loadTemplate {
 		var blocked *unready
 		var err error
-		template, blocked, err = r.template(ctx, sandbox)
+		template, blocked, err = r.template(ctx, environment)
 		if blocked != nil || err != nil {
 			return w, blocked, err
 		}
@@ -513,7 +515,7 @@ func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	}
 	// Use the same template snapshot for checkpoint safety, storage and rendering.
 	if d.checkWorkspace {
-		if blocked, err := r.ensureWorkspaceVolume(ctx, sandbox, template); blocked != nil || err != nil {
+		if blocked, err := r.ensureWorkspaceVolume(ctx, environment, template); blocked != nil || err != nil {
 			return w, blocked, err
 		}
 	}
@@ -538,29 +540,29 @@ func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		}
 		return w, d.status, nil
 	case launchVM:
-		return r.Kube.startVM(ctx, sandbox, w, template)
+		return r.Kube.startVM(ctx, environment, w, template)
 	case launchPod:
-		return r.startPod(ctx, sandbox, w, template)
+		return r.startPod(ctx, environment, w, template)
 	default:
 		return w, nil, fmt.Errorf("unexpected workload action %d", d.action)
 	}
 }
 
-func (r *Reconciler) startPod(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
-	pod, blocked, err := r.Kube.createPod(ctx, sandbox, template, w.credential)
+func (r *Reconciler) startPod(ctx context.Context, environment *environmentapi.Environment, w workload, template *recordstore.Template) (workload, *unready, error) {
+	pod, blocked, err := r.Kube.createPod(ctx, environment, template, w.credential)
 	if blocked != nil || err != nil {
 		return w, blocked, err
 	}
 	w.pod = pod
-	bound := runtimecredentials.Binding(sandbox)
-	bound.Kind, bound.PodUID = sandboxapi.RunnerCredentialKindPod, string(pod.UID)
+	bound := runtimecredentials.Binding(environment)
+	bound.Kind, bound.PodUID = environmentapi.RunnerCredentialKindPod, string(pod.UID)
 	w.credentialBinding = &bound
 	// Bind the record at once: the first binding after its fresh ID accepts that ID.
-	requests, err := r.runtimeCredentialRequests(ctx, sandbox)
+	requests, err := r.runtimeCredentialRequests(ctx, environment)
 	if err != nil {
 		return w, nil, err
 	}
-	_, _, _, err = requests.RequestIncarnation(ctx, sandbox, registration.Pod{Name: pod.Name, UID: pod.UID})
+	_, _, _, err = requests.RequestIncarnation(ctx, environment, registration.Pod{Name: pod.Name, UID: pod.UID})
 	return w, nil, err
 }
 
@@ -576,19 +578,19 @@ func renderedSpec(spec any) string {
 // render is the template's Pod for this Sandbox, with the state volume filled in. It runs as the
 // namespace's default account with no ServiceAccount token mounted: the template's own projections,
 // such as its egress sidecar's, are all it gets.
-func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credential requester.Issued) (*corev1.Pod, *unready) {
+func render(environment *environmentapi.Environment, template *recordstore.Template, credential requester.Issued) (*corev1.Pod, *unready) {
 	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
 	podTemplate := template.Spec.Pod
 	spec := podTemplate.Spec.DeepCopy()
 	type managedVolume struct{ name, claim string }
-	managed := []managedVolume{{template.Spec.StateVolume.Name, stateClaimName(sandbox)}}
+	managed := []managedVolume{{template.Spec.StateVolume.Name, stateClaimName(environment)}}
 	if runtime := template.Spec.RuntimeVolume; runtime != nil {
-		managed = append(managed, managedVolume{runtime.Name, RuntimeVolumeName(sandbox.Name)})
+		managed = append(managed, managedVolume{runtime.Name, RuntimeVolumeName(environment.Name)})
 	}
 	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
-		managed = append(managed, managedVolume{workspace.Name, workspaceClaimName(sandbox)})
+		managed = append(managed, managedVolume{workspace.Name, workspaceClaimName(environment)})
 	}
 	for _, volume := range managed {
 		if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume.name }) {
@@ -597,7 +599,7 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	}
 	// A Sandbox acts as its Identity through its workload credential, never a ServiceAccount token.
 	spec.ServiceAccountName, spec.AutomountServiceAccountToken = "default", new(false)
-	if blocked := withLaunch(sandbox, template, spec); blocked != nil {
+	if blocked := withLaunch(environment, template, spec); blocked != nil {
 		return nil, blocked
 	}
 	if blocked := withEnvironmentRuntimeTLS(template, spec, credential.SecretName); blocked != nil {
@@ -616,12 +618,12 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 		annotations = map[string]string{}
 	}
 	annotations[RenderedSpecAnnotation] = renderedSpec(spec)
-	labels := withSandboxLabels(podTemplate.Labels, sandbox)
-	labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
+	labels := withEnvironmentLabels(podTemplate.Labels, environment)
+	labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        sandbox.Name,
-			Namespace:   sandbox.Namespace,
+			Name:        environment.Name,
+			Namespace:   environment.Namespace,
 			Labels:      labels,
 			Annotations: annotations,
 		},
@@ -629,28 +631,28 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	}, nil
 }
 
-// sandboxLabels label an object made for the Sandbox: its name maps the object's events back to the Sandbox, and its
+// environmentLabels label an object made for the Sandbox: its name maps the object's events back to the Sandbox, and its
 // UID makes the object the Sandbox's. No owner reference does: a Sandbox need not be a Kubernetes object.
-func sandboxLabels(sandbox *sandboxapi.Sandbox) map[string]string {
-	return map[string]string{reference.SandboxLabel: sandbox.Name, reference.SandboxUIDLabel: string(sandbox.UID)}
+func environmentLabels(environment *environmentapi.Environment) map[string]string {
+	return map[string]string{reference.SandboxLabel: environment.Name, reference.SandboxUIDLabel: string(environment.UID)}
 }
 
 // ownedBy reports whether obj is the Sandbox's: it carries the Sandbox's UID label.
-func ownedBy(obj metav1.Object, sandbox *sandboxapi.Sandbox) bool {
-	return kubeobserve.OwnedBy(obj, sandbox)
+func ownedBy(obj metav1.Object, environment *environmentapi.Environment) bool {
+	return kubeobserve.OwnedBy(obj, environment)
 }
 
-func withSandboxLabels(labels map[string]string, sandbox *sandboxapi.Sandbox) map[string]string {
+func withEnvironmentLabels(labels map[string]string, environment *environmentapi.Environment) map[string]string {
 	labels = maps.Clone(labels)
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	maps.Copy(labels, sandboxLabels(sandbox))
+	maps.Copy(labels, environmentLabels(environment))
 	return labels
 }
 
-func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, blocked *unready, idleSuspendAt *metav1.Time) (ctrl.Result, error) {
-	status := sandbox.Status.DeepCopy()
+func (r *Reconciler) updateStatus(ctx context.Context, environment *environmentapi.Environment, w workload, blocked *unready, idleSuspendAt *metav1.Time) (ctrl.Result, error) {
+	status := environment.Status.DeepCopy()
 	if w.credentialBinding != nil {
 		status.RunnerCredential = w.credentialBinding
 	}
@@ -660,30 +662,30 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 		status.IdleSuspendAt = idleSuspendAt.DeepCopy()
 	}
 	status.Incarnation = nil
-	status.OperatingMode = sandboxOperatingMode(sandbox)
-	status.SuspendedBy, status.SuspendedAtWakeGeneration = sandboxSuspension(sandbox)
+	status.OperatingMode = environmentOperatingMode(environment)
+	status.SuspendedBy, status.SuspendedAtWakeGeneration = environmentSuspension(environment)
 	incarnation := w.incarnation()
 	if !w.runtimeIncarnationPublished {
 		incarnation = nil
 	}
 	if incarnation != nil {
-		status.Incarnation = &sandboxapi.Incarnation{Name: incarnation.Name, UID: string(incarnation.UID)}
-	} else if sandbox.Status.Incarnation != nil && !sandboxQuiescedIncarnation(sandbox, sandbox.Status.Incarnation.UID) {
+		status.Incarnation = &environmentapi.Incarnation{Name: incarnation.Name, UID: string(incarnation.UID)}
+	} else if environment.Status.Incarnation != nil && !environmentQuiescedIncarnation(environment, environment.Status.Incarnation.UID) {
 		// Keep the last unsealed published UID when its Pod is gone. A later delete
 		// must recover the retained journals rather than infer an empty history.
-		status.Incarnation = sandbox.Status.Incarnation
+		status.Incarnation = environment.Status.Incarnation
 	}
-	condition := metav1.Condition{Type: sandboxapi.ConditionRunning, Status: metav1.ConditionFalse, ObservedGeneration: sandbox.Generation}
+	condition := metav1.Condition{Type: environmentapi.ConditionRunning, Status: metav1.ConditionFalse, ObservedGeneration: environment.Generation}
 	status.StopStage = ""
 	switch {
 	case blocked != nil:
 		condition.Reason, condition.Message = blocked.reason, blocked.message
 		status.StopStage = blocked.stage
 	case w.pod != nil:
-		podCondition(&condition, sandbox, w.pod, func() *corev1.Event { return r.Kube.latestPodEvent(ctx, w.pod) })
+		podCondition(&condition, environment, w.pod, func() *corev1.Event { return r.Kube.latestPodEvent(ctx, w.pod) })
 	case w.vmi != nil || (w.vm != nil && runtimecredentials.VMRunning(w.vm)):
-		vmCondition(&condition, sandbox, w)
-	case sandboxRunning(sandbox):
+		vmCondition(&condition, environment, w)
+	case environmentRunning(environment):
 		condition.Reason, condition.Message = "Starting", "no Pod or VM is created yet"
 	case w.vm != nil:
 		condition.Reason, condition.Message = "Stopped", fmt.Sprintf("VM %s is halted; its disks and the state PVC are kept", w.vm.Name)
@@ -693,30 +695,30 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 		status.StopStage = observedstate.StopStageStopped
 	}
 	meta.SetStatusCondition(&status.Conditions, condition)
-	workloadReady := workloadReadyCondition(sandbox, condition, incarnation)
+	workloadReady := workloadReadyCondition(environment, condition, incarnation)
 	meta.SetStatusCondition(&status.Conditions, workloadReady)
 	ready := workloadReady
 	var snapshot RuntimeSnapshot
 	if incarnation != nil {
-		snapshot = r.States.Snapshot(sandbox, string(incarnation.UID))
+		snapshot = r.States.Snapshot(environment, string(incarnation.UID))
 	}
-	connected, recheck := runtimeConnectedCondition(sandbox, workloadReady, snapshot, r.Now())
+	connected, recheck := runtimeConnectedCondition(environment, workloadReady, snapshot, r.Now())
 	meta.SetStatusCondition(&status.Conditions, connected)
-	if sandbox.Spec.IdleSuspendAfter != nil && snapshot.fresh(r.Now()) {
+	if environment.Spec.IdleSuspendAfter != nil && snapshot.fresh(r.Now()) {
 		status.IdleSuspendBlockers = snapshot.Facts.AutosuspendBlockers
 	}
 	if workloadReady.Status == metav1.ConditionTrue {
 		ready = connected
 	}
-	status.RuntimeAssignment = expectedRuntime(sandbox, w, snapshot, ready.Status == metav1.ConditionTrue, r.Now())
-	ready.Type = sandboxapi.ConditionReady
+	status.RuntimeAssignment = expectedRuntime(environment, w, snapshot, ready.Status == metav1.ConditionTrue, r.Now())
+	ready.Type = environmentapi.ConditionReady
 	meta.SetStatusCondition(&status.Conditions, ready)
 	result := ctrl.Result{RequeueAfter: earliest(blocked.retryAfterOrZero(), recheck)}
-	if equality.Semantic.DeepEqual(status, &sandbox.Status) {
+	if equality.Semantic.DeepEqual(status, &environment.Status) {
 		return result, nil
 	}
-	sandbox.Status = *status
-	return result, r.Rows.WriteStatus(ctx, sandbox)
+	environment.Status = *status
+	return result, r.Rows.WriteStatus(ctx, environment)
 }
 
 // earliest is the shorter of two requeue delays, where zero is none.
@@ -730,8 +732,8 @@ func earliest(a, b time.Duration) time.Duration {
 // workloadReadyCondition is True only while the Sandbox runs and its incarnation Pod is Ready;
 // otherwise it carries the reason `running` gives, or `PodNotReady` when everything runs but the Pod
 // is not Ready.
-func workloadReadyCondition(sandbox *sandboxapi.Sandbox, running metav1.Condition, incarnation *corev1.Pod) metav1.Condition {
-	condition := metav1.Condition{Type: sandboxapi.ConditionWorkloadReady, Status: metav1.ConditionFalse, ObservedGeneration: sandbox.Generation, Reason: running.Reason, Message: running.Message}
+func workloadReadyCondition(environment *environmentapi.Environment, running metav1.Condition, incarnation *corev1.Pod) metav1.Condition {
+	condition := metav1.Condition{Type: environmentapi.ConditionWorkloadReady, Status: metav1.ConditionFalse, ObservedGeneration: environment.Generation, Reason: running.Reason, Message: running.Message}
 	if running.Status != metav1.ConditionTrue {
 		return condition
 	}
@@ -749,8 +751,8 @@ func workloadReadyCondition(sandbox *sandboxapi.Sandbox, running metav1.Conditio
 }
 
 // runtimeConnectedCondition uses local receive time, with grace for brief observation outages.
-func runtimeConnectedCondition(sandbox *sandboxapi.Sandbox, workload metav1.Condition, snapshot RuntimeSnapshot, now time.Time) (metav1.Condition, time.Duration) {
-	condition := metav1.Condition{Type: sandboxapi.ConditionEnvironmentRuntimeConnected, Status: metav1.ConditionFalse, ObservedGeneration: sandbox.Generation}
+func runtimeConnectedCondition(environment *environmentapi.Environment, workload metav1.Condition, snapshot RuntimeSnapshot, now time.Time) (metav1.Condition, time.Duration) {
+	condition := metav1.Condition{Type: environmentapi.ConditionEnvironmentRuntimeConnected, Status: metav1.ConditionFalse, ObservedGeneration: environment.Generation}
 	if workload.Status != metav1.ConditionTrue {
 		condition.Reason, condition.Message = "WorkloadNotReady", "the incarnation is not Ready"
 		return condition, 0
@@ -775,9 +777,9 @@ func podReady(pod *corev1.Pod) bool {
 }
 
 // podCondition reads the Pod's latest Event only while it starts.
-func podCondition(condition *metav1.Condition, sandbox *sandboxapi.Sandbox, pod *corev1.Pod, latest func() *corev1.Event) {
+func podCondition(condition *metav1.Condition, environment *environmentapi.Environment, pod *corev1.Pod, latest func() *corev1.Event) {
 	switch {
-	case !pod.DeletionTimestamp.IsZero() || !sandboxRunning(sandbox):
+	case !pod.DeletionTimestamp.IsZero() || !environmentRunning(environment):
 		condition.Reason, condition.Message = "Stopping", fmt.Sprintf("Pod %s is being deleted", pod.Name)
 	case pod.Status.Phase == corev1.PodPending || pod.Status.Phase == "":
 		if reason, message, scheduled := podSchedulingFailure(pod); scheduled {
@@ -861,14 +863,14 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Rows == nil || r.Namespace == "" {
 		return errors.New("the controller needs the Sandbox rows and their namespace")
 	}
-	sandboxOfLabel := func(_ context.Context, obj client.Object) []reconcile.Request {
+	environmentOfLabel := func(_ context.Context, obj client.Object) []reconcile.Request {
 		name, ok := obj.GetLabels()[reference.SandboxLabel]
 		if !ok {
 			return nil
 		}
 		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: obj.GetNamespace(), Name: name}}}
 	}
-	bySandboxLabel := handler.EnqueueRequestsFromMapFunc(sandboxOfLabel)
+	byEnvironmentLabel := handler.EnqueueRequestsFromMapFunc(environmentOfLabel)
 	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &corev1.Event{}, eventObjectUID, eventInvolvedUID); err != nil {
 		return err
 	}
@@ -879,14 +881,14 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		if involved.Kind != "Pod" || r.Kube.client.Get(ctx, types.NamespacedName{Namespace: involved.Namespace, Name: involved.Name}, &pod) != nil {
 			return nil
 		}
-		return sandboxOfLabel(ctx, &pod)
+		return environmentOfLabel(ctx, &pod)
 	})
 	setup := ctrl.NewControllerManagedBy(mgr).Named("sandbox").WithOptions(controller.Options{MaxConcurrentReconciles: r.Workers}).
 		WatchesRawSource(r.rowChanges()).
-		Watches(&corev1.ConfigMap{}, bySandboxLabel).
+		Watches(&corev1.ConfigMap{}, byEnvironmentLabel).
 		// A virt-launcher Pod is its VMI's, not the Sandbox's, so Pods map back by the label.
-		Watches(&corev1.Pod{}, bySandboxLabel).
-		Watches(&corev1.PersistentVolumeClaim{}, bySandboxLabel).
+		Watches(&corev1.Pod{}, byEnvironmentLabel).
+		Watches(&corev1.PersistentVolumeClaim{}, byEnvironmentLabel).
 		Watches(&corev1.Event{}, byPodEvent)
 	if r.RegistrationWatch != nil {
 		setup = setup.WatchesRawSource(r.credentialChanges())
@@ -895,7 +897,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		setup = setup.WatchesRawSource(r.States.changes())
 	}
 	if r.Kube.kubeVirt {
-		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, bySandboxLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
+		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, byEnvironmentLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, byEnvironmentLabel)
 	}
 	if r.Claims.Enabled() && r.Namespace == "" {
 		return errors.New("the Identity claim sync needs the Sandbox namespace")
@@ -906,8 +908,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return setup.WatchesRawSource(r.identityChanges()).WatchesRawSource(templateChanges(r.Templates, r.Rows, r.Namespace)).Complete(r)
 }
 
-type sandboxLister interface {
-	ListPage(context.Context, string, string, int64) ([]sandboxapi.Sandbox, string, error)
+type environmentLister interface {
+	ListPage(context.Context, string, string, int64) ([]environmentapi.Environment, string, error)
 }
 
 func (r *Reconciler) identityChanges() source.Source {
@@ -917,17 +919,17 @@ func (r *Reconciler) identityChanges() source.Source {
 	})
 }
 
-// enqueueSandboxes re-reads the namespace after a change. A blank template
+// enqueueEnvironments re-reads the namespace after a change. A blank template
 // selects all rows, including those whose template disappeared during a gap.
-func enqueueSandboxes(ctx context.Context, rows sandboxLister, namespace, template string, add func(reconcile.Request)) error {
+func enqueueEnvironments(ctx context.Context, rows environmentLister, namespace, template string, add func(reconcile.Request)) error {
 	return retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
-		sandboxes, _, err := rows.ListPage(ctx, namespace, "", 0)
+		environments, _, err := rows.ListPage(ctx, namespace, "", 0)
 		if err != nil {
 			ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after a source change failed; retrying", "template", template)
 			return retry.RetryableError(err)
 		}
-		for i := range sandboxes {
-			sb := &sandboxes[i]
+		for i := range environments {
+			sb := &environments[i]
 			if template == "" || sb.Spec.Template == template {
 				add(reconcile.Request{NamespacedName: sb.Key()})
 			}
@@ -940,14 +942,14 @@ func enqueueSandboxes(ctx context.Context, rows sandboxLister, namespace, templa
 // change landing before the first wait is not lost; WaitAfter coalesces bursts, and the view moving for a
 // change no Sandbox cares about only costs a requeue. A stale transition and the resync after it are both
 // versions, so a start held as IdentityUnknown is retried on recovery.
-func watchIdentities(ctx context.Context, view *identitycache.Cache, rows sandboxLister, namespace string, add func(reconcile.Request)) {
+func watchIdentities(ctx context.Context, view *identitycache.Cache, rows environmentLister, namespace string, add func(reconcile.Request)) {
 	for version := uint64(0); ; {
 		snapshot, err := view.WaitAfter(ctx, version)
 		if err != nil {
 			return // WaitAfter fails only when ctx ends: the manager is stopping.
 		}
 		version = snapshot.Version
-		if err := enqueueSandboxes(ctx, rows, namespace, "", add); err != nil {
+		if err := enqueueEnvironments(ctx, rows, namespace, "", add); err != nil {
 			return
 		}
 	}

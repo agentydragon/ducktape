@@ -69,6 +69,7 @@ instance : HasVisible Machine.Control where
     | .members env proto c _ => Visible V env ∧ Visible V proto ∧ Visible V c
     | .chain env _ value receiver _ => Visible V env ∧ Visible V value ∧ Visible V receiver
     | .bind env _ _ value | .bindProps env _ _ value | .forOfTurn env _ _ _ value => Visible V env ∧ Visible V value
+    | .assignElems env _ source cursor => Visible V env ∧ Visible V source ∧ Visible V cursor
     | .bindElems env _ _ cursor _ | .bindRest env _ cursor _ => Visible V env ∧ Visible V cursor
     | .forOfNext env _ _ _ cursor => Visible V env ∧ Visible V cursor
     | .ret r => Visible V r

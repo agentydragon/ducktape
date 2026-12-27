@@ -4,15 +4,15 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 )
 
 func TestControllerCountsSeparateLocalAndFleetState(t *testing.T) {
 	store := openMigrated(t)
 	ctx := t.Context()
-	put(t, store, testSandbox("first", firstUID, "pod", "1"))
-	put(t, store, testSandbox("second", secondUID, "pod", "2"))
-	put(t, store, testSandbox("third", thirdUID, "pod", "3"))
+	put(t, store, testEnvironment("first", firstUID, "pod", "1"))
+	put(t, store, testEnvironment("second", secondUID, "pod", "2"))
+	put(t, store, testEnvironment("third", thirdUID, "pod", "3"))
 	if _, err := store.db.ExecContext(ctx, `UPDATE sandbox_record SET controller_owner='a',
  controller_until=clock_timestamp()+CASE name WHEN 'first' THEN interval '1 hour' ELSE interval '-10 seconds' END
  WHERE name != 'third'`); err != nil {
@@ -34,35 +34,35 @@ func TestRecordsRefuseTakenNamesAndStaleWrites(t *testing.T) {
 	ctx := t.Context()
 	records := Records{Store: store}
 
-	sandbox := testSandbox("test-box", "", "test-template", "")
-	if err := records.Create(ctx, sandbox); err != nil {
+	environment := testEnvironment("test-box", "", "test-template", "")
+	if err := records.Create(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
-	if err := records.Create(ctx, testSandbox("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
+	if err := records.Create(ctx, testEnvironment("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("creating a taken name returned %v, want AlreadyExists", err)
 	}
-	stale := sandbox.DeepCopy()
-	if err := records.WriteSpec(ctx, sandbox, func(spec *sandboxapi.SandboxSpec) { spec.Running = false }); err != nil {
+	stale := environment.DeepCopy()
+	if err := records.WriteSpec(ctx, environment, func(spec *environmentapi.EnvironmentSpec) { spec.Running = false }); err != nil {
 		t.Fatal(err)
 	}
-	if err := records.WriteSpec(ctx, stale.DeepCopy(), func(spec *sandboxapi.SandboxSpec) { spec.WakeOnSend = true }); !errors.Is(err, ErrChanged) {
+	if err := records.WriteSpec(ctx, stale.DeepCopy(), func(spec *environmentapi.EnvironmentSpec) { spec.WakeOnSend = true }); !errors.Is(err, ErrChanged) {
 		t.Fatalf("a spec write at a stale version returned %v, want Conflict", err)
 	}
 	if err := records.RequestDeletion(ctx, stale); !errors.Is(err, ErrChanged) {
 		t.Fatalf("a deletion request at a stale version returned %v, want Conflict", err)
 	}
 
-	read, err := records.Get(ctx, sandbox.Key())
+	read, err := records.Get(ctx, environment.Key())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read.Spec.Running || read.Spec.WakeOnSend || read.Revision != sandbox.Revision {
-		t.Fatalf("read %+v, want the first spec write's record %s", read, sandbox.Revision)
+	if read.Spec.Running || read.Spec.WakeOnSend || read.Revision != environment.Revision {
+		t.Fatalf("read %+v, want the first spec write's record %s", read, environment.Revision)
 	}
 	if err := records.RequestDeletion(ctx, read); err != nil {
 		t.Fatal(err)
 	}
-	if get(t, store, sandbox).DeletionTimestamp == nil {
+	if get(t, store, environment).DeletionTimestamp == nil {
 		t.Fatal("the deletion request left the row undeleted")
 	}
 }

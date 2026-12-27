@@ -155,14 +155,14 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 	return mutated(&environmentpb.SetEnvironmentIdentityResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		// Never interpret a retired wire field as an instruction to unbind.
 		if len(request.ProtoReflect().GetUnknown()) != 0 {
-			return &management.InvalidSandboxError{Reason: "unknown Identity binding fields"}
+			return &management.InvalidEnvironmentError{Reason: "unknown Identity binding fields"}
 		}
 		if request.ActingIdentityUid == nil {
 			return access.SetIdentity(ctx, name, uid, nil)
 		}
 		identityUID := request.GetActingIdentityUid()
 		if identityUID == "" {
-			return &management.InvalidSandboxError{Reason: "acting Identity UID is required"}
+			return &management.InvalidEnvironmentError{Reason: "acting Identity UID is required"}
 		}
 		identityName, err := access.WaitForIdentityName(ctx, identityUID)
 		if err != nil {
@@ -173,20 +173,20 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 			return err
 		}
 		if expected := identityUID; expected != identity.GetUid() {
-			return &management.InvalidSandboxError{Reason: "the named Identity no longer has the requested UID"}
+			return &management.InvalidEnvironmentError{Reason: "the named Identity no longer has the requested UID"}
 		}
 		return access.SetIdentity(ctx, name, uid, identity)
 	}))
 }
 
 func managementError(ctx context.Context, err error) error {
-	var missing *management.SandboxNotFoundError
-	var invalid *management.InvalidSandboxError
-	var conflict *management.SandboxConflictError
-	var running *management.SandboxRunningError
-	var unknown *management.SandboxModeUnknownError
-	var teardown *management.SandboxTearingDownError
-	var notStopped *management.SandboxNotStoppedError
+	var missing *management.EnvironmentNotFoundError
+	var invalid *management.InvalidEnvironmentError
+	var conflict *management.EnvironmentConflictError
+	var running *management.EnvironmentRunningError
+	var unknown *management.EnvironmentModeUnknownError
+	var teardown *management.EnvironmentTearingDownError
+	var notStopped *management.EnvironmentNotStoppedError
 	switch {
 	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument:
 		return err

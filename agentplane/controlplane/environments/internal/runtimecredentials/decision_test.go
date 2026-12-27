@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	corev1 "k8s.io/api/core/v1"
@@ -36,27 +36,27 @@ func (r *recordingRequester) Revoke(_ context.Context, owner requester.Owner) er
 // The decision boundary can accept a Pod using only snapshots and the credential requester;
 // publishing the incarnation and persisting its binding remain the controller's responsibility.
 func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
-	sandbox := &sandboxapi.Sandbox{
+	environment := &environmentapi.Environment{
 		Name: "sandbox", Namespace: "test", UID: "sandbox-uid", Revision: "7",
-		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
 	identity := registration.Identity{Name: "agent", UID: "identity-uid"}
 	record := registration.Registration{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, Holder: registration.Environment{Name: sandbox.Name, UID: sandbox.UID}, Subject: identity,
+		Namespace: environment.Namespace, Name: environment.Name, Holder: registration.Environment{Name: environment.Name, UID: environment.UID}, Subject: identity,
 	}
 	const id = "0123456789abcdef0123456789abcdef"
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, UID: "pod-uid", ResourceVersion: "11", Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: id}}}
-	beforeSandbox, beforePod, beforeRecord := sandbox.DeepCopy(), pod.DeepCopy(), record
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: environment.Name, UID: "pod-uid", ResourceVersion: "11", Labels: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: id}}}
+	beforeEnvironment, beforePod, beforeRecord := environment.DeepCopy(), pod.DeepCopy(), record
 	credentials := &recordingRequester{issued: requester.Issued{ID: id, Accepted: true}}
-	requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: identity}, Record: requester.InspectRecord(&record, Owner(sandbox))}
-	outcome, err := requests.Decide(context.Background(), sandbox, Workload{Pod: pod}, true, nil)
+	requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: identity}, Record: requester.InspectRecord(&record, Owner(environment))}
+	outcome, err := requests.Decide(context.Background(), environment, Workload{Pod: pod}, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if accepted, ok := outcome.(AcceptPod); !ok || accepted.Issued.ID != id {
 		t.Fatalf("outcome = %#v, want accepted Pod", outcome)
 	}
-	if !reflect.DeepEqual(sandbox, beforeSandbox) || !reflect.DeepEqual(pod, beforePod) || !reflect.DeepEqual(record, beforeRecord) {
+	if !reflect.DeepEqual(environment, beforeEnvironment) || !reflect.DeepEqual(pod, beforePod) || !reflect.DeepEqual(record, beforeRecord) {
 		t.Fatal("decision changed an input snapshot")
 	}
 	if len(credentials.requests) != 1 || len(credentials.revoked) != 0 {
@@ -69,21 +69,21 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 }
 
 func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
-	sandbox := &sandboxapi.Sandbox{
+	environment := &environmentapi.Environment{
 		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
-		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "old-identity-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "old-identity-uid"}},
 	}
 	oldIdentity := registration.Identity{Name: "agent", UID: "old-identity-uid"}
 	recreatedIdentity := LiveIdentity{Identity: registration.Identity{Name: "agent", UID: "new-identity-uid"}}
 	record := registration.Registration{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, Holder: registration.Environment{Name: sandbox.Name, UID: sandbox.UID}, Subject: oldIdentity,
+		Namespace: environment.Namespace, Name: environment.Name, Holder: registration.Environment{Name: environment.Name, UID: environment.UID}, Subject: oldIdentity,
 	}
-	rebound := sandbox.DeepCopy()
+	rebound := environment.DeepCopy()
 	rebound.Spec.Identity.UID = string(recreatedIdentity.Identity.UID)
 	t.Run("running keeps deleted identity", func(t *testing.T) {
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: MissingIdentity{}, Record: requester.InspectRecord(&record, Owner(sandbox))}
-		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, registration.Pod{Name: sandbox.Name, UID: "pod-uid"})
+		requests := Requests{Requester: credentials, Identity: MissingIdentity{}, Record: requester.InspectRecord(&record, Owner(environment))}
+		_, changed, _, err := requests.RequestIncarnation(context.Background(), environment, registration.Pod{Name: environment.Name, UID: "pod-uid"})
 		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != oldIdentity.UID {
 			t.Fatalf("changed=%v, err=%v, requests=%+v", changed, err, credentials.requests)
 		}
@@ -92,16 +92,16 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 		successor := record
 		successor.Subject.UID = recreatedIdentity.Identity.UID
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(&successor, Owner(sandbox))}
-		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, registration.Pod{Name: sandbox.Name, UID: "pod-uid"})
+		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(&successor, Owner(environment))}
+		_, changed, _, err := requests.RequestIncarnation(context.Background(), environment, registration.Pod{Name: environment.Name, UID: "pod-uid"})
 		if err != nil || !changed || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
 			t.Fatalf("changed=%v, err=%v, requester=%+v", changed, err, credentials)
 		}
 	})
 	t.Run("start refuses the same-name successor until an explicit rebind", func(t *testing.T) {
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(&record, Owner(sandbox))}
-		_, gate, err := requests.RequestStart(context.Background(), sandbox)
+		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(&record, Owner(environment))}
+		_, gate, err := requests.RequestStart(context.Background(), environment)
 		if err != nil || gate == nil || gate.Reason != ReasonIdentityMissing || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
 			t.Fatalf("gate=%v, err=%v, requester=%+v", gate, err, credentials)
 		}
@@ -113,16 +113,16 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 		if err != nil || gate == nil || gate.Reason != "IdentityChanged" || len(credentials.requests) != 0 || len(credentials.revoked) != 1 {
 			t.Fatalf("gate=%v, err=%v, requester=%+v", gate, err, credentials)
 		}
-		if holder := credentials.revoked[0].Holder.(registration.Environment); holder.UID != sandbox.UID {
+		if holder := credentials.revoked[0].Holder.(registration.Environment); holder.UID != environment.UID {
 			t.Fatalf("revocation owner = %+v", holder)
 		}
 	})
 	t.Run("predecessor Sandbox record cannot select subject", func(t *testing.T) {
 		predecessor := record
-		predecessor.Holder = registration.Environment{Name: sandbox.Name, UID: "predecessor-sandbox-uid"}
+		predecessor.Holder = registration.Environment{Name: environment.Name, UID: "predecessor-sandbox-uid"}
 		credentials := &recordingRequester{}
 		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(&predecessor, Owner(rebound))}
-		_, changed, _, err := requests.RequestIncarnation(context.Background(), rebound, registration.Pod{Name: sandbox.Name, UID: "pod-uid"})
+		_, changed, _, err := requests.RequestIncarnation(context.Background(), rebound, registration.Pod{Name: environment.Name, UID: "pod-uid"})
 		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != recreatedIdentity.Identity.UID {
 			t.Fatalf("changed=%v, err=%v, requests=%+v", changed, err, credentials.requests)
 		}
@@ -132,32 +132,32 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 // An Identity view that cannot answer is not the Identity being gone: it never replaces a running
 // incarnation and never revokes, and only a start waits for the view.
 func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
-	sandbox := &sandboxapi.Sandbox{
+	environment := &environmentapi.Environment{
 		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
-		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "recorded-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "recorded-uid"}},
 	}
 	recorded := registration.Identity{Name: "agent", UID: "recorded-uid"}
 	record := registration.Registration{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, Holder: registration.Environment{Name: sandbox.Name, UID: sandbox.UID}, Subject: recorded,
+		Namespace: environment.Namespace, Name: environment.Name, Holder: registration.Environment{Name: environment.Name, UID: environment.UID}, Subject: recorded,
 	}
-	pod := registration.Pod{Name: sandbox.Name, UID: "pod-uid"}
+	pod := registration.Pod{Name: environment.Name, UID: "pod-uid"}
 
 	t.Run("running incarnation with its record keeps the recorded subject", func(t *testing.T) {
 		credentials := &recordingRequester{}
-		_, changed, pending, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: requester.InspectRecord(&record, Owner(sandbox))}.RequestIncarnation(context.Background(), sandbox, pod)
+		_, changed, pending, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: requester.InspectRecord(&record, Owner(environment))}.RequestIncarnation(context.Background(), environment, pod)
 		if err != nil || changed || pending != nil || len(credentials.requests) != 1 || credentials.requests[0].Subject != recorded || len(credentials.revoked) != 0 {
 			t.Fatalf("changed=%v pending=%v err=%v requester=%+v", changed, pending, err, credentials)
 		}
 	})
 	t.Run("running incarnation without a record waits instead of being replaced", func(t *testing.T) {
 		credentials := &recordingRequester{}
-		_, changed, pending, err := Requests{Requester: credentials, Identity: UnknownIdentity{}}.RequestIncarnation(context.Background(), sandbox, pod)
+		_, changed, pending, err := Requests{Requester: credentials, Identity: UnknownIdentity{}}.RequestIncarnation(context.Background(), environment, pod)
 		if err != nil || changed || pending == nil || pending.Reason != ReasonIdentityUnknown || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
 			t.Fatalf("changed=%v pending=%v err=%v requester=%+v", changed, pending, err, credentials)
 		}
 	})
 	t.Run("running incarnation without a record is replaced when the Identity is missing", func(t *testing.T) {
-		_, changed, _, err := Requests{Requester: &recordingRequester{}, Identity: MissingIdentity{}}.RequestIncarnation(context.Background(), sandbox, pod)
+		_, changed, _, err := Requests{Requester: &recordingRequester{}, Identity: MissingIdentity{}}.RequestIncarnation(context.Background(), environment, pod)
 		if err != nil || !changed {
 			t.Fatalf("changed=%v err=%v, want missing to replace where unknown waits", changed, err)
 		}
@@ -165,7 +165,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	for name, record := range map[string]*registration.Registration{"with a record": &record, "without a record": nil} {
 		t.Run("start "+name+" is refused without requesting or revoking", func(t *testing.T) {
 			credentials := &recordingRequester{}
-			_, gate, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: requester.InspectRecord(record, Owner(sandbox))}.RequestStart(context.Background(), sandbox)
+			_, gate, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: requester.InspectRecord(record, Owner(environment))}.RequestStart(context.Background(), environment)
 			if err != nil || gate == nil || gate.Reason != ReasonIdentityUnknown || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
 				t.Fatalf("gate=%v err=%v requester=%+v", gate, err, credentials)
 			}
@@ -177,20 +177,20 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 // registrations moved stores, is replaced: PolicyService will not bind a registration it lacks, so
 // asking again would fail forever.
 func TestIncarnationWithoutItsRegistrationIsReplaced(t *testing.T) {
-	sandbox := &sandboxapi.Sandbox{
+	environment := &environmentapi.Environment{
 		Name: "sandbox", Namespace: "test", UID: "sandbox-uid",
-		Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
+		Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
-	labels := map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef"}
-	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, Annotations: labels}}
+	labels := map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef"}
+	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Name: environment.Name, Annotations: labels}}
 	for name, workload := range map[string]Workload{
-		"Pod": {Pod: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, UID: "pod-uid", Labels: labels}}},
-		"VMI": {VM: vm, VMI: &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, UID: "vmi-uid", Labels: labels}}},
+		"Pod": {Pod: &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: environment.Name, UID: "pod-uid", Labels: labels}}},
+		"VMI": {VM: vm, VMI: &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{Name: environment.Name, UID: "vmi-uid", Labels: labels}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			credentials := &recordingRequester{err: requester.ErrRecordChanged}
 			requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: registration.Identity{Name: "agent", UID: "identity-uid"}}}
-			outcome, err := requests.Decide(context.Background(), sandbox, workload, true, nil)
+			outcome, err := requests.Decide(context.Background(), environment, workload, true, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

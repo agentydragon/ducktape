@@ -46,26 +46,46 @@ private def lastSummary (body : List Stmt) : IO (Option (Option Bool)) := do
   return some ((Footprint.summary? k.answers k.state u).map fun x => x.throws)
 
 /-- A native cursor requires the live iteration methods. Unlike a spread,
-a short binding also observes return, including an inherited method. -/
+a short binding or assignment also observes return, including an inherited method. -/
 private def checkIteratorGuards : IO Unit := do
   let array := Expr.arr [.num 1]
   let spread := const "copy" (.arr [.spreadArg array])
   let short := Stmt.bind .const (.array [some (.name "x")] none) array
-  let (ready, units) ← linkUnits [spread, short]
-  let [copy, bind] := units | throw (IO.userError "expected two iterator users")
+  let (ready, units) ← linkUnits [spread, short, .expr (.assignArray [] array)]
+  let [copy, bind, assign] := units | throw (IO.userError "expected three iterator users")
   let check (name : String) (owner : Addr) (key : PropertyKey) (expectCopy : Bool) := do
     let .ok () state := modifyObj owner (fun o =>
       { o with props := setOwn o.props key (.data (.num 0) true false true) }) ready
       | throw (IO.userError "cannot patch iterator method")
     let k := Footprint.Known.start [] state
     unless (Footprint.summary? k.answers k.state copy).isSome == expectCopy &&
-        (Footprint.summary? k.answers k.state bind).isNone do
+        (Footprint.summary? k.answers k.state bind).isNone &&
+        (Footprint.summary? k.answers k.state assign).isNone do
       throw (IO.userError s!"incorrect iterator guard for {name}")
   check "Symbol.iterator" arrayProto (.symbol (.wellKnown .iterator)) false
   check "next" arrayIteratorProto (.str "next") false
   check "return" iteratorProto (.str "return") true
 
+/-- The installed getter reads the receiver, but a replacement on the
+prototype takes precedence over the matcher slot. -/
+private def checkRegExpSource : IO Unit := do
+  let re := Expr.regexp ⟨"x", "g"⟩
+  let source := Expr.get re (.str "source")
+  let (ready, units) ← linkUnits [.ite (.binary .strictEq source (.str "x")) (.block []) (.throw .undef)]
+  let [readSource] := units | throw (IO.userError "expected one source check")
+  let check (state : State World.probe) (throws : Bool) := do
+    let k := Footprint.Known.start [] state
+    let some x := Footprint.summary? k.answers k.state readSource
+      | throw (IO.userError "missing RegExp source summary")
+    unless x.throws == throws do throw (IO.userError "incorrect RegExp source lookup")
+  check ready false
+  let .ok () replaced := modifyObj regexpProto (fun o =>
+    { o with props := setOwn o.props (.str "source") (.data (.str "y") true false true) }) ready
+    | throw (IO.userError "cannot replace RegExp source")
+  check replaced true
+
 public def main : IO Unit := do
+  checkRegExpSource
   checkIteratorGuards
   let check (name : String) (expected : Verdict) (body : List Stmt) (window := 2) (ps : List HostPromise := []) := do
     let got ← decide window body ps
@@ -93,6 +113,20 @@ public def main : IO Unit := do
     const "Base" (.cls (.fixed "Base") false (.mk (.fixed "Base") .classCtor false [] body) members)
   let block (body : List Stmt) := ClassMember.staticBlock (.mk (.fixed "") .arrow false [] body)
   let seen := const "seen" (.var "calls")
+  let turn (test : Expr) (post := false) :=
+    Stmt.loop [] test .undef (.block [assign 1, .brk]) post
+  check "false loop test skips the write" .swap [counter, turn (.bool false), seen]
+  check "true loop test enters the body" .keep [counter, turn (.bool true), seen]
+  check "loop test cannot inspect a host value" .opaque [counter, turn (.host "external"), seen]
+  check "post-test runs its update before the next turn" .keep
+    [counter, .loop [] (.binary .lt (.var "calls") (.num 1)) (.assign (.var "calls") (.num 1)) (.block []) true, seen]
+  let getter (last : Stmt) := const "source" (.obj [.getter (.str "v")
+    (.mk (.fixed "get v") .method false [] [assign 1, last] none)])
+  let getV := Stmt.expr (read "source")
+  check "read after a mutating getter" .keep [counter, getter (.ret .undef), getV, seen]
+  check "read after a caught getter throw" .keep
+    [counter, getter (.throw (.num 2)), .tryCatch getV none (.block []), seen]
+  check "getter reaching the host" .opaque [counter, getter (.ret (host)), getV, seen]
   let makeInstance (name : Name) := const "instance" (.new (.var name) [])
   check "static block" .swap [counter, base [block [assign 1]], label]
   check "static block writes a captured binding" .keep [counter, base [block [assign 1]], seen]
@@ -197,6 +231,14 @@ public def main : IO Unit := do
   -- A throw stops the second statement of either order.
   check "throwing neighbor" .keep [start, .throw (.num 1), label]
   let fail := const "fail" (arrow [] [.throw (.num 1)])
+  let writeArray := const "result" (.assignArray [none, some (.var "calls")] (.arr [.num 1, .num 2]))
+  check "array assignment" .swap [counter, writeArray, label]
+  check "array assignment changes a following read" .keep [counter, writeArray, const "picked" (.var "calls")]
+  check "empty assignment closes" .swap [.expr (.assignArray [] (.arr [])), label]
+  check "array assignment after exhaustion" .swap [box, .expr (.assignArray [some field_] (.arr [])), label]
+  let badKey := Target.member (.var "box") (call "fail")
+  unless (← lastSummary [box, fail, .expr (.assignArray [some badKey] (.arr [.num 1]))]) matches some (some true) do
+    throw (IO.userError "expected a target throw to propagate through iterator close")
   let abrupt := BindingPattern.defaultValue (.name "value") (call "fail")
   let interrupted := Stmt.bind .const (.array [some abrupt] none) (.arr [.undef, .num 2])
   unless (← lastSummary [fail, interrupted]) matches some (some true) do
@@ -351,6 +393,11 @@ public def main : IO Unit := do
   check "two maps" .swap [const "a" (make "Map"), const "b" (make "Map")] (ps := members)
   check "argument writes" .keep [counter, const "seen" (make "Array" [.assign (.var "calls") (.num 1)]),
     const "read" (.var "calls")] (ps := members)
+  for (name, arg, expected) in [("negative zero", Expr.num (-0.0), Verdict.swap),
+      ("maximum length", .num 4294967295, .swap), ("string element", .str "2", .swap),
+      ("fractional length", .num 2.5, .opaque), ("length overflow", .num 4294967296, .opaque)] do
+    check s!"Array: {name}" expected [const "seen" (.call (global "Array") [arg]), label] (ps := members)
+    check s!"new Array: {name}" expected [const "seen" (make "Array" [arg]), label] (ps := members)
   -- A collection reads its iterable, and the host makes a date.
   for (name, look) in [("set of an array", make "Set" [.arr [.num 1]]), ("map of an array", make "Map" [.arr []]),
       ("invalid length", make "Array" [.num (-1)]), ("date", make "Date"), ("object", make "Object"),

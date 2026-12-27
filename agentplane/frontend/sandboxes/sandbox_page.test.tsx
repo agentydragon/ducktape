@@ -2,6 +2,7 @@
 import {
   EnvironmentService,
   EnvironmentDescriptorSchema,
+  EnvironmentConditionSchema,
   EnvironmentPhase,
   OperatingMode,
   ReadinessState,
@@ -180,7 +181,7 @@ vi.mock("./live", async (importOriginal) => ({
 }));
 const mutableSnapshot = live.snapshot;
 const readyPod = readySandbox.kubernetesDiagnostics!.pod;
-const readyStatus = readySandbox.kubernetesDiagnostics!.recordStatus;
+const readyConditions = readySandbox.observedState!.conditions;
 
 let container: HTMLDivElement;
 let rerender: () => Promise<void> = async () => {};
@@ -248,7 +249,7 @@ afterEach(async () => {
   readySandbox.observedState!.operatingMode = OperatingMode.RUNNING;
   readySandbox.observedState!.phase = EnvironmentPhase.RUNNING;
   readySandbox.kubernetesDiagnostics!.pod = readyPod;
-  readySandbox.kubernetesDiagnostics!.recordStatus = readyStatus;
+  readySandbox.observedState!.conditions = readyConditions;
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
   readySandbox.identityName = "test-identity";
   readySandbox.identityUid = "test-identity-uid";
@@ -725,9 +726,14 @@ it("shows no Headlamp links on the Status tab when Headlamp is unconfigured", as
 });
 
 it("opens the Kubernetes status items that have an unmet condition and no others", async () => {
-  readySandbox.kubernetesDiagnostics!.recordStatus = {
-    conditions: [{ type: "Ready", status: "False", reason: "TestNotReady" }],
-  };
+  readySandbox.observedState!.conditions = [
+    create(EnvironmentConditionSchema, {
+      type: "Ready",
+      status: "False",
+      reason: "TestNotReady",
+      observedGeneration: 9007199254740993n,
+    }),
+  ];
   readySandbox.observedState!.readiness!.state = ReadinessState.NOT_READY;
   readySandbox.kubernetesDiagnostics!.pod = {
     ...readyPod!,
@@ -737,6 +743,7 @@ it("opens the Kubernetes status items that have an unmet condition and no others
   await act(async () => tab("Status").click());
 
   expect(kubernetesItem("Sandbox conditions").getAttribute("aria-expanded")).toBe("true");
+  expect(container.textContent).toContain("9007199254740993");
   expect(kubernetesItem("Pod conditions").getAttribute("aria-expanded")).toBe("false");
   await act(async () => kubernetesItem("Pod conditions").click());
   expect(kubernetesItem("Pod conditions").getAttribute("aria-expanded")).toBe("true");
@@ -938,9 +945,9 @@ it("reads the identity record once per incarnation, not on every status update",
   expect(readIdentity).toHaveBeenCalledTimes(1);
 
   const updated = clone(EnvironmentDescriptorSchema, readySandbox);
-  updated.kubernetesDiagnostics!.recordStatus = {
-    conditions: [{ type: "Ready", status: "True", reason: "StatusUpdateTest" }],
-  };
+  updated.observedState!.conditions = [
+    create(EnvironmentConditionSchema, { type: "Ready", status: "True", reason: "StatusUpdateTest" }),
+  ];
   inventory.snapshot = [updated];
   await rerender();
   expect(readIdentity).toHaveBeenCalledTimes(1);

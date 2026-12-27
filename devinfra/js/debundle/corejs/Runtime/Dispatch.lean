@@ -244,8 +244,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     readObservedRef (.binding name)
   | .importMeta key =>
     readHostRef (.importMeta key)
-  | .iteratorSymbol => pure (.symbol (.wellKnown .iterator))
-  | .iteratorObject => .obj <$> requireIteratorObject "iterator protocol value is not an object" (arg 0)
   | .instanceOf =>
     instanceOf call (arg 0) (arg 1)
   | .privateSlot op =>

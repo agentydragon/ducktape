@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -157,7 +157,7 @@ func (s *Service) environmentResourceSummaries(ctx context.Context, request *env
 }
 
 type resourceSnapshot struct {
-	status sandboxapi.SandboxStatus
+	status environmentapi.EnvironmentStatus
 }
 
 func (s *Service) prepareResourceSnapshot(ctx context.Context, target *identitypb.EnvironmentTarget) (resourceSnapshot, error) {
@@ -168,7 +168,7 @@ func (s *Service) prepareResourceSnapshot(ctx context.Context, target *identityp
 	return resourceSnapshot{status: view.Resource.Status}, nil
 }
 
-func hostResourceTarget(target *identitypb.EnvironmentTarget, observed sandboxapi.SandboxStatus) hostresources.Target {
+func hostResourceTarget(target *identitypb.EnvironmentTarget, observed environmentapi.EnvironmentStatus) hostresources.Target {
 	hostTarget := hostresources.Target{EnvironmentUID: target.GetUid(), Namespace: target.GetNamespace()}
 	if incarnation := observed.Incarnation; incarnation != nil {
 		hostTarget.Incarnation = &hostresources.Incarnation{Name: incarnation.Name, UID: incarnation.UID}
@@ -189,8 +189,8 @@ func (s *Service) finishEnvironmentResources(ctx context.Context, target *identi
 	result.Readings = append(result.Readings, host.Readings...)
 	observed := snapshot.status
 	credential := observed.RunnerCredential
-	if host.WorkloadRunning && observed.OperatingMode == sandboxapi.OperatingModeRunning &&
-		credential != nil && credential.Kind == sandboxapi.RunnerCredentialKindVM {
+	if host.WorkloadRunning && observed.OperatingMode == environmentapi.OperatingModeRunning &&
+		credential != nil && credential.Kind == environmentapi.RunnerCredentialKindVM {
 		result.Readings = append(result.Readings, s.guestReadings(target, observed.Incarnation.UID)...)
 	}
 	for _, reading := range result.Readings {

@@ -180,7 +180,7 @@ const environmentServiceSettings = `environment_service:
 `
 
 // A pass renews the claim when it starts; the claim must outlast that pass and the next one.
-func TestSandboxOwnershipOutlastsTwoWriterPasses(t *testing.T) {
+func TestEnvironmentOwnershipOutlastsTwoWriterPasses(t *testing.T) {
 	for _, tc := range []struct {
 		ownership, writer string
 		valid             bool

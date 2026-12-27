@@ -22,21 +22,18 @@ def constructedArrayObject (length : Nat) (values : List Val) : Obj :=
         [(PropertyKey.str "length",
             Property.data (.num (Float.ofNat length)) true false false)] }
 
-/-- `%Array%` as a function or as its own new target. The one-number form
-accepts exactly a uint32 length, including negative zero. -/
-def constructArray (args : List Val) : M W Val :=
-  match args with
+/-- Layout for `Array(...)` and `new Array(...)`, or `none` for an invalid length.
+The one-number form accepts exactly a uint32 length, including negative zero. -/
+def constructedArray? : List Val → Option Obj
   | [.num n] =>
     let length := (Num.truncInt n).toNat
-    if n == Float.ofNat length && length ≤ 4294967295 then
-      .obj <$> alloc (constructedArrayObject length [])
-    else
-      Error.raiseNative .range "invalid array length"
-  | _ =>
-    if args.length ≤ 4294967295 then
-      .obj <$> alloc (constructedArrayObject args.length args)
-    else
-      Error.raiseNative .range "invalid array length"
+    if n == Float.ofNat length && length ≤ 4294967295 then some (constructedArrayObject length []) else none
+  | args => if args.length ≤ 4294967295 then some (constructedArrayObject args.length args) else none
+
+def constructArray (args : List Val) : M W Val :=
+  match constructedArray? args with
+  | some o => .obj <$> alloc o
+  | none => Error.raiseNative .range "invalid array length"
 
 /-- Follow live Proxy slots without consulting any handler. At the bound
 require an ordinary target, so a deeper chain never reports a false brand. -/

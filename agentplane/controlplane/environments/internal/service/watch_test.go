@@ -11,13 +11,13 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -99,9 +99,9 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	pods := watch.NewRaceFreeFake()
 	selected := make(chan struct{}, 2)
 	// Each re-read of the Sandbox reads its incarnation Pod from the API server.
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "runner", UID: "pod-uid-current"}
-	base := readerWithSandboxes(t, sandbox)
+	environment := environmentObject(environmentUID)
+	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "runner", UID: "pod-uid-current"}
+	base := readerWithEnvironments(t, environment)
 	objects := kubefault.New(base.objects, kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			reads.Add(1)
@@ -120,7 +120,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	ctx, cancel := context.WithCancel(delegatedServiceContext(t, peertls.ActionsURI, delegated))
 	defer cancel()
 	stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-		EnvironmentUid: sandboxUID,
+		EnvironmentUid: environmentUID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -183,17 +183,17 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 		t.Fatal(err)
 	}
 	rows, db := recordstoretesting.Listening(t)
-	sandbox := sandboxObject("")
-	sandbox.Namespace = namespace
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "watch-identity"}
-	recordstoretesting.Record(t, db, sandbox)
+	environment := environmentObject("")
+	environment.Namespace = namespace
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "watch-identity"}
+	recordstoretesting.Record(t, db, environment)
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 		t.Fatal(err)
 	}
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
-	sandbox.Spec.Identity.UID = identity.UID
-	recordstoretesting.Record(t, db, sandbox)
+	environment.Spec.Identity.UID = identity.UID
+	recordstoretesting.Record(t, db, environment)
 	identities := policy.View()
 	observed := &observedIdentities{inner: identities}
 	if setup.afterLookup != nil {
@@ -207,7 +207,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 		t.Fatal(err)
 	}
 	service, err := New(namespace, objects, observed, runtimeconfig.Catalog{}, manager, Options{
-		Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI),
+		Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI),
 		Records: rows, MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
@@ -235,43 +235,43 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 		identities: revalidation, policy: policy,
 		readerCtx: grpcmethods.Caller(ctx, peertls.CentralSamplerURI),
 		objects:   objects, db: db, rows: rows, rpc: environmentpb.NewEnvironmentServiceClient(connection),
-		target:       &identitypb.EnvironmentTarget{Namespace: namespace, Name: sandboxName, Uid: string(sandbox.UID)},
+		target:       &identitypb.EnvironmentTarget{Namespace: namespace, Name: environmentName, Uid: string(environment.UID)},
 		identityName: identity.Name, identityUID: identity.UID,
 		ctx:     grpcmethods.WithActionDelegation(t, grpcmethods.Caller(ctx, peertls.ActionsURI), identity),
 		lookups: &observed.lookups,
 	}
 }
 
-// sandbox is the named Sandbox's row; the fixture's own when name is empty.
-func (f watchFixture) sandbox(t *testing.T) *sandboxapi.Sandbox {
+// environment is the named Sandbox's row; the fixture's own when name is empty.
+func (f watchFixture) environment(t *testing.T) *environmentapi.Environment {
 	t.Helper()
-	sandbox, err := f.rows.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name})
+	environment, err := f.rows.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sandbox
+	return environment
 }
 
 // record writes sandbox as its row's next version, as another writer would, and sets its UID and resource version
 // to the row's.
-func (f watchFixture) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
+func (f watchFixture) record(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
-	sandbox.Revision = ""
-	recordstoretesting.Record(t, f.db, sandbox)
+	environment.Revision = ""
+	recordstoretesting.Record(t, f.db, environment)
 }
 
 // forget deletes sandbox's row, as its removal does.
-func (f watchFixture) forget(t *testing.T, sandbox *sandboxapi.Sandbox) {
+func (f watchFixture) forget(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
-	recordstoretesting.Forget(t, f.db, sandbox.Key())
+	recordstoretesting.Forget(t, f.db, environment.Key())
 }
 
 // recordAndAwaitRead records sandbox, then waits until the service has read it again: until it has made more
 // Identity lookups since than one descriptor read in flight at the write can account for.
-func (f watchFixture) recordAndAwaitRead(t *testing.T, sandbox *sandboxapi.Sandbox) {
+func (f watchFixture) recordAndAwaitRead(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
 	before := f.lookups.Load()
-	f.record(t, sandbox)
+	f.record(t, environment)
 	for f.lookups.Load() <= before+2 {
 		select {
 		case <-time.After(10 * time.Millisecond):
@@ -283,9 +283,9 @@ func (f watchFixture) recordAndAwaitRead(t *testing.T, sandbox *sandboxapi.Sandb
 
 func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *testing.T) {
 	f := newWatchFixture(t)
-	sandbox := f.sandbox(t)
-	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	f.record(t, sandbox)
+	environment := f.environment(t)
+	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	f.record(t, environment)
 	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil || got.GetObservedState().GetOperatingMode() != environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED {
 		t.Fatalf("GetEnvironment on a suspended target = %v, %v", got, err)
@@ -305,18 +305,28 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 	}
 
 	// A metadata-only change must not produce a duplicate snapshot just because observed_at changed.
-	sandbox = f.sandbox(t)
-	sandbox.Annotations = map[string]string{"test.example/ignored": "changed"}
-	f.recordAndAwaitRead(t, sandbox)
-	sandbox = f.sandbox(t)
-	sandbox.Status.OperatingMode = sandboxapi.OperatingModeRunning
-	sandbox.Status.Conditions = []metav1.Condition{{
-		Type: sandboxapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "RuntimeReady", LastTransitionTime: metav1.Now(),
+	environment = f.environment(t)
+	environment.Annotations = map[string]string{"test.example/ignored": "changed"}
+	f.recordAndAwaitRead(t, environment)
+	environment = f.environment(t)
+	environment.Status.OperatingMode = environmentapi.OperatingModeRunning
+	environment.Status.Conditions = []metav1.Condition{{
+		Type: environmentapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "RuntimeReady", LastTransitionTime: metav1.Now(),
 	}}
-	f.record(t, sandbox)
+	f.record(t, environment)
 	ready, err := stream.Recv()
 	if err != nil || ready.GetEnvironment().GetObservedState().GetReadiness().GetState() != environmentpb.ReadinessState_READINESS_STATE_READY {
 		t.Fatalf("next snapshot = %v, %v, want Ready without an unchanged intermediate snapshot", ready, err)
+	}
+	// A controller condition can change independently of readiness and the live Pod.
+	environment = f.environment(t)
+	environment.Status.Conditions = append(environment.Status.Conditions, metav1.Condition{
+		Type: "WorkspaceReady", Status: metav1.ConditionFalse, Reason: "WaitingForClaim", LastTransitionTime: metav1.Now(),
+	})
+	f.record(t, environment)
+	update, err := stream.Recv()
+	if conditions := update.GetEnvironment().GetObservedState().GetConditions(); err != nil || len(conditions) != 2 || conditions[1].GetReason() != "WaitingForClaim" {
+		t.Fatalf("condition-only update = %v, %v", update, err)
 	}
 	cancel()
 	if _, err := stream.Recv(); status.Code(err) != codes.Canceled {
@@ -342,9 +352,9 @@ func TestWatchEnvironmentCoalescesCurrentPodStatusAndFencesReplacement(t *testin
 	if err := f.objects.Create(f.ctx, pod); err != nil {
 		t.Fatal(err)
 	}
-	sandbox := f.sandbox(t)
-	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
-	f.record(t, sandbox)
+	environment := f.environment(t)
+	environment.Status.Incarnation = &environmentapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
+	f.record(t, environment)
 	stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
@@ -407,9 +417,9 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 			}
 			switch change {
 			case "replace target", "delete target":
-				f.forget(t, f.sandbox(t))
+				f.forget(t, f.environment(t))
 				if change == "replace target" {
-					replacement := sandboxObject("")
+					replacement := environmentObject("")
 					replacement.Namespace = f.target.Namespace
 					f.record(t, replacement)
 				}
@@ -421,9 +431,9 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 					f.policy.DeleteIdentityAndWait(t, identity)
 				}
 			case "remove Identity binding":
-				sandbox := f.sandbox(t)
-				sandbox.Spec.Identity = nil
-				f.record(t, sandbox)
+				environment := f.environment(t)
+				environment.Spec.Identity = nil
+				f.record(t, environment)
 			}
 			wantCode := codes.NotFound
 			if change == "replace Identity" || change == "delete Identity" {
@@ -483,7 +493,7 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, effective), 5*time.Second)
 	defer cancel()
 	stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-		EnvironmentUid: sandboxUID,
+		EnvironmentUid: environmentUID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -504,7 +514,7 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, denied.actor, identity), 5*time.Second)
 			defer cancel()
 			refused, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-				EnvironmentUid: sandboxUID,
+				EnvironmentUid: environmentUID,
 			})
 			if err == nil {
 				_, err = refused.Recv()
@@ -537,7 +547,7 @@ func TestWatchEnvironmentClosesItsPodWatchOnWatchLoss(t *testing.T) {
 			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, delegated), 5*time.Second)
 			defer cancel()
 			stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-				EnvironmentUid: sandboxUID,
+				EnvironmentUid: environmentUID,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -573,9 +583,9 @@ func TestWatchEnvironmentClosesItsPodWatchOnWatchLoss(t *testing.T) {
 	}
 }
 
-func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T) {
+func TestWatchEnvironmentsScopesAndIncludesEnvironmentsWithoutAccounts(t *testing.T) {
 	f := newWatchFixture(t)
-	other := sandboxObject("")
+	other := environmentObject("")
 	other.Namespace = f.target.Namespace
 	other.Name = "other"
 	f.record(t, other)
@@ -584,7 +594,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 		t.Fatal(err)
 	}
 	ownRows := grpcstream.Opening(t, own)
-	if len(ownRows) != 1 || ownRows[0].GetName() != sandboxName {
+	if len(ownRows) != 1 || ownRows[0].GetName() != environmentName {
 		t.Fatalf("own snapshot = %v", ownRows)
 	}
 	all, err := f.rpc.WatchEnvironments(f.readerCtx, &environmentpb.WatchEnvironmentsRequest{})
@@ -592,7 +602,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 		t.Fatal(err)
 	}
 	allRows := grpcstream.Opening(t, all)
-	if len(allRows) != 2 || allRows[0].GetName() != "other" || allRows[1].GetName() != sandboxName {
+	if len(allRows) != 2 || allRows[0].GetName() != "other" || allRows[1].GetName() != environmentName {
 		t.Fatalf("reader snapshot = %v", allRows)
 	}
 	f.forget(t, other)
@@ -612,19 +622,19 @@ func TestCollectionWatchUpsertsAndRemovesOnIdentityBindingLoss(t *testing.T) {
 	if len(initial) != 1 {
 		t.Fatalf("initial = %v", initial)
 	}
-	metadataSandbox := f.sandbox(t)
-	metadataSandbox.Annotations = map[string]string{"test.example/ignored": "changed"}
-	f.recordAndAwaitRead(t, metadataSandbox)
-	sandbox := f.sandbox(t)
-	sandbox.Spec.WakeOnSend = true
-	f.record(t, sandbox)
+	metadataEnvironment := f.environment(t)
+	metadataEnvironment.Annotations = map[string]string{"test.example/ignored": "changed"}
+	f.recordAndAwaitRead(t, metadataEnvironment)
+	environment := f.environment(t)
+	environment.Spec.WakeOnSend = true
+	f.record(t, environment)
 	changed, err := stream.Recv()
 	if err != nil || !changed.GetUpsert().GetConfiguration().GetWakeOnSend() {
 		t.Fatalf("upsert = %v, %v", changed, err)
 	}
-	sandbox = f.sandbox(t)
-	sandbox.Spec.Identity = nil
-	f.record(t, sandbox)
+	environment = f.environment(t)
+	environment.Spec.Identity = nil
+	f.record(t, environment)
 	removed, err := stream.Recv()
 	if err != nil || removed.GetRemoved().GetUid() != f.target.Uid {
 		t.Fatalf("Identity binding loss = %v, %v", removed, err)
@@ -674,9 +684,9 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 			t.Fatal("idle credentials were not revalidated")
 		}
 	}
-	other := sandboxObject("")
+	other := environmentObject("")
 	other.Namespace, other.Name = f.target.Namespace, "created"
-	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName, UID: f.identityUID}
+	other.Spec.Identity = &environmentapi.IdentityRef{Name: f.identityName, UID: f.identityUID}
 	f.record(t, other)
 	frame, err := stream.Recv()
 	if err != nil || frame.GetUpsert().GetUid() != string(other.UID) {
@@ -703,9 +713,9 @@ func TestCollectionWatchTracksIncarnationPodChanges(t *testing.T) {
 	if err := f.objects.Create(f.ctx, pod); err != nil {
 		t.Fatal(err)
 	}
-	sandbox := f.sandbox(t)
-	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
-	f.record(t, sandbox)
+	environment := f.environment(t)
+	environment.Status.Incarnation = &environmentapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
+	f.record(t, environment)
 	frame, err := stream.Recv()
 	if err != nil || frame.GetUpsert().GetKubernetesDiagnostics().GetPod().GetUid() != string(pod.UID) {
 		t.Fatalf("incarnation upsert = %v, %v", frame, err)
@@ -727,13 +737,13 @@ func TestCollectionWatchFencesSameNameReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	grpcstream.Opening(t, stream)
-	old := f.sandbox(t)
+	old := f.environment(t)
 	f.forget(t, old)
 	removed, err := stream.Recv()
 	if err != nil || removed.GetRemoved().GetUid() != string(old.UID) {
 		t.Fatalf("removed = %v, %v", removed, err)
 	}
-	replacement := sandboxObject("")
+	replacement := environmentObject("")
 	replacement.Namespace = f.target.Namespace
 	f.record(t, replacement)
 	updated, err := stream.Recv()

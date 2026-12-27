@@ -386,7 +386,7 @@ func operatorBinding(environmentUID string) *identitystore.PolicyRecord {
 	stored := storedBinding(operator)
 	stored.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
 	stored.OwnerReferences = []*kubernetespb.OwnerReference{{
-		ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "worker", Uid: environmentUID,
+		ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: "worker", Uid: environmentUID,
 	}}
 	return operator
 }

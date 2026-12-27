@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	corev1 "k8s.io/api/core/v1"
@@ -51,14 +51,14 @@ func (r *KubernetesBackend) haltVM(ctx context.Context, vm *kubevirtv1.VirtualMa
 
 func (r *KubernetesBackend) recordVMStartCredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, issued requester.Issued) error {
 	accepted := vm.Annotations[runtimecredentials.VMIUIDAnnotation]
-	if vm.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] == issued.ID && accepted == "" {
+	if vm.Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey] == issued.ID && accepted == "" {
 		return nil
 	}
 	ensureAnnotations(&vm.ObjectMeta)
 	if accepted != "" {
 		vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = accepted
 	}
-	vm.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = issued.ID
+	vm.Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey] = issued.ID
 	vm.Annotations[runtimecredentials.VMIUIDAnnotation] = ""
 	return r.client.Update(ctx, vm)
 }
@@ -86,11 +86,11 @@ func (r *KubernetesBackend) rotateVMICredential(ctx context.Context, vm *kubevir
 
 // startVM creates the Sandbox's VM, or starts its halted one with the template as it is now, so a
 // changed image or template applies at this start; a halted VM's disks are kept.
-func (r *KubernetesBackend) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
+func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmentapi.Environment, w workload, template *recordstore.Template) (workload, *unready, error) {
 	if !runtimecredentials.ValidID(w.credential.ID) {
 		return w, &unready{reason: "RunnerCredentialMissing", message: "no Environment Runtime credential is issued for the next VMI"}, nil
 	}
-	vm, blocked := renderVM(sandbox, template, w.credential)
+	vm, blocked := renderVM(environment, template, w.credential)
 	if blocked != nil {
 		return w, blocked, nil
 	}
@@ -102,7 +102,7 @@ func (r *KubernetesBackend) startVM(ctx context.Context, sandbox *sandboxapi.San
 		}
 		return w, nil, r.client.Update(ctx, w.vm)
 	}
-	if err := r.createChild(ctx, sandbox, "VirtualMachine", vm); err != nil {
+	if err := r.createChild(ctx, environment, "VirtualMachine", vm); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return w, &unready{reason: "VMConflict", message: fmt.Sprintf("VM %s exists and is not this Sandbox's", vm.Name)}, nil
 		}
@@ -117,7 +117,7 @@ func (r *KubernetesBackend) startVM(ctx context.Context, sandbox *sandboxapi.San
 // workspace PVC as the volume of its name. The launcher's ServiceAccount is not set here: KubeVirt
 // sets it only from a serviceAccount volume, which would hand the guest the token, so the
 // namespace's launcher admission sets the Sandbox's.
-func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
+func renderVM(environment *environmentapi.Environment, template *recordstore.Template, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
 	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
@@ -138,7 +138,7 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, crede
 		slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == workspace.Name })) {
 		return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the workspace volume %s itself, or as the state or Runtime volume", template.Name, workspace.Name)}
 	}
-	if blocked := withLaunchDisk(sandbox, template, instance); blocked != nil {
+	if blocked := withLaunchDisk(environment, template, instance); blocked != nil {
 		return nil, blocked
 	}
 	if blocked := withEnvironmentRuntimeTLSDisk(template, instance, credential.SecretName); blocked != nil {
@@ -149,7 +149,7 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, crede
 	renamed := map[string]string{}
 	for i := range spec.DataVolumeTemplates {
 		dv := &spec.DataVolumeTemplates[i]
-		renamed[dv.Name] = sandbox.Name + "-" + dv.Name
+		renamed[dv.Name] = environment.Name + "-" + dv.Name
 		dv.Name = renamed[dv.Name]
 	}
 	for _, v := range instance.Volumes {
@@ -159,9 +159,9 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, crede
 			}
 		}
 	}
-	instance.Volumes = append(instance.Volumes, pvcVolume(volume, stateClaimName(sandbox)), pvcVolume(runtimeVolume, RuntimeVolumeName(sandbox.Name)))
+	instance.Volumes = append(instance.Volumes, pvcVolume(volume, stateClaimName(environment)), pvcVolume(runtimeVolume, RuntimeVolumeName(environment.Name)))
 	if workspace != nil {
-		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, workspaceClaimName(sandbox)))
+		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, workspaceClaimName(environment)))
 		if workspace.Layout.Type == templatespec.DirectoryTree {
 			instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems, kubevirtv1.Filesystem{
 				Name: workspace.Name, Virtiofs: &kubevirtv1.FilesystemVirtiofs{},
@@ -176,16 +176,16 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, crede
 		return nil, blocked
 	}
 	// The VMI and its virt-launcher Pod carry the Sandbox labels too.
-	spec.Template.ObjectMeta.Labels = withSandboxLabels(spec.Template.ObjectMeta.Labels, sandbox)
-	spec.Template.ObjectMeta.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
+	spec.Template.ObjectMeta.Labels = withEnvironmentLabels(spec.Template.ObjectMeta.Labels, environment)
+	spec.Template.ObjectMeta.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
 	always := kubevirtv1.RunStrategyAlways
 	spec.Running, spec.RunStrategy = nil, &always
-	meta := owned(sandbox)
+	meta := owned(environment)
 	meta.Annotations = map[string]string{
-		RenderedSpecAnnotation:                             renderedSpec(spec),
-		sandboxapi.EnvironmentRuntimeCredentialMetadataKey: credential.ID,
-		runtimecredentials.VMIUIDAnnotation:                "",
-		runtimecredentials.LastVMIUIDAnnotation:            "",
+		RenderedSpecAnnotation:                                 renderedSpec(spec),
+		environmentapi.EnvironmentRuntimeCredentialMetadataKey: credential.ID,
+		runtimecredentials.VMIUIDAnnotation:                    "",
+		runtimecredentials.LastVMIUIDAnnotation:                "",
 	}
 	return &kubevirtv1.VirtualMachine{ObjectMeta: meta, Spec: *spec}, nil
 }
@@ -199,12 +199,12 @@ func pvcVolume(name, claim string) kubevirtv1.Volume {
 	}
 }
 
-func vmCondition(condition *metav1.Condition, sandbox *sandboxapi.Sandbox, w workload) {
+func vmCondition(condition *metav1.Condition, environment *environmentapi.Environment, w workload) {
 	vmi := w.vmi
 	switch {
 	case vmi == nil:
 		condition.Reason, condition.Message = "Starting", fmt.Sprintf("VM %s has no VMI yet", w.vm.Name)
-	case !vmi.DeletionTimestamp.IsZero() || !sandboxRunning(sandbox) || !runtimecredentials.VMRunning(w.vm):
+	case !vmi.DeletionTimestamp.IsZero() || !environmentRunning(environment) || !runtimecredentials.VMRunning(w.vm):
 		condition.Reason, condition.Message = "Stopping", fmt.Sprintf("VMI %s is stopping", vmi.Name)
 	case w.launcher != nil && podHasSchedulingFailure(w.launcher):
 		reason, message, _ := podSchedulingFailure(w.launcher)

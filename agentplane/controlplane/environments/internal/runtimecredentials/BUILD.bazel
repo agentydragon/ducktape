@@ -9,8 +9,8 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials",
     visibility = ["//agentplane/controlplane/environments/internal/controller:__pkg__"],
     deps = [
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/recordstore",
-        "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/identity/credentials/registration",
         "//agentplane/identity/credentials/requester",
         "@io_k8s_api//core/v1:core",
@@ -23,7 +23,7 @@ go_test(
     srcs = ["decision_test.go"],
     embed = [":runtimecredentials"],
     deps = [
-        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/identity/credentials/registration",
         "//agentplane/identity/credentials/requester",
         "@io_k8s_api//core/v1:core",

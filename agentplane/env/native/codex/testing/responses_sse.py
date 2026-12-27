@@ -263,3 +263,9 @@ def response_stream(items: list[Item], *, model: str, usage: dict[str, Any] | No
     # Responses SSE terminates at response.completed.  Unlike Chat Completions, its wire
     # protocol has no trailing [DONE] sentinel; the HTTP response may close immediately.
     return EventStream(tuple(emitter.events))
+
+
+def response_id(stream: EventStream) -> str:
+    """The id of the response `stream` creates, which a continuing request names as `previous_response_id`."""
+    created = json.loads(stream.events[0].data.removeprefix(b"data: "))
+    return str(created["response"]["id"])

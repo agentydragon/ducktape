@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -25,7 +25,7 @@ func TestRuntimeFactsPreserveDirectSnapshot(t *testing.T) {
 	}
 	want := EnvironmentRuntimeFacts{
 		Stage: QuiesceFlushing, IdleSince: &idle, SetupsRunning: true,
-		AutosuspendBlockers: []sandboxapi.AutosuspendBlocker{{Reason: sandboxapi.AutosuspendBlockerActiveTurn, SessionID: &sessionID}, {Reason: sandboxapi.AutosuspendBlockerAdmission}},
+		AutosuspendBlockers: []environmentapi.AutosuspendBlocker{{Reason: environmentapi.AutosuspendBlockerActiveTurn, SessionID: &sessionID}, {Reason: environmentapi.AutosuspendBlockerAdmission}},
 	}
 	if !reflect.DeepEqual(facts, want) {
 		t.Fatalf("facts = %+v, want %+v", facts, want)
