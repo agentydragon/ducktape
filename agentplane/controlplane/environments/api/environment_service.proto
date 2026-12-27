@@ -162,6 +162,7 @@ message EnvironmentLaunchOrigin {
   agentplane.proto.ServiceAccount caller = 1;
   string action_group = 2;
   repeated string launcher_grants = 3;
+  // Required UID, optional name checked against the Identity on launch or the receipt on retry.
   agentplane.proto.Identity caller_identity = 4;
 }
 

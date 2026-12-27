@@ -49,7 +49,10 @@ binding, not proof that a current or prior runtime used that Identity.
   grant can authorize a resume without granting inventory access.
 - Management methods require an exact service SVID explicitly listed as a manager.
   The Action Service may be listed separately as a launcher, which permits only Create with a
-  complete Action caller and group origin. Delegation, a read grant, and a launcher grant never
+  complete Action caller and group origin. For an Identity caller, the UID is required. New launches
+  resolve its name from the current Identity view. Retries use the name saved in the receipt, even
+  after Identity deletion. Any supplied name must match. Roll out every Environment reader before
+  the Action Service omits caller names. Delegation, a read grant, and a launcher grant never
   confer general management. The service records both the authenticated broker and launch origin
   in create intent, so an identical retry can recover the same Sandbox while a different caller or
   request cannot adopt its name. Create returns the persisted object's exact target handle. A
