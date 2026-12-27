@@ -99,6 +99,23 @@ public def main : IO Unit := do
   check "zero skips the unknown fallback" .equal
     [counter, run (.assignLogical (.var "calls") .nullish (host)), moved] [0, 2, 1]
   check "allocations" .equal [box, const "list" (.arr [.num 1, .num 2]), twice, cls] [3, 1, 2, 0]
+  let source := Stmt.decl .let_ "source" (.arr [.num 1, .num 2])
+  let replace := set "source" (.arr [.num 3, .num 4])
+  let spread := const "copy" (.arr [.num 0, .spreadArg (.var "source")])
+  check "spread a local array" .equal [source, spread, box] [0, 2, 1]
+  check "spread before replacing the source" .memory [source, spread, replace] [0, 2, 1]
+  check "spread a sparse array" .equal
+    [const "copy" (.arr [.spreadArg (.prim (.sparseArray [0]) [.undef, .num 1])]), one] [1, 0]
+  check "spread arguments" .equal [twice, const "four" (call "twice" [.spreadArg (.arr [.num 2])]), one] [0, 2, 1]
+  let first := Stmt.bind .const (.array [some (.name "head")] none) (.var "source")
+  let tail := Stmt.bind .const (.array [none] (some (.name "tail"))) (.var "source")
+  for (name, pattern) in [("short pattern", first), ("elision and rest", tail)] do
+    check name .equal [source, pattern, box] [0, 2, 1]
+    check s!"{name} before replacing the source" .memory [source, pattern, replace] [0, 2, 1]
+  let fallback := BindingPattern.defaultValue (.name "value") (.var "calls")
+  let exhausted := Stmt.bind .const (.array [none, some fallback] (some (.name "tail"))) (.arr [])
+  check "default and empty rest after exhaustion" .equal [counter, exhausted, box] [0, 2, 1]
+  check "default reads before reassignment" .memory [counter, exhausted, set "calls" (.num 1)] [0, 2, 1]
   check "local calls" .equal [twice, const "a" (call "twice" [.num 1]), box, const "b" (call "twice" [.num 2])] [0, 3, 2, 1]
   check "calls that both count" .equal [counter, count, const "a" (call "count"), const "b" (call "count")] [0, 1, 3, 2]
   check "count read between" .memory [counter, count, const "a" (call "count"), const "seen" (.var "calls")] [0, 1, 3, 2]

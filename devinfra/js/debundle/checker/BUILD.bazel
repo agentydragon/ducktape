@@ -649,6 +649,15 @@ lean_library(
 )
 
 lean_library(
+    name = "footprint_arrays",
+    testonly = False,
+    srcs = ["Footprint/Arrays.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":footprint_prototype"],
+)
+
+lean_library(
     name = "footprint_classes",
     testonly = False,
     srcs = ["Footprint/Classes.lean"],
@@ -715,7 +724,10 @@ lean_library(
     srcs = ["Footprint/Interpreter.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:machine_call"],
+    private_deps = [
+        ":footprint_arrays",
+        "//devinfra/js/debundle/corejs:machine_call",
+    ],
     deps = [
         ":footprint_classes",
         ":footprint_construct",

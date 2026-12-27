@@ -5,6 +5,7 @@ public import Checker.Footprint.Construct
 public import Checker.Footprint.HostRead
 public import Checker.Footprint.Intrinsic
 public import Checker.Footprint.Objects
+import Checker.Footprint.Arrays
 import CoreJS.Machine.Call
 
 public section
@@ -276,6 +277,9 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
   if ok : quietEnter c then Run.ofBlind fun w => blind_enter ok _ (Machine.hooks w n)
   else
     match c with
+    | .bind env kind (.array elems rest) v => arrayBind? n env kind elems rest v
+    | .bindElems env kind elems cursor rest => bindElems? n env kind elems cursor rest
+    | .bindRest env kind cursor rest => bindRest? n env kind cursor rest
     | .expr env (.func f) => do return (← give? (← makeFunc? env f)).cast fun _ _ _ _ => rfl
     | .expr env (.obj props) => do
       return (← (← alloc? { proto := some objectProto, props := [] }).then_
@@ -446,6 +450,8 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
             fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .derivedMembers env name self members ctor c ctorEnv, .keys keys => do
       return (← give? (← derivedClassFinish? n eval env name self members ctor c ctorEnv keys)).cast fun _ _ _ _ => rfl
+    | .argHead env true es, .val v => spread? n env es v
+    | .bindElemGuard env kind elems cursor rest, .unit => return .ret ((.bindElems env kind elems cursor rest, []) : Next)
     | .memberKey env proto c (.method static _ f) ms, .val k => do
       return (← member? env proto c static k .method f ms).cast fun _ _ _ _ => rfl
     | .memberKey env proto c (.getter static _ f) ms, .val k => do
@@ -601,6 +607,7 @@ private def unwind? (n : Nat) (v : Val) (f : Frame) (s : Probe) :
   if ok : quietUnwind f then Run.ofBlind fun w => blind_unwind ok v _ (Machine.hooks w n)
   else
     match f with
+    | .bindElemGuard env kind elems (some cursor) rest => unwindElem? n env kind elems cursor rest v
     | .catch env (some x) handler => do
       return (← (← declare? env [(x, { value := some v, mutable := true })]).then_
         (g := fun w env => (pure (.stmt env handler, []) : M w Next)) fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
