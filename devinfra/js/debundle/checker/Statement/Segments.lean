@@ -1,40 +1,21 @@
 module
 
-public import Checker.Ordered.Execution
+public import CoreJS.Equivalence.OrderedRows
+public import CoreJS.Machine.Basic
 
 public section
 
-/-! Direct calls and exchanges both split linked runs at a reached prefix
-and compare the remaining units. Neither step needs a swap rule. -/
-
 namespace Debundle.Checker.MachineExchange
 
-open CoreJS CoreJS.LinkedBehavior
+open CoreJS
 
 variable {w : World}
 
+/-- A run of two parts is a run of the first and then one of the second. -/
 theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
     (Machine.runUnits fuel (pre ++ tail) : M w Unit) =
       (Machine.runUnits fuel pre >>= fun _ => Machine.runUnits fuel tail) :=
   OrderedRows.append (Machine.runUnits fuel) (Machine.execStmt fuel) (fun _ _ => rfl) rfl pre tail
-
-abbrev EqualRuns (us vs : List LinkedUnit) :=
-  ∀ (w : World) n, (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs
-
-/-- The unchanged suffix and the result of replaying a script must both
-agree with the target's captures and support its scope changes. -/
-structure Ordered (us vs : List LinkedUnit) : Prop where
-  same : SameUnits us vs
-  scopes : OrderedMachine.compatible us vs = true
-
-theorem Ordered.runs {us vs : List LinkedUnit} (proof : Ordered us vs) : EqualRuns us vs :=
-  fun _ n => OrderedMachine.runTwo proof.same proof.scopes n
-
-def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (Ordered us vs)) := do
-  let some ⟨same⟩ := sameUnits? us vs | throw "changed suffix"
-  if ok : OrderedMachine.compatible us vs then
-    return ⟨same, ok⟩
-  else throw "unsupported suffix scope"
 
 end Debundle.Checker.MachineExchange
 

@@ -101,10 +101,6 @@ shared `[[Get]]` implementation after this premise is checked. -/
 def functionTagAbsent (name : String) : M W Bool := fun s =>
   .ok (functionTag? s name == some false) s
 
-/-- Specialize the live lookup to the observed WeakMap constructor. -/
-def weakMapTag? (s : State W) (name : String) : Option Bool :=
-  if name == CollectionKind.weakMap.identity then functionTag? s name else none
-
 def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
   match if key == .symbol (.wellKnown .toStringTag) then functionTag? s name else none with
   | some found => .ok (.bool found) s

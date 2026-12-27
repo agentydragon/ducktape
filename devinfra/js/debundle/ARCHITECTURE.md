@@ -49,8 +49,10 @@ and a separate [time budget](checker/Startup/ExecutionBudget.lean) per phase.
 [Lowering](corejs/Lowering/) translates the typed ESTree input.
 [Runtime](corejs/Runtime/) owns shared ECMAScript operations.
 The [suspending machine](corejs/Machine/) executes the linked schedule.
-Its [frame laws](corejs/Frame/Machine/) support
-reasoning about what a step leaves unchanged.
+Each operation has one [`Keeps` rule](corejs/Preserve/Keeps.lean): it
+leaves memory that nothing visible refers to unchanged, and a larger
+step bound does not change its result.
+State the rule of a new operation with [`keeps_rule`](corejs/Preserve/Walk.lean).
 
 [Modules](corejs/Modules/) owns linking and installation.
 [Host](corejs/HostContract/) describes the assumptions admitted by the model.

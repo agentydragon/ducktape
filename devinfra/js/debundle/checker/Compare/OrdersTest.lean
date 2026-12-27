@@ -65,6 +65,11 @@ public def main : IO Unit := do
   check "same final value" .equal [counter, set "calls" (.num 1), set "calls" (.num 2), set "calls" (.num 1)] [0, 2, 1, 3]
   check "last write differs" .memory [counter, set "calls" (.num 1), set "calls" (.num 2)] [0, 2, 1]
   check "read before the write" .memory [counter, set "calls" (.num 1), const "seen" (.var "calls")] [0, 2, 1]
+  let bound := Stmt.decl .const "n" (.num 2)
+  let index := Stmt.decl .var "i" (.num 5)
+  let loop := Stmt.loop [.expr (.assign (.var "i") (.num 0))] (.binary .lt (.var "i") (.var "n"))
+    (.assignOp (.var "i") .add (.num 1)) (.block []) false
+  check "loop over two bindings" .equal [index, bound, loop] [1, 0, 2]
   -- Stage 2: every statement the interpreter follows, by its effect alone.
   let box := const "box" (record 1)
   let count := const "count" (arrow [] [set "calls" (.binary .add (.var "calls") (.num 1)), .ret (.num 7)])

@@ -1,6 +1,6 @@
 module
 
-public import CoreJS.Equivalence.UnitAgreement
+public import CoreJS.Modules.ProgramLink
 
 public section
 
@@ -31,16 +31,6 @@ theorem filterIdle (idle : LinkedUnit → Bool)
       cases ran : step u s with
       | ok flow t => exact ih t (rooted u s root ran)
       | _ => rfl
-
-/-- Only the corresponding rows in these schedules need equal steps. -/
-theorem sameRows {us vs : List LinkedUnit} (same : SameUnits us vs)
-    (equal : ∀ p ∈ us.zip vs, SameUnit p.1 p.2 → step p.1 = step p.2) :
-    run us = run vs := by
-  induction same with
-  | nil => rfl
-  | @cons u v us vs matched _ ih =>
-    simp only [List.zip_cons_cons, List.forall_mem_cons] at equal
-    rw [cons u us, cons v vs, equal.1 matched, ih equal.2]
 
 end CoreJS.ScheduleLaws
 

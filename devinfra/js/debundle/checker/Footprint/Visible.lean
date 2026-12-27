@@ -2,6 +2,7 @@ module
 
 public import Checker.Footprint.Probe
 public import Checker.Statement.Unreached
+public import CoreJS.Heap.Targets
 public import Std.Data.HashSet.Lemmas
 public import Std.Data.TreeSet.Lemmas
 
@@ -85,7 +86,7 @@ private theorem objectOk_fill (known : ∀ name ∈ names, ∀ n ∈ (σ name).n
 @[expose] def within (visible : Std.TreeSet Nat) (n : HeapNode) : Bool := visible.contains n.addr.region
 
 @[expose] def Closed {w : World} (visible : Std.TreeSet Nat) (s : State w) : Prop :=
-  Access [] (Reached (· ∈ visible)) s
+  CoreJS.Closed (· ∈ visible) s
 
 /-- The content of one point refers only to visible regions. -/
 def pointOk (names : Std.HashSet String) (visible : Std.TreeSet Nat) (s : Probe) : Point → Bool
@@ -145,9 +146,10 @@ theorem Closed.grow {w : World} {visible : Std.TreeSet Nat} {added : List Nat} {
     · exact List.all_eq_true.mp rows r (List.contains_iff_mem.mp h)
   have write {q : Point} (mem : q ∈ written) : holds q = true ∧ pointOk names next s q = true := by
     simpa using List.all_eq_true.mp stored q mem
-  refine ⟨fun a mem => keep (old.handed a (handed ▸ mem)), by simp, fun src dst reached edge => ?_⟩
-  cases edge with
-  | @cell a b _ found node =>
+  refine ⟨fun a mem => keep (old.handed a (handed ▸ mem)), fun a reached o found dst node => ?_,
+    fun a reached b found dst node => ?_⟩
+  rotate_left
+  · have found : t.cellAt a = some b := found
     have view (q : holds (.binding a) = true) (ok : pointOk names next s (.binding a) = true) :
         within next dst = true := by
       have at_a := agree _ q
@@ -160,10 +162,10 @@ theorem Closed.grow {w : World} {visible : Std.TreeSet Nat} {added : List Nat} {
     · by_cases inside : a.region ∈ visible
       · have before := same _ _ rfl inside mem
         simp only [Point.view, View.binding.injEq, found] at before
-        exact keep (old.closed (.cell a) dst inside (.cell before.symm node))
+        exact keep (old.cells a inside b before.symm dst node)
       · exact Std.TreeSet.mem_iff_contains.mpr
           (view (exact _ _ rfl inside) (regionOk_binding (joined reached inside)))
-  | @obj a o _ found node =>
+  · have found : t.objAt a = some o := found
     have view (q : holds (.object a) = true) (ok : pointOk names next s (.object a) = true) :
         within next dst = true := by
       have at_a := agree _ q
@@ -176,7 +178,7 @@ theorem Closed.grow {w : World} {visible : Std.TreeSet Nat} {added : List Nat} {
     · by_cases inside : a.region ∈ visible
       · have before := same _ _ rfl inside mem
         simp only [Point.view, View.object.injEq, found] at before
-        exact keep (old.closed (.obj a) dst inside (.obj before.symm node))
+        exact keep (old.objs a inside o before.symm dst node)
       · exact Std.TreeSet.mem_iff_contains.mpr
           (view (exact _ _ rfl inside) (regionOk_object (joined reached inside)))
 
