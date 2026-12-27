@@ -638,6 +638,8 @@ message Execution {
   // UUID.
   string id = 1;
   ExecutionState state = 2;
+  // TODO: If Actions need non-JSON output, add an explicit MIME type and payload.
+  // Existing results have the implicit type application/json.
   // What the Action returned, whatever JSON that is; absent until it finishes.
   google.protobuf.Value result = 3;
   // Why it failed, or why its outcome is unknown; absent otherwise.

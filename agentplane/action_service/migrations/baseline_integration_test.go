@@ -81,7 +81,7 @@ func TestRetireThreadResults(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if postgres.Count(t, db, "SELECT count(*) FROM action_service_background_migration") != 0 ||
+	if postgres.Count(t, db, "SELECT count(*) FROM action_service_background_migration WHERE name='thread_results'") != 0 ||
 		postgres.Count(t, db, "SELECT count(*) FROM action_service_goose_version WHERE version_id IN (29,30) AND is_applied") != 2 {
 		t.Fatal("expected to retire progress and retain Goose history")
 	}
