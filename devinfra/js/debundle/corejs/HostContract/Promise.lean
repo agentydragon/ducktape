@@ -21,8 +21,7 @@ namespace CoreJS
 
 inductive HostPromise where
   | intrinsic (d : StableIntrinsic)
-  /-- Every module's `import.meta` lacks the own property `key` throughout the
-  run. Its prototype is `null` (ECMA-262 `GetImportMeta`), so `import.meta.<key>`
+  /-- Every module's `import.meta` lacks the own property `key` at entry. Its prototype is `null` (ECMA-262 `GetImportMeta`), so `import.meta.<key>`
   is `undefined` without effects in every module, and lowering it to one host
   read (`HostRef.importMeta`) is faithful. HTML's `HostGetImportMetaProperties`
   provides only `url` and `resolve`. -/
@@ -32,9 +31,9 @@ inductive HostPromise where
   about the function is promised, not even that two modules get the same object. -/
   | importMetaAbsoluteRequire
   /-- Reading the global binding `name` returns the host value `identity` and has
-  no observable effects throughout initialization. -/
+  no observable effects at entry. -/
   | unreplacedBinding (name : String) (identity : HostIdentity)
-  /-- Named, inspectable rows of stable reference and type observations. -/
+  /-- Named, inspectable rows of initial reference and type observations. -/
   | observations (name : String) (facts : HostPremises)
   deriving DecidableEq
 
@@ -54,17 +53,17 @@ def unreplacedCollection (k : CollectionKind) : HostPromise :=
 def Satisfied : HostPromise → World → Prop
   | .observations _ facts, w => facts.Satisfied w
   | .intrinsic d, w => d.Satisfied w
-  | .importMetaAbsent key, w => w.StableRead (.importMeta key) .undef
-  | .importMetaAbsoluteRequire, w => w.StableRead (.importMeta "require") (.identity (.embedder "import.meta.require"))
-  | .unreplacedBinding name identity, w => w.StableRead (.binding name) (.identity identity)
+  | .importMetaAbsent key, w => w.InitialRead (.importMeta key) .undef
+  | .importMetaAbsoluteRequire, w => w.InitialRead (.importMeta "require") (.identity (.embedder "import.meta.require"))
+  | .unreplacedBinding name identity, w => w.InitialRead (.binding name) (.identity identity)
 
 /-- Evidence is a projection from one table of observations; checker rules
-and the executable replay therefore agree on each stable binding read. -/
+and the executable replay therefore agree on each initial binding read. -/
 abbrev Evidence (facts : HostPremises) (P : World → Prop) :=
   PLift (∀ w, facts.Satisfied w → P w)
 
 def readEvidence (facts : HostPremises) (r : HostRef) (v : HostValue) :
-    Option (Evidence facts (fun w => w.StableRead r v)) :=
+    Option (Evidence facts (fun w => w.InitialRead r v)) :=
   if found : facts.refs.lookup r = some v then some ⟨fun _ h => h.2.1 r v found⟩ else none
 
 def observationEvidence (facts : HostPremises) :
@@ -110,7 +109,7 @@ abbrev Worlds (ps : List HostPromise) (w : World) : Prop :=
 standalone named promise or an implied descriptor is not such a table.
 Keep the witness independent of the world until the caller specializes it. -/
 def observedBinding? (ps : List HostPromise) (binding : String) (identity : HostIdentity) :
-    Option (PLift (∀ w, Worlds ps w → w.StableRead (.binding binding) (.identity identity))) :=
+    Option (PLift (∀ w, Worlds ps w → w.InitialRead (.binding binding) (.identity identity))) :=
   ps.attach.findSome? fun
     | ⟨.observations _ obs, mem⟩ => do
       let ⟨read⟩ ← readEvidence obs (.binding binding) (.identity identity)
@@ -133,7 +132,7 @@ def text : HostPromise → String
   | .importMetaAbsoluteRequire =>
     "import_meta_absolute_require: Throughout the run, reading import.meta.require has no observable effects in any module, and calling import.meta.require(path) with an absolute path does the same whichever module calls it: it loads the same file, returns the same value or throws the same error, and does not tell the loaded code who asked. Bun's function does this for ES modules, but a CommonJS file sees its caller in module.parent. Browsers and Node.js have no such function."
   | .unreplacedBinding name identity =>
-    s!"unreplaced_{name}: Throughout initialization, reading the global binding {name} returns the unreplaced intrinsic {identity} and has no observable effects."
+    s!"unreplaced_{name}: At entry, reading the global binding {name} returns the unreplaced intrinsic {identity} and has no observable effects."
 
 /-- `ps` and everything they imply. -/
 def closure (ps : List HostPromise) : List HostPromise :=
@@ -178,7 +177,7 @@ def sharedMeta (ps : List HostPromise) : List SharedMeta :=
     | .importMetaAbsoluteRequire => some .absoluteRequire
     | _ => none
 
-/-- The stable read results stated by a promise. -/
+/-- The initial read results stated by a promise. -/
 def reads : HostPromise → List (HostRef × HostValue)
   | .observations _ facts => facts.refs
   | .intrinsic d =>
@@ -214,7 +213,7 @@ def withoutReads (written : List HostRef) : (ps : List HostPromise) →
         · exact valid w (fun r hr => h r (List.mem_cons_of_mem _ hr)) r member⟩
 
 /-- Gather just the observable facts justified by the selected promises. In
-particular, a stable read does not itself establish the type of its result. -/
+particular, an initial read does not itself establish the type of its result. -/
 def premisesFor (ps : List HostPromise) : HostPremises :=
   let typed := ps.filterMap fun | .observations _ facts => some facts | _ => none
   { refs := ps.flatMap reads, typeofBindings := typed.flatMap (·.typeofBindings),
@@ -247,7 +246,7 @@ This gives no answer for an ambient binding or a presence check. -/
 def globalPropertyUndefined (key : String) : HostPromise :=
   .observations s!"global_property_undefined:{key}" { refs := [(.property (.embedder "globalThis") key, .undef)] }
 
-/-- Prevent a stable read from hiding a write to the modeled prototype
+/-- Prevent an initial read from hiding a write to the modeled prototype
 that would introduce an inherited property during startup. -/
 def globalAbsentRootKeys (ps : List HostPromise) : List (PropertyKey × String) :=
   ps.flatMap fun p => p.reads.filterMap fun

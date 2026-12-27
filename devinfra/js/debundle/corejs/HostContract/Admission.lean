@@ -8,22 +8,47 @@ namespace CoreJS
 
 /-- A promised reference is a direct reply. A represented property in
 the fallback store cannot stand in for this observation. -/
-theorem World.stableRead_iff_respond {w : World} {ref : HostRef} {value : HostValue} :
-    w.StableRead ref value ↔ ∀ s, w.respond (.read ref) s = .ok (.inl value, s) := by
+theorem World.initialRead_iff_respond {w : World} {ref : HostRef} {value : HostValue} :
+    w.InitialRead ref value ↔ w.respond (.read ref) w.init = .ok (.inl value, w.init) := by
   constructor
-  · intro h s
-    simp [World.respond, World.observeRef, h s]
-  · intro h s
-    have reply : w.observeRef ref s = some (.inl value, s) := by
-      specialize h s
-      cases observed : w.observeRef ref s <;> simp [World.respond, observed] at h
+  · intro h
+    simp [World.respond, World.observeRef, h]
+  · intro h
+    have reply : w.observeRef ref w.init = some (.inl value, w.init) := by
+      cases observed : w.observeRef ref w.init <;> simp [World.respond, observed] at h
       exact congrArg some h
-    have direct := (World.observeRef_reply_iff w ref s (.inl value) s).mp reply
-    cases found : w.hostRef ref s with
+    have direct := (World.observeRef_reply_iff w ref w.init (.inl value) w.init).mp reply
+    cases found : w.hostRef ref w.init with
     | none => cases ref <;> simp [World.RefReply, found] at direct
     | some result =>
       rcases result with ⟨v, next⟩
       simpa [World.RefReply, found, eq_comm] using direct
+
+/-- A concrete admitted execution can save the constructor, replace it via
+the global object, then read a different binding. No hypothesis about later
+states is needed for the initial observation. -/
+theorem HostPromise.admits_global_replacement (bits : UInt64) :
+    ∃ (w : World) (next : w.σ),
+      HostPromise.Worlds [.unreplacedBinding "Array" IntrinsicName.array] w ∧
+      w.respond (.read (.binding "Array")) w.init = .ok (.inl (.identity IntrinsicName.array), w.init) ∧
+      w.respond (.write (.embedder "globalThis") "Array" (.prim (.num (Float.ofBits bits)))) w.init =
+        .ok (.ret .undef, next) ∧
+      w.respond (.read (.binding "Array")) next = .ok (.inl (.number bits), next) := by
+  let w : World := {
+    σ := Bool
+    init := false
+    step := fun _ _ _ s => (.ret .undef, s)
+    talk := fun _ s => (.unknown "no calls", s)
+    hostSet := fun
+      | .embedder "globalThis", "Array", .prim (.num _), _ => some (.ret .undef, true)
+      | _, _, _, _ => none
+    hostRef := fun
+      | .binding "Array", s => some (if s then .number bits else .identity IntrinsicName.array, s)
+      | _, _ => none }
+  refine ⟨w, true, ?_, rfl, rfl, rfl⟩
+  intro p mem
+  obtain rfl := List.mem_singleton.mp mem
+  rfl
 
 namespace HostPremises
 

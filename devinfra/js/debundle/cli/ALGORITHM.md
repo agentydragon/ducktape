@@ -182,7 +182,7 @@ is needed.
 ## Host promises
 
 A read that the host answers, such as the global `Object` or `typeof window`, stops the checker unless the spec's
-[`host` section](README.md#host-section) names the answer. Every promise lapses at the first unknown statement, because that statement could replace the global. The
+[`host` section](README.md#host-section) names the answer at entry. The [linked prefix proof](../checker/Footprint/Known.lean) must show that the current host state still equals its initial state to use that answer. Every promise lapses at the first unknown statement, because that statement could replace the global. The
 verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whether the proof needed any.
 [Promise list](README.md#host-promises)
 
@@ -243,7 +243,8 @@ order has already run. `units` maps every ID to its source, and `candidateOrder`
 For each stop, the checker runs the statement once to help explain the refusal. If this probe encounters
 an unknown operation, `probe.reason` describes it. `probe.hostPromises` is true when the probe can consult
 the spec's promised reads and `typeof` answers. After an unknown effect may have changed the host, the
-checker and probe both stop using those answers. If the probe finds no specific unknown operation,
+checker and probe both stop using those answers. Within one statement, the probe stops at a call to
+the host before consulting any later answers. If the probe finds no specific unknown operation,
 the stop has `obstacle: "unsummarized"` instead. A probe can stop **after** the orders already disagree:
 look at `why` and `swapped` first and use `missingHostLines` for possible additions to the spec.
 

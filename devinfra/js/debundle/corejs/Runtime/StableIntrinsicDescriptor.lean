@@ -47,7 +47,7 @@ def unreplacedSymbol : StableIntrinsic :=
   ⟨"unreplaced_Symbol", ⟨"Symbol", .«%Symbol%»⟩, ⟨"for", .identity IntrinsicName.symbolFor⟩⟩
 
 /-- The writable Object.freeze method and the ambient Object binding both
-retain their intrinsic identities throughout initialization. -/
+retain their intrinsic identities at entry. -/
 def objectFreeze : StableIntrinsic :=
   ⟨"native_object_freeze", ⟨"Object", .«%Object%»⟩, ⟨"freeze", .identity Object.freezeHandle⟩⟩
 
@@ -68,8 +68,8 @@ def constant (d : StableIntrinsic) : Bool :=
 /-- A stable intrinsic promise covers the global binding and, for mutable or
 host-observed properties, the property read. -/
 def Satisfied (d : StableIntrinsic) (w : World) : Prop :=
-  w.StableRead (.binding d.binding.name) (.identity (.intrinsic d.binding.identity)) ∧
-    (d.constant = false → w.StableRead (.property (.intrinsic d.binding.identity) d.property.key) d.property.value)
+  w.InitialRead (.binding d.binding.name) (.identity (.intrinsic d.binding.identity)) ∧
+    (d.constant = false → w.InitialRead (.property (.intrinsic d.binding.identity) d.property.key) d.property.value)
 
 abbrev Worlds (ds : List StableIntrinsic) (w : World) : Prop :=
   ∀ d ∈ ds, d.Satisfied w
@@ -77,13 +77,13 @@ abbrev Worlds (ds : List StableIntrinsic) (w : World) : Prop :=
 def assumption (d : StableIntrinsic) : String :=
   let result :=
     match d.property.value with
-    | .identity name => s!"the stable host reference {name}"
+    | .identity name => s!"the host reference {name}"
     | .number bits => s!"the Number with binary64 bits {bits.toNat}"
     | .undef => "undefined"
   if d.constant then
-    s!"{d.id}: Throughout initialization, reading the global binding {d.binding.name} returns the unreplaced intrinsic {d.binding.identity.handle} and has no observable effects. ({d.binding.identity.handle}.{d.property.key} is {result} by ECMAScript, which CoreJS models, so it is not a premise.)"
+    s!"{d.id}: At entry, reading the global binding {d.binding.name} returns the unreplaced intrinsic {d.binding.identity.handle} and has no observable effects. ({d.binding.identity.handle}.{d.property.key} is {result} by ECMAScript, which CoreJS models, so it is not a premise.)"
   else
-    s!"{d.id}: Throughout initialization, reading the ambient binding {d.binding.name} returns {d.binding.identity.handle}, and reading its own data property {d.property.key} returns {result}; both reads are stable and effect-free."
+    s!"{d.id}: At entry, reading the ambient binding {d.binding.name} returns {d.binding.identity.handle}, and reading its own data property {d.property.key} returns {result}; both reads are effect-free."
 
 def readExpr (d : StableIntrinsic) : Expr :=
   .get (.prim (.globalRef d.binding.name) []) (.str d.property.key)

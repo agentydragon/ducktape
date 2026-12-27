@@ -785,7 +785,8 @@ lean_proof_test(
     name = "host_admission_axioms_test",
     modules = ["CoreJS.HostContract.Admission"],
     required_theorems = [
-        "CoreJS.World.stableRead_iff_respond",
+        "CoreJS.World.initialRead_iff_respond",
+        "CoreJS.HostPromise.admits_global_replacement",
         "CoreJS.HostPromise.observedBinding_after_write",
         "CoreJS.HostPromise.intrinsic_after_write",
         "CoreJS.HostPremises.satisfied_startupWorld",

@@ -4,14 +4,14 @@ public import CoreJS.State.World
 
 @[expose] public section
 
-/-! Stable world observations assumed by a certificate. -/
+/-! Initial world observations assumed by a certificate. -/
 
 namespace CoreJS
 
-/-- In any host state, this read returns exactly the indicated result and leaves
+/-- In the initial host state, this read returns exactly the indicated result and leaves
 the state intact. Identity and Number-bits results are distinct constructors. -/
-abbrev World.StableRead (w : World) (ref : HostRef) (value : HostValue) : Prop :=
-  ∀ s, w.hostRef ref s = some (value, s)
+abbrev World.InitialRead (w : World) (ref : HostRef) (value : HostValue) : Prop :=
+  w.hostRef ref w.init = some (value, w.init)
 
 /-- The observations used by a certificate, independent of the selected decoding profile. -/
 structure HostPremises where
@@ -36,7 +36,7 @@ def absent (p : HostPremises) (name : String) : Bool :=
 
 def assumptions (p : HostPremises) : List String :=
   (p.typeofBindings.map fun (name, value) =>
-      s!"typeof {name} is {value.text} without observable effects throughout initialization" ++
+      s!"typeof {name} is {value.text} without observable effects at entry" ++
         if p.absent name then ", and the host has no binding of that name" else "") ++
     (p.typeofIdentities.map fun (id, t) => s!"typeof the host value {id} is {t.text}") ++
     (p.refs.map fun (ref, value) =>
@@ -51,27 +51,27 @@ def assumptions (p : HostPremises) : List String :=
           match ref with
           | .property IntrinsicName.symbol k =>
             if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => HostIdentity.intrinsic (.ofHandle sym.identity) == id) then s!"the well-known {k} symbol"
-            else s!"the stable host reference {id}"
+            else s!"the host reference {id}"
           | _ => match id with
             | IntrinsicName.array => "the intrinsic Array constructor"
             | .intrinsic .«%Array.from%» => "the intrinsic Array.from function"
             | IntrinsicName.symbol => "the intrinsic Symbol function"
             | .embedder "window" => "the same page object"
-            | _ => s!"the stable host reference {id}"
-      s!"{read} returns {result} without observable effects throughout initialization")
+            | _ => s!"the host reference {id}"
+      s!"{read} returns {result} without observable effects at entry")
 
 def absentRef (p : HostPremises) : HostRef → Bool
   | .binding name => p.absent name
   | _ => false
 
-/-- Each used observation returns the specified result and preserves every host state. -/
+/-- Each used observation returns the specified result and preserves the initial host state. -/
 def Satisfied (p : HostPremises) (w : World) : Prop :=
   (∀ name value,
       p.typeofBindings.lookup name = some value →
-        ∀ s, w.globalTypeof name s = some (.ret (.str value.text), s)) ∧
-    (∀ ref value, p.refs.lookup ref = some value → w.StableRead ref value) ∧
+        w.globalTypeof name w.init = some (.ret (.str value.text), w.init)) ∧
+    (∀ ref value, p.refs.lookup ref = some value → w.InitialRead ref value) ∧
     (∀ id t, p.typeofIdentities.lookup id = some t → w.hostTypeof id = some t.text) ∧
-    ∀ name, p.absent name = true → ∀ s, w.hostRef (.binding name) s = none
+    ∀ name, p.absent name = true → w.hostRef (.binding name) w.init = none
 
 def specialize (p : HostPremises) (w : World) : World :=
   { w with
@@ -85,35 +85,10 @@ def specialize (p : HostPremises) (w : World) : World :=
       | none => if p.absentRef ref then none else w.hostRef ref s
     hostTypeof := fun id => ((p.typeofIdentities.lookup id).map TypeofTag.text).orElse fun _ => w.hostTypeof id }
 
-theorem specialize_eq (p : HostPremises) (w : World) (h : p.Satisfied w) : p.specialize w = w := by
-  have typeObs : (p.specialize w).globalTypeof = w.globalTypeof := by
-    funext name s
-    cases he : p.typeofBindings.lookup name with
-    | none => simp [specialize, he]
-    | some value => simpa [specialize, he] using (h.1 name value he s).symm
-  have refObs : (p.specialize w).hostRef = w.hostRef := by
-    funext ref s
-    cases he : p.refs.lookup ref with
-    | none =>
-      cases ref with
-      | binding name =>
-        by_cases gone : p.absent name = true
-        · simp [specialize, he, absentRef, gone, h.2.2.2 name gone s]
-        · simp [specialize, he, absentRef, gone]
-      | _ => simp [specialize, he, absentRef]
-    | some identity => simpa [specialize, he] using (h.2.1 ref identity he s).symm
-  have hostObs : (p.specialize w).hostTypeof = w.hostTypeof := by
-    funext id
-    cases he : p.typeofIdentities.lookup id with
-    | none => simp [specialize, he]
-    | some t => simpa [specialize, he] using (h.2.2.1 id t he).symm
-  exact congr (congr (congrArg (fun f g h => {w with globalTypeof := f, hostRef := g, hostTypeof := h})
-    typeObs) refObs) hostObs
-
 theorem satisfied_specialize (p : HostPremises) (w : World) : p.Satisfied (p.specialize w) := by
-  exact ⟨fun _ _ h _ => by simp [specialize, h], fun _ _ h _ => by simp [specialize, h],
+  exact ⟨fun _ _ h => by simp [specialize, h], fun _ _ h => by simp [World.InitialRead, specialize, h],
     fun _ _ h => by simp [specialize, h],
-    fun _ h _ => by
+    fun _ h => by
       have unread := h
       simp only [absent, Bool.and_eq_true, Option.isNone_iff_eq_none] at unread
       simp [specialize, unread.2, absentRef, h]⟩
