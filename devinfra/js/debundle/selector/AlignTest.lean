@@ -15,24 +15,35 @@ private def bind (name : String) (value : Nat) (state : List (String × Nat)) : 
   | some old => if old == value then some state else none
   | none => some ((name, value) :: state)
 
+private def align (parts : Array (Part String)) (values : Array Nat) :=
+  ((alignM "budget" (fun a b state => pure (bind a b state)) parts values []).run' 100).toOption.join
+
 def main : IO Unit := do
-  let some result := align bind #[.gap, .item "x", .gap, .item "x"] #[1, 2, 2] [] |
+  let some result := align #[.gap, .item "x", .gap, .item "x"] #[1, 2, 2] |
     throw (IO.userError "failed backtracking alignment")
   check (result.positions == #[none, some 1, none, some 2]) "wrong backtracking alignment"
   check (result.state.lookup "x" == some 2) "failed branch leaked its binding"
-  check ((align bind #[.item "x"] #[1, 2] []).isNone) "unholed list was not anchored"
-  check ((align bind #[.item "x", .gap] #[1, 2] []).isSome) "trailing gap failed"
-  check ((align bind #[.gap, .item "x"] #[1, 2] []).isSome) "leading gap failed"
-  check ((align bind #[.floating "x"] #[1, 2, 3] []).isSome) "floating item failed"
-  let some empty := align bind #[.gap] #[] [] | throw (IO.userError "empty gap failed")
+  check ((align #[.item "x"] #[1, 2]).isNone) "unholed list was not anchored"
+  check ((align #[.item "x", .gap] #[1, 2]).isSome) "trailing gap failed"
+  check ((align #[.gap, .item "x"] #[1, 2]).isSome) "leading gap failed"
+  check ((align #[.floating "x"] #[1, 2, 3]).isSome) "floating item failed"
+  let some empty := align #[.gap] #[] | throw (IO.userError "empty gap failed")
   check (empty.positions == #[none]) "empty gap alignment incorrect"
-  let bad : String → Nat → Unit → Except String (Option Unit) := fun _ value _ =>
-    if value == 2 then .error "unsupported" else .ok none
-  match alignM bad #[.gap, .item "x"] #[1, 2] () with
+  let bad : String → Nat → Unit → WorkM String (Option Unit) := fun _ value _ =>
+    if value == 2 then throw "unsupported" else pure none
+  match (alignM "budget" bad #[.gap, .item "x"] #[1, 2] ()).run' 10 with
   | .error "unsupported" => pure ()
   | _ => throw (IO.userError "matching failure was treated as a normal non-match")
-  let enumerate : String → Nat → List (String × Nat) → Except String (Option (List (String × Nat))) :=
-    fun a b state => .ok (bind a b state)
+  -- Each failed floating probe costs work even when no recursive branch follows.
+  let miss : String → Nat → Unit → WorkM String (Option Unit) := fun _ _ _ => pure none
+  match (alignM "budget" miss #[.floating "x"] #[1, 2, 3] ()).run' 2 with
+  | .error "budget" => pure ()
+  | _ => throw (IO.userError "unmetered nested floating probes")
+  match alignAllM miss #[.floating "x"] #[1, 2, 3] () 2 "budget" with
+  | .error "budget" => pure ()
+  | _ => throw (IO.userError "unmetered top-level floating probes")
+  let enumerate : String → Nat → List (String × Nat) → WorkM String (Option (List (String × Nat))) :=
+    fun a b state => pure (bind a b state)
   let all ← IO.ofExcept (alignAllM enumerate #[.gap, .item "x", .gap] #[1, 2, 1] [] 100 "budget exhausted")
   check (all.map (·.positions) == #[#[none, some 0, none], #[none, some 1, none], #[none, some 2, none]])
     "top-level alignment did not enumerate all distinct sites"
