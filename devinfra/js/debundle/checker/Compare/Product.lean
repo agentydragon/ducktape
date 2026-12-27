@@ -134,8 +134,19 @@ private theorem Equal.met {k : Known ps ready pre} (root : ready.region = 0) (x 
 
 /-! ## The product -/
 
-private def Side.stop? {k : Known ps ready pre} (x : Side k us) : Option Stop :=
-  if x.effect.stop.isSome then none else x.rest.head?.map (stopAt x.effect.now.state)
+/-- Replay the answers available on entry to this statement. Stop at any
+world call: the linker's dummy primitive reply would let the probe keep
+using those answers after a possible host effect. The probe already
+declines writes and conversations. -/
+private def Side.stop? {k : Known ps ready pre} (x : Side k us) : Option Stop := do
+  guard x.effect.stop.isNone
+  let u ← x.rest.head?
+  let answers := k.answers
+  let w := { World.probe with
+    step := fun fn _ _ st => (.unknown s!"host function {fn} is called", st)
+    hostRef := fun ref st => (answers.read ref).map fun v => (v, st)
+    globalTypeof := fun name st => (answers.typeof name).map fun tag => (.ret (.str tag.text), st) }
+  return stopAt w (k.linked.isSome && !ps.isEmpty) x.effect.now.state u
 
 /-- The first two statements of `x` that `order` runs the other way round and
 where one writes what the other uses. This only serves the explanation. -/

@@ -14,6 +14,27 @@ package_group(
 )
 
 lean_library(
+    name = "modules_host_module",
+    srcs = ["Modules/HostModule.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_module_input",
+        "//devinfra/js/debundle/estree:source_offsets",
+    ],
+)
+
+assert_no_deps(
+    name = "host_module_no_lowering_test",
+    forbidden = [
+        "//devinfra/js/debundle/corejs:lowering_from_estree$",
+        "//devinfra/js/debundle/corejs:opaque_input$",
+        "//devinfra/js/debundle/native_js:",
+    ],
+    targets = ["//devinfra/js/debundle/corejs:modules_host_module"],
+)
+
+lean_library(
     name = "modules_module_input",
     srcs = ["Modules/ModuleInput.lean"],
     import_prefix = "CoreJS",
@@ -393,6 +414,7 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     private_deps = [
+        ":modules_host_module",
         ":modules_module_location",
         ":modules_program_link",
         ":opaque_context",
@@ -763,7 +785,8 @@ lean_proof_test(
     name = "host_admission_axioms_test",
     modules = ["CoreJS.HostContract.Admission"],
     required_theorems = [
-        "CoreJS.World.stableRead_iff_respond",
+        "CoreJS.World.initialRead_iff_respond",
+        "CoreJS.HostPromise.admits_global_replacement",
         "CoreJS.HostPromise.observedBinding_after_write",
         "CoreJS.HostPromise.intrinsic_after_write",
         "CoreJS.HostPremises.satisfied_startupWorld",
@@ -1063,6 +1086,7 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [
+        ":value_intrinsic_name",
         ":value_js_string",
         "//devinfra/js/debundle/estree:module_request",
     ],
@@ -1219,11 +1243,27 @@ lean_library(
     deps = [":syntax"],
 )
 
+genrule(
+    name = "value_intrinsic_catalog_source",
+    srcs = ["@ecma262_spec//:spec.html"],
+    outs = ["Value/IntrinsicCatalog.lean"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/intrinsics:lean) \"$$PWD/$<\" --catalog > $@",
+    tools = ["//devinfra/js/debundle/intrinsics:lean"],
+)
+
+lean_library(
+    name = "value_intrinsic_catalog",
+    srcs = [":value_intrinsic_catalog_source"],
+    import_prefix = "CoreJS",
+    module_system = True,
+)
+
 lean_library(
     name = "value_intrinsic_name",
     srcs = ["Value/IntrinsicName.lean"],
     import_prefix = "CoreJS",
     module_system = True,
+    deps = [":value_intrinsic_catalog"],
 )
 
 lean_library(
@@ -1449,6 +1489,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.World.observeRef_reply_iff",
         "CoreJS.fromWorld_accepted_iff",
+        "CoreJS.host_roundtrip",
         "CoreJS.readHostRef_direct",
         "CoreJS.readHostRef_missing",
         "CoreJS.readHostRef_success_has_reply",
@@ -2395,6 +2436,14 @@ lean_library(
         ":value_show_val",
         "//devinfra/js/debundle/estree:units",
     ],
+)
+
+executable_test(
+    name = "exe_run_test",
+    src = "Exe/RunTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":exe_run"],
 )
 
 lean_library(

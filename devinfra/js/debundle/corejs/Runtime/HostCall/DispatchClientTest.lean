@@ -20,16 +20,16 @@ private abbrev host : World where
   init := none
   step := fun _ _ _ st => (.unknown "unexpected primitive call", st)
   talk := fun
-    | .host "register" _ [.handle k] false, _ =>
+    | .host (.embedder "register") _ [.handle k] false, _ =>
       (.throw (.prim (.str "registration failed")), some k)
-    | .host "recall" _ [] false, some k => (.call (.handle k) (.prim .undef) [], some k)
+    | .host (.embedder "recall") _ [] false, some k => (.call (.handle k) (.prim .undef) [], some k)
     | .value v, st => (.done v, st)
     | _, st => (.unknown "unexpected host request", st)
 
 private def callSaved (fuel : Nat) : M host Val :=
-  Machine.converse fuel hostCode [] (.host "recall" (.prim .undef) [] false)
+  Machine.converse fuel hostCode [] (.host (.embedder "recall") (.prim .undef) [] false)
 
-private def statements (name : String) : List Stmt :=
+private def statements (name : HostIdentity) : List Stmt :=
   [.decl .let_ "value" (.bool false), .funDecl reader,
    .decl .const "result" (.call (.host name) [.var "read"])]
 
@@ -42,14 +42,14 @@ private def spec : SplitPlan.ModuleAssignment :=
   { entry := "entry.mjs", order := ["reader.mjs"]
     modules := [("reader.mjs", [0, 1]), ("entry.mjs", [2])] }
 
-private def check (name : String) : IO Unit := do
+private def check (name : HostIdentity) : IO Unit := do
   let body := statements name
   let plan := SplitPlan.mkPlan bundle spec
   unless decide (SplitPlan.Valid bundle spec plan ∧ FootprintsOfSyntax body bundle ∧ OrderKept body plan) do
     throw (IO.userError "expected a valid ordered split")
   let moved := splitProgram body bundle plan
   let some entry := moved.find "entry.mjs" | throw (IO.userError "missing entry")
-  unless decide (entry.imports = [⟨"reader.mjs", [("read", "read")]⟩]) do
+  unless decide (entry.imports = [⟨"reader.mjs", [{ imported := "read", localName := "read" }]⟩]) do
     throw (IO.userError "expected an imported reader")
   for p in [Program.single body, moved] do
     let linked := (← IO.ofExcept (checkLink p)).forWorld host []
@@ -69,7 +69,7 @@ private def check (name : String) : IO Unit := do
     unless linked.ready.region == 0 && o.proxy.isNone && (SyntaxMatch.funcEq fn reader).isSome &&
         closed.vars.lookup "value" == some cell && s.cellAt cell == some ⟨some (.bool false), true⟩ do
       throw (IO.userError "expected the hoisted reader of the live owner cell")
-    if name == "register" then
+    if name == .embedder "register" then
       let .throw (.str "registration failed") t := Machine.runProgram host [] 64 p
         | throw (IO.userError "registration did not throw")
       let some k := t.world.state | throw (IO.userError "registration lost the handle")
@@ -98,9 +98,9 @@ private def reentrant (mode : Delivery) : World where
   init := none
   step := fun _ _ _ st => (.unknown "unexpected primitive call", st)
   talk := fun
-    | .host "register" _ [.handle k] false, _ =>
+    | .host (.embedder "register") _ [.handle k] false, _ =>
       (.call (.handle k) (.prim .undef) [.prim (.bool true)], some k)
-    | .host "recall" _ [] false, some k => (.call (.handle k) (.prim .undef) [], some k)
+    | .host (.embedder "recall") _ [] false, some k => (.call (.handle k) (.prim .undef) [], some k)
     | .value (.prim (.bool v)), st => (.done (.prim (.bool v)), st)
     | .value v, st =>
       if mode == .normal || mode == .suffixThrow then (.done v, st)
@@ -122,7 +122,7 @@ private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
     [.ite (.var "replace") (.block [.expr (.assign (.var target) (.var "replace")), exit]) (.ret (.var "value"))]
   let suffix := if mode == .suffixThrow then Stmt.throw (.var "value") else .decl .const "seen" (.var "value")
   let body : List Stmt := [.decl .let_ "value" (.bool false), .funDecl callback,
-    .decl .const "result" (.call (.host "register") [.var "read"]), suffix]
+    .decl .const "result" (.call (.host (.embedder "register")) [.var "read"]), suffix]
   let defs := if mode == .suffixThrow then [] else ["seen"]
   let rows := bundle ++ [{ src := "", defs, eager := ["value"], effect := true }]
   let layout := { spec with modules := [("reader.mjs", [0, 1]), ("entry.mjs", [2, 3])] }
@@ -153,12 +153,12 @@ private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
     let expected := if mode == .propagated then none else some (Val.num 7)
     unless t.cellAt result == some ⟨expected, false⟩ do
       throw (IO.userError "wrong initializer reply or assignment after throw")
-    let .ok (.bool v) _ := Machine.converse 22 hostCode [] (.host "recall" (.prim .undef) [] false) t
+    let .ok (.bool v) _ := Machine.converse 22 hostCode [] (.host (.embedder "recall") (.prim .undef) [] false) t
       | throw (IO.userError "could not recall retained callback")
     unless v == !mutant do throw (IO.userError "saved callback missed the mutation")
 
 def main : IO Unit := do
-  check "register"
+  check (.embedder "register")
   check Array.isArrayHandle
   check Object.hasOwnHandle
   for mode in [Delivery.normal, .caught, .propagated, .suffixThrow] do

@@ -6,6 +6,8 @@ Threads are authored conversations. Sessions are execution records. With the exp
 defaults to Threads, with separate tabs for the flat Thread index and Sessions grouped by Sandbox. The
 Sessions tab keeps its search when switching. The Sessions tab counts observed running turns across the complete
 Dispatcher inventory regardless of search or paging, and omits the count while disconnected.
+In both tabs, clicking anywhere in a highlighted row, including its padding and status icons, opens the
+Thread or Session. Inbox and row action buttons perform only their own actions.
 The plus button opens a Sandbox picker. Threads requests the central sampler and an authored conversation;
 Sessions starts with the authored option unchecked.
 
@@ -28,7 +30,8 @@ The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expand
 recent Threads. A post or edit can bring an older Thread to the top even if it wasn't loaded.
 The lists sort by last activity (creation time for an empty Thread), then Thread ID, newest first.
 They retain the last complete window through reconnects and expansion until `caught_up`.
-Rows show relative last activity, with the exact time on hover. Both lists load older Threads on scroll.
+Rows show the time since last activity (e.g., `11 h`), with the exact time on hover.
+Both lists load older Threads on scroll.
 The lists share attachment watches and up to four concurrent preview reads. Each preview is cached
 by Thread ID and change number.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers

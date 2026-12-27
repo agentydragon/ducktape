@@ -14,11 +14,11 @@ private def world (initial : WindowStorage.State) : World :=
     step := fun name receiver args state => ((World.probe.step name receiver args ()).1, state)
     talk := fun message state =>
       (WindowStorage.talk message state).getD ((World.probe.talk message ()).1, state)
-    hostObject := WindowStorage.objectIdentity }
+    hostObject := fun | .embedder name => WindowStorage.objectIdentity name | _ => none }
 
 private def localArea : Expr := .prim (.globalRef "localStorage") []
 
-private def sessionArea : Expr := .get (.host "window") (.str "sessionStorage")
+private def sessionArea : Expr := .get (.host (.embedder "window")) (.str "sessionStorage")
 
 private def getItem (area key : Expr) : Expr := .callMethod area (.str "getItem") [key]
 
@@ -29,7 +29,7 @@ def main : IO Unit := do
   let empty : WindowStorage.State := { localStorage := some [], sessionStorage := some [] }
   let key := Expr.str "theme"
   let statements := [
-    expect localArea (.get (.host "window") (.str "localStorage")) "Window and global identities",
+    expect localArea (.get (.host (.embedder "window")) (.str "localStorage")) "Window and global identities",
     expect (.get localArea (.str "getItem")) (.get sessionArea (.str "getItem")) "shared method identity",
     expect (getItem localArea key) .null "missing key in empty storage",
     expect (.callMethod localArea (.str "setItem") [key, .str "light"]) .undef "setItem return value",

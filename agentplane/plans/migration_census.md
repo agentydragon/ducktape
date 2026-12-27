@@ -162,7 +162,37 @@ fences, journal cursors or seals. On isolated fixtures retry the original create
 handoff, reject a changed UID, and verify a stopped sampler can reopen with its original
 executor and History protection binding. Check retained Action arguments and results,
 Runtime storage, launch files, checkpoints and restartable images separately. Do not
-rewrite receipts, executor bytes or journal pins to clear a count.
+rewrite receipts, executor bytes or journal pins to clear a count. Before selecting Sessions,
+follow the [executor migration checks](../sampler/README.md#running). The sampler census
+does not inspect `sampler_journal_protection.binding` or verify external routing labels.
+
+### Deleted executor checks
+
+Compare read-only snapshots by UID. Keep payloads inside the
+authorized environment and report aggregate counts. Repeat after draining named writers
+and open streams: a sampler lease alone does not establish whether a stream is open.
+
+1. For each retained executor missing from `environment_records.sandbox_record`, look up
+   its exact UID in Dispatcher's `public.deleted_sandbox.sandbox_uid`. Count a missing
+   tombstone or a UID present in both tables as unresolved. A tombstone confirms deletion
+   but stores no name, namespace or credential. Verify those against an authoritative
+   pre-deletion record and credential registration for that UID. Never substitute a
+   current Environment with the same name.
+2. Match the sampler Session and source to History's `session_history.id` and `source_id`.
+   Compare execution Identity name and UID, executor UID and any retained Environment
+   name. Check any local protection binding against the original configuration and
+   writer. No local binding does not imply that History has no journal.
+3. Count journals with a legacy ServiceAccount writer separately. Even with matching
+   executor and execution Identity, History requires the sampler service URI for
+   [prefix protection](../history_service/internal/storage/protection.go). Removing
+   the executor name cannot grant that authority. Preserve the writer and cursor.
+
+Leave Sessions with missing evidence, conflicting pins or unresolved writer exceptions
+out of `sampler_executor_selection`. Check Policy's `workload_registration` by
+`environment_uid`, compare the namespace and names, and confirm that
+`workload_registration_issued_uri` records the expected URI for that registration UID.
+A revoked registration can corroborate a deleted target's history but cannot
+authorize a live connection. Recheck deleted targets separately from live ones.
 
 ## Actions (actions)
 

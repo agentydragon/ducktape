@@ -14,13 +14,15 @@ private def canvasWorld : World where
   step := fun _ _ _ state => (.unknown "unexpected primitive world step", state)
   hostRef := fun ref state =>
     (DetachedCanvasImage.read state ref).map (·, state)
-  hostObject := DetachedCanvasImage.hostObject
-  hostSet := fun owner key value state => do
+  hostObject := fun | .embedder name => DetachedCanvasImage.hostObject name | _ => none
+  hostSet := fun id key value state => do
+    let .embedder owner := id | none
     let .prim primitive := value | none
     DetachedCanvasImage.write state owner key primitive
-  hostTypeof := DetachedCanvasImage.hostTypeof
-  hostInObject := DetachedCanvasImage.canObserveIn
-  hostIn := fun owner key state =>
+  hostTypeof := fun | .embedder name => DetachedCanvasImage.hostTypeof name | _ => none
+  hostInObject := fun | .embedder name => DetachedCanvasImage.canObserveIn name | _ => false
+  hostIn := fun id key state => do
+    let .embedder owner := id | none
     (DetachedCanvasImage.inProperty state owner key).map (·, state)
   talk := fun message state =>
     (DetachedCanvasImage.talk message state).getD
@@ -42,7 +44,7 @@ private def firstSource := "data:image/svg+xml,first"
 private def secondSource := "data:image/svg+xml,second"
 
 private def startup : M startupWorld (List Val) := do
-  let document := .host "document"
+  let document := .host (.embedder "document")
   let canvas ← createElement document "canvas"
   let context ← canvasContext canvas "2d"
   let filter ← hasProp (.str "filter") context
@@ -53,32 +55,32 @@ private def startup : M startupWorld (List Val) := do
   return [canvas, context, filter, first, second]
 
 private def unsupportedTag : M startupWorld Val :=
-  createElement (.host "document") "video"
+  createElement (.host (.embedder "document")) "video"
 
 private def unsupportedContext : M startupWorld Val := do
-  let canvas ← createElement (.host "document") "canvas"
+  let canvas ← createElement (.host (.embedder "document")) "canvas"
   canvasContext canvas "webgl"
 
 private def wrongContextReceiver : M startupWorld Val := do
-  let canvas ← createElement (.host "document") "canvas"
+  let canvas ← createElement (.host (.embedder "document")) "canvas"
   let method ← getProp call canvas (.str "getContext")
-  call method (.host "document") [.str "2d"]
+  call method (.host (.embedder "document")) [.str "2d"]
 
 private def unmodeledContextFilter : M startupWorld Val :=
-  hasProp (.str "filter") (.host "dom.context2d.99")
+  hasProp (.str "filter") (.host (.embedder "dom.context2d.99"))
 
 private def unmodeledContextProperty : M startupWorld Val := do
-  let canvas ← createElement (.host "document") "canvas"
+  let canvas ← createElement (.host (.embedder "document")) "canvas"
   let context ← canvasContext canvas "2d"
   hasProp (.str "globalAlpha") context
 
 private def unsupportedImageSource : M startupWorld Val := do
-  let image ← createElement (.host "document") "img"
+  let image ← createElement (.host (.embedder "document")) "img"
   setProp call image (.str "src") (.str "blob:unmodeled")
   pure .undef
 
 private def unmodeledImageWrite : M startupWorld Val := do
-  setProp call (.host "dom.img.99") (.str "src") (.str firstSource)
+  setProp call (.host (.embedder "dom.img.99")) (.str "src") (.str firstSource)
   pure .undef
 
 private def expectUnknownWithState (label : String) (operation : M startupWorld Val)
@@ -97,8 +99,8 @@ private def checkStartup : IO Unit := do
   match startup initial with
   | .ok values final =>
     let expectedIdentities :=
-      [.host "dom.canvas.0", .host "dom.context2d.0", .bool true,
-        .host "dom.img.0", .host "dom.img.1"]
+      [.host (.embedder "dom.canvas.0"), .host (.embedder "dom.context2d.0"), .bool true,
+        .host (.embedder "dom.img.0"), .host (.embedder "dom.img.1")]
     unless values == expectedIdentities do
       throw (IO.userError "CoreJS did not preserve canvas, context, and distinct image receivers")
     let expected := [some firstSource, some secondSource]

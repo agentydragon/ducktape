@@ -27,14 +27,3 @@
   border-radius: 50%;
   background: var(--mantine-primary-color-filled);
 }
-
-/* Keep the padded row clickable while its action remains a sibling of the link. */
-.agentplane-thread-list-row > .authored-thread-link {
-  display: flex;
-  align-items: center;
-  gap: inherit;
-  color: inherit;
-  font: inherit;
-  margin: -7px -8px;
-  padding: 7px 8px;
-}

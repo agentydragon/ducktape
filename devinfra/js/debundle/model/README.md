@@ -95,6 +95,19 @@ units accepted alone and units surviving dependency/unknown-code filtering.
 Those counts measure admission; use the required family executions above for
 runtime coverage.
 
+## Host identities
+
+[`HostIdentity`](../corejs/Value/IntrinsicName.lean) distinguishes built-ins from embedder handles and
+identities allocated by the model. The evaluator, host observations and checker compare these values directly.
+The checker represents an unknown binding with a separate `Val.probe` carrying a step and a cell address.
+No string in a host reply can produce a probe.
+
+[`SpecRealm.hostName`](../corejs/Runtime/ECMAScript/SpecRealm/Name.lean) reads the initial identity named by
+a recording (a spec ID or a JavaScript path). A writable property still requires a live lookup.
+For example, an alias for `Function.prototype.toString` refers to the same realm object as the original method.
+After replacement, a saved reference calls the original and a fresh lookup calls the replacement, even if
+the embedder gave it the same name. See [the interaction tests](../corejs/Runtime/HostCall/InteractionOrderTest.lean).
+
 ## `Reflect.get`
 
 [`test262_proxy_get_test`](BUILD.bazel) covers trap arguments and receiver,

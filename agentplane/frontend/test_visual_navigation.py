@@ -752,6 +752,10 @@ async def test_authored_inbox_badge(view: VisualPage, app: AgentplaneFixture) ->
     await expect(page).to_have_url(re.compile("/threads$"))
     await expect(badge).to_have_text("6")
     await expect(sidebar.get_by_role("img", name="Unread changes")).to_be_visible()
+    # The status mark beside the inbox badge opens the conversation itself.
+    row = sidebar.locator(".agentplane-thread-list-row").filter(has_text="public-coder")
+    await row.locator(".agentplane-thread-status-mark").click(position={"x": 4, "y": 5})
+    await expect(page).to_have_url(re.compile("/threads/demo$"))
 
 
 async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -819,6 +823,7 @@ async def test_authored_close(view: VisualPage, app: AgentplaneFixture) -> None:
     await view.capture(name="thread-row-hover")
     await close.click()
     await page.get_by_role("button", name="Cancel", exact=True).click()
+    await expect(page).to_have_url(re.compile(rf"/threads/demo\?session={IDLE_THREAD}$"))
     await page.get_by_role("button", name="Thread actions").click()
     await expect(page.get_by_role("menuitem", name="Close Thread")).to_be_visible()
     await view.capture(name="thread-title-menu")
@@ -918,6 +923,14 @@ async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> Non
     await sidebar.get_by_role("button", name="New session", exact=True).click()
     await page.get_by_role("dialog").get_by_role("button", name="ready-sandbox", exact=True).click()
     await expect(checkbox).not_to_be_checked()
+
+    # Both tabs open the item even at the padded left edge of the highlighted row.
+    rows = sidebar.locator(".agentplane-thread-list-row")
+    await rows.filter(has_text="Idle thread").click(position={"x": 3, "y": 8})
+    await expect(page).to_have_url(re.compile(f"/sessions/{IDLE_THREAD}$"))
+    await sidebar.get_by_role("tab", name="Threads").click()
+    await rows.filter(has_text="public-coder").click(position={"x": 3, "y": 8})
+    await expect(page).to_have_url(re.compile("/threads/demo$"))
 
 
 async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None:

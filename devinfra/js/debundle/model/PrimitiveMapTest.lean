@@ -9,10 +9,10 @@ open CoreJS
 private def call : Call World.probe := Machine.call 30
 
 private def newMap (args : List Val) : M World.probe Val :=
-  Machine.construct 30 (.host "%Map%") (.host "%Map%") args
+  Machine.construct 30 (.host (.intrinsic .«%Map%»)) (.host (.intrinsic .«%Map%»)) args
 
 private def newArray (args : List Val) : M World.probe Val :=
-  Machine.construct 30 (.host "%Array%") (.host "%Array%") args
+  Machine.construct 30 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»)) args
 
 private def lookupMap (map key : Val) : M World.probe Val := do
   let method ← getProp call map (.str "get")
@@ -89,7 +89,7 @@ private def scenario : M World.probe (List Bool) := do
   setProp call rerouted (.str "get") (← getProp call rerouted (.str "has"))
   pure [shortcut != empty,
     (← prim call .getPrototypeOf [shortcut]) == prototype,
-    (← getProp call prototype (.str "constructor")) == .host "%Map%",
+    (← getProp call prototype (.str "constructor")) == .host (.intrinsic .«%Map%»),
     (← lookupMap shortcut (.str "z")) == .str "last",
     (← lookupMap shortcut (.str "y")) == .str "KeyY",
     (← lookupMap shortcut (.str "x")) == .undef,
@@ -118,7 +118,7 @@ private def scenario : M World.probe (List Bool) := do
 
 private def unrepresentedMapKey : M World.probe Val := do
   let map ← newMap []
-  setMap map (.host "opaque key") (.str "value")
+  setMap map (.host (.embedder "opaque key")) (.str "value")
 
 def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
@@ -146,10 +146,10 @@ def main : IO Unit := do
     newMap [← newArray [.str "st"]]
   let keyResult := unrepresentedMapKey state
   let constructorObjectKey : M World.probe Val := do
-    newMap [← newArray [← newArray [.host "opaque key", .str "value"]]]
+    newMap [← newArray [← newArray [.host (.embedder "opaque key"), .str "value"]]]
   let hasObjectKey : M World.probe Val := do
     let map ← newMap []
-    hasMap map [.host "opaque key"]
+    hasMap map [.host (.embedder "opaque key")]
   match replacedAdder state, absentValue state with
   | .unknown (.model "Map constructor requires the intrinsic Map.prototype.set") _,
     .ok true _ => pure ()
@@ -168,13 +168,13 @@ def main : IO Unit := do
   | .unknown (.model "Map.has requires a represented key") _ => pure ()
   | _ => throw (IO.userError "Map.has must refuse unrepresented object keys")
   let getObjectKey : M World.probe Val := do
-    lookupMap (← newMap []) (.host "opaque key")
+    lookupMap (← newMap []) (.host (.embedder "opaque key"))
   match getObjectKey state with
   | .unknown (.model "Map.get requires a represented key") _ => pure ()
   | _ => throw (IO.userError "Map.get must refuse unrepresented object keys locally")
   let opaqueReceiver : M World.probe Val := do
     let method ← getProp call (← newMap []) (.str "get")
-    call method (.host "opaque") [.str "key"]
+    call method (.host (.embedder "opaque")) [.str "key"]
   let unsupportedMethod : M World.probe Val := do
     let map ← newMap []
     call (← getProp call map (.str "delete")) map [.str "key"]

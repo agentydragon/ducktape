@@ -74,7 +74,7 @@ theorem withArgumentsTag.keeps {call call' : Call W} {callee this : Val} {fallba
   · exact hf
 
 
-theorem dispatchHost.keeps {state : State W} {name : String} {this : Val} {args : List Val}
+theorem dispatchHost.keeps {state : State W} {name : HostIdentity} {this : Val} {args : List Val}
     {fallback fallback' : M W Val} (zero : V 0) (ht : Visible V this) (ha : Visible V args)
     (hf : Keeps V fallback fallback') :
     Keeps V (dispatchHost state name this args (fun op => op) fallback)

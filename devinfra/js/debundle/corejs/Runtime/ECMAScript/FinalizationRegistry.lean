@@ -12,13 +12,11 @@ namespace CoreJS.FinalizationRegistry
 structure State where
   callbacks : Array WVal := #[]
 
-def identity (index : Nat) : String := s!"finalization registry {index}"
+def isIdentity (name : HostIdentity) : Bool := name matches .finalizationRegistry _
 
-def isIdentity (name : String) : Bool := name.startsWith "finalization registry "
-
-def State.ref (s : State) (owner key : String) : Option HostValue := do
+def State.ref (s : State) (owner : HostIdentity) (key : String) : Option HostValue := do
   guard (key == "finalizeAllImmediately" &&
-    (List.range s.callbacks.size).any (fun n => owner == identity n))
+    (List.range s.callbacks.size).any (fun n => owner == .finalizationRegistry n))
   return .undef
 
 def start (message : Told) : Option (Request × WVal) :=
@@ -31,7 +29,7 @@ def start (message : Told) : Option (Request × WVal) :=
 def resume (callback value : WVal) (s : State) : Request × State :=
   match value with
   | .prim (.str "function") =>
-    (.done (.host (identity s.callbacks.size)), {s with callbacks := s.callbacks.push callback})
+    (.done (.host (.finalizationRegistry s.callbacks.size)), {s with callbacks := s.callbacks.push callback})
   | _ => (.throw (.error .type "FinalizationRegistry callback is not a function"), s)
 
 end CoreJS.FinalizationRegistry

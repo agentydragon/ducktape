@@ -29,7 +29,7 @@ private def checkAddresses : IO Unit := do
   require (!valid (table.insert a ⟨0, builtins.size⟩)) "accepted an out-of-bounds object"
 
 /-- The host names a value or a property holds. -/
-private def hostNames (o : Obj) : List String :=
+private def hostNames (o : Obj) : List HostIdentity :=
   (match o.code with | some (.host name) => [name] | _ => []) ++ o.props.flatMap fun (_, prop) =>
     let values : List Val := match prop with
       | .data v .. => [v]
@@ -41,16 +41,25 @@ private def hostNames (o : Obj) : List String :=
 
 /-- Every ECMA-262 name the initial heap and the host premises use is an id of the generated table. -/
 private def checkNames : IO Unit := do
+  for (o, index) in SpecRealm.objects.zipIdx do
+    let id := IntrinsicIdentity.ofHandle o.id
+    require (id == .row index && id.handle == o.id && SpecRealm.hostName o.id == .intrinsic id)
+      s!"intrinsic catalog differs from the realm at {o.id}"
+  require (SpecRealm.hostName "Number.parseInt" == .intrinsic .«%parseInt%» &&
+    SpecRealm.hostName "Set.prototype.keys" == .intrinsic .«%Set.prototype.values%» &&
+    SpecRealm.hostName "%NoSuchIntrinsic%" == .embedder "%NoSuchIntrinsic%")
+    "the recording boundary lost a shared function or promoted a non-intrinsic"
   let premises := HostPremises.ecmascript.refs.flatMap fun (ref, value) =>
     (match ref with | .property owner _ => [owner] | _ => []) ++
       (match value with | .identity name => [name] | _ => [])
   let types := HostPremises.ecmascript.typeofIdentities.map (·.1)
   let world := hostFunctions.map IntrinsicName.ofPath ++ staticFunctionIdentities ++
-    qualifiedMembers (fun owner key => (IntrinsicIdentity.member owner key).handle) worldMethodNames
+    qualifiedMembers (fun owner key => HostIdentity.intrinsic (.member owner key)) worldMethodNames
   let symbols := WellKnownSymbol.all.map (·.identity)
-  let wrong := (builtins.toList.flatMap hostNames ++ premises ++ types ++ world).filter fun name =>
-    if name.contains '%' then !(SpecRealm.isIntrinsic name || symbols.contains name)
-    else SpecRealm.isIntrinsic (SpecRealm.hostName name)
+  let wrong := (builtins.toList.flatMap hostNames ++ premises ++ types ++ world).filter fun
+    | .intrinsic id => !(SpecRealm.isIntrinsic id.handle || symbols.contains id.handle)
+    | .embedder name => (SpecRealm.hostName name matches .intrinsic _)
+    | _ => true
   require wrong.isEmpty s!"intrinsic names that are not ids of the generated table: {wrong}"
 
 def main : IO Unit := do
@@ -77,7 +86,7 @@ def main : IO Unit := do
       some (Property.data (.str "next") false false true))
     "the saved Array Iterator next function must keep its spec name"
   require (match arrayIteratorNext.code with
-      | some (.host "%ArrayIteratorPrototype.next%") => true
+      | some (.host (.intrinsic .«%ArrayIteratorPrototype.next%»)) => true
       | _ => false)
     "the spec next function must retain its modeled host behavior"
   -- A fresh object's own keys are its row's, after a built-in function's "length" and "name".
@@ -87,7 +96,7 @@ def main : IO Unit := do
       | SpecRealm.Property.data key .. | .accessor key .. => key.toPropertyKey
     require ((obj.props.map (·.1)).drop (obj.props.length - keys.length) == keys) s!"{o.id} lost a property"
   let object := builtins[(SpecRealm.addr "%Object%").index]!
-  require (match object.code with | some (.host name) => name == "%Object%" | _ => false) "%Object% must dispatch on its intrinsic name"
+  require (match object.code with | some (.host name) => name == IntrinsicName.object | _ => false) "%Object% must dispatch on its intrinsic name"
   require (object.props.lookup (.str "prototype") == some (Property.data (.obj objectProto) false false false))
     "%Object%.prototype must be the hand-written %Object.prototype%"
   let string := builtins[(SpecRealm.addr "%String%").index]!

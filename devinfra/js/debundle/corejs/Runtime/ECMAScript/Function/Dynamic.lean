@@ -40,21 +40,18 @@ private def parse (source : JSString) : Option Body := do
   else guard (endToken.kind == .eof)
   return body
 
-def identity (index : Nat) : String := s!"CoreJS.dynamicFunction.{index}"
+def index? : HostIdentity → Option Nat
+  | .dynamicFunction index => some index
+  | _ => none
 
-def index? (name : String) : Option Nat := do
-  let index ← (← name.dropPrefix? "CoreJS.dynamicFunction.").toString.toNat?
-  guard (name == identity index)
-  return index
-
-def isIdentity (name : String) : Bool := (index? name).isSome
+def isIdentity (name : HostIdentity) : Bool := (index? name).isSome
 
 /-- [OrdinaryCallBindThis](https://tc39.es/ecma262/#sec-ordinarycallbindthis)
 substitutes the realm's global this value, the host identity `global`, on
 nullish receivers. A program
 object already has the required identity. Decline primitive boxing and
 opaque receivers. The closed literals cannot observe the receiver. -/
-private def applyBody (global : String) (body : Body) (receiver : WVal) : Request :=
+private def applyBody (global : HostIdentity) (body : Body) (receiver : WVal) : Request :=
   match body, receiver with
   | .empty, _ => .done (.prim .undef)
   | .boolean value, _ => .done (.prim (.bool value))
@@ -71,22 +68,22 @@ selects the fixed %Function.prototype%. A fresh host identity preserves
 allocation and prevents unsupported function reflection from guessing values.
 Only the allocated function can invoke the body, without lexical captures.
 Construction through the result and alternative new targets stay unsupported. -/
-def start (global : String) (msg : Told) (bodies : Array Body) : Option (Request × Array Body) := do
+def start (global : HostIdentity) (msg : Told) (bodies : Array Body) : Option (Request × Array Body) := do
   let .host name receiver args construct := msg | none
   if name == IntrinsicName.function then
     if construct then
       let .host IntrinsicName.function := receiver | none
     let [.prim (.str source)] := args | none
     let body ← parse source
-    return (.done (.host (identity bodies.size)), bodies.push body)
+    return (.done (.host (.dynamicFunction bodies.size)), bodies.push body)
   guard (!construct)
   let body ← bodies[← index? name]?
   return (applyBody global body receiver, bodies)
 
 /-- A call and construction with the intrinsic new target each allocate the
 next registry slot for exactly one empty source string. -/
-theorem empty_compile (global : String) (before : Array Body) (receiver : WVal) :
-    let allocated := some (Request.done (.host (identity before.size)), before.push .empty)
+theorem empty_compile (global : HostIdentity) (before : Array Body) (receiver : WVal) :
+    let allocated := some (Request.done (.host (.dynamicFunction before.size)), before.push .empty)
     start global (.host IntrinsicName.function receiver [.prim (.str (.text ""))] false) before = allocated ∧
     start global (.host IntrinsicName.function (.host IntrinsicName.function) [.prim (.str (.text ""))] true)
       before = allocated := by
@@ -94,7 +91,7 @@ theorem empty_compile (global : String) (before : Array Body) (receiver : WVal) 
 
 /-- Calling a registered empty body ignores the receiver and already
 evaluated arguments, returns undefined, and leaves every slot intact. -/
-theorem empty_call {global name : String} {i : Nat} {bodies : Array Body}
+theorem empty_call {global name : HostIdentity} {i : Nat} {bodies : Array Body}
     (call : name ≠ IntrinsicName.function) (index : index? name = some i)
     (found : bodies[i]? = some .empty) (receiver : WVal) (args : List WVal) :
     start global (.host name receiver args false) bodies = some (.done (.prim .undef), bodies) := by

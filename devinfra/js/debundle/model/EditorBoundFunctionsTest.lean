@@ -31,7 +31,7 @@ private def world : World where
   hostObject := fun name => if BoundFunctions.isIdentity name then some {identity := name} else none
   hostTypeof := fun name => if BoundFunctions.isIdentity name then some "function" else none
   talk := fun
-    | .host "%Function.prototype.bind%" target args false, page =>
+    | .host (.intrinsic .«%Function.prototype.bind%») target args false, page =>
       advance page (BoundFunctions.start page.functions target args)
     | .host name _ args false, page =>
       match BoundFunctions.call? page.functions name args with
@@ -60,10 +60,10 @@ private def run (input : Json) : Except String Json := do
   | .violated promise => throw s!"bound function fixture violated {promise}"
 
 def main : IO Unit := do
-  unless (BoundFunctions.call? {} "CoreJS.boundFunction.0" []).isNone &&
-      (BoundFunctions.read {} "CoreJS.boundFunction.0" "name").isNone &&
+  unless (BoundFunctions.call? {} (.boundFunction 0) []).isNone &&
+      (BoundFunctions.read {} (.boundFunction 0) "name").isNone &&
       (BoundFunctions.identities {}).isEmpty &&
-      !BoundFunctions.isIdentity "CoreJS.boundFunction.00" do
+      !BoundFunctions.isIdentity (.embedder "CoreJS.boundFunction.00") do
     throw (IO.userError "bound function lookup accepted an unallocated identity")
   let line ← (← IO.getStdin).getLine
   let result ← IO.ofExcept (Json.parse line >>= run)

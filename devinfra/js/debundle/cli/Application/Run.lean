@@ -17,31 +17,49 @@ structure TrialRequest where
   options : ResolvedArgs
   entry : String
 
+/-- Parsed command-line arguments keep publication's destination attached to
+the mode that requires it. -/
+private inductive ParsedRun : Bool → Type where
+  | trial (request : TrialRequest) : ParsedRun true
+  | publish (request : TrialRequest) (out : String) : ParsedRun false
+
+private def ParsedRun.request {trial : Bool} : ParsedRun trial → TrialRequest
+  | .trial request => request
+  | .publish request _ => request
+
 inductive TrialOrigin where
   | commandLine
   | session
 
-private structure AuthoredInput where
-  options : ResolvedArgs
-  entry : String
-  out : Option String
+private structure AuthoredInput (trial : Bool) where
+  parsed : ParsedRun trial
   tree : AuthoredSpec.Tree
 
-private def parseAuthored (args : List String) (trial : Bool) : Except String (TrialRequest × Option String) := do
-  let (rawOptions, rest) ← resolvedArgs {} args
-  let (entry, out) ← match rest, trial with
-    | [entry, out], false => pure (entry, some out)
-    | [entry], true => pure (entry, none)
-    | _, _ => throw usage
-  return (⟨← ResolvedArgs.validate rawOptions, entry⟩, out)
+private inductive OutputDestination : Bool → Type where
+  | publish (out : System.FilePath) : OutputDestination false
+  | check : OutputDestination true
 
-private def readAuthored (request : Except String (TrialRequest × Option String)) : IO AuthoredInput := do
-  let (⟨options, entry⟩, out) ← IO.ofExcept request
-  return { options, entry, out, tree := ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest }
+private def parseAuthored (args : List String) : (trial : Bool) → Except String (ParsedRun trial)
+  | true => do
+    let (rawOptions, rest) ← resolvedArgs {} args
+    let [entry] := rest | throw usage
+    let options ← ResolvedArgs.validate rawOptions
+    return .trial ⟨options, entry⟩
+  | false => do
+    let (rawOptions, rest) ← resolvedArgs {} args
+    let [entry, out] := rest | throw usage
+    let options ← ResolvedArgs.validate rawOptions
+    return .publish ⟨options, entry⟩ out
+
+private def readAuthored {trial : Bool} (parsed : Except String (ParsedRun trial)) : IO (AuthoredInput trial) := do
+  let parsed ← IO.ofExcept parsed
+  let request := parsed.request
+  let options := request.options
+  return { parsed, tree := ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest }
 
 /-- The host that a run assumes. A REPL session loads its graph under the host on the command line, so there
 `runAuthored` compares a spec's section with that one. -/
-private def AuthoredInput.host (input : AuthoredInput) (flagged : Flags) (session : Bool) :
+private def AuthoredInput.host (input : AuthoredInput trial) (flagged : Flags) (session : Bool) :
     Except String AuthoredSpec.HostSpec := do
   unless session || flagged.hostFile.isNone do throw "--host is only for --repl; use the spec's `host` section"
   unless session || flagged.graphRoot.isNone do
@@ -50,10 +68,16 @@ private def AuthoredInput.host (input : AuthoredInput) (flagged : Flags) (sessio
   | none => return flagged.host
   | some host => return host
 
-private def AuthoredInput.locate (input : AuthoredInput) (chunkModules : List Resolved.ChunkModule) : IO EntryFile :=
+private def AuthoredInput.locate (input : AuthoredInput trial) (chunkModules : List Resolved.ChunkModule) : IO EntryFile :=
+  let entry := input.parsed.request.entry
   match chunkModules.find? (·.chunk == input.tree.config.mainChunkId) with
-  | some main => EntryFile.named input.entry main.module
-  | none => EntryFile.locate input.entry none
+  | some main => EntryFile.named entry main.module
+  | none => EntryFile.locate entry none
+
+private def resolveDestination : (trial : Bool) → ParsedRun trial → IO (OutputDestination trial)
+  | true, .trial _ => pure .check
+  | false, .publish _ out => do
+    return .publish (← IO.ofExcept (outputDirectory out))
 
 /-- Certified mode requires exact equivalence and normal entry execution.
 Exit codes: 0 when the authored spec is accepted, 1 when it is refused.
@@ -61,7 +85,7 @@ Exit codes: 0 when the authored spec is accepted, 1 when it is refused.
 An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
-private def runOne (flagged : Flags) (request : Except String (TrialRequest × Option String))
+private def runOne (flagged : Flags) (request : Except String (ParsedRun trial))
     (mode : AuthoredMode trial)
     (proposalIndex : Option Nat := none) (origin : TrialOrigin := .commandLine) : IO (RunResult trial) := do
   let session := origin matches .session
@@ -150,7 +174,10 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
     if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
       throw (IO.userError "--reference-string-compilation requires `builtins: [ecmascript]` in the `host` section")
     let authoredInput ← IO.ofExcept input
-    let { options, entry, out, tree } := authoredInput
+    let request := authoredInput.parsed.request
+    let options := request.options
+    let entry := request.entry
+    let tree := authoredInput.tree
     if deployment.startup?.isSome && standIns then
       throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
     let mut bound : Std.HashMap String String := .ofList
@@ -161,20 +188,20 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
       bound := bound.insert id file
     let chunkModules : List Resolved.ChunkModule := bound.toList.map fun (chunk, module) => { chunk, module }
     -- A chunk binding names its module for authored `chunk:` import entries.
-    let outDir ← out.mapM fun dir => IO.ofExcept (outputDirectory dir)
+    let destination ← resolveDestination trial authoredInput.parsed
     let renameMembers := flagged.renames.getD false
     let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
-    let run {checking : Bool} (action : AuthoredMode checking) :
+    let run {checking : Bool} (action : AuthoredMode checking) (destination : OutputDestination checking) :
         IO (AuthoredResult guarantees.toCheckContext checking) :=
-      match action with
-      | .publish => IO.FS.withTempDir fun work =>
-        runAuthored host source (.publish (outDir.getD work) work) tree chunkModules standIns
-          flagged.maxImportDepth renameMembers progress guarantees .publish
-      | .trial cache => runAuthored host source .check tree chunkModules standIns
+      match action, destination with
+      | .publish, .publish outDir => IO.FS.withTempDir fun work =>
+          runAuthored host source (.publish outDir work) tree chunkModules standIns
+            flagged.maxImportDepth renameMembers progress guarantees .publish
+      | .trial cache, .check => runAuthored host source .check tree chunkModules standIns
         flagged.maxImportDepth renameMembers progress guarantees (.trial cache)
-      | .selectors cache => runAuthored host source .check tree chunkModules standIns
+      | .selectors cache, .check => runAuthored host source .check tree chunkModules standIns
         flagged.maxImportDepth renameMembers progress guarantees (.selectors cache)
-    let done ← run mode
+    let done ← run mode destination
     return ← completed done
   catch e =>
     if (← progress.get).refusal.isNone then
@@ -185,7 +212,8 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
 host at startup; a command-line trial derives them from the authored spec. -/
 def runTrial (flagged : Flags) (request : TrialRequest) (cache : IO.Ref (Option TrialInput))
     (origin : TrialOrigin := .commandLine) (proposalIndex : Option Nat := none) : IO TrialResult := do
-  runOne flagged (.ok (request, none)) (.trial cache) proposalIndex origin
+  runOne flagged (.ok (ParsedRun.trial request) : Except String (ParsedRun true))
+    (.trial cache) proposalIndex origin
 
 def runCli (flagged : Flags) (args : List String) (mode : AuthoredMode trial)
     (index : Option Nat := none) : IO (RunResult trial) := do

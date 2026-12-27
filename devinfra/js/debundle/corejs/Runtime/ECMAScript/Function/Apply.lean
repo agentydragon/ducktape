@@ -40,7 +40,7 @@ def readArguments (args : Arguments) : Next :=
 
 /-- The world supplies the callable identities it recognizes in its own state.
 A modeled handle can be classified with the evaluator's non-observable typeof request. -/
-def start (hostCallable : String → Bool) (target thisArg arrayLike : WVal) : Next :=
+def start (hostCallable : HostIdentity → Bool) (target thisArg arrayLike : WVal) : Next :=
   let args : Arguments := ⟨target, thisArg, arrayLike⟩
   match target with
   | .handle _ => (.prim .valueTypeof [target], some (.callable args))

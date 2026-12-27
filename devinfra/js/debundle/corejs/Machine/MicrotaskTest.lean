@@ -18,14 +18,14 @@ private def closure (env : Env) (body : List Stmt) : M window Val := do
 A reaction already waiting must settle its promise before either copy runs. -/
 private def prepare : M window (Val × Val × Addr) := do
   let invoke := Machine.call 256
-  let queue := Val.host WebName.queueMicrotask
+  let queue := Val.host (.embedder WebName.queueMicrotask)
   let nested ← closure { vars := [], this := .undef } [.throw (.num 8)]
   let enqueue ← newCell ⟨some queue, false⟩
   let captured ← newCell ⟨some nested, false⟩
   let env : Env := { vars := [("enqueue", enqueue), ("nested", captured)], this := .undef }
   let add := Stmt.expr (.call (.var "enqueue") [.var "nested"])
   let first ← closure env [add, add, .throw (.num 7)]
-  let .undef ← invoke queue (.host "window") [first] | unknown "wrong queueMicrotask result"
+  let .undef ← invoke queue (.host (.embedder "window")) [first] | unknown "wrong queueMicrotask result"
   let source ← invoke (.host Promise.resolve) (.host Promise.identity) [.num 5]
   let .obj derived ← invoke (.host Promise.prototypeThen) source [] | unknown "missing derived promise"
   pure (first, nested, derived)

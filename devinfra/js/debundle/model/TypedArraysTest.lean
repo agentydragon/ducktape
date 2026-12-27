@@ -7,9 +7,9 @@ public section
 open CoreJS
 
 private def newView (memory : TypedArrays.Memory) (kind : IntegerViewKind) (args : List WVal) :
-    Except String (String × TypedArrays.Memory) := do
+    Except String (HostIdentity × TypedArrays.Memory) := do
   let some (request, memory) :=
-    TypedArrays.talk (.host kind.identity.handle (.handle 0) args true) memory
+    TypedArrays.talk (.host (.intrinsic kind.identity) (.handle 0) args true) memory
     | throw s!"{kind.name} constructor was not modeled"
   match request with
   | .newIntegerView _ identity _ _ => pure (identity, memory)
@@ -19,21 +19,21 @@ private def newView (memory : TypedArrays.Memory) (kind : IntegerViewKind) (args
   | _ => throw s!"{kind.name} returned an unexpected request"
 
 private def showHostValue : HostValue → String
-  | .identity name => name
+  | .identity name => toString name
   | .number bits => Num.toString (Float.ofBits bits)
   | .undef => "undefined"
 
-private def readText (memory : TypedArrays.Memory) (receiver key : String) : Except String String := do
+private def readText (memory : TypedArrays.Memory) (receiver : HostIdentity) (key : String) : Except String String := do
   let some value := TypedArrays.read memory receiver key
     | throw s!"unsupported typed-array read {receiver}.{key}"
   pure (showHostValue value)
 
-private def readIdentity (memory : TypedArrays.Memory) (receiver key : String) : Except String String := do
+private def readIdentity (memory : TypedArrays.Memory) (receiver : HostIdentity) (key : String) : Except String HostIdentity := do
   let some (.identity identity) := TypedArrays.read memory receiver key
     | throw s!"expected identity at {receiver}.{key}"
   pure identity
 
-private def write (memory : TypedArrays.Memory) (receiver key : String) (value : Primitive) :
+private def write (memory : TypedArrays.Memory) (receiver : HostIdentity) (key : String) (value : Primitive) :
     Except String TypedArrays.Memory := do
   let some (result, memory) := TypedArrays.write receiver key value memory
     | throw s!"unsupported typed-array write {receiver}[{key}]"
@@ -46,14 +46,14 @@ private def write (memory : TypedArrays.Memory) (receiver key : String) (value :
   | .ret _ => throw "typed-array write returned an unexpected value"
 
 private def rangeError (memory : TypedArrays.Memory) (kind : IntegerViewKind) (args : List WVal) : Bool :=
-  match TypedArrays.talk (.host kind.identity.handle (.handle 0) args true) memory with
+  match TypedArrays.talk (.host (.intrinsic kind.identity) (.handle 0) args true) memory with
   | some (.throw (.error .range _), _) => true
   | _ => false
 
 private def copyArray : Except String String := do
   let memory : TypedArrays.Memory := { littleEndian := true }
   let some (.numericArray (.handle 0), pending) :=
-    TypedArrays.talk (.host IntegerViewKind.int32.identity.handle (.handle 1) [.handle 0] true) memory
+    TypedArrays.talk (.host (.intrinsic IntegerViewKind.int32.identity) (.handle 1) [.handle 0] true) memory
     | throw "typed-array array constructor did not request its numeric snapshot"
   let input : List Float := [-1.9, 2147483648, 4294967297, 0.0 / 0.0, 1.0 / 0.0]
   let some (.newIntegerView _ identity _ _, memory) := TypedArrays.talk (.numbers input) pending
@@ -137,8 +137,8 @@ private def aliasAndBounds : Except String (List String) := do
   let outOfBounds := rangeError memory .int32 [.host buffer, .prim (.num 4), .prim (.num 2)]
   let misaligned := rangeError memory .uint16 [.host buffer, .prim (.num 1)]
   let beyondEnd := rangeError memory .uint32 [.host buffer, .prim (.num 9)]
-  let unsupportedRead := (TypedArrays.read memory "ordinary object" "0").isNone
-  let unsupportedWrite := (TypedArrays.write "ordinary object" "0" (.num 1) memory).isNone
+  let unsupportedRead := (TypedArrays.read memory (.embedder "ordinary object") "0").isNone
+  let unsupportedWrite := (TypedArrays.write (.embedder "ordinary object") "0" (.num 1) memory).isNone
   lines := lines ++ [s!"bounds:{← before}:{← after}:{outOfBounds}:{misaligned}:{beyondEnd}",
     s!"unsupported:{unsupportedRead}:{unsupportedWrite}:{(IntegerViewKind.ofName? "Uint8ClampedArray").isNone}"]
   pure lines
@@ -176,7 +176,7 @@ def main : IO Unit := do
   checkAllocationBudget
   for kind in IntegerViewKind.all do
     for construct in [false, true] do
-      unless (TypedArrays.talk (.host kind.name (.handle 0) [] construct) {littleEndian := true}).isNone do
+      unless (TypedArrays.talk (.host (.embedder kind.name) (.handle 0) [] construct) {littleEndian := true}).isNone do
         throw (IO.userError s!"the plain binding name {kind.name} reached native dispatch")
   let lines ← match copyArray with
     | .ok line => pure [line]

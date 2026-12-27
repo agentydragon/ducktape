@@ -19,10 +19,12 @@ attribute [local cbv_eval] List.mergeSort_singleton List.mergeSort_pair String.i
 private def envX : Env := ⟨[("x", ⟨1, 0⟩)], .undef, none⟩
 
 private def small : CheckedLink terminalSparse World.probe [] :=
-  ⟨[(⟨"main.mjs", [], [(0, .varDecl "x")], [("x", "x")]⟩, envX)], terminalState 1, by cbv⟩
+  ⟨[(⟨"main.mjs", [], [(0, .varDecl "x")],
+    [{ publicName := "x", localName := "x" }]⟩, envX)], terminalState 1, by cbv⟩
 
 private def padded : CheckedLink terminalPadded World.probe [] :=
-  ⟨[(⟨"main.mjs", [], [(0, .varDecl "x"), (1, .block [])], [("x", "x")]⟩, envX)], terminalState 2, by cbv⟩
+  ⟨[(⟨"main.mjs", [], [(0, .varDecl "x"), (1, .block [])],
+    [{ publicName := "x", localName := "x" }]⟩, envX)], terminalState 2, by cbv⟩
 
 private theorem finish {p : Program} {w : World} (link : CheckedLink p w []) (n : Nat) {t : State w}
     (run : Machine.runUnits n (unitsOf link.linked) link.ready = .ok () t)
@@ -140,7 +142,8 @@ private def fRow : Stmt := .funDecl (.mk (.fixed "f") .arrow false [] [.ret (.va
 private def envF : Env := ⟨[("f", ⟨1, 0⟩)], .undef, none⟩
 
 private def functionLink (pad : Bool) : CheckedLink (hoisted pad) World.probe [] :=
-  ⟨[(⟨"main.mjs", [], if pad then [(0, fRow), (1, .block [])] else [(0, fRow)], [("f", "f")]⟩, envF)],
+  ⟨[(⟨"main.mjs", [], if pad then [(0, fRow), (1, .block [])] else [(0, fRow)],
+    [{ publicName := "f", localName := "f" }]⟩, envF)],
     afterLink (hoisted pad), by cases pad <;> cbv⟩
 
 private theorem runFunction (pad : Bool) :

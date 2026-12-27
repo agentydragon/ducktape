@@ -47,7 +47,7 @@ def plainLogical (op : LogOp) : Val → Bool
   | _ => true
 
 private theorem logical_local {op : LogOp} {v : Val} (ok : plainLogical op v = true)
-    (f g : String → Option HostObjectIdentity) : shortCircuits op v f = shortCircuits op v g := by
+    (f g : HostIdentity → Option HostObjectIdentity) : shortCircuits op v f = shortCircuits op v g := by
   cases v with
   | host name =>
     cases op with

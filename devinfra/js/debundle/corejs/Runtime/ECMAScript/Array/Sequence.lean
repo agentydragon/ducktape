@@ -36,7 +36,7 @@ def reverseFrom (receiver : WVal) (length index : Nat) : Next :=
     (.has (propertyName (toString index)) receiver, some (.reverseHasLower receiver length index))
   else (.done receiver, none)
 
-def start (name : String) (receiver : WVal) (args : List WVal) : Option Next := do
+def start (name : HostIdentity) (receiver : WVal) (args : List WVal) : Option Next := do
   let method : Method ← match name with
     | IntrinsicName.arrayPrototypeReverse => some .reverse
     | IntrinsicName.arrayPrototypeJoin => some (.join (args.headD (.prim .undef)))

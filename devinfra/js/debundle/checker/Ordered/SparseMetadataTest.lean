@@ -31,13 +31,15 @@ def printX : Nat × Stmt :=
   (2, .expr (.prim .log [.var "x"]))
 
 def sourceModule : Module :=
-  ⟨"main.mjs", [], [declaration, printX], [("visible", "x")]⟩
+  ⟨"main.mjs", [], [declaration, printX], [{ publicName := "visible", localName := "x" }]⟩
 
 def chunk : Module :=
-  ⟨"chunk.mjs", [], [declaration], [("x", "x")]⟩
+  ⟨"chunk.mjs", [], [declaration], [{ publicName := "x", localName := "x" }]⟩
 
 def entry : Module :=
-  ⟨"main.mjs", [⟨"chunk.mjs", [("x", "x"), ("x", "alias")]⟩], [printX], [("visible", "x")]⟩
+  ⟨"main.mjs", [⟨"chunk.mjs", [
+    { imported := "x", localName := "x" }, { imported := "x", localName := "alias" }]⟩], [printX],
+    [{ publicName := "visible", localName := "x" }]⟩
 
 def source : Program :=
   ⟨"main.mjs", [sourceModule]⟩
@@ -107,10 +109,11 @@ def output (r : Res World.probe Unit) : Array String :=
 /-- A terminal metadata ordinal is omitted from the sparse body. The padded
 variant instead executes an empty block at that ordinal. -/
 def terminalSparse : Program :=
-  ⟨"main.mjs", [⟨"main.mjs", [], [(0, .varDecl "x")], [("x", "x")]⟩]⟩
+  ⟨"main.mjs", [⟨"main.mjs", [], [(0, .varDecl "x")], [{ publicName := "x", localName := "x" }]⟩]⟩
 
 def terminalPadded : Program :=
-  ⟨"main.mjs", [⟨"main.mjs", [], [(0, .varDecl "x"), (1, .block [])], [("x", "x")]⟩]⟩
+  ⟨"main.mjs", [⟨"main.mjs", [], [(0, .varDecl "x"), (1, .block [])],
+    [{ publicName := "x", localName := "x" }]⟩]⟩
 
 def terminalState (regions : Nat) : State World.probe :=
   { initialState World.probe regions [] with
@@ -120,7 +123,8 @@ def terminalState (regions : Nat) : State World.probe :=
 def hoisted (padded : Bool) : Program :=
   let f := Stmt.funDecl (.mk (.fixed "f") .arrow false [] [.ret (.var "f")])
   ⟨"main.mjs",
-    [⟨"main.mjs", [], if padded then [(0, f), (1, .block [])] else [(0, f)], [("f", "f")]⟩]⟩
+    [⟨"main.mjs", [], if padded then [(0, f), (1, .block [])] else [(0, f)],
+      [{ publicName := "f", localName := "f" }]⟩]⟩
 
 def hoistedShape (r : Res World.probe Unit) : Option (Nat × Nat × Nat × Option Addr) := do
   let .ok () s := r | none

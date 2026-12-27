@@ -30,7 +30,7 @@ def referenceWorld (promises : List HostPromise) (errorRealm : Option ErrorRealm
   let realm := ECMAScriptStartup.world {errorRealm} (allowCompilation && isolated)
   if !isolated then realm else
     { realm with
-      hostObject := fun name => if name == "globalThis" then some { identity := name } else realm.hostObject name
+      hostObject := fun name => if name == .embedder "globalThis" then some { identity := name } else realm.hostObject name
       absentRootKeys := HostPromise.globalAbsentRootKeys promises ++ realm.absentRootKeys }
 
 inductive Stop where
@@ -241,7 +241,7 @@ theorem ReferenceRun.covered_iff {p} (link : CheckedLink p World.probe []) (ps :
 private def unansweredRefJson : HostRef → Lean.Json
   | .binding name => .mkObj [("kind", .str "binding"), ("name", .str name)]
   | .property receiver key =>
-    .mkObj [("kind", .str "property"), ("receiver", .str receiver), ("key", .str key)]
+    .mkObj [("kind", .str "property"), ("receiver", .str (toString receiver)), ("key", .str key)]
   | .importMeta key => .mkObj [("kind", .str "import_meta"), ("key", .str key)]
 
 /-- Location in the input, independent of the unit's position in the linked schedule. -/

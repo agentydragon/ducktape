@@ -28,18 +28,11 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 
 ## A. Vocabulary
 
-- [ ] **A1. Host.** Distinguish ECMAScript intrinsics from embedder values in `Val.host` diagnostics and dispatch (B1).
 - [ ] **A2. Promise.** Name [`HostPromise`](../corejs/HostContract/Promise.lean) assumptions so readers can distinguish them from JavaScript promises. Account for CLI spellings.
 - [ ] **A3. Unknown.** Distinguish a model gap, a declined world request and an absent binding. Test each through the verdict, including the difference between a missing name and an unanswered lookup.
 
 ## B. CoreJS and ECMAScript
 
-- [ ] **B1. Intrinsics.** Give a built-in a typed identity and a realm object. Test that lookup, replacement and invocation see the same object before removing string dispatch.
-      `Val.host` still represents both intrinsics (`%Object.create%`) and embedder objects as strings.
-      [Coercion](../corejs/Runtime/Coercion.lean) and [dispatch](../corejs/Runtime/Dispatch.lean) inspect the names,
-      so a mistyped intrinsic can fall through to a world call. Use [`IntrinsicIdentity`](../corejs/Value/IntrinsicName.lean)
-      to distinguish intrinsics from embedder objects. The checker already represents its
-      [unknown values](../checker/Footprint/Symbol.lean) separately.
 - [ ] **B3. Errors.** Extend [allocated error identities](../model/README.md#error-identities)
       to the remaining engine throws. Model live realm prototypes and host-defined
       messages via world observations by site and operand spelling. Test catch, mutation, rethrow,

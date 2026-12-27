@@ -50,6 +50,13 @@ step bound does not change its result. State the rule of a new operation with
 admitted by the model. To let the checker follow a new kind of statement, extend the
 [interpreter](../checker/Footprint/Interpreter.lean) and return a summary with its proof. The comparison needs no change.
 
+[Host modules](../cli/README.md#host-modules) have no JavaScript source. After discovering all the
+importers, [graph input](../checker/Graph/Input.lean) builds the [world operation and export cells](../corejs/Modules/HostModule.lean)
+directly. The graph name and ordered export table identify the input for selector receipts.
+Two model-only rows let site checks count that operation and its export table in the same
+graph as the files. Readback reconstructs the operation from the public names and checks the rows
+against their original module path and graph ordinals before comparing the programs.
+
 ## Changing module boundaries
 
 Put a test in `FooTest.lean` beside `Foo.lean`, and tests of whole applications in [integration](../integration/). Keep

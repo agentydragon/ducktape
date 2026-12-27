@@ -1482,6 +1482,7 @@ py_library(
 py_library(
     name = "crossplane",
     srcs = ["crossplane.py"],
+    visibility = ["//cluster/cdk8s/home_assistant:__pkg__"],
     deps = [
         ":flux",
         ":helm",
@@ -1886,7 +1887,9 @@ py_library(
         "//cluster/cdk8s/home_assistant:app",
         "//cluster/cdk8s/home_assistant:backup",
         "//cluster/cdk8s/home_assistant:db",
+        "//cluster/cdk8s/home_assistant:installation",
         "//cluster/cdk8s/home_assistant:namespace",
+        "//cluster/cdk8s/home_assistant:provider",
         "//cluster/cdk8s/inference:app",
         "//cluster/cdk8s/infra_drift:drift_watch",
         "//cluster/cdk8s/kubevirt:app",

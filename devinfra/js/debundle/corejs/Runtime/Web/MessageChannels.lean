@@ -35,12 +35,12 @@ def index? (stem name : String) : Option Nat := do
 
 def identity? (name : String) : Option HostObjectIdentity := do
   guard ((index? channelPrefix name).isSome || (index? portPrefix name).isSome)
-  return { identity := name }
+  return { identity := .embedder name }
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
-  | .host WebName.messageChannel (.host WebName.messageChannel) [] true =>
-    some (.done (.host s!"{channelPrefix}{count state}"), { ports := (state.ports.push {}).push {} })
+  | .host (.embedder WebName.messageChannel) (.host (.embedder WebName.messageChannel)) [] true =>
+    some (.done (.host (.embedder s!"{channelPrefix}{count state}")), { ports := (state.ports.push {}).push {} })
   | _ => none
 
 def portRef (state : State) (owner key : String) : Option HostValue := do
@@ -51,7 +51,7 @@ def portRef (state : State) (owner key : String) : Option HostValue := do
     | _ => none
   let index := 2 * channel + offset
   guard (index < state.ports.size)
-  return .identity s!"{portPrefix}{index}"
+  return .identity (.embedder s!"{portPrefix}{index}")
 
 def onmessagePort (state : State) (owner key : String) : Option (Nat × Port) := do
   guard (key == "onmessage")

@@ -22,12 +22,11 @@ structure Selection where
 
 def selection (move : MoveOperation) : Selection := ⟨move.source, move.target, move.units⟩
 
-/-- Replay only ownership. Each source starts with a disjoint range of original
-top-level ordinals, including the gaps for imports and export lists. The target
-module inherits that range; the selected statements keep their original ordinals.
-Neither a planned split nor any output module is an input to this replay. -/
-private def replaySelections (source : Program) (widths : List Nat) (moves : List Selection) :
-    Except String (List UnitPlacement) := do
+private structure SourceIndex where
+  ranges : Std.HashMap String (Nat × Nat)
+  owners : Std.HashMap Nat String
+
+private def indexSources (source : Program) (widths : List Nat) : Except String SourceIndex := do
   unless source.modules.length == widths.length do
     throw "placement: missing source module widths"
   let mut ranges : Std.HashMap String (Nat × Nat) := {}
@@ -41,6 +40,23 @@ private def replaySelections (source : Program) (widths : List Nat) (moves : Lis
         throw s!"placement: invalid original unit {id} in {m.name}"
       owners := owners.insert id m.name
     base := base + width
+  return { ranges, owners }
+
+/-- Check the input namespace and unit identities before installing templates. -/
+def checkSources (source : Program) (widths : List Nat) : Except String Unit := do
+  unless source.modules.all (fun m => SplitPlan.graphModuleName m.name) do
+    throw "placement: expected only file and host modules before template installation"
+  let _ ← indexSources source widths
+
+/-- Replay only ownership. Each source starts with a disjoint range of original
+top-level ordinals, including the gaps for imports and export lists. The target
+module inherits that range; the selected statements keep their original ordinals.
+Neither a planned split nor any output module is an input to this replay. -/
+private def replaySelections (source : Program) (widths : List Nat) (moves : List Selection) :
+    Except String (List UnitPlacement) := do
+  let index ← indexSources source widths
+  let mut ranges := index.ranges
+  let mut owners := index.owners
   for move in moves do
     let some (start, width) := ranges[move.source]? |
       throw s!"placement: unknown source {move.source}"

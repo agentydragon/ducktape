@@ -8,10 +8,10 @@ public import CoreJS.Value.ObjectModel
 
 namespace CoreJS
 
-@[match_pattern] abbrev Error.identity : String := "%Error%"
-@[match_pattern] abbrev Error.prototypeHandle : String := "%Error.prototype%"
-@[match_pattern] abbrev Error.prototypeToStringHandle : String := "%Error.prototype.toString%"
-@[match_pattern] abbrev Error.isErrorHandle : String := "Error.isError"
+@[match_pattern] abbrev Error.identity : HostIdentity := .intrinsic .«%Error%»
+@[match_pattern] abbrev Error.prototypeHandle : HostIdentity := .intrinsic .«%Error.prototype%»
+@[match_pattern] abbrev Error.prototypeToStringHandle : HostIdentity := .intrinsic .«%Error.prototype.toString%»
+@[match_pattern] abbrev Error.isErrorHandle : HostIdentity := .embedder "Error.isError"
 
 /-- NativeError constructors observed in the startup realm.
 [NativeError object structure](https://tc39.es/ecma262/#sec-nativeerror-object-structure). -/
@@ -31,7 +31,10 @@ def NativeErrorKind.opaqueKind : NativeErrorKind → ErrorKind
   | .type => .type
   | .reference => .reference
 
-def NativeErrorKind.identity (kind : NativeErrorKind) : String := IntrinsicName.ofPath kind.name
+def NativeErrorKind.identity : NativeErrorKind → HostIdentity
+  | .range => .intrinsic .«%RangeError%»
+  | .type => .intrinsic .«%TypeError%»
+  | .reference => .intrinsic .«%ReferenceError%»
 
 /-- The standard own properties of %Error.prototype%, with its realm-specific
 parent and constructor supplied by the caller. -/
@@ -41,7 +44,7 @@ def errorPrototypeFor (objectPrototype : Addr) (constructor : Val) : Obj :=
       [("constructor", .data constructor true false true),
         ("name", .data (.str "Error") true false true),
         ("message", .data (.str "") true false true),
-        intrinsicLink "toString" ⟨Error.prototypeToStringHandle⟩] }
+        intrinsicLink "toString" Error.prototypeToStringHandle] }
 
 /-- The standard own properties of %Error%, with its realm-specific parent and
 prototype supplied by the caller. The startup world handles calls. -/

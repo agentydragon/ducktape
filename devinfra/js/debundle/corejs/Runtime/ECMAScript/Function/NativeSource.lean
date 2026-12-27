@@ -23,7 +23,7 @@ inductive Receiver where
   | create
   deriving DecidableEq
 
-def Receiver.identity : Receiver → String
+def Receiver.identity : Receiver → HostIdentity
   | .hasOwnProperty => IntrinsicName.objectHasOwnProperty
   | .object => IntrinsicName.object
   | .weakMap => CollectionKind.weakMap.identity
@@ -61,7 +61,7 @@ def world (base : World) (observed : List Receiver) : World :=
 
 /-- Attach the measured own descriptor presence and direct prototype link
 only to the named ordinary object. Preserve any independent builtin fact. -/
-def withFunctionTag (base : World) (receiver : String) (own : Bool) (builtin : Bool := false) : World :=
+def withFunctionTag (base : World) (receiver : HostIdentity) (own : Bool) (builtin : Bool := false) : World :=
   { base with hostObject := fun name =>
       (base.hostObject name).map fun obj =>
         if name == receiver && obj.identity == name && !obj.htmlDda then
@@ -69,7 +69,7 @@ def withFunctionTag (base : World) (receiver : String) (own : Bool) (builtin : B
         else obj }
 
 /-- Installing the observation never creates a host object or reclassifies an alias. -/
-theorem withFunctionTag_changed {base : World} {name receiver : String} {own builtin : Bool}
+theorem withFunctionTag_changed {base : World} {name receiver : HostIdentity} {own builtin : Bool}
     (changed : (withFunctionTag base receiver own builtin).hostObject name ≠ base.hostObject name) :
     name = receiver ∧ ∃ obj, base.hostObject name = some obj ∧
       obj.identity = name ∧ obj.htmlDda = false ∧
@@ -90,7 +90,7 @@ theorem withFunctionTag_changed {base : World} {name receiver : String} {own bui
 def withWeakMapTag (base : World) (builtin : Bool := false) : World :=
   withFunctionTag base CollectionKind.weakMap.identity false builtin
 
-theorem withWeakMapTag_changed {base : World} {name : String} {builtin : Bool}
+theorem withWeakMapTag_changed {base : World} {name : HostIdentity} {builtin : Bool}
     (changed : (withWeakMapTag base builtin).hostObject name ≠ base.hostObject name) :
     name = CollectionKind.weakMap.identity ∧ ∃ obj, base.hostObject name = some obj ∧
       obj.identity = name ∧ obj.htmlDda = false ∧

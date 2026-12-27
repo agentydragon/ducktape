@@ -8,14 +8,14 @@ public import CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 namespace CoreJS
 
-@[match_pattern] abbrev Array.isArrayHandle : String := "%Array.isArray%"
-@[match_pattern] abbrev Array.prototypeHandle : String := "%Array.prototype%"
+@[match_pattern] abbrev Array.isArrayHandle : HostIdentity := .intrinsic .«%Array.isArray%»
+@[match_pattern] abbrev Array.prototypeHandle : HostIdentity := .intrinsic .«%Array.prototype%»
 
-def Array.prototypeAtHandle : String := "%Array.prototype.at%"
+def Array.prototypeAtHandle : HostIdentity := .intrinsic .«%Array.prototype.at%»
 
 def arrayPrototype : Obj :=
   { proto := some objectProto, kind := .array,
-    props := ("length", .data (.num 0) true false false) :: SpecRealm.properties Array.prototypeHandle }
+    props := ("length", .data (.num 0) true false false) :: SpecRealm.properties (toString Array.prototypeHandle) }
 
 /-- The spec-owned Array Iterator next function, reached through the
 spec-materialized `%ArrayIteratorPrototype%` object. -/

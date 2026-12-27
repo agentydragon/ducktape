@@ -69,7 +69,7 @@ def main : IO Unit := do
   unless (completed.objAt ref).bind Obj.promise == some (.fulfilled (.obj objectProto)) do
     throw (IO.userError "lost object fulfillment identity")
   let .unknown (.model "async resolution of an opaque value requires thenable semantics") _ :=
-    AsyncPrefix.invoke Machine.call objectProto (fun _ _ => pure (some (.host "opaque"))) 32
+    AsyncPrefix.invoke Machine.call objectProto (fun _ _ => pure (some (.host (.embedder "opaque")))) 32
       state | throw (IO.userError "opaque resolution was settled")
   IO.println observed.compress
 

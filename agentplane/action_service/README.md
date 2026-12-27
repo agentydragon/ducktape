@@ -588,11 +588,9 @@ CNPG cluster `postgres` (`cluster/k8s/agentplane-staging/agentplane-staging.k8s.
 separate from the integration app's database. Schema versions, adoption and rollback:
 [SPEC.md § Durable storage](SPEC.md#durable-storage).
 
-Goose enqueues `thread_results` for the [background runner](../postgres/background/README.md).
-Deploy only after all Threads writers use binary replies. Each batch rechecks the JSON response
-against its binary replay while holding the execution row lock. A mismatch rolls back the batch;
-check `last_error`, `rows_done`, and `pass_skipped` in `action_service_background_migration`.
-Once `finished_at` is set, no `threads` execution keeps a JSON `result`. Other groups can still have JSON results.
+Goose 30 retires the Threads result backfill. Threads executions use binary replies;
+other groups can still have JSON results. See the [upgrade instructions](../postgres/background/README.md#squashes)
+for databases that predate the cutover.
 
 ### Service certificate admission
 

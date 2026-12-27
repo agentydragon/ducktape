@@ -18,7 +18,7 @@ import {
 } from "@mantine/core";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, type ReactNode, type JSX, useCallback, useState, useEffect, useRef } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
 import { VirtualizedHistory } from "../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../thread_service/api/threads_pb";
@@ -371,6 +371,7 @@ function ThreadActions({
 
 export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
   const location = useLocation();
+  const navigate = useNavigate();
   const compact = !!onNavigate;
   const [waitingSince] = useState(() => streamRegistry.now());
   const inventory = useThreadInventory();
@@ -469,11 +470,12 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   const rows = (
     <>
       {items.map(({ thread, preview }) => {
+        const path = "/threads/" + encodeURIComponent(thread.threadId);
         const [leading, ...more] = indicators(thread);
         const at = thread.lastActivityAt ?? thread.createdAt;
         const activity = at && (
           <Text component="span" size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-            <TimeAgo value={timestampDate(at)} />
+            <TimeAgo value={timestampDate(at)} showDirection={false} />
           </Text>
         );
         const progress = <ReadProgress id={thread.threadId} />;
@@ -497,34 +499,37 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         return compact ? (
           <div key={thread.threadId}>
             <div
-              className={
-                "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
-              }
+              className={"agentplane-thread-list-row" + (location.pathname === path ? " current" : "")}
+              onClick={({ target, currentTarget }) => {
+                // Leave the link, buttons and portaled confirmation dialog to their own handlers.
+                if (!(target instanceof Element) || !currentTarget.contains(target) || target.closest("a, button"))
+                  return;
+                onNavigate();
+                void navigate(path);
+              }}
             >
-              <div className="authored-thread-link" style={{ flex: 1, minWidth: 0 }}>
-                {leading}
-                <Anchor
-                  component={Link}
-                  className="agentplane-thread-list-row-text"
-                  to={"/threads/" + encodeURIComponent(thread.threadId)}
-                  onClick={onNavigate}
-                  c="inherit"
-                  size="xs"
-                  underline="never"
-                >
-                  <Group wrap="nowrap" gap="xs" w="100%">
-                    <span className="agentplane-thread-list-row-name">{rowName}</span>
-                    {closed}
-                    {progress}
-                    {activity}
-                  </Group>
-                  <ReadFailure id={thread.threadId} />
-                  <Text component="div" c="dimmed" w="100%">
-                    <Markdown singleLine size="xs" source={preview} />
-                  </Text>
-                </Anchor>
-                {more}
-              </div>
+              {leading}
+              <Anchor
+                component={Link}
+                className="agentplane-thread-list-row-text"
+                to={path}
+                onClick={onNavigate}
+                c="inherit"
+                size="xs"
+                underline="never"
+              >
+                <Group wrap="nowrap" gap="xs" w="100%">
+                  <span className="agentplane-thread-list-row-name">{rowName}</span>
+                  {closed}
+                  {progress}
+                  {activity}
+                </Group>
+                <ReadFailure id={thread.threadId} />
+                <Text component="div" c="dimmed" w="100%">
+                  <Markdown singleLine size="xs" source={preview} />
+                </Text>
+              </Anchor>
+              {more}
               {actions}
             </div>
             <LifecycleFailure id={thread.threadId} />
@@ -533,7 +538,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           <Paper className="authored-thread-row" key={thread.threadId} p="md" withBorder>
             <Group gap="xs">
               {leading}
-              <Anchor component={Link} to={"/threads/" + thread.threadId}>
+              <Anchor component={Link} to={path}>
                 {rowName}
               </Anchor>
               {closed}
