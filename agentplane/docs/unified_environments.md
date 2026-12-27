@@ -102,7 +102,7 @@ message Compute {
   string image = 2;                  // repository@sha256:digest
   uint32 cpu_millis = 3;
   uint64 memory_bytes = 4;
-  uint64 scratch_bytes = 5;
+  uint64 temporary_disk_bytes = 5;
   repeated string native_harnesses = 6;  // subset of the reviewed image's capabilities
   optional bool executor = 7;
 }
@@ -112,11 +112,11 @@ message CreateEnvironmentRequest {
   optional bool wake_on_send = 10;
   repeated string inbox_tags = 12;
   string acting_identity_uid = 17;
-  message Scratch {}
+  message EphemeralWorkspace {}
   message NoHarnessStore {}
   oneof workspace {
     string workspace_volume_uid = 18;
-    Scratch scratch = 23;
+    EphemeralWorkspace ephemeral_workspace = 23;
   }
   oneof native_storage {
     string harness_store_uid = 19;
@@ -137,7 +137,7 @@ message EnvironmentDescriptor {
   Compute compute = 36;
   oneof workspace {
     string workspace_volume_uid = 37;
-    CreateEnvironmentRequest.Scratch scratch = 41;
+    CreateEnvironmentRequest.EphemeralWorkspace ephemeral_workspace = 41;
   }
   oneof native_storage {
     string harness_store_uid = 42;
@@ -147,7 +147,7 @@ message EnvironmentDescriptor {
   repeated string supported_operations = 45;
   optional string resume_token = 46;
   string control_token = 38;
-  string execution_token = 39;
+  string execution_revision = 39;
   repeated string ready_operations = 40;
 }
 message WatchEnvironmentRequest { string environment_uid = 3; }
@@ -162,7 +162,7 @@ message DeleteEnvironmentResponse {}
 message CommandRef { string environment_uid = 1; string command_id = 2; }
 message StartCommandRequest {
   CommandRef target = 1;             // caller UUID for one process
-  string execution_token = 2;
+  string expected_execution_revision = 2;
   repeated string argv = 3;
   string cwd = 4;                    // absolute file URI
   uint32 timeout_seconds = 5;
@@ -328,27 +328,37 @@ The v2 handler never consults the legacy defaults flag.
    pending and retained bytes against quota. Record provisioning intent before creating the
    PVC. On a lost response, retry the exact request. Only the recorded provisioning ID can
    recover an unpinned claim. A missing or replaced pinned claim blocks use.
-2. Wait for a pinned PVC UID. Allow Pending claims with delayed binding, since waiting for
-   Bound before scheduling their first consumer can deadlock. Check the
+2. Call `CreateEnvironment` as soon as the Volume UIDs are available. The caller
+   need not watch Volumes or wait for Kubernetes. Accept provisioning Volumes, reject
+   failed or deleting ones and check the
    [attachment matrix](../controlplane/environments/docs/sandbox_storage.md#roles-layouts-and-attachments).
    HarnessStore uses a directory tree at `/state`. Pod workspaces use a directory tree.
-   A VM disk workspace needs a matching supported disk layout and guest. Respect actual
-   guest support even when a schema admits more. Verify topology for both claims.
+   A VM disk workspace needs a supported disk layout and guest.
 3. In one Environments transaction insert the create receipt and record, charge compute
-   quota and [reserve](../controlplane/environments/internal/recordstore/volumes.go) both
-   exact Volume UIDs exclusively. Lock in UID order. Check purpose, distinctness, pinned
+   quota and [reserve](../controlplane/environments/internal/recordstore/volumes.go) the
+   requested Volume UIDs exclusively. Lock in UID order. Check purpose, distinctness, pinned
    identity, data access and deletion state. Racing creates get one winner. A conflict on
-   the second slot releases the first reservation. Revalidate PVC identity before mount.
+   the second slot releases the first reservation. Return the Environment UID on acceptance.
    Database and Kubernetes writes cannot commit together. Preserve the
    [Identity claim protocol](adr_identities.md#the-record-and-its-declaration). Register a
    claim before committing the binding and reconcile any claim left by an interrupted create.
-4. The controller creates the workload, verifies its credential and publishes a serving
+4. Report storage progress and failures on `WatchEnvironment`. The controller waits
+   for each PVC UID to be pinned, rechecks its identity and topology before use and
+   blocks startup on any mismatch. A pinned Pending claim can be used for scheduling:
+   waiting for Bound before creating the first consumer can deadlock delayed binding.
+5. The controller creates the workload, verifies its credential and publishes a serving
    assignment only for a ready matching Runtime. A failed pull, unschedulable combination
    or unavailable issuer leaves the same UID and reservations visible with a reason.
    Repair the dependency or explicitly stop and delete the Environment. Report unused
    Volumes after partial creation. Never compensate by automatically deleting their data.
 
-Selecting scratch means bounded temporary storage. Selecting no HarnessStore means no native Session persistence,
+`compute.temporary_disk_bytes` limits temporary files for this run, including build
+intermediates. Choose `ephemeral_workspace = {}` to put the workspace within that
+budget, or `workspace_volume_uid = W` for retained files with W’s own capacity.
+An 8 GiB temporary limit still applies to temporary files with a 20 GiB Workspace.
+Suspension loses temporary files in either case.
+
+Selecting no HarnessStore means no native Session persistence,
 journal or seal. Require a HarnessStore for requested native harnesses. Preserve the option
 of a retained Workspace alone for builds. Keep attachments immutable for the first release.
 There is no Runtime PVC, Firecracker backend or [run-once launch script](adr_environment_bootstrap.md).
@@ -418,13 +428,17 @@ handles. Process handles survive a bounded disconnect, but backend restart loses
 An Executor request ID only correlates evidence. A unary deadline stops waiting and can leave
 the process running. Granting Actions raw Gateway access would solve none of these issues.
 
-1. Get the current execution token. It pins the UID, acting Identity, binding generation,
-   assignment, incarnation and boot. It grants no access. Environments rechecks these facts,
-   admits only serving assignments and saves a dispatch record keyed by caller, Environment
-   and command UUID before attempting the effect. Compare the full intent on duplicate
-   starts. Exactly one transaction may claim the send. Return the same reference on retries.
-   Check for an existing receipt under current access before testing token freshness for a
-   new dispatch. A refreshed token cannot authorize replay of a previously claimed send.
+1. Authenticate the gRPC caller with the usual SPIFFE peer credentials and enforce
+   authorization on every call. Copy the opaque `execution_revision` from the ready
+   descriptor into `StartCommand.expected_execution_revision`. This is a precondition
+   with no authority. If the host restarted after inspection, reject the stale start
+   instead of running it on the new boot. The revision covers the Environment UID,
+   acting Identity, binding generation, assignment, incarnation and boot.
+   Under current access, check for an existing receipt before checking freshness for
+   a new dispatch. Compare the complete intent on retries. Return the original command
+   reference even if the boot changed. For a new command, check the serving assignment
+   and revision and persist the dispatch keyed by caller, Environment and command UUID
+   before attempting the effect. Exactly one transaction may claim the send.
 2. Admit only the Environments service on a new standalone Gateway path. Extend the internal
    scope with an explicit standalone attribution alternative carrying the admitted Identity
    and command key. Preserve sampler attribution and refuse ambiguous scopes. Fence the
@@ -524,7 +538,8 @@ fields for the same choices. Only authentication and the need for an Action Deci
    HarnessStore H, each with an explicit supported class. If H is refused, report W and
    retry only the missing step after correction.
 2. Send `CreateEnvironment(request_id=K, acting_identity_uid=X, compute=…,
-workspace_volume_uid=W, harness_store_uid=H)`. Recover UID E with K if the
+workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs.
+   Recover UID E with K if the
    reply is lost. Watch E. If a requested launcher grant failed after creation, show E
    and repair the grant against that UID. Do not repeat the launch.
 3. Check the advertised configuration and call `CreateSession` with fresh Session UUID S,
@@ -540,10 +555,11 @@ workspace_volume_uid=W, harness_store_uid=H)`. Recover UID E with K if the
 ### An agent needs a shell
 
 1. An external MCP agent acting as X submits an Action for the same create with a fresh
-   key, Executor enabled, a reviewed tool image, no native harnesses and no Volume UIDs.
+   key, Executor enabled, a reviewed tool image, no native harnesses,
+   `ephemeral_workspace = {}` and `no_harness_store = {}`.
    It sees the resource cost and scratch warning. Auto-approval or an operator Decision
    releases the exact request. Save E and wait for `exec`.
-2. Start C on E with its execution token, `argv=["bash","-lc","make test"]`, a directory
+2. Start C on E with the observed execution revision, `argv=["bash","-lc","make test"]`, a directory
    supplied by the selected image such as `file:///work`, 120 seconds and 64 KiB per stream. Read C
    to exit. If the MCP wait expires, retrieve the Action result. Reconnect using C and
    the output cursor. Never repeat the build to recover its output.
@@ -569,6 +585,10 @@ workspace_volume_uid=W, harness_store_uid=H)`. Recover UID E with K if the
    with the chosen placement and model. “Delete” previews affected Sessions, ephemeral
    loss and retained W and H, then follows stop and deletion. Volume deletion has a
    separate confirmation and authorization check.
+
+TODO: Review verbose RPC names across Agentplane. For example, consider
+`PolicyService.GrantBinding` for `GrantIdentityPolicyBinding`. Check for ambiguous
+operations and migrate clients and authorization rules before retiring old method paths.
 
 ## Migration and acceptance
 
