@@ -84,7 +84,15 @@ A change to every row of a big table takes two releases.
 
 A service can squash its startup migrations once each of its background migrations is finished and the
 release that requires it is deployed. The squash removes those migrations' registrations and
-`RequireFinished` calls. Their finished rows may stay; the Runner ignores names it doesn't register.
+`RequireFinished` calls. To remove the corresponding progress rows from System, add a new transactional
+Goose migration using `Set.Retire(sourceTables, names...)`. List every table the jobs backfilled.
+Retirement requires a completion record for each named job, except on an empty bootstrap with no
+records and no source data. It preserves Goose history and other jobs' progress.
+
+Before upgrading a populated database across the first retirement, run the
+[previous release](https://github.com/agentydragon/ducktape/tree/f8735fb8/agentplane)
+until System shows all jobs finished: Actions through Goose 29, Dispatcher 64, History 50 and Sampler 77.
+Goose version alone does not prove that the background work finished.
 
 ## Observing
 

@@ -4,14 +4,11 @@ import (
 	"bytes"
 	"errors"
 	"testing"
-	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -145,78 +142,5 @@ func TestCreateSessionReplaysNestedReceiptAfterHandoff(t *testing.T) {
 	}
 	if got := checkStoredPlacement(t, queue, id, destination, moved.Spec, receipt); got != version {
 		t.Fatalf("create retries changed Session version from %d to %d", version, got)
-	}
-}
-
-// Exercise both serializations of the migration and CompleteHandoff. Before
-// handoff, spec itself is the receipt. Afterwards creation_spec may legitimately
-// pin a different Environment from the one the migration must validate.
-func TestCreateRetryAcrossPlacementMigrationAndHandoff(t *testing.T) {
-	for _, when := range []string{"before handoff", "after handoff"} {
-		t.Run(when, func(t *testing.T) {
-			ctx := admitted(t)
-			queue := testStore(t, 3)
-			service := &Service{
-				Store: queue, DispatcherServices: sets.New(peertls.AppURI),
-				Environments: testCatalog{environment: EnvironmentSnapshot{Name: "host", UID: environmentUID}},
-			}
-			id := uuid.NewString()
-			create := nativeCreateRequest(id, environmentUID, testExecutionIdentity())
-			create.SetupScript = proto.String("echo original\n")
-			create.Spec.Instructions = "retain across handoff"
-			old := nestedCreateRequest(create, "host", environmentUID)
-			if _, err := service.CreateSession(ctx, old); err != nil {
-				t.Fatal(err)
-			}
-			writeOldSpec := func(req *dispatcherpb.CreateSessionRequest) []byte {
-				t.Helper()
-				wire, err := store.Wire(req.Spec)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", wire, id); err != nil {
-					t.Fatal(err)
-				}
-				return wire
-			}
-			migrate := migrations.Background.RequireFinished("session_placement_uid", background.Options{
-				Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30,
-			})
-			receipt := writeOldSpec(old)
-			if when == "before handoff" {
-				if err := migrate(ctx, queue.DB); err != nil {
-					t.Fatal(err)
-				}
-				checkStoredPlacement(t, queue, id, environmentUID, create.Spec, nil)
-				if _, err := service.CreateSession(ctx, old); err != nil {
-					t.Fatalf("retry with implicit receipt: %v", err)
-				}
-				var err error
-				receipt, err = store.Wire(create.Spec)
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			attached := attachWithRestoreRetry(t, ctx, queue, id)
-			uid := attached.GetPlacement().GetEnvironmentHosted().GetEnvironmentUid()
-			moved := proto.CloneOf(create)
-			moved.Spec.Placement.GetEnvironmentHosted().EnvironmentUid = uid
-			if when == "after handoff" {
-				writeOldSpec(nestedCreateRequest(moved, "host", uid))
-				if err := migrate(ctx, queue.DB); err != nil {
-					t.Fatal(err)
-				}
-			}
-			checkStoredPlacement(t, queue, id, uid, moved.Spec, receipt)
-			for _, retry := range []*dispatcherpb.CreateSessionRequest{old, create} {
-				got, err := service.CreateSession(ctx, retry)
-				if err != nil || !proto.Equal(got.GetSession(), attached) {
-					t.Fatalf("create retry = %v, %v, want %v", got, err, attached)
-				}
-			}
-			if _, err := service.CreateSession(ctx, moved); status.Code(err) != codes.AlreadyExists {
-				t.Fatalf("destination accepted as original target: %v", err)
-			}
-		})
 	}
 }

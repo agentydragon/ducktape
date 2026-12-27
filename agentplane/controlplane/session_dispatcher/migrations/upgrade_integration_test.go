@@ -80,6 +80,8 @@ func TestIndexRetainedContinuations(t *testing.T) {
 func TestRequireIndexedContinuations(t *testing.T) {
 	ctx := t.Context()
 	db := openMigrationDatabase(t)
+	beforeRetirement := schema
+	beforeRetirement.GoMigrations = beforeRetirement.GoMigrations[:3] // Through 63.
 	previous := schema
 	previous.GoMigrations = previous.GoMigrations[:1] // Dispatcher migrations through 57.
 	// Limit the SQL migrations too: later files would skip the Go migration
@@ -121,7 +123,7 @@ func TestRequireIndexedContinuations(t *testing.T) {
 		if _, err := db.ExecContext(ctx, write, candidate.raw, candidate.uid); err != nil {
 			t.Fatal(err)
 		}
-		if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), candidate.want) {
+		if err := beforeRetirement.Up(ctx, db); err == nil || !strings.Contains(err.Error(), candidate.want) {
 			t.Fatalf("invalid pin migration error = %v, want %q", err, candidate.want)
 		}
 		if n := postgres.Count(t, db, `SELECT count(*) FROM public.session WHERE session_id='legacy' AND harness_store_uid IS NULL`); n != 1 {
@@ -131,7 +133,7 @@ func TestRequireIndexedContinuations(t *testing.T) {
 	if _, err := db.ExecContext(ctx, write, raw, uid); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(ctx, db); err != nil {
+	if err := beforeRetirement.Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	if n := postgres.Count(t, db, `SELECT count(*) FROM public.session WHERE (session_id='legacy' AND native_continuation=$1 AND harness_store_uid=$2)
@@ -152,6 +154,8 @@ func TestRequireIndexedContinuations(t *testing.T) {
 func TestRetireDispatchTombstones(t *testing.T) {
 	ctx := t.Context()
 	db := openMigrationDatabase(t)
+	beforeRetirement := schema
+	beforeRetirement.GoMigrations = beforeRetirement.GoMigrations[:3] // Through 63.
 	previous := schema
 	previous.GoMigrations = previous.GoMigrations[:2] // Through 58, before the background runner.
 	files := fstest.MapFS{}
@@ -175,7 +179,7 @@ FROM public.session CROSS JOIN unnest(ARRAY['retained', 'old']) id;
 DELETE FROM public.dispatch WHERE command_id = 'old';`); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "dispatch_tombstone still contains receipts") {
+	if err := beforeRetirement.Up(ctx, db); err == nil || !strings.Contains(err.Error(), "dispatch_tombstone still contains receipts") {
 		t.Fatalf("nonempty table migration error = %v", err)
 	}
 	if n := postgres.Count(t, db, `SELECT count(*) FROM public.dispatch_tombstone WHERE command_id='old'`); n != 1 {
@@ -186,7 +190,7 @@ DELETE FROM public.dispatch WHERE command_id = 'old';`); err != nil {
 UPDATE public.dispatch_watch_retention SET pruned_through=(SELECT version FROM pruned) RETURNING pruned_through`).Scan(&floor); err != nil {
 		t.Fatal(err)
 	}
-	if err := Up(ctx, db); err != nil {
+	if err := beforeRetirement.Up(ctx, db); err != nil {
 		t.Fatal(err)
 	}
 	if err := previous.Up(ctx, db); err != nil {
