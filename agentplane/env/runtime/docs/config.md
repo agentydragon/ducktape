@@ -23,7 +23,7 @@ composes them into the runtime configuration. The [protocol contract](../SPEC.md
 2. The image supplies only explicitly inherited environment names. Provider `token_env` fields
    name Environment Runtime variables containing credential placeholders; tokens are not serialized in the file.
 3. The Sandbox Controller supplies `launch.pb`, a binary Launch protobuf containing the
-   namespace, name, UID, Session storage scope, and optional HarnessStore Volume UID.
+   Environment name and UID, expected control credential URI, Session storage scope, and optional HarnessStore Volume UID.
    Pod and guest commands pass that file directly. A missing or invalid binary fails startup.
    Runtime validates the optional HarnessStore UID from this file. Deployment policy and
    platform instructions cannot be supplied by it.
@@ -105,8 +105,11 @@ templates select `mtls` with absolute TLS paths:
 }
 ```
 
-With `mtls`, Environment Runtime verifies that its server certificate URI names the Sandbox namespace and UID from `launch.pb`;
-the Environments proxy presents `spiffe://agentplane/runtime-proxy`, and the Controller presents
+With `mtls`, Runtime checks the complete server certificate URI against `launch.pb`, including
+the credential ID, for both file and Workload API credentials. The registration name must match
+the Environment. An older launch without a URI must provide the matching registration namespace
+and name. A conflicting legacy value fails startup. The Environment UID is a separate fence.
+The Environments proxy presents `spiffe://agentplane/runtime-proxy`, and the Controller presents
 `spiffe://agentplane/sandbox-controller` for observe-only state watches. Both directions require mTLS. `ca_file` verifies the local chain and the services the Runtime dials. The optional absolute
 `client_ca_file` replaces it for control client certificates, so the control listener can trust
 the Agentplane workload CA alone; without it, `ca_file` verifies clients too. It cannot be combined

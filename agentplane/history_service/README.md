@@ -123,7 +123,7 @@ incarnation UID, receives the existing seal. Runtime-generated seals carry the i
 
 [SamplerJournalRetention](api/session_ingress.proto) admits only the configured
 Sampler service SVID directly. History matches the existing Session, writer, source ID,
-execution Identity name and UID, and executor namespace, name and UID. A retired Identity
+execution Identity name and UID, and the recorded executor binding, including legacy fields when present. A retired Identity
 still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
 
 1. `GetProtection` returns this History database's UUID, the binding, committed data and
@@ -302,7 +302,7 @@ strict settings model refuses the key. Errors carry a gRPC status and fixed deta
 
 The first accepted push binds the Session to its writer and records the execution Sandbox in
 `session_history`. For Runtime the writer is its authenticated Identity incarnation (name and UID),
-and the Sandbox is the controller owner of its WorkloadCredential. For a central Session the writer
+and the Sandbox is the exact Environment proven by its workload registration. For a central Session the writer
 is the authorized sampler's service SVID, and the Sandbox comes from the sampler announcement.
 Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
