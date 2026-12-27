@@ -163,7 +163,9 @@ from cluster.cdk8s.home_assistant import (
     app as home_assistant_app,
     backup as home_assistant_backup,
     db as home_assistant_db,
+    installation as home_assistant_installation,
     namespace as home_assistant_namespace,
+    provider as home_assistant_provider,
 )
 from cluster.cdk8s.inference import app as inference_app
 from cluster.cdk8s.infra_drift import drift_watch
@@ -1852,7 +1854,7 @@ def generate_manifests(root: Path) -> None:
         seaweedfs_operator_kustomization,
     )
     home_assistant_artifact = artifact("home-assistant", home_assistant_namespace.OUTPUT_DIR)
-    flux.flux_kustomization(
+    home_assistant_kustomization = flux.flux_kustomization(
         flux_chart,
         "home-assistant",
         home_assistant_artifact,
@@ -2085,6 +2087,24 @@ def generate_manifests(root: Path) -> None:
         depends_on=(crossplane_litellm_provider_kustomization, cert_manager_environment_kustomization),
         description="Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.",
     )
+    ha_provider_artifact = artifact(
+        home_assistant_provider.NAME, home_assistant_provider.OUTPUT_DIR, home_assistant_provider.PINS_DIR
+    )
+    ha_provider = crossplane.provider_kustomization(
+        flux_chart,
+        write_directory(root, ha_provider_artifact, home_assistant_provider.chart, include_copied_components=True),
+        depends_on=(crossplane_litellm_provider_kustomization,),
+        description="Install the Home Assistant provider after Crossplane and its registry credentials are ready.",
+    )
+    ha_installation_artifact = artifact(home_assistant_installation.NAME, home_assistant_installation.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        home_assistant_installation.NAME,
+        write_directory(root, ha_installation_artifact, home_assistant_installation.chart),
+        wait=False,
+        depends_on=flux.flux_kustomization_depends_on_many(ha_provider, home_assistant_kustomization),
+        description="Adopt Home Assistant only after its API, credentials and Crossplane provider are ready.",
+    )
     attic_provider_artifact = artifact(attic_provider.NAME, attic_provider.OUTPUT_DIR, attic_provider.PINS_DIR)
     attic_provider_kustomization = crossplane.provider_kustomization(
         flux_chart,
@@ -2244,6 +2264,8 @@ def generate_manifests(root: Path) -> None:
             grocy_sf_artifact,
             grocy_vallejo_artifact,
             home_assistant_artifact,
+            ha_provider_artifact,
+            ha_installation_artifact,
             litellm_artifact,
             nix_cache_artifact,
             nvidia_device_plugin_artifact,

@@ -69,6 +69,7 @@ GITLAB_IMAGES = (
     "crossplane-provider-agentplane",
     "crossplane-provider-attic",
     "crossplane-provider-buildbuddy",
+    "crossplane-provider-homeassistant",
     "environment-tools",
     "github-graphql-rate-exporter",
     "google-mcp",

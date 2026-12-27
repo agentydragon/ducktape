@@ -92,10 +92,10 @@ _CONFIG_DIR = "/config"
 # Home Assistant's own listener; Caddy (the hand-written Caddyfile) proxies to it.
 _BACKEND = Port(name="backend", number=8124)
 # The local owner the provisioners log in as, through the in-cluster Service.
-_ENDPOINT = HomeAssistantEndpoint(
+ENDPOINT = HomeAssistantEndpoint(
     url=SERVICE.url, client_id=f"https://{_HOSTNAME}/", redirect_uri=f"https://{_HOSTNAME}/"
 )
-_OWNER_USERNAME = "ha-local-admin"
+OWNER_USERNAME = "ha-local-admin"
 
 # Custom components the init container installs before Home Assistant starts.
 _COMPONENTS = (
@@ -135,14 +135,14 @@ AGENTPLANE_READER_TOKEN = tokens.TokenConfig(
         "proxy presents"
     ),
 )
-_TOKENS = (HA_MCP_TOKEN, AGENTPLANE_READER_TOKEN)
+TOKENS = (HA_MCP_TOKEN, AGENTPLANE_READER_TOKEN)
 
-_BREAK_GLASS_PASSWORD = SecretRef(namespace=NAMESPACE, name="home-assistant-break-glass").key("password")
+BREAK_GLASS_PASSWORD = SecretRef(namespace=NAMESPACE, name="home-assistant-break-glass").key("password")
 # The home zone's `latitude` and `longitude`, encrypted in home-location.sops.yaml so that this public
 # repository does not show them. Optional: without it, onboarding leaves the location as set in the
 # UI. Changing it re-runs nothing by itself: bump the onboarding Job's bootstrap-revision in the same
 # change.
-_LOCATION = SecretRef(namespace=NAMESPACE, name="home-assistant-location")
+LOCATION = SecretRef(namespace=NAMESPACE, name="home-assistant-location")
 
 
 def _settings_config_map(scope: Construct, name: str, content: BaseModel | dict[str, object]) -> ConfigMap:
@@ -299,21 +299,24 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
 
 # Rendered by the kustomization.yaml's configMapGenerator: the content hash in its name makes a
 # settings change a new template for the onboarding Job, which Flux then replaces and so re-runs.
+HTTP_CONFIG = onboarding.HttpConfig(
+    server_host=["127.0.0.1"],
+    server_port=_BACKEND.number,
+    cors_allowed_origins=["https://cast.home-assistant.io"],
+    use_x_forwarded_for=True,
+    trusted_proxies=["127.0.0.1/32"],
+    login_attempts_threshold=-1,
+    ip_ban_enabled=True,
+    use_x_frame_options=True,
+)
+OWNER_DISPLAY_NAME = "Home Assistant Local Administrator"
+TIME_ZONE = "America/Los_Angeles"
 _ONBOARDING_SETTINGS_CONTENT = {
-    "endpoint": _ENDPOINT,
-    "owner_username": _OWNER_USERNAME,
-    "owner_display_name": "Home Assistant Local Administrator",
-    "http_config": onboarding.HttpConfig(
-        server_host=["127.0.0.1"],
-        server_port=_BACKEND.number,
-        cors_allowed_origins=["https://cast.home-assistant.io"],
-        use_x_forwarded_for=True,
-        trusted_proxies=["127.0.0.1/32"],
-        login_attempts_threshold=-1,
-        ip_ban_enabled=True,
-        use_x_frame_options=True,
-    ),
-    "core_config": onboarding.CoreConfig(time_zone="America/Los_Angeles"),
+    "endpoint": ENDPOINT,
+    "owner_username": OWNER_USERNAME,
+    "owner_display_name": OWNER_DISPLAY_NAME,
+    "http_config": HTTP_CONFIG,
+    "core_config": onboarding.CoreConfig(time_zone=TIME_ZONE),
 }
 _ONBOARDING_SETTINGS = ConfigMapArgs(
     name=_ONBOARDING,
@@ -355,9 +358,9 @@ def _onboarding_job(scope: Construct) -> None:
                             command=["/homeassistant/provisioner/onboarding/onboard_bin"],
                             env=[
                                 _settings_env(onboarding.Settings),
-                                _BREAK_GLASS_PASSWORD.env_var(env_name(onboarding.Settings, "owner_password")),
+                                BREAK_GLASS_PASSWORD.env_var(env_name(onboarding.Settings, "owner_password")),
                                 *(
-                                    _LOCATION.key(key).env_var(
+                                    LOCATION.key(key).env_var(
                                         env_name(onboarding.Settings, "core_config", "location", key), optional=True
                                     )
                                     for key in ("latitude", "longitude")
@@ -391,13 +394,13 @@ def _token_provisioner(scope: Construct) -> None:
             k8s.PolicyRule(
                 api_groups=[""],
                 resources=["secrets"],
-                resource_names=[token.secret_name for token in _TOKENS],
+                resource_names=[token.secret_name for token in TOKENS],
                 verbs=["get", "update", "patch"],
             ),
             k8s.PolicyRule(api_groups=[""], resources=["secrets"], verbs=["create"]),
         ],
     )
-    content: dict[str, object] = {"endpoint": _ENDPOINT, "owner_username": _OWNER_USERNAME, "tokens": _TOKENS}
+    content: dict[str, object] = {"endpoint": ENDPOINT, "owner_username": OWNER_USERNAME, "tokens": TOKENS}
     settings = _settings_config_map(scope, _TOKEN_PROVISIONER, validate_settings_fragment(tokens.Settings, content))
     k8s.KubeRoleBinding(
         scope,
@@ -440,7 +443,7 @@ def _token_provisioner(scope: Construct) -> None:
                                     command=["/homeassistant/provisioner/tokens/provision_bin"],
                                     env=[
                                         _settings_env(tokens.Settings),
-                                        _BREAK_GLASS_PASSWORD.env_var(env_name(tokens.Settings, "owner_password")),
+                                        BREAK_GLASS_PASSWORD.env_var(env_name(tokens.Settings, "owner_password")),
                                     ],
                                     resources=container_resources(cpu="20m", memory="64Mi", memory_limit="256Mi"),
                                     security_context=k8s.SecurityContext(
