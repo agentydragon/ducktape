@@ -47,12 +47,12 @@ def Program.find (P : Program) (name : String) : Option Module :=
   P.modules.find? (·.name == name)
 
 def Program.visit (P : Program) :
-    Nat → String → List String × List String → List String × List String :=
+    Nat → String → SplitPlan.VisitState → SplitPlan.VisitState :=
   SplitPlan.visitImports fun m => ((P.find m).map fun md => md.imports.map (·.source)).getD []
 
 /-- The order in which the modules run. -/
 def Program.evalOrder (P : Program) : List String :=
-  (P.visit (P.modules.length + 1) P.entry ([], [])).2
+  (P.visit (P.modules.length + 1) P.entry {}).postorder
 
 /-- The modules the entry reaches, in the order they run. -/
 def Program.loaded (P : Program) : List Module :=
