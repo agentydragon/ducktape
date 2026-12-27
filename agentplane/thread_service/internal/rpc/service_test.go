@@ -97,6 +97,10 @@ func TestAuthoredThread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	updated, err := direct.ListThreads(ctx, &pb.ListThreadsRequest{Limit: 1})
+	if err != nil || len(updated.Threads) != 1 || updated.Threads[0].ThreadId != id {
+		t.Fatalf("recent post moves older thread first: %v %v", updated, err)
+	}
 	second, err := app.PostThreadMessage(ctx, &pb.PostThreadMessageRequest{ThreadId: id, Body: "second", IdempotencyKey: "post"})
 	if err != nil {
 		t.Fatal(err)

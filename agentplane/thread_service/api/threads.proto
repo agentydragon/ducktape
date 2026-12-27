@@ -65,7 +65,7 @@ message RevokeParticipantRequest {
 }
 message RevokeParticipantResponse {}
 message ListThreadsRequest {
-  // Exclusive thread ID. Threads are ordered by creation time then UUID, both descending.
+  // Exclusive thread ID. Threads are ordered by latest post or edit (creation if empty), then UUID, both descending.
   string after_thread_id = 1;
   int32 limit = 2;
 }

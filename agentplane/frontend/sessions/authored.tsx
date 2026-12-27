@@ -100,6 +100,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     queryKey: ["authored-index"],
     enabled: active,
     staleTime: 0,
+    refetchOnWindowFocus: true,
     gcTime: 0,
     initialPageParam: "",
     queryFn: async ({ pageParam }) => {
@@ -366,7 +367,6 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
       () => {
         if (live) {
           setReady(true);
-          void client.invalidateQueries({ queryKey: ["authored-index"] });
           void client.invalidateQueries({ queryKey: ["authored-links", session] });
         }
       },
@@ -390,6 +390,11 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
       },
     });
   }, [id, limit, ready]);
+
+  const lastChange = thread?.lastChange;
+  useEffect(() => {
+    if (lastChange !== undefined) void client.invalidateQueries({ queryKey: ["authored-index"] });
+  }, [client, lastChange]);
 
   function updateEdit(text: string, target: Message | null) {
     editKey.current = "";

@@ -713,7 +713,9 @@ async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> Non
     await sidebar.get_by_role("link", name=re.compile("public-coder")).click()
     await expect(page).to_have_url(re.compile("/threads/demo$"))
     await expect(sidebar.locator("strong").filter(has_text="database restart")).to_be_visible()
-    await expect(sidebar.locator(".agentplane-thread-status-indicator")).to_be_visible()
+    await expect(
+        sidebar.get_by_role("link", name=re.compile("public-coder")).locator(".agentplane-thread-status-indicator")
+    ).to_be_visible()
     await view.capture(name="thread-sidebar", target=sidebar)
     await sidebar.get_by_role("button", name="New thread", exact=True).click()
     await page.get_by_role("dialog").get_by_role("button", name="ready-sandbox", exact=True).click()

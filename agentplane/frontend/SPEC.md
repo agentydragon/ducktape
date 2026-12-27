@@ -13,7 +13,8 @@ When enabled, a central sampler launch offers an authored Thread option checked 
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
 and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
 
-The sidebar and full Thread list show newest-created Threads first and load older pages on scroll.
+The sidebar and full Thread list load older pages on scroll. The most recently updated Threads come first,
+using the latest post or edit, or creation time for an empty Thread.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
 when their subscriptions are available.
 
