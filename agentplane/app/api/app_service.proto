@@ -39,7 +39,7 @@ service AppService {
   // Set a Thread's operator-managed name; an absent or blank name clears it.
   rpc RenameThread(RenameThreadRequest) returns (RenameThreadResponse);
 
-  // Per-operator attention for an exact Dispatcher receipt or History execution failure.
+  // Per-operator attention for an exact Dispatcher receipt or History execution outcome.
   rpc AcknowledgeCommandNotice(AcknowledgeCommandNoticeRequest) returns (AcknowledgeCommandNoticeResponse);
   // Returns only acknowledgements of the supplied command/revision pairs (1 to 100).
   rpc BatchGetCommandNoticeAcknowledgements(BatchGetCommandNoticeAcknowledgementsRequest) returns (BatchGetCommandNoticeAcknowledgementsResponse);
@@ -196,7 +196,7 @@ message ListCommandNoticeAcknowledgementsRequest {
   // Defaults to 25, maximum 100.
   uint32 page_size = 2;
   string page_token = 3;
-  // False lists Dispatcher receipt acknowledgements; true lists History execution failures.
+  // False lists Dispatcher receipt acknowledgements; true lists dismissed History failures and no-op inputs.
   bool execution_failures = 4;
 }
 

@@ -297,9 +297,9 @@ Delivery history remains available independently of the History projection and i
 acknowledgements. When an exact revision has expired or was superseded, the interface reports that
 loss of evidence.
 
-History's **Execution failed** has its own Dismiss button for both inputs and control commands.
+History offers Dismiss for **Execution failed** on inputs and control commands, and for **No-op** on inputs.
 It acknowledges the exact outcome cursor for the signed-in operator and removes the entire command
-row from the conversation. **Delivery history → Dismissed execution failures** lists these
+row from the conversation. **Delivery history → Dismissed outcomes** lists these
 acknowledgements and their retained History evidence, including earlier dismissals. This preference
 is independent of Dispatcher delivery acknowledgements and leaves the History outcome unchanged.
 In the conversation gutter, both kinds of Dismiss button sit right-aligned below the dots and status.

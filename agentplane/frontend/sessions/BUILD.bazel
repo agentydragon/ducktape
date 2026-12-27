@@ -171,6 +171,7 @@ ts_library(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/transport:client",
         "//agentplane/history_service/api:history_service_pb",
+        "//agentplane/proto:command_pb",
     ],
 )
 

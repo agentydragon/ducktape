@@ -108,7 +108,7 @@ function CommandOutcome({
   );
 }
 
-export function executionFailureProgress(
+export function executionNoticeProgress(
   row: ThreadEntity,
   attention: ReturnType<typeof useNoticeAcknowledgements>
 ): JSX.Element | undefined {
@@ -116,17 +116,18 @@ export function executionFailureProgress(
   const notice = executionNotice(row);
   if (!notice) return;
   if (attention.acknowledged(notice)) return;
+  const noop = row.entity.value.outcome === ThreadCommandOutcome.NOOP;
   return (
     <>
       <CommandProgress
-        stage="failed"
+        stage={noop ? "noop" : "failed"}
         subject={subject(row.entity.value.operation)}
         reason={row.entity.value.outcomeReason}
       />
       <DismissNotice
         notice={notice}
         acknowledge={attention.acknowledge}
-        label={`Dismiss execution failure for command ${row.entityId}`}
+        label={`Dismiss ${noop ? "no-op" : "execution failure"} for command ${row.entityId}`}
       />
     </>
   );

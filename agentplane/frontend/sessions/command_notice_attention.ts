@@ -6,6 +6,7 @@ import {
   DeliveryState,
   type DispatchWorksetItem,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { Operation } from "../../proto/command_pb";
 import { displayableError } from "../transport/client";
 import { acknowledgeCommandNotice, getCommandNoticeAcknowledgements } from "./command_notice_client";
 import type { LocalCommand } from "./local_commands";
@@ -37,7 +38,13 @@ export function noticeKey(notice: Revision): string {
 }
 
 export function executionNotice(row: ThreadEntity): CommandNoticeRevision | undefined {
-  if (row.entity.case !== "command" || row.entity.value.outcome !== ThreadCommandOutcome.FAILED) return;
+  if (row.entity.case !== "command") return;
+  const { operation, outcome } = row.entity.value;
+  if (
+    outcome !== ThreadCommandOutcome.FAILED &&
+    !(operation === Operation.SUBMIT_INPUT && outcome === ThreadCommandOutcome.NOOP)
+  )
+    return;
   const cursor = row.entity.value.outcomeCursor;
   if (cursor === undefined || cursor <= 0n) return;
   return create(CommandNoticeRevisionSchema, { commandId: row.entityId, outcomeCursor: cursor });
@@ -119,7 +126,7 @@ export interface NoticeAcknowledgements {
 export function useNoticeAcknowledgements(
   sessionId: string,
   notices: readonly CommandNoticeRevision[],
-  writeFailure = "Could not dismiss the execution failure."
+  writeFailure = "Could not dismiss the command outcome."
 ): NoticeAcknowledgements {
   // The workset and archive can describe the same revision. Only changes to the
   // set of keys restart the lookup. Use the original protobufs for reads and writes.
