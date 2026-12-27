@@ -6,6 +6,8 @@ Threads are authored conversations. Sessions are execution records. With the exp
 defaults to Threads, with separate tabs for the flat Thread index and Sessions grouped by Sandbox. The
 Sessions tab keeps its search when switching. The Sessions tab counts observed running turns across the complete
 Dispatcher inventory regardless of search or paging, and omits the count while disconnected.
+In both tabs, clicking anywhere in a highlighted row, including its padding and status icons, opens the
+Thread or Session. Inbox and row action buttons perform only their own actions.
 The plus button opens a Sandbox picker. Threads requests the central sampler and an authored conversation;
 Sessions starts with the authored option unchecked.
 
