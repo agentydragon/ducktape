@@ -1,0 +1,161 @@
+module
+
+public import Checker.Footprint.Prototype
+public import Checker.Footprint.Symbolic
+
+public section
+
+/-! Object operations in the footprint interpreter. -/
+
+namespace Debundle.Checker.Footprint
+
+open CoreJS HostFree
+
+variable {s : Probe}
+
+/-- Strict delete inspects the own descriptor without invoking an accessor.
+The realm's own objects may be sealed by a host promise. -/
+def deleteProp? (base key : Val) : Search (Run s (fun w => (deleteProp base key : M w Val))) :=
+  match base with
+  | .obj a => do
+    (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k => do
+      (← object? a).bind fun o =>
+        Run.branch (fun _ => failure) fun _ =>
+          match o.props.lookup k with
+          | none => return .ret (Val.bool true)
+          | some .unobserved => failure
+          | some (.data ..) | some (.named ..) | some (.accessor ..) =>
+            Run.branch (fun _ => do
+              if own : a.region ≠ 0 then
+                let f := fun (o : Obj) => { o with props := o.props.filter (·.1 != k) }
+                return (← (← modifyObj? a (Obj.withWrite f)).then_
+                  (g := fun w _ => (pure (Val.bool true) : M w Val)) fun _ _ => blind_pure _).cast
+                  fun w _ _ _ => by rw [writeObj_of_region own]
+              else failure) fun _ => Run.ofBlind fun _ => blind_throw _
+  | _ => failure
+
+abbrev Invoke (n : Nat) := ∀ (s : Probe) (f this : Val) (args : List Val),
+  Search (Symbolic s (fun w _ => (Machine.call n f this args : M w Val)))
+
+private def readDescriptor? (n : Nat) (call : Invoke n) (base : Val) (p : Option Property) :
+    Search (Run s (fun w => (match p with
+      | none => pure .undef
+      | some (.data v ..) => pure v
+      | some (.accessor .undef ..) => pure .undef
+      | some (.accessor getter ..) => Machine.call n getter base []
+      | some .unobserved => unknown "unobserved own property"
+      | some (.named key ..) => do return .str ((← getState).display.render key) : M w Val))) :=
+  match p with
+  | none => return .ret Val.undef
+  | some (.data v ..) => return .ret v
+  | some (.accessor getter ..) =>
+    match getter with
+    | .undef => return .ret Val.undef
+    | .obj a => do return (← call s (.obj a) base []).run
+    | _ => failure
+  | _ => failure
+
+/-- A getter runs with the original receiver, including for an inherited property. -/
+private def getFrom? (n : Nat) (call : Invoke n) (a : Addr) (k : PropertyKey) :
+    Search (Run s (fun w => (getFrom (Machine.call n) a (.obj a) k : M w Val))) := do
+  let lookup ← lookup? s a k
+  let read ← readDescriptor? n call (.obj a) lookup.descriptor
+  return ⟨merge lookup.reads read.reads, read.edits, read.outcome, fun w t region agree => by
+    have info := lookup.correct t (agree.mono fun _ mem => mem_merge.mpr (.inl mem))
+    have body := read.runs w t region (agree.mono fun _ mem => mem_merge.mpr (.inr mem))
+    refine ⟨body.1, fun host => ?_⟩
+    rw [getFrom_of_noProxy _ _ info.1]
+    simp only [getOrdinaryFromWith, M.bind_apply, info.2]
+    exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
+
+private def readOwnProperty? (source : Addr) (k : PropertyKey) :
+    Search (Run s (fun w => (readOwnProperty source k : M w (Option Property)))) := do
+  (← object? source).bind fun o => do
+    if plain : o.integerView = none then
+      match answer : propertyAt s.base o k with
+      | none => return ⟨[], [], .ok none, fun w t _ _ => ⟨trivial, fun _ => by
+          rw [propertyAt_plain plain k t s.base, answer]; rfl⟩⟩
+      | some (.known p) => return ⟨[], [], .ok p, fun w t _ _ => ⟨trivial, fun _ => by
+          rw [propertyAt_plain plain k t s.base, answer]; rfl⟩⟩
+      | _ => failure
+    else failure
+
+private def copySpreadKeys? (n : Nat) (call : Invoke n) (target source : Addr) (own : target.region ≠ 0) :
+    (keys : List PropertyKey) → {s : Probe} →
+      Search (Run s (fun w => (copySpreadKeys (Machine.call n) target source keys : M w Unit)))
+  | [], _ => return .ret ()
+  | k :: keys, _ => do
+    tick
+    (← readOwnProperty? source k).bind fun _ => do
+      Run.branch (fun _ => do
+        (← getFrom? n call source k).bind fun v => do
+          (← createData? target k v own).bind fun _ => copySpreadKeys? n call target source own keys)
+        fun _ => copySpreadKeys? n call target source own keys
+
+def copySpread? (n : Nat) (call : Invoke n) (target : Addr) (excluded : List Name) (v : Val) :
+    Search (Run s (fun w => (copySpread (Machine.call n) target excluded v : M w Unit))) :=
+  match v with
+  | .obj source => do
+    if own : target.region ≠ 0 then
+      let order : Run s (fun w => (getForKeyOrder source : M w Obj)) ←
+        (← object? source).bind fun o =>
+          Run.branch (fun _ => failure) fun _ =>
+            Run.branch (fun _ => failure) fun _ => return .ret o
+      let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
+        order.bind fun o => return .ret (Obj.orderedOwnKeys o)
+      keys.bind fun ks => copySpreadKeys? n call target source own (ks.filter fun k => !k.string?.any excluded.contains)
+    else failure
+  | .undef | .null | .bigint _ | .num _ | .bool _ | .symbol _ => return .ret ()
+  | _ => failure
+
+private def callable? (a : Addr) :
+    Search (Run s (fun w => (do pure (isCallable (← getState) (.obj a)) : M w Bool))) :=
+  let result := (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
+  return ⟨[.object a], [], .ok result, fun w t _ agree => ⟨trivial, fun _ => by
+    change Res.ok (isCallable t (.obj a)) t = _
+    simp only [isCallable, agree.object (a := a) (by simp), s.state_objAt]; rfl⟩⟩
+
+private def ordinaryInstance? (n : Nat) (call : Invoke n) (v : Val) (ctor : Addr) :
+    Search (Run s (fun w => (ordinaryInstance (Machine.call n) v (.obj ctor) : M w Val))) :=
+  match v with
+  | .obj a => do
+    let proto : Run s (fun w => (getProp (Machine.call n) (.obj ctor) (.str "prototype") : M w Val)) :=
+      (← getFrom? n call ctor (.str "prototype")).cast fun _ _ _ _ => rfl
+    proto.bind fun
+      | .obj target => do
+        let object ← object? a
+        return (← object.bind (g := fun w o => (do return Val.bool (← chainContains target o.proto) : M w Val))
+          fun o => do
+            let chain : Run _ (fun w => (chainContains target o.proto : M w Bool)) ←
+              (← object? target).bind fun _ => walkPrototype? target o.proto
+            chain.then_ (g := fun w b => (pure (Val.bool b) : M w Val)) fun b _ => blind_pure (Val.bool b)).cast fun _ _ _ _ => rfl
+      | _ => failure
+  | .error .. | .host _ => failure
+  | .undef | .null | .bool _ | .num _ | .str _ | .bigint _ | .symbol _ => return .ret (Val.bool false)
+
+/-- InstanceofOperator resolves @@hasInstance before testing callability. -/
+def instanceOf? (n : Nat) (call : Invoke n) (v ctor : Val) :
+    Search (Run s (fun w => (instanceOf (Machine.call n) v ctor : M w Val))) :=
+  match ctor with
+  | .obj a => do
+    let method : Run s (fun w => (getProp (Machine.call n) (.obj a) (.symbol (.wellKnown .hasInstance)) : M w Val)) :=
+      (← getFrom? n call a (.symbol (.wellKnown .hasInstance))).cast fun _ _ _ _ => rfl
+    method.bind fun hook =>
+      Run.branch (fun _ => do
+        (← callable? a).bind fun _ =>
+          Run.branch (fun _ => ordinaryInstance? n call v a) fun _ => return .ret (Val.bool false))
+      fun _ =>
+        Run.branch (fun _ => do
+          (← callable? a).bind fun _ =>
+            Run.branch (fun _ => ordinaryInstance? n call v a) fun _ => Run.ofBlind fun _ => blind_throw _)
+        fun _ => do
+          (← call _ hook (.obj a) [v]).run.bind fun result => do
+            if plain : Val.isHost result = false then
+              Run.ofBlind fun w => by
+                rw [toBoolean_local plain w.hostObject World.probe.hostObject]
+                exact (blind_lift _).bind fun _ => blind_pure _
+            else failure
+  | _ => failure
+
+end Debundle.Checker.Footprint
+end

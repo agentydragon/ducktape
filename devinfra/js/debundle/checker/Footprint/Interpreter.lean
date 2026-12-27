@@ -3,6 +3,7 @@ module
 public import Checker.Footprint.Classes
 public import Checker.Footprint.HostRead
 public import Checker.Footprint.Intrinsic
+public import Checker.Footprint.Objects
 import CoreJS.Machine.Call
 
 public section
@@ -29,6 +30,7 @@ def quietEnter : Control → Bool
   | .expr _ e =>
     match e with
     | .undef | .null | .bool _ | .num _ | .str _ | .host _ | .this | .arr _ | .get .. | .chain .. | .assign ..
+    | .hasProp .. | .delete ..
     | .assignOp .. | .assignLogical .. | .call .. | .callMethod .. | .new .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. | .update .. => true
     | .unary op a => !(op matches .typeof) || !(a matches .var _)
     | _ => false
@@ -95,6 +97,7 @@ def hostless : Ret → Bool
   | _ => false
 
 def quietResume (r : Ret) : Frame → Bool
+  | .hasKey .. | .deleteBase ..
   | .objectDone _ | .getBase .. | .chainBase .. | .assignTarget .. | .callCallee .. | .newCallee .. | .methodBase .. | .binaryLeft ..
   | .seqLeft .. | .argTail _ | .targetBase .. | .targetKey _ | .propsRest .. | .exprStmt | .retStmt | .breakScope
   | .membersCons _ | .labelScope _ | .labelContinue _ | .throwStmt | .catch .. | .finally .. | .afterFinally _ | .stmtsRest .. => true
@@ -186,6 +189,7 @@ theorem blind_resume {w : World} {r : Ret} {f : Frame} (ok : quietResume r f = t
     cases p <;> first
       | (cases ok; done)
       | (cases r <;> (simp only [resume, Ret.val?, mismatch, toKey]; blind))
+  | hasKey | deleteBase
   | bindStmt | unitNormal | bindDefault | bindPropsRest
   | loopUpdate | objectDone | getBase | chainBase | assignTarget | callCallee | newCallee | methodBase | binaryLeft | seqLeft | argTail
   | targetBase | targetKey | propsRest | membersCons | exprStmt | retStmt | breakScope | labelScope | labelContinue | throwStmt
@@ -527,6 +531,14 @@ private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (eval :
     return (← (← call s value receiver vs).then_
       (g := fun w v => (pure (.chain env tail v .undef false, []) : M w Next)) fun _ _ => blind_pure _).cast
       fun _ _ _ _ _ => rfl
+  | .hasBase key, .val base => do
+    return (← (← give? (← hasProp? key base)).lift?).cast fun _ _ _ _ _ => rfl
+  | .deleteKey base, .val key => do
+    return (← (← give? (← deleteProp? base key)).lift?).cast fun _ _ _ _ _ => rfl
+  | .propSpread a excluded, .val source => do
+    return (← (← done? .unit (← copySpread? n call a excluded source)).lift?).cast fun _ _ _ _ _ => rfl
+  | .primArgs .instanceOf, .vals [v, ctor] => do
+    return (← (← give? (← instanceOf? n call v ctor)).lift?).cast fun _ _ _ _ _ => rfl
   | .newArgs callee, .vals vs => do
     return (giveOpen (← (← construct? n callee vs).lift?)).cast fun _ _ _ _ _ => rfl
   | .getKey base, .val key => do
