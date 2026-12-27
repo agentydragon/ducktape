@@ -15,7 +15,7 @@ def Array.prototypeAtHandle : HostIdentity := .intrinsic .«%Array.prototype.at%
 
 def arrayPrototype : Obj :=
   { proto := some objectProto, kind := .array,
-    props := ("length", .data (.num 0) true false false) :: SpecRealm.properties (toString Array.prototypeHandle) }
+    props := ("length", .data (.num 0) true false false) :: SpecRealm.propertiesFixed .«%Array.prototype%» }
 
 /-- The spec-owned Array Iterator next function, reached through the
 spec-materialized `%ArrayIteratorPrototype%` object. -/
@@ -23,7 +23,7 @@ def arrayIteratorNextAddr : Addr := SpecRealm.addrFixed IntrinsicId.«%ArrayIter
 
 @[match_pattern] abbrev arrayIteratorNextValue : Val := .obj arrayIteratorNextAddr
 
-def arrayIteratorPrototype : Obj := SpecRealm.materialize "%ArrayIteratorPrototype%"
+def arrayIteratorPrototype : Obj := SpecRealm.materializeFixed .«%ArrayIteratorPrototype%»
 
 end CoreJS
 

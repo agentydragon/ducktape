@@ -23,7 +23,7 @@ in the same native registry as Promise construction. Not a global binding. -/
 Its constructor and methods can use the synchronous setup protocol. -/
 def Promise.prototype (objectPrototype : Addr) : Obj :=
   { proto := some objectPrototype,
-    props := SpecRealm.properties "%Promise.prototype%" }
+    props := SpecRealm.propertiesFixed .«%Promise.prototype%» }
 
 /-- Modeled Promises start pending and inherit from the realm's Promise prototype. -/
 def Promise.pendingObject (prototype : Addr) : Obj :=

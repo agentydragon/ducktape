@@ -11,7 +11,7 @@ namespace CoreJS
 def regexpSplitHandle : HostIdentity := .intrinsic .«%RegExp.prototype[%Symbol.split%]%»
 
 def regexpPrototype : Obj :=
-  { proto := some objectProto, props := SpecRealm.properties "%RegExp.prototype%" }
+  { proto := some objectProto, props := SpecRealm.propertiesFixed .«%RegExp.prototype%» }
 
 def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name

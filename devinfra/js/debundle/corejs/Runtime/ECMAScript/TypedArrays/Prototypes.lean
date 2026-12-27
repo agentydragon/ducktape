@@ -17,11 +17,11 @@ def IntegerViewKind.ofHostHandle? (handle : HostIdentity) : Option IntegerViewKi
   all.find? (HostIdentity.intrinsic ·.identity == handle)
 
 def integerViewBaseObject : Obj :=
-  { proto := some objectProto, props := SpecRealm.properties "%TypedArray.prototype%" }
+  { proto := some objectProto, props := SpecRealm.propertiesFixed .«%TypedArray.prototype%» }
 
 def integerViewBaseConstructorObject : Obj :=
   { proto := some functionProto, code := some (.host (.intrinsic .«%TypedArray%»)),
-    props := nativeFunctionProperties "TypedArray" 0 ++ SpecRealm.properties "%TypedArray%" }
+    props := nativeFunctionProperties "TypedArray" 0 ++ SpecRealm.propertiesFixed .«%TypedArray%» }
 
 /-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors)
 and [their prototypes](https://tc39.es/ecma262/#sec-properties-of-the-typedarray-prototype-objects)
@@ -30,10 +30,10 @@ reserved slots before user code runs. The generated rows keep property
 order and resolve both links through the same addresses as global lookup.
 Later mutations affect the heap, never these initialization records. -/
 def integerViewPrototypeObject (kind : IntegerViewKind) : Obj :=
-  SpecRealm.materialize kind.prototypeIntrinsicId.handle
+  SpecRealm.materializeFixed kind.prototypeIntrinsicId
 
 def integerViewConstructorObject (kind : IntegerViewKind) : Obj :=
-  SpecRealm.materialize kind.intrinsicId.handle
+  SpecRealm.materializeFixed kind.intrinsicId
 
 end CoreJS
 

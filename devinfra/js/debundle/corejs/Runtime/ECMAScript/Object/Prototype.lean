@@ -31,7 +31,7 @@ def Object.prototypeToStringHandle : HostIdentity := .intrinsic .«%Object.proto
 def Object.prototypeHasOwnPropertyHandle : HostIdentity := IntrinsicName.objectHasOwnProperty
 
 def objectPrototype : Obj :=
-  { proto := none, props := SpecRealm.properties (toString Object.prototypeHandle) }
+  { proto := none, props := SpecRealm.propertiesFixed .«%Object.prototype%» }
 
 end CoreJS
 
