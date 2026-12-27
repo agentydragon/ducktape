@@ -95,29 +95,13 @@ func inputSchema(input *protogen.Message) ([]byte, error) {
 			return nil, fmt.Errorf("unsupported repeated field %s", f.Desc.FullName())
 		}
 		opts := f.Desc.Options()
-		rules := proto.GetExtension(opts, validate.E_Field).(*validate.FieldRules)
+		// Remove translated rules from a copy, preserving all other constraints for reflection.
+		rules := proto.CloneOf(proto.GetExtension(opts, validate.E_Field).(*validate.FieldRules))
 		desc := proto.GetExtension(opts, actionpb.E_ActionDescription).(string)
 		if desc == "" {
 			desc = strings.TrimSpace(string(f.Comments.Leading))
 		}
-		// MCP clients expose field descriptions to models even when they strip
-		// unknown JSON Schema keywords. Preserve the actual rules alongside the docs.
-		if rules != nil {
-			raw, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(rules)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", f.Desc.FullName(), err)
-			}
-			// protojson varies whitespace; keep the generated source reproducible.
-			var compact bytes.Buffer
-			if err := json.Compact(&compact, raw); err != nil {
-				return nil, err
-			}
-			desc = strings.TrimSpace(desc + "\nProtovalidate: " + compact.String())
-		}
 		prop := object{}
-		if desc != "" {
-			prop["description"] = desc
-		}
 		props[name] = prop
 		switch f.Desc.Kind() {
 		case protoreflect.StringKind:
@@ -135,9 +119,14 @@ func inputSchema(input *protogen.Message) ([]byte, error) {
 			r := rules.GetInt32()
 			if r.HasGte() {
 				prop["minimum"] = r.GetGte()
+				r.ClearGte()
 			}
 			if r.HasLte() {
 				prop["maximum"] = r.GetLte()
+				r.ClearLte()
+			}
+			if r != nil && proto.Size(r) == 0 {
+				rules.ClearInt32()
 			}
 		case protoreflect.Int64Kind:
 			prop["type"] = "string"
@@ -145,17 +134,41 @@ func inputSchema(input *protogen.Message) ([]byte, error) {
 			switch {
 			case r.HasGt() && r.GetGt() == 0:
 				prop["pattern"] = "^[1-9][0-9]*$"
+				r.ClearGt()
 				if f.Oneof == nil {
 					required = append(required, name)
 				}
 			case r.HasGte() && r.GetGte() == 0:
 				prop["pattern"] = "^(0|[1-9][0-9]*)$"
+				r.ClearGte()
 			default:
 				return nil, fmt.Errorf("unsupported int64 bounds on %s", f.Desc.FullName())
+			}
+			if proto.Size(r) == 0 {
+				rules.ClearInt64()
 			}
 		default:
 			return nil, fmt.Errorf("unsupported field %s", f.Desc.FullName())
 		}
+		// MCP clients expose field descriptions to models even when they strip
+		// unknown JSON Schema keywords. Preserve the actual rules alongside the docs.
+		if proto.Size(rules) != 0 {
+			raw, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(rules)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", f.Desc.FullName(), err)
+			}
+			// protojson varies whitespace; keep the generated source reproducible.
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, raw); err != nil {
+				return nil, err
+			}
+			desc = strings.TrimSpace(desc + "\nProtovalidate: " + compact.String())
+		}
+
+		if desc != "" {
+			prop["description"] = desc
+		}
+
 	}
 	if len(required) > 0 {
 		schema["required"] = required

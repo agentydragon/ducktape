@@ -100,7 +100,10 @@ func TestGeneratedActions(t *testing.T) {
 	}
 	read := defs["read_thread"]
 	var schema struct {
-		Properties map[string]struct{ Description string }
+		Properties map[string]struct {
+			Description      string
+			Minimum, Maximum *int
+		}
 	}
 	if err := json.Unmarshal(defs["post_message"].InputSchema, &schema); err != nil {
 		t.Fatal(err)
@@ -112,6 +115,13 @@ func TestGeneratedActions(t *testing.T) {
 	if !ok || !strings.Contains(guidance, "retries") || json.Unmarshal([]byte(encoded), &rules) != nil ||
 		rules.String["min_bytes"] != "1" || rules.String["max_bytes"] != "200" {
 		t.Fatalf("missing retry guidance or byte rules: %s", schema.Properties["idempotency_key"].Description)
+	}
+	if err := json.Unmarshal(read.InputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	limit := schema.Properties["limit"]
+	if limit.Minimum == nil || *limit.Minimum != 0 || limit.Maximum == nil || *limit.Maximum != 100 || strings.Contains(limit.Description, "Protovalidate:") {
+		t.Fatalf("expected limit bounds only in JSON Schema: %+v", limit)
 	}
 	if !strings.Contains(read.Description, "newest first") || !strings.Contains(string(read.InputSchema), "last returned change") {
 		t.Errorf("missing RPC comment or field override: %+v", read)
