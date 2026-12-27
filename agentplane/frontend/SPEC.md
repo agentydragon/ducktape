@@ -23,6 +23,10 @@ per-operator read position stored in the app. Only the end of the conversation v
 tab for 400 ms advances that position. Older tabs cannot move it backwards. The lists refresh
 on focus and every 30 seconds while active.
 
+TODO: Consider letting the agent see how far an operator has read. Would this require moving
+read positions into Thread Service and treating each operator’s OIDC identity as a separate
+participant? Keep read positions distinct from notification delivery cursors.
+
 The app stores each operator’s title and title history privately, keyed by verified OIDC issuer,
 subject and Thread ID. Lists and search use that operator’s title.
 The topbar uses the same inline editor as a Session: Enter or blur saves, Escape cancels, and blank
