@@ -78,6 +78,21 @@ async function checkLayout(directory, includeSetup) {
 await checkLayout("strict-tree", true);
 await checkLayout("without-setup", false);
 
+// Moving only the prototype write reads Position before its initialization.
+const early = writeAuthoredSpec(mkdtempSync(path.join(process.env.TEST_TMPDIR, "early-")), entry, {
+  host: { builtins: ["ecmascript"] },
+  module: `imports: [{chunk: main}]
+source_matches:
+  - match: "Position.prototype.offset = EXPR;"
+    claim_statement: true`,
+});
+const out = path.join(process.env.TEST_TMPDIR, "early-out");
+const refused = spawnSync(process.env.DEBUNDLE, authoredArgs(early, early.entry, out), { encoding: "utf8" });
+assert.ifError(refused.error);
+assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+assert.ok(JSON.parse(refused.stdout).refusal?.scheduleFailure, refused.stdout);
+assert.equal(existsSync(out), false);
+
 function observe(api) {
   for (const name of locationNames) assert.equal(api.Parser.acorn[name], api[name]);
   const spot = api.getLineInfo("a\r\nb\u2028😀", 7);
