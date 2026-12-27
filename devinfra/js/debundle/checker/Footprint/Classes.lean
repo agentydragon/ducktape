@@ -79,7 +79,7 @@ def derivedClassStart? (env : Env) (name : DisplayName) (parents : Addr × Optio
           ("name", name.property), ("prototype", .data (.obj proto) false false false)] })
     fun proto c => (proto, c, inner proto)).cast fun _ _ _ _ => rfl
 
-private def isConstructor? (a : Addr) : Search (Run s (fun w => (isConstructor (.obj a) : M w Bool))) := do
+def isConstructor? (a : Addr) : Search (Run s (fun w => (isConstructor (.obj a) : M w Bool))) := do
   (← object? a).then_ fun _ _ => by
     repeat' first
       | exact blind_pure _

@@ -68,6 +68,44 @@ public def main : IO Unit := do
   check "own property write beside a literal" .swap [start, box, put 2, label]
   check "class beside a literal" .swap [start, .decl .const "C" (.cls (.fixed "C") false (.mk (.fixed "C") .classCtor false [] [] none)
     [.method false (.str "m") (.mk (.fixed "m") .method false [] [.ret (.num 1)] none)]), label]
+  let base (members : List ClassMember) (body : List Stmt := []) :=
+    const "Base" (.cls (.fixed "Base") false (.mk (.fixed "Base") .classCtor false [] body) members)
+  let block (body : List Stmt) := ClassMember.staticBlock (.mk (.fixed "") .arrow false [] body)
+  let seen := const "seen" (.var "calls")
+  let makeInstance (name : Name) := const "instance" (.new (.var name) [])
+  check "static block" .swap [counter, base [block [assign 1]], label]
+  check "static block writes a captured binding" .keep [counter, base [block [assign 1]], seen]
+  check "local class" .swap [base [], makeInstance "Base", label]
+  let derived (members : List ClassMember) (ctor : Option (List Stmt × SuperCall × Func) := none) :=
+    const "Child" (.derived (.fixed "Child") false (.var "Base") members ctor)
+  let field (init : Expr) := ClassMember.field false (.str "v") init
+  let access (name : Name) := const "value" (.get (.new (.var name) []) (.str "v"))
+  let write := Expr.assign (.var "calls") (.num 1)
+  check "local constructor writes" .keep [counter, base [] [assign 1], makeInstance "Base", seen]
+  check "instance field precedes constructor" .swap [base [field (.num 0)]
+    [.expr (.assign (.member .this (.str "v")) (.num 1))], access "Base", label]
+  check "instance field reads a captured binding" .keep [counter, base [field (.var "calls")], makeInstance "Base", assign 1]
+  check "static block constructs" .swap [base [field (.num 1)], derived [block [.expr (.new (.var "Base") [])]], label]
+  check "static block reaches host" .opaque [base [block [.expr (host)]], label]
+  check "implicit super" .swap [base [field (.num 1)], derived [], access "Child", label]
+  check "parent writes" .keep [counter, base [] [assign 1], derived [], makeInstance "Child", seen]
+  check "derived field writes" .keep [counter, base [], derived [field write], makeInstance "Child", seen]
+  check "derived fields on replacement receiver" .keep [box, base [] [.ret (.var "box")],
+    derived [field (.num 2)], makeInstance "Child", const "picked" (read "box")]
+  let childBody (ss : List Stmt) := Func.mk (.fixed "Child") .classCtor false [] ss
+  let child := derived [field (.num 1)] (some ([], .explicit [write], childBody [.ret .this]))
+  check "explicit super then fields" .swap [counter, base [], child, access "Child", label]
+  check "super argument writes" .keep [counter, base [], child, makeInstance "Child", seen]
+  check "derived primitive return" .opaque [base [], derived [] (some ([], .explicit [], childBody [.ret (.num 1)])),
+    makeInstance "Child", label]
+  check "super forwards the new target" .swap [base [] [.ret (.var newTargetName)],
+    derived [.field true (.str "v") (.num 1)], access "Child", label]
+  let choose := derived [] (some ([.decl .let_ "arm" (.bool true)],
+    .conditional "arm" (.explicit []) (.explicit [host]), childBody []))
+  check "only chosen super arguments run" .swap [base [], choose, makeInstance "Child", label]
+  let throwing ← lastSummary [base [] [.throw (.num 1)], derived [], makeInstance "Child"]
+  unless throwing matches some (some true) do throw (IO.userError "expected a throw from the parent constructor")
+  check "field reaches host" .opaque [base [field (host)], makeInstance "Base", label]
   check "completed reads" .swap [start, box, .expr (.var "box"), .expr (.var "box")]
   -- The two footprints meet, but both orders leave the same state.
   check "two writes of one value" .swap [start, counter, assign 1, assign 1]
