@@ -57,7 +57,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   annotations:
-    description: "Archives each finished UTC day of Langfuse raw OTel events into a Borg repository, then deletes archived days older than 30 days from the bucket."
+    description: Archives each finished UTC day of Langfuse raw OTel events into a Borg repository, then deletes archived days older than 30 days from the bucket.
   labels:
     app.kubernetes.io/name: langfuse-archive
   name: langfuse-archive
