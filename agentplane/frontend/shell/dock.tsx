@@ -40,10 +40,10 @@ import {
   type DockPane,
   type DockWorkspace,
 } from "./dock_workspace";
-import { useRequiredThreadsLive } from "../sessions/live";
+import { useRequiredSessionsLive } from "../sessions/live";
 import { usePhoneWidth } from "./phone_width";
 import { ThreadPage } from "../sessions/page";
-import { ThreadList } from "../sessions/thread_list";
+import { SessionList } from "../sessions/session_list";
 import { TopbarActions, TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 
 interface DockActions {
@@ -69,7 +69,7 @@ const PANE_TOGGLES: readonly { pane: DockPane; label: string }[] = [
 
 /** What each open pane is called in its tab and in the phone pane picker. */
 function usePaneLabels(panes: readonly DockPane[]): ReadonlyMap<string, string> {
-  const threads = useRequiredThreadsLive().snapshot?.threads;
+  const threads = useRequiredSessionsLive().snapshot?.threads;
   // Shares the cache entries the Action detail panes fetch, so labels cost no extra requests.
   const requestTitles = useQueries({
     queries: panes.flatMap((pane) => (pane.kind === "action" ? [actionRequestQuery(pane.requestId)] : [])),
@@ -128,7 +128,7 @@ function PaneView({ pane }: { pane: DockPane }): JSX.Element {
     case "threads":
       return (
         <div className="agentplane-dock-scroll">
-          <ThreadList
+          <SessionList
             detailed={false}
             onNavigate={() => undefined}
             onOpenThread={(thread) => dock.openPane({ kind: "thread", threadId: thread.metadata.threadId })}
