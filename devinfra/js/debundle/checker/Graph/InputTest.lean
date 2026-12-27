@@ -21,8 +21,13 @@ public def main : IO Unit := do
     if (input.pushHostModule name).isOk then throw (IO.userError s!"accepted invalid host name {name}")
   let input ← IO.ofExcept (input.pushHostModule "host:pkg")
   let input ← IO.ofExcept (input.pushHostModule "node:events")
-  let #[(_, importer, _), (file, host, []), (other, side, [])] := input.files
+  let #[importerFile, hostFile, sideFile] := input.files
     | throw (IO.userError "wrong host graph")
+  let importer := importerFile.original
+  let file := hostFile.source
+  let host := hostFile.original
+  let other := sideFile.source
+  let side := sideFile.original
   unless input.nextUnit.toNat == 8 && input.standIns.isEmpty do
     throw (IO.userError "host rows must reserve graph slots without a stand-in")
   unless file.ast.sourceText == some file.source && file.source != other.source do
@@ -33,8 +38,9 @@ public def main : IO Unit := do
   unless decls.map Prod.fst == host.exports.map Prod.snd && decls.all (·.2 == .var) &&
       host.exports.map Prod.fst == ["a-b", "default", "*"] do
     throw (IO.userError "wrong order or mutability of the world's cells")
-  let (again, sites) ← IO.ofExcept (GraphInput.decode { profile := .standaloneECMAScript } (.ofNat 4) file)
-  unless sites.isEmpty && again.exports == host.exports && (again.body matches [(4, .opaque 4 _ [] [] .world)]) do
+  let again ← IO.ofExcept (GraphInput.decode { profile := .standaloneECMAScript } (.ofNat 4) file)
+  unless again.templateSites.isEmpty && again.original.exports == host.exports &&
+      (again.original.body matches [(4, .opaque 4 _ [] [] .world)]) do
     throw (IO.userError "host decode depended on the JavaScript lowering profile")
   let program : Program := ⟨entry.name, [importer, host, side]⟩
   let .ok linked _ := link program (initialState World.probe program.regions [])
@@ -45,8 +51,8 @@ public def main : IO Unit := do
   unless one == two && one != main && ns != one && ns != main do
     throw (IO.userError "wrong host cell identity")
   let original : LinkedInput.OriginalUnits :=
-    { nodes := input.files.flatMap fun (f, _, _) => f.nodes
-      paths := input.files.flatMap fun (f, _, _) => f.nodes.map fun _ => f.name }
+    { nodes := input.files.flatMap fun lowered => lowered.source.nodes
+      paths := input.files.flatMap fun lowered => lowered.source.nodes.map fun _ => lowered.source.name }
   let read := fun name rows ids =>
     LinkedInput.parseLinkedModuleWithOrdinals name rows ids (sourceNodes := some original)
   let decoded ← IO.ofExcept (read file.name file.nodes [4])

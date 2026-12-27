@@ -307,6 +307,12 @@ private def keyWord (key : PropertyKey) (s : String) : Bool :=
 private def newLiteral (raw : String) (value : LiteralValue) (key : LiteralKey) : Expr :=
   .literal { raw := some raw, value := some value, key := some key }
 
+private structure MethodHead where
+  key : PropertyKey
+  kind : PropertyKind
+  isAsync : Bool
+  isGenerator : Bool
+
 mutual
 
 private partial def expr (minimum : Nat := 1) (logical : Option Bool := none) : P Expr := do
@@ -575,7 +581,7 @@ private partial def propertyKey (allowPrivate := false) : P PropertyKey := do
   | .word name => discard take; return .identifier (← identifierAt t name)
   | _ => failAt t "expected property key"
 
-private partial def methodHead (allowPrivate : Bool) : P (PropertyKey × PropertyKind × Bool × Bool) := do
+private partial def methodHead (allowPrivate : Bool) : P MethodHead := do
   let generator ← eat "*"
   let t ← look
   if !generator && atToken t "async" then
@@ -583,7 +589,8 @@ private partial def methodHead (allowPrivate : Bool) : P (PropertyKey × Propert
     if !next.lineBreak && ![":", "(", "=", ";", "}", ","].any (atToken next) then
       discard take
       let generator ← eat "*"
-      return (← propertyKey allowPrivate, .init, true, generator)
+      let key ← propertyKey allowPrivate
+      return { key := key, kind := .init, isAsync := true, isGenerator := generator }
   if !generator && (atToken t "get" || atToken t "set") then
     let accessor ← probe do
       discard take
@@ -591,8 +598,10 @@ private partial def methodHead (allowPrivate : Bool) : P (PropertyKey × Propert
       unless ← atText "(" do failHere "expected accessor parameters"
       return key
     if let some key := accessor then
-      return (key, if atToken t "get" then .get else .set, false, false)
-  return (← propertyKey allowPrivate, .init, false, generator)
+      let kind := if atToken t "get" then PropertyKind.get else PropertyKind.set
+      return { key := key, kind := kind, isAsync := false, isGenerator := false }
+  let key ← propertyKey allowPrivate
+  return { key := key, kind := .init, isAsync := false, isGenerator := generator }
 
 private partial def objectExpr : P Cover :=
   withGoal (fun g => { g with inOperator := true }) do
@@ -604,13 +613,13 @@ private partial def objectExpr : P Cover :=
       if spread then
         values := values.push (.spread (← expr 2))
       else
-        let (key, kind, async, generator) ← methodHead false
+        let { key, kind, isAsync, isGenerator } ← methodHead false
         let paren ← start
         let (value, method, shorthand) ←
           if ← eat "(" then
-            let f ← methodBody paren async generator kind
+            let f ← methodBody paren isAsync isGenerator kind
             pure (Expr.function_ f, kind == .init, false)
-          else if kind != .init || async || generator then failHere "expected method parameters"
+          else if kind != .init || isAsync || isGenerator then failHere "expected method parameters"
           else if ← eat ":" then
             let (value, nested) ← coverExpr 2
             issue := issue <|> nested
@@ -822,21 +831,21 @@ private partial def classExpr (requireName : Bool) : P Class := do
       let block ← withGoal (fun _ => initializerGoal) (blockBody false)
       body := body.push (.staticBlock block)
       continue
-    let (key, pkind, async, generator) ← methodHead true
+    let { key, kind := pkind, isAsync, isGenerator } ← methodHead true
     let paren ← start
     if ← eat "(" then
       if static && keyWord key "prototype" then failHere "static class method called prototype"
       let kind ←
         if !static && keyWord key "constructor" then do
-          if hasConstructor || async || generator || pkind != .init then
+          if hasConstructor || isAsync || isGenerator || pkind != .init then
             failHere "invalid class constructor"
           pure MethodKind.constructor
         else pure (methodKind pkind)
       hasConstructor := hasConstructor || kind == .constructor
-      let value ← methodBody paren async generator pkind (kind == .constructor && superClass.isSome)
+      let value ← methodBody paren isAsync isGenerator pkind (kind == .constructor && superClass.isSome)
       body := body.push (.method ⟨← rangeFrom beginning, key, kind, static, value⟩)
     else
-      if pkind != .init || async || generator || keyWord key "constructor" ||
+      if pkind != .init || isAsync || isGenerator || keyWord key "constructor" ||
           (static && keyWord key "prototype") then failHere "invalid class field"
       let value ← if ← eat "=" then
           some <$> withGoal (fun _ => initializerGoal) (expr 2)

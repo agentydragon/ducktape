@@ -169,18 +169,14 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 		return err
 	}
 	document := jsonParam(jsonValue(outcome.Result))
-	var encoded []byte
-	var field *string
+	// Freeze the public response at completion. Later RPC schema changes must
+	// not change what a retry or a history read returns.
 	if typed := outcome.RPCResult; typed != nil {
-		data, err := typed.Binary()
+		data, err := typed.MarshalJSON()
 		if err != nil {
 			return err
 		}
-		encoded = data
-		if typed.Field != "" {
-			field = &typed.Field
-		}
-		document = nil
+		document = jsonParam(data)
 	}
 	failure, err := encodeExecutionError(outcome.Error)
 	if err != nil {
@@ -212,10 +208,9 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 			return &ConflictError{Reason: ConflictNotFinishable, Message: fmt.Sprintf("cannot finish execution in %s", execution.State)}
 		}
 		if err := sqlcdb.New(tx).FinishExecution(ctx, sqlcdb.FinishExecutionParams{
-			RequestID:   id,
-			State:       string(outcome.State),
-			ResultJson:  document,
-			ResultProto: encoded, ResultField: field,
+			RequestID:    id,
+			State:        string(outcome.State),
+			ResultJson:   document,
 			Failure:      failure,
 			CompletedAt:  completedAt,
 			ReconciledAt: reconciledAt,

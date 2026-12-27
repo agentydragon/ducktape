@@ -150,7 +150,8 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		}
 		defer registration.Unregister()
 	}
-	hub, err := wakeups.Listen(ctx, databaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
+	hub, err := wakeups.Listen(ctx, databaseURL,
+		sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel, sessionstore.ActivityChannel)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)
 	}

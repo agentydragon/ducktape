@@ -32,12 +32,14 @@ private def atomicLayout : IO Unit := do
     ⟨entry, "d.mjs", [4], ["c.mjs"]⟩,
   ]
   let .error refusal := LinkedGraph.applyLayout initial
-      { moves := moves.take 3, imports := [(entry, [dep, "c.mjs"]), (dep, ["a.mjs"])] } [] |
+      { moves := moves.take 3, imports := [
+        { module := entry, requests := [dep, "c.mjs"] }, { module := dep, requests := ["a.mjs"] }] } [] |
     throw (IO.userError "rewrote the imports of an opaque stand-in")
   unless refusal.reason.contains "cannot rewrite the imports of an opaque stand-in" do
     throw (IO.userError refusal.reason)
   let next ← IO.ofExcept ((LinkedGraph.applyLayout initial
-    { moves, imports := [(entry, [dep, "d.mjs"]), (dep, [])] } []).mapError (·.reason))
+    { moves, imports := [
+      { module := entry, requests := [dep, "d.mjs"] }, { module := dep, requests := [] }] } []).mapError (·.reason))
   unless next.layout.installed.evalOrder == [dep, "a.mjs", "b.mjs", "c.mjs", "d.mjs", entry] do
     throw (IO.userError "installed the wrong module order")
   let some part := next.parts.find? (·.standIn) | throw (IO.userError "lost the summarized source")
@@ -67,11 +69,12 @@ private def retainedProvider : IO Unit := do
     thirdMove,
   ]
   let .error reordered := LinkedGraph.applyLayout initial
-      { moves, imports := [(entry, [dep, "second.mjs", "third.mjs"])] } [] |
+      { moves, imports := [{ module := entry, requests := [dep, "second.mjs", "third.mjs"] }] } [] |
     throw (IO.userError "accepted an order that schedules second.mjs before first.mjs")
   unless reordered.scheduleFailure.any (·.units.map (·.id) |>.isPerm [1, 2]) do throw (IO.userError reordered.reason)
   let order := [dep, "first.mjs", "second.mjs", "third.mjs"]
-  let state ← IO.ofExcept ((LinkedGraph.applyLayout initial { moves, imports := [(entry, order)] } []).mapError (·.reason))
+  let state ← IO.ofExcept ((LinkedGraph.applyLayout initial
+    { moves, imports := [{ module := entry, requests := order }] } []).mapError (·.reason))
   let some main := state.layout.installed.find entry | throw (IO.userError "missing entry")
   let some firstImport := main.imports.find? (·.source == "first.mjs") | throw (IO.userError "lost the retained request")
   unless firstImport.names.isEmpty && state.layout.installed.evalOrder ==
@@ -90,13 +93,13 @@ private def overlappingFileOrdinals : IO Unit := do
   let secondParsed ← IO.ofExcept (NativeJS.resolveSource "const second = 2;")
   let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry firstParsed.program)))
   let input ← IO.ofExcept (input.push (← IO.ofExcept (GraphModule.fromAST other secondParsed.program)))
-  let some entrySource := input.files[0]? | throw (IO.userError "missing first source")
-  let some _otherSource := input.files[1]? | throw (IO.userError "missing second source")
+  let #[first, second] := input.files | throw (IO.userError "expected two source files")
+  let [(firstId, _)] := first.original.body | throw (IO.userError "expected first statement")
+  let [(secondId, _)] := second.original.body | throw (IO.userError "expected second statement")
   let firstBase := GraphUnitId.ofNat 0
-  let otherBase := firstBase.advance entrySource.1.nodes.size
-  let first := GraphUnitId.forOrdinal firstBase (FileUnitOrdinal.ofNat 0)
-  let second := GraphUnitId.forOrdinal otherBase (FileUnitOrdinal.ofNat 0)
-  unless first != second && first.toNat == 0 && second.toNat == entrySource.1.nodes.size do
+  let otherBase := firstBase.advance first.source.nodes.size
+  unless firstId != secondId && firstId == (firstBase.forOrdinal 0).toNat &&
+      secondId == (otherBase.forOrdinal 0).toNat do
     throw (IO.userError "overlapping file ordinals were conflated in graph-wide move units")
 
 private def decode (input : GraphInput) (name source : String) : Except String GraphInput := do
@@ -146,15 +149,20 @@ unresolved entry exports before a no-move layout can be certified. -/
 private def initValidation : IO Unit := do
   let entry := "entry.mjs"
   let input ← IO.ofExcept (decode {} entry "const unused = 0; const value = 1; export { value };")
-  let some (file, original, sites) := input.files[0]? | throw (IO.userError "missing source module")
+  let some lowered := input.files[0]? | throw (IO.userError "missing source module")
+  let file := lowered.source
+  let original := lowered.original
+  let sites := lowered.templateSites
   let badId : GraphInput := { input with
-    files := #[(file, { original with body := original.body.map fun (_, stmt) => (100, stmt) }, sites)] }
+    files := #[{ source := file, original := { original with
+      body := original.body.map fun (_, stmt) => (100, stmt) }, templateSites := sites }] }
   let .error badIdRefusal := LinkedGraph.init [] entry badId |
     throw (IO.userError "accepted a source unit outside its graph identity range")
   unless badIdRefusal == "placement: invalid original unit 100 in entry.mjs" do
     throw (IO.userError badIdRefusal)
   let duplicateIds : GraphInput := { input with
-    files := #[(file, { original with body := original.body.map fun (_, stmt) => (0, stmt) }, sites)] }
+    files := #[{ source := file, original := { original with
+      body := original.body.map fun (_, stmt) => (0, stmt) }, templateSites := sites }] }
   let .error duplicateRefusal := LinkedGraph.init [] entry duplicateIds |
     throw (IO.userError "accepted duplicate source unit identities")
   unless duplicateRefusal == "placement: invalid original unit 0 in entry.mjs" do
@@ -165,9 +173,11 @@ private def initValidation : IO Unit := do
   unless pathRefusal == "placement: expected only file and host modules before template installation" do
     throw (IO.userError pathRefusal)
   let validExports ← IO.ofExcept (decode {} entry "export const value = 1;")
-  let some (exportFile, exportModule, exportSites) := validExports.files[0]? | throw (IO.userError "missing export module")
+  let some exportLowered := validExports.files[0]? | throw (IO.userError "missing export module")
   let unresolved : GraphInput := { validExports with
-    files := #[(exportFile, { exportModule with exports := exportModule.exports ++ [("missing", "missing")] }, exportSites)] }
+    files := #[{ exportLowered with
+      original := { exportLowered.original with
+        exports := exportLowered.original.exports ++ [("missing", "missing")] } }] }
   let .error exportRefusal := LinkedGraph.init [] entry unresolved |
     throw (IO.userError "accepted an unresolved entry export")
   unless exportRefusal == "unresolved entry exports" do throw (IO.userError exportRefusal)
@@ -185,7 +195,8 @@ def main : IO Unit := do
   let full ← IO.ofExcept (decode input dep "export function later() { return [, ...[]]; }")
   let initial ← IO.ofExcept (LinkedGraph.init [] entry full)
   let moved ← IO.ofExcept ((LinkedGraph.applyLayout initial
-    { moves := [⟨entry, "worker.mjs", [1], []⟩], imports := [(entry, [dep, "worker.mjs"])] } []).mapError (·.reason))
+    { moves := [⟨entry, "worker.mjs", [1], []⟩],
+      imports := [{ module := entry, requests := [dep, "worker.mjs"] }] } []).mapError (·.reason))
   let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
   match accepted : moved.checkDeploymentStartup deployment with
   | .error why => throw (IO.userError why)

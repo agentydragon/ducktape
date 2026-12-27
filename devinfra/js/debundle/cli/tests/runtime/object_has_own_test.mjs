@@ -76,13 +76,9 @@ test("Object.hasOwn stops at effectful key conversion and descriptor traps", () 
   }
 });
 
-test("Object.hasOwn cannot be assumed stable across a host write", () => {
-  const changed = check(
-    `
+test("a saved Object.hasOwn keeps the original behavior after replacement", () => {
+  check(`
     Object.hasOwn = () => false;
     if (Object.hasOwn({ x: 1 }, "x") || !owns({ x: 1 }, "x")) throw 1;
-  `,
-    { end: "stopped" }
-  );
-  assert.equal(changed.reason, "an object is written to a property of host value %Object%");
+  `);
 });

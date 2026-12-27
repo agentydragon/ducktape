@@ -3076,14 +3076,14 @@ evidence. Preserve correlation and fragment ordering during reconstruction.
 
 ### Action result storage
 
-**Paused by the operator on 2026-12-25 (Pacific time).** Hold `ACTION_RESULT_AUDIT`, `ACTION_RESULT_BACKFILL`
-and removal of the JSON reader. Keep both stored formats readable and leave current writers
-and the completed Threads conversion in place. See the [staging inventory](migration_census.md#actions-actions).
+Store the public Action result as JSON once at completion, including any response wrapper.
+Retries and history read that document even after RPC schemas change. Do not migrate historical
+JSON to match a new schema. Typed RPC messages remain the service interface.
 
-Agents usually receive JSON. Should replay preserve the JSON an agent saw, or render it
-from the original typed RPC response using the current schema? A change in field names
-or rendering defaults can change what an agent sees even when the protobuf remains readable.
-Decide what replay must preserve before choosing a storage format or resuming conversion.
+After all writers switch to JSON, convert the remaining binary results in a background job.
+Preserve historical fields and verify each round trip before replacing the binary. Require
+completion before removing the binary reader, then wait for the reader rollout before dropping
+the old columns. See the [staging inventory](migration_census.md#actions-actions).
 
 ### Existing Go layout work
 

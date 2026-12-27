@@ -237,6 +237,7 @@ def writeHostProperty (owner : HostIdentity) (key : String) (value : HostWrite) 
 
 def setHostProperty (owner : HostIdentity) (key : String) (value : Val) : M W Unit := do
   match value with
+  | .host id => discard (writeHostProperty owner key (.host id))
   | .obj addr =>
     let callable := (← getNonProxyObj addr).code.isSome
     match ← toW (.obj addr) with

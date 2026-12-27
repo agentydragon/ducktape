@@ -125,7 +125,9 @@ private def testConfig : IO Unit := do
   let config ← IO.ofExcept (parseAuthoringConfig configYaml)
   check (config.mainChunkId == "static/app") "main_chunk_id was not read"
   check (config.moduleRoots ==
-      #[("chunks/entry", "static/app"), ("chunks/shared", "static/app"), ("chunks/vendor", "vendor")])
+      #[{ rootPath := "chunks/entry", chunkId := "static/app" },
+        { rootPath := "chunks/shared", chunkId := "static/app" },
+        { rootPath := "chunks/vendor", chunkId := "vendor" }])
     "module_roots were not read in authoring order"
   check (config.chunks.map (·.file) == #[some "main-3f9c.js", none, none, some "chunk-0a1b2c.js"])
     "chunk files were not read"
@@ -145,7 +147,7 @@ private def testConfig : IO Unit := do
     "inputs: { root: snapshot, js_list_path: chunks.txt }",
     "chunks: {}"]
   let defaultRoots ← IO.ofExcept <| parseAuthoringConfig defaultRootsYaml
-  check (defaultRoots.moduleRoots == #[("", "main")]) "omitted module_roots default changed"
+  check (defaultRoots.moduleRoots == #[{ rootPath := "", chunkId := "main" }]) "omitted module_roots default changed"
 
 private def testFailures : IO Unit := do
   match parseModule "source_matches:\n  - match: 'register();'\n    mystery: true\n" with

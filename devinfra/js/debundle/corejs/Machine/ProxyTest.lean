@@ -8,7 +8,7 @@ public section
 
 open CoreJS
 
-private def world := HostPremises.ecmascript.specialize World.probe
+private def world := HostPremises.ecmascript.startupWorld World.probe
 private def constructor := Expr.prim (.globalRef "Proxy") []
 private def target := Expr.var "target"
 private def handler := Expr.var "handler"

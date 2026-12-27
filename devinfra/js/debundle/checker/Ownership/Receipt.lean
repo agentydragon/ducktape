@@ -16,7 +16,7 @@ private def moveJson (move : MoveOperation) : Json :=
 
 private def layoutJson (layout : Layout) : Json :=
   Json.mkObj [("op", .str "batch"), ("moves", Lean.toJson (layout.moves.map moveJson)),
-    ("imports", Json.mkObj (layout.imports.map fun (name, order) => (name, Lean.toJson order)))]
+    ("imports", Json.mkObj (layout.imports.map fun row => (row.module, Lean.toJson row.requests)))]
 
 structure Check where
   ids : List Nat

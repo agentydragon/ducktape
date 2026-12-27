@@ -18,11 +18,20 @@ use ECMA-262 property names and Unicode property value aliases.
 
 namespace NativeJS.RegExp
 
+inductive Mode where
+  | legacy
+  | unicode
+  | unicodeSets
+  deriving Repr, Inhabited, BEq
+
+def Mode.isUnicode : Mode → Bool
+  | .legacy => false
+  | .unicode | .unicodeSets => true
+
 structure Cursor where
   input : Array Nat
   index : Nat := 0
-  unicode : Bool
-  unicodeSets : Bool
+  mode : Mode
   deriving Inhabited
 
 def Cursor.peek (c : Cursor) : Option Nat := c.input[c.index]?
@@ -120,7 +129,7 @@ def quantifier (c : Cursor) : Except String (Option Cursor) := do
   if let some (lower, upper, stop) := interval c then
     if upper.any (· < lower) then throw "reversed quantifier interval in regular expression"
     return some (lazy_ stop)
-  if c.unicode then throw "invalid regular expression quantifier interval"
+  if c.mode.isUnicode then throw "invalid regular expression quantifier interval"
   return none
 
 inductive ClassUnit where
@@ -159,7 +168,7 @@ def propertyEscape (c : Cursor) (negative : Bool) : Except String (ClassUnit × 
   let isString := stringProperties.contains name
   unless isString || binaryProperties.contains name || generalCategories.contains name do
     throw "invalid Unicode property in regular expression"
-  if isString && (negative || !c.unicodeSets) then
+  if isString && (negative || c.mode != .unicodeSets) then
     throw "a Unicode property of strings requires a positive escape with the v flag"
   return (.set isString, ← rest.consume '}')
 
@@ -170,7 +179,7 @@ def characterEscape (c : Cursor) (inClass : Bool) :
   let some ch := c.ch | throw "unterminated regular expression escape"
   let stop := c.skip
   if ("dDsSwW".contains ch) then return (.set false, stop)
-  if c.unicode && (ch == 'p' || ch == 'P') then return ← propertyEscape stop (ch == 'P')
+  if c.mode.isUnicode && (ch == 'p' || ch == 'P') then return ← propertyEscape stop (ch == 'P')
   let control : Option Nat := match ch with
     | 'b' => if inClass then some 8 else none
     | 'f' => some 12
@@ -182,23 +191,23 @@ def characterEscape (c : Cursor) (inClass : Bool) :
   if let some cp := control then return (.char cp, stop)
   if ch == 'c' then
     if let some next := stop.ch then
-      if next.isAlpha || (!c.unicode && inClass && (next.isDigit || next == '_')) then
+      if next.isAlpha || (!c.mode.isUnicode && inClass && (next.isDigit || next == '_')) then
         return (.char (next.toNat % 32), stop.skip)
-    if !c.unicode then
+    if !c.mode.isUnicode then
       -- Annex B treats an invalid control escape as a literal backslash.
       return (.char '\\'.toNat, c)
   if ch == 'u' || ch == 'x' then
-    let value := if ch == 'u' then unicodeEscape stop c.unicode else hex stop 2
+    let value := if ch == 'u' then unicodeEscape stop c.mode.isUnicode else hex stop 2
     if let some (cp, after) := value then return (.char cp, after)
   if ch == '0' && !(stop.peek.bind digit).isSome then return (.char 0, stop)
-  if !c.unicode then
+  if !c.mode.isUnicode then
     if let some d := digit ch.toNat then
       if d < 8 then
         let (cp, after) := octalEscape d stop (if d < 4 then 2 else 1)
         return (.char cp, after)
     return (.char (c.peek.getD 0), stop)
   if syntaxCharacter.contains ch || (inClass && ch == '-') ||
-      (inClass && c.unicodeSets && setPunctuation.contains ch) then
+      (inClass && c.mode == .unicodeSets && setPunctuation.contains ch) then
     return (.char ch.toNat, stop)
   throw "invalid character escape in Unicode regular expression"
 
@@ -217,7 +226,7 @@ partial def ordinaryClass (c : Cursor) : Except String Cursor := do
   let (first, stop) ← classUnit c
   if stop.at '-' && !stop.skip.at ']' then
     let (last, next) ← classUnit stop.skip
-    checkRange first last c.unicode
+    checkRange first last c.mode.isUnicode
     ordinaryClass next
   else ordinaryClass stop
 
@@ -328,11 +337,11 @@ structure Captures where
 
 def atomEscape (c : Cursor) (captures : Captures) : Except String (Cursor × Captures × Bool) := do
   if c.ch.any ("bB".contains ·) then return (c.skip, captures, false)
-  if c.at 'k' && (c.unicode || captures.hasNames) then
+  if c.at 'k' && (c.mode.isUnicode || captures.hasNames) then
     let (name, stop) ← nameChars (← c.skip.consume '<')
     return (stop, { captures with namedRefs := name :: captures.namedRefs }, true)
   if c.peek.any (fun cp => (digit cp).any (· > 0)) then
-    if c.unicode then
+    if c.mode.isUnicode then
       let (index, stop) := digits c
       return (stop, { captures with maxReference := max index captures.maxReference }, true)
   let (_, stop) ← characterEscape c false
@@ -343,6 +352,12 @@ def isSyntaxDelimiter (c : Cursor) : Bool :=
 
 -- Names from different alternatives may coincide. Within one sequence they
 -- may not, including names transitively declared by any groups in that sequence.
+structure GroupResult where
+  «end» : Cursor
+  captures : Captures
+  names : List String
+  quantifiable : Bool
+
 mutual
 
 partial def terms (c : Cursor) (captures : Captures) (names : List String := []) :
@@ -352,18 +367,20 @@ partial def terms (c : Cursor) (captures : Captures) (names : List String := [])
   let some ch := c.ch | throw "unterminated regular expression"
   let (stop, captures, innerNames, quantifiable) ←
     match ch with
-    | '(' => group c.skip captures
+    | '(' => do
+      let parsed ← group c.skip captures
+      pure (parsed.«end», parsed.captures, parsed.names, parsed.quantifiable)
     | '^' | '$' => pure (c.skip, captures, [], false)
     | '\\' => do
       let (stop, captures, quantifiable) ← atomEscape c.skip captures
       pure (stop, captures, [], quantifiable)
     | '[' => do
       let start := c.skip
-      let stop ← if c.unicodeSets then (·.2) <$> vClass start
+      let stop ← if c.mode == .unicodeSets then (·.2) <$> vClass start
         else ordinaryClass (if start.at '^' then start.skip else start)
       pure (stop, captures, [], true)
     | '}' | ']' =>
-      if c.unicode then throw "unescaped delimiter in Unicode regular expression"
+      if c.mode.isUnicode then throw "unescaped delimiter in Unicode regular expression"
       else pure (c.skip, captures, [], true)
     | _ => pure (c.skip, captures, [], true)
   if innerNames.any names.contains then
@@ -382,7 +399,7 @@ partial def alternatives (c : Cursor) (captures : Captures) (names : List String
   else return (stop, captures, names)
 
 partial def group (c : Cursor) (captures : Captures) :
-    Except String (Cursor × Captures × List String × Bool) := do
+    Except String GroupResult := do
   let (head, start) ← groupHead c
   let captures := match head with
     | .capturing _ => { captures with total := captures.total + 1 }
@@ -393,20 +410,24 @@ partial def group (c : Cursor) (captures : Captures) :
   match head with
   | .capturing (some name) =>
     if names.contains name then throw "duplicate regular expression group name in one alternative"
-    return (stop, captures, name :: names, true)
-  | .capturing none | .matchGroup => return (stop, captures, names, true)
-  | .lookahead => return (stop, captures, names, !c.unicode)
-  | .lookbehind => return (stop, captures, names, false)
+    return { «end» := stop, captures, names := name :: names, quantifiable := true }
+  | .capturing none | .matchGroup => return { «end» := stop, captures, names, quantifiable := true }
+  | .lookahead => return { «end» := stop, captures, names, quantifiable := !c.mode.isUnicode }
+  | .lookbehind => return { «end» := stop, captures, names, quantifiable := false }
 
 end
 
 /-- Retain decoded group names and modifier use for callers with stricter
 group syntax than the literal grammar. -/
+def modeFromFlags (flags : String) : Mode :=
+  if flags.contains 'v' then .unicodeSets
+  else if flags.contains 'u' then .unicode
+  else .legacy
+
 def validateGroups (pattern flags : String) : Except String (List String × Bool) := do
-  let unicodeSets := flags.contains 'v'
-  let unicode := flags.contains 'u' || unicodeSets
-  let c : Cursor := { input := codePoints pattern unicode, unicode, unicodeSets }
-  let (stop, captures, names) ← alternatives c { hasNames := !unicode && hasNamedGroup c }
+  let mode := modeFromFlags flags
+  let c : Cursor := { input := codePoints pattern mode.isUnicode, mode }
+  let (stop, captures, names) ← alternatives c { hasNames := !mode.isUnicode && hasNamedGroup c }
   unless stop.peek.isNone do throw "unmatched ')' in regular expression"
   if captures.maxReference > captures.total then throw "regular expression reference exceeds capture count"
   if captures.namedRefs.any (fun name => !names.contains name) then throw "unknown regular expression capture name"

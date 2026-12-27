@@ -475,7 +475,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         const at = thread.lastActivityAt ?? thread.createdAt;
         const activity = at && (
           <Text component="span" size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-            <TimeAgo value={timestampDate(at)} />
+            <TimeAgo value={timestampDate(at)} showDirection={false} />
           </Text>
         );
         const progress = <ReadProgress id={thread.threadId} />;

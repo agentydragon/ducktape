@@ -17,24 +17,24 @@ open Debundle.Checker
 -- Both bindings start at 1. Changing only the local side of an export
 -- specifier preserves its public name and initial value but selects another cell.
 private def check : Except String Unit := do
-  let source := "let left = 1; let right = 1; export { left as selected, right as backup };"
+  let source := "let left = 1; let right = 1; let kept = left; export { left as selected, right as backup };"
   let parsed ← NativeJS.resolveSource source
   let file ← GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList)
   let input ← ({} : GraphInput).push file
   let initial ← LinkedGraph.init [] file.name input
   let moved ← (LinkedGraph.applyLayout initial
-    { moves := [⟨file.name, "cells.mjs", [0, 1], []⟩], imports := [(file.name, ["cells.mjs"])] } []).mapError (·.reason)
+    { moves := [⟨file.name, "cells.mjs", [0, 1], []⟩],
+      imports := [{ module := file.name, requests := ["cells.mjs"] }] } []).mapError (·.reason)
   let requests : List RenameOperation :=
     [⟨"cells.mjs", "left", "temp"⟩, ⟨"cells.mjs", "temp", "current"⟩, ⟨"cells.mjs", "right", "other"⟩]
   let state ← requests.foldlM (fun s op => (s.rename (RenameFacts.ofNodes ·.nodes) op).mapError (·.reason)) moved
   let graph := state.checked
   let [part] := graph.parts | throw "expected one original module"
-  let planned ← Debundle.Checker.GraphEmit.corePrograms graph.program graph.nodes source (some file.name) part.renames.display
-  let (_, printed) ← Debundle.Checker.GraphEmit.coreProgramsPlaced graph.program graph.nodes source
+  let (planned, printed) ← Debundle.Checker.GraphEmit.coreProgramsPlaced graph.program graph.nodes source
     (some file.name) part.renames.display
-  let firstSourceUnit := printed.toList.flatMap Prod.snd |>.find? (·.bodyIndex > 0)
-  let some firstSourceUnit := firstSourceUnit | throw "missing printed source unit after a printer header"
-  unless firstSourceUnit.bodyIndex > 0 do throw "printer header shift was not included in the body index"
+  let some [kept] := printed.get? file.name | throw "expected just the retained declaration"
+  unless kept.unit.toNat == 2 && kept.bodyIndex == 1 do
+    throw "the retained declaration should follow the import from cells.mjs"
   let original ← ESTree.OutputCheck.original source part.renames
   let mut files : ESTree.Files := ∅
   for (name, ast) in planned.toList do

@@ -55,6 +55,14 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "regexp_test",
+    src = "RegExpTest.lean",
+    import_prefix = "NativeJS",
+    module_system = True,
+    deps = [":regexp"],
+)
+
 lean_library(
     name = "lexer",
     srcs = ["Lexer.lean"],

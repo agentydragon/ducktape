@@ -91,3 +91,34 @@ py_library(
         "//cluster/cdk8s:namespaces",
     ],
 )
+
+py_library(
+    name = "provider",
+    srcs = ["provider.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        "//cluster/cdk8s:crossplane",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s/gitlab:image_automation",
+        "//cluster/cdk8s/providers/crossplane:deployment_runtime_config",
+        "@pypi//cdk8s",
+    ],
+)
+
+py_library(
+    name = "installation",
+    srcs = ["installation.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":app",
+        ":namespace",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:secret_ref",
+        "//cluster/cdk8s/external_secrets:minted_secret",
+        "//cluster/cdk8s/providers/crossplane:homeassistant_installation",
+        "//cluster/cdk8s/providers/crossplane:homeassistant_long_lived_access_token",
+        "//cluster/cdk8s/providers/crossplane:homeassistant_providerconfig",
+        "//cluster/cdk8s/providers/crossplane:homeassistant_user",
+        "@pypi//cdk8s",
+    ],
+)

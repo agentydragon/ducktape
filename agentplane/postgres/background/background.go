@@ -109,15 +109,18 @@ func (s Set) CreateTable(ctx context.Context, tx *sql.Tx) error {
 func (s Set) Retire(sources []string, names ...string) func(context.Context, *sql.Tx) error {
 	return func(ctx context.Context, tx *sql.Tx) error {
 		table := pq.QuoteIdentifier(s.Table)
-		var recorded, finished int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*), count(finished_at) FROM "+table+" WHERE name = ANY($1)", pq.Array(names)).Scan(&recorded, &finished); err != nil {
+		var missing, unfinished pq.StringArray
+		query := `SELECT array_agg(w.name ORDER BY w.name) FILTER (WHERE m.name IS NULL),
+			array_agg(w.name ORDER BY w.name) FILTER (WHERE m.name IS NOT NULL AND m.finished_at IS NULL)
+			FROM unnest($1::text[]) AS w(name) LEFT JOIN ` + table + ` AS m USING (name)`
+		if err := tx.QueryRowContext(ctx, query, pq.Array(names)).Scan(&missing, &unfinished); err != nil {
 			return err
 		}
-		if finished == len(names) {
+		if len(missing) == 0 && len(unfinished) == 0 {
 			_, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE name = ANY($1) AND finished_at IS NOT NULL", pq.Array(names))
 			return err
 		}
-		if recorded == 0 && len(sources) > 0 {
+		if len(missing) == len(names) && len(sources) > 0 {
 			empty := true
 			for _, source := range sources {
 				if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT FROM "+pq.QuoteIdentifier(source)+")").Scan(&empty); err != nil {
@@ -131,7 +134,7 @@ func (s Set) Retire(sources []string, names ...string) func(context.Context, *sq
 				return nil
 			}
 		}
-		return fmt.Errorf("%s: %d of %d migrations finished; run the previous release until %v complete before upgrading", s.Table, finished, len(names), names)
+		return fmt.Errorf("%s: missing completion records: %v; unfinished migrations: %v; run the previous release until all finish before upgrading", s.Table, missing, unfinished)
 	}
 }
 

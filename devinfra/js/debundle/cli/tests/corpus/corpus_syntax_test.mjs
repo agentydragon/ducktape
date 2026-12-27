@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 
 import { runSpec } from "../../cli_fixture.mjs";
@@ -17,6 +20,37 @@ test("sibling arrows can reuse a local spelling after an expression hole", async
   assert.equal(api.choose(2, 3), 9);
   assert.equal(api.clamp(-5), 5);
 });
+
+function observeRegistry(file) {
+  const script = `
+    const { run, registered } = await import(process.argv[1]);
+    process.stdout.write(JSON.stringify([run.name, run(), registered]));
+  `;
+  return JSON.parse(
+    execFileSync(process.execPath, ["--input-type=module", "-e", script, pathToFileURL(file).href], {
+      encoding: "utf8",
+    })
+  );
+}
+
+for (const equivalence of [true, false]) {
+  test(`the verdict identifies the registry lookup's spelling basis (equivalence only: ${equivalence})`, () => {
+    const original = ["handler", 7, true];
+    const before = runSpec("syntax_registry", { equivalence });
+    assert.deepEqual(observeRegistry(before.entry), original);
+    assert.deepEqual(observeRegistry(path.join(before.out, "entry.mjs")), original);
+    assert.equal(before.verdict.comparisonBasis, "original_binding_spellings");
+    assert.equal(before.verdict.warnings?.some((w) => w.kind === "renamed_bindings") ?? false, false);
+
+    const { out, verdict } = runSpec("syntax_registry", { equivalence, flags: ["--renames=on"] });
+    assert.deepEqual(observeRegistry(path.join(out, "entry.mjs")), ["printed", 7, false]);
+    assert.equal(verdict.guarantee, "all_outcomes");
+    assert.equal(verdict.presentation, "common_display");
+    assert.equal(verdict.comparisonBasis, "input_with_output_spellings");
+    assert.match(verdict.warnings.find((w) => w.kind === "renamed_bindings").reason, /\.name/);
+    assert.equal(verdict.certificateStartup?.candidateCertifiedNormal, equivalence ? undefined : true);
+  });
+}
 
 for (const renames of ["on", "off"]) {
   test(`grouped matches select only the requested split declarators (renames ${renames})`, async () => {

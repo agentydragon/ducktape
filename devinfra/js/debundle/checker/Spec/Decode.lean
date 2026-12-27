@@ -244,6 +244,12 @@ structure ChunkConfig where
   imports : Option (Array DeclaredImport) := none
   deriving Repr, Inhabited, BEq
 
+/-- A configured module tree root and the chunk that owns it. -/
+structure ModuleRoot where
+  rootPath : String
+  chunkId : String
+  deriving Repr, Inhabited, BEq
+
 @[expose] def ChunkConfig.mode (chunk : ChunkConfig) : UnassignedMode :=
   chunk.unassignedMode.getD .inlineInEntry
 
@@ -258,9 +264,10 @@ structure AuthoringConfig where
   (config.chunks.find? (·.id == id)).getD { id }
 
 /-- Each module root with its chunk. Without roots, the whole module tree belongs to the main chunk. -/
-def AuthoringConfig.moduleRoots (config : AuthoringConfig) : Array (String × String) :=
-  let roots := config.chunks.flatMap fun chunk => chunk.moduleRoots.map (·, chunk.id)
-  if roots.isEmpty then #[("", config.mainChunkId)] else roots
+def AuthoringConfig.moduleRoots (config : AuthoringConfig) : Array ModuleRoot :=
+  let roots := config.chunks.flatMap fun chunk => chunk.moduleRoots.map fun rootPath =>
+    { rootPath, chunkId := chunk.id }
+  if roots.isEmpty then #[{ rootPath := "", chunkId := config.mainChunkId }] else roots
 
 /-- Chunks that need their source even without selectors: they list imports or move unclaimed code. -/
 def AuthoringConfig.routedChunks (config : AuthoringConfig) : Array String :=

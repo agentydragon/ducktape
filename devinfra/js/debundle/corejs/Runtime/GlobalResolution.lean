@@ -26,9 +26,10 @@ theorem readBinding_unresolvable (call : Call W) (env : Env) (name : Name)
   rfl
 
 theorem readBinding_unanswered (call : Call W) (env : Env) (name : Name)
-    (s : State W) (miss : W.hostRef (.binding name) s.world.state = none) :
+    (s : State W) (miss : W.hostRef (.binding name) s.world.state = none)
+    (unrepresented : W.bindingValue name s.world.state = none) :
     readBinding call env name none s = .unknown (.unansweredHostRef (.binding name)) s := by
-  have missing : W.observeRef (.binding name) s.world.state = none := by simp [World.observeRef, miss]
+  have missing : W.observeRef (.binding name) s.world.state = none := by simp [World.observeRef, miss, unrepresented]
   simp only [readBinding, readObservedRef, M.bind_apply, readHostRef_missing s missing]
 
 theorem readBinding_undefined (call : Call W) (env : Env) (name : Name)

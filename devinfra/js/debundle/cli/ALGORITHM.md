@@ -181,15 +181,24 @@ is needed.
 
 ## Host promises
 
-A read that the host answers, such as the global `Object` or `typeof window`, stops the checker unless the spec's
-[`host` section](README.md#host-section) names the answer at entry. The [linked prefix proof](../checker/Footprint/Known.lean) must show that the current host state still equals its initial state to use that answer. Every promise lapses at the first unknown statement, because that statement could replace the global. The
-verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whether the proof needed any.
+A spec's [`host` section](README.md#host-section) can give the answer to a read such as the global `Object` or
+`typeof window` **at entry**. The [linked prefix proof](../checker/Footprint/Known.lean) may use that answer only
+while it proves the host state still equals its initial state. The first statement without a summary ends that
+proof, even if the statement only writes an unrelated property. Later independent local moves can still succeed.
+The verdict lists the promises in `hostPromises`. `hostPromisesUsed` says whether the proof needed any.
 [Promise list](README.md#host-promises)
+
+The [reference run](../corejs/HostContract/Premises.lean) starts with the same observations. It can execute
+writes to standard writable data properties using the descriptors in the ECMAScript realm table. For example,
+after `const saved = Array; Array = 12345;`, a fresh `Array` or `globalThis.Array` reads the number, and
+`typeof Array` returns `"number"`. The saved value still calls the original constructor. A write through an
+alias survives a throw, and restoring the original value does not change a reference saved in the meantime.
+If the run cannot model a write to one of these slots, it stops.
 
 With `builtins: [ecmascript]`, the checker can resolve `Object.hasOwn` and `Array.isArray` to standard functions.
 When the left operand of `||` or `&&` resolves to a known intrinsic function, it is truthy: `||` skips the fallback
 and `&&` evaluates the right operand. This uses the value that the read returned. A matching property name alone
-proves nothing after a write or a lost promise. Opaque host values, including `document.all`, still stop this check.
+proves nothing after a write. Opaque host values, including `document.all`, still stop this check.
 
 The model holds built-in objects such as `Object.prototype` in memory with their standard content. Only `ecmascript`
 leads a program to one of them, and it promises that content too. An unknown statement can change them, so the checker

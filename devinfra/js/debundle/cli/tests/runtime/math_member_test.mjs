@@ -73,6 +73,52 @@ test("a shadowed Math binding cannot use evidence about the global Math", () => 
   assert.equal(existsSync(out), false);
 });
 
+test("a bare Array assignment preserves a saved constructor and changes fresh reads", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "array-binding-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    `
+    const saved = Array;
+    Array = 12345;
+    var fresh = Array;
+    export const result = [saved(3).length, fresh, typeof Array];
+    if (result[0] !== 3 || result[1] !== 12345 || result[2] !== "number") throw 1;
+    `
+  );
+  const host = { builtins: ["ecmascript"] };
+  const { verdict, out } = runSelectors(["saved"], "saved", 0, source, { host });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const before = observeModule(source);
+  assert.deepEqual(before.exports, { result: [3, 12345, "number"] });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
+  const hoist = run(["fresh"], "fresh", 1, source, host);
+  assert.equal(hoist.verdict.status, "rejected");
+  assert.equal(existsSync(hoist.out), false);
+});
+
+test("startup preserves a saved Math.min across an alias write", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-min-write-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    `
+    const saved = Math.min;
+    const alias = Math;
+    const replacement = () => 7;
+    alias.min = replacement;
+    const fresh = Math.min;
+    export const result = [saved(3, 5), fresh(), alias.min === replacement];
+    if (result[0] !== 3 || result[1] !== 7 || !result[2]) throw 1;
+    `
+  );
+  const { verdict, out } = runSelectors(["saved"], "saved", 0, source, { host: { builtins: ["ecmascript"] } });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const before = observeModule(source);
+  assert.deepEqual(before.exports, { result: [3, 7, true] });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
+});
+
 test("ecmascript refuses to hoist a Math.min read across a write through an alias", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-alias-write-"));
   const source = path.join(dir, "entry.mjs");

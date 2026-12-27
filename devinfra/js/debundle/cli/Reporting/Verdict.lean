@@ -75,6 +75,7 @@ private def RunReport.fields (result : RunReport) (fields : List (String × Json
   let fields := fields ++ selectorFailureFields
   let fields := fields ++ result.progress.layoutDecisions.toList.map (fun d => ("layoutDecisions", d))
   let fields := fields ++ result.progress.outcome.fields
+  let fields := fields ++ result.progress.comparisonBasis.toList.flatMap (·.fields)
   let fields := fields ++ [("renameMembers", .bool (flagged.renames.getD false))]
   let fields := match result.startup with
     | none => fields
@@ -89,7 +90,7 @@ private def PublicationReceipt.fields (receipt : PublicationReceipt) : List (Str
   let done := receipt.done
   let fields := [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
       !SplitPlan.hostModuleName name)),
-    ("scope", .str "files"), ("presentation", .str "common_display")]
+    ("scope", .str "files")]
   let fields := if receipt.context.goal == .equivalence then fields else
     fields ++ [("referenceFuel", Lean.toJson referenceFuel)]
   let evidence := if strict : receipt.context.goal.skipStartup = false then

@@ -60,7 +60,7 @@ def Move.toJson (move : Move) : Json :=
 
 structure ChunkPlan where
   moves : List Move
-  imports : String × List String
+  imports : ModuleImports
 
 /-- The resolved proposal is the single source for move metadata and graph
 layout. Receipts and execution consume projections of this value. -/
@@ -72,7 +72,7 @@ def Proposal.moves (proposal : Proposal) : List Move :=
 
 /-- The complete graph request, including chunks that only declare imports. -/
 def Proposal.layout (proposal : Proposal) : Layout :=
-  ⟨proposal.moves.map (·.operation), proposal.chunks.map (·.imports)⟩
+  { moves := proposal.moves.map (·.operation), imports := proposal.chunks.map (·.imports) }
 
 theorem Proposal.selections (proposal : Proposal) :
     (proposal.moves.map (·.operation)).map Debundle.Checker.PlacementIntent.selection =
@@ -233,7 +233,7 @@ def planProposal (input : GraphInput) (lookup : String → Option SourceEntry)
                        importOrder := row.requests }
         members := claims
       } : Move)
-    result := result.push ({ moves := moves.toList, imports := (file, placement.requests) } : ChunkPlan)
+    result := result.push ({ moves := moves.toList, imports := { module := file, requests := placement.requests } } : ChunkPlan)
   return ⟨result.toList⟩
 
 def propose (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :

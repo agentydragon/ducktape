@@ -4143,6 +4143,56 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
+    description: Install the Home Assistant provider after Crossplane and its registry credentials are ready.
+  name: crossplane-provider-homeassistant
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: crossplane-provider-litellm
+      namespace: ducktape-flux
+  healthCheckExprs:
+    - apiVersion: pkg.crossplane.io/v1
+      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
+      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
+      kind: Provider
+  interval: 10m
+  path: ./cluster/generated/crossplane-provider-homeassistant
+  prune: false
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: crossplane-provider-homeassistant
+    namespace: ducktape-flux
+  timeout: 15m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
+    description: Adopt Home Assistant only after its API, credentials and Crossplane provider are ready.
+  name: home-assistant-installation
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: crossplane-provider-homeassistant
+      namespace: ducktape-flux
+    - name: home-assistant
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/home-assistant-installation
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: home-assistant-installation
+    namespace: ducktape-flux
+  wait: false
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
     description: Install the Attic provider after Crossplane and its registry credentials are ready.
   name: crossplane-provider-attic
   namespace: ducktape-flux

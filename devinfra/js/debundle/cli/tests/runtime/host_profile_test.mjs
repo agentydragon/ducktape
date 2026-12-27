@@ -84,6 +84,12 @@ test("a fresh Math lookup cannot move ahead of a call that replaces the global",
   });
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
   assert.equal(existsSync(out), false);
+
+  // Check the reference run too. Only the saved receiver has the intrinsic constant.
+  writeFileSync(source, program + "if (saved.PI !== 3.141592653589793 || Math.PI !== 7 || saved === fresh) throw 1;");
+  const safe = run({ host: standardBuiltins, selectors: [binding("saved")], expectedExit: 0, source, owner: "saved" });
+  assert.equal(safe.verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(observeModule(path.join(safe.out, "entry.mjs")).exports.result, [Math.PI, 7, false]);
 });
 
 test("ecmascript offers no Math.E read", () => {
@@ -274,7 +280,7 @@ test("a property read promise cannot answer presence checks or authorize global 
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-presence-"));
   const source = path.join(dir, "entry.mjs");
   for (const [body, expected, reason] of [
-    ['export const result = "optionalService" in root;', false, "unclassified host in optionalService in globalThis"],
+    ['export const result = "optionalService" in root;', false, "unsupported host in optionalService in globalThis"],
     [
       "root.optionalService = 7; export const result = root.optionalService;",
       7,
@@ -312,8 +318,11 @@ test("installing an inherited value or getter invalidates the global observation
       source,
       owner: "root",
     });
-    assert.equal(verdict.reference.cause, "promise_violated");
-    assert.equal(verdict.reference.reason, property);
+    assert.equal(verdict.reference.cause, "model");
+    assert.equal(
+      verdict.reference.reason,
+      `unsupported inherited global lookup after Object.prototype write: ${property}`
+    );
     assert.equal(verdict.certificateStartup, undefined);
     assert.equal(existsSync(out), false);
   }
@@ -357,8 +366,11 @@ test("an inherited getter installed inside a call invalidates even a temporary o
     source,
     owner: "root",
   });
-  assert.equal(verdict.reference.cause, "promise_violated");
-  assert.equal(verdict.reference.reason, property);
+  assert.equal(verdict.reference.cause, "model");
+  assert.equal(
+    verdict.reference.reason,
+    `unsupported inherited global lookup after Object.prototype write: ${property}`
+  );
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });

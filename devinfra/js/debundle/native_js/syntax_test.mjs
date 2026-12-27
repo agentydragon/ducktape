@@ -5,6 +5,39 @@ import { join } from "node:path";
 
 const file = join(process.env.TEST_TMPDIR, "input.mjs");
 
+const methodSource = `const object = {
+  async asyncOnly() {},
+  *generatorOnly() {},
+  async *asyncGenerator() {},
+  plain() {},
+};
+class Methods {
+  async asyncOnly() {}
+  *generatorOnly() {}
+  async *asyncGenerator() {}
+  plain() {}
+}
+console.log("parsed");`;
+const methods = valid(methodSource, "parsed");
+assert.deepEqual(
+  methods.body[0].declarations[0].init.properties.map(({ value }) => [value.async, value.generator]),
+  [
+    [true, false],
+    [false, true],
+    [true, true],
+    [false, false],
+  ]
+);
+assert.deepEqual(
+  methods.body[1].body.body.map(({ value }) => [value.async, value.generator]),
+  [
+    [true, false],
+    [false, true],
+    [true, true],
+    [false, false],
+  ]
+);
+
 function run(command, args, status) {
   const result = spawnSync(command, args, { encoding: "utf8" });
   if (result.error) throw result.error;

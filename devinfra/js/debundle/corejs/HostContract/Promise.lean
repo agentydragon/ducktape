@@ -241,13 +241,13 @@ def windowStartup := HostPromise.observations "window_startup" HostPremises.wind
 def typeofUndefined (binding : String) : HostPromise :=
   .observations s!"typeof_undefined:{binding}" { typeofBindings := [(binding, .undefined)] }
 
-/-- A stable, effect-free property read on the isolated global object.
+/-- An effect-free read on the isolated global object at entry.
 This gives no answer for an ambient binding or a presence check. -/
 def globalPropertyUndefined (key : String) : HostPromise :=
   .observations s!"global_property_undefined:{key}" { refs := [(.property (.embedder "globalThis") key, .undef)] }
 
-/-- Prevent an initial read from hiding a write to the modeled prototype
-that would introduce an inherited property during startup. -/
+/-- Identify inherited lookups the reference model cannot follow. A later
+prototype write is compatible with the initial absence. -/
 def globalAbsentRootKeys (ps : List HostPromise) : List (PropertyKey × String) :=
   ps.flatMap fun p => p.reads.filterMap fun
     | (.property (.embedder "globalThis") key, .undef) => some (.str key, p.id)

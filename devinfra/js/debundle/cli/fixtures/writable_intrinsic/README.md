@@ -8,7 +8,7 @@ The driver imports the original and emitted entries in separate Node processes.
   assignment. The original exports `7`; the wrong split exports `{}`.
 - [Direct call](direct/entry.mjs): an independent constant may move while the call stays after the write. Both export `7`.
 
-The reference run stops at the assignment in both cases, so the stop alone does not tell them apart.
+The reference realm records the write. A fresh lookup now returns the replacement, while a saved function keeps its identity.
 
 Run both CI regressions with
 

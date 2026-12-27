@@ -4,8 +4,66 @@ import (
 	"strings"
 	"testing"
 
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 )
+
+func TestHostActivityWakeupsSkipStreamingText(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	observe := wakeups.Observe(t, store.DB(), dsn, OutboxChannel, ActivityChannel)
+	queued := observe(func() { admitInput(t, store, session.ID, "input", "hello") })
+	if !queued[ActivityChannel] {
+		t.Fatal("queued command did not wake the status watch")
+	}
+	started := observe(func() {
+		if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !started[ActivityChannel] {
+		t.Fatal("turn start did not wake the status watch")
+	}
+	streamed := observe(func() {
+		for _, text := range []string{"hello", " world"} {
+			appendAuditEvents(t, store, session.ID, &eventpb.Event{Observation: &eventpb.Event_TextDelta{
+				TextDelta: &eventpb.TextDelta{ItemId: "item", Text: text},
+			}})
+		}
+	})
+	if !streamed[OutboxChannel] || streamed[ActivityChannel] {
+		t.Fatalf("streamed text should wake only History export, got %v", streamed)
+	}
+	next := observe(func() { admitInput(t, store, session.ID, "next", "continue") })
+	if !next[ActivityChannel] {
+		t.Fatal("command after streamed text did not wake the status watch")
+	}
+}
+
+func TestHostActivityWakeupsTrackBlockedProcess(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	session := openSessionForStore(t, store, "")
+	owner := claim(t, store, session)
+	postgres.Exec(t, store.DB(), `INSERT INTO sampler_process(id,conversation_id,generation,status,tty)
+		VALUES('process',$1,$2,'running',false)`, session.ConversationID, owner.Generation)
+	seedLegacyBlock(t, store, session)
+	observe := wakeups.Observe(t, store.DB(), dsn, ActivityChannel)
+	output := observe(func() {
+		postgres.Exec(t, store.DB(), `UPDATE sampler_process SET status='running', buffered_output='output' WHERE id='process'`)
+	})
+	if output[ActivityChannel] {
+		t.Fatal("buffered output alone woke the status watch")
+	}
+	exit := observe(func() {
+		postgres.Exec(t, store.DB(), `UPDATE sampler_process SET status='exited', buffered_output='' WHERE id='process'`)
+	})
+	if !exit[ActivityChannel] {
+		t.Fatal("settling a blocking process did not wake the status watch")
+	}
+}
 
 func TestHostSessionsTracksAdmissionAndSetup(t *testing.T) {
 	store := newTestStore(t)

@@ -105,8 +105,8 @@ def WindowEnvironment.text (env : WindowEnvironment) : String → String → Opt
 /-- Supply the recorded Window, Navigator and clipboard observations to any
 executable world. String-valued reads and property presence are separate host
 operations; neither a missing observation nor a false presence produces a value. -/
-def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : World :=
-  env.premises.specialize { base with
+def WindowEnvironment.startupWorld (env : WindowEnvironment) (base : World) : World :=
+  env.premises.startupWorld { base with
     hostObject := fun name => (base.hostObject name).orElse fun _ => do
       let .embedder id := name | none
       guard ((env.topWindow.any fun top => id == top || id == "window") ||
@@ -136,9 +136,9 @@ def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : Worl
             base.hostIn id key s
       | _ => base.hostIn id key s }
 
-theorem WindowEnvironment.satisfied_specialize (env : WindowEnvironment) (base : World) :
-    env.premises.Satisfied (env.specialize base) :=
-  env.premises.satisfied_specialize _
+theorem WindowEnvironment.satisfied_startupWorld (env : WindowEnvironment) (base : World) :
+    env.premises.Satisfied (env.startupWorld base) :=
+  env.premises.satisfied_startupWorld _
 
 end CoreJS
 

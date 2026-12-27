@@ -55,7 +55,7 @@ variable {W : World} {V : Nat → Prop}
         exact ⟨Plain.visible V x, inv.cells a (h.vars.lookup a bound) b stored⟩
 
 theorem initClosures.keeps {code part : Nat} {cells : List (Option Addr)} {env : Env} {decls : List (Name × DeclKind)}
-    {fns : List (String × Nat × Bool)} (zero : V 0) (hc : Visible V cells) (he : Visible V env) :
+    {fns : List OpaqueClosure} (zero : V 0) (hc : Visible V cells) (he : Visible V env) :
     Keeps (W := W) V (initClosures code cells env decls fns part) (initClosures code cells env decls fns part) := by
   induction decls generalizing fns part <;> cases fns <;> unfold initClosures <;> keeps
 

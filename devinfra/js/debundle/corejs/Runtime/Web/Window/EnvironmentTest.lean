@@ -40,7 +40,7 @@ def main : IO Unit := do
     throw (IO.userError "typeof skipped an uninitialized local")
   let .ok (.str "undefined") _ := typeOfName "trulyMissing" |
     throw (IO.userError "typeof did not recognize a missing name")
-  let empty := ({} : WindowEnvironment).specialize World.probe
+  let empty := ({} : WindowEnvironment).startupWorld World.probe
   unless (read empty (.binding "top")).isNone &&
       (empty.hostIn (.embedder "navigator") "clipboard" empty.init).isNone &&
       (empty.hostGetValue (.embedder "navigator") "platform" empty.init).isNone do
@@ -55,7 +55,7 @@ def main : IO Unit := do
     devicePixelRatioBits := some 0x4000000000000000
     navigator := { platform := some "test platform", userAgent := some "test agent" }
     clipboard := some features }
-  let frame := env.specialize base
+  let frame := env.startupWorld base
   unless read frame (.binding "top") == some (.identity (.embedder "parentWindow")) &&
       read frame (.property (.embedder "window") "top") == some (.identity (.embedder "parentWindow")) &&
       read frame (.binding "devicePixelRatio") == some (.number 0x4000000000000000) &&

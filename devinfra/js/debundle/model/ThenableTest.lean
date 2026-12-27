@@ -9,7 +9,7 @@ public section
 
 open CoreJS Lean
 
-private def realm := HostPremises.ecmascript.specialize (ECMAScriptStartup.world { errorRealm := some .node })
+private def realm := HostPremises.ecmascript.startupWorld (ECMAScriptStartup.world { errorRealm := some .node })
 
 private def observe (program : Program) (budget : Nat) : M realm Val := do
   let linked ← link program

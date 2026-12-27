@@ -1,8 +1,10 @@
 # Certified startup
 
-By default, Debundle also runs the original program once in a modeled host, up to the end of its job queue, and
+By default, Debundle also runs the input once in a modeled host, up to the end of its job queue, and
 publishes only if that run ends normally. Since [both statement orders are equal](ALGORITHM.md), the run also describes
-the split. It does not cover later calls, timers or the browser's event loop.
+the split. With [renames](README.md#renaming-bindings), this reference run uses the **output spellings**.
+Check `comparisonBasis`: for `input_with_output_spellings`, even a normal startup does not establish that
+the input as written starts normally. The run does not cover later calls, timers or the browser's event loop.
 
 Most real bundles stop early in such a run, because the model cannot answer for their host. Use
 [`--equivalence-only`](README.md#modes) for them.

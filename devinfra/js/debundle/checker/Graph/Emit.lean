@@ -108,7 +108,7 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Op
     body := (header ++ body ++ (← exportList after).map unit).toArray,
     sourceType := .module, hashbang }, placed)
 
-/-- `corePrograms`, with the body index each module prints each source unit at, as `(unit, index)`. -/
+/-- `corePrograms`, with the body index each module prints each source unit at. -/
 def coreProgramsPlaced (program : CoreJS.Program) (nodes : Array TopLevel) (source : String)
     (origin : Option String) (display : String → String := id) (staticResolve := false) :
     Except String (Files × Std.TreeMap String (List PrintedUnit)) := do
