@@ -103,7 +103,7 @@ func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog Environ
 
 func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	_, databaseURL := testStoreWithURL(t, 5)
-	environment := EnvironmentSnapshot{Name: "queued-recovery", Namespace: caller.Namespace, UID: uuid.NewString(), WakeOnSend: true}
+	environment := EnvironmentSnapshot{Name: "queued-recovery", UID: uuid.NewString(), WakeOnSend: true}
 	catalog := &queueRecoveryCatalog{activityCatalog{
 		testCatalog: testCatalog{environment: environment},
 		down:        dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED,

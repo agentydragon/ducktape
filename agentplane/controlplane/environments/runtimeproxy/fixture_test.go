@@ -259,7 +259,11 @@ func assignedGateway(t *testing.T, c *runtimeConnection) *Gateway {
 	t.Helper()
 	d := c.destination
 	if d.peerURI == "" {
-		d.peerURI = "test-peer"
+		uri, err := (workloadid.ID{Namespace: d.identity.Namespace, Name: d.identity.Name, CredentialID: "test-peer"}).URI()
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.peerURI = uri
 		c.destination = d
 	}
 	host, portString, err := net.SplitHostPort(d.target)

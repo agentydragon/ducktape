@@ -93,7 +93,7 @@ func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRe
 		queueStore: queueStore, opening: opening, dispatch: dispatch, owner: claimSessionOwner(t, queueStore, sessionID),
 		caller: caller, wakeCaller: identityRequester(identity),
 		environment: EnvironmentSnapshot{
-			Name: environmentName, Namespace: "agentplane", UID: environmentUID, Incarnation: "before-wake",
+			Name: environmentName, UID: environmentUID, Incarnation: "before-wake",
 			Blocker: "sandbox_suspended", WakeOnSend: true, WakeGeneration: 7,
 		},
 		worker: worker,
@@ -530,7 +530,6 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
 	const uid = "00000000-0000-4000-8000-000000000092"
-	const namespace = "test-historical-wake"
 	row, err := enqueueWithSession(t, queueStore, ctx, "historical-wake-session", "historical-wake-sandbox", uid,
 		input("historical-wake-command", "hello"))
 	if err != nil {
@@ -553,7 +552,7 @@ func TestUnattributedDispatchDoesNotWake(t *testing.T) {
 	worker.init()
 	defer worker.queue.ShutDown()
 	_, err = worker.prepareDispatch(ctx, row, EnvironmentSnapshot{
-		Name: "historical-wake-sandbox", Namespace: namespace, UID: uid,
+		Name: "historical-wake-sandbox", UID: uid,
 		Incarnation: "old-pod", Blocker: "sandbox_suspended", WakeOnSend: true,
 	}, deliveryOwner)
 	if err != nil {
@@ -597,7 +596,7 @@ func TestAnIdentitySenderWakesASuspendedRecipient(t *testing.T) {
 	worker.init()
 	defer worker.queue.ShutDown()
 	ready, err := worker.prepareDispatch(ctx, row, EnvironmentSnapshot{
-		Name: environmentName, Namespace: "agentplane", UID: environmentUID,
+		Name: environmentName, UID: environmentUID,
 		Incarnation: "old-pod", Blocker: "sandbox_suspended", WakeOnSend: true,
 	}, deliveryOwner)
 	if err != nil || ready {

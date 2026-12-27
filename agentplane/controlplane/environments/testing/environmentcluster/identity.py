@@ -6,10 +6,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class EnvironmentIdentity(BaseModel):
-    """The Sandbox namespace, name and immutable UID used by test fixtures."""
+    """The exact Environment and expected credential used for a Runtime launch."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    namespace: str = Field(min_length=1)
+    control_uri: str = Field(min_length=1)
     name: str = Field(min_length=1)
     uid: str = Field(min_length=1)

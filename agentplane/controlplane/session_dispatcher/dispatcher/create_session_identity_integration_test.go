@@ -18,7 +18,7 @@ func createSessionIdentityFixture(t *testing.T) (*Service, *store.Store, Environ
 	t.Helper()
 	queueStore := testStore(t, 3)
 	runsAs := &identitypb.Identity{Name: "runs-as-identity", Uid: uuid.NewString()}
-	environment := EnvironmentSnapshot{Name: "identity-target", Namespace: caller.Namespace, UID: uuid.NewString()}
+	environment := EnvironmentSnapshot{Name: "identity-target", UID: uuid.NewString()}
 	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: &authorityInventory{snapshot: environment, identity: runsAs}}
 	return service, queueStore, environment, runsAs
 }

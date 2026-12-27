@@ -3,6 +3,7 @@ package sandboxcontroller
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
@@ -34,16 +35,11 @@ func TestRuntimeContainerMountsTheEnvironmentsLaunchFile(t *testing.T) {
 	if configMap == nil || !ownedBy(configMap, getEnvironment(t, r)) {
 		t.Fatalf("launch ConfigMap = %v, want one the Sandbox controls", configMap)
 	}
-	want := &envconfig.Launch{
-		Sandbox: &envconfig.Sandbox{Namespace: proto.String(namespace), Name: proto.String(sandboxName), Uid: proto.String(environmentUID)},
-	}
-	if !proto.Equal(parsed, want) {
-		t.Errorf("launch = %+v, want %+v", parsed, want)
-	}
 	pod := getPod(t, c)
 	if pod == nil {
 		t.Fatal("no Pod")
 	}
+	checkLaunchPin(t, parsed, pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
 	var mounted bool
 	for _, mount := range pod.Spec.Containers[0].VolumeMounts {
 		mounted = mounted || mount.MountPath == LaunchMountPath && mount.ReadOnly
@@ -69,6 +65,8 @@ func TestVMGetsTheLaunchFileAsADisk(t *testing.T) {
 	if vm == nil {
 		t.Fatal("no VM")
 	}
+	_, parsed := getLaunch(t, c)
+	checkLaunchPin(t, parsed, vm.Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
 	volume := volume(vm, launchVolume)
 	if volume == nil || volume.ConfigMap == nil || volume.ConfigMap.Name != LaunchConfigMapName(sandboxName) {
 		t.Fatalf("VM launch volume = %v, want the launch ConfigMap", volume)
@@ -89,7 +87,7 @@ func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	box := getEnvironment(t, r)
 	box.Spec.HarnessStoreUID = "00000000-0000-4000-8000-000000000001"
-	if waiting, err := r.Kube.ensureLaunch(t.Context(), box); err != nil || waiting != nil {
+	if waiting, err := r.Kube.ensureLaunch(t.Context(), box, requestIssued(t, r, box, nil)); err != nil || waiting != nil {
 		t.Fatalf("launch: %v, %v", waiting, err)
 	}
 	cm, launch := getLaunch(t, c)
@@ -98,5 +96,27 @@ func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 	}
 	if _, ok := cm.Data["launch.json.harness-store-uid"]; ok {
 		t.Fatal("launch ConfigMap still contains the redundant HarnessStore UID sidecar")
+	}
+}
+
+func checkLaunchPin(t *testing.T, launch *envconfig.Launch, id string) {
+	t.Helper()
+	want := &envconfig.Sandbox{Name: proto.String(sandboxName), Uid: proto.String(environmentUID), ControlUri: proto.String("spiffe://agentplane/" + namespace + "/" + sandboxName + "/" + id)}
+	if id == "" || !proto.Equal(launch.GetSandbox(), want) {
+		t.Fatalf("launch = %v, want %v", launch, want)
+	}
+}
+
+func TestLaunchRejectsConflictingCredential(t *testing.T) {
+	t.Parallel()
+	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
+	box := getEnvironment(t, r)
+	issued := requestIssued(t, r, box, nil)
+	issued.URI += "a"
+	if _, err := r.Kube.ensureLaunch(t.Context(), box, issued); err == nil {
+		t.Fatal("published a mismatched credential")
+	}
+	if cm, _ := getLaunch(t, c); cm != nil {
+		t.Fatal("created a launch before checking the credential")
 	}
 }

@@ -109,7 +109,7 @@ func TestAttachRetryKeepsDestinationAndGeneration(t *testing.T) {
 	if err := queue.EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
 	}
-	destination := EnvironmentSnapshot{Name: "host", Namespace: caller.Namespace, UID: uuid.NewString()}
+	destination := EnvironmentSnapshot{Name: "host", UID: uuid.NewString()}
 	peer := &handoffPeer{inspect: &harnesshostpb.InspectHandoffRequest{
 		SessionId: id, ExecutionIdentity: testExecutionIdentity(), Destination: &sessionpb.ExactEnvironment{Name: destination.Name, Uid: destination.UID},
 		Previous: &harnesshostpb.DeliveryGuard{EnvironmentUid: environmentUID, PlacementGeneration: 1, Continuation: pin},

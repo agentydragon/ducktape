@@ -1099,6 +1099,11 @@ func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
 	t.Parallel()
 	r, live := newReconciler(t, false, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
+	// A suspended Environment may retain the launch from a previous run.
+	box := getEnvironment(t, r)
+	if gate, err := r.Kube.ensureLaunch(t.Context(), box, requestIssued(t, r, box, nil)); gate != nil || err != nil {
+		t.Fatalf("seed retained launch: %v, %v", gate, err)
+	}
 	if getPVC(t, live) == nil || getOrNil[corev1.ConfigMap](t, live, launchKey) == nil {
 		t.Fatal("fixture: expected PVC and launch config")
 	}
@@ -1273,6 +1278,8 @@ func TestDeletingAStoppedEnvironmentRunsItOnceMoreToQuiesce(t *testing.T) {
 	if getPod(t, c) == nil {
 		t.Fatal("a stopped Sandbox got no Pod to seal its Sessions from")
 	}
+	_, launch := getLaunch(t, c)
+	checkLaunchPin(t, launch, getPod(t, c).Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) != nil {
@@ -1288,10 +1295,7 @@ func TestDeletionLeavesAStateVolumeTheEnvironmentDoesNotOwn(t *testing.T) {
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"), stale)
 	reconcileOnce(t, r)
 	deleteEnvironment(t, r)
-	// One pass deletes the launch ConfigMap, the next lets the Sandbox go.
-	for range 2 {
-		reconcileOnce(t, r)
-	}
+	reconcileOnce(t, r)
 	if getPVC(t, c) == nil {
 		t.Fatal("deleting a Sandbox deleted a state PVC it never created")
 	}

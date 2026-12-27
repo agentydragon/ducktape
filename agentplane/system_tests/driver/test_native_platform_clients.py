@@ -25,6 +25,7 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
 
     @asynccontextmanager
     async def fake_dial(_target: str, **_kwargs: object) -> AsyncIterator[grpc.aio.Channel]:
+        assert _target == "sessions.test.svc:8080"
         yield cast(grpc.aio.Channel, object())
 
     async def get_status(_request: Message, **kwargs: object) -> session_pb2.GetStatusResponse:
@@ -37,10 +38,9 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
     )
 
     destination = identity_pb2.SandboxDestination(
-        owner=identity_pb2.ServiceAccount(namespace="owner-ns", name="owner"),
-        target=identity_pb2.EnvironmentTarget(namespace="sandbox-ns", name="sandbox", uid="sandbox-uid"),
+        target=identity_pb2.EnvironmentTarget(name="sandbox", uid="sandbox-uid")
     )
-    client = EnvironmentControlClient(control_target="sessions.{namespace}.svc:8080", request_timeout_s=10)
+    client = EnvironmentControlClient(control_target="sessions.test.svc:8080", request_timeout_s=10)
     await client.runner_unary(
         destination,
         lambda stub: stub.GetStatus,
@@ -49,6 +49,17 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
     )
 
     assert observed == [((ENVIRONMENT_UID_HEADER, "sandbox-uid"), (INCARNATION_UID_HEADER, "incarnation-uid"))]
+
+    destination.target.namespace = "other"
+    destination.owner.namespace = "other"
+    destination.owner.name = "sandbox"
+    await client.runner_unary(destination, lambda stub: stub.GetStatus, session_pb2.GetStatusRequest())
+    assert observed[-1] == ((ENVIRONMENT_UID_HEADER, "sandbox-uid"),)
+    destination.owner.name = "conflict"
+    with pytest.raises(ValueError, match="inconsistent legacy"):
+        await client.runner_unary(destination, lambda stub: stub.GetStatus, session_pb2.GetStatusRequest())
+    with pytest.raises(ValueError, match="resolved"):
+        EnvironmentControlClient(control_target="sessions.{namespace}.svc:8080", request_timeout_s=10)
 
 
 if __name__ == "__main__":

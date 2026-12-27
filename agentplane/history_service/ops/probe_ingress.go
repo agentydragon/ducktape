@@ -74,7 +74,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	const namespace, executor = "agentplane-staging", "history-compaction-probe"
+	const executor = "history-compaction-probe"
 	announcement := &ingresspb.SamplerAnnouncement{
 		Session: &sessionpb.Attached{SessionId: id.String(), Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
@@ -82,8 +82,7 @@ func run() error {
 			}}}, Model: "maintenance-no-provider", Cwd: "/",
 		}},
 		Executor: &identitypb.SandboxDestination{
-			Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: executor, Uid: id.String()},
-			Owner:  &identitypb.ServiceAccount{Namespace: namespace, Name: executor},
+			Target: &identitypb.EnvironmentTarget{Name: executor, Uid: id.String()},
 		},
 	}
 	if err := push.Send(&ingresspb.PushRequest{Frame: &ingresspb.PushRequest_SamplerAnnounce{SamplerAnnounce: announcement}}); err != nil {

@@ -147,13 +147,13 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 		t.Fatal("new Session is not unknown")
 	}
 	receiveCaughtUp(t, watch)
-	catalog := &activityCatalog{testCatalog: testCatalog{environment: EnvironmentSnapshot{Name: "activity-observer", Namespace: "test", UID: uid}}}
+	catalog := &activityCatalog{testCatalog: testCatalog{environment: EnvironmentSnapshot{Name: "activity-observer", UID: uid}}}
 	client := &activityClient{calls: make(chan *activityCall, 8)}
 	observers, cancel := context.WithCancel(t.Context())
 	var workers sync.WaitGroup
 	for range 2 {
 		workers.Go(func() {
-			observer := &HostActivityObserver{Store: store, Catalog: catalog, Client: client, Hub: hub, Namespace: "test"}
+			observer := &HostActivityObserver{Store: store, Catalog: catalog, Client: client, Hub: hub}
 			if err := observer.Run(observers); err != nil && observers.Err() == nil {
 				t.Error(err)
 			}
@@ -248,9 +248,9 @@ func TestHostActivityObserverRetriesFailedScan(t *testing.T) {
 	db := postgres.Open(t, url)
 	db.SetMaxOpenConns(1)
 	observerPID := postgres.BackendPID(t, ctx, db)
-	catalog := &activityCatalog{testCatalog: testCatalog{environment: EnvironmentSnapshot{Name: "activity-scan-retry", Namespace: "test", UID: uid}}}
+	catalog := &activityCatalog{testCatalog: testCatalog{environment: EnvironmentSnapshot{Name: "activity-scan-retry", UID: uid}}}
 	client := &activityClient{calls: make(chan *activityCall, 8)}
-	observer := &HostActivityObserver{Store: store.NewIsolatedStoreForTest(db, 5), Catalog: catalog, Client: client, Hub: sessionWatchHub(t, url, "activity-scan-retry-"+uuid.NewString()), Namespace: "test"}
+	observer := &HostActivityObserver{Store: store.NewIsolatedStoreForTest(db, 5), Catalog: catalog, Client: client, Hub: sessionWatchHub(t, url, "activity-scan-retry-"+uuid.NewString())}
 	observers, cancel := context.WithCancel(t.Context())
 	var runErr error
 	stopped := make(chan struct{})

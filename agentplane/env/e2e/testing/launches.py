@@ -38,7 +38,7 @@ PLATFORM_INSTRUCTIONS = "Test platform guidance."
 def write_launch(path: Path, sandbox: EnvironmentIdentity) -> None:
     """Write the Sandbox launch file the Sandbox controller would."""
     launch = config_pb2.Launch(
-        sandbox=config_pb2.Sandbox(namespace=sandbox.namespace, name=sandbox.name, uid=sandbox.uid)
+        sandbox=config_pb2.Sandbox(control_uri=sandbox.control_uri, name=sandbox.name, uid=sandbox.uid)
     )
     path.write_bytes(launch.SerializeToString())
 

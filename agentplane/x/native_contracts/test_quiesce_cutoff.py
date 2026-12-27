@@ -6,6 +6,7 @@ import asyncio
 import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, suppress
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -86,8 +87,9 @@ async def start_runtime(
         async def start(sandbox: EnvironmentCluster) -> StartedRuntime:
             incarnation_uid = sandbox.pod_uid
             control = runtime_control(gateway_service, sandbox, tmp_path)
+            # The replacement Pod keeps the journal but gets a new control credential.
             command = launches.command(
-                config,
+                replace(config, launch=replace(config.launch, sandbox=sandbox.identity)),
                 control=control,
                 ingress=ingress,
                 model_config_target=model_endpoint,
