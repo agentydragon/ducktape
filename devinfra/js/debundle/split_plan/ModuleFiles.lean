@@ -24,6 +24,7 @@ def readProgram (path : System.FilePath) : IO ESTree.Program := do
 /-- A parsed module and, when available, the import writes resolved from the same source. -/
 structure ParsedModule where
   program : ESTree.Program
+  usedBaseUrl : Bool := false
   writtenImports : Option (List String) := none
   constructorOffsets : Option (Array Nat) := none
   /-- Native resolution with identifier spans, suitable for deriving rename edits. -/
@@ -51,28 +52,34 @@ private def readNative (path : System.FilePath) (collectConstructorOffsets : Boo
 
 /-- Read each static request and each literal `import()` below `baseUrl` in module `name` as the relative request for
 the same file. The source text keeps its spelling, so an untouched module is still published byte for byte. -/
-private def relativeRequests (baseUrl : Option String) (name : String) (program : ESTree.Program) : ESTree.Program :=
-  let relative (source : ESTree.Literal) : ESTree.Literal :=
-    match source.string?.bind (underBaseUrl? baseUrl) with
-    | some target =>
-      let request := relativeUrlSpecifier name target
-      { key := some (.string request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
-        span := source.span }
-    | none => source
-  let dynamic : ESTree.Map.Hooks Id := { importSpecifier := relative, function := pure, taggedQuasi := pure }
-  { program with body := program.body.map fun top => { top with item := match top.item with
-    | .import_ d => .import_ { d with source := relative d.source }
-    | .exportNamed d@{ source := some source, .. } => .exportNamed { d with source := some (relative source) }
-    | .exportAll d => .exportAll { d with source := relative d.source }
-    | item => Id.run (ESTree.Map.moduleItem dynamic item) } }
+private def relativeRequests (baseUrl : Option String) (name : String) (program : ESTree.Program) :
+    ESTree.Program × Bool :=
+  let relative (source : ESTree.Literal) : StateM Bool ESTree.Literal := do
+    let some target := source.string?.bind (underBaseUrl? baseUrl) | return source
+    set true
+    let request := relativeUrlSpecifier name target
+    return { key := some (.string request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
+             span := source.span }
+  let dynamic : ESTree.Map.Hooks (StateM Bool) := { importSpecifier := relative, function := pure, taggedQuasi := pure }
+  let rewrite (top : ESTree.TopLevel) : StateM Bool ESTree.TopLevel := do
+    let item ← match top.item with
+      | .import_ d => do pure (.import_ { d with source := ← relative d.source })
+      | .exportNamed d@{ source := some source, .. } => do pure (.exportNamed { d with source := some (← relative source) })
+      | .exportAll d => do pure (.exportAll { d with source := ← relative d.source })
+      | item => ESTree.Map.moduleItem dynamic item
+    return { top with item }
+  let (body, usedBaseUrl) := (program.body.mapM rewrite).run false
+  ({ program with body }, usedBaseUrl)
 
 /-- Parse the file at `path`, which is module `name` of a graph served at `baseUrl` (`relativeRequests`). -/
 def loadModule (path : System.FilePath) (collectConstructorOffsets := false)
     (identifierSpans := false) (staticResolve := false) (baseUrl : Option String := none)
     (name := path.fileName.getD "") : IO ParsedModule := do
   let (resolved, constructorOffsets) ← readNative path collectConstructorOffsets identifierSpans
-  let resolved := { resolved with program := relativeRequests baseUrl name resolved.program }
+  let (program, usedBaseUrl) := relativeRequests baseUrl name resolved.program
+  let resolved := { resolved with program }
   return {
+    usedBaseUrl
     program := if identifierSpans then withoutIdentifierSpans resolved.program staticResolve else resolved.program
     writtenImports := some resolved.writtenImports.toList
     constructorOffsets
@@ -139,12 +146,13 @@ def startReadModules (root : System.FilePath) (requests : Array String)
 
 /-- Summarize requests for opaque stand-ins alongside any full module reads. -/
 def startSummarizeModules (root : System.FilePath) (requests : Array String) (baseUrl : Option String := none) :
-    IO (Task (Except IO.Error (Std.TreeMap String ESTree.StandInSummary.Summary))) := do
+    IO (Task (Except IO.Error (Std.TreeMap String (ESTree.StandInSummary.Summary × Bool)))) := do
   let read name path := do
     let parsed ← NativeJS.readModule path
-    let program := relativeRequests baseUrl name parsed.program
-    IO.ofExcept ((ESTree.StandInSummary.summarize program parsed.writtenImports.toList).mapError
+    let (program, usedBaseUrl) := relativeRequests baseUrl name parsed.program
+    let summary ← IO.ofExcept ((ESTree.StandInSummary.summarize program parsed.writtenImports.toList).mapError
       fun why => s!"{path}: {why}")
+    return (summary, usedBaseUrl)
   let summarize := do
     try
       readProviders root requests read

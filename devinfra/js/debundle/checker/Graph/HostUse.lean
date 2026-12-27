@@ -65,7 +65,7 @@ def GraphState.hostEntries (state : GraphState) (host : AuthoredSpec.HostSpec) (
   host.modules.map (fun entry => ⟨"modules", entry, requested.any (ModuleInput.coversHostModule entry) ||
     reads (ModuleInput.isSharedMeta [.hostImport entry])⟩) ++
   host.rootUrl.toList.map fun url =>
-    ⟨"root_url", url, standIns || state.parts.any fun part => (part.file.source.splitOn url).length > 1⟩
+    ⟨"root_url", url, state.usedBaseUrl⟩
 
 end Debundle.Checker
 

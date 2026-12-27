@@ -30,6 +30,8 @@ structure GraphInput where
   staticResolve : Bool := false
   /-- The absolute URL path the entry's directory is served at, before and after the change. -/
   baseUrl : Option String := none
+  /-- A decoded static or dynamic request was rewritten relative to the served root. -/
+  usedBaseUrl : Bool := false
   /-- Authored atomic placement may check the same source again with new import lists. -/
   repeatSelections : Bool := false
   /-- Shared by every concrete module and the staged output decoder. -/

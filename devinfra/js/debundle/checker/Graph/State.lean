@@ -87,6 +87,7 @@ structure GraphState where
   parts : Array GraphPart
   templates : List LinkedInput.TemplateSite
   uses : LocationUses
+  usedBaseUrl : Bool
   before : Program
   widths : List Nat
   installed : Program
@@ -209,6 +210,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   let link ← (checkLink installed).mapError ("original linker: " ++ ·)
   let ⟨same⟩ ← Relational.Certified.unchanged link
   return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, widths := input.widths
+           usedBaseUrl := input.usedBaseUrl || uses.targets.any (·.usedBaseUrl)
            originalLink := link
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
            layout := { installed, link, promised := false, same

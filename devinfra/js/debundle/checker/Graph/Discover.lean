@@ -22,9 +22,9 @@ and it exports every name the graph imports from it. `baseUrl` is the absolute U
 def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
     (standIns : Bool) (sources : List String) (promised : List CoreJS.SharedMeta) (hostModules : List String := []) (baseUrl : Option String := none)
     (staticResolve := false) (collectConstructorOffsets := false)
-    (profile : CoreJS.HostProfile := .openWorldReferences) : IO GraphInput := do
+    (profile : CoreJS.HostProfile := .openWorldReferences) (entryUsedBaseUrl := false) : IO GraphInput := do
   let sharedMeta := promised ++ hostModules.map .hostImport
-  let mut result : GraphInput := { sharedMeta, staticResolve, baseUrl, profile }
+  let mut result : GraphInput := { sharedMeta, staticResolve, baseUrl, profile, usedBaseUrl := entryUsedBaseUrl }
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps
@@ -62,10 +62,10 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
       try
         let summaries ← IO.ofExcept read.get
         for name in summarized do
-          let some summary := summaries[name]? |
+          let some (summary, usedBaseUrl) := summaries[name]? |
             throw (IO.userError s!"missing summarized module {name}")
           let (next, dependencies) ← IO.ofExcept (result.pushStandIn name summary)
-          result := next
+          result := { next with usedBaseUrl := next.usedBaseUrl || usedBaseUrl }
           pending := dependencies ++ pending
       catch error =>
         if let some read := reading then IO.cancel read
@@ -77,6 +77,7 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
         let file ← IO.ofExcept (GraphModule.fromAST name parsed.program parsed.writtenImports parsed.constructorOffsets)
         let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
         pending := dependencies ++ pending
+        result := { result with usedBaseUrl := result.usedBaseUrl || parsed.usedBaseUrl }
         layer := layer.push file
   for name in hosts do
     result ← IO.ofExcept (result.pushHostModule name)
