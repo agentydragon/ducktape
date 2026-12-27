@@ -6,7 +6,7 @@ import type { EnvironmentDescriptor } from "../../controlplane/environments/api/
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
-import { type ThreadView, attachSession, getThread, sessionEnvironmentUid, summaryEnvironment } from "./client";
+import { type ThreadView, attachSession, getThread, sessionEnvironmentUid } from "./client";
 import { Harness } from "../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
@@ -101,11 +101,18 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
       ? undefined
       : thread.session
         ? sessionEnvironmentUid(thread.session)
-        : summaryEnvironment(thread.summary)?.uid;
+        : thread.summary.environmentUid;
   // The top bar and the composer read the one Sandbox row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
     (candidate) => thread !== null && Boolean(target) && candidate.uid === target
   );
+  // History can omit the name or still describe the previous placement after a handoff.
+  // A legacy name without a Session is display-only and never selects a live Sandbox.
+  const recordedName =
+    !thread?.session || (target && thread.summary.environmentUid === target)
+      ? thread?.summary.environmentName
+      : undefined;
+  const sandboxLabel = sandbox?.name || recordedName || target || "Unavailable";
   const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(sessionsLive));
   // A failed read of the Thread; changes report at their own controls.
   const [error, setError] = useState<string | null>(null);
@@ -254,9 +261,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             />
             {thread && (
               <Text size="xs" c="dimmed" className="agentplane-thread-heading-sandbox">
-                {thread.historical
-                  ? "Historical transcript · read only"
-                  : `${sandbox?.name ?? (thread?.summary.environmentUid === target ? thread?.summary.environmentName : undefined) ?? target ?? ""} · ${harnessLabel(harness)}`}
+                {thread.historical ? "Historical transcript · read only" : `${sandboxLabel} · ${harnessLabel(harness)}`}
               </Text>
             )}
           </Box>
@@ -350,6 +355,8 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
                 traceSearch={traceSearch}
                 langfuseSearch={langfuseSearch}
                 sandbox={sandbox}
+                sandboxLabel={sandboxLabel}
+                inventoryFresh={inventoryFresh}
                 delivery={delivery}
               />
             </ProjectionEpochContext.Provider>

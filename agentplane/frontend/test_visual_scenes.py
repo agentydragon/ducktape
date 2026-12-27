@@ -610,6 +610,7 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
     await view.capture()
     await page.get_by_role("button", name="More", exact=True).click()
+    await expect(page.get_by_role("menu").get_by_text(f"Sandbox: {sandbox}", exact=True)).to_be_visible()
     link = page.get_by_role("menuitem", name="Session LLM traces Langfuse", exact=True)
     await expect(link).to_be_visible()
     href = await link.get_attribute("href")
