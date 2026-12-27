@@ -35,6 +35,17 @@ Once serving, every replica runs the database's [background migrations](../postg
 (`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
 reports them and the Goose schema version to the App.
 
+Goose 49 and 50 enqueue `feed_placement_uid` and `summary_placement_uid`. Each
+snapshot keeps its own Environment UID, even if the Thread summary predates a
+handoff. The jobs leave snapshots without placement alone. A placement that
+conflicts with the feed's Environment UID blocks the batch. Investigate the
+original journal binding before retrying. Never infer a UID from a name.
+
+While replicas roll, keep readers that accept both formats. After the old
+writers drain and both jobs finish, repeat the [placement census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).
+An older writer can insert behind a completed scan. Roll back to a dual reader
+and verify feed reads and Thread summaries before scheduling another pass.
+
 ## While the History Service is down or rolling
 
 Runners keep their harnesses running and every journal entry on their state volume, and push the

@@ -103,14 +103,24 @@ private def checkDescriptorBudget : IO Unit := do
 
 private def checkIntegerViewWrites : IO Unit := do
   let initial := { initialState World.probe 1 [] with region := 1 }
-  let .ok view s := alloc { proto := none, props := [], kind := .integerView ⟨"bytes", 0, .uint8⟩ } initial
+  let .ok view s := alloc { proto := none, props := [], kind := .integerView ⟨"bytes", 1, .uint8⟩ } initial
     | throw (IO.userError "cannot allocate typed array")
   let .ok child t := alloc { proto := some view, props := [] } s
     | throw (IO.userError "cannot allocate receiver")
-  for receiver in [view, child] do
-    let search := Footprint.setProperty? (s := Footprint.Probe.of t) 10 (fun _ _ _ _ => failure)
-      (.obj receiver) (.str "0") (.num 2)
-    if (search.run' 100).isSome then throw (IO.userError "typed array index must not become a fresh write")
+  let write (receiver : Addr) (key value : Val) :=
+    (Footprint.setProperty? (s := Footprint.Probe.of t) 10 (fun _ _ _ _ => failure)
+      (.obj receiver) key value).run' 100
+  for key in [Val.num 1, .str "-0", .str "-1"] do
+    let some result := write view key (.num 2) | throw (IO.userError "missing invalid index summary")
+    unless result.edits.isEmpty && (result.outcome matches .ok ()) do
+      throw (IO.userError "invalid index must not write the backing store")
+  let some conversion := write view (.str "1") (.symbol (.wellKnown .iterator))
+    | throw (IO.userError "missing symbol conversion")
+  unless conversion.outcome matches .throw (.error .type _) do
+    throw (IO.userError "invalid index must still convert the value")
+  if (write view (.num 0) (.num 2)).isSome || (write child (.num 1) (.num 2)).isSome ||
+      (write view (.num 1) (.obj child)).isSome then
+    throw (IO.userError "backing writes, typed prototypes and unknown conversions must remain unsupported")
 
 /-- A normal finalizer resumes the saved throw. These nine transitions only
 move control; observing the completed result takes one more unit of fuel. -/
@@ -157,6 +167,21 @@ public def main : IO Unit := do
     const "Base" (.cls (.fixed "Base") false (.mk (.fixed "Base") .classCtor false [] body) members)
   let block (body : List Stmt) := ClassMember.staticBlock (.mk (.fixed "") .arrow false [] body)
   let seen := const "seen" (.var "calls")
+  let each (body : Stmt) := Stmt.forOf .const (.name "item") (.arr [.num 1, .num 2, .num 3]) body
+  let saveItem := Stmt.expr (.assign (.var "calls") (.var "item"))
+  check "for-of and independent literal" .swap [counter, each saveItem, label]
+  check "for-of writes a captured cell" .keep [counter, each saveItem, seen]
+  check "for-of closes on a caught throw" .keep
+    [counter, .tryCatch (each (.block [saveItem, .throw .undef])) none (.block []), seen]
+  check "for-of refuses unknown body call" .opaque [each (.expr (host)), label]
+  let skip := Stmt.ite (.binary .strictEq (.var "item") (.num 1)) .cont (.block [])
+  unless (← lastSummary [counter, .block [each (.block [skip, saveItem, .brk]),
+      .ite (.binary .strictEq (.var "calls") (.num 2)) (.block []) (.throw .undef)]]) matches some (some false) do
+    throw (IO.userError "continue must advance and break must stop the loop")
+  let head := BindingPattern.array [some (.defaultValue (.name "x") (.num 3))] (some (.name "tail"))
+  check "for-of binding default and rest" .keep
+    [counter, .forOf .const head (.arr [.arr [.undef, .num 4]])
+      (.expr (.assign (.var "calls") (.get (.var "tail") (.str "0")))), seen]
   let turn (test : Expr) (post := false) :=
     Stmt.loop [] test .undef (.block [assign 1, .brk]) post
   check "false loop test skips the write" .swap [counter, turn (.bool false), seen]
@@ -272,7 +297,26 @@ public def main : IO Unit := do
         expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2)]])
         matches some (some false) do
       throw (IO.userError s!"{kind} numeric setter must receive the original receiver and RHS")
-  check "fresh numeric property remains unsupported" .opaque [box, .expr writeIndex, label]
+  check "fresh numeric property" .swap [box, .expr writeIndex, label]
+  let numericWrite := Stmt.expr (.assign (.member (.var "box") (.num 0)) (.num 3))
+  let first := Expr.get (.var "box") (.str "0")
+  check "number and string address the same property" .keep [box, numericWrite, const "seen" first]
+  unless (← lastSummary [box, .block [numericWrite, expect first (.num 3),
+      .expr (.assign (.member (.var "box") (.str "-0")) (.num 4)), expect first (.num 3),
+      expect (.get (.var "box") (.str "-0")) (.num 4)]]) matches some (some false) do
+    throw (IO.userError "ordinary numeric keys must preserve spelling and numeric conversion")
+  let arrayBox := const "box" (.arr [.num 1])
+  let length := Expr.get (.var "box") (.str "length")
+  let grow := Stmt.expr (.assign (.member (.var "box") (.num 3)) (.num 7))
+  check "sparse write changes length" .keep [arrayBox, grow, const "size" length]
+  unless (← lastSummary [arrayBox, .block [numericWrite, expect first (.num 3), grow,
+      expect length (.num 4), expect (.get (.var "box") (.str "3")) (.num 7),
+      expect (.get (.var "box") (.str "1")) .undef,
+      .expr (.assign (.member (.var "box") (.num 1)) (.num 5)),
+      expect (.get (.var "box") (.str "1")) (.num 5), expect length (.num 4)]]) matches some (some false) do
+    throw (IO.userError "indexed writes must update elements, grow sparsely and preserve length when filling holes")
+  check "explicit array length remains unsupported" .opaque
+    [arrayBox, .expr (.assign (.member (.var "box") (.str "length")) (.num 0)), label]
   let prevent := Stmt.expr (.callMethod (.prim (.globalRef "Object") []) (.str "preventExtensions") [.var "box"])
   for (kind, receiver) in [("own", ownSetter), ("inherited", localSetter)] do
     check s!"non-extensible receiver: {kind} setter writes a captured cell" .keep

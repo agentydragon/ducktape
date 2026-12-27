@@ -262,6 +262,7 @@ class ControlPlane(Construct):
                 ),
             )
         sessions_settings = config_pb2.Settings(
+            background_migrations=database.background_migrations(),
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,
             policy_namespace=namespace,

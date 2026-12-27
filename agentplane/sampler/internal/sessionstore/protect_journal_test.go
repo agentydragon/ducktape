@@ -13,8 +13,10 @@ import (
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -71,7 +73,12 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		admission *sessionconfig.Configuration
-	}{{"namespace_owner", historical}, {"uid_only", current}} {
+		migrate   bool
+	}{
+		{"namespace_owner", historical, false},
+		{"migrated_namespace_owner", historical, true},
+		{"uid_only", current, true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			store, dsn := newTestStoreWithDSN(t)
@@ -133,11 +140,35 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 				return state.pinnedBinding
 			}
 			before := protect()
+			if tc.migrate {
+				options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+				if err := migrations.Background.RequireFinished("session_placement_uids", options)(ctx, store.DB()); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			store = reopenProviderAttemptStore(t, store, dsn)
 			reopened, err := openStoreSession(t, store, current, session.OwnerKey, protocol.APIStyleResponses)
 			if err != nil || reopened.ConversationID != session.ConversationID || reopened.SourceID != session.SourceID {
 				t.Fatalf("UID-only retry did not reopen the original conversation and source: %v", err)
+			}
+			if tc.migrate {
+				want := proto.CloneOf(tc.admission)
+				want.Spec.Placement = current.Spec.Placement
+				want.ExpectedIncarnationUid = "incarnation"
+				var stored sessionconfig.Configuration
+				if err := proto.Unmarshal(reopened.Configuration, &stored); err != nil || !proto.Equal(&stored, want) {
+					t.Fatalf("unexpected stored configuration after migration: %v, %v", &stored, err)
+				}
+				if _, err := openStoreSession(t, store, tc.admission, session.OwnerKey, protocol.APIStyleResponses); err != nil {
+					t.Fatalf("original admission no longer retries: %v", err)
+				}
+				changed := proto.CloneOf(current)
+				changed.Executor.Target.Uid = uuid.NewString()
+				changed.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = changed.Executor.Target.Uid
+				if _, err := openStoreSession(t, store, changed, session.OwnerKey, protocol.APIStyleResponses); !errors.Is(err, ErrConflict) {
+					t.Fatalf("retry with a different executor UID: %v", err)
+				}
 			}
 			owner = claim(t, store, reopened)
 			if conversation, err := store.Read(ctx, owner); err != nil || !conversation.Stopped {

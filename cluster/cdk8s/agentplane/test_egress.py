@@ -136,12 +136,26 @@ def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
     assert PROXY_PORT in ingress_ports
 
 
-def test_basic_policy_auto_approves_only_same_principal_actions(staging_manifests: list[dict[str, Any]]) -> None:
+def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
+    staging_manifests: list[dict[str, Any]],
+) -> None:
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     settings = mounted_settings.actions(staging_manifests)
     profiles = settings["execution_profiles"]
     grants = [r["policy"] for r in basic["spec"]["forProvider"]["rules"] if r["type"] == "action_auto_approve"]
-    grant = one(grants)
+    unprofiled = one(policy for policy in grants if "executionProfileId" not in policy)
+    assert unprofiled == {"type": "exact_actions", "actions": {"orchestration_v1": ["list_launch_presets"]}}
+    orchestration = settings["action_groups"]["orchestration_v1"]
+    assert orchestration["available"]
+    assert orchestration["direct_tools"] == ["list_launch_presets"]
+    assert "list_launch_presets" not in orchestration.get("hidden_actions", [])
+    assert "allowed_profiles" not in orchestration["actions"].get("list_launch_presets", {})
+    presets = orchestration["executor"]["presets"]
+    assert presets
+    for name, preset in presets.items():
+        assert BASIC_POLICY in preset["launch"]["policy_sets"], name
+
+    grant = one(policy for policy in grants if "executionProfileId" in policy)
     assert grant["type"] == "exact_actions"
     caller_profile = grant["executionProfileId"]
     assert profiles[caller_profile]["execution_mode"] == "EXECUTION_PROFILE_MODE_CALLER_IDENTITY"
@@ -161,9 +175,7 @@ def test_basic_policy_auto_approves_only_same_principal_actions(staging_manifest
             expected = {caller_profile} if group == "threads" else {caller_profile, service_profile}
             assert set(action["allowed_profiles"]) == expected
             assert action["direct_tool_profile_id"] == caller_profile
-    assert settings["action_groups"]["orchestration_v1"]["actions"]["launch_sandbox"]["allowed_profiles"] == [
-        service_profile
-    ]
+    assert orchestration["actions"]["launch_sandbox"]["allowed_profiles"] == [service_profile]
 
     # Any other standing grant selecting service authority for these groups would bypass operator review.
     for obj in staging_manifests:

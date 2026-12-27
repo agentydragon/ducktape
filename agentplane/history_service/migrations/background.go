@@ -15,6 +15,8 @@ var Background = background.Set{
 		background.New("event_block_metadata", eventBlockMetadata(1000)),
 		background.New("response_summary_rows", responseSummaryRows(64)),
 		background.New("response_summary_blocks", responseSummaryBlocks(4)),
+		background.New("feed_placement_uid", placementBatch(feedPlacement, 32)),
+		background.New("summary_placement_uid", placementBatch(summaryPlacement, 32)),
 	},
 }
 

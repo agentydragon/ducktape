@@ -89,7 +89,13 @@ skips both expressions.
 Synchronous top-level `for-of` uses the iterator protocol. A lexical head shadows outer bindings
 while evaluating the iterable and has fresh cells for each value. A `var` head shares the module
 binding. Identifier and member assignment targets are evaluated after each iterator step.
-An early exit closes an unfinished iterator. `for await` remains unsupported.
+An early exit closes an unfinished iterator. The footprint checker follows the live native array
+cursor, including binding defaults, rest, calls in the body and writes before a throw. It checks
+the iterator's return method on early exit. `for await` remains unsupported.
+
+Flat assignment patterns in either loop can write existing module identifiers. Array targets
+use iterator assignment, including elisions. Nonempty object patterns read static fields in
+order. Nested targets, defaults and rest in assignment heads stay on the opaque path.
 
 For classical `for`, `for-in` and `for-of`, a direct `var` declaration in the body block shares a module
 binding across iterations. The binding exists even when there are no keys. As in standalone
@@ -123,11 +129,16 @@ leave earlier writes in place; the checker declines the summary when the error d
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. An extensible ordinary
 receiver can shadow an inherited writable data property. Assignment creates a writable, enumerable,
-configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss
-can also create a property for a non-index key.
+configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss can also
+create a property. For canonical numeric strings, a bounded walk first rules out a typed array that
+would absorb the write. Numeric references use the runtime's number-to-string conversion.
+For arrays, the checker uses the runtime's index update: writing beyond the last element grows
+`length` without filling skipped indices. An explicit write to `length` still prevents a summary.
 For an ordinary receiver, an own or inherited local setter can also handle a numeric string key
-such as `"0"`, even when the receiver is non-extensible. The checker declines canonical numeric
-misses and lookups through typed arrays. The setter receives the original receiver as `this` and the
+such as `"0"`, even when the receiver is non-extensible. A direct write to an invalid typed-array
+index still converts the assigned value and can throw, but does not edit the backing store.
+In-bounds backing writes and lookups through typed arrays remain unsupported.
+The setter receives the original receiver as `this` and the
 assigned value as its argument. The checker tracks its effects, including writes before a throw.
 On success the assignment yields the assigned value without replacing the accessor or creating a
 data property. A getter-only descriptor blocks assignment even if a setter exists farther up the

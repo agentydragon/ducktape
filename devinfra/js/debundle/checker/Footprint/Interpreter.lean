@@ -222,7 +222,9 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
   | expr env e => exact enterExpr? n env e s
   | stmt env stmt =>
     cases stmt with
-    | «opaque» | forOf => exact failure
+    | «opaque» => exact failure
+    | forOf kind pat source body => exact do
+      (← enterBlock? env [.bind kind pat .undef]).then_ fun _ _ => blind_pure _
     | loop init test update body post => exact do
       return (← (← enterBlock? env init).then_
         (g := fun w env => (pure (.stmts env init, [.loopInit env init test update body post]) : M w Next))
@@ -252,7 +254,14 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
         | false => exact failure
         | true => independent
       | _ => cases short <;> independent
-  | forOfNext | forOfTurn | ret | raise => exact failure
+  | forOfNext env kind pat body cursor => exact do
+    (← iteratorStep? n cursor true).then_ fun step _ => by
+      cases step with
+      | none => exact blind_pure _
+      | some pair => cases pair; exact blind_pure _
+  | forOfTurn env kind pat body value => exact do
+    (← enterBlock? env [.bind kind pat .undef]).then_ fun _ _ => blind_pure _
+  | ret | raise => exact failure
   | _ =>
     refine Run.ofBlind fun _ => ?_
     -- The outer match of `enter` also scrutinizes nested patterns (e.g.
@@ -394,6 +403,15 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
       (blind_binary ok _ _).bind fun _ => blind_pure _
     else failure
   | .propKey _ _ (.init ..), _ => by independent
+  | .forOfSource env kind pat body, .val v => do
+    return (← (← acquire? n v).then_
+      (g := fun w cursor => (pure (.forOfNext env kind pat body cursor, []) : M w Next))
+      fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+  | .forOfTurn env kind pat body next, .flow flow => by
+    simp only [resume, Ret.flow?, pure_bind]
+    cases flow <;> first
+      | exact pure (.ret _)
+      | exact do (← close? n next _).then_ fun _ _ => blind_pure _
   | .loopInit env init test update body post, .flow _ => do
     let fresh := perIterationBindings init
     return (← (← copyBindings? env fresh).then_
@@ -566,9 +584,8 @@ private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (constr
     (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Symbolic s (fun w _ => resume (Machine.hooks w n) r f)) :=
   match f, r with
-  -- Do not let derivation admit for-of, or a non-value in assignRest
+  -- Do not let derivation admit a non-value in assignRest
   -- (the machine ignores that frame's operand).
-  | .forOfBound .., _ => failure
   | .assignRest .., .val _ => by refine literal? ?_; independent
   | .assignRest .., _ => failure
   | .callArgs callee this, .vals vs => do
@@ -645,7 +662,8 @@ private def unwind? (n : Nat) (v : Val) (f : Frame) (s : Probe) :
     cases cursor with
     | none => independent
     | some c => exact unwindElem? n env kind elems c rest v
-  | forOfTurn => exact failure
+  | forOfTurn _ _ _ _ next => exact do
+    (← close? (α := Flow) n next (.error v)).then_ fun _ _ => blind_pure _
   | _ => independent
 
 /-- Put a transition's result, or the throw it ends with, back over the frames. -/

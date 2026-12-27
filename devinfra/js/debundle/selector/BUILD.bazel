@@ -18,7 +18,18 @@ lean_library(
     module_system = True,
     deps = [
         ":project",
-        "//devinfra/js/debundle/estree:syntax",
+        "//devinfra/js/debundle/estree:node",
+    ],
+)
+
+executable_test(
+    name = "diagnostics_test",
+    src = "DiagnosticsTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":diagnostics",
+        "//devinfra/js/debundle/native_js:parser",
     ],
 )
 
@@ -105,6 +116,17 @@ executable_test(
 )
 
 lean_library(
+    name = "shape",
+    srcs = ["Shape.lean"],
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":alpha",
+        "//devinfra/js/debundle/estree:syntax",
+    ],
+)
+
+lean_library(
     name = "match",
     srcs = ["Match.lean"],
     import_prefix = "Selector",
@@ -113,6 +135,7 @@ lean_library(
         ":align",
         ":alpha",
         ":regex",
+        ":shape",
     ],
 )
 
