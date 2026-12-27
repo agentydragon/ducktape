@@ -368,6 +368,18 @@ public def main : IO Unit := do
     check s!"typeof {name}" (if answered then .swap else .opaque) [const "kind" (.prim (.globalTypeof name) []), label]
       (ps := ps)
   check "typeof of an absent global after a host call" .opaque [start, kind, label] (ps := absent)
+  let fallback (x : Expr) := const "chosen" (.logical .or x (host []))
+  for (owner, key) in [("Object", "hasOwn"), ("Array", "isArray")] do
+    let choose := fallback (member owner key)
+    check s!"{owner}.{key} skips fallback" .swap [choose, label] (ps := [.ecmascript])
+    check s!"{owner}.{key} without a promise" .opaque [choose, label]
+    check s!"{owner}.{key} after host effects" .opaque [start, choose, label] (ps := [.ecmascript])
+    let write := Stmt.expr (.assign (.member (global owner) (.str key)) (.bool false))
+    check s!"{owner}.{key} after overwrite" .opaque [write, choose, label] (ps := [.ecmascript])
+    let both := const "both" (.logical .and (member owner key) (host []))
+    check s!"{owner}.{key} evaluates right operand of &&" .opaque [both, label] (ps := [.ecmascript])
+  check "opaque host function" .opaque [fallback (.host "external"), label]
+  check "HTMLDDA" .opaque [fallback (.host "document.all"), label]
   let realm := const "realm" (global "Math")
   check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]
     (ps := promises)

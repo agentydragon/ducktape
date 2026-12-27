@@ -140,7 +140,7 @@ js_test(
     entry_point = "public_surface_test.mjs",
 )
 
-# The setup prefix runs before the location constructors and prototype write.
+# Check the location block both before and after the setup prefix.
 js_test(
     name = "acorn_location_setup_test",
     size = "medium",

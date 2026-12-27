@@ -222,6 +222,13 @@ private def checkAmbientUndefinedType : IO Unit := do
       | _ => throw (IO.userError "the typeof premise established a bare binding read")
 
 def main : IO Unit := do
+  for id in [Object.hasOwnHandle, Array.isArrayHandle] do
+    unless toBoolean (.host id) matches .ok true do
+      throw (IO.userError s!"expected truthy intrinsic {id}")
+  unless toBoolean (.host "document.all") comparisonWorld.hostObject matches .ok false do
+    throw (IO.userError "HTMLDDA must remain falsy")
+  unless toBoolean (.host "Object.hasOwn") matches .error (.unknown _) do
+    throw (IO.userError "a spelling alone does not identify an intrinsic")
   checkFunctionMetadata
   checkAmbientUndefinedType
   checkStringSplit
