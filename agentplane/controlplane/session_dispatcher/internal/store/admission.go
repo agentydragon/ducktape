@@ -57,7 +57,7 @@ func (change admissionChange) changes(current *Session) (bool, error) {
 		return current.ClosedAt == nil, nil
 	case reopenSession:
 		if current.EnvironmentDeletedAt != nil {
-			return false, ErrSandboxDeleted
+			return false, ErrEnvironmentDeleted
 		}
 		if current.ArchivedAt != nil {
 			return false, ErrSessionArchived

@@ -9,7 +9,6 @@ const (
 	ConditionRunning                     = "Running"
 	ConditionWorkloadReady               = "WorkloadReady"
 	ConditionEnvironmentRuntimeConnected = "EnvironmentRuntimeConnected"
-	ConditionBootstrapped                = "Bootstrapped"
 	ConditionReady                       = "Ready"
 	ConditionQuiesced                    = "Quiesced"
 

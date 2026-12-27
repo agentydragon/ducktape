@@ -28,51 +28,51 @@ import (
 // worker and publishes them through the same inventory callbacks as the live source.
 type queueRecoveryCatalog struct{ activityCatalog }
 
-func (c *queueRecoveryCatalog) GetSandbox(_ context.Context, name string) (SandboxSnapshot, bool, error) {
+func (c *queueRecoveryCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	sandbox := c.sandbox
+	environment := c.environment
 	switch c.down {
 	case dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED:
-		return SandboxSnapshot{}, false, nil
+		return EnvironmentSnapshot{}, false, nil
 	case dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED:
-		sandbox.ManualStop = true
-		sandbox.Blocker = "sandbox_suspended"
+		environment.ManualStop = true
+		environment.Blocker = "sandbox_suspended"
 	default:
-		sandbox.WakeGeneration = 1
-		sandbox.Incarnation = "ready-runtime"
+		environment.WakeGeneration = 1
+		environment.Incarnation = "ready-runtime"
 	}
-	return sandbox, name == sandbox.Name, nil
+	return environment, name == environment.Name, nil
 }
 
-func (c *queueRecoveryCatalog) ListSandboxes(ctx context.Context) ([]SandboxSnapshot, error) {
-	sandbox, live, err := c.GetSandbox(ctx, c.sandbox.Name)
+func (c *queueRecoveryCatalog) ListEnvironments(ctx context.Context) ([]EnvironmentSnapshot, error) {
+	environment, live, err := c.GetEnvironmentSnapshot(ctx, c.environment.Name)
 	if !live || err != nil {
 		return nil, err
 	}
-	return []SandboxSnapshot{sandbox}, nil
+	return []EnvironmentSnapshot{environment}, nil
 }
 
-func (c *queueRecoveryCatalog) CurrentSandboxUIDs(ctx context.Context) (map[string]struct{}, error) {
-	_, live, err := c.GetSandbox(ctx, c.sandbox.Name)
+func (c *queueRecoveryCatalog) CurrentEnvironmentUIDs(ctx context.Context) (map[string]struct{}, error) {
+	_, live, err := c.GetEnvironmentSnapshot(ctx, c.environment.Name)
 	uids := map[string]struct{}{}
 	if live {
-		uids[c.sandbox.UID] = struct{}{}
+		uids[c.environment.UID] = struct{}{}
 	}
 	return uids, err
 }
 
-func (c *queueRecoveryCatalog) SandboxExists(ctx context.Context, key SandboxKey) (bool, error) {
-	sandbox, live, err := c.GetSandbox(ctx, key.Name)
-	return live && sandbox.UID == key.UID, err
+func (c *queueRecoveryCatalog) EnvironmentExists(ctx context.Context, key EnvironmentKey) (bool, error) {
+	environment, live, err := c.GetEnvironmentSnapshot(ctx, key.Name)
+	return live && environment.UID == key.UID, err
 }
 
-func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog SandboxCatalog, runtime SessionDelivery) (dispatcherpb.SessionDispatcherClient, func()) {
+func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog EnvironmentCatalog, runtime SessionDelivery) (dispatcherpb.SessionDispatcherClient, func()) {
 	t.Helper()
 	queue := store.NewIsolatedStoreForTest(postgres.Open(t, databaseURL), 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel, store.SessionNotifyChannel)
 	service := &Service{
-		Store: queue, Sandboxes: catalog, Hub: hub, WatchLease: time.Minute,
+		Store: queue, Environments: catalog, Hub: hub, WatchLease: time.Minute,
 		DispatcherServices: sets.New(peertls.AppURI),
 	}
 	worker := &DeliveryWorker{Store: queue, Catalog: catalog, Wake: testWake{}, Delivery: runtime, Hub: hub, Ready: make(chan struct{})}
@@ -103,9 +103,9 @@ func startQueueRecoveryReplica(t *testing.T, databaseURL string, catalog Sandbox
 
 func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	_, databaseURL := testStoreWithURL(t, 5)
-	sandbox := SandboxSnapshot{Name: "queued-recovery", Namespace: caller.Namespace, UID: uuid.NewString(), WakeOnSend: true}
+	environment := EnvironmentSnapshot{Name: "queued-recovery", Namespace: caller.Namespace, UID: uuid.NewString(), WakeOnSend: true}
 	catalog := &queueRecoveryCatalog{activityCatalog{
-		testCatalog: testCatalog{sandbox: sandbox},
+		testCatalog: testCatalog{environment: environment},
 		down:        dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED,
 	}}
 	runtime := &acceptingRuntime{calls: make(chan string, 8)}
@@ -117,7 +117,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	sessionID, commandID := uuid.NewString(), uuid.NewString()
 	create := func(client dispatcherpb.SessionDispatcherClient, id string) *dispatcherpb.Session {
 		t.Helper()
-		opened, err := client.CreateSession(ctx, nativeCreateRequest(id, sandbox.Name, sandbox.UID, identity))
+		opened, err := client.CreateSession(ctx, nativeCreateRequest(id, environment.Name, environment.UID, identity))
 		if err != nil || opened.GetSession().GetStatus().GetMaterialization() != store.SessionWaitingState {
 			t.Fatalf("create waiting Session: %v, %v", opened, err)
 		}
@@ -181,7 +181,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	admissionWatch := watchQueuedDispatch(t, ctx, peer, sessionID, commandID)
 	catalog.setDown(dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_UNSPECIFIED)
 	admitted := watchDispatchState(t, admissionWatch, commandID, store.AdmittedState)
-	if admitted.GetEnvironmentUid() != sandbox.UID || admitted.GetAdmission().GetCursor() != 1 ||
+	if admitted.GetEnvironmentUid() != environment.UID || admitted.GetAdmission().GetCursor() != 1 ||
 		!proto.Equal(admitted.GetCreatedAt(), queued.GetCreatedAt()) {
 		t.Fatalf("peer admitted a different receipt: %v", admitted)
 	}
@@ -211,7 +211,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	// and see the terminal outcome on its own PostgreSQL listener.
 	catalog.setDown(dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED)
 	failed := watchDispatchState(t, watches[0], deletionCommand, store.FailedState)
-	if failed.GetReason() != "sandbox_deleted" || failed.GetAdmission() != nil || failed.GetEnvironmentUid() != sandbox.UID ||
+	if failed.GetReason() != "sandbox_deleted" || failed.GetAdmission() != nil || failed.GetEnvironmentUid() != environment.UID ||
 		!proto.Equal(failed.GetCreatedAt(), queuedForDeletion.GetCreatedAt()) {
 		t.Fatalf("unexpected deletion outcome: %v", failed)
 	}
@@ -245,7 +245,7 @@ func TestQueuedCommandSurvivesGracefulDispatcherHandoff(t *testing.T) {
 	}
 	held := &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: uuid.NewString(), Text: "Wait for attachment."}
 	first, err := peer.SubmitInput(ctx, held)
-	if err != nil || first.GetDispatch().GetState() != store.QueueState || first.GetDispatch().GetEnvironmentUid() != sandbox.UID {
+	if err != nil || first.GetDispatch().GetState() != store.QueueState || first.GetDispatch().GetEnvironmentUid() != environment.UID {
 		t.Fatalf("queue input for detached Session: %v, %v", first, err)
 	}
 	retry, err := replacement.SubmitInput(ctx, held)

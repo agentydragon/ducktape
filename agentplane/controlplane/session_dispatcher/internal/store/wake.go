@@ -15,11 +15,11 @@ import (
 // ReserveWakeAttempt counts distinct guarded wake generations per authenticated
 // caller across replicas. A retry of the same generation spends no new budget. An ended
 // Sandbox, or one whose Environment teardown has started, returns wake.ErrTargetGone.
-func (s *Store) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, sandboxUID string, generation int64) (time.Duration, error) {
+func (s *Store) ReserveWakeAttempt(ctx context.Context, caller wake.WakeBudgetKey, environmentUID string, generation int64) (time.Duration, error) {
 	var delay time.Duration
 	err := s.transaction(ctx, func(_ *sql.Tx, q *sqlcdb.Queries) error {
 		var err error
-		delay, err = s.reserveInTx(ctx, q, caller, sandboxUID, generation)
+		delay, err = s.reserveInTx(ctx, q, caller, environmentUID, generation)
 		return err
 	})
 	return delay, err
@@ -37,7 +37,7 @@ type wakeBudget struct {
 	duplicate bool
 }
 
-func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.WakeBudgetKey, sandboxUID string, generation int64) (time.Duration, error) {
+func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.WakeBudgetKey, environmentUID string, generation int64) (time.Duration, error) {
 	var lockKey string
 	if caller.ServiceSPIFFEID != "" {
 		if caller.Namespace != "" || caller.Name != "" || caller.UID != "" {
@@ -57,8 +57,8 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 	if err := q.AdvisoryXactLock(ctx, lockKey); err != nil {
 		return 0, err
 	}
-	if err := s.lockLiveSandbox(ctx, q, sandboxUID); err != nil {
-		if errors.Is(err, ErrSandboxDeleted) {
+	if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
+		if errors.Is(err, ErrEnvironmentDeleted) {
 			return 0, wake.ErrTargetGone
 		}
 		return 0, err
@@ -74,7 +74,7 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 			return 0, err
 		}
 		row, err := q.ServiceWakeBudget(ctx, sqlcdb.ServiceWakeBudgetParams{
-			WindowStart: windowStart, SandboxUID: sandboxUID, WakeGeneration: generation, ServiceSpiffeID: caller.ServiceSPIFFEID,
+			WindowStart: windowStart, SandboxUID: environmentUID, WakeGeneration: generation, ServiceSpiffeID: caller.ServiceSPIFFEID,
 		})
 		if err != nil {
 			return 0, err
@@ -85,7 +85,7 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 			return 0, err
 		}
 		row, err := q.AccountWakeBudget(ctx, sqlcdb.AccountWakeBudgetParams{
-			WindowStart: windowStart, SandboxUID: sandboxUID, WakeGeneration: generation,
+			WindowStart: windowStart, SandboxUID: environmentUID, WakeGeneration: generation,
 			CallerNamespace: caller.Namespace, CallerName: caller.Name, CallerUID: caller.UID,
 		})
 		if err != nil {
@@ -101,11 +101,11 @@ func (s *Store) reserveInTx(ctx context.Context, q *sqlcdb.Queries, caller wake.
 	}
 	if caller.ServiceSPIFFEID != "" {
 		return 0, q.InsertServiceWakeAttempt(ctx, sqlcdb.InsertServiceWakeAttemptParams{
-			SandboxUID: sandboxUID, WakeGeneration: generation, AttemptedAt: now, ServiceSpiffeID: caller.ServiceSPIFFEID,
+			SandboxUID: environmentUID, WakeGeneration: generation, AttemptedAt: now, ServiceSpiffeID: caller.ServiceSPIFFEID,
 		})
 	}
 	return 0, q.InsertWakeAttempt(ctx, sqlcdb.InsertWakeAttemptParams{
-		SandboxUID: sandboxUID, WakeGeneration: generation, AttemptedAt: now,
+		SandboxUID: environmentUID, WakeGeneration: generation, AttemptedAt: now,
 		CallerNamespace: caller.Namespace, CallerName: caller.Name, CallerUID: caller.UID,
 	})
 }

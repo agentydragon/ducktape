@@ -82,7 +82,7 @@ func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *sandboxapi.Sandbox, 
 	ctx, cancel := context.WithTimeout(ctx, quiesceTimeout)
 	defer cancel()
 	response, err := g.client.Quiesce(ctx, &environmentruntimepb.GatewayLifecycleQuiesceRequest{
-		Fence:          g.fence(sb, environmentruntimepb.LifecycleFence_QUIESCE),
+		Fence:          g.fence(sb, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE),
 		EnvironmentUid: string(sb.UID), AssignmentGeneration: uint64(a.Generation),
 		IncarnationUid: a.IncarnationUID, AcceptedBootId: a.AcceptedBootID, Request: request,
 	})

@@ -1,6 +1,6 @@
-// Package sandboxinventory is the Dispatcher's view of Sandboxes, read from EnvironmentService: a watched inventory
+// Package environmentinventory is the Dispatcher's view of Sandboxes, read from EnvironmentService: a watched inventory
 // for ordinary delivery work, and uncached reads wherever an answer authorizes work or ends a Sandbox's Sessions.
-package sandboxinventory
+package environmentinventory
 
 import (
 	"context"
@@ -40,7 +40,7 @@ type Inventory struct {
 	mu sync.Mutex
 	// current holds the latest view by UID, empty until the first snapshot completes.
 	current  map[string]*environmentpb.EnvironmentDescriptor
-	handlers map[int]func(dispatcher.SandboxKey)
+	handlers map[int]func(dispatcher.EnvironmentKey)
 	next     int
 }
 
@@ -87,7 +87,7 @@ func NewSource(environments Source, namespace string, identities auth.IdentityUI
 	return &Inventory{
 		environments: environments, namespace: namespace, identities: identities,
 		synced:  make(chan struct{}),
-		current: map[string]*environmentpb.EnvironmentDescriptor{}, handlers: map[int]func(dispatcher.SandboxKey){},
+		current: map[string]*environmentpb.EnvironmentDescriptor{}, handlers: map[int]func(dispatcher.EnvironmentKey){},
 	}, nil
 }
 
@@ -148,7 +148,7 @@ func check(environment *environmentpb.EnvironmentDescriptor) error {
 // replace installs a complete snapshot and hands the watchers every Sandbox it changed, added or no longer lists.
 func (i *Inventory) replace(view map[string]*environmentpb.EnvironmentDescriptor) {
 	i.mu.Lock()
-	var changed []dispatcher.SandboxKey
+	var changed []dispatcher.EnvironmentKey
 	for uid, old := range i.current {
 		if _, listed := view[uid]; !listed {
 			changed = append(changed, key(old))
@@ -186,7 +186,7 @@ func (i *Inventory) remove(uid string) {
 	}
 }
 
-func notify(handlers []func(dispatcher.SandboxKey), keys ...dispatcher.SandboxKey) {
+func notify(handlers []func(dispatcher.EnvironmentKey), keys ...dispatcher.EnvironmentKey) {
 	for _, handler := range handlers {
 		for _, changed := range keys {
 			handler(changed)
@@ -194,8 +194,8 @@ func notify(handlers []func(dispatcher.SandboxKey), keys ...dispatcher.SandboxKe
 	}
 }
 
-func key(environment *environmentpb.EnvironmentDescriptor) dispatcher.SandboxKey {
-	return dispatcher.SandboxKey{Name: environment.GetName(), UID: environment.GetUid()}
+func key(environment *environmentpb.EnvironmentDescriptor) dispatcher.EnvironmentKey {
+	return dispatcher.EnvironmentKey{Name: environment.GetName(), UID: environment.GetUid()}
 }
 
 // sameEnvironment compares descriptors apart from when EnvironmentService assembled them.
@@ -212,19 +212,19 @@ func sameEnvironment(left, right *environmentpb.EnvironmentDescriptor) bool {
 	return proto.Equal(left, right)
 }
 
-// WatchSandboxes hands enqueue every Sandbox already in a completed view, then each later add, update and removal,
+// WatchEnvironments hands enqueue every Sandbox already in a completed view, then each later add, update and removal,
 // including those a reconnect's snapshot finds.
-func (i *Inventory) WatchSandboxes(enqueue func(dispatcher.SandboxKey)) (func(), error) {
+func (i *Inventory) WatchEnvironments(enqueue func(dispatcher.EnvironmentKey)) (func(), error) {
 	i.mu.Lock()
 	id := i.next
 	i.next++
 	i.handlers[id] = enqueue
-	existing := make([]dispatcher.SandboxKey, 0, len(i.current))
+	existing := make([]dispatcher.EnvironmentKey, 0, len(i.current))
 	for _, environment := range i.current {
 		existing = append(existing, key(environment))
 	}
 	i.mu.Unlock()
-	notify([]func(dispatcher.SandboxKey){enqueue}, existing...)
+	notify([]func(dispatcher.EnvironmentKey){enqueue}, existing...)
 	return func() {
 		i.mu.Lock()
 		defer i.mu.Unlock()
@@ -250,62 +250,62 @@ func (i *Inventory) isSynced() bool {
 	}
 }
 
-func (i *Inventory) GetSandbox(_ context.Context, name string) (dispatcher.SandboxSnapshot, bool, error) {
+func (i *Inventory) GetEnvironmentSnapshot(_ context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
 	if !i.isSynced() {
-		return dispatcher.SandboxSnapshot{}, false, errors.New("Sandbox inventory is not synchronized")
+		return dispatcher.EnvironmentSnapshot{}, false, errors.New("Sandbox inventory is not synchronized")
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	// The watch removes a replaced incarnation before it adds its successor, so at most one entry has this name.
 	for _, environment := range i.current {
 		if environment.GetName() == name {
-			return i.sandboxSnapshot(environment), true, nil
+			return i.environmentSnapshot(environment), true, nil
 		}
 	}
-	return dispatcher.SandboxSnapshot{}, false, nil
+	return dispatcher.EnvironmentSnapshot{}, false, nil
 }
 
-func (i *Inventory) ListSandboxes(context.Context) ([]dispatcher.SandboxSnapshot, error) {
+func (i *Inventory) ListEnvironments(context.Context) ([]dispatcher.EnvironmentSnapshot, error) {
 	if !i.isSynced() {
 		return nil, errors.New("Sandbox inventory is not synchronized")
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	result := make([]dispatcher.SandboxSnapshot, 0, len(i.current))
+	result := make([]dispatcher.EnvironmentSnapshot, 0, len(i.current))
 	for _, environment := range i.current {
-		result = append(result, i.sandboxSnapshot(environment))
+		result = append(result, i.environmentSnapshot(environment))
 	}
 	return result, nil
 }
 
 // GetEnvironment reads the exact live Environment, uncached, so authorization never rests on a watched snapshot.
 // Only EnvironmentService's NotFound reports absence; any other failure is an error.
-func (i *Inventory) GetEnvironment(ctx context.Context, sandbox dispatcher.SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
-	if sandbox.Namespace != i.namespace || sandbox.Name == "" || sandbox.UID == "" {
-		return nil, false, fmt.Errorf("Environment %q/%q is outside namespace %q or has no UID", sandbox.Namespace, sandbox.Name, i.namespace)
+func (i *Inventory) GetEnvironment(ctx context.Context, snapshot dispatcher.EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
+	if snapshot.Namespace != i.namespace || snapshot.Name == "" || snapshot.UID == "" {
+		return nil, false, fmt.Errorf("Environment %q/%q is outside namespace %q or has no UID", snapshot.Namespace, snapshot.Name, i.namespace)
 	}
-	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandbox.UID})
+	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: snapshot.UID})
 	if status.Code(err) == codes.NotFound {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	if environment.GetName() != sandbox.Name || environment.GetUid() != sandbox.UID {
+	if environment.GetName() != snapshot.Name || environment.GetUid() != snapshot.UID {
 		return nil, false, errors.New("EnvironmentService answered for another Environment")
 	}
 	return environment, true, nil
 }
 
-// SandboxExists answers from EnvironmentService, never from the watched view: cached absence cannot end Sessions.
-func (i *Inventory) SandboxExists(ctx context.Context, sandbox dispatcher.SandboxKey) (bool, error) {
-	_, found, err := i.GetEnvironment(ctx, dispatcher.SandboxSnapshot{Namespace: i.namespace, Name: sandbox.Name, UID: sandbox.UID})
+// EnvironmentExists answers from EnvironmentService, never from the watched view: cached absence cannot end Sessions.
+func (i *Inventory) EnvironmentExists(ctx context.Context, environment dispatcher.EnvironmentKey) (bool, error) {
+	_, found, err := i.GetEnvironment(ctx, dispatcher.EnvironmentSnapshot{Namespace: i.namespace, Name: environment.Name, UID: environment.UID})
 	return found, err
 }
 
 // GetExecutionIdentity returns the exact Identity bound to the Sandbox, if still live.
-func (i *Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
-	environment, found, err := i.GetEnvironment(ctx, sandbox)
+func (i *Inventory) GetExecutionIdentity(ctx context.Context, snapshot dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
+	environment, found, err := i.GetEnvironment(ctx, snapshot)
 	if err != nil || !found || environment.GetObservedState().GetDeletionRequestedAt() != nil {
 		return nil, false, err
 	}
@@ -334,9 +334,9 @@ func (i *Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher
 	return &identitypb.Identity{Name: name, Uid: uid}, true, nil
 }
 
-// CurrentSandboxUIDs lists every Sandbox afresh through EnvironmentService, never the watched view: an older list
+// CurrentEnvironmentUIDs lists every Sandbox afresh through EnvironmentService, never the watched view: an older list
 // cannot justify a permanent deletion fence.
-func (i *Inventory) CurrentSandboxUIDs(ctx context.Context) (map[string]struct{}, error) {
+func (i *Inventory) CurrentEnvironmentUIDs(ctx context.Context) (map[string]struct{}, error) {
 	result := map[string]struct{}{}
 	request := &environmentpb.ListEnvironmentsRequest{Limit: listPage}
 	for {
@@ -357,10 +357,10 @@ func (i *Inventory) CurrentSandboxUIDs(ctx context.Context) (map[string]struct{}
 	}
 }
 
-func (i *Inventory) sandboxSnapshot(environment *environmentpb.EnvironmentDescriptor) dispatcher.SandboxSnapshot {
+func (i *Inventory) environmentSnapshot(environment *environmentpb.EnvironmentDescriptor) dispatcher.EnvironmentSnapshot {
 	state := environment.GetObservedState()
 	readiness := state.GetReadiness()
-	view := dispatcher.SandboxSnapshot{
+	view := dispatcher.EnvironmentSnapshot{
 		Name: environment.GetName(), Namespace: i.namespace, UID: environment.GetUid(),
 		Deleting:       state.GetDeletionRequestedAt() != nil,
 		WakeOnSend:     environment.GetConfiguration().GetWakeOnSend(),

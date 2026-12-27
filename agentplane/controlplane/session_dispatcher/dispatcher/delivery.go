@@ -37,24 +37,24 @@ type retryState struct {
 	until  time.Time
 }
 
-// SandboxCatalog must return a complete listing after synchronization. It also
+// EnvironmentCatalog must return a complete listing after synchronization. It also
 // drives the live sender's name->UID lookup; it does not derive session identity
 // from History or a process-local runner list.
-type SandboxCatalog interface {
-	SandboxReader
-	ListSandboxes(context.Context) ([]SandboxSnapshot, error)
-	// CurrentSandboxUIDs performs an uncached, complete API read. Call it after
+type EnvironmentCatalog interface {
+	EnvironmentSnapshotReader
+	ListEnvironments(context.Context) ([]EnvironmentSnapshot, error)
+	// CurrentEnvironmentUIDs performs an uncached, complete API read. Call it after
 	// collecting stored deletion candidates; cached absence cannot authorize cleanup.
-	CurrentSandboxUIDs(context.Context) (map[string]struct{}, error)
-	// WatchSandboxes hands each add/update/delete directly to enqueue, including relist deletions.
-	WatchSandboxes(enqueue func(SandboxKey)) (func(), error)
-	// SandboxExists checks the exact UID against the API server, never cached absence.
-	SandboxExists(context.Context, SandboxKey) (bool, error)
+	CurrentEnvironmentUIDs(context.Context) (map[string]struct{}, error)
+	// WatchEnvironments hands each add/update/delete directly to enqueue, including relist deletions.
+	WatchEnvironments(enqueue func(EnvironmentKey)) (func(), error)
+	// EnvironmentExists checks the exact UID against the API server, never cached absence.
+	EnvironmentExists(context.Context, EnvironmentKey) (bool, error)
 	WaitSynced(context.Context) bool
 }
 
-// SandboxKey addresses one incarnation; an empty key is reserved for a full resync.
-type SandboxKey struct{ Name, UID string }
+// EnvironmentKey addresses one incarnation; an empty key is reserved for a full resync.
+type EnvironmentKey struct{ Name, UID string }
 
 // WakeRequester asks Environments to wake a Sandbox at the generation a delivery observed, for the requester the
 // row is attributed to: the Identity it acted as or the service actor. Environments decides the wake.
@@ -64,14 +64,14 @@ type WakeRequester interface {
 
 type SessionDelivery interface {
 	SessionCommandDelivery
-	CreateSession(context.Context, SandboxSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error
+	CreateSession(context.Context, EnvironmentSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error
 }
 
 type DeliveryWorker struct {
 	SessionRules *reader.Index[sessionaccess.Rule]
 	PolicyReady  func() error
 	Store        *store.Store
-	Catalog      SandboxCatalog
+	Catalog      EnvironmentCatalog
 	Wake         WakeRequester
 	Delivery     SessionDelivery
 	Hub          *wakeups.Hub
@@ -113,7 +113,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	w.init()
-	reconciles := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[SandboxKey]())
+	reconciles := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[EnvironmentKey]())
 	var workers sync.WaitGroup
 	defer func() { cancel(); w.queue.ShutDown(); reconciles.ShutDown(); workers.Wait() }()
 	changed, stopPayloads, err := w.Hub.SubscribePayload(store.NotifyChannel, w.enqueue)
@@ -121,11 +121,11 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 		return err
 	}
 	defer stopPayloads()
-	stopSandboxes, err := w.Catalog.WatchSandboxes(func(key SandboxKey) { reconciles.Add(key) })
+	stopEnvironments, err := w.Catalog.WatchEnvironments(func(key EnvironmentKey) { reconciles.Add(key) })
 	if err != nil {
 		return err
 	}
-	defer stopSandboxes()
+	defer stopEnvironments()
 	if !w.Catalog.WaitSynced(ctx) {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -151,7 +151,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 				if key.UID == "" {
 					err = w.reconcile(ctx)
 				} else {
-					err = w.reconcileSandbox(ctx, key)
+					err = w.reconcileEnvironment(ctx, key)
 				}
 				if err != nil {
 					w.Logger.Warn("dispatcher reconciliation unavailable; retrying", "sandbox_uid", key.UID, "error", err)
@@ -166,7 +166,7 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 		}
 	})
 	// Subscribe before scanning: commits during the scan remain keyed in the queue.
-	reconciles.Add(SandboxKey{})
+	reconciles.Add(EnvironmentKey{})
 	for {
 		select {
 		case <-ctx.Done():
@@ -174,25 +174,25 @@ func (w *DeliveryWorker) Run(ctx context.Context) error {
 		case <-changed:
 			// LISTEN is re-established before lib/pq signals the recovery snapshot.
 			if w.Hub.Connected() {
-				reconciles.Add(SandboxKey{})
+				reconciles.Add(EnvironmentKey{})
 			}
 		}
 	}
 }
 
-func (w *DeliveryWorker) reconcileSandbox(ctx context.Context, key SandboxKey) error {
-	sessions, err := w.Store.SandboxSessions(ctx, key.UID)
+func (w *DeliveryWorker) reconcileEnvironment(ctx context.Context, key EnvironmentKey) error {
+	sessions, err := w.Store.EnvironmentSessions(ctx, key.UID)
 	if err != nil {
 		return err
 	}
 	// Freeze the candidate UID before the authoritative API read. A stale informer
 	// cannot authorize deletion, including when a same-name replacement is live.
-	live, err := w.Catalog.SandboxExists(ctx, key)
+	live, err := w.Catalog.EnvironmentExists(ctx, key)
 	if err != nil {
 		return err
 	}
 	if !live {
-		return w.endSandbox(ctx, key.UID)
+		return w.endEnvironment(ctx, key.UID)
 	}
 	for _, id := range sessions {
 		w.enqueue(id)
@@ -200,18 +200,18 @@ func (w *DeliveryWorker) reconcileSandbox(ctx context.Context, key SandboxKey) e
 	return nil
 }
 
-// endSandbox releases only claims no longer needed after detachment. A crash
+// endEnvironment releases only claims no longer needed after detachment. A crash
 // or failure between the two leaves the claims for the next claim sync.
-func (w *DeliveryWorker) endSandbox(ctx context.Context, sandboxUID string) error {
-	if err := w.Store.EndSandbox(ctx, sandboxUID); err != nil {
+func (w *DeliveryWorker) endEnvironment(ctx context.Context, environmentUID string) error {
+	if err := w.Store.EndEnvironment(ctx, environmentUID); err != nil {
 		return err
 	}
 	if w.Claims == nil {
 		return nil
 	}
-	ended, err := w.Store.ListSandboxSessionClaims(ctx, sandboxUID)
+	ended, err := w.Store.ListEnvironmentSessionClaims(ctx, environmentUID)
 	if err != nil {
-		slog.Warn("list ended Sessions to release their claims; the next sync repairs them", "sandbox_uid", sandboxUID, "error", err)
+		slog.Warn("list ended Sessions to release their claims; the next sync repairs them", "sandbox_uid", environmentUID, "error", err)
 		return nil
 	}
 	w.Claims.Release(ctx, ended)
@@ -222,19 +222,19 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 	ctx, span := observability.Start(ctx, "Dispatcher Reconcile")
 	defer func() { observability.End(span, result) }()
 	listCtx, listSpan := observability.Start(ctx, "Dispatcher Reconcile Sandbox Inventory")
-	sandboxes, err := w.Catalog.ListSandboxes(listCtx)
+	environments, err := w.Catalog.ListEnvironments(listCtx)
 	observability.End(listSpan, err)
 	if err != nil {
 		return err
 	}
-	byName := make(map[string]SandboxSnapshot, len(sandboxes))
-	liveUID := make(map[string]struct{}, len(sandboxes))
-	for _, sandbox := range sandboxes {
-		byName[sandbox.Name] = sandbox
-		liveUID[sandbox.UID] = struct{}{}
+	byName := make(map[string]EnvironmentSnapshot, len(environments))
+	liveUID := make(map[string]struct{}, len(environments))
+	for _, environment := range environments {
+		byName[environment.Name] = environment
+		liveUID[environment.UID] = struct{}{}
 	}
 	listCtx, listSpan = observability.Start(ctx, "Dispatcher Reconcile Stored Sandboxes")
-	storedUID, err := w.Store.ListSandboxUIDs(listCtx)
+	storedUID, err := w.Store.ListEnvironmentUIDs(listCtx)
 	observability.End(listSpan, err)
 	if err != nil {
 		return err
@@ -248,13 +248,13 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 	if len(candidates) > 0 {
 		// A new environment can appear after the cached scan but before its session
 		// reaches PostgreSQL. Confirm absence only after freezing that candidate set.
-		currentUIDs, err := w.Catalog.CurrentSandboxUIDs(ctx)
+		currentUIDs, err := w.Catalog.CurrentEnvironmentUIDs(ctx)
 		if err != nil {
 			return err
 		}
 		for _, uid := range candidates {
 			if _, live := currentUIDs[uid]; !live {
-				if err := w.endSandbox(ctx, uid); err != nil {
+				if err := w.endEnvironment(ctx, uid); err != nil {
 					return err
 				}
 			}
@@ -266,8 +266,8 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 		return err
 	}
 	for _, session := range sessions {
-		sandbox, live := byName[session.SandboxName]
-		if live && sandbox.UID == session.SandboxUID {
+		environment, live := byName[session.EnvironmentName]
+		if live && environment.UID == session.EnvironmentUID {
 			w.enqueue(session.SessionID)
 		}
 	}
@@ -365,21 +365,21 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 	if stored.EnvironmentDeletedAt != nil {
 		return nil
 	}
-	sandbox, live, err := w.Catalog.GetSandbox(ctx, stored.SandboxName)
-	if err != nil || !live || sandbox.UID != stored.SandboxUID {
+	environment, live, err := w.Catalog.GetEnvironmentSnapshot(ctx, stored.EnvironmentName)
+	if err != nil || !live || environment.UID != stored.EnvironmentUID {
 		return err
 	}
 	if stored.PlacementGeneration != owner.PlacementGeneration {
 		return nil
 	}
-	sandbox.PlacementGeneration = owner.PlacementGeneration
+	environment.PlacementGeneration = owner.PlacementGeneration
 	current, err := w.Store.RecoverSession(ctx, owner)
 	if err != nil || !current {
 		return err
 	}
 	// A closed Session's queue is held; only the turn it is running is stopped.
 	if stored.ClosedAt != nil {
-		return w.abortClosedTurn(ctx, stored, sandbox)
+		return w.abortClosedTurn(ctx, stored, environment)
 	}
 	session, head, err := w.Store.SessionHead(ctx, sessionID)
 	if err != nil {
@@ -416,7 +416,7 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 	if head != nil && (principalSession.State == store.SessionFailedState || principalSession.State == store.SessionUnknownState) {
 		return w.Store.NoteWaiting(ctx, head.CommandID, owner, "session_unconfirmed")
 	}
-	identity, found, err := w.executionIdentity(ctx, sandbox)
+	identity, found, err := w.executionIdentity(ctx, environment)
 	if err != nil {
 		return err
 	}
@@ -424,40 +424,40 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 		return w.failExecutionIdentity(ctx, principalSession, head, owner)
 	}
 	if queuedSession != nil {
-		ready, err := w.prepareSession(ctx, queuedSession, sandbox, owner)
+		ready, err := w.prepareSession(ctx, queuedSession, environment, owner)
 		if err != nil || !ready {
 			return err
 		}
-		if w.deliverSession(ctx, queuedSession, sandbox, owner) {
+		if w.deliverSession(ctx, queuedSession, environment, owner) {
 			w.enqueue(sessionID)
 		}
 	} else {
 		if allowed, err := w.checkControl(ctx, head, owner, principalSession); !allowed || err != nil {
 			return err
 		}
-		ready, err := w.prepareDispatch(ctx, head, sandbox, owner)
+		ready, err := w.prepareDispatch(ctx, head, environment, owner)
 		if err != nil || !ready {
 			return err
 		}
-		if w.deliverCommand(ctx, head, sandbox, owner, principalSession) {
+		if w.deliverCommand(ctx, head, environment, owner, principalSession) {
 			w.enqueue(sessionID)
 		}
 	}
 	return nil
 }
 
-func (w *DeliveryWorker) executionIdentity(ctx context.Context, sandbox SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (w *DeliveryWorker) executionIdentity(ctx context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	reader, ok := w.Catalog.(ExecutionIdentityReader)
 	if !ok {
 		return nil, false, errors.New("Sandbox execution Identity reader unavailable")
 	}
-	return reader.GetExecutionIdentity(ctx, sandbox)
+	return reader.GetExecutionIdentity(ctx, environment)
 }
 
 // executionCurrent reports whether the Sandbox still names the exact Identity incarnation recorded
 // for the Session.
-func (w *DeliveryWorker) executionCurrent(ctx context.Context, session *store.Session, sandbox SandboxSnapshot) (bool, error) {
-	identity, found, err := w.executionIdentity(ctx, sandbox)
+func (w *DeliveryWorker) executionCurrent(ctx context.Context, session *store.Session, environment EnvironmentSnapshot) (bool, error) {
+	identity, found, err := w.executionIdentity(ctx, environment)
 	if err != nil {
 		return false, err
 	}
@@ -549,7 +549,7 @@ func refusal(code codes.Code) bool {
 
 // The central sampler may validate mutable configuration before checking an earlier reservation.
 // A later validation failure therefore cannot prove that an earlier timed-out attempt did not commit.
-func (w *DeliveryWorker) sessionFailure(session *store.Session, sandbox SandboxSnapshot, err error) (dispatcherpb.SessionStatus_Materialization, string, *status.Status) {
+func (w *DeliveryWorker) sessionFailure(session *store.Session, environment EnvironmentSnapshot, err error) (dispatcherpb.SessionStatus_Materialization, string, *status.Status) {
 	key := "session:" + session.SessionID
 	switch status.Code(err) {
 	case codes.InvalidArgument, codes.AlreadyExists:
@@ -560,7 +560,7 @@ func (w *DeliveryWorker) sessionFailure(session *store.Session, sandbox SandboxS
 		return store.SessionFailedState, fmt.Sprintf("runner %s: %s", rejection.Code(), rejection.Message()), rejection
 	case codes.Aborted, codes.Unavailable, codes.DeadlineExceeded:
 		// Reconcile the same Runtime reservation; native preparation waits for work.
-		state, reason := w.deliveryFailure(session.SessionID, key, session.SandboxUID, sandbox.Incarnation, err)
+		state, reason := w.deliveryFailure(session.SessionID, key, session.EnvironmentUID, environment.Incarnation, err)
 		return sessionMaterializationFromDelivery(state), reason, nil
 	default:
 		return store.SessionUnknownState, "session_materialization_unconfirmed: " + err.Error(), nil
@@ -589,7 +589,7 @@ func (w *DeliveryWorker) retryStorage(ctx context.Context, fn func() error) {
 	})
 }
 
-func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatch, sandbox SandboxSnapshot, owner store.SessionOwner, session *store.Session) bool {
+func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatch, environment EnvironmentSnapshot, owner store.SessionOwner, session *store.Session) bool {
 	if session == nil {
 		return false
 	}
@@ -598,11 +598,11 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 		ctx, "Dispatcher Deliver Command",
 		trace.WithAttributes(
 			attribute.String("session.id", head.SessionID),
-			attribute.String("sandbox.name", head.SandboxName),
+			attribute.String("sandbox.name", head.EnvironmentName),
 		),
 	)
 	defer span.End()
-	current, identityErr := w.executionCurrent(ctx, session, sandbox)
+	current, identityErr := w.executionCurrent(ctx, session, environment)
 	if identityErr != nil {
 		w.retryStorage(ctx, func() error {
 			return w.Store.NoteWaiting(ctx, head.CommandID, owner, "execution_identity_unavailable")
@@ -642,13 +642,13 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 	if !marked || ctx.Err() != nil {
 		return false
 	}
-	admission, callErr := w.Delivery.Deliver(ctx, sandbox, head.SessionID, head.Command)
+	admission, callErr := w.Delivery.Deliver(ctx, environment, head.SessionID, head.Command)
 	if callErr != nil {
 		span.SetStatus(otelcodes.Error, "runner delivery failed")
 	}
 	state, reason := store.AdmittedState, ""
 	if callErr != nil {
-		state, reason = w.deliveryFailure(head.SessionID, head.CommandID, head.SandboxUID, sandbox.Incarnation, callErr)
+		state, reason = w.deliveryFailure(head.SessionID, head.CommandID, head.EnvironmentUID, environment.Incarnation, callErr)
 		// A refusal proves only that this call admitted nothing; an earlier attempt may have.
 		if state == store.FailedState && (claimed.DeliveryAttempted || !refusal(status.Code(callErr))) {
 			state = store.UnknownState
@@ -664,18 +664,18 @@ func (w *DeliveryWorker) deliverCommand(ctx context.Context, head *store.Dispatc
 	return true
 }
 
-func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Session, sandbox SandboxSnapshot, owner store.SessionOwner) bool {
+func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Session, environment EnvironmentSnapshot, owner store.SessionOwner) bool {
 	ctx = observability.WithTraceparent(ctx, session.Traceparent)
 	ctx, span := observability.Start(
 		ctx, "Dispatcher Deliver Session",
 		trace.WithAttributes(
 			attribute.String("session.id", session.SessionID),
-			attribute.String("sandbox.name", session.SandboxName),
+			attribute.String("sandbox.name", session.EnvironmentName),
 		),
 	)
 	defer span.End()
 	key := "session:" + session.SessionID
-	current, identityErr := w.executionCurrent(ctx, session, sandbox)
+	current, identityErr := w.executionCurrent(ctx, session, environment)
 	if identityErr != nil {
 		w.retryStorage(ctx, func() error {
 			return w.Store.NoteSessionWaiting(ctx, session.SessionID, owner, "execution_identity_unavailable")
@@ -701,14 +701,14 @@ func (w *DeliveryWorker) deliverSession(ctx context.Context, session *store.Sess
 	if claimed == nil || ctx.Err() != nil {
 		return false
 	}
-	callErr := w.Delivery.CreateSession(ctx, sandbox, session.SessionID, session.Spec, session.SetupScript, session.Execution())
+	callErr := w.Delivery.CreateSession(ctx, environment, session.SessionID, session.Spec, session.SetupScript, session.Execution())
 	if callErr != nil {
 		span.SetStatus(otelcodes.Error, "runner Session failed")
 	}
 	state, reason := store.SessionAcceptedState, ""
 	var rejection *status.Status
 	if callErr != nil {
-		state, reason, rejection = w.sessionFailure(session, sandbox, callErr)
+		state, reason, rejection = w.sessionFailure(session, environment, callErr)
 	}
 	w.retryStorage(ctx, func() error {
 		if rejection != nil {

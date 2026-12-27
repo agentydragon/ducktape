@@ -21,18 +21,18 @@ type activityCatalog struct {
 	testCatalog
 	mu       sync.Mutex
 	down     dispatcherpb.SessionActivity_EnvironmentDown_Cause
-	handlers map[int]func(SandboxKey)
+	handlers map[int]func(EnvironmentKey)
 	next     int
 }
 
-func (c *activityCatalog) GetEnvironment(context.Context, SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
+func (c *activityCatalog) GetEnvironment(context.Context, EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED {
 		return nil, false, nil
 	}
 	environment := &environmentpb.EnvironmentDescriptor{
-		Name: c.sandbox.Name, Uid: c.sandbox.UID,
+		Name: c.environment.Name, Uid: c.environment.UID,
 		ObservedState: &environmentpb.EnvironmentObservedState{OperatingMode: environmentpb.OperatingMode_OPERATING_MODE_RUNNING},
 	}
 	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
@@ -42,13 +42,13 @@ func (c *activityCatalog) GetEnvironment(context.Context, SandboxSnapshot) (*env
 	return environment, true, nil
 }
 
-func (c *activityCatalog) WatchSandboxes(enqueue func(SandboxKey)) (func(), error) {
+func (c *activityCatalog) WatchEnvironments(enqueue func(EnvironmentKey)) (func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	id := c.next
 	c.next++
 	if c.handlers == nil {
-		c.handlers = map[int]func(SandboxKey){}
+		c.handlers = map[int]func(EnvironmentKey){}
 	}
 	c.handlers[id] = enqueue
 	return func() { c.mu.Lock(); delete(c.handlers, id); c.mu.Unlock() }, nil
@@ -59,7 +59,7 @@ func (c *activityCatalog) setDown(cause dispatcherpb.SessionActivity_Environment
 	defer c.mu.Unlock()
 	c.down = cause
 	for _, handler := range c.handlers {
-		handler(SandboxKey{Name: c.sandbox.Name, UID: c.sandbox.UID})
+		handler(EnvironmentKey{Name: c.environment.Name, UID: c.environment.UID})
 	}
 }
 
@@ -77,7 +77,7 @@ type (
 )
 type activityClient struct{ calls chan *activityCall }
 
-func (c *activityClient) WatchActivity(ctx context.Context, _ SandboxSnapshot, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
+func (c *activityClient) WatchActivity(ctx context.Context, _ EnvironmentSnapshot, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
 	call := &activityCall{apply: apply, frames: make(chan activityFrame), disconnect: make(chan struct{}), ended: make(chan struct{})}
 	defer close(call.ended)
 	select {
@@ -147,7 +147,7 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 		t.Fatal("new Session is not unknown")
 	}
 	receiveCaughtUp(t, watch)
-	catalog := &activityCatalog{testCatalog: testCatalog{sandbox: SandboxSnapshot{Name: "activity-observer", Namespace: "test", UID: uid}}}
+	catalog := &activityCatalog{testCatalog: testCatalog{environment: EnvironmentSnapshot{Name: "activity-observer", Namespace: "test", UID: uid}}}
 	client := &activityClient{calls: make(chan *activityCall, 8)}
 	observers, cancel := context.WithCancel(t.Context())
 	var workers sync.WaitGroup
@@ -248,7 +248,7 @@ func TestHostActivityObserverRetriesFailedScan(t *testing.T) {
 	db := postgres.Open(t, url)
 	db.SetMaxOpenConns(1)
 	observerPID := postgres.BackendPID(t, ctx, db)
-	catalog := &activityCatalog{testCatalog: testCatalog{sandbox: SandboxSnapshot{Name: "activity-scan-retry", Namespace: "test", UID: uid}}}
+	catalog := &activityCatalog{testCatalog: testCatalog{environment: EnvironmentSnapshot{Name: "activity-scan-retry", Namespace: "test", UID: uid}}}
 	client := &activityClient{calls: make(chan *activityCall, 8)}
 	observer := &HostActivityObserver{Store: store.NewIsolatedStoreForTest(db, 5), Catalog: catalog, Client: client, Hub: sessionWatchHub(t, url, "activity-scan-retry-"+uuid.NewString()), Namespace: "test"}
 	observers, cancel := context.WithCancel(t.Context())

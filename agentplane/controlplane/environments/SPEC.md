@@ -184,7 +184,7 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   absent, or the Sandbox is stopping, stopped, deleting or blocked. A controller restart restarts
   the idle timer and reports its recomputed deadline.
 - `status.idleSuspendBlockers` reports the current reasons the connected runner is busy: `ActiveTurn`,
-  `PendingCommand`, `Setup` or `Activation`, each with its `sessionId`; `Bootstrap` and `Admission` have
+  `PendingCommand`, `Setup` or `Activation`, each with its `sessionId`; `ExecutorRelay` and `Admission` have
   no Session. It is empty when autosuspend is off or no current reason is reported. The controller publishes these only from
   a fresh direct Runtime snapshot for the current incarnation, and clears them when that connection is
   absent, stale or belongs to another incarnation.
@@ -379,11 +379,10 @@ another transport. No per-Sandbox control Service is created.
 ## Launch
 
 - Every Sandbox owns a ConfigMap `<sandbox>-launch`. Its binary `launch.pb` carries the Sandbox
-  namespace, name and UID, bootstrap script, Session storage scope and optional HarnessStore
+  namespace, name and UID, Session storage scope and optional HarnessStore
   Volume UID. A Pod mounts it read-only in the `environment-runtime` container. A KubeVirt VM
   gets a virtio disk with serial `agentplane-launch`. A Pod template missing that container or
   defining the launch volume itself cannot start.
-- A changed `spec.bootstrap` reaches the Sandbox's next incarnation only.
 - A ConfigMap of that name that the Sandbox does not own starts nothing.
 
 ## Deletion
@@ -433,8 +432,7 @@ starts: `Quiescing` while it seals the current incarnation's Sessions before sto
 `Deleting` while a deleted Sandbox with nothing left to seal has its workload removed, and `Stopped` once no plain Pod or VM runs, or a Firecracker launcher has checkpointed RAM
 while keeping its Pod, and the state volume is kept. Credential pending reasons requeue
 while the Policy Controller issues the Sandbox's credential; conflicts
-keep the workload from starting until resolved. `SuspendPending` holds a suspend while the runner's bootstrap
-or a Session's setup is still running, so the suspend never interrupts it; a delete does not wait.
+keep the workload from starting until resolved. `SuspendPending` holds a suspend while a Session's setup is still running, so the suspend never interrupts it; a delete does not wait.
 This hold has `status.operatingMode: Suspended` with no stop stage. When the hold ends, the controller
 publishes `Quiescing` with the attempt before its Quiesce RPC. The Runtime proxy admits that RPC from the
 controller through an informer snapshot that still shows the held suspend, but denies other Runtime
@@ -463,11 +461,6 @@ deadlines survive takeover; only a fresh matching quiesced snapshot or an acknow
 completes the seal. Pod UID and local watch generation fence replaced streams; a new boot ID or
 reopened stream restarts the full idle timer.
 
-`Bootstrapped` is True once the Sandbox's bootstrap has run to success, and when the Sandbox has
-none (`NoBootstrap`). It is Unknown with `BootstrapNotReported` while the incarnation's runner has
-reported nothing, False with `BootstrapRunning` while the script runs, and False with
-`BootstrapFailed` when it failed or was interrupted, which is terminal: the controller never
-retries it. The persisted failed condition remains terminal for the same incarnation after takeover.
-
-`Ready` is True while `WorkloadReady` and `EnvironmentRuntimeConnected` are True and `Bootstrapped` is True, and otherwise carries the status, reason and message of the first
-condition that does not. A missing bootstrap report keeps readiness Unknown. It means the Sandbox can take work; the lifecycle phase is separate.
+`Ready` is True when both `WorkloadReady` and `EnvironmentRuntimeConnected` are True.
+Otherwise it carries the status, reason and message of the first unmet condition.
+A ready Sandbox can take work. Its lifecycle phase is reported separately.

@@ -25,7 +25,7 @@ func TestThreadSubscriptionSetup(t *testing.T) {
 	db, url := testStoreWithURL(t, 5)
 	peers := authorityClients(t, db, &authorityInventory{}, testwakeups.NewHub(t, url, store.MailboxNotifyChannel))
 	ctx := authoritySVIDContext(t)
-	if _, err := createSessionForCaller(db, ctx, "trial", "sandbox", sandboxUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
+	if _, err := createSessionForCaller(db, ctx, "trial", "sandbox", environmentUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
 		t.Fatal(err)
 	}
 	r := &dispatcherpb.SetupThreadSubscriptionRequest{SessionId: "trial", ThreadId: uuid.NewString(), ExpectedIdentityUid: "different"}
@@ -59,7 +59,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	peers := authorityClients(t, db, &authorityInventory{}, hub)
 	ctx := authoritySVIDContext(t)
 	for _, id := range []string{"first", "second"} {
-		if _, err := createSessionForCaller(db, ctx, id, "sandbox", sandboxUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
+		if _, err := createSessionForCaller(db, ctx, id, "sandbox", environmentUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -205,7 +205,7 @@ func TestGitHubSubscriptionCreationKey(t *testing.T) {
 	db, _ := testStoreWithURL(t, 5)
 	peers := authorityClients(t, db, &authorityInventory{}, nil)
 	ctx := authoritySVIDContext(t)
-	if _, err := createSessionForCaller(db, ctx, "github", "sandbox", sandboxUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
+	if _, err := createSessionForCaller(db, ctx, "github", "sandbox", environmentUID, &sessionpb.SessionSpec{}, nil, peers.owner, testStoreCaller()); err != nil {
 		t.Fatal(err)
 	}
 	client := peers.sameNamedIdentity

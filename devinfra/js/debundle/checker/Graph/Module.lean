@@ -82,22 +82,27 @@ def dynamicResource (importer request : String) : Except String String := do
   let path := String.ofList (((chars.takeWhile fun c => c != '?' && c != '#').filter
     fun c => c != '\t' && c != '\n' && c != '\r').map fun c => if c == '\\' then '/' else c)
   let decoded ← decodePath path.toUTF8.data.toList ByteArray.empty
-  let mut dir := (importer.splitOn "/").reverse.drop 1
+  let rooted := importer.startsWith "/"
+  let mut dir := if decoded.startsWith "/" then [] else (importer.splitOn "/").reverse.drop 1
   for part in decoded.splitOn "/" do
     if part == ".." then
       match dir with
-      | [] | ".." :: _ => dir := ".." :: dir
+      | [] => unless rooted do dir := [".."]
+      | ".." :: _ => dir := ".." :: dir
       | _ :: parent => dir := parent
     else if part != "." then
       dir := part :: dir
-  return "/".intercalate (dir.reverse.filter (!·.isEmpty))
+  let path := "/".intercalate (dir.reverse.filter (!·.isEmpty))
+  return if rooted then "/" ++ path else path
 
-/-- The file that a literal request may load from a graph served at `baseUrl`; a bare request names none. -/
+/-- Resolve against the served importer before testing graph membership: `..` can
+leave the graph and a later segment can enter it again. -/
 def reservedResource? (baseUrl : Option String) (importer request : String) : Except String (Option String) := do
-  if request.startsWith "./" || request.startsWith "../" then
-    return some (← dynamicResource importer request)
-  let some path := baseUrl.bind fun url => request.dropPrefix? url | return none
-  return some (← dynamicResource "" path.toString)
+  let relative := request.startsWith "./" || request.startsWith "../"
+  let some root := baseUrl |
+    if relative then return some (← dynamicResource importer request) else return none
+  unless relative || (request.startsWith "/" && !request.startsWith "//") do return none
+  return underBaseUrl? baseUrl (← dynamicResource (root ++ importer) request)
 
 /-- Reserve literal resources even for pinned requests the
 static linker cannot resolve. -/

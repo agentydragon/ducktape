@@ -527,7 +527,7 @@ browser's clock. Runner busy reasons take precedence over a retained deadline. W
 Session keeps the Sandbox busy, the hint links directly to that Thread. Opening the details lists
 every reason and links to the responsible Thread for Session work, including a Session outside
 the current Thread listing. The reasons describe active turns, pending commands,
-setup, activation, bootstrap and command admission; terminals and background processes do not count.
+setup, activation and command admission; terminals and background processes do not count.
 During startup, including message-triggered wake, the hint identifies the Sandbox as starting;
 the countdown waits for readiness. Stale inventory shows timing as unavailable. These facts use the
 existing heartbeat, Lease and Sandbox watches; browser countdown ticks send no requests.
@@ -717,11 +717,7 @@ preset; the EnvironmentService create request stores only what the caller sends,
 that omits them gets neither. A preset's `inbox_tags` likewise prefill the form, and the create request writes the submitted
 ones as the Sandbox's initial `spec.inboxTags`: editing a preset changes only later launches.
 
-Before creating a Session on a bound Sandbox, the app sends the SandboxPreset's configured bootstrap
-content to the runner under a stable preset identity. The runner executes it idempotently on the
-persistent state volume; a failure prevents logical Session creation. The selected Sandbox preset
-determines
-the complete default `SessionSpec` even though the Sandbox stores only its preset label. An explicit
+The selected Sandbox preset determines the complete default `SessionSpec` even though the Sandbox stores only its preset label. An explicit
 request can override those defaults, including with empty strings. The app composes the Session's preset and task instructions. The Runner composes those with the
 deployment-wide platform instructions before starting the harness, including for direct
 `SessionSpec` API launches ([Runtime session protocol](../env/runtime/docs/session_protocol.md)). The shared block teaches agents

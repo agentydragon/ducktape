@@ -10,15 +10,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 )
 
-func testPlacement(spec *sessionpb.SessionSpec, sandboxName, sandboxUID string) placement.SessionPlacement {
+func testPlacement(spec *sessionpb.SessionSpec, environmentName, environmentUID string) placement.SessionPlacement {
 	if placement.PlacementOf(spec) == "" {
-		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID})
+		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: environmentName, Uid: environmentUID})
 	}
 	return placement.PlacementOf(spec)
 }
 
-func createSession(s *Store, ctx context.Context, sessionID, sandboxName, sandboxUID string, spec *sessionpb.SessionSpec, setupScript *string) (*Session, error) {
-	return createSessionForCaller(s, ctx, sessionID, sandboxName, sandboxUID, spec, setupScript, testExecutionIdentity(), testStoreCaller())
+func createSession(s *Store, ctx context.Context, sessionID, environmentName, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string) (*Session, error) {
+	return createSessionForCaller(s, ctx, sessionID, environmentName, environmentUID, spec, setupScript, testExecutionIdentity(), testStoreCaller())
 }
 
 func testExecutionIdentity() *identitypb.Identity {
@@ -28,7 +28,7 @@ func testExecutionIdentity() *identitypb.Identity {
 // testStoreCaller is the privileged component caller store fixtures write as.
 func testStoreCaller() ServiceCaller { return ServiceCaller{SPIFFEID: peertls.AppURI} }
 
-func createSessionForCaller(s *Store, ctx context.Context, sessionID, sandboxName, sandboxUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller Caller) (*Session, error) {
-	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, sandboxName, sandboxUID, testPlacement(spec, sandboxName, sandboxUID),
+func createSessionForCaller(s *Store, ctx context.Context, sessionID, environmentName, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller Caller) (*Session, error) {
+	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentName, environmentUID, testPlacement(spec, environmentName, environmentUID),
 		spec, setupScript, SessionExecution{Identity: executionIdentity}, caller, nil)
 }

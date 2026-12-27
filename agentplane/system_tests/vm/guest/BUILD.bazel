@@ -301,7 +301,7 @@ pkg_tar(
 )
 
 # Debian's packages are /usr-merged; ELF interpreters and the init path name the top-level links. The
-# runner runs bootstrap scripts with /bin/sh.
+# runner runs Session setup scripts with /bin/sh.
 pkg_tar(
     name = "root_tar_base",
     empty_dirs = [

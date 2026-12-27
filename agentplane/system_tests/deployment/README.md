@@ -277,15 +277,13 @@ so a time budget has to hold on slow workers.
 
 ## Sandbox lifecycle coverage
 
-The model-free storage scenario in `test_pod` creates a Sandbox and waits for its own `Ready=True` and
-`Bootstrapped` conditions, reads the markers its bootstrap wrote, suspends it until the Pod is gone,
-resumes it with its state and workspace volumes unchanged, and deletes it until it and its claims are gone.
-The controller gates Ready on workload readiness, runner connection and bootstrap success.
+The model-free storage scenario in `test_pod_storage` waits for `Ready=True`, then writes
+state and workspace markers in Session setup. After suspension removes the Pod, a new Session
+verifies the markers and the test checks that volume identities survived. It then verifies deletion.
+The controller gates Ready on workload readiness and the Runtime connection.
 
-Exact bootstrap and seal-before-stop ordering belongs in deterministic
-[controller tests](../../controlplane/environments/internal/controller/controller_test.go), including
-`TestReadyWaitsForTheBootstrapAndStopsOnItsFailure` and
-`TestSuspensionWaitsForRuntimeToQuiesce`.
+[Controller tests](../../controlplane/environments/internal/controller/controller_test.go) cover setup
+and seal ordering in `TestSuspensionWaitsForARunningSetup` and `TestSuspensionWaitsForRuntimeToQuiesce`.
 
 ## VM Sandboxes
 

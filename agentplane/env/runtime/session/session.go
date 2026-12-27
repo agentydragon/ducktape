@@ -82,7 +82,6 @@ type sessionDependencies struct {
 	debugCheckpoint    *DebugCheckpointConfig
 	scripts            *scripts.Runner
 	codexAppServer     *codexappserver.Host
-	waitBootstrap      func(context.Context) error
 	environmentState   func() Environment
 	ensureWorkspace    func(context.Context, string) (string, error)
 	launchProcess      func(context.Context, string, supervision.ProcessConfig) (*supervision.ManagedProcess, error)
@@ -161,9 +160,6 @@ func (s *Session) ensureReady(ctx context.Context) error {
 	}
 	if setup == sessionpb.SetupState_SETUP_STATE_FAILED || setup == sessionpb.SetupState_SETUP_STATE_INTERRUPTED || setup == sessionpb.SetupState_SETUP_STATE_RUNNING {
 		return errors.New("session setup failed or was interrupted; create a new session")
-	}
-	if err := s.deps.waitBootstrap(ctx); err != nil {
-		return err
 	}
 	s.mu.Lock()
 	previous, shared := s.process, s.codexAppServer != nil

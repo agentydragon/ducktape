@@ -26,24 +26,24 @@ import (
 
 // WorkloadWriterNamespaces are the namespaces in which each writer service may manage workload registrations.
 type WorkloadWriterNamespaces struct {
-	Sandboxes []string
-	Actions   []string
-	Standing  []string
+	Environments []string
+	Actions      []string
+	Standing     []string
 }
 
 func (s *Service) ConfigureWorkloadWriters(namespaces WorkloadWriterNamespaces) error {
-	for _, namespace := range slices.Concat(namespaces.Sandboxes, namespaces.Actions, namespaces.Standing) {
+	for _, namespace := range slices.Concat(namespaces.Environments, namespaces.Actions, namespaces.Standing) {
 		if !slices.Contains(s.workloadNamespaces, namespace) {
 			return fmt.Errorf("workload registration writer namespace must also be an issuer namespace: %q", namespace)
 		}
 	}
-	s.workloadWriters = WorkloadWriterNamespaces{Sandboxes: slices.Clone(namespaces.Sandboxes), Actions: slices.Clone(namespaces.Actions), Standing: slices.Clone(namespaces.Standing)}
+	s.workloadWriters = WorkloadWriterNamespaces{Environments: slices.Clone(namespaces.Environments), Actions: slices.Clone(namespaces.Actions), Standing: slices.Clone(namespaces.Standing)}
 	return nil
 }
 
 func (s *Service) workloadWriterRule() (auth.Rule, error) {
 	var serviceIDs []string
-	if len(s.workloadWriters.Sandboxes) != 0 {
+	if len(s.workloadWriters.Environments) != 0 {
 		serviceIDs = append(serviceIDs, peertls.SandboxControllerURI)
 	}
 	if len(s.workloadWriters.Actions) != 0 {
@@ -52,10 +52,10 @@ func (s *Service) workloadWriterRule() (auth.Rule, error) {
 	return auth.Services(serviceIDs)
 }
 
-// sandboxWorkloadWriterRule admits only the Sandbox Controller: Actions revokes an exact box incarnation
+// environmentWorkloadWriterRule admits only the Sandbox Controller: Actions revokes an exact box incarnation
 // through RevokeActionBoxWorkloadRegistration, never by registration UID alone.
-func (s *Service) sandboxWorkloadWriterRule() (auth.Rule, error) {
-	if len(s.workloadWriters.Sandboxes) == 0 {
+func (s *Service) environmentWorkloadWriterRule() (auth.Rule, error) {
+	if len(s.workloadWriters.Environments) == 0 {
 		return auth.Services(nil)
 	}
 	return auth.Services([]string{peertls.SandboxControllerURI})
@@ -81,7 +81,7 @@ func (s *Service) workloadWriter(ctx context.Context, owner *policypb.WorkloadRe
 	var allowed []string
 	switch caller {
 	case peertls.SandboxControllerURI:
-		allowed = s.workloadWriters.Sandboxes
+		allowed = s.workloadWriters.Environments
 	case peertls.ActionsURI:
 		allowed = s.workloadWriters.Actions
 	}
@@ -179,16 +179,16 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 		return nil, status.Error(codes.InvalidArgument, "a valid Identity UID and optional valid name are required")
 	}
 	if caller == peertls.SandboxControllerURI {
-		sandbox, err := s.sandbox(ctx, owner.GetEnvironmentUid())
+		environment, err := s.environment(ctx, owner.GetEnvironmentUid())
 		if err != nil {
 			return nil, err
 		}
-		if sandbox.name != resolved.Name {
-			return nil, errSandboxNotFound
+		if environment.name != resolved.Name {
+			return nil, errEnvironmentNotFound
 		}
 		// A deleting Sandbox is still served: its Environment Runtime runs once more to seal its
 		// Sessions, with the credential registered here. Its controller revokes after teardown.
-		if sandbox.identity != subject.GetName() {
+		if environment.identity != subject.GetName() {
 			return nil, status.Error(codes.FailedPrecondition, "Sandbox does not name that Identity")
 		}
 	}

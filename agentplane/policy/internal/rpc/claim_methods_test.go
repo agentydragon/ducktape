@@ -17,17 +17,17 @@ import (
 // reaches validation of the empty request.
 func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	const (
-		reader  = peertls.ActionsURI
-		writer  = peertls.EgressProxyURI
-		sandbox = peertls.EnvironmentsURI
-		session = peertls.SessionsURI
-		conn    = peertls.MCPEdgeURI
+		reader      = peertls.ActionsURI
+		writer      = peertls.EgressProxyURI
+		environment = peertls.EnvironmentsURI
+		session     = peertls.SessionsURI
+		conn        = peertls.MCPEdgeURI
 	)
-	owners := map[string]ClaimOwnerKind{sandbox: ClaimOwnerSandbox, session: ClaimOwnerSession, conn: ClaimOwnerConnection}
+	owners := map[string]ClaimOwnerKind{environment: ClaimOwnerSandbox, session: ClaimOwnerSession, conn: ClaimOwnerConnection}
 	service, methods, _ := newTestServiceWithRoles(t, []string{reader}, []string{writer}, owners)
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
-	}, reader, writer, sandbox, session, conn)
+	}, reader, writer, environment, session, conn)
 
 	claims := []string{
 		policypb.PolicyService_RegisterIdentityClaim_FullMethodName,
@@ -36,7 +36,7 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 		policypb.PolicyService_SyncIdentityClaims_FullMethodName,
 	}
 	allowed := map[string][]string{
-		sandbox: claims, session: claims, conn: claims,
+		environment: claims, session: claims, conn: claims,
 		reader: slices.Clone(readerServiceMethods), writer: writerServiceMethods,
 	}
 	for caller, methodsAllowed := range allowed {
@@ -48,7 +48,7 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 			}
 		}
 	}
-	for caller, methodsAllowed := range map[string][]string{sandbox: claims} {
+	for caller, methodsAllowed := range map[string][]string{environment: claims} {
 		for _, name := range methodsAllowed {
 			for _, method := range grpcmethods.Of(policypb.PolicyService_ServiceDesc) {
 				if method.Name != name {

@@ -398,7 +398,6 @@ async def test_app_config_client_decodes_generated_protobuf() -> None:
                             "policySets": [],
                             "inboxTags": [],
                             "threadPreset": "default",
-                            "bootstrap": None,
                         }
                     ],
                     "threadPresets": {

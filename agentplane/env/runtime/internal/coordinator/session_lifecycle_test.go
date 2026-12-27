@@ -51,7 +51,7 @@ func (aggregateProbeRuntime) QueueReconcile() {}
 
 func TestAggregateRequiresCurrentSessionPreFenceSettlement(t *testing.T) {
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.expectCloseError = true
 	r := newSessionTestRuntime(t, config)
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, t.Context()), openLifecycleSession("pre-fence", filepath.Join(workspace, "project"))); err != nil {
@@ -238,7 +238,7 @@ func (s *harnessHostAdmissionProbeState) UpdateWithConflicts(ctx context.Context
 func lifecycleTestSession(t *testing.T) (*Runtime, *session.Session) {
 	t.Helper()
 	workspace := t.TempDir()
-	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func lifecycleTestBlockedSetupWithState(t *testing.T, store state.State) (*Runti
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pipe.Close() })
-	r := newSessionTestRuntimeWithState(t, lifecycleConfig(t, workspace, nil, "/bin/false"), store)
+	r := newSessionTestRuntimeWithState(t, lifecycleConfig(t, workspace, "/bin/false"), store)
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
@@ -739,7 +739,7 @@ func TestClosePublicationFailureKeepsAdmissionClosed(t *testing.T) {
 		desiredPublicationErr: errors.New("injected desired-state publication failure"),
 	}
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.expectCloseError = true
 	r := newSessionTestRuntimeWithState(t, config, store)
 	request := openLifecycleSession("session-1", filepath.Join(workspace, "project"))
@@ -775,7 +775,7 @@ func TestClosePublicationFailureKeepsAdmissionClosed(t *testing.T) {
 
 func TestMissingAdmissionStateRejectsDurableWork(t *testing.T) {
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.expectCloseError = true
 	store := &harnessHostAdmissionProbeState{State: state.WrapCore(inmem.NewState())}
 	r := newSessionTestRuntimeWithState(t, config, store)
@@ -836,7 +836,7 @@ func TestMissingAdmissionStateRejectsDurableWork(t *testing.T) {
 
 func TestAdmissionCompletionStateFailureIsReported(t *testing.T) {
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.expectCloseError = true
 	r := newSessionTestRuntime(t, config)
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
@@ -958,26 +958,4 @@ func TestNewIncarnationWaitsForTeardown(t *testing.T) {
 	if err != nil || !found || progress.EnvironmentGeneration != environmentDesired(r).Generation || progress.Sealed || progress.SealUID != "" {
 		t.Fatalf("successor Session status retained predecessor seal: %+v, found=%t err=%v", progress, found, err)
 	}
-}
-
-func TestAcceptedSetupCanWaitForBootstrapDuringDrain(t *testing.T) {
-	r, _, finishSetup := lifecycleTestBlockedSetup(t)
-	called := false
-	r.bootstrapWait = func(context.Context) error {
-		called = true
-		return nil
-	}
-	if _, err := r.Quiesce(context.Background(), &sessionpb.QuiesceRequest{}); err != nil {
-		t.Fatal(err)
-	}
-	if sessionAdmissionOpen(r) {
-		t.Fatal("quiesce left new work admitted")
-	}
-	if err := r.waitBootstrapForSession(context.Background()); err != nil {
-		t.Fatalf("accepted setup lost its bootstrap dependency during drain: %v", err)
-	}
-	if !called {
-		t.Fatal("accepted setup did not reach Runtime bootstrap")
-	}
-	finishSetup()
 }

@@ -122,7 +122,7 @@ func TestHistoricalThreadLifecycle(t *testing.T) {
 	if _, err := app.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: id, CommandId: uuid.NewString(), Text: "hello"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("submit input to historical Thread: %v", err)
 	}
-	if _, err := createSession(queue, ctx, id, "test-sandbox", sandboxUID, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrThreadIDInUse) {
+	if _, err := createSession(queue, ctx, id, "test-sandbox", environmentUID, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrThreadIDInUse) {
 		t.Fatalf("open Session over unarchived Thread: %v", err)
 	}
 	list, err := app.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{})
@@ -153,7 +153,7 @@ func TestHistoricalThreadImportRacesSessionCreation(t *testing.T) {
 	created := make(chan error, 1)
 	go func() {
 		spec := &sessionpb.SessionSpec{}
-		_, err := queue.CreateSessionWithAdmissionCheck(ctx, id, "test-sandbox", sandboxUID, testPlacement(spec, "test-sandbox", sandboxUID), spec, nil,
+		_, err := queue.CreateSessionWithAdmissionCheck(ctx, id, "test-sandbox", environmentUID, testPlacement(spec, "test-sandbox", environmentUID), spec, nil,
 			store.SessionExecution{Identity: testExecutionIdentity()}, testStoreCaller(), func(ctx context.Context) error {
 				close(locked)
 				select {

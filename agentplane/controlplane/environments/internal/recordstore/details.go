@@ -132,7 +132,7 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 		Template: optionalText(row.TemplateName), TemplateUID: row.TemplateUID,
 		Running: row.DesiredRunning.Bool, WakeOnSend: row.WakeOnSend.Bool,
 		WakeGeneration: row.WakeGeneration.Int64, ScopeRuntimeState: row.ScopeRuntimeState.Bool,
-		Bootstrap: string(row.BootstrapUtf8), InboxTags: d.InboxTags,
+		InboxTags:       d.InboxTags,
 		HarnessStoreUID: d.HarnessStoreUid, WorkspaceVolumeUID: d.WorkspaceVolumeUid,
 	}
 	if row.IdleSuspendAfterNs.Valid {

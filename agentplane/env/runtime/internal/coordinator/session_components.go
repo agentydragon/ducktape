@@ -62,7 +62,7 @@ func (r *Runtime) initializeSessions() error {
 		WorkspaceRoot: r.config.WorkspaceRoot,
 		Claude:        r.config.Claude, HarnessEnvironment: r.config.HarnessEnvironment,
 		DebugCheckpoint: r.config.DebugCheckpoint, Scripts: r.sessionScripts,
-		CodexAppServer: r.codexAppServer, WaitBootstrap: r.waitBootstrapForSession,
+		CodexAppServer:  r.codexAppServer,
 		EnsureWorkspace: r.ensureWorkspace,
 		LaunchProcess: func(ctx context.Context, owner string, config supervision.ProcessConfig) (*supervision.ManagedProcess, error) {
 			return r.launchSessionProcess(ctx, owner, r.harnessSupervisor, config)

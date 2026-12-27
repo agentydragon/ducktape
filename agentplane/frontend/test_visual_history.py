@@ -307,7 +307,7 @@ async def test_composer_autosuspend_busy(view: VisualPage, app: AgentplaneFixtur
     await expect(details).to_be_visible()
     await expect(details.get_by_role("link", name="Session running a turn", exact=True)).to_be_visible()
     await expect(details.get_by_role("link", name="Session running setup", exact=True)).to_be_visible()
-    await expect(details).to_contain_text("Sandbox bootstrap running")
+    await expect(details).to_contain_text("Command being admitted")
     await view.capture(name="blockers")
 
 

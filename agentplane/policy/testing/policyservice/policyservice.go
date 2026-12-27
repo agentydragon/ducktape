@@ -89,8 +89,8 @@ type workloadResolution struct {
 	reader     string
 	namespaces []string
 	// actionBoxes are where the Action Service registers its boxes.
-	actionBoxes []string
-	sandboxes   []string
+	actionBoxes  []string
+	environments []string
 }
 
 // serve serves PolicyService; environments, when not nil, answers its Sandbox checks.
@@ -104,7 +104,7 @@ func serve(
 		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
 	}
 	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
-	workloadNamespaces := slices.Concat(lookup.namespaces, lookup.actionBoxes, lookup.sandboxes)
+	workloadNamespaces := slices.Concat(lookup.namespaces, lookup.actionBoxes, lookup.environments)
 	slices.Sort(workloadNamespaces)
 	service, err := policyrpc.New(namespace, slices.Compact(workloadNamespaces), environments, readers, writers, managers, claimOwners, records)
 	if err != nil {
@@ -115,8 +115,8 @@ func serve(
 			t.Fatal(err)
 		}
 	}
-	if len(lookup.actionBoxes)+len(lookup.sandboxes) != 0 {
-		if err := service.ConfigureWorkloadWriters(policyrpc.WorkloadWriterNamespaces{Actions: lookup.actionBoxes, Sandboxes: lookup.sandboxes}); err != nil {
+	if len(lookup.actionBoxes)+len(lookup.environments) != 0 {
+		if err := service.ConfigureWorkloadWriters(policyrpc.WorkloadWriterNamespaces{Actions: lookup.actionBoxes, Environments: lookup.environments}); err != nil {
 			t.Fatal(err)
 		}
 	}

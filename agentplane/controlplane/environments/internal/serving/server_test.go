@@ -929,7 +929,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 	}
 	claim("first", true)
 	a := &lifecycleAuthority{records: rows, namespace: sb.Namespace}
-	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.ResourceVersion, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_QUIESCE}
+	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.ResourceVersion, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
 	check := func(want codes.Code) {
 		t.Helper()
 		if _, err := a.Check(ctx, f); status.Code(err) != want {

@@ -170,7 +170,6 @@ type TemplateDescriptor = {
   configuration: {
     workload: SandboxTemplateSpec; // existing public Pod/VM and volume schema
     execution_identity: IdentityRef;
-    bootstrap?: string;
     wake_on_send: boolean;
     idle_suspend_after_seconds?: integer; // >= 60; absent means no idle suspension
   };

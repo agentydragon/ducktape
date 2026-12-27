@@ -56,7 +56,7 @@ type loadFlight struct {
 }
 
 func NewManager(config Config) (*Manager, error) {
-	if config.Admission == nil || config.Context == nil || config.State == nil || config.Store == nil || config.Scripts == nil || config.WaitBootstrap == nil || config.Environment == nil || config.EnsureWorkspace == nil || config.LaunchProcess == nil || config.ResolveModelConfig == nil || config.OnChange == nil || config.OnError == nil || config.ReconcileConcurrency <= 0 {
+	if config.Admission == nil || config.Context == nil || config.State == nil || config.Store == nil || config.Scripts == nil || config.Environment == nil || config.EnsureWorkspace == nil || config.LaunchProcess == nil || config.ResolveModelConfig == nil || config.OnChange == nil || config.OnError == nil || config.ReconcileConcurrency <= 0 {
 		return nil, fmt.Errorf("invalid Session manager dependencies")
 	}
 	if config.Claude != nil {
@@ -79,7 +79,7 @@ func NewManager(config Config) (*Manager, error) {
 		ctx:       config.Context, state: config.State, store: config.Store,
 		claude: config.Claude, harnessEnvironment: maps.Clone(config.HarnessEnvironment),
 		debugCheckpoint: config.DebugCheckpoint, scripts: config.Scripts,
-		codexAppServer: config.CodexAppServer, waitBootstrap: config.WaitBootstrap, environmentState: config.Environment,
+		codexAppServer: config.CodexAppServer, environmentState: config.Environment,
 		ensureWorkspace: config.EnsureWorkspace, launchProcess: config.LaunchProcess,
 		resolveModelConfig: config.ResolveModelConfig,
 		publish:            m.publishSession, signalOperation: m.signalOperation,

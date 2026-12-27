@@ -25,8 +25,8 @@ func TestWritesStoreRecordProtos(t *testing.T) {
 // row should store, by UID.
 func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Message) {
 	t.Helper()
-	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
-	f := openPolicyFixture(t, sandbox)
+	environment := &environmentRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
+	f := openPolicyFixture(t, environment)
 	ctx := testContext(t)
 	set, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: "base", Spec: egressPolicySpec("example.org")})
 	if err != nil {
@@ -46,7 +46,7 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.sandboxController.ReportPolicyBindingCondition(ctx, &policypb.ReportPolicyBindingConditionRequest{
+	if _, err := f.environmentController.ReportPolicyBindingCondition(ctx, &policypb.ReportPolicyBindingConditionRequest{
 		Name: "standing", Uid: standing.GetBinding().GetIdentity().GetUid(), Generation: 1,
 		Condition: &resourcepb.Condition{Type: "EnvironmentReady", Status: "True", Reason: "Applied"},
 	}); err != nil {
@@ -61,7 +61,7 @@ func writeEveryRecordShape(t *testing.T) (policyFixture, map[string]proto.Messag
 		t.Fatal(err)
 	}
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, &policypb.PutSandboxLauncherGrantRequest{
-		EnvironmentUid: sandbox.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher"}},
+		EnvironmentUid: environment.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher"}},
 		IdentityUid: f.launcherIdentity(t, "launcher"), ExecutionIdentityUid: f.launcherIdentity(t, "child"),
 		Grants: []string{"session_read"},
 	}); err != nil {

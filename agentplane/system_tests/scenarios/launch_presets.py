@@ -45,10 +45,8 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         template=preset.template,
         preset=launch_preset.SANDBOX_PRESET,
         policies=list(preset.policy_sets),
-        bootstrap=preset.bootstrap,
     )
     assert view.configuration.preset == launch_preset.SANDBOX_PRESET
-    assert view.configuration.HasField("binding")
 
     with tracer.start_as_current_span(
         "system_test.launch_preset.admit_first_session", record_exception=False, set_status_on_exception=False
@@ -85,7 +83,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
                 request, ShellCall(call_id="read-ready-marker", command=f"cat {launch_preset.READY_MARKER}")
             )
             request = await model.request()
-            # The bootstrap ran in the Sandbox before the session's first command.
+            # The Thread preset's setup script ran before the first command.
             assert any(output.contains(launch_preset.READY_TEXT) for output in request.tool_outputs), (
                 request.tool_outputs
             )

@@ -33,7 +33,7 @@ func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatche
 	t.Helper()
 	queue, url := testStoreWithURL(t, 5)
 	for _, id := range []string{"a", "b", "closed"} {
-		if _, err := createSession(queue, t.Context(), id, "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(queue, t.Context(), id, "sandbox-api", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

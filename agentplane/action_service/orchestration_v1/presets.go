@@ -25,7 +25,24 @@ type PresetLaunch struct {
 	Template   string   `json:"template"`
 	PolicySets []string `json:"policy_sets,omitempty"`
 	InboxTags  []string `json:"inbox_tags,omitempty"`
-	Bootstrap  string   `json:"bootstrap,omitempty"`
+}
+
+// CLEANUP(added 2026-12-26): Remove once all Action Service settings omit
+// launch.bootstrap. Accept the retired key only on settings input, never in
+// Action arguments or the presets returned to callers.
+func (p *PresetLaunch) UnmarshalJSON(data []byte) error {
+	type launch PresetLaunch
+	var stored struct {
+		launch
+		Bootstrap string `json:"bootstrap"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&stored); err != nil {
+		return err
+	}
+	*p = PresetLaunch(stored.launch)
+	return nil
 }
 
 // PresetSession are create_session fields.

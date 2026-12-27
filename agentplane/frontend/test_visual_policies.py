@@ -1253,7 +1253,7 @@ async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: Agen
     await expect(view.page.get_by_role("combobox", name="Runtime template")).to_be_visible()
     await expect(
         view.page.get_by_text(
-            "Fills the runtime template, policy sets, inbox tags, and bootstrap below; session defaults stay in app configuration"
+            "Fills the runtime template, policy sets, and inbox tags. Session defaults stay in app configuration."
         )
     ).to_be_visible()
     await expect(view.page.get_by_text("The Pod or VM shape this Sandbox runs on")).to_be_visible()

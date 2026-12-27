@@ -396,8 +396,6 @@ function lifecycleBlockerLabel(kind: EnvironmentRuntimeLifecycleBlockerKind): st
       return "Codex app-server stop";
     case EnvironmentRuntimeLifecycleBlockerKind.CODEX_EXEC_SERVER:
       return "Codex exec-server fence";
-    case EnvironmentRuntimeLifecycleBlockerKind.BOOTSTRAP:
-      return "Sandbox bootstrap";
     case EnvironmentRuntimeLifecycleBlockerKind.PROCESS_CLEANUP:
       return "native process cleanup";
     case EnvironmentRuntimeLifecycleBlockerKind.SESSION_INSPECTION:

@@ -19,7 +19,7 @@ Everything about the host or a Sandbox sits in the `host` oneof, whose kind alwa
 placement kind. Operator decision, 2026-11-17: setup stays per Session until a central Session can have
 detached or multiple attachments (`SESSION_ENVIRONMENT_SETUP_DESIGN`).
 
-- **Setup** runs once per Session, after Sandbox bootstrap, in the Session's cwd
+- **Setup** runs once per Session in the Session's cwd
   (`env/runtime/session/setup.go`); the harness starts only after it succeeds. Two Sessions on one
   Sandbox each run their own script. The sampler runs it through the Executor on the executor Sandbox,
   and a failure or interruption blocks that Session for good because setup is never replayed
@@ -36,7 +36,7 @@ detached or multiple attachments (`SESSION_ENVIRONMENT_SETUP_DESIGN`).
   runbook and tests.
 - **Turn outcomes** are not status. Both hosts journal `TurnCompleted` with its status and error, and
   History keeps `last_turn_status`.
-- **Sandbox busy** (autosuspend blockers, including activation and bootstrap) stays on
+- **Sandbox busy** (autosuspend blockers, including activation) stays on
   `EnvironmentRuntime.WatchState` for the Sandbox Controller; HarnessHost reports no Sandbox-level
   fact. Process IDs, PIDs and process-to-Session assignments are diagnostics on
   `EnvironmentRuntime.GetStatus`.

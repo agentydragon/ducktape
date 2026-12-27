@@ -93,7 +93,7 @@ func newSVIDFixture(t *testing.T) (workloadauthtesting.Workload, auth.Methods, *
 	return workload, Methods(auth.AnySubject(svids)), ca, serverCredential
 }
 
-func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
+func TestMethodsResolveEnvironmentSVIDAndRevalidateStream(t *testing.T) {
 	workload, methods, ca, serverCredential := newSVIDFixture(t)
 
 	serverTLS, err := serverCredential.WorkloadServerTLSConfig(peertls.SessionDispatcherURI)

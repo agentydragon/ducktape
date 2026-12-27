@@ -47,8 +47,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
-	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
-	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	sessionRules := sessionaccess.NewIndex()
 	sessionRules.PutIdentity(other.Identity)
 	sessionRules.PutIdentity(owner.Identity)
@@ -80,7 +80,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, &Service{
-		Store: queueStore, DispatcherServices: sets.New(actor), Sandboxes: inventory,
+		Store: queueStore, DispatcherServices: sets.New(actor), Environments: inventory,
 		SessionRules: sessionRules, EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 		Hub: hub, WatchLease: 10 * time.Second, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("sampler.example:8080")},
 	})
@@ -105,21 +105,21 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		return ctx
 	}
 
-	seed := func(sandbox SandboxSnapshot, execution store.SessionExecution, creator store.Caller) string {
+	seed := func(environment EnvironmentSnapshot, execution store.SessionExecution, creator store.Caller) string {
 		t.Helper()
 		sessionID, spec := uuid.NewString(), &sessionpb.SessionSpec{}
-		if _, err := createSessionForCaller(queueStore, t.Context(), sessionID, sandbox.Name, sandbox.UID,
+		if _, err := createSessionForCaller(queueStore, t.Context(), sessionID, environment.Name, environment.UID,
 			spec, nil, execution.Identity, creator); err != nil {
 			t.Fatalf("seed Session: %v", err)
 		}
 		return sessionID
 	}
-	owned := seed(ownerSandbox, store.SessionExecution{Identity: ownerIdentity},
+	owned := seed(ownerEnvironment, store.SessionExecution{Identity: ownerIdentity},
 		store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}})
-	otherSandbox := SandboxSnapshot{Name: other.Sandbox.Name, Namespace: other.Sandbox.Namespace, UID: string(other.Sandbox.UID)}
-	otherSession := seed(otherSandbox, store.SessionExecution{Identity: otherIdentity},
+	otherEnvironment := EnvironmentSnapshot{Name: other.Sandbox.Name, Namespace: other.Sandbox.Namespace, UID: string(other.Sandbox.UID)}
+	otherSession := seed(otherEnvironment, store.SessionExecution{Identity: otherIdentity},
 		store.IdentityCaller{Identity: otherIdentity, Proof: store.IdentitySVID{}})
-	platformSession := seed(ownerSandbox, store.SessionExecution{Identity: otherIdentity}, testStoreCaller())
+	platformSession := seed(ownerEnvironment, store.SessionExecution{Identity: otherIdentity}, testStoreCaller())
 
 	const command = "delegated-identity-input"
 	wantCommand := input(command, "owned")
@@ -178,7 +178,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.CancelDispatch(actingFor(otherIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
 		t.Fatalf("acting for another Identity cancelled the Session's command: %v", err)
 	}
-	if _, err := client.CreateSession(actingFor(ownerIdentity), nativeCreateRequest(uuid.NewString(), ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.CreateSession(actingFor(ownerIdentity), nativeCreateRequest(uuid.NewString(), ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity)); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated Identity CreateSession on its own Sandbox: %v, want PermissionDenied", err)
 	}
 
@@ -254,7 +254,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		},
 	})
 	createdID := uuid.NewString()
-	createAsOther := nativeCreateRequest(createdID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
+	createAsOther := nativeCreateRequest(createdID, ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity)
 	bind()
 	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); status.Code(err) != codes.NotFound {
 		t.Fatalf("placement plus control without create: %v", err)
@@ -292,7 +292,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: ownerIdentity,
-		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, ownerSandbox.Name, ownerSandbox.UID),
+		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, ownerEnvironment.Name, ownerEnvironment.UID),
 	}
 	centralCreated, err := client.CreateSession(actingFor(otherIdentity), central)
 	if err != nil || !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {
@@ -312,13 +312,13 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	policyError = errors.New("environment rule watch unavailable")
 	inventory.mu.Lock()
-	inventory.sandbox = SandboxSnapshot{Name: "replacement-sandbox", Namespace: ownerSandbox.Namespace, UID: uuid.NewString()}
+	inventory.snapshot = EnvironmentSnapshot{Name: "replacement-sandbox", Namespace: ownerEnvironment.Namespace, UID: uuid.NewString()}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); err != nil {
 		t.Fatalf("exact creator receipt retry after revocation and target loss: %v", err)
 	}
 	inventory.mu.Lock()
-	inventory.sandbox = ownerSandbox
+	inventory.snapshot = ownerEnvironment
 	inventory.mu.Unlock()
 	if _, err := client.CancelDispatch(actingFor(ownerIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); err != nil {
 		t.Fatalf("delegated Identity CancelDispatch of its own command: %v", err)

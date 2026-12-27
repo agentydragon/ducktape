@@ -21,7 +21,6 @@ export const AUTOSUSPEND_BLOCKER_LABELS: Record<string, string> = {
   PendingCommand: "Command pending",
   Setup: "Setup running",
   Activation: "Session starting",
-  Bootstrap: "Sandbox bootstrap running",
   Admission: "Command being admitted",
   ExecutorRelay: "Executor connected",
 };

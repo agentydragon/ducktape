@@ -46,8 +46,8 @@ type harnessHostTarget struct {
 	metadata metadata.MD
 }
 
-func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTarget, error) {
-	if sandbox.UID == "" {
+func (r *HarnessHostClient) proxyTarget(environment EnvironmentSnapshot) (harnessHostTarget, error) {
+	if environment.UID == "" {
 		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
 	if r.GatewayTLS == nil || r.GatewayTLS.ServerURI != peertls.RuntimeProxyURI {
@@ -55,7 +55,7 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 	}
 	return harnessHostTarget{
 		address: r.target(), tls: r.GatewayTLS,
-		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, sandbox.UID), timeout: r.Timeout,
+		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, environment.UID), timeout: r.Timeout,
 	}, nil
 }
 
@@ -72,8 +72,8 @@ func (target harnessHostTarget) withClient(ctx context.Context, call func(contex
 	return call(metadata.NewOutgoingContext(ctx, target.metadata), harnesshostpb.NewHarnessHostClient(conn))
 }
 
-func (r *HarnessHostClient) CreateSession(ctx context.Context, sandbox SandboxSnapshot, sessionID string, spec *sessionpb.SessionSpec, setupScript *string, execution store.SessionExecution) error {
-	target, err := r.proxyTarget(sandbox)
+func (r *HarnessHostClient) CreateSession(ctx context.Context, environment EnvironmentSnapshot, sessionID string, spec *sessionpb.SessionSpec, setupScript *string, execution store.SessionExecution) error {
+	target, err := r.proxyTarget(environment)
 	if err != nil {
 		return err
 	}
@@ -90,8 +90,8 @@ func (target harnessHostTarget) createSession(ctx context.Context, sessionID str
 	})
 }
 
-func (r *HarnessHostClient) Deliver(ctx context.Context, sandbox SandboxSnapshot, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
-	target, err := r.proxyTarget(sandbox)
+func (r *HarnessHostClient) Deliver(ctx context.Context, environment EnvironmentSnapshot, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+	target, err := r.proxyTarget(environment)
 	if err != nil {
 		return nil, err
 	}

@@ -12,7 +12,7 @@ Kubernetes access; no method attaches a Session or grants authorization.
 
 Every list, get, and watch descriptor groups its facts by purpose. `configuration` contains the
 selected template and Session setup values, including workspace guidance, instructions, runtime
-choices, bootstrap, preset, wake/idle-suspend policy, desired running state, and the inbox tags
+choices, preset, wake/idle-suspend policy, desired running state, and the inbox tags
 mailbox sender grants match. `observed_state` contains canonical
 controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts, plus when
 deletion was requested.
@@ -107,12 +107,9 @@ Pass `--workspace-volume-uid` and/or `--harness-store-uid` to
 `agentplane environments create NAME --identity-uid UID --template TEMPLATE`.
 
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
-in `launch.pb`. Templates that use run-once bootstrap declare a separate Environment-owned
-[Runtime volume](../../docs/sandbox_storage.md#roles-layouts-and-attachments) at `/runtime` for
-bootstrap selection and events. Suspension preserves both claims and the bootstrap outcome.
-Deleting the Environment removes its Runtime claim. Native Pod templates can omit this volume
-when they need no retained Runtime storage.
-A replacement can attach the retained HarnessStore and run its own `--bootstrap` script.
+in `launch.pb`. If declared, the Environment owns a separate [Runtime volume](../../docs/sandbox_storage.md#roles-layouts-and-attachments)
+at `/runtime`. Suspension and resume preserve existing claims. Deleting the Environment removes its Runtime claim.
+A replacement can attach the retained HarnessStore and continue its Sessions.
 
 Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class
 and positive capacity in bytes. For example, a workspace can request HDD storage
@@ -259,7 +256,7 @@ Operator resource watches send a summary batch or a single Sandbox detail immedi
 then sample again 30 seconds after each delivery. Each read rechecks authorization.
 
 - `target` is the Sandbox object's immutable identity; a runner Pod or VM incarnation UID is separate.
-- Diagnostic fields include creation time, bootstrap binding, preset, controller lifecycle phase, idle
+- Diagnostic fields include creation time, preset, controller lifecycle phase, idle
   suspension settings and blockers, raw Sandbox status, and the current Pod. Pod diagnostics are
   present only when name, namespace, and UID match the controller-reported incarnation.
 - `execution_account` is resolved from the live controller-owned ServiceAccount only for broad
@@ -283,7 +280,7 @@ then sample again 30 seconds after each delivery. Each read rechecks authorizati
   template. Discovery does not add a cwd restriction.
 - Unknown custom templates keep workspace and runtime choices `UNAVAILABLE`; known templates with
   no configured workspace path or runtime choices report `ABSENT`.
-- Instructions are `ABSENT`; no bootstrap script or platform prompt is reclassified as target
+- Instructions are `ABSENT`; no platform prompt is reclassified as target
   instructions.
 - Workspace guidance does not validate cwd. The Runner's existing behavior creates the requested
   cwd directory when needed; existing path policy remains owned by the runtime.

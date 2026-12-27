@@ -39,19 +39,19 @@ const integrationNamespace = "test-delegation-sandboxes"
 
 // identitySandbox is one live Sandbox naming an Identity.
 type identitySandbox struct {
-	sandbox     dispatcher.SandboxSnapshot
+	sandbox     dispatcher.EnvironmentSnapshot
 	environment *environmentpb.EnvironmentDescriptor
 	identity    *identitypb.Identity
 }
 
 type identitySandboxes map[string]identitySandbox
 
-func (s identitySandboxes) GetSandbox(_ context.Context, name string) (dispatcher.SandboxSnapshot, bool, error) {
+func (s identitySandboxes) GetEnvironmentSnapshot(_ context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
 	target, found := s[name]
 	return target.sandbox, found, nil
 }
 
-func (s identitySandboxes) GetEnvironment(_ context.Context, target dispatcher.SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
+func (s identitySandboxes) GetEnvironment(_ context.Context, target dispatcher.EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	item, found := s[target.Name]
 	if !found || target.Namespace != item.sandbox.Namespace || target.UID != item.sandbox.UID {
 		return nil, false, nil
@@ -59,7 +59,7 @@ func (s identitySandboxes) GetEnvironment(_ context.Context, target dispatcher.S
 	return item.environment, item.environment != nil, nil
 }
 
-func (s identitySandboxes) GetExecutionIdentity(_ context.Context, target dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (s identitySandboxes) GetExecutionIdentity(_ context.Context, target dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	item, found := s[target.Name]
 	if !found || target.UID != item.sandbox.UID {
 		return nil, false, nil
@@ -108,7 +108,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	inventory := identitySandboxes{}
 	environmentRules := access.NewIndex()
 	for _, workload := range []workloadauthtesting.Workload{owner, other} {
-		sandbox := dispatcher.SandboxSnapshot{Name: workload.Sandbox.Name, Namespace: workload.Sandbox.Namespace, UID: string(workload.Sandbox.UID)}
+		sandbox := dispatcher.EnvironmentSnapshot{Name: workload.Sandbox.Name, Namespace: workload.Sandbox.Namespace, UID: string(workload.Sandbox.UID)}
 		identity := &identitypb.Identity{Name: workload.Identity.Name, Uid: string(workload.Identity.UID)}
 		environment := &environmentpb.EnvironmentDescriptor{
 			Name: sandbox.Name, Uid: sandbox.UID,
@@ -137,7 +137,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	service := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, dispatcherDatabase.Clone(t)), 10)
 	service.DispatcherServices = sets.New(peertls.ActionsURI, peertls.AppURI)
 	service.WatchLease = 10 * time.Second
-	service.Sandboxes = inventory
+	service.Environments = inventory
 	service.EnvironmentRules = environmentRules
 	service.PolicyReady = func() error { return nil }
 	recording := &recordingDispatcher{Service: service, submissions: make(chan auth.Admission, 2)}
@@ -169,7 +169,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	seed := func(target dispatcher.SandboxSnapshot) string {
+	seed := func(target dispatcher.EnvironmentSnapshot) string {
 		t.Helper()
 		sessionID := uuid.NewString()
 		spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{

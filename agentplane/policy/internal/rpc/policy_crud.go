@@ -573,7 +573,7 @@ func validateRules(rules []*resourcepb.Rule) error {
 				(rule.Targets.AllSandboxes || len(rule.Targets.Sandboxes) != 0 || len(rule.Targets.InboxTags) != 0)
 			if rule.Targets != nil {
 				for _, target := range rule.Targets.Sandboxes {
-					valid = valid && resolution.SandboxTargetPinned(target)
+					valid = valid && resolution.EnvironmentTargetPinned(target)
 				}
 			}
 		case "environment":
@@ -587,7 +587,7 @@ func validateRules(rules []*resourcepb.Rule) error {
 					valid = valid && ((bound.Name != "" || bound.Uid != "") != bound.Self)
 				}
 				if target.Sandbox != nil {
-					valid = valid && resolution.SandboxTargetPinned(target.Sandbox) && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
+					valid = valid && resolution.EnvironmentTargetPinned(target.Sandbox) && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
 				}
 			}
 		}

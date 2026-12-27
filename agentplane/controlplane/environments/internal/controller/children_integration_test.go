@@ -321,7 +321,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
 	acting := &sandboxapi.IdentityRef{Name: agent.Name, UID: agent.UID}
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{
-		Template: template.Name, Running: true, Identity: acting, Bootstrap: "echo desired",
+		Template: template.Name, Running: true, Identity: acting,
 	}}
 	if err := rows.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)

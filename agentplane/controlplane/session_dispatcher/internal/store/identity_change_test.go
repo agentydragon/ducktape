@@ -11,12 +11,12 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func seedIdentitySession(t *testing.T, store *Store, sandboxUID string, identity *identitypb.Identity, check func(context.Context) error) string {
+func seedIdentitySession(t *testing.T, store *Store, environmentUID string, identity *identitypb.Identity, check func(context.Context) error) string {
 	t.Helper()
 	id := uuid.NewString()
 	spec := &sessionpb.SessionSpec{}
-	_, err := store.CreateSessionWithAdmissionCheck(t.Context(), id, "test-sandbox", sandboxUID,
-		testPlacement(spec, "test-sandbox", sandboxUID), spec, nil,
+	_, err := store.CreateSessionWithAdmissionCheck(t.Context(), id, "test-sandbox", environmentUID,
+		testPlacement(spec, "test-sandbox", environmentUID), spec, nil,
 		SessionExecution{Identity: identity},
 		IdentityCaller{Identity: identity, Proof: IdentitySVID{}}, check)
 	if err != nil {
@@ -27,13 +27,13 @@ func seedIdentitySession(t *testing.T, store *Store, sandboxUID string, identity
 
 func TestLiveIdentityRecheckDoesNotRejectExistingSessionReceipt(t *testing.T) {
 	store := testStore(t, 10)
-	sandboxUID := uuid.NewString()
+	environmentUID := uuid.NewString()
 	identity := &identitypb.Identity{Name: "test-agent", Uid: uuid.NewString()}
-	id := seedIdentitySession(t, store, sandboxUID, identity, nil)
+	id := seedIdentitySession(t, store, environmentUID, identity, nil)
 	spec := &sessionpb.SessionSpec{}
 	checked := false
-	_, err := store.CreateSessionWithAdmissionCheck(t.Context(), id, "test-sandbox", sandboxUID,
-		testPlacement(spec, "test-sandbox", sandboxUID), spec, nil,
+	_, err := store.CreateSessionWithAdmissionCheck(t.Context(), id, "test-sandbox", environmentUID,
+		testPlacement(spec, "test-sandbox", environmentUID), spec, nil,
 		SessionExecution{Identity: identity},
 		IdentityCaller{Identity: identity, Proof: IdentitySVID{}},
 		func(context.Context) error { checked = true; return status.Error(codes.FailedPrecondition, "changed") })

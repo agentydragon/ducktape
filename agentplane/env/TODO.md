@@ -153,13 +153,6 @@ durable user data and uncertain-effect handling in any accepted change.
   related pattern. Keep durable journal authority, admission guards, completion ordering and no replay.
   The setup snapshot no longer duplicates whether the retained script is present. Prototype one
   operation before deciding whether a broader ownership change actually saves code.
-- **Bootstrap output:** COSI retains every output chunk and loads it on restart, although no production
-  reader of the output bytes was found. `OpenLog` validates the sequence without cloning each payload
-  again. Decide whether full retained output is needed before changing the contract. A bounded/indexed
-  store preserves output but needs data-preserving migration and rollback; bounded diagnostics would
-  discard future output.
-  The [storage comparison](runtime/debug/2026_11_04_bootstrap_event_storage_comparison.md) has synthetic
-  measurements, not production output distributions. Preserve existing evidence and one-shot outcomes.
 
 Moving native protocol translation out of Runtime is a cross-service tradeoff, not established net
 savings; see the existing [native interface proposal](../plans/native_harness_interfaces.md).
@@ -221,7 +214,7 @@ or failure without assuming all harnesses support the same placement.
 COSI runtime is pinned in `third_party/go.mod`; evaluate its APIs against the actual ownership and
 teardown contracts rather than treating every controller as a simple resource transform.
 
-- `runtime/internal/cosi.Write` also serves Bootstrap, Session, Codex app-server and Execution status writes,
+- `runtime/internal/cosi.Write` also serves Session, Codex app-server and Execution status writes,
   where `changed` wakes Runtime or app-server waiters. The Session aggregate's `WriteStatus`
   delegates to `cosi.Write` and queues another reconcile on change because it does
   not watch its own output. A pre-read is not an atomic change detector: a competing writer

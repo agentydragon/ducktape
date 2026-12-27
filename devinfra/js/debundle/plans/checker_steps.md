@@ -39,7 +39,38 @@ Turn it into the contract to offer.
 
 The interpreter gives up on some code that makes no outside call. Examples are classes that extend `Error` and bundler
 wrappers around whole modules (`__commonJS`, `__toESM`). Every call that it follows lets other statements pass, with no
-new assumption. It must prove that the call returns and does not throw, and give its reads, writes and steps.
+new assumption. It must prove that the call returns and does not throw, and give its reads and writes.
+
+### Constructs the model runs but the checker does not
+
+The [footprint interpreter](../checker/Footprint/Interpreter.lean) is a second copy of the
+[evaluator](../corejs/Machine/Basic.lean) that covers only part of it. For each construct it needs its own case and proof.
+Where a case is missing, the checker treats the statement as unknown, although the model can run it. This only causes
+refusals, never a wrong acceptance.
+
+On 2026-12-27 each construct below was put between a local constant and `const moved = [1];`, with no outside call. Moving
+`moved` ahead of it was refused with "The checker cannot summarize the effect of statement …":
+
+| Kind         | Constructs                                                                          |
+| ------------ | ----------------------------------------------------------------------------------- |
+| Loops        | `for (let i = 0; …)`, also inside a called function                                 |
+| Patterns     | `const { a: r } = src`, `const [r] = [1]`                                           |
+| Spread       | `{ ...src }`, `[...[1]]`                                                            |
+| Operators    | `"a" in src`, `delete src.a`, `r ??= 1`, `src instanceof K`                         |
+| Classes      | `new K()` for a local class, a derived class or one with a field, and static blocks |
+| Getter reads | `({ get x() { return 1; } }).x`                                                     |
+
+Arithmetic, `if`, `switch`, template literals, default parameters, calls of local functions and class declarations with
+methods are followed. `while` and `for…of` at the top level have a different cause: the lowering turns them into opaque
+code, which the model cannot run either.
+
+How often these cause a refusal in a real bundle is not measured. Do that first:
+
+1. On the specs in use, count the unknown statements by the construct that stopped the checker.
+2. Add the most frequent constructs to the interpreter.
+3. Before adding many, try to get footprints without a second interpreter. The proofs in
+   [`corejs/Preserve/`](../corejs/Preserve/Keeps.lean) already have one rule per evaluator operation. A footprint rule per
+   operation could cover every construct built from them. Nobody has tried this.
 
 ## Step 3: memory that differs at a synchronization point
 
@@ -109,7 +140,20 @@ same. A theorem would have to state which clients it covers, including ones that
 ## Open decision
 
 Should the guarantee become observational equivalence? `all_outcomes` compares unreachable objects too, so it refuses to move
-a temporary object across an unknown call that might throw.
+a temporary object across an unknown call that might throw:
+
+```js
+({});
+const started = startApp();
+```
+
+`({});` cannot move below the call. If `startApp` throws, one program has allocated the object and the other has not, and
+the refusal says `why: "memory"`. A call of a local helper, such as `id(1);`, is refused for the same reason, because it
+allocates cells for its parameters.
+
+This matters less than it seems. A statement worth moving usually sets a binding, as `const n = 1` does. That one cannot
+cross the call under either guarantee, because surviving code can see whether `n` was set. No spec in use is known to need
+the change, and [step 4](#step-4-crossing-an-unknown-statement) lists what it would take.
 
 ## Adding a step
 

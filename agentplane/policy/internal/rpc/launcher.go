@@ -27,13 +27,13 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	if err != nil || ownerUID == uuid.Nil {
 		return nil, status.Error(codes.InvalidArgument, "environment_uid is required")
 	}
-	sandbox, err := s.sandbox(ctx, ownerUID.String())
+	environment, err := s.environment(ctx, ownerUID.String())
 	if err != nil {
 		return nil, err
-	} else if sandbox.deleting {
-		return nil, errSandboxNotFound
+	} else if environment.deleting {
+		return nil, errEnvironmentNotFound
 	}
-	if err := validSandboxName(sandbox.name); err != nil {
+	if err := validEnvironmentName(environment.name); err != nil {
 		return nil, err
 	}
 	var target *resourcepb.SessionIdentity
@@ -41,10 +41,10 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		if grant != "session_read" && grant != "session_control" && grant != "session_create" {
 			continue
 		}
-		if request.GetSubject().GetIdentity() == nil || request.GetExecutionIdentityUid() == "" || sandbox.identity == "" {
+		if request.GetSubject().GetIdentity() == nil || request.GetExecutionIdentityUid() == "" || environment.identity == "" {
 			return nil, status.Error(codes.InvalidArgument, "Session grants require a launcher Identity and exact execution Identity")
 		}
-		child, err := s.getIdentity(ctx, sandbox.identity, errIdentityNotFound)
+		child, err := s.getIdentity(ctx, environment.identity, errIdentityNotFound)
 		if err != nil {
 			return nil, err
 		}
@@ -74,9 +74,9 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		return nil, errIdentityNotFound
 	}
 
-	name := sandbox.name + ".launcher"
+	name := environment.name + ".launcher"
 	owners := []*kubernetespb.OwnerReference{{
-		ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: sandbox.name, Uid: ownerUID.String(),
+		ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: environment.name, Uid: ownerUID.String(),
 	}}
 	set := &recordspb.PolicySet{Generation: 1, OwnerReferences: owners, Spec: spec}
 	binding := &recordspb.PolicyBinding{

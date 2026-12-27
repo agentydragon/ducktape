@@ -154,11 +154,6 @@ func (r *Runtime) closeComponents(desired lifecycle.EnvironmentDesired) (error, 
 			return sessionLossErr, err
 		}
 	}
-	if err := r.waitForLifecycle(r.lifecycleContext, func() (bool, error) {
-		return r.bootstrapHost.Settled(r.lifecycleContext)
-	}); err != nil {
-		return sessionLossErr, fmt.Errorf("observe accepted bootstrap cleanup: %w", err)
-	}
 	return sessionLossErr, nil
 }
 
