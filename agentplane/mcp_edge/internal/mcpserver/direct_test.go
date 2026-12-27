@@ -38,6 +38,45 @@ var directCatalog = &pb.ListActionGroupsResponse{ActionGroups: []*pb.ActionGroup
 	DirectTools: []string{"alpha"},
 }}}
 
+func TestDirectCallReturnsRecoveryHandleAfterWrite(t *testing.T) {
+	for _, lostReply := range []bool{true, false} {
+		t.Run(fmt.Sprintf("lostSubmitReply=%t", lostReply), func(t *testing.T) {
+			keys := make(chan string, 2)
+			core := &fakeCore{
+				unary: func(_ context.Context, rpc string, request proto.Message) (proto.Message, error) {
+					switch rpc {
+					case "ListActionGroups":
+						return directCatalog, nil
+					case "SubmitActionRequest":
+						keys <- request.(*pb.SubmitActionRequestRequest).GetIdempotencyKey()
+						if lostReply {
+							return nil, status.Error(codes.Unavailable, "lost reply")
+						}
+						return &pb.SubmitActionRequestResponse{ActionRequest: testRequest(pb.ActionState_ACTION_STATE_ALLOWED)}, nil
+					default:
+						return nil, status.Error(codes.Unimplemented, rpc)
+					}
+				},
+				watch: func(*pb.WatchActionRequestRequest, grpc.ServerStreamingServer[pb.WatchActionRequestResponse]) error {
+					return status.Error(codes.Unavailable, "lost watch")
+				},
+			}
+			session := newHarness(t, core, Options{MaxWaitSeconds: 30, DirectWaitSeconds: 1}).connect(t, callerToken)
+			result := callTool(t, session, "test-mcp__alpha", `{}`)
+			if len(keys) != 1 {
+				t.Fatalf("got %d submissions, want one", len(keys))
+			}
+			want := fmt.Sprintf("get_action_result(request_id=%q)", testRequestID)
+			if lostReply {
+				want = fmt.Sprintf("get_action_request(idempotency_key=%q)", <-keys)
+			}
+			if got := text(t, result); !result.IsError || !strings.Contains(got, want) {
+				t.Errorf("got %q, want recovery with %q", got, want)
+			}
+		})
+	}
+}
+
 func TestADirectCallAnswersWhenItsActionFinishesOrItsWaitPasses(t *testing.T) {
 	running := testRequest(pb.ActionState_ACTION_STATE_RUNNING)
 	for _, tc := range []struct {

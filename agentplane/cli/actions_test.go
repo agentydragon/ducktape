@@ -185,6 +185,8 @@ func TestListFlattensTheCatalogIntoActions(t *testing.T) {
 	fake, endpoint := newActionFake(t)
 	fake.listGroups = func(context.Context, *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error) {
 		return &action_servicepb.ListActionGroupsResponse{ActionGroups: []*action_servicepb.ActionGroup{
+			{Key: "offline"},
+			{Key: "empty", Available: true},
 			{Key: "g1", Title: "One", ExecutorKind: action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP, Available: true, Actions: []*action_servicepb.Action{
 				{Group: "g1", Name: "a", Description: "first", InputSchema: &structpb.Struct{Fields: map[string]*structpb.Value{}}},
 				{Group: "g1", Name: "b", Description: "second", InputSchema: &structpb.Struct{Fields: map[string]*structpb.Value{}}},
@@ -201,6 +203,8 @@ func TestListFlattensTheCatalogIntoActions(t *testing.T) {
 	}{
 		{[]string{"list"}, 0, []string{"a", "b", "c"}},
 		{[]string{"list", "g2"}, 0, []string{"c"}},
+		{[]string{"list", "offline"}, invocation.ExitTransient, nil},
+		{[]string{"list", "empty"}, 0, nil},
 		{[]string{"list", "missing"}, invocation.ExitNotFound, nil},
 	} {
 		code, stdout, _ := invoke(actionsEnv(endpoint), append(append([]string{"actions"}, tc.args...), "--json")...)

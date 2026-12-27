@@ -18,7 +18,9 @@ const actionsHelp = `Live commands call the generated ActionService client (AGEN
 
 Read agentplane guide /actions/index.md for Action workflows.
 
-Discover with groups, list, show and policy; submit an Action and follow it with submit --wait, wait,
+Discover with actions list, rpc actions ListActionGroups '{}' and rpc actions GetActionPolicy '{}'.
+Inspect a schema with agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'.
+Submit an Action and follow it with submit --wait, wait,
 result, get and events; withdraw it with cancel. Approval is not success: wait and result exit 0 only
 for a succeeded Action, 11 denied, 12 failed, 13 cancelled, 14 execution_unknown, 10 when --timeout
 ran out first. Whatever a succeeded Action's result says, the exit status is 0.`
@@ -46,7 +48,7 @@ func (a *commands) listCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list [GROUP]",
 		Short: "List Actions, one per line",
-		Long:  "Calls ActionService.ListActionGroups, flattened to one Action per line, of GROUP if given. An unknown GROUP exits 5.",
+		Long:  "Calls ActionService.ListActionGroups, flattened to one Action per line, of GROUP if given. An unavailable GROUP exits 3; an unknown GROUP exits 5.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
 			groups, err := catalog(ctx, client)
@@ -57,6 +59,9 @@ func (a *commands) listCommand() *cobra.Command {
 			found := len(args) == 0
 			for _, group := range groups {
 				if len(args) == 0 || group.GetKey() == args[0] {
+					if len(args) != 0 && !group.GetAvailable() {
+						return invocation.ClientFailure(invocation.ExitTransient, "UNAVAILABLE", "ActionGroup %q is unavailable", args[0])
+					}
 					actions = append(actions, group.GetActions()...)
 					found = true
 				}
@@ -207,7 +212,9 @@ func (a *commands) submitCommand() *cobra.Command {
 		Use:   "submit GROUP/ACTION --title TEXT [--profile ID] [--arguments JSON|@FILE|-] [--wait [--until decision|terminal]]",
 		Short: "Submit an Action request",
 		Long: `Calls ActionService.SubmitActionRequest. --arguments is sent as an object and validated by the service against
-the Action's current schema; read it first with show. --title is one line for the operator (60 characters);
+the Action's current schema. Read it first with:
+  agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'
+--title is one line for the operator (60 characters);
 --description adds detail. For a profiled Action, --profile selects an allowed profile ID separately from
 --arguments; a sole allowed profile may be selected implicitly by the service.
 

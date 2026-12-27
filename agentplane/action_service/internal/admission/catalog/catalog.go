@@ -36,9 +36,10 @@ type ActionDefinition struct {
 	InputSchema json.RawMessage
 	// InputSchemaValidation is the established status of the tool-schema check; nil means unknown.
 	InputSchemaValidation *action_servicepb.InputSchemaValidation
-	// Arguments is InputSchema compiled once, shared by every check of this Action; nil when it has not compiled, and
-	// CheckArguments then compiles InputSchema itself.
+	// Arguments is InputSchema compiled once, shared by every check of this Action.
 	Arguments *CompiledSchema
+	// ValidateRPC checks the reflected wire type and rules JSON Schema cannot express.
+	ValidateRPC func(json.RawMessage) error
 	// Title is the Action's display name; nil when it has none.
 	Title *string
 	// Annotations are the MCP tool's behavior hints; nil when it gives none. They shape how a client presents the
