@@ -178,7 +178,6 @@
   :is(.agentplane-thread-list-row, .authored-thread-row):not(:hover, :focus-visible, :has(:focus-visible))
     .agentplane-thread-list-row-action:not([data-loading]) {
     position: absolute;
-    pointer-events: none;
     opacity: 0;
   }
 }
