@@ -78,16 +78,15 @@ theorem HostPremises.numericWindowGlobal {p : HostPremises} {w : World} {key : S
     (property : p.refs.lookup (.property (.embedder "window") key) = some (.number bits))
     (binding : p.refs.lookup (.binding key) = some (.number bits))
     (checked : w.allowsPropertyPresence "window" key present = true) :
-    present = true ∧ w.StableRead (.property (.embedder "window") key) (.number bits) ∧
-    w.StableRead (.binding key) (.number bits) ∧
-    ∀ s, w.observeBindingType key (·.typeof? w.hostTypeof) s = some (.ret (.str "number"), s) := by
+    present = true ∧ w.InitialRead (.property (.embedder "window") key) (.number bits) ∧
+    w.InitialRead (.binding key) (.number bits) ∧
+    w.observeBindingType key (·.typeof? w.hostTypeof) w.init = some (.ret (.str "number"), w.init) := by
   have prop := h.2.1 _ _ property
   have read := h.2.1 _ _ binding
   refine ⟨?_, prop, read, ?_⟩
   · simpa [World.allowsPropertyPresence, World.observeRef, prop] using checked
-  · intro s
-    unfold World.observeBindingType
-    rw [read s]
+  · unfold World.observeBindingType
+    rw [read]
     rfl
 
 def WindowEnvironment.premises (env : WindowEnvironment) : HostPremises where

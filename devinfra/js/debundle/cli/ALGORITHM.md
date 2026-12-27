@@ -182,7 +182,7 @@ is needed.
 ## Host promises
 
 A read that the host answers, such as the global `Object` or `typeof window`, stops the checker unless the spec's
-[`host` section](README.md#host-section) names the answer. Every promise lapses at the first unknown statement, because that statement could replace the global. The
+[`host` section](README.md#host-section) names the answer at entry. The [linked prefix proof](../checker/Footprint/Known.lean) must show that the current host state still equals its initial state to use that answer. Every promise lapses at the first unknown statement, because that statement could replace the global. The
 verdict lists the promises given in `hostPromises`. `hostPromisesUsed` says whether the proof needed any.
 [Promise list](README.md#host-promises)
 
