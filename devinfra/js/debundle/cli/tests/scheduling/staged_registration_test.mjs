@@ -15,14 +15,14 @@ function split(declaration, expectedExit) {
   writeFileSync(entry, readFileSync(entry, "utf8").replace("var flag = undefined;", declaration));
   const moves = [
     { source, target: "writer.mjs", units: [1, 2], importOrder: [] },
-    { source, target: "callback.mjs", units: [3, 4, 6], importOrder: ["host.mjs", "writer.mjs"] },
+    { source, target: "callback.mjs", units: [3, 4, 6], importOrder: ["host.mjs", "writer.mjs", source] },
   ];
   const imports = { [source]: ["host.mjs", "writer.mjs", "callback.mjs"] };
   const log = path.join(dir, "operations.json");
   writeFileSync(log, JSON.stringify([{ op: "batch", moves, imports }]));
   const out = path.join(dir, "out");
   const verdict = debundle(["--lower-all", entry, log, out], expectedExit);
-  return { out, verdict };
+  return { entry, out, verdict };
 }
 
 test("the callback writes through the writer before registration returns or throws", async () => {
@@ -53,7 +53,17 @@ test("the callback writes through the writer before registration returns or thro
   }
 });
 
-test("strict startup refuses the crossing for a store changing the initial value", () => {
-  const { verdict } = split("var flag = true;", 1);
+test("strict startup refuses the crossing for a store changing the initial value", async () => {
+  const { entry, verdict } = split("var flag = true;", 1);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+
+  // Reproduce the crossing with the original reader. Registration calls it
+  // synchronously, while a delayed var initializer still leaves flag undefined.
+  const original = await import(pathToFileURL(entry));
+  const delayed = path.join(path.dirname(entry), "delayed.mjs");
+  const code = readFileSync(entry, "utf8").replace("export var flag = true;", "");
+  writeFileSync(delayed, code + "\nexport var flag = true;\n");
+  const moved = await import(pathToFileURL(delayed));
+  assert.equal(original.result, false);
+  assert.equal(moved.result, true);
 });

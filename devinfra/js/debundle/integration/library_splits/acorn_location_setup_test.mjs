@@ -28,7 +28,15 @@ function split(request, out, expectedExit) {
 const rejected = path.join(process.env.TEST_TMPDIR, "rejected");
 const negative = split(process.argv[4], rejected, 1);
 assert.equal(negative.status, "rejected");
-assert.equal(negative.refusal.scheduleFailure.candidate?.unit, 36, negative.reason);
+// The first opaque setup statement can change as the checker learns more
+// builtins. The location block must still cross setup with different memory.
+const failure = negative.refusal.scheduleFailure;
+assert.equal(failure.why, "memory", negative.reason);
+assert.equal(failure.binding, "SourceLocation", negative.reason);
+assert.deepEqual(failure.onlyCandidate, [35, 36, 37], negative.reason);
+assert.deepEqual(failure.onlyOriginal, [], negative.reason);
+assert.equal(failure.original.unit, failure.candidate.unit, negative.reason);
+assert.ok(failure.candidate.unit < 35, negative.reason);
 assert.equal(existsSync(rejected), false);
 
 const out = path.join(process.env.TEST_TMPDIR, "out");
