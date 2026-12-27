@@ -216,6 +216,39 @@ test("for-in evaluates the source once and the receiver and property in order pe
   }
 });
 
+for (const target of ["key", "box.key"]) {
+  test(`for-in assigning ${target} shares a body var but captures each block local separately`, () => {
+    check(
+      `const readers = [];
+       let key;
+       const box = {};
+       var last = "before";
+       const current = "outer";
+       for (${target} in { a: 1, b: 2 }) {
+         var last = ${target};
+         const current = last;
+         readers.push(() => [last, current]);
+       }
+       export const result = [readers[0](), readers[1](), last, current];`,
+      [0],
+      { result: [["b", "a"], ["b", "b"], "b", "outer"] }
+    );
+  });
+
+  test(`empty for-in assigning ${target} hoists its body var without running the initializer`, () => {
+    check(
+      `const src = {};
+       let key;
+       const box = {};
+       const before = last === undefined;
+       for (${target} in src) { var last = "visited"; }
+       export const result = [before, last === undefined];`,
+      [0],
+      { result: [true, true] }
+    );
+  });
+}
+
 test("retain a member for-in with a nested var writing a catch parameter", () => {
   const args = stage(
     `const obj = {};
