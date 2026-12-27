@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
@@ -29,6 +30,7 @@ func TestGateExplicitlyClassifiesEveryRegisteredMethod(t *testing.T) {
 		protected bool
 	}{
 		{"workload Action API", action_servicepb.ActionService_ServiceDesc, true},
+		{"migration API", migrationspb.MigrationService_ServiceDesc, true},
 		{"operator API", operator_action_servicepb.OperatorActionService_ServiceDesc, true},
 		{"Web Push API", web_push_servicepb.WebPushService_ServiceDesc, true},
 		{"health API", healthpb.Health_ServiceDesc, false},

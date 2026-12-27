@@ -117,6 +117,8 @@ export function SystemStatus(): JSX.Element {
           )
         );
       })}
+      <ServiceDetails store="actions" />
+      <ServiceDetails store="dispatcher" />
     </Stack>
   );
 }
@@ -150,9 +152,9 @@ function ServiceDetails({
   store,
   journal,
 }: {
-  component: CheckedComponentStatus;
-  store: "sampler" | "history";
-  journal: JournalRead;
+  component?: CheckedComponentStatus;
+  store: MigrationsBackend;
+  journal?: JournalRead;
 }): JSX.Element {
   const heading = useId();
   return (
@@ -160,11 +162,11 @@ function ServiceDetails({
       <Stack gap="md">
         <Group gap="xs" wrap="nowrap">
           <Title id={heading} order={2} size="h4">
-            {component.name}
+            {component?.name ?? SERVICE_NAMES[store]}
           </Title>
-          <StateBadge state={component.state} />
+          {component && <StateBadge state={component.state} />}
         </Group>
-        <JournalStorage store={store} journal={journal} />
+        {journal && (store === "history" || store === "sampler") && <JournalStorage store={store} journal={journal} />}
         <Migrations backend={store} />
       </Stack>
     </Paper>
@@ -232,7 +234,12 @@ function JournalStorage({
   );
 }
 
-const SERVICE_NAMES: Record<MigrationsBackend, string> = { history: "History", sampler: "Sampler" };
+const SERVICE_NAMES: Record<MigrationsBackend, string> = {
+  history: "History",
+  sampler: "Sampler",
+  actions: "Action Service",
+  dispatcher: "Session Dispatcher",
+};
 
 type MigrationsFollow = (handlers: ValueWatchHandlers<WatchMigrationsResponse>) => () => void;
 const followOf =
@@ -245,6 +252,8 @@ const followOf =
     });
 // One stable follow per service, so a re-render keeps its watch.
 const FOLLOWS: Record<MigrationsBackend, MigrationsFollow> = {
+  actions: followOf("actions"),
+  dispatcher: followOf("dispatcher"),
   history: followOf("history"),
   sampler: followOf("sampler"),
 };
