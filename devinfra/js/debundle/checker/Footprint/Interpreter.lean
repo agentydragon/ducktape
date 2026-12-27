@@ -280,15 +280,15 @@ private def unary? (op : UnOp) (v : Val) : Search (Run s (fun w => (do lift (uno
     | _, _ => failure
 
 /-- Expressions other than a variable, and statements. -/
-private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
+private def enterLiteral? (n : Nat) (call : Calls n) (c : Control) (s : Probe) :
     Search (Run s (fun w => enter (Machine.hooks w n) c)) :=
   if ok : quietEnter c then Run.ofBlind fun w => blind_enter ok _ (Machine.hooks w n)
   else
     match c with
-    | .bind env kind (.array elems rest) v => arrayBind? n env kind elems rest v
-    | .assignElems env targets source cursor => assignElems? n env targets source cursor
-    | .bindElems env kind elems cursor rest => bindElems? n env kind elems cursor rest
-    | .bindRest env kind cursor rest => bindRest? n env kind cursor rest
+    | .bind env kind (.array elems rest) v => arrayBind? n call env kind elems rest v
+    | .assignElems env targets source cursor => assignElems? n call env targets source cursor
+    | .bindElems env kind elems cursor rest => bindElems? n call env kind elems cursor rest
+    | .bindRest env kind cursor rest => bindRest? n call env kind cursor rest
     | .expr env (.func f) => do return (← give? (← makeFunc? env f)).cast fun _ _ _ _ => rfl
     | .expr env (.obj props) => do
       return (← (← alloc? { proto := some objectProto, props := [] }).then_
@@ -312,7 +312,7 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
     | .stmt env (.forOf kind pat source body) => do
       (← enterBlock? env [.bind kind pat .undef]).then_ fun _ _ => blind_pure _
     | .forOfNext env kind pat body cursor => do
-      (← iteratorStep? n cursor true).then_ fun step _ => by
+      (← iteratorStep? n call cursor true).then_ fun step _ => by
         cases step with
         | none => exact blind_pure _
         | some pair => cases pair; exact blind_pure _
@@ -343,7 +343,7 @@ private def storeOpen? (env : Env) (kind : DeclKind) (x : Name) (v : Val) : Sear
     do return (← writeVar? env x v).cast fun _ _ _ _ _ => by rw [ite_eq_left var]
   else do return (← initOpen? env x v).cast fun _ _ _ _ _ => by rw [ite_eq_right var]
 
-private def enter? (n : Nat) (c : Control) (s : Probe) :
+private def enter? (n : Nat) (call : Calls n) (c : Control) (s : Probe) :
     Search (Symbolic s (fun w _ => enter (Machine.hooks w n) c)) :=
   match c with
   | .bind env kind (.name x) v =>
@@ -363,7 +363,7 @@ private def enter? (n : Nat) (c : Control) (s : Probe) :
           return (← (← unary? .typeof v).lift?).cast fun _ σ _ _ _ => by rw [Fill.fixed plain σ]
         else failure)).cast fun _ _ _ _ _ => by
           simp only [enter, absent, Bool.false_eq_true, ↓reduceIte, bind_assoc]
-  | c => do (← enterLiteral? n c s).lift?
+  | c => do (← enterLiteral? n call c s).lift?
 
 /-- A class method, getter or setter on the prototype or the constructor. -/
 private def member? (env : Env) (proto c : Addr) (static : Bool) (k : Val) (kind : Machine.MethodKind) (f : Func)
@@ -453,7 +453,7 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
   else
     match f, r with
     | .forOfSource env kind pat body, .val v => do
-      return (← (← acquire? n v).then_
+      return (← (← acquire? n call v).then_
         (g := fun w cursor => (pure (.forOfNext env kind pat body cursor, []) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .forOfBound env body, .unit => return .ret _
@@ -461,7 +461,7 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
       simp only [resume, Ret.flow?, pure_bind]
       cases flow <;> first
         | exact pure (.ret _)
-        | exact do (← close? n next _).then_ fun _ _ => blind_pure _
+        | exact do (← close? n call next _).then_ fun _ _ => blind_pure _
     | .loopInit env init test update body post, .flow _ => do
       let fresh := perIterationBindings init
       return (← (← copyBindings? env fresh).then_
@@ -489,9 +489,9 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
             fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .derivedMembers env name self members ctor c ctorEnv, .keys keys => do
       return (← give? (← derivedClassFinish? n eval env name self members ctor c ctorEnv keys)).cast fun _ _ _ _ => rfl
-    | .argHead env true es, .val v => spread? n env es v
-    | .assignSource env targets, .val v => assignSource? n env targets v
-    | .assignStep env rest source cursor, .ref ref => assignStep? n env rest source cursor ref
+    | .argHead env true es, .val v => spread? n call env es v
+    | .assignSource env targets, .val v => assignSource? n call env targets v
+    | .assignStep env rest source cursor, .ref ref => assignStep? n call env rest source cursor ref
     | .assignRest env rest source cursor, .val _ => return .ret ((.assignElems env rest source cursor, []) : Next)
     | .bindElemGuard env kind elems cursor rest, .unit => return .ret ((.bindElems env kind elems cursor rest, []) : Next)
     | .memberKey env proto c (.method static _ f) ms, .val k => do
@@ -692,15 +692,15 @@ private def resume? (answers : Answers) (n : Nat) (call : Calls n) (construct : 
       return ran.cast fun _ σ _ _ _ => by rw [Fill.fixed plain.1 σ, Fill.fixed plain.2 σ]
     else failure
 
-private def unwind? (n : Nat) (v : Val) (f : Frame) (s : Probe) :
+private def unwind? (n : Nat) (call : Calls n) (v : Val) (f : Frame) (s : Probe) :
     Search (Run s (fun w => unwind (Machine.hooks w n) v f)) :=
   if ok : quietUnwind f then Run.ofBlind fun w => blind_unwind ok v _ (Machine.hooks w n)
   else
     match f with
-    | .assignStep _ _ _ (some cursor) | .assignRest _ _ _ (some cursor) => close? n cursor (.error v)
+    | .assignStep _ _ _ (some cursor) | .assignRest _ _ _ (some cursor) => close? n call cursor (.error v)
     | .forOfTurn _ _ _ _ next => do
-      (← close? (α := Flow) n next (.error v)).then_ fun _ _ => blind_pure _
-    | .bindElemGuard env kind elems (some cursor) rest => unwindElem? n env kind elems cursor rest v
+      (← close? (α := Flow) n call next (.error v)).then_ fun _ _ => blind_pure _
+    | .bindElemGuard env kind elems (some cursor) rest => unwindElem? n call env kind elems cursor rest v
     | .catch env (some x) handler => do
       return (← (← declare? env [(x, { value := some v, mutable := true })]).then_
         (g := fun w env => (pure (.stmt env handler, []) : M w Next)) fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
@@ -727,13 +727,13 @@ private def step? (answers : Answers) (n : Nat) (call : Calls n) (construct : Co
   | (.ret r, f :: k) => do return (finish k (← resume? answers n call construct eval r f s)).cast fun _ _ _ _ _ => rfl
   | (.raise v, f :: k) =>
     if plain : closed f = true then do
-      return (finish k (← (← unwind? n v f s).lift?)).cast fun _ σ _ _ _ => by
+      return (finish k (← (← unwind? n call v f s).lift?)).cast fun _ σ _ _ _ => by
         change Machine.step _ (.raise v, fill σ f :: fill σ k) _ = _
         rw [Fill.fixed plain σ]; rfl
     else failure
   | (c, k) =>
     if ok : evaluates c then do
-      return (finish k (← enter? n c s)).cast fun w σ _ _ _ => by
+      return (finish k (← enter? n call c s)).cast fun w σ _ _ _ => by
         change Machine.step _ (fill σ c, fill σ k) _ = _
         rw [fill_evaluates ok, step_enter _ ok]
     else failure

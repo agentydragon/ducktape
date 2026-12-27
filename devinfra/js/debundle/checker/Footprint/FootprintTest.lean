@@ -168,6 +168,25 @@ public def main : IO Unit := do
   check "for-of binding default and rest" .keep
     [counter, .forOf .const head (.arr [.arr [.undef, .num 4]])
       (.expr (.assign (.var "calls") (.get (.var "tail") (.str "0")))), seen]
+  let method (key : Expr) (body : List Stmt) :=
+    PropDef.method key (.mk (.fixed "") .method false [] body none)
+  let iterator := method (.get (.prim (.globalRef "Symbol") []) (.str "iterator")) [.ret .this]
+  let custom (cleanup : List Stmt) := const "cursor" (.obj [iterator,
+    method (.str "next") [.ret (.obj [.init (.str "value") (.num 1)])],
+    method (.str "return") cleanup])
+  let use (body : Stmt) := Stmt.forOf .const (.name "item") (.var "cursor") body
+  let closing := custom [assign 1, .ret (.obj [])]
+  check "break observes iterator return" .keep [counter, closing, use .brk, seen] (ps := [.ecmascript])
+  check "local iterator beside independent literal" .swap [counter, closing, use .brk, label] (ps := [.ecmascript])
+  check "return reaching host" .opaque [custom [.expr (host)], use .brk, label] (ps := [.ecmascript])
+  let badClose := custom [assign 1, .throw (.num 7)]
+  for (body, expected) in [(Stmt.brk, 7.0), (.throw (.num 9), 9.0)] do
+    let caught := Stmt.tryCatch (use body) (some "e")
+      (.ite (.binary .strictEq (.var "e") (.num expected)) (.block []) (.throw .undef))
+    unless (← lastSummary [counter, badClose, .block [caught,
+        .ite (.binary .strictEq (.var "calls") (.num 1)) (.block []) (.throw .undef)]] [.ecmascript])
+        matches some (some false) do
+      throw (IO.userError "return effects and iterator close exception precedence")
   let turn (test : Expr) (post := false) :=
     Stmt.loop [] test .undef (.block [assign 1, .brk]) post
   check "false loop test skips the write" .swap [counter, turn (.bool false), seen]
