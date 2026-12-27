@@ -1505,6 +1505,14 @@ executable_test(
     deps = [":startup_reference"],
 )
 
+executable_test(
+    name = "startup_replay_test",
+    src = "Startup/ReplayTest.lean",
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":startup_deployment"],
+)
+
 lean_proof_test(
     name = "reference_axioms_test",
     modules = ["Checker.Startup.Reference"],

@@ -35,6 +35,7 @@ inductive SortPlan where
   | distinctStringRecords
   | numericTuples
   | permutation (observation : ArraySortObservation)
+  | replayExhausted
 
 /-- The embedding supplies implementation-defined choices and external inputs.
 Its state is independent of the ECMAScript heap and native continuations. -/
@@ -378,6 +379,8 @@ def start (config : Config) (services : Services Input) (platformCallable : Host
       match plan with
       | .permutation observation =>
         some ⟨.arraySortReplay observation receiver compareFn, (s, next), none⟩
+      | .replayExhausted =>
+        some ⟨.unknown "Array.sort replay observations are exhausted", (s, next), none⟩
       | .distinctStringRecords | .numericTuples =>
         let prim := if plan matches .numericTuples then Prim.sortNumericTuples else Prim.sortDistinctStringRecords
         some ((request s (.prim prim [receiver, compareFn])).map (·, next) id)

@@ -132,6 +132,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .newError kind message => .newError kind message
   | .newIntegerView name backing length target => .newIntegerView name backing length (v target)
   | .newFunction part name length constructor => .newFunction part name length constructor
+  | .arraySortReplay observation receiver comparator => .arraySortReplay observation (v receiver) (v comparator)
   | .prim p args => .prim p (args.map v)
 
 /-- The next request of the innermost conversation. One that ends the code ends the conversation. -/
