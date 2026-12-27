@@ -704,6 +704,26 @@ async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneF
     await view.capture()
 
 
+async def test_authored_inbox_badge(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app("/threads")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    badge = sidebar.get_by_role("button", name=re.compile("Open inbox:"))
+    await badge.click()
+    drawer = page.get_by_role("dialog", name=re.compile("Notifications"))
+    await expect(drawer.get_by_text(f"Session {IDLE_THREAD}")).to_be_visible()
+    await expect(drawer.get_by_text("Entries after acknowledgement · 5 not acknowledged")).to_be_visible()
+    await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY)
+    await expect(drawer.get_by_text("Entries after acknowledgement · 6 not acknowledged")).to_be_visible()
+    await view.capture(name="linked-inbox")
+    await page.keyboard.press("Escape")
+    await expect(drawer).to_be_hidden()
+    await expect(page).to_have_url(re.compile("/threads$"))
+    await expect(badge).to_have_text("6")
+    await expect(sidebar.get_by_role("img", name="Unread changes")).to_be_visible()
+
+
 async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.mount_app("/threads")
@@ -831,7 +851,7 @@ async def test_authored_live_reorder(view: VisualPage, app: AgentplaneFixture) -
     await app.other_thread_reply("")
     await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
     page = view.page
-    rows = page.get_by_role("navigation").get_by_role("tabpanel", name="Threads").get_by_role("link")
+    rows = page.get_by_role("navigation").get_by_role("tabpanel", name="Threads").locator(".agentplane-thread-list-row")
     await expect(rows).to_have_count(2)
     await expect(rows.first).to_contain_text("public-coder")
     editor = page.get_by_role("textbox", name="Message", exact=True)
@@ -854,7 +874,9 @@ async def test_authored_sidebar(view: VisualPage, app: AgentplaneFixture) -> Non
     await expect(page).to_have_url(re.compile("/threads/demo$"))
     await expect(sidebar.locator("strong").filter(has_text="database restart")).to_be_visible()
     await expect(
-        sidebar.get_by_role("link", name=re.compile("public-coder")).locator(".agentplane-thread-status-indicator")
+        sidebar.locator(".agentplane-thread-list-row")
+        .filter(has_text="public-coder")
+        .locator(".agentplane-thread-status-indicator")
     ).to_be_visible()
     await view.capture(name="thread-sidebar", target=sidebar)
     await sidebar.get_by_role("button", name="New thread", exact=True).click()
