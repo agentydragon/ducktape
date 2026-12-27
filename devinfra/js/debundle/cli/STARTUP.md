@@ -7,8 +7,8 @@ the split. It does not cover later calls, timers or the browser's event loop.
 Most real bundles stop early in such a run, because the model cannot answer for their host. Use
 [`--equivalence-only`](README.md#modes) for them.
 
-An accepted verdict has `mode: "certified_startup"`, `scope: "files"`, `agreement: "all_budget_checkpoints"` and
-`certificateStartup`. A check of an AST file has `agreement: "reference_checkpoint"` instead.
+An accepted verdict has `mode: "certified_startup"`, `scope: "files"` and
+`certificateStartup`. A check of an AST file has `scope: "ast"` instead.
 
 ## Reference run
 

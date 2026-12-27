@@ -1396,7 +1396,6 @@ for (const [name, expression, expected] of [
     const { status, verdict, out } = movePolicy("static-" + name, expression, []);
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.guarantee, "all_outcomes");
-    assert.equal(verdict.agreement, "all_budget_runs");
     assert.deepEqual(
       verdict.moves.map(({ units }) => units),
       [[1]]
@@ -1411,7 +1410,6 @@ test("a moved class reads the flag initialized before the crossed class", async 
   const { status, verdict, out } = movePolicy("static-live-read", "!flag", [], true);
   assert.equal(status, 0, JSON.stringify(verdict));
   assert.equal(verdict.guarantee, "all_outcomes");
-  assert.equal(verdict.agreement, "all_budget_runs");
   assert.deepEqual(
     verdict.moves.flatMap(({ units }) => units),
     [0, 2]
@@ -1445,7 +1443,6 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   assert.equal(single.status, 0, single.stdout);
   const verdict = JSON.parse(single.stdout);
   assert.equal(verdict.status, "provisional");
-  assert.equal(verdict.agreement, undefined);
   const mixed = trial(["--trial-batch", batch, entry]);
   assert.equal(mixed.status, 1, mixed.stdout);
   const results = mixed.stdout.trim().split("\n").map(JSON.parse);

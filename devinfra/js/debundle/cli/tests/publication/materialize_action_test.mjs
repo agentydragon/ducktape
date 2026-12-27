@@ -34,7 +34,6 @@ test("equivalence publishes without a deployment and preserves a startup throw",
   const verdict = JSON.parse(read("equivalent_split.json"));
   assert.equal(verdict.mode, "equivalence_only");
   assert.equal(verdict.guarantee, "all_outcomes");
-  assert.equal(verdict.agreement, "all_budget_runs");
   assert.equal(verdict.reference, undefined);
   assert.equal(verdict.certificateStartup, undefined);
   assert.match(read("equivalent_split/entry.mjs"), /main\/math\/offset\.mjs/);

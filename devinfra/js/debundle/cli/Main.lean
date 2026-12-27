@@ -176,13 +176,9 @@ private def runOne (flagged : Flags) (args : List String)
   let finish {physical} (done : Completion guarantees.toCheckContext physical) (extra : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
     let scope := if physical then "files" else "ast"
-    let agreement := if guarantees.goal.skipStartup then
-        if physical then "all_budget_runs" else "placement"
-      else if physical then "all_budget_checkpoints" else "reference_checkpoint"
     let fields := extra ++ [("modules", Lean.toJson ((done.program.modules.map (·.name)).filter fun name =>
         !SplitPlan.hostModuleName name)),
-      ("scope", .str scope), ("agreement", .str agreement),
-      ("presentation", .str "common_display")]
+      ("scope", .str scope), ("presentation", .str "common_display")]
     let fields := if guarantees.goal == .equivalence then fields else
       fields ++ [("referenceFuel", Lean.toJson referenceFuel)]
     let evidence := if strict : guarantees.goal.skipStartup = false then

@@ -61,7 +61,6 @@ test("opt-in relocation preserves nested literal import and original URL constru
   const { out, verdict } = run("entry.mjs", ["--renames=off"], 0);
   assert.equal(verdict.importMetaResolve, "by_path");
   assert.equal(verdict.guarantee, "all_outcomes");
-  assert.equal(verdict.agreement, "all_budget_runs");
   assert.ok(verdict.modules.includes("main/location.mjs"), JSON.stringify(verdict.modules));
   const moved = readFileSync(path.join(out, "main/location.mjs"), "utf8");
   assert.match(moved, /import\.meta\.resolve\(/);

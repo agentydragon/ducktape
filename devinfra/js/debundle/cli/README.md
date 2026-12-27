@@ -425,8 +425,7 @@ The verdict is one JSON object on stdout.
 | 1    | `rejected`                  | nothing published; see `reason`                              |
 
 - `mode` is `equivalence_only`, `certified_startup` or `placement_only`. `scope` is `files`, `ast`, `layout` or
-  `selectors`. `guarantee` is always `all_outcomes`. `agreement` is `all_budget_runs` for files published without
-  [certified startup](STARTUP.md).
+  `selectors`. `guarantee` is always `all_outcomes`.
 - With a spec, `moves[]` lists each owner's `units` and `members`, a map from unit to the original and readable names,
   and `renames[]` the renames. `checks[]` has the operations as they were checked.
 - `warnings[]` names statements after which promises no longer hold, and unused host lines.

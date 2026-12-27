@@ -23,7 +23,6 @@ const exact = "const x = 42; export { x };";
 test("physical preview reports machine coverage without a startup certificate", () => {
   const preview = run(exact, { flags: ["--placement-only"], status: 0 });
   assert.equal(preview.scope, "files");
-  assert.equal(preview.agreement, "all_budget_runs");
   assert.equal(preview.certificateStartup, undefined);
 });
 
@@ -31,7 +30,6 @@ test("certify normal startup in the reference world", () => {
   const verdict = run(exact, { status: 0 });
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.scope, "files");
-  assert.equal(verdict.agreement, "all_budget_checkpoints");
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.deepEqual(verdict.certificateStartup, { end: "normal", world: "reference", candidateCertifiedNormal: true });
 });
