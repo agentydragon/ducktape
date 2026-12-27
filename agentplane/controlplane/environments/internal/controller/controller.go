@@ -738,9 +738,6 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 	if sandbox.Spec.IdleSuspendAfter != nil && snapshot.fresh(r.Now()) {
 		status.IdleSuspendBlockers = snapshot.Facts.AutosuspendBlockers
 	}
-	// CLEANUP(added 2026-12-26): Remove after all old controllers retire and
-	// every Environment has reconciled without the persisted condition.
-	meta.RemoveStatusCondition(&status.Conditions, "Bootstrapped")
 	if workloadReady.Status == metav1.ConditionTrue {
 		ready = connected
 	}

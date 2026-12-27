@@ -102,13 +102,26 @@ the spec, even on a status write. Both work with this schema. Only the historica
 [object backfill](internal/recordstore/legacy/object.sql) needs to supply the old value
 before the default exists. Keep the immutable creation receipt for exact retries.
 
-Roll out this writer to every Sessions replica before dropping the column. The migration
-lock serializes startup migrations, but serving replicas can keep writing. Keep condition
-cleanup and accept the old blocker until all legacy Runtimes have finished their work.
-Check previously failed Environments before relying on their workspace contents.
+Deploy the release containing only the writer change first. Before deploying
+[Goose 37](migrations/00037_drop_retired_bootstrap.sql), verify all three gates.
 
-For rollback while the column exists, the preceding controller still works with its default.
-Reverting binaries cannot restore scripts already cleared from Environment records.
+1. Every Sessions replica and any standalone Environments writer has rolled to the
+   Goose 36 writer or later and all previous processes have exited. Verify image revisions
+   even when the database already reports 36. The migration lock serializes startup
+   migrations, but serving replicas can keep writing.
+2. No live or restartable Runtime can send the retired `Bootstrap` blocker. Check the
+   runner disk in active Pods, VM instances and saved templates against
+   [the retirement change](https://github.com/agentydragon/ducktape/pull/28254).
+   A new template alone does not replace an existing runner. Let any active script
+   finish before replacement. The new controller rejects snapshots with that blocker.
+3. The previous controller has reconciled all records, including stopped Environments.
+   Verify [the stored inventory](../../plans/migration_census.md#retired-environment-bootstrap)
+   again. Investigate previously failed scripts before relying on workspace contents.
+
+Goose 37 refuses to drop a nonempty script under the table lock. After the drop, roll
+back only to a writer that omits the column, such as the Goose 36 release. Check
+`Ready`, Session startup and a status write after reconciliation. Reverting binaries
+cannot restore scripts already cleared from Environment records.
 
 ## Sandbox records
 
