@@ -1,3 +1,4 @@
+# gazelle:resolve py agentplane.controlplane.environments.api.environment_service_pb2 //agentplane/controlplane/environments/api:environment_service_pb2
 load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library")
 
@@ -160,6 +161,46 @@ runtime_integration_test(
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:session",
         "//agentplane/testing:scripted_model",
+        "@pypi//protobuf",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+runtime_integration_test(
+    name = "test_runtime_volume_upgrade",
+    size = "medium",
+    srcs = ["test_runtime_volume_upgrade.py"],
+    data = [
+        "//agentplane/env/native/claude:pinned_cli",
+        "//agentplane/env/runtime/cmd:agentplane-environment-runtime",
+    ],
+    deps = [
+        ":conftest",
+        ":history",
+        "//:conftest",
+        "//agentplane:sandbox_resource",
+        "//agentplane/controlplane/environments/api:environment_service_pb2",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
+        "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",
+        "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
+        "//agentplane/env:config_pb2",
+        "//agentplane/env/e2e/testing:config",
+        "//agentplane/env/e2e/testing:events",
+        "//agentplane/env/e2e/testing:gateway",
+        "//agentplane/env/e2e/testing:launches",
+        "//agentplane/env/e2e/testing:model_config",
+        "//agentplane/env/e2e/testing:process_fixtures",
+        "//agentplane/history_service/testing:go_service",
+        "//agentplane/net/peertls:config",
+        "//agentplane/policy/testing:policy_controller_process",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/proto:session_pb2",
+        "//agentplane/testing:kubernetes_apiserver",
+        "//agentplane/testing:native_gateway_fixtures",
+        "//agentplane/testing:retry",
+        "//agentplane/testing:scripted_model",
+        "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
