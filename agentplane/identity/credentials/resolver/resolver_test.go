@@ -139,6 +139,18 @@ func requireRefused(t *testing.T, resolves *resolver.Resolver, leaf *x509.Certif
 	}
 }
 
+func TestSubjectLabelComesFromThePinnedUID(t *testing.T) {
+	world := newWorld(t)
+	subject := world.subject()
+	subject.Name = "former-name"
+	world.policy.CreateIdentityAndWait(t, subject.Name)
+	issued := issue(t, transporttesting.NewCA(t), servedNamespace, "test-renamed", standingHolder, subject, nil, nil, credentialIDs[0])
+	peer, err := world.resolver(t, stored).Resolve(t.Context(), issued.leaf)
+	if err != nil || peer.Subject != world.subject() {
+		t.Fatalf("old label resolved to %+v, %v; want %+v", peer.Subject, err, world.subject())
+	}
+}
+
 func TestAnAcceptedIncarnationResolvesToItsIdentity(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("11111111-1111-4111-8111-111111111111")
@@ -312,7 +324,7 @@ func TestAStaleCredentialIsRefusedAfterNameReuse(t *testing.T) {
 // failingRecords is a registration store whose reads fail.
 type failingRecords struct{}
 
-func (failingRecords) Get(context.Context, string, string) (registration.Registration, error) {
+func (failingRecords) GetByIssuedURI(context.Context, string) (registration.Registration, error) {
 	return registration.Registration{}, errors.New("test registration store outage")
 }
 

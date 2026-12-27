@@ -19,8 +19,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
 
-// WorkloadRecords reads the fixture's current registrations by namespace and name, as a resolver does.
-func (f *Fixture) WorkloadRecords() resolver.Records { return policyrpc.IssuerRecords(f.records) }
+// WorkloadRecords supports certificate resolution and provisioning checks.
+func (f *Fixture) WorkloadRecords() interface {
+	resolver.Records
+	Get(context.Context, string, string) (registration.Registration, error)
+} {
+	return policyrpc.IssuerRecords(f.records)
+}
 
 // WorkloadResolver resolves workload certificates against the fixture's registrations in namespaces, checking subjects
 // against identities.

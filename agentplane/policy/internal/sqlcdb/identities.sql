@@ -21,6 +21,9 @@ SELECT uid, name, description, revision FROM identity WHERE uid = $1 AND deleted
 -- name: LockIdentity :one
 SELECT uid, name, description, revision FROM identity WHERE name = $1 AND deleted_at IS NULL FOR UPDATE;
 
+-- name: LockIdentityByUID :one
+SELECT uid, name, description, revision FROM identity WHERE uid = $1 AND deleted_at IS NULL FOR UPDATE;
+
 -- name: DeleteIdentity :exec
 UPDATE identity SET deleted_at = now(), revision = $2 WHERE uid = $1;
 

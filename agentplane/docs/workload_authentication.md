@@ -86,8 +86,9 @@ registration. An Action box's record lives until the box is disposed of. The iss
 as data and never reads the Sandbox. Its contract is in the
 [Policy Controller SPEC](../policy/SPEC.md#workload-credentials).
 
-- **The URI** is `spiffe://agentplane/<namespace>/<name>/<credential-id>`. The credential ID is the
-  revocation; namespace and name pick the record with one uncached GET. There is no kind segment.
+- **The URI** is `spiffe://agentplane/<namespace>/<name>/<credential-id>`. PolicyService follows the
+  full URI through `workload_registration_issued_uri` to the registration UID. The namespace
+  still scopes access. The name in the URI never selects a live registration.
 - **Credential IDs** live exactly as long as the binding they were accepted for. The first binding
   after a fresh ID accepts it, since the incarnation was started with it; when the binding later
   leaves the accepted incarnation, cleared or replaced, the issuer mints a fresh ID, and nothing else
@@ -141,7 +142,8 @@ including one inherited through a tunnel:
 1. The TLS listener verifies the chain against the workload CA bundle and the client-auth usage.
 2. The leaf's URI SAN must parse as `spiffe://agentplane/<namespace>/<name>/<credential-id>`, and
    the namespace must be one the verifier serves.
-3. PolicyService reads that record, uncached; a missing or revoked record is refused.
+3. PolicyService reads the live registration by the UID recorded at issuance, uncached. An unknown
+   URI or a missing or revoked registration is refused. Reusing a name cannot transfer an old URI.
 4. The record's credential ID must equal the URI's last segment. A record held by an Environment or
    with a binding also needs its bound incarnation to equal the accepted one, so clearing or
    replacing the binding revokes before the ID rotates. A stale certificate is refused after a name

@@ -42,6 +42,21 @@ func registrationIdentity(record registration.Registration) *policypb.PolicyReso
 	return &policypb.PolicyResourceIdentity{Namespace: record.Namespace, Name: record.Name, Uid: record.UID.String()}
 }
 
+func (s *Service) standingRecord(ctx context.Context, key types.NamespacedName, raw string) (registration.Registration, error) {
+	if raw == "" {
+		return s.policies.WorkloadRegistration(ctx, key.Namespace, key.Name)
+	}
+	uid, err := parseRecordUID(raw)
+	if err != nil {
+		return registration.Registration{}, err
+	}
+	record, err := s.policies.WorkloadRegistrationByUID(ctx, uid)
+	if err == nil && (key.Namespace != record.Namespace || key.Name != record.Name) {
+		return registration.Registration{}, registration.ErrNotFound
+	}
+	return record, err
+}
+
 func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, request *policypb.EnsureStandingWorkloadRegistrationRequest) (*policypb.EnsureStandingWorkloadRegistrationResponse, error) {
 	owner := request.GetOwner()
 	key, err := s.standingOwner(ctx, owner)
@@ -58,7 +73,7 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if !canonicaluuid.Valid(request.GetIdentityUid()) {
 		return nil, status.Error(codes.InvalidArgument, "exact Identity UID is required")
 	}
-	record, err := s.policies.WorkloadRegistration(ctx, key.Namespace, key.Name)
+	record, err := s.standingRecord(ctx, key, request.GetRecordUid())
 	missing := errors.Is(err, registration.ErrNotFound)
 	if err != nil && !missing {
 		return nil, unavailable(ctx, err)
@@ -99,7 +114,7 @@ func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, reques
 		return nil, status.Error(codes.InvalidArgument, "exact registration UID is required")
 	}
 	response := &policypb.RevokeStandingWorkloadRegistrationResponse{}
-	record, err := s.policies.WorkloadRegistration(ctx, key.Namespace, key.Name)
+	record, err := s.standingRecord(ctx, key, request.GetRecordUid())
 	if errors.Is(err, registration.ErrNotFound) {
 		return response, nil
 	} else if err != nil {

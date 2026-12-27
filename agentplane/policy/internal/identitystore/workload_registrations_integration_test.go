@@ -122,7 +122,7 @@ func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateWorkloadRegistration(ctx, record); !errors.Is(err, ErrChanged) {
+	if _, err := store.CreateWorkloadRegistration(ctx, record); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("successor inherited a stale pin: %v", err)
 	}
 	record.Subject.UID = types.UID(next.UID.String())
@@ -172,18 +172,18 @@ func TestARegistrationWakesTheProvisioner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := fixtureRegistration("fresh", subject.UID.String(), false)
+	record := fixtureRegistration("fresh", subject.UID.String(), true)
 	// Drop a wakeup from the LISTEN connection being established.
 	select {
 	case <-changes:
 	default:
 	}
-	owner, stop, err := store.SubscribeRegistration(record.Namespace, record.Name)
+	owner, stop, err := store.SubscribeRegistration("test-sandbox-uid", record.Namespace, "former-name")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer stop()
-	other, stopOther, err := store.SubscribeRegistration("other", record.Name)
+	other, stopOther, err := store.SubscribeRegistration("other-uid", "other", record.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
