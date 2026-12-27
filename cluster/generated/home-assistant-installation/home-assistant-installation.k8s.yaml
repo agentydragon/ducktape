@@ -77,9 +77,14 @@ metadata:
   namespace: home-assistant
 spec:
   forProvider:
+    passwordSecretRef:
+      key: password
+      name: agentplane-reader-login
     username: agentplane-reader
   managementPolicies:
     - Observe
+    - Create
+    - Update
   providerConfigRef:
     kind: ProviderConfig
     name: default
@@ -103,16 +108,18 @@ spec:
 apiVersion: homeassistant.m.allegedly.works/v1alpha1
 kind: LongLivedAccessToken
 metadata:
-  name: agentplane-egress
+  name: agentplane-egress-reader
   namespace: home-assistant
 spec:
   forProvider:
-    clientName: agentplane-egress
-    secretName: agentplane-home-assistant-token
+    clientName: agentplane-egress-reader
+    secretName: agentplane-reader-home-assistant-token
     userRef:
       name: agentplane-reader
   managementPolicies:
     - Observe
+    - Create
+    - Update
   providerConfigRef:
     kind: ProviderConfig
     name: default
