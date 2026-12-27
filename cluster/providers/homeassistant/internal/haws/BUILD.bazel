@@ -46,6 +46,7 @@ py_test(
     data = [":examples"],
     env = {"EXAMPLES_BIN": "$(rootpath :examples)"},
     deps = [
+        ":generate",
         "//:conftest",
         "@pypi//pytest_bazel",
         "@pypi_homeassistant//homeassistant",

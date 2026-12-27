@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/internal/haws"
 )
 
 type object = map[string]any
@@ -179,19 +181,8 @@ type commandRequest interface {
 	Message(id int) any
 }
 
-func (s *session) typedCommand(ctx context.Context, req commandRequest, out any) error {
-	return s.call(ctx, req.Command(), req.Message(1), out)
-}
-
-func (s *session) command(ctx context.Context, kind string, args object, out any) error {
-	if args == nil {
-		args = object{}
-	}
-	args["type"], args["id"] = kind, 1
-	return s.call(ctx, kind, args, out)
-}
-
-func (s *session) call(ctx context.Context, kind string, payload, out any) error {
+func (s *session) command(ctx context.Context, req commandRequest, out any) error {
+	kind := req.Command()
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, s.base+"/api/websocket", &websocket.DialOptions{HTTPClient: transport})
@@ -203,13 +194,13 @@ func (s *session) call(ctx context.Context, kind string, payload, out any) error
 	if _, err = receive(ctx, conn, "auth_required"); err != nil {
 		return err
 	}
-	if err = send(ctx, conn, object{"type": "auth", "access_token": s.access}); err != nil {
+	if err = send(ctx, conn, haws.Authenticate{AccessToken: s.access}.Message()); err != nil {
 		return err
 	}
 	if _, err = receive(ctx, conn, "auth_ok"); err != nil {
 		return err
 	}
-	if err = send(ctx, conn, payload); err != nil {
+	if err = send(ctx, conn, req.Message(1)); err != nil {
 		return err
 	}
 	msg, err := receive(ctx, conn, "result")
@@ -232,7 +223,7 @@ type identity struct {
 
 func (s *session) current(ctx context.Context) (identity, error) {
 	var user identity
-	err := s.command(ctx, "auth/current_user", nil, &user)
+	err := s.command(ctx, haws.CurrentUser{}, &user)
 	if err == nil && user.ID == "" {
 		err = errors.New("HA returned no user ID")
 	}

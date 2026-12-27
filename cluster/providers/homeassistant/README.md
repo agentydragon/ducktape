@@ -35,6 +35,16 @@ error or valid token with a different identity blocks replacement. To mint as a
 reader, the controller sets a random password for one login and discards it. This
 requires Update permission on the referenced User. Healthy tokens require no reset.
 
+## WebSocket compatibility
+
+Bazel runs `internal/haws/generate.py` against the pinned Home Assistant package
+to generate Go requests for access-token authentication and every command used
+by the controller. The generator reads HA's private decorator metadata. When
+upgrading HA, check the generator and the wire-format test together. Optional
+fields use pointers to distinguish omission from false, zero or an empty list.
+Core updates expose only managed options. The nested HTTP document stays a map
+so existing settings survive replacement.
+
 Run `bbr test //cluster/providers/homeassistant/...` for reconciliation, bootstrap,
 repair and adoption tests. The API registration and ProviderConfig scaffolding
 are adapted from Ducktape's Attic provider and Crossplane's provider template (Apache 2.0).

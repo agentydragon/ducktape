@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1"
+	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/internal/haws"
 )
 
 type connector[M resource.ModernManaged] struct {
@@ -289,7 +290,7 @@ func (e *external) planHTTP(ctx context.Context, h *v1alpha1.HTTPSettings, obs *
 		Stable, Pending object
 		Active          string `json:"active_config_type"`
 	}
-	if err := e.owner.command(ctx, "http/config", nil, &current); err != nil {
+	if err := e.owner.command(ctx, haws.GetHTTPConfig{}, &current); err != nil {
 		return err
 	}
 	if current.Stable == nil {
@@ -309,44 +310,56 @@ func (e *external) planHTTP(ctx context.Context, h *v1alpha1.HTTPSettings, obs *
 		if current.Active != "pending" {
 			return errors.New("waiting for HA to activate pending HTTP configuration")
 		}
-		e.plan(obs, "http/promote", func(ctx context.Context) error { return e.owner.command(ctx, "http/config/promote", nil, nil) })
+		e.plan(obs, "http/promote", func(ctx context.Context) error { return e.owner.command(ctx, haws.PromoteHTTP{}, nil) })
 	} else if !matches(current.Stable, wanted) {
 		// HA replaces the entire HTTP document. Preserve unmanaged fields.
 		e.plan(obs, "http/configure", func(ctx context.Context) error {
-			return e.owner.command(ctx, "http/config/configure", object{"config": config}, nil)
+			return e.owner.command(ctx, haws.ConfigureHTTP{Config: config}, nil)
 		})
 	}
 	return nil
 }
 
+func differs[T comparable](current, wanted *T) bool {
+	return wanted != nil && (current == nil || *current != *wanted)
+}
+
+func coordinate(secret *corev1.Secret, key string, limit float64) (*float64, error) {
+	v, err := strconv.ParseFloat(string(secret.Data[key]), 64)
+	if err != nil || math.IsNaN(v) || math.Abs(v) > limit {
+		return nil, fmt.Errorf("invalid %s in location Secret", key)
+	}
+	return &v, nil
+}
+
 func (e *external) planCore(ctx context.Context, cr *v1alpha1.Installation) error {
 	p := cr.Spec.ForProvider
-	wanted := object{}
+	var wanted haws.UpdateCore
 	if p.TimeZone != "" {
-		wanted["time_zone"] = p.TimeZone
+		wanted.TimeZone = &p.TimeZone
 	}
 	if p.LocationSecret != "" {
 		secret := &corev1.Secret{}
 		if err := e.kube.Get(ctx, types.NamespacedName{Namespace: cr.Namespace, Name: p.LocationSecret}, secret); err != nil {
 			return err
 		}
-		for key, limit := range map[string]float64{"latitude": 90, "longitude": 180} {
-			v, err := strconv.ParseFloat(string(secret.Data[key]), 64)
-			if err != nil || math.IsNaN(v) || math.Abs(v) > limit {
-				return fmt.Errorf("invalid %s in location Secret", key)
-			}
-			wanted[key] = v
+		var err error
+		if wanted.Latitude, err = coordinate(secret, "latitude", 90); err != nil {
+			return err
+		}
+		if wanted.Longitude, err = coordinate(secret, "longitude", 180); err != nil {
+			return err
 		}
 	}
-	if len(wanted) == 0 {
+	if wanted == (haws.UpdateCore{}) {
 		return nil
 	}
-	var current object
-	if err := e.owner.command(ctx, "get_config", nil, &current); err != nil {
+	var current haws.UpdateCore
+	if err := e.owner.command(ctx, haws.GetConfig{}, &current); err != nil {
 		return err
 	}
-	if !matches(current, wanted) {
-		e.plan(&cr.Status.AtProvider, "core", func(ctx context.Context) error { return e.owner.command(ctx, "config/core/update", wanted, nil) })
+	if differs(current.TimeZone, wanted.TimeZone) || differs(current.Latitude, wanted.Latitude) || differs(current.Longitude, wanted.Longitude) {
+		e.plan(&cr.Status.AtProvider, "core", func(ctx context.Context) error { return e.owner.command(ctx, wanted, nil) })
 	}
 	return nil
 }

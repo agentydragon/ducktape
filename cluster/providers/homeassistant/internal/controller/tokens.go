@@ -142,7 +142,7 @@ func (e *external) validToken(ctx context.Context, token, id, clientName string)
 		return false, errors.New("token belongs to a different Home Assistant user")
 	}
 	var tokens []refreshToken
-	if err := s.command(ctx, "auth/refresh_tokens", nil, &tokens); err != nil {
+	if err := s.command(ctx, haws.ListRefreshTokens{}, &tokens); err != nil {
 		return false, err
 	}
 	for _, t := range tokens {
@@ -157,7 +157,7 @@ func (e *external) mint(ctx context.Context, t v1alpha1.LongLivedAccessTokenPara
 	holder := &e.owner
 	if t.UserRef != nil {
 		password := rand.Text()
-		if err := e.owner.command(ctx, "config/auth_provider/homeassistant/admin_change_password", object{"user_id": reader.ID, "password": password}, nil); err != nil {
+		if err := e.owner.command(ctx, haws.ChangePassword{UserID: reader.ID, Password: password}, nil); err != nil {
 			return err
 		}
 		holder = &session{base: e.owner.base, clientID: e.owner.clientID}
@@ -176,18 +176,18 @@ func (e *external) mint(ctx context.Context, t v1alpha1.LongLivedAccessTokenPara
 	// HA rejects duplicate client names. Only revoke this user's stale token
 	// for the exact managed client; preserve normal sessions and other clients.
 	var tokens []refreshToken
-	if err := holder.command(ctx, "auth/refresh_tokens", nil, &tokens); err != nil {
+	if err := holder.command(ctx, haws.ListRefreshTokens{}, &tokens); err != nil {
 		return err
 	}
 	for _, old := range tokens {
 		if old.Type == "long_lived_access_token" && old.ClientName == t.ClientName {
-			if err := holder.command(ctx, "auth/delete_refresh_token", object{"refresh_token_id": old.ID}, nil); err != nil {
+			if err := holder.command(ctx, haws.DeleteRefreshToken{RefreshTokenID: old.ID}, nil); err != nil {
 				return err
 			}
 		}
 	}
 	var value string
-	if err := holder.typedCommand(ctx, haws.CreateLongLivedAccessToken{ClientName: t.ClientName, Lifespan: 3650}, &value); err != nil {
+	if err := holder.command(ctx, haws.CreateLongLivedAccessToken{ClientName: t.ClientName, Lifespan: 3650}, &value); err != nil {
 		return err
 	}
 	if value == "" {

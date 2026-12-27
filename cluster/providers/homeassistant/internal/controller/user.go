@@ -61,7 +61,7 @@ func (e *external) loginOwner(ctx context.Context) (string, error) {
 
 func (e *external) reader(ctx context.Context, cr *v1alpha1.User) (account, error) {
 	var accounts []account
-	if err := e.owner.command(ctx, "config/auth/list", nil, &accounts); err != nil {
+	if err := e.owner.command(ctx, haws.ListUsers{}, &accounts); err != nil {
 		return account{}, err
 	}
 	return readerAccount(accounts, cr.Spec.ForProvider.Username, cr.Status.AtProvider.UserID)
@@ -95,7 +95,7 @@ func (e *userClient) Observe(ctx context.Context, cr *v1alpha1.User) (managed.Ex
 		e.apply = func(ctx context.Context) error { return e.createLogin(ctx, user.ID, cr.Spec.ForProvider.Username) }
 	} else if !user.confined() {
 		e.apply = func(ctx context.Context) error {
-			return e.owner.typedCommand(ctx, haws.UpdateUser{UserID: user.ID, GroupIDs: &[]string{readOnly}, LocalOnly: new(true)}, nil)
+			return e.owner.command(ctx, haws.UpdateUser{UserID: user.ID, GroupIDs: &[]string{readOnly}, LocalOnly: new(true)}, nil)
 		}
 	} else {
 		obs.ResourceUpToDate = true
@@ -105,13 +105,13 @@ func (e *userClient) Observe(ctx context.Context, cr *v1alpha1.User) (managed.Ex
 }
 
 func (e *userClient) createLogin(ctx context.Context, id, name string) error {
-	return e.owner.command(ctx, "config/auth_provider/homeassistant/create", object{"user_id": id, "username": name, "password": rand.Text()}, nil)
+	return e.owner.command(ctx, haws.CreateLogin{UserID: id, Username: name, Password: rand.Text()}, nil)
 }
 
 func (e *userClient) Create(ctx context.Context, cr *v1alpha1.User) (managed.ExternalCreation, error) {
 	var created struct{ User account }
 	username := cr.Spec.ForProvider.Username
-	err := e.owner.command(ctx, "config/auth/create", object{"name": username, "group_ids": []string{readOnly}, "local_only": true}, &created)
+	err := e.owner.command(ctx, haws.CreateUser{Name: username, GroupIDs: &[]string{readOnly}, LocalOnly: new(true)}, &created)
 	if err != nil {
 		return managed.ExternalCreation{}, err
 	}
