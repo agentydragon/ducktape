@@ -41,7 +41,7 @@ export function VirtualizedHistory({
   return (
     <History
       scopeId={threadId}
-      label="Thread history"
+      label="Session history"
       showJumpToLatest={running}
       earlier={{
         available: history.olderAvailable,

@@ -32,7 +32,7 @@ async def test_opening_wrapped_output_never_lays_out_an_oversized_preview(
     page = view.page
     await app.build(Scene.WRAPPED_OUTPUT_HISTORY)
     await app.mount_thread(IDLE_THREAD)
-    history = page.get_by_role("region", name="Thread history")
+    history = page.get_by_role("region", name="Session history")
     row = history.locator('[data-thread-anchor="2"]')
     control = row.get_by_role("button", name="Read report")
     await expect(control).to_be_visible()
@@ -114,7 +114,7 @@ async def test_expanded_command_stays_collapsible(
     await app.build(Scene.COLLAPSIBLE_COMMAND_HISTORY)
     await app.mount_thread(IDLE_THREAD)
     await expect(page.locator("html")).to_have_attribute("data-mantine-color-scheme", color_scheme)
-    history = page.get_by_role("region", name="Thread history", exact=True)
+    history = page.get_by_role("region", name="Session history", exact=True)
     # Visit the preceding content before composing this review scene. Rows that left the
     # virtual window while their text loaded retain estimates until they are visited again;
     # which responses arrived first otherwise changes the run's fractional content offset.
@@ -292,16 +292,16 @@ async def test_opening_a_call_and_its_output_keeps_it_collapsible_while_reading(
     page = view.page
     await app.build(Scene.COLLAPSIBLE_COMMAND_HISTORY if following else Scene.MID_THREAD_COMMAND_HISTORY)
     await app.mount_thread(IDLE_THREAD)
-    await expect(page.get_by_role("region", name="Thread history", exact=True)).to_have_attribute(
+    await expect(page.get_by_role("region", name="Session history", exact=True)).to_have_attribute(
         "data-layout-settled", "true"
     )
-    history = page.get_by_role("region", name="Thread history", exact=True)
+    history = page.get_by_role("region", name="Session history", exact=True)
     run = history.locator("[data-thread-anchor]").filter(has_text="3 tool calls")
     if following:
         await expect(history).to_have_attribute("data-scroll-mode", "following")
         await page.wait_for_function(
             """() => {
-                const area = document.querySelector('[aria-label="Thread history"]');
+                const area = document.querySelector('[aria-label="Session history"]');
                 return area.scrollHeight - area.clientHeight - area.scrollTop <= 2;
             }"""
         )

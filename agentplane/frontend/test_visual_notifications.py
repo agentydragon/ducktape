@@ -85,7 +85,9 @@ async def test_archived_thread_delivery_diagnostic(
         # Exercise both sides of the Thread's Environment status wiring with the same queued notice.
         await app.set_thread_archived(DELETED_SANDBOX_THREAD, True)
         await app.mount_thread(DELETED_SANDBOX_THREAD)
-        await expect(page.get_by_text("Thread archived. Showing retained thread history", exact=False)).to_be_visible()
+        await expect(
+            page.get_by_text("Session archived. Showing retained Session history", exact=False)
+        ).to_be_visible()
         notifications = page.get_by_role("button", name="Notifications", exact=True)
         if await notifications.is_visible():
             await notifications.click()

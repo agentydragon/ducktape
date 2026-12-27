@@ -7,11 +7,10 @@ import { ActionIcon, Button, Skeleton, Switch, Text, TextInput, Tooltip } from "
 import { useMutation } from "@tanstack/react-query";
 import type { EnvironmentDescriptor } from "../../controlplane/environments/api/environment_service_pb";
 import { IconArchive, IconArchiveOff, IconChevronDown, IconFingerprint, IconHistory, IconSearch } from "../ui/icons";
-import { type JSX, useId, useLayoutEffect, useRef, useState } from "react";
+import { type JSX, useId, useState } from "react";
 import { Link, useLocation, useMatch, useNavigate } from "react-router";
 
 import { type ThreadView, archiveThread } from "./client";
-import { attachedID, attachments, currentAttachment, pendingThread, threadPath } from "./authored_client";
 import { type Live } from "../transport/live";
 import { useMutationProgress } from "../transport/query";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
@@ -126,7 +125,7 @@ function ThreadRow({
       className={className}
       role="button"
       tabIndex={0}
-      title={historical ? "Historical Thread — read only" : readonly ? "Sandbox deleted — read only" : undefined}
+      title={historical ? "Historical transcript — read only" : readonly ? "Sandbox deleted — read only" : undefined}
       onClick={() => onOpen(thread)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -283,10 +282,8 @@ export function ThreadList({
 }): JSX.Element {
   const navigate = useNavigate();
   const location = useLocation();
-  const opening = useRef<AbortController | null>(null);
-  useLayoutEffect(() => () => opening.current?.abort(), [location]);
-  const threadRoute = useMatch("/threads/:threadId");
-  const authoredRoute = useMatch("/t/:id");
+  const threadRoute = useMatch("/sessions/:threadId");
+  const authoredRoute = useMatch("/threads/:id");
   const sandboxRoute = useMatch("/sandboxes/:name");
   const live = useRequiredThreadsLive();
   const sandboxesLive = useRequiredSandboxesLive();
@@ -318,24 +315,9 @@ export function ThreadList({
     if (updated) setHistoricalArchived(updated.sessionId, updated.archived);
   }
 
-  async function openThread(thread: ThreadView): Promise<void> {
+  function openSession(thread: ThreadView): void {
     onNavigate();
-    opening.current?.abort();
-    opening.current = new AbortController();
-    const { signal } = opening.current;
-    const session = thread.metadata.threadId;
-    let id = sessionStorage.getItem(pendingThread(session));
-    if (!id && !thread.historical) {
-      try {
-        const item = currentAttachment(
-          await attachments(session, AbortSignal.any([signal, AbortSignal.timeout(5000)]))
-        );
-        if (item) id = attachedID(item) ?? null;
-      } catch {
-        // The transcript remains available when Dispatcher can't list subscriptions.
-      }
-    }
-    if (!signal.aborted) void navigate(id ? threadPath(id, session) : `/threads/${encodeURIComponent(session)}`);
+    void navigate("/sessions/" + encodeURIComponent(thread.metadata.threadId));
   }
 
   const archiveFilter = (
@@ -347,7 +329,7 @@ export function ThreadList({
         onChange={(event) =>
           setListing({ ...listing, includeArchived: event.currentTarget.checked, limit: THREAD_PAGE })
         }
-        aria-label="Show archived threads"
+        aria-label="Show archived sessions"
       />
     </div>
   );
@@ -359,8 +341,8 @@ export function ThreadList({
           <TextInput
             className="agentplane-thread-list-search"
             size="xs"
-            placeholder="Search threads"
-            aria-label="Search threads"
+            placeholder="Search sessions"
+            aria-label="Search sessions"
             leftSection={<IconSearch />}
             value={searchInput}
             onChange={(event) => setSearchInput(event.currentTarget.value)}
@@ -370,7 +352,7 @@ export function ThreadList({
               size="input-xs"
               variant="subtle"
               color="gray"
-              aria-label="Thread filters"
+              aria-label="Session filters"
               aria-expanded={filtersExpanded}
               aria-controls={filtersId}
               onClick={() => setFiltersExpanded((expanded) => !expanded)}
@@ -383,7 +365,7 @@ export function ThreadList({
           (detailed ? (
             archiveFilter
           ) : (
-            <section id={filtersId} aria-label="Thread filters" hidden={!filtersExpanded}>
+            <section id={filtersId} aria-label="Session filters" hidden={!filtersExpanded}>
               {filtersExpanded && archiveFilter}
             </section>
           ))}
@@ -409,7 +391,7 @@ export function ThreadList({
         )}
         {data !== null && groups.length === 0 && (
           <Text c="dimmed" size="xs" px={4}>
-            {listing.search === null ? "No threads yet." : "No matching threads."}
+            {listing.search === null ? "No sessions yet." : "No matching sessions."}
           </Text>
         )}
         {groups.map((group) => (
@@ -423,7 +405,7 @@ export function ThreadList({
             detailed={detailed}
             notices={notices}
             onNavigate={onNavigate}
-            onOpen={(thread) => void openThread(thread)}
+            onOpen={openSession}
             setArchived={setArchived}
           />
         ))}
@@ -433,7 +415,7 @@ export function ThreadList({
             size="compact-xs"
             onClick={() => setListing({ ...listing, limit: listing.limit + THREAD_PAGE })}
           >
-            Show more threads
+            Show more sessions
           </Button>
         )}
       </div>

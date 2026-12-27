@@ -5,7 +5,7 @@ function startSwitchProbe() {
   let frame = 0;
   const resize = new ResizeObserver(() => sample());
   const measure = () => {
-    const history = document.querySelector('[aria-label="Thread history"]');
+    const history = document.querySelector('[aria-label="Session history"]');
     if (!history) return;
     const content = history.firstElementChild;
     const rows = [...history.querySelectorAll<HTMLElement>("[data-history-row-key]")].map((row) => {
@@ -32,7 +32,7 @@ function startSwitchProbe() {
     if (value) samples.push(value);
   }
   const attachTargets = () => {
-    const history = document.querySelector('[aria-label="Thread history"]');
+    const history = document.querySelector('[aria-label="Session history"]');
     if (!history) return;
     for (const target of [
       history,

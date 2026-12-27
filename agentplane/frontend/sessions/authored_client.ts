@@ -9,7 +9,7 @@ const threads = binaryClient(ThreadService, "/upstream/threads");
 
 export const pendingThread = (session: string): string => "agentplane:authored:pending:" + session;
 export const threadPath = (id: string, session: string): string =>
-  "/t/" + encodeURIComponent(id) + "?session=" + encodeURIComponent(session);
+  "/threads/" + encodeURIComponent(id) + "?session=" + encodeURIComponent(session);
 
 export async function setupThread(id: string, sessionId: string): Promise<void> {
   if (sessionStorage.getItem(pendingThread(sessionId)) !== id)

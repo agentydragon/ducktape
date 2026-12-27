@@ -726,7 +726,7 @@ it("links a detached Session instead of offering its retained store for deletion
       backingState: "Bound",
     }),
   ]);
-  expect(container.querySelector('a[href="/threads/detached"]')).not.toBeNull();
+  expect(container.querySelector('a[href="/sessions/detached"]')).not.toBeNull();
   expect(container.querySelector('button[aria-label="Delete volume store"]')).toBeNull();
 });
 

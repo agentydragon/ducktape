@@ -44,7 +44,7 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
 
     # Measure the exact same seven rows on a different Thread before seeding the target Thread.
     await app.mount_thread(UNNAMED_THREAD)
-    warmup_history = page.get_by_role("region", name="Thread history", exact=True)
+    warmup_history = page.get_by_role("region", name="Session history", exact=True)
     await expect(warmup_history.locator("[data-history-row-key]")).to_have_count(7)
     await expect(warmup_history).to_have_attribute("data-layout-settled", "true")
     await wait_for_stable(page)
@@ -67,9 +67,9 @@ async def test_switching_to_short_thread_keeps_history_compact(view: VisualPage,
         await app.remember_history_row_height(IDLE_THREAD, narrow_width, key, height)
 
     await app.mount_thread(RUNNING_THREAD)
-    thread_name = page.get_by_role("textbox", name="Thread name", exact=True)
+    thread_name = page.get_by_role("textbox", name="Session name", exact=True)
     await expect(thread_name).to_have_value("Running thread")
-    history = page.get_by_role("region", name="Thread history", exact=True)
+    history = page.get_by_role("region", name="Session history", exact=True)
     await expect(history).to_have_attribute("data-layout-settled", "true")
     probe = await page.evaluate_handle("() => window.startSwitchProbe()")
 
@@ -151,7 +151,7 @@ async def test_completed_rollout_overview(completed_rollout: VisualPage) -> None
 async def reported_rollout(view: VisualPage, app: AgentplaneFixture) -> VisualPage:
     await app.build(Scene.REPORTED_ROLLOUT)
     await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector("[aria-label='Thread history'][data-layout-settled='true']", state="attached")
+    await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     await view.check(context="fixture ready")
     return view
 
@@ -276,7 +276,7 @@ async def test_composer_drafts(view: VisualPage, app: AgentplaneFixture, viewpor
 async def test_composer_autosuspend_countdown(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.AUTOSUSPEND_COUNTDOWN)
     await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector("[aria-label='Thread history'][data-layout-settled='true']", state="attached")
+    await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     autosuspend = view.page.locator(
         ".agentplane-composer-autosuspend:visible, .agentplane-thread-tail-autosuspend:visible"
     )
@@ -295,11 +295,11 @@ async def test_composer_autosuspend_countdown(view: VisualPage, app: AgentplaneF
 async def test_composer_autosuspend_busy(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.AUTOSUSPEND_BUSY)
     await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector("[aria-label='Thread history'][data-layout-settled='true']", state="attached")
+    await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     hint = view.page.locator(".agentplane-composer-autosuspend:visible, .agentplane-thread-tail-autosuspend:visible")
     await expect(hint).to_have_text("Sandbox in active use by Session running a turn · Details")
     await expect(hint.get_by_role("link", name="Session running a turn")).to_have_attribute(
-        "href", f"#/threads/{RUNNING_THREAD}"
+        "href", f"#/sessions/{RUNNING_THREAD}"
     )
     await view.capture()
     await hint.get_by_role("button", name="Show autosuspend blockers").click()
@@ -315,7 +315,7 @@ async def test_composer_autosuspend_busy(view: VisualPage, app: AgentplaneFixtur
 async def test_composer_autosuspend_starting(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.AUTOSUSPEND_STARTING)
     await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector("[aria-label='Thread history'][data-layout-settled='true']", state="attached")
+    await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     hint = view.page.locator(".agentplane-composer-autosuspend:visible, .agentplane-thread-tail-autosuspend:visible")
     await expect(hint).to_have_text("Autosuspend waiting: Sandbox starting")
     await expect(view.page.get_by_text("Continue when the Sandbox is ready.", exact=True)).to_be_visible()
@@ -368,7 +368,7 @@ async def test_realistic_rollout_call(completed_rollout: VisualPage, expanded_ou
         await _focus(page, output)
         await output.get_by_role("button", name=re.compile("^Show all")).click()
         await expect(output).to_have_attribute("data-expanded", "true")
-        history = page.get_by_role("region", name="Thread history")
+        history = page.get_by_role("region", name="Session history")
         run_steps = page.locator(".transcript-steps").first
         run_anchor = await run_steps.evaluate("element => element.closest('[data-thread-anchor]').dataset.threadAnchor")
         run_card = history.locator(f'[data-thread-anchor="{run_anchor}"] > .ui-collapsible-card')
@@ -488,7 +488,7 @@ async def recovery_tools(view: VisualPage, app: AgentplaneFixture) -> VisualPage
     await expect(tools.locator(".ui-disclosure-summary[aria-expanded='false']")).to_have_count(0)
     # Expansion resizes virtual rows and can still restore the reading anchor.
     # Position the screenshot only after the history's own layout work finishes.
-    await expect(view.page.get_by_role("region", name="Thread history")).to_have_attribute(
+    await expect(view.page.get_by_role("region", name="Session history")).to_have_attribute(
         "data-layout-settled", "true"
     )
     # Fixture clicks must not select a hover state when the scene subsequently scrolls.
@@ -631,9 +631,9 @@ async def test_command_progress_semantics(view: VisualPage, app: AgentplaneFixtu
     effected = page.locator('[data-command-id="progress-effected"]')
     await expect(effected).to_contain_text("applied-model")
     await expect(effected.locator(".agentplane-command-check")).to_have_count(1)
-    history = page.get_by_role("region", name="Thread history")
+    history = page.get_by_role("region", name="Session history")
     for row in (model_row, effected):
-        assert await row.evaluate("node => !!node.closest('[aria-label=\"Thread history\"]')")
+        assert await row.evaluate("node => !!node.closest('[aria-label=\"Session history\"]')")
     assert await model_row.evaluate(
         "node => node.closest('[data-thread-anchor]').dataset.threadAnchor"
     ) < await effected.evaluate("node => node.closest('[data-thread-anchor]').dataset.threadAnchor")
@@ -725,11 +725,11 @@ async def test_dispatcher_queued_while_sandbox_wakes(
 async def test_thread_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.THREAD_WINDOW_WAITING)
     await app.mount_thread(RUNNING_THREAD)
-    waiting = view.page.get_by_role("status", name="Waiting for Thread", exact=True)
+    waiting = view.page.get_by_role("status", name="Waiting for Session", exact=True)
     # The wait starts on the frozen clock when the thread mounts; aging the outage after that ages the wait.
     await expect(waiting).to_be_attached()
     await app.age_outage(6000)
-    await expect(view.page.get_by_text(re.compile(r"^Waiting for Thread · \d+ s$"))).to_be_visible()
+    await expect(view.page.get_by_text(re.compile(r"^Waiting for Session · \d+ s$"))).to_be_visible()
     await view.capture()
 
 
@@ -739,7 +739,7 @@ async def test_history_sync_unavailable(view: VisualPage, app: AgentplaneFixture
     await app.age_outage(90000)
     await app.mount_thread(RUNNING_THREAD)
     kept = view.page.locator('.agentplane-last-seen[data-stale="true"]')
-    await expect(kept.get_by_role("region", name="Thread history")).to_be_visible()
+    await expect(kept.get_by_role("region", name="Session history")).to_be_visible()
     await expect(kept.get_by_text("Last seen", exact=False).first).to_be_visible()
     await view.capture()
     await app.set_flag(Flag.THREAD_SYNC_RECONNECTING, on=False)
@@ -775,7 +775,7 @@ async def test_dispatcher_workset(view: VisualPage, app: AgentplaneFixture) -> N
     unknown = view.page.locator('[data-command-id="5034baaf-0000-4000-8000-000000000001"]')
     cancelled = view.page.locator('[data-command-id="2e08b63a-0000-4000-8000-000000000003"]')
     await expect(queued).to_contain_text("Continue when the Sandbox is ready.")
-    history = view.page.get_by_role("region", name="Thread history")
+    history = view.page.get_by_role("region", name="Session history")
     await expect(history).to_have_count(0)
     await view.capture(name="pending_before_history")
     await app.set_flag(Flag.THREAD_SYNC_UNAVAILABLE, on=False)
@@ -868,7 +868,7 @@ async def _expect_delivery_gutter(row: Locator) -> None:
 async def test_outstanding_command_conversation(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.build(Scene.OUTSTANDING_COMMAND_CONVERSATION)
     await app.mount_thread(RUNNING_THREAD)
-    history = view.page.get_by_role("region", name="Thread history")
+    history = view.page.get_by_role("region", name="Session history")
     phase = view.page.locator('[data-command-id="4d396206-d814-4443-8978-000000000012"]')
     continuation = view.page.locator('[data-command-id="4d396206-d814-4443-8978-000000000003"]')
     model = view.page.locator('[data-command-id="4d396206-d814-4443-8978-000000000010"]')
@@ -1272,7 +1272,7 @@ async def test_reasoning_heading_sticks_at_history_bottom(view: VisualPage, app:
     await view.check(context="fixture ready")
     page = view.page
     reasoning = await _open_standalone_reasoning(page)
-    history = page.locator("[aria-label='Thread history']")
+    history = page.locator("[aria-label='Session history']")
     await expect(history).to_have_attribute("data-layout-settled", "true")
     await history.evaluate("element => { element.scrollTop = element.scrollHeight; }")
     await wait_for_stable(page)
@@ -1551,7 +1551,7 @@ async def test_open_tool_calls_and_output_session_shell_calls_open(shell_calls: 
     view = shell_calls
     page = view.page
     await _open_tool_run(page)
-    history = page.get_by_role("region", name="Thread history")
+    history = page.get_by_role("region", name="Session history")
     call = page.locator(".transcript-step-details").filter(has_text="step 16")
     output_control = call.locator(".agentplane-output-disclosure .ui-disclosure-summary[aria-expanded='true']")
     output = call.locator(".agentplane-output-disclosure .ui-code-block")
@@ -1671,7 +1671,7 @@ async def test_expanded_shell_output_sticks_while_scrolling(shell_calls: VisualP
     await expect(page.locator(".ui-clamped-block[data-label='Arguments']").first).to_be_attached()
     await expect(page.locator(".ui-clamped-block[data-label='Output']").first).to_be_attached()
     await expect(page.locator(".transcript-step-details [aria-busy='true']")).to_have_count(0)
-    await expect(page.locator("[aria-label='Thread history'][data-layout-settled='true']")).to_be_attached()
+    await expect(page.locator("[aria-label='Session history'][data-layout-settled='true']")).to_be_attached()
     controls = page.locator(".ui-clamped-block button[aria-expanded='false']")
     count = await controls.count()
     assert count > 0, "long command/output had no expansion controls"
@@ -1679,8 +1679,8 @@ async def test_expanded_shell_output_sticks_while_scrolling(shell_calls: VisualP
         await controls.first.click()
         await wait_for_stable(page)
     await expect(controls).to_have_count(0)
-    await expect(page.locator("[aria-label='Thread history'][data-layout-settled='true']")).to_be_attached()
-    await page.locator("[aria-label='Thread history']").evaluate(
+    await expect(page.locator("[aria-label='Session history'][data-layout-settled='true']")).to_be_attached()
+    await page.locator("[aria-label='Session history']").evaluate(
         "element => { element.scrollTop = element.scrollHeight; }"
     )
     await wait_for_stable(page)

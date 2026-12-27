@@ -265,7 +265,7 @@ class AgentplaneFixture:
         )
 
     async def mount_thread(self, thread_id: str) -> None:
-        await self.mount_app(f"/threads/{thread_id}")
+        await self.mount_app(f"/sessions/{thread_id}")
 
     async def mount_environment_identity(self, name: str | None, *, width: int) -> None:
         await self.page.evaluate(

@@ -110,7 +110,7 @@ async def test_a_growing_thread_stays_one_stream_and_scrolling_back_keeps_the_re
     await frames(page)
     assert not [request for request in requests if older_page_bound(request) is not None]
 
-    history = page.get_by_role("region", name="Thread history", exact=True)
+    history = page.get_by_role("region", name="Session history", exact=True)
     loading = history.get_by_role("status", name="Waiting for Earlier messages", exact=True)
     await history.hover()
     async with _holding_older_pages(page) as held:
@@ -190,7 +190,7 @@ async def test_a_thread_shorter_than_the_eager_load_shows_in_full_without_a_scro
     await open_without_saved_history(page)
     await expect(page.get_by_text("Window message 031", exact=False)).to_be_visible(timeout=30_000)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    history = page.get_by_role("region", name="Thread history", exact=True)
+    history = page.get_by_role("region", name="Session history", exact=True)
     await expect(history.get_by_role("status")).to_have_count(0)
     assert await history.evaluate("area => area.scrollHeight <= area.clientHeight")
     await page.screenshot(

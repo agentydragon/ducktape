@@ -46,7 +46,7 @@ function StorageSettings(): JSX.Element {
   return (
     <Stack gap="sm">
       <Group justify="space-between">
-        <Title order={3}>Thread history cache</Title>
+        <Title order={3}>Session history cache</Title>
         <Button size="xs" variant="default" loading={usage.isFetching} onClick={() => void usage.refetch()}>
           Refresh
         </Button>
@@ -58,7 +58,7 @@ function StorageSettings(): JSX.Element {
           {snapshot.cache === "error" ? (
             <Text role="alert">Could not read cache usage.</Text>
           ) : snapshot.cache === null ? (
-            <Text>This browser keeps thread history in memory only.</Text>
+            <Text>This browser keeps Session history in memory only.</Text>
           ) : (
             <div>
               <Text fw={600}>{bytes(snapshot.cache.bytes)} of saved history</Text>

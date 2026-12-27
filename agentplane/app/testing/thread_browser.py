@@ -419,7 +419,7 @@ def thread_browser_session(
                         navigation_started_at = time.monotonic()
                         record("navigation_start")
                         try:
-                            await page.goto(f"{ingress.url}/#/threads/{thread_id}")
+                            await page.goto(f"{ingress.url}/#/sessions/{thread_id}")
                         except BaseException as error:
                             record("navigation_failed", error)
                             raise

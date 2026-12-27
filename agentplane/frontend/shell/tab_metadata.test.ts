@@ -24,7 +24,7 @@ describe("browser tab titles", () => {
       `${THREAD_STATUS_MARKS.running.glyph} Review PR · Running — Agentplane`
     );
     expect(threadDocumentTitle(null, "12345678-0000", { kind: "unknown", tabLabel: "Unknown" })).toBe(
-      `${THREAD_STATUS_MARKS.unknown.glyph} Thread 12345678 · Unknown — Agentplane`
+      `${THREAD_STATUS_MARKS.unknown.glyph} Session 12345678 · Unknown — Agentplane`
     );
     expect(threadDocumentTitle("Old spike", "12345678-0000", { kind: "archived", tabLabel: "Archived" })).toBe(
       `${THREAD_STATUS_MARKS.archived.glyph} Old spike · Archived — Agentplane`
