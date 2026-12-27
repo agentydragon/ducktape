@@ -53,8 +53,8 @@ needs a rule for `for…of`. Array patterns and spread stop at custom iterators.
 limits from [lowering](../corejs/Lowering/FromESTree.lean): top-level `while` and `for…of` lower
 to CoreJS and have [execution tests](../model/corejs_ast_lowering_test.mjs).
 
-The footprint interpreter still duplicates transitions of the
-[evaluator](../corejs/Machine/Basic.lean). Try deriving footprints from evaluator operations. The
+Extend [step derivation](../cli/ALGORITHM.md#following-a-machine-step) to more effectful operations.
+For example, derive the store and result of a compound assignment together. The
 [existing preservation proofs](../corejs/Preserve/Keeps.lean) establish visibility and preservation;
 a footprint would also need reads, edits and a result on every agreeing state.
 
