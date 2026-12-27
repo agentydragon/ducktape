@@ -8,6 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
+	"google.golang.org/grpc/reflection"
+	v1 "google.golang.org/grpc/reflection/grpc_reflection_v1"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -24,18 +33,24 @@ import (
 )
 
 type recorder struct {
-	pb.ThreadServiceClient
+	pb.UnimplementedThreadServiceServer
 	keys []string
 }
 
-func (r *recorder) PostThreadMessage(_ context.Context, req *pb.PostThreadMessageRequest, _ ...grpc.CallOption) (*pb.PostThreadMessageResponse, error) {
+func (r *recorder) PostThreadMessage(_ context.Context, req *pb.PostThreadMessageRequest) (*pb.PostThreadMessageResponse, error) {
 	r.keys = append(r.keys, req.IdempotencyKey)
 	return &pb.PostThreadMessageResponse{Message: &pb.Message{Body: req.Body}}, nil
 }
 
+func connect(t *testing.T, b pb.ThreadServiceServer) *grpc.ClientConn {
+	s := grpc.NewServer()
+	pb.RegisterThreadServiceServer(s, b)
+	return grpcserver.ConnectInMemory(t, s)
+}
+
 func TestRetryAsOriginalCaller(t *testing.T) {
 	r := new(recorder)
-	executor, err := threads.NewExecutor(test.Peers{Threads: r}, test.Peers{Threads: new(recorder)}, time.Second)
+	executor, err := threads.NewExecutor(test.Peers{Threads: connect(t, r)}, test.Peers{Threads: connect(t, new(recorder))}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +90,10 @@ func (backend) PostThreadMessage(_ context.Context, req *pb.PostThreadMessageReq
 	return nil, status.Error(codes.Unavailable, "try again later")
 }
 
-func TestGeneratedActions(t *testing.T) {
+func TestReflectedActions(t *testing.T) {
 	server := grpc.NewServer(grpc.ChainUnaryInterceptor(actionstatus.Mark))
 	pb.RegisterThreadServiceServer(server, backend{})
-	client := pb.NewThreadServiceClient(grpcserver.ConnectInMemory(t, server))
+	client := grpcserver.ConnectInMemory(t, server)
 	ex, err := threads.NewExecutor(test.Peers{Threads: client}, test.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -155,19 +170,77 @@ func TestGeneratedActions(t *testing.T) {
 	}
 }
 
-type lostReply struct{ pb.ThreadServiceClient }
+type lostReply struct {
+	pb.UnimplementedThreadServiceServer
+}
 
-func (lostReply) PostThreadMessage(context.Context, *pb.PostThreadMessageRequest, ...grpc.CallOption) (*pb.PostThreadMessageResponse, error) {
+func (lostReply) PostThreadMessage(context.Context, *pb.PostThreadMessageRequest) (*pb.PostThreadMessageResponse, error) {
 	return nil, status.Error(codes.Unavailable, "connection lost")
 }
 
 func TestUnconfirmedWrite(t *testing.T) {
-	ex, err := threads.NewExecutor(test.Peers{Threads: lostReply{}}, test.Peers{}, time.Second)
+	ex, err := threads.NewExecutor(test.Peers{Threads: connect(t, lostReply{})}, test.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req := test.RequestForGroup("threads", "post_message", map[string]any{"thread_id": uuid.NewString(), "body": "hello", "idempotency_key": "k"})
 	if _, err := ex.Attempt(t.Context(), req); !errors.Is(err, worker.ErrOutcomeUnknown) {
 		t.Fatalf("unexpected outcome: %v", err)
+	}
+}
+
+func TestMethodAddedByPeer(t *testing.T) {
+	// Serve a renamed ReadThread that does not exist in the linked API.
+	api := pb.ThreadService_ServiceDesc
+	api.Methods = append([]grpc.MethodDesc(nil), api.Methods...)
+	for i, m := range api.Methods {
+		if m.MethodName == "ReadThread" {
+			api.Methods[i].MethodName = "FetchThread"
+		}
+	}
+	file := protodesc.ToFileDescriptorProto((&pb.ReadThreadRequest{}).ProtoReflect().Descriptor().ParentFile())
+	for _, m := range file.GetService()[0].GetMethod() {
+		if m.GetName() == "ReadThread" {
+			m.Name = proto.String("FetchThread")
+		}
+	}
+	fd, err := protodesc.NewFile(file, protoregistry.GlobalFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := new(protoregistry.Files)
+	if err := files.RegisterFile(fd); err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	server.RegisterService(&api, backend{})
+	v1.RegisterServerReflectionServer(server, reflection.NewServerV1(reflection.ServerOptions{Services: server, DescriptorResolver: files}))
+	conn := grpcserver.ConnectInMemory(t, server)
+	name := protoreflect.FullName(api.ServiceName)
+	remote, err := discovery.Service(t.Context(), conn, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peers := test.Peers{Threads: conn, Descriptors: map[protoreflect.FullName]protoreflect.ServiceDescriptor{name: remote}}
+	ex, err := threads.NewExecutor(peers, test.Peers{}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.NewString()
+	req := test.RequestForGroup("threads", "fetch_thread", map[string]any{"thread_id": id, "after_change": "0"})
+	out, err := ex.Attempt(t.Context(), req)
+	if err != nil || !strings.Contains(string(out.Result), id) {
+		t.Fatalf("server-only method: %s, %v", out.Result, err)
+	}
+	invalid := protodesc.ToFileDescriptorProto(remote.ParentFile())
+	opts := invalid.GetService()[0].GetMethod()[remote.Methods().ByName("FetchThread").Index()].GetOptions()
+	proto.SetExtension(opts, actionpb.E_Action, &actionpb.Action{Effect: actionpb.Action_EFFECT_READ})
+	badFile, err := protodesc.NewFile(invalid, protoregistry.GlobalFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peers.Descriptors[name] = badFile.Services().ByName(remote.Name())
+	if _, err := threads.NewExecutor(peers, test.Peers{}, time.Second); err == nil || !strings.Contains(err.Error(), "missing action.description") {
+		t.Fatalf("missing description: %v", err)
 	}
 }

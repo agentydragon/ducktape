@@ -183,7 +183,7 @@ func TestServiceProfileDispatchesBySessionWithoutEnvironment(t *testing.T) {
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	conn := grpcserver.ConnectInMemory(t, server)
 	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-		Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(conn),
+		Dispatcher: conn,
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +249,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 
 func TestExecutorOffersOnlySessionActions(t *testing.T) {
 	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-		Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(nil),
+		Dispatcher: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)

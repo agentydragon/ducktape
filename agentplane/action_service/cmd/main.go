@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -18,6 +19,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 
@@ -50,10 +54,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 
 	// Aliased: agentplane/net/listener is also `listener`.
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -294,6 +297,58 @@ func serviceExecutors(
 	})
 }
 
+// Discover once per startup, before publishing the immutable Action catalog.
+// Reflection uses the Action Service SVID. The connection cannot execute Actions;
+// invocation still selects and authenticates the request's admitted profile.
+func discoverAPIs(ctx context.Context, c config) map[protoreflect.FullName]protoreflect.ServiceDescriptor {
+	settings := c.settings
+	needs := c.delegatedPeerRequirements()
+	apis := map[*grpc.ServiceDesc]*actionconfig.ServicePeer{
+		&threadspb.ThreadService_ServiceDesc:               settings.GetThreadService(),
+		&dispatcherpb.SessionDispatcherService_ServiceDesc: settings.GetSessionDelegationDispatcher(),
+		&historypb.HistoryService_ServiceDesc:              settings.GetSessionDelegationHistory(),
+	}
+	if needs.Environment {
+		peer := settings.GetEnvironmentService()
+		if peer == nil {
+			peer = settings.GetSessionDelegationDispatcher()
+		}
+		apis[&environmentpb.EnvironmentService_ServiceDesc] = peer
+	}
+	found := make(map[protoreflect.FullName]protoreflect.ServiceDescriptor)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for api, peer := range apis {
+		if peer == nil {
+			continue
+		}
+		wg.Go(func() {
+			name := protoreflect.FullName(api.ServiceName)
+			svc, err := discoverAPI(ctx, peer, name)
+			if err != nil {
+				slog.WarnContext(ctx, "Reflection unavailable, using linked service descriptor", "service", name, "error", err)
+				return
+			}
+			mu.Lock()
+			found[name] = svc
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	return found
+}
+
+func discoverAPI(ctx context.Context, peer *actionconfig.ServicePeer, name protoreflect.FullName) (protoreflect.ServiceDescriptor, error) {
+	cc, err := dial(peer)
+	if err != nil {
+		return nil, err
+	}
+	defer cc.Close()
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout(peer))
+	defer cancel()
+	return discovery.Service(ctx, cc, name)
+}
+
 func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
 	return workloadgrpc.DialDelegated(p.GetTarget(), requestTimeout(p), peertls.ClientTLSFromConfig(p.GetTls()), workloadgrpc.ClientInterceptors{})
 }
@@ -515,7 +570,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial service-principal Environment Service: %w", err)
 		}
 		defer conn.Close()
-		profilePeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+		profilePeers.Environment = conn
 	}
 	if c.settings.GetSessionServiceDispatcher() != nil {
 		conn, err := dial(c.settings.GetSessionServiceDispatcher())
@@ -523,7 +578,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial service-principal Session Dispatcher: %w", err)
 		}
 		defer conn.Close()
-		profilePeers.Dispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
+		profilePeers.Dispatcher = conn
 	}
 	if c.settings.GetSessionServiceHistory() != nil {
 		conn, err := dial(c.settings.GetSessionServiceHistory())
@@ -531,7 +586,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial service-principal History Service: %w", err)
 		}
 		defer conn.Close()
-		profilePeers.History = historypb.NewHistoryServiceClient(conn)
+		profilePeers.History = conn
 	}
 	var callerPeers serviceexec.Peers
 	if c.settings.GetSessionDelegationDispatcher() != nil {
@@ -540,9 +595,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated Session Dispatcher: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.Dispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
+		callerPeers.Dispatcher = conn
 		if c.settings.GetEnvironmentService() == nil {
-			callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+			callerPeers.Environment = conn
 		}
 	}
 	if c.settings.GetEnvironmentService() != nil && c.delegatedPeerRequirements().Environment {
@@ -551,7 +606,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated Environment Service: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+		callerPeers.Environment = conn
 	}
 	if c.settings.GetSessionDelegationHistory() != nil {
 		conn, err := dialDelegated(c.settings.GetSessionDelegationHistory())
@@ -559,7 +614,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated History Service: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.History = historypb.NewHistoryServiceClient(conn)
+		callerPeers.History = conn
 	}
 	if peer := c.settings.GetThreadService(); peer != nil {
 		conn, err := dialDelegated(peer)
@@ -567,7 +622,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated Thread Service: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.Threads = threadspb.NewThreadServiceClient(conn)
+		callerPeers.Threads = conn
 	}
 	var visibility policies.ObserverVisibility
 	var hintClient readspb.GitHubHintsServiceClient
@@ -583,6 +638,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		hints = make(githubHints, 1)
 		callerPeers.Observations = readspb.NewGitHubObservationsServiceClient(conn)
 	}
+	callerPeers.Descriptors = discoverAPIs(ctx, c)
 	native, err := serviceExecutors(c.actionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
 	if err != nil {
 		return err

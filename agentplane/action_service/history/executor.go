@@ -3,9 +3,11 @@ package history
 import (
 	"context"
 	"encoding/json"
-	"maps"
+	"fmt"
 	"strconv"
 	"time"
+
+	"google.golang.org/grpc"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
@@ -26,23 +28,30 @@ type waitForTurnArgs struct {
 const waitAction = "wait_for_turn"
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
-	_, ok := bindings[action]
-	return serviceexec.ServicePeerRequirements{History: ok || action == waitAction}
+	return serviceexec.ServicePeerRequirements{History: true}
 }
 
 func NewExecutor(delegated, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error) {
+	bindings, err := serviceexec.Bindings(delegated.Descriptor(&historypb.HistoryService_ServiceDesc), "history")
+	if err != nil {
+		return nil, err
+	}
 	wait, err := catalog.NewServiceInput[waitForTurnArgs](budget, waitAction,
 		"Wait for the first completed turn after `after_cursor` in one exact Session retained History, for at most `wait_seconds`. History Service authorizes that Session for the selected authority. A reply with `completed` false reports `resume_after_cursor`; repeat with that cursor. A completed turn is a model-turn fact, not proof that the requested task was correct. This wait neither cancels nor replays work.",
 		"Wait for session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)})
 	if err != nil {
 		return nil, err
 	}
-	actions := maps.Clone(bindings)
-	actions[waitAction] = serviceexec.Binding[historypb.HistoryServiceClient]{
-		Definition: func(time.Duration) (catalog.ActionDefinition, error) { return wait.Definition(), nil },
-		Invoke:     waitForTurn,
+	if _, exists := bindings[waitAction]; exists {
+		return nil, fmt.Errorf("duplicate action %s", waitAction)
 	}
-	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, actions, func(p serviceexec.SelectedPeers) historypb.HistoryServiceClient { return p.History })
+	bindings[waitAction] = serviceexec.Binding{
+		Definition: func(time.Duration) (catalog.ActionDefinition, error) { return wait.Definition(), nil },
+		Invoke: func(ctx context.Context, conn grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
+			return waitForTurn(ctx, historypb.NewHistoryServiceClient(conn), raw)
+		},
+	}
+	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.SelectedPeers) grpc.ClientConnInterface { return p.History })
 }
 
 // TurnWait is one bounded History follow: whether a turn completed, which one, and the cursor to

@@ -11,6 +11,7 @@ go_library(
         "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
+        "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",

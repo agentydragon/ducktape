@@ -241,7 +241,11 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	methods[dispatcherpb.JournalAuthorizationService_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
-	methods[discovery.Method] = dispatcherRule
+	reflectionRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers([]string{peertls.ActionsURI})
+	if err != nil {
+		return err
+	}
+	methods[discovery.Method] = reflectionRule
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
