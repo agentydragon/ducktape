@@ -583,51 +583,58 @@ export function generatedHeritageSplit(seed) {
     const first = remaining.splice(index % options.length, 1)[0];
     return [first, ...Array.from({ length: count - 1 }, () => remaining.splice(random.int(remaining.length), 1)[0])];
   };
+  const namedRecords = (records) => records.map(([kind, syntax, observation]) => ({ kind, syntax, observation }));
   const block = (seed >>> 0) % 2 === 0;
   const constructor = block
     ? "constructor(value) { if (value > 0) { const offset = calibration; this.value = value + offset; } else { this.value = value; } }"
     : "constructor(value) { this.value = value; }";
-  const base = choose(
-    [
-      ["method", `baseRead() { return this.value + ${n}; }`, "sample.baseRead()"],
-      ["getter", "get baseValue() { return this.value + calibration; }", "sample.baseValue"],
-      ["accessor", `get value() { return this.saved; } set value(v) { this.saved = v + ${n}; }`, "sample.saved"],
-    ],
-    seed >>> 0,
-    1 + random.int(3)
-  );
-  const members = choose(
-    [
-      ["method", "read() { const old = this.value; return old + calibration; }", "sample.read()"],
-      ["getter", `get adjusted() { return this.value * ${n}; }`, "sample.adjusted"],
+  const base = namedRecords(
+    choose(
       [
-        "accessor",
-        "get savedValue() { return this.savedExtra; } set savedValue(v) { this.savedExtra = v * 2; }",
-        "sample.savedValue",
+        ["method", `baseRead() { return this.value + ${n}; }`, "sample.baseRead()"],
+        ["getter", "get baseValue() { return this.value + calibration; }", "sample.baseValue"],
+        ["accessor", `get value() { return this.saved; } set value(v) { this.saved = v + ${n}; }`, "sample.saved"],
       ],
-      ["static", `static label() { return ${JSON.stringify(`label-${n}`)}; }`, "Pivot.label()"],
-    ],
-    seed >>> 1,
-    1 + random.int(4)
+      seed >>> 0,
+      1 + random.int(3)
+    )
+  );
+  const members = namedRecords(
+    choose(
+      [
+        ["method", "read() { const old = this.value; return old + calibration; }", "sample.read()"],
+        ["getter", `get adjusted() { return this.value * ${n}; }`, "sample.adjusted"],
+        [
+          "accessor",
+          "get savedValue() { return this.savedExtra; } set savedValue(v) { this.savedExtra = v * 2; }",
+          "sample.savedValue",
+        ],
+        ["static", `static label() { return ${JSON.stringify(`label-${n}`)}; }`, "Pivot.label()"],
+      ],
+      seed >>> 1,
+      1 + random.int(4)
+    )
   );
   // Each distinct prefix item contributes an observation after the move.
-  const between = choose(
-    [
-      ["inert", "function readCalibration() { return calibration; }", "readCalibration()"],
-      ["allocation", "var savedBase = { ctor: Base };", "savedBase.ctor === Base"],
+  const between = namedRecords(
+    choose(
       [
-        "subclass",
-        `var Earlier = class extends Base { note() { return this.value - ${n}; } };`,
-        `new Earlier(${n + 1}).note()`,
+        ["inert", "function readCalibration() { return calibration; }", "readCalibration()"],
+        ["allocation", "var savedBase = { ctor: Base };", "savedBase.ctor === Base"],
+        [
+          "subclass",
+          `var Earlier = class extends Base { note() { return this.value - ${n}; } };`,
+          `new Earlier(${n + 1}).note()`,
+        ],
+        [
+          "subclass",
+          "var Sibling = class extends Base {};",
+          "Object.getPrototypeOf(Sibling.prototype) === Base.prototype",
+        ],
       ],
-      [
-        "subclass",
-        "var Sibling = class extends Base {};",
-        "Object.getPrototypeOf(Sibling.prototype) === Base.prototype",
-      ],
-    ],
-    seed >>> 0,
-    1 + random.int(4)
+      seed >>> 0,
+      1 + random.int(4)
+    )
   );
   const allocationKinds = ["object", "array", "closure", "class", "reference"];
   const allocations = choose(allocationKinds, seed >>> 0, 1 + ((seed >>> 0) % 4)).map((kind, i) => {
@@ -644,31 +651,31 @@ export function generatedHeritageSplit(seed) {
     return { kind, declaration: `${declaration} ${name} = ${initializer};`, observation };
   });
   const coverage = {
-    baseMembers: base.map(([kind]) => kind),
-    pivotMembers: members.map(([kind]) => kind),
-    prefix: between.map(([kind]) => kind),
+    baseMembers: base.map(({ kind }) => kind),
+    pivotMembers: members.map(({ kind }) => kind),
+    prefix: between.map(({ kind }) => kind),
     crossed: allocations.map(({ kind }) => kind),
     block: [block ? "block" : "straight"],
     width: [allocations.length],
   };
   const calibration = n + (block ? 2 : 0);
-  const setterOffset = base.some(([kind]) => kind === "accessor") ? n : 0;
+  const setterOffset = base.some(({ kind }) => kind === "accessor") ? n : 0;
   const constructedValue = n + 3 + (block ? calibration : 0) + setterOffset;
   const observedPrefix = [calibration, constructedValue, -n + setterOffset, true, true].join(" ");
   const mutations = ["static base", "superclass alias", "named pivot", "superclass write", "crossed assignment"];
   const render = (mutation) => {
     const setup = [`var calibration = ${n};`];
     if (block) setup.push("{ const offset = 2; calibration += offset; }");
-    const baseSyntax = base.map(([, syntax]) => syntax);
+    const baseSyntax = base.map(({ syntax }) => syntax);
     if (mutation === "static base") baseSyntax.push("static extra() { return 0; }");
     setup.push(`var Base = class { ${constructor} ${baseSyntax.join(" ")} };`);
     if (mutation === "superclass write") setup.push("Base = Base;");
-    setup.push(...between.map(([, source]) => source));
+    setup.push(...between.map(({ syntax }) => syntax));
     if (mutation === "superclass alias") setup.push("var Alias = Base;");
     const pivot = setup.length;
     const self = mutation === "named pivot" ? " NamedPivot" : "";
     const parent = mutation === "superclass alias" ? "Alias" : "Base";
-    const subclass = `var Pivot = class${self} extends ${parent} { ${members.map(([, syntax]) => syntax).join(" ")} };`;
+    const subclass = `var Pivot = class${self} extends ${parent} { ${members.map(({ syntax }) => syntax).join(" ")} };`;
     const crossed = allocations.map(({ declaration }) => declaration);
     if (mutation === "crossed assignment") crossed.push("var assigned;", `assigned = ${n};`);
     const observations = [
@@ -677,12 +684,11 @@ export function generatedHeritageSplit(seed) {
       `new Pivot(${-n}).value`,
       "Object.getPrototypeOf(Pivot) === Base",
       "Object.getPrototypeOf(Pivot.prototype) === Base.prototype",
-      ...[...base, ...members, ...between].map(([, , observation]) => observation),
-      ...allocations.map(({ observation }) => observation),
+      ...[...base, ...members, ...between, ...allocations].map(({ observation }) => observation),
     ];
     if (mutation === "crossed assignment") observations.push("assigned");
     const suffix = [`var sample = new Pivot(${n + 3});`];
-    if (members.some(([kind]) => kind === "accessor")) suffix.push(`sample.savedValue = ${n + 4};`);
+    if (members.some(({ kind }) => kind === "accessor")) suffix.push(`sample.savedValue = ${n + 4};`);
     suffix.push(`console.log(${observations.join(", ")});`);
     const crossedIds = crossed.map((_, i) => pivot + i + 1);
     return {
