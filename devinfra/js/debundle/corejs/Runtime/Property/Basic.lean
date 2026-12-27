@@ -557,10 +557,6 @@ def setFromResult (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) 
     M W Bool := do
   return (← ordinarySetOutcome call a receiver k v).toBool
 
-def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
-    M W Unit := do
-  (← ordinarySetOutcome call a receiver k v).requireSuccess
-
 def checkProxySetInvariant (found : Property) (shown value : Val) : Except Abort Bool :=
   match found with
   | .data current false _ false => sameValue value current

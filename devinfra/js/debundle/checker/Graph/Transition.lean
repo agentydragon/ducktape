@@ -16,7 +16,6 @@ public import CoreJS.Modules.EntryExports
 public import CoreJS.Modules.LinkedInput
 public import CoreJS.Modules.ModuleInput
 public import CoreJS.Modules.ModuleLocation
-import CoreJS.Frame.Heap.Reachability
 public import CoreJS.Opaque.StandIn
 public import Checker.Graph.Input
 public import ESTree.Units

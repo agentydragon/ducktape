@@ -564,9 +564,6 @@ integer view are not, so callers handle a nonempty view first. -/
 def Obj.testIntegrity (level : IntegrityLevel) (o : Obj) : Bool :=
   !o.extensible && o.props.all fun (_, p) => p.meets level
 
-def Obj.propertySnapshot (o : Obj) : Option ProxySlots × List (PropertyKey × Property) :=
-  (o.proxy, o.props)
-
 /-- Replace the cursor of a Map value iterator. Any other object is unchanged. -/
 def Obj.withMapValueCursor (cursor : MapValueCursor) (o : Obj) : Obj :=
   match o.kind with

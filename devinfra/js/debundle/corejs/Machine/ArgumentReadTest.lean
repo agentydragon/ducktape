@@ -1,7 +1,7 @@
 module
 
-import CoreJS.Machine.ArgumentRead
-import CoreJS.Frame.Heap.Graph
+import CoreJS.Machine.Basic
+import CoreJS.Heap.Graph
 
 open CoreJS
 

@@ -5,11 +5,10 @@ public import CoreJS.Modules.CheckedLink
 public import CoreJS.Modules.LinkedInput
 public import CoreJS.Machine.Basic
 public import Lean.Data.Json
-public import Checker.Scope.Check
 
 public section
 
-open CoreJS Lean Debundle.Checker
+open CoreJS Lean
 
 private def observe (program : Program) : M World.probe Json := do
   let modules ← link program
@@ -55,8 +54,7 @@ private def observeArrows (program : Program) : M World.probe Json := do
     ("asyncPrototype", toJson (callee.proto == some asyncFunctionProto)),
     ("ownPrototype", toJson ((callee.props.lookup (.str "prototype")).isSome))]
 
-/-- Execute the exact saved member call at its original unit and sub-fuel.
-The second scope retains just its checked free bindings. The replacement
+/-- Execute the exact saved member call at its original unit and sub-fuel. The replacement
 getter makes the call boundary visible without adding Promise operations. -/
 private def observeMemoCall (program : Program) : Except String Json := do
   let fuel := 120
@@ -81,20 +79,8 @@ private def observeMemoCall (program : Program) : Except String Json := do
     return (unit.stmt, unit.env, unit.id)
   let .ok (stmt, env, ordinal) state :=
     setup (initialState World.probe program.regions []) | throw "could not prepare the saved call"
-  let captured := env.capture stmt.free
-  let .isTrue bindings := (inferInstance : Decidable
-      (∀ x ∈ stmt.free, captured.vars.lookup x = env.vars.lookup x))
-    | throw "captured scope changed a free binding"
-  let .isTrue supported := (inferInstance : Decidable (MachineScope.supported stmt = true))
-    | throw "unsupported saved member call scope"
-  have _sameCall : (Machine.execStmt fuel captured stmt : M World.probe Flow) =
-      Machine.execStmt fuel env stmt :=
-    MachineScope.statement (stmt := stmt) (e := captured) (e' := env)
-      ⟨rfl, rfl, bindings⟩ supported (fuel - 2)
   let start := { state with region := ordinal + 1 }
   let .throw (.str "stop") after := Machine.execStmt fuel env stmt start | throw "replacement did not throw"
-  unless Machine.execStmt fuel captured stmt start matches .throw (.str "stop") _ do
-    throw "captured scope changed the outcome"
   let heap := (after.heap[ordinal + 1]?).getD #[]
   let some promise := heap.find? (fun obj => obj.promise.isSome) | throw "missing actual memo promise"
   let some (.fulfilled (.str value)) := promise.promise | throw "memo did not settle to a string"

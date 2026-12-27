@@ -213,29 +213,10 @@ def getNonProxyObj (a : Addr) : M W Obj := fun s =>
     if o.proxy.isSome then unknown "unsupported Proxy internal method" s else .ok o s
   | none => .unknown (.model "model: no object at the address") s
 
-theorem getNonProxyObj_ok {a : Addr} {s t : State W} {o : Obj}
-    (h : getNonProxyObj a s = .ok o t) : s.objAt a = some o ∧ o.proxy = none ∧ t = s := by
-  cases hobj : s.objAt a with
-  | none => simp [getNonProxyObj, hobj] at h
-  | some actual =>
-    cases hproxy : actual.proxy with
-    | none =>
-      simp [getNonProxyObj, hobj, hproxy] at h
-      obtain ⟨rfl, rfl⟩ := h
-      exact ⟨rfl, hproxy, rfl⟩
-    | some proxy => simp [getNonProxyObj, hobj, hproxy, unknown] at h
-
 def alloc (o : Obj) : M W Addr := fun s =>
   match s.heap[s.region]? with
   | some objs => .ok ⟨s.region, objs.size⟩ { s with heap := s.heap.set! s.region (objs.push o) }
   | none => .unknown (.model "model: no such region") s
-
-theorem alloc_region {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
-    a.region = s.region := by
-  unfold alloc at h
-  split at h
-  · cases h; rfl
-  · cases h
 
 theorem alloc_objAt {s t : State W} {o : Obj} {a : Addr} (h : alloc o s = .ok a t) :
     t.objAt a = some o := by

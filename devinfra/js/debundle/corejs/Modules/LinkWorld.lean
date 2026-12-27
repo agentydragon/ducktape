@@ -166,14 +166,6 @@ theorem wi_enterFactory (w : World) (name : DisplayName) (self : Bool) (params :
   intro inner
   exact (wi_functions w inner _).bind fun _ => wi_pure w inner
 
-/-- Creating a function in an initializer captures the same cells and
-allocates the same self binding and prototype in every initial world. -/
-theorem makeFunc_from_probe {s t : State World.probe} {env : Env} {f : Func} {v : Val}
-    {name : DisplayName} (made : makeFunc env f name s = .ok v t) (w : World) (d : Display) :
-    makeFunc env f name (linkState w d s) = .ok v (linkState w d t) := by
-  rw [wi_makeFunc (display := d) w env f name s, made]
-  rfl
-
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))
     (name : DisplayName) (length : Nat) (constructor : Bool) (proto : Addr) :
     WorldIndependent w display (makeOpaque code part cells name length constructor proto)
