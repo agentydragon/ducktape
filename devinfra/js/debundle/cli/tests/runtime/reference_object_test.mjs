@@ -74,10 +74,7 @@ check("marker", ambient, true);
 check("Object", "const Object = { is(){return false;} }; " + read, false);
 check("marker", "const marker = 1; let Object = 1; Object = 2; const result = Object;", 2);
 
-check("marker", "const marker = 1; const old = Object; Object = {}; const result = old === Object;", false, {
-  cause: "reference_world",
-  reason: "opaque code",
-});
+check("marker", "const marker = 1; const old = Object; Object = {}; const result = old === Object;", false);
 check("marker", "const marker = 1; Object.is = function(){return false;}; " + read, false);
 check("marker", "const marker = 1; const api = Object; api.is = () => false; " + read, false);
 // The callee is saved before the argument replaces it. Only the next call sees the replacement.

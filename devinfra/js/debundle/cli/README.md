@@ -412,7 +412,7 @@ The verdict is one JSON object on stdout.
   unit to original and readable names. `renames[]` reports the ordered renames derived from
   those member names. `checks[]` reports the checks for the resolved layout, and `guarantees[]` reports per-unit startup
   coverage when the selected mode runs a startup witness.
-- `warnings[]` names statements after which promises no longer hold, and unused host lines.
+- `warnings[]` names statements after which the checker cannot reuse entry answers, and unused host lines.
 
 A refusal has:
 

@@ -264,12 +264,16 @@ test("matching endpoint observations cannot hide a temporary write through a glo
     alias.Function = function Function() { return () => false; };
     export const result = Function("return true")();
     alias.Function = compile;
+    if (result !== false || Function !== compile) throw 1;
   `);
   const observed = await entryGraph(file, { observe: observeNodeVm });
   assert.deepEqual(observed.observations.deployment, vmProfile);
   assert.equal(observed.api.result, false);
-  const { reference } = move(file, vmProfile, 1).verdict;
-  assert.match(reference.reason, /written to a property of host value globalThis/);
+  const { entry, verdict } = move(file, vmProfile, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeNodeVm });
+  assert.deepEqual(installed.observations.deployment, vmProfile);
+  assert.equal(installed.api.result, observed.api.result);
 });
 
 test("other builtins, program functions and extra arguments have no source observation", () => {
@@ -1259,7 +1263,7 @@ test("restoring an aliased intrinsic cannot authorize a temporary same-named rep
   const { api, observations } = await entryGraph(file, { observe: observeVmIntrinsics });
   const profile = observations.deployment;
   assert.notEqual(api.source, profile.definePropertySource.source);
-  assert.match(move(file, profile, 1).verdict.reference.reason, /written to a property of host value %Object%/);
+  assert.equal(move(file, profile, 1).verdict.reference.reason, objectHandle);
 });
 
 // Only a fresh context may supply this observation. Check the actual
@@ -1555,13 +1559,15 @@ test("matching endpoint source strings cannot validate a changed create identity
     const current = owner.create;
     owner.create = saved;
     export const changed = current !== saved;
+    if (!changed || owner.create !== saved) throw 1;
   `);
   const { api, observations } = await entryGraph(file, { observe: observeCreate });
   assert.equal(api.changed, true);
-  assert.match(
-    move(file, observations.deployment, 1).verdict.reference.reason,
-    /written to a property of host value %Object%/
-  );
+  const { entry, verdict } = move(file, observations.deployment, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeCreate });
+  assert.deepEqual(installed.observations.deployment, observations.deployment);
+  assert.equal(installed.api.changed, api.changed);
 });
 
 function constructorProbe(name) {

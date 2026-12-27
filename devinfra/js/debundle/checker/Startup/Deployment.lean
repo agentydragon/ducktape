@@ -291,11 +291,12 @@ for optional observations come from the deployment. -/
 
 /-- Compare the promised observations with the Window before applying them.
 An incompatible initial answer refutes a promise. Agreement or missing evidence
-does not establish stability: the promise remains an explicit assumption. -/
+leaves the entry observation as an explicit assumption. -/
 def WindowDeployment.checkPromises (deployment : WindowDeployment) (facts : HostPremises) :
     Except String Unit := do
   let w := deployment.world
-  -- A promise is a stable read; an expando changes when written.
+  -- An expando already has its own storage. Do not overlay it with a
+  -- second data slot initialized by the same observation.
   let expando := fun owner key => deployment.startup.expandos.any fun e => e.owner == owner && e.key == key
   for (ref, _) in facts.refs do
     match ref with
