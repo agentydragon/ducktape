@@ -491,8 +491,9 @@ Health checks, journal storage and migrations each wait and go stale as § Waiti
 A reader's refusal applies only to the binding generation it observed. A condition for another
 generation keeps the binding "Not yet judged" until readers catch up. A current refusal or a
 missing or recreated selected PolicySet still shows "Refused". Binding views follow each ordered
-PolicySet reference by both name and UID; a same-named replacement does not inherit a binding, and
-missing or unpinned references contribute no effective sets or Kubernetes accounts.
+PolicySet reference by its UID, the only part PolicyService keeps, and label it with that set's name.
+A same-named replacement does not inherit a binding. A reference to a missing set shows its UID and
+contributes no effective sets or Kubernetes accounts.
 
 The Policies table displays the conditions delivered by the PolicyService binding watch.
 The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action

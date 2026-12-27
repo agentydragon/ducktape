@@ -4,7 +4,7 @@ import type { JSX } from "react";
 
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { useNow } from "../ui/time_ago";
-import { groupPolicySetReferences, hasVisibleEgressResolution, matchesPolicySetReference } from "./metadata";
+import { hasVisibleEgressResolution, policySetsByUid } from "./metadata";
 import { PolicySetBadge, type SetBinding } from "./set_badge";
 import { matchesPolicySetVersion } from "./state";
 
@@ -20,13 +20,9 @@ type EgressResolution =
 function bindingEgressResolution(binding: PolicyBinding, policySet: PolicySet): EgressResolution {
   const diagnostics = binding.egressDiagnostics;
   if (!diagnostics) return { kind: "unavailable" };
-  const invalid = diagnostics.invalidSets.find(
-    (entry) => entry.identity?.name === policySet.identity?.name && matchesPolicySetVersion(entry, policySet)
-  );
+  const invalid = diagnostics.invalidSets.find((entry) => matchesPolicySetVersion(entry, policySet));
   if (invalid) return { kind: "invalid", reason: invalid.reason };
-  const resolved = diagnostics.resolvedSets.find(
-    (entry) => entry.identity?.name === policySet.identity?.name && matchesPolicySetVersion(entry, policySet)
-  );
+  const resolved = diagnostics.resolvedSets.find((entry) => matchesPolicySetVersion(entry, policySet));
   return resolved ? { kind: "resolved", ruleIndices: [...resolved.ruleIndices] } : { kind: "unavailable" };
 }
 
@@ -67,8 +63,8 @@ export function EffectivePolicySets({
   sets: PolicySet[];
 }): JSX.Element {
   const now = useNow();
-  const byName = new Map(sets.map((set) => [set.identity?.name, set]));
-  const bindingsBySet = new Map<string, (SetBinding & { binding: PolicyBinding })[]>();
+  const setsByUid = policySetsByUid(sets);
+  const bindingsBySet = new Map<PolicySet, (SetBinding & { binding: PolicyBinding })[]>();
   for (const binding of bindings) {
     const name = binding.identity?.name;
     const spec = binding.spec;
@@ -76,16 +72,12 @@ export function EffectivePolicySets({
     const expiry = spec.expiresAt ? timestampDate(spec.expiresAt).getTime() : null;
     if (expiry !== null && expiry <= now) continue;
     const contributor = { name, expiry, binding, href: identityBindingsPath(identityName, name) };
-    const referencesByName = groupPolicySetReferences(spec.policySetRefs ?? []);
-    for (const [setName, reference] of referencesByName) {
-      if (
-        reference.conflicted ||
-        !matchesPolicySetReference({ name: setName, uid: reference.uid }, byName.get(setName))
-      )
-        continue;
-      const contributors = bindingsBySet.get(setName) ?? [];
+    for (const uid of new Set(spec.policySetRefs.map((reference) => reference.uid))) {
+      const policySet = setsByUid.get(uid);
+      if (!policySet) continue;
+      const contributors = bindingsBySet.get(policySet) ?? [];
       contributors.push(contributor);
-      bindingsBySet.set(setName, contributors);
+      bindingsBySet.set(policySet, contributors);
     }
   }
   if (bindingsBySet.size === 0) {
@@ -106,10 +98,9 @@ export function EffectivePolicySets({
       style={{ listStyle: "none" }}
     >
       {[...bindingsBySet]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, contributors]) => {
-          const policySet = byName.get(name);
-          if (!policySet) return null;
+        .sort(([a], [b]) => (a.identity?.name ?? "").localeCompare(b.identity?.name ?? ""))
+        .map(([policySet, contributors]) => {
+          const name = policySet.identity?.name ?? "";
           const resolution = aggregateEgressResolution(
             contributors.map(({ binding }) => binding),
             policySet

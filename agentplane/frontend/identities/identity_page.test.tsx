@@ -114,7 +114,7 @@ function binding(name: string, subject: string, ownerUid: string | null) {
     labels: ownerUid ? { [IDENTITY_UID_LABEL]: ownerUid } : {},
     spec: {
       subject: { identity: { name: subject, uid: ownerUid ?? `uid-${subject}` } },
-      policySetRefs: [{ name: "base", uid: "base-uid" }],
+      policySetRefs: [{ uid: "base-uid" }],
     },
   });
 }

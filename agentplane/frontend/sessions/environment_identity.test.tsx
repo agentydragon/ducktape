@@ -38,7 +38,7 @@ function binding(name: string, subject: string): PolicyBinding {
     subjectIdentityUid: `uid-${subject}`,
     spec: {
       subject: { identity: { name: subject, uid: `uid-${subject}` } },
-      policySetRefs: [{ name: "fake-base", uid: "fake-base-uid" }],
+      policySetRefs: [{ uid: "fake-base-uid" }],
     },
   });
 }
