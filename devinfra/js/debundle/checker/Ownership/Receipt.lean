@@ -45,31 +45,32 @@ def batch (steps : List Resolved.ChunkPlan) : Batch := Id.run do
       moves := moves.push (count, move)
   return ⟨count, moves.toList, ⟨List.range' 1 count, Resolved.ChunkPlan.layout steps⟩⟩
 
-structure History where
-  layoutDecisions : Option Json := none
-  accepted : Option Check := none
-  moves : List (Nat × Resolved.Move) := []
-  renames : List Resolved.Rename := []
-  rejected : Option Check := none
+/-- The layout check is independent of the final verdict: a rename, startup,
+or publication can fail after the checker accepts the layout. -/
+inductive Outcome where
+  | notChecked
+  | refused (batch : Batch)
+  | accepted (batch : Batch) (renames : List Resolved.Rename)
 
-def Batch.history (b : Batch) (renames : List Resolved.Rename := []) : History :=
-  { moves := b.moves, accepted := some b.check, renames }
-
-def History.fields (h : History) : List (String × Json) := Id.run do
-  let mut fields := h.layoutDecisions.toList.map fun decisions => ("layoutDecisions", decisions)
-  let inventory := Lean.toJson <| h.moves.map fun (id, move) =>
+private def Batch.inventory (b : Batch) : Json :=
+  Lean.toJson <| b.moves.map fun (id, move) =>
     move.toJson.setObjVal! "id" (Lean.toJson id)
-  if !h.moves.isEmpty then fields := fields ++ [("moves", inventory)]
-  if !h.renames.isEmpty then fields := fields ++ [("renames", Lean.toJson (h.renames.map (·.toJson)))]
-  if let some check := h.accepted then
-    let edits := (h.renames.zipIdx (check.ids.length + 1)).map fun (rename, n) =>
+
+private def Batch.moveFields (b : Batch) (inventory : Json) : List (String × Json) :=
+  if b.moves.isEmpty then [] else [("moves", inventory)]
+
+def Outcome.fields : Outcome → List (String × Json)
+  | .notChecked => []
+  | .refused b =>
+    let inventory := b.inventory
+    b.moveFields inventory ++ [("batchCheck", b.check.toJson), ("batchMoves", inventory)]
+  | .accepted b renames =>
+    let names := if renames.isEmpty then [] else [("renames", Lean.toJson (renames.map (·.toJson)))]
+    let edits := (renames.zipIdx (b.count + 1)).map fun (rename, n) =>
       let r := rename.operation
       checkJson n [n] <| Json.mkObj [("op", .str "rename"), ("module", .str r.module),
         ("binding", .str r.binding), ("to", .str r.to)]
-    fields := fields ++ [("checks", Lean.toJson (check.toJson :: edits))]
-  if let some check := h.rejected then
-    fields := fields ++ [("batchCheck", check.toJson), ("batchMoves", inventory)]
-  return fields
+    b.moveFields b.inventory ++ names ++ [("checks", Lean.toJson (b.check.toJson :: edits))]
 
 end Debundle.Checker.Receipt
 

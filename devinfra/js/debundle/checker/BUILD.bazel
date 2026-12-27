@@ -1498,6 +1498,7 @@ executable_test(
         ":ownership_claims",
         ":ownership_coverage",
         ":ownership_readback",
+        ":ownership_receipt",
         ":startup_checkpoint",
         ":startup_reference",
         "//devinfra/js/debundle/corejs:modules_constructed_output",

@@ -6,6 +6,7 @@ import Checker.Graph.Trace
 import Checker.Startup.Reference
 public import Checker.Ownership.Coverage
 import Checker.Ownership.Readback
+import Checker.Ownership.Receipt
 import Checker.Ownership.Claims
 import Checker.Ownership.Candidate
 import Hash.Sha256.Fast
@@ -125,6 +126,25 @@ private def claimDeclarations : IO Unit := do
     let .error why := Resolved.steps input [invalid] []
       | throw (IO.userError s!"accepted a claim on {name} at unit {i}")
     unless why.contains message do throw (IO.userError why)
+
+/-- An import-only row consumes a request ID, but no move position. -/
+private def refusedAfterImports : IO Unit := do
+  let (input, chunk, _) ← IO.ofExcept (resolve
+    "import './dep.mjs'; export function load() { return import('./main/loader.mjs'); }"
+    #[member "loader" "load" "load"])
+  let dep ← IO.ofExcept (NativeJS.resolveSource "export const x = 0;")
+  let input ← IO.ofExcept (input.push (← IO.ofExcept (GraphModule.fromAST "dep.mjs" dep.program)))
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
+  let steps := { moves := [], imports := ("dep.mjs", []) : ChunkPlan } :: steps
+  let .error why := execute initial [] steps | throw (IO.userError "moved a dynamic import onto its own target")
+  unless why.refusal.implicated == some [1] && why.refusal.reason.contains "requested by import()" do
+    throw (IO.userError why.refusal.reason)
+  let fields := (Receipt.Outcome.refused (Receipt.batch steps)).fields
+  let some moves := fields.lookup "batchMoves" | throw (IO.userError "missing refused moves")
+  let id ← IO.ofExcept (do (← moves.getArrVal? 0).getObjValAs? Nat "id")
+  unless id == 2 && (fields.lookup "checks").isNone do
+    throw (IO.userError "refusal lost the import row or reported an accepted check")
 
 private def controls : IO Unit := do
   let (input, chunk, _) ← IO.ofExcept (resolve "const a = 7; const b = 7; export const result = a + b;"
@@ -314,6 +334,7 @@ public def main : IO Unit := do
   Debundle.Checker.anonymousWitness
   Debundle.Checker.omissions
   Debundle.Checker.claimDeclarations
+  Debundle.Checker.refusedAfterImports
   Debundle.Checker.controls
   Debundle.Checker.renamedOwners
   Debundle.Checker.nested
