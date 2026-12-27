@@ -12,6 +12,7 @@ go_library(
         "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
     ],
     deps = [
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/access",
         "//agentplane/controlplane/environments/controlplane",
         "//agentplane/controlplane/session_dispatcher:config_go_proto",
@@ -21,6 +22,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/internal/environmentinventory",
         "//agentplane/controlplane/session_dispatcher/internal/store",
         "//agentplane/grpc/actionstatus",
+        "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
         "//agentplane/history_service/api:session_ingress_go_proto",

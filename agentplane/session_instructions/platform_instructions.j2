@@ -45,7 +45,7 @@ For help, use `agentplane guide PATH` as printed, or omit PATH for the index.
 
 - Choose a service or understand permissions: `/platform.md`
 - Use proxy credentials or diagnose refusals: `/egress/credentials.md`
-- Discover operations: `agentplane actions list` and `agentplane actions show GROUP/ACTION`
+- Discover operations: `agentplane actions list` and `agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`
 - Submit and track an Action: `/actions/action_lifecycle.md`. Recover a lost reply: `/actions/recovery.md`
 - When you start or take over a worker, run `agentplane notifications subscribe session WORKER_SESSION_ID`.
   Verify the result separately.

@@ -3,7 +3,6 @@ package actions
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -29,28 +28,6 @@ func actionEnumText(value string, prefix string) string {
 	return strings.ToLower(strings.TrimPrefix(value, prefix))
 }
 
-func groupLine(group *action_servicepb.ActionGroup) (string, error) {
-	status := strconv.Itoa(len(group.GetActions())) + " actions"
-	warnings := 0
-	for _, action := range group.GetActions() {
-		if action.GetInputSchemaValidation().GetStatus() == action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
-			warnings++
-		}
-	}
-	if warnings > 0 {
-		word := "warning"
-		if warnings != 1 {
-			word += "s"
-		}
-		status += fmt.Sprintf(" (%d schema %s)", warnings, word)
-	}
-	if !group.GetAvailable() {
-		status += " (unavailable)"
-	}
-	kind := actionEnumText(group.GetExecutorKind().String(), "EXECUTOR_KIND_")
-	return invocation.Fields(group.GetKey(), kind, status, group.GetTitle()), nil
-}
-
 func actionLine(action *action_servicepb.Action) (string, error) {
 	line := invocation.Fields(action.GetGroup()+"/"+action.GetName(), invocation.FirstLine(action.GetDescription()))
 	if action.GetProfileMode() == action_servicepb.ActionProfileMode_ACTION_PROFILE_MODE_PROFILED {
@@ -60,95 +37,6 @@ func actionLine(action *action_servicepb.Action) (string, error) {
 		line += "  [input schema not enforced]"
 	}
 	return line, nil
-}
-
-func actionDetail(action *action_servicepb.Action) (string, error) {
-	formatted, err := indented(action.GetInputSchema())
-	if err != nil {
-		return "", err
-	}
-	validation := action.GetInputSchemaValidation()
-	// A missing InputSchemaValidation means Agentplane could not inspect the schema.
-	status := "unknown"
-	if validation != nil {
-		status = actionEnumText(validation.GetStatus().String(), "INPUT_SCHEMA_VALIDATION_STATUS_")
-	}
-	if validation.GetDetail() != "" {
-		status += ": " + validation.GetDetail()
-	}
-	profileMode := actionEnumText(action.GetProfileMode().String(), "ACTION_PROFILE_MODE_")
-	profiles := "none (unprofiled; existing executor behavior)"
-	if len(action.GetAllowedProfileIds()) > 0 {
-		profiles = strings.Join(action.GetAllowedProfileIds(), ", ")
-	}
-	if id := action.GetDirectToolProfileId(); id != "" {
-		profiles += "\ndirect tool profile: " + id
-	}
-	return fmt.Sprintf("%s/%s\n%s\nprofile mode: %s\nallowed profiles: %s\ninput schema validation: %s\ninput schema:\n%s",
-		action.GetGroup(), action.GetName(), action.GetDescription(), profileMode, profiles, status, formatted), nil
-}
-
-func executionProfileLine(profile *action_servicepb.ExecutionProfile) (string, error) {
-	mode := actionEnumText(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")
-	return invocation.Fields(profile.GetId(), mode, invocation.FirstLine(profile.GetDescription())), nil
-}
-
-func executionProfileDetail(profile *action_servicepb.ExecutionProfile) (string, error) {
-	mode := actionEnumText(profile.GetMode().String(), "EXECUTION_PROFILE_MODE_")
-	return fmt.Sprintf("%s\nmode: %s\ndescription: %s", profile.GetId(), mode, profile.GetDescription()), nil
-}
-
-func policyText(policy *action_servicepb.CallerActionPolicy) (string, error) {
-	lines := []string{fmt.Sprintf("subject %s/%s  synced %t", policy.GetSubject().GetNamespace(), policy.GetSubject().GetName(), policy.GetSynced())}
-	for _, binding := range policy.GetBindings() {
-		var sets []string
-		for _, set := range binding.GetPolicySets() {
-			sets = append(sets, set.GetName())
-		}
-		line := invocation.Fields("binding "+binding.GetName(), "sets "+strings.Join(sets, ","))
-		if binding.GetExpiresAt() != nil {
-			if err := binding.GetExpiresAt().CheckValid(); err != nil {
-				return "", invocation.InvalidResponse("expires_at: %v", err)
-			}
-			line += "  expires " + binding.GetExpiresAt().AsTime().Format("2006-01-02T15:04:05.999999999Z07:00")
-		}
-		lines = append(lines, line)
-	}
-	for _, entry := range policy.GetAutoApproveIf() {
-		var actions []string
-		var policyType string
-		var groups []*action_servicepb.GroupActions
-		var executionProfileID *string
-		policyRule := entry.GetPolicy()
-		switch value := policyRule.GetKind().(type) {
-		case *action_servicepb.Policy_ExactActions:
-			policyType, groups = "exact_actions", value.ExactActions.GetActions()
-		case *action_servicepb.Policy_ArgumentSchema:
-			policyType, groups = "argument_schema", value.ArgumentSchema.GetActions()
-		case *action_servicepb.Policy_GithubRepository:
-			policyType, groups = "github_repository", value.GithubRepository.GetActions()
-		case *action_servicepb.Policy_GithubPublicRepository:
-			policyType, groups = "github_public_repository", value.GithubPublicRepository.GetActions()
-		case *action_servicepb.Policy_HomeAssistantEntityControl:
-			policyType, groups = "home_assistant_entity_control", value.HomeAssistantEntityControl.GetActions()
-		default:
-			return "", invocation.InvalidResponse("policy entry %q has no policy kind", entry.GetPolicySet())
-		}
-		if policyRule != nil {
-			executionProfileID = policyRule.ExecutionProfileId
-		}
-		for _, group := range groups {
-			for _, name := range group.GetNames() {
-				actions = append(actions, group.GetGroup()+"/"+name)
-			}
-		}
-		selector := "execution_profile_id: absent (matches unprofiled only)"
-		if executionProfileID != nil {
-			selector = "execution_profile_id: " + *executionProfileID
-		}
-		lines = append(lines, invocation.Fields(fmt.Sprintf("auto-approve %s#%d", entry.GetPolicySet(), entry.GetIndex()), policyType, strings.Join(actions, ","), selector))
-	}
-	return strings.Join(lines, "\n"), nil
 }
 
 func receiptLine(r *action_servicepb.ActionRequest) (string, error) {

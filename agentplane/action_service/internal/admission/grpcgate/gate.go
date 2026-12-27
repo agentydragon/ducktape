@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
@@ -69,6 +71,7 @@ const (
 )
 
 var methodPolicies = map[string]methodPolicy{
+	discovery.Method: methodServiceReaderAction,
 	action_servicepb.ActionService_WatchExecutionProfiles_FullMethodName:                      methodServiceReaderAction,
 	action_servicepb.ActionService_SubmitActionRequest_FullMethodName:                         methodAction,
 	action_servicepb.ActionService_ListActionRequests_FullMethodName:                          methodServiceReaderAction,

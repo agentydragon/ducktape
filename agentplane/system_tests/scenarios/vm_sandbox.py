@@ -104,8 +104,8 @@ async def vm_sandbox_turn(
     platform_turn = await model.run_shell(
         session.run,
         "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK && "
-        "agentplane session-dispatcher list --limit 1 >/dev/null && echo SESSIONS_GRPC_OK && "
-        "agentplane environments list --limit 1 >/dev/null && echo ENVIRONMENTS_GRPC_OK",
+        "agentplane rpc sessions ListSessions '{\"limit\":1}' >/dev/null && echo SESSIONS_GRPC_OK && "
+        "agentplane rpc environments ListEnvironments '{\"limit\":1}' >/dev/null && echo ENVIRONMENTS_GRPC_OK",
     )
     platform_output = platform_turn.tool_outputs[-1]
     assert "NOTIFICATIONS_GRPC_OK" in platform_output, platform_turn.transcript

@@ -93,7 +93,14 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
 
             def read(session: UUID) -> subprocess.CompletedProcess[str]:
                 return subprocess.run(
-                    [_CLI, "--json", "history", "read-session-events", str(session)],
+                    [
+                        _CLI,
+                        "--json",
+                        "rpc",
+                        "history",
+                        "ReadSessionEvents",
+                        json.dumps({"sessionId": str(session), "limit": 100}),
+                    ],
                     env={"AGENTPLANE_HISTORY_URL": f"http://{listener.host}:{listener.port}"},
                     capture_output=True,
                     text=True,

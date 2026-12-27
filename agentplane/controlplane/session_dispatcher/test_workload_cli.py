@@ -53,7 +53,6 @@ async def test_workload_session_binding(
         proc = await asyncio.create_subprocess_exec(
             binary,
             "--json",
-            "session-dispatcher",
             *args,
             env={"AGENTPLANE_SESSIONS_URL": sessions_url},
             stdout=asyncio.subprocess.PIPE,
@@ -76,6 +75,7 @@ async def test_workload_session_binding(
     )
     session_id = str(uuid4())
     create = (
+        "session-dispatcher",
         "create",
         session_id,
         "--sandbox-uid",
@@ -122,7 +122,7 @@ async def test_workload_session_binding(
 
     # A fresh creation is denied again, but replay returns the original receipt.
     other_id = str(uuid4())
-    denied = await cli("create", other_id, *create[2:], denied=True)
+    denied = await cli("session-dispatcher", "create", other_id, *create[3:], denied=True)
     assert denied["error"]["code"] == "PERMISSION_DENIED", denied
     recovered = await cli(*create)
     # An older spec with the resolved name matches the same receipt. A different name must still conflict.
@@ -132,7 +132,7 @@ async def test_workload_session_binding(
     spec.placement.environment_hosted.environment.name = "wrong-name"
     conflict = await cli(*create[:-1], MessageToJson(spec), denied=True)
     assert conflict["error"]["code"] == "ALREADY_EXISTS", conflict
-    listed = await cli("list")
+    listed = await cli("rpc", "sessions", "ListSessions", '{"limit":50}')
     assert not any(row["sessionId"] == other_id for row in listed["sessions"])
     (existing,) = [row for row in listed["sessions"] if row["sessionId"] == session_id]
     assert existing["identity"] == created["identity"]

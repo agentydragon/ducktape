@@ -7,15 +7,15 @@ The egress sidecar authenticates your Sandbox to this service with its runner ce
 not select an owner or grant access. The operator routes are not a workload API.
 
 Find operations with `agentplane actions list` and fetch the chosen Action's argument schema with
-`agentplane actions show GROUP/ACTION`. Check `agentplane actions policy` for your current
+`agentplane rpc actions GetAction '{"groupKey":"GROUP","actionKey":"ACTION"}'`. Check `agentplane rpc actions GetActionPolicy '{}'` for your current
 bindings, expiry, and exact argument constraints. A catalog entry alone grants nothing.
 `agentplane actions --help` lists every command. Use `agentplane guide /actions/index.md` or
 `get_guide(path="/actions/index.md")` for this page. Pass a workflow path below unchanged to either
 client. Read current Action descriptions and schemas with `get_action`.
 
-Execution-profile Actions show their accepted IDs in `agentplane actions show` or MCP `get_action`.
-Discover profiles with `agentplane actions profiles` or MCP `list_execution_profiles`, and inspect one
-with `agentplane actions profile ID` or MCP `get_execution_profile`. Submit a multi-profile Action
+Execution-profile Actions show their accepted IDs in `agentplane rpc actions GetAction` or MCP `get_action`.
+Discover profiles with `agentplane rpc actions ListExecutionProfiles '{}'` or MCP `list_execution_profiles`, and inspect one
+with `agentplane rpc actions GetExecutionProfile '{"profileId":"ID"}'` or MCP `get_execution_profile`. Submit a multi-profile Action
 with `--profile ID` or `request.execution_profile_id`. Auto-approval requires a rule matching that profile ID, Action and arguments.
 
 Session and Environment results reflect the selected principal. Follow pagination within that scope.

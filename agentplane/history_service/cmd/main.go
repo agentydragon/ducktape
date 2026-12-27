@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 
@@ -190,6 +192,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		RequestTimeout: c.requestTimeout(), WatchLease: c.watchLease(),
 	})
 	methods := auth.HealthMethods()
+	methods[discovery.Method] = auth.AnySubject(svids)
 	// A watch or follow carries no deadline of its own, so the request timeout bounds its admission.
 	historyMethods := rpc.Methods(svids)
 	if callers := c.settings.GetReaderServiceCallers(); len(callers) > 0 {
@@ -254,6 +257,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	migrationspb.RegisterMigrationServiceServer(server, migrationstatus.New(readDB, schemaVersions, migrations.Background,
 		c.settings.GetBackgroundMigrations(), ctx.Done()))
 	historypb.RegisterHistoryServiceServer(server, service)
+	if err := discovery.Register(server, &historypb.HistoryService_ServiceDesc); err != nil {
+		return err
+	}
 	healthServer := health.NewServer()
 	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
 	defer stopGate()

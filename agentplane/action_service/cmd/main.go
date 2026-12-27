@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
@@ -671,6 +673,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})
 	action_servicepb.RegisterActionServiceServer(grpcServer, actionAPI)
+	if err := discovery.Register(grpcServer, &action_servicepb.ActionService_ServiceDesc); err != nil {
+		return err
+	}
 	previews := rpc.IntegrationPreviews{
 		GitHub: make(map[string]rpc.GitHubPreviewProvider), Tana: make(map[string]rpc.TanaPreviewProvider),
 		GoogleCalendar: make(map[string]rpc.CalendarPreviewProvider),

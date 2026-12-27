@@ -47,8 +47,8 @@ func (a *commands) notificationsCommand() *cobra.Command {
 			a.subscribeRequestCommand(), a.subscribeSessionCommand(),
 			invocation.Group("github", "Subscribe to GitHub activity", "Follow pull requests, branches and commits.",
 				a.subscribePullRequestCommand(), a.subscribeBranchCommand(), a.subscribeCommitCommand())),
-		a.inboxCommand(), a.subscriptionsCommand(), a.subscriptionCommand(), a.renewCommand(), a.cancelSubscriptionCommand(),
-		a.sendCommand(), a.messageCommand())
+		a.subscriptionsCommand(), a.subscriptionCommand(), a.renewCommand(), a.cancelSubscriptionCommand(),
+		a.sendCommand())
 }
 
 func (a *commands) subscribeRequestCommand() *cobra.Command {

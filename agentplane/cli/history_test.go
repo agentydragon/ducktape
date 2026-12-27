@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc/codes"
@@ -32,14 +34,17 @@ func TestHistoryCommandsCallNativeRPCs(t *testing.T) {
 	fixture := &historyFixture{}
 	server := fixture.newServer()
 	historypb.RegisterHistoryServiceServer(server, fixture)
+	if err := discovery.Register(server, &historypb.HistoryService_ServiceDesc); err != nil {
+		t.Fatal(err)
+	}
 	address := grpcserver.Serve(t, server)
 	env := map[string]string{"AGENTPLANE_HISTORY_URL": "http://" + address}
-	code, stdout, stderr := invoke(env, "--json", "history", "get-session-summary", "owned")
-	summary := &historypb.SessionSummary{}
-	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), summary) != nil || summary.GetSessionId() != "owned" {
+	code, stdout, stderr := invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"owned"}`)
+	summary := &historypb.GetSessionSummaryResponse{}
+	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), summary) != nil || summary.GetSummary().GetSessionId() != "owned" {
 		t.Fatalf("summary: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	code, stdout, stderr = invoke(env, "--json", "history", "read-session-events", "owned", "--after", "5", "--limit", "10")
+	code, stdout, stderr = invoke(env, "--json", "rpc", "history", "ReadSessionEvents", `{"sessionId":"owned","afterCursor":"5","limit":10}`)
 	response := &historypb.ReadSessionEventsResponse{}
 	if code != 0 || stderr != "" || protojson.Unmarshal([]byte(stdout), response) != nil || response.GetLastCursor() != 17 || len(response.GetRemoved()) != 1 {
 		t.Fatalf("events: exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -51,7 +56,7 @@ func TestHistoryCommandsCallNativeRPCs(t *testing.T) {
 	if authorization := fixture.authorization(); len(authorization) != 0 {
 		t.Fatalf("unexpected bearer %v", authorization)
 	}
-	code, stdout, stderr = invoke(env, "--json", "history", "get-session-summary", "foreign")
+	code, stdout, stderr = invoke(env, "--json", "rpc", "history", "GetSessionSummary", `{"sessionId":"foreign"}`)
 	if code != 5 || stdout != "" || !strings.Contains(stderr, "NOT_FOUND") {
 		t.Fatalf("foreign summary: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}

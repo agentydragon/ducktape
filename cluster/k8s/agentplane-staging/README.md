@@ -79,8 +79,8 @@ From `environment-runtime` in a fresh disposable Pod Sandbox, run both read-only
 the Sandbox relay.
 
 ```bash
-agentplane session-dispatcher list --limit 1
-agentplane environments list --limit 1
+agentplane rpc sessions ListSessions '{"limit":50}' --limit 1
+agentplane rpc environments ListEnvironments '{"limit":50}' --limit 1
 ```
 
 ## Action policies

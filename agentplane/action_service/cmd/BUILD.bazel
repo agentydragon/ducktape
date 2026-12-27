@@ -39,6 +39,7 @@ go_library(
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/github_observer/api:reads_go_proto",
+        "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
         "//agentplane/history_service/api:history_service_go_proto",

@@ -48,11 +48,18 @@ async def a_command_box_presents_its_own_svid(
 
         async def read_action_policy() -> action_service_pb2.CallerActionPolicy:
             printed = await cluster.exec(
-                view.kubernetes_diagnostics.pod.name, CLI, "--json", "actions", "policy", container=_RUNNER_CONTAINER
+                view.kubernetes_diagnostics.pod.name,
+                CLI,
+                "--json",
+                "rpc",
+                "actions",
+                "GetActionPolicy",
+                "{}",
+                container=_RUNNER_CONTAINER,
             )
-            policy = action_service_pb2.CallerActionPolicy()
+            policy = action_service_pb2.GetActionPolicyResponse()
             json_format.Parse(one(line for line in printed.splitlines() if line.startswith("{")), policy)
-            return policy
+            return policy.action_policy
 
         await policy_objects.wait_for_effective_policy(
             read_action_policy, identity_name=caller, binding_sets={binding_name: {set_name}}
