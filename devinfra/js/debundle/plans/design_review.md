@@ -35,6 +35,12 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 ## B. CoreJS and ECMAScript
 
 - [ ] **B1. Intrinsics.** Give a built-in a typed identity and a realm object. Test that lookup, replacement and invocation see the same object before removing string dispatch.
+      `Val.host` holds a plain string for three kinds of value: an intrinsic (`%Object.create%`), an embedder object, and
+      the checker's own [symbol](../checker/Footprint/Symbol.lean) for an unknown value, whose name starts with a NUL
+      character. Code tells them apart by comparing or splitting the string:
+      [`intrinsicType?`](../corejs/Runtime/Operators.lean), [`hostCallWith`](../corejs/Runtime/Dispatch.lean) and
+      `symbolOf?`. A mistyped name compiles and falls through to a world call. Start by giving `Val.host` a type with
+      those three cases and [`IntrinsicIdentity`](../corejs/Value/IntrinsicName.lean) for the first.
 - [ ] **B3. Errors.** Extend [allocated error identities](../model/README.md#error-identities)
       to the remaining engine throws. Model live realm prototypes and host-defined
       messages via world observations by site and operand spelling. Test catch, mutation, rethrow,
