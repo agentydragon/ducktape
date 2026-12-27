@@ -298,7 +298,7 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
       return (← (← alloc? (regexpObject data)).then_ (g := fun w a => (give (.val (.obj a)) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .expr env (.cls name self ctor members) => do
-      return (← (← selfScope? env self name.spelling).bind (g := fun w env => (do
+      return (← (← selfScope? env self name.cell).bind (g := fun w env => (do
           let (proto, c, closed) ← Machine.baseClassStart env name ctor members
           pure (.members env proto c members, [.baseClassMembers env name self ctor members c closed]) : M w Next))
         fun env => do
@@ -306,7 +306,7 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
             (pure (.members env proto c members, [.baseClassMembers env name self ctor members c closed]) : M w Next))
             fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .expr env (.derived name self parent members ctor) => do
-      return (← (← selfScope? env self name.spelling).then_
+      return (← (← selfScope? env self name.cell).then_
         (g := fun w env => (pure (.expr env parent, [.derivedParent env name self members ctor]) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
     | .stmt env (.loop init test update body post) => do

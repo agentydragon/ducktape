@@ -388,7 +388,7 @@ def enterFunction? (f : Func) (closed : Env) (this : Val) (args : List Val) (new
     Run.branch
       (fun _ => do
         (← alloc? (s := s) (strictArgumentsObject args)).then_
-          (g := fun w a => (return [("arguments", { value := some (.obj a), mutable := true })] :
+          (g := fun w a => (return [((argumentsCell f).getD "arguments", { value := some (.obj a), mutable := true })] :
             M w (List (Name × Binding))))
           fun _ _ => blind_pure _)
       (fun _ => return .ret [])

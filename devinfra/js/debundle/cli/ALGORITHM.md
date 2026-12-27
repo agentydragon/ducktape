@@ -60,6 +60,16 @@ Both `b, a, start(a), c` and the original order reach `start(a)` with the same t
 though nobody knows what `start` does. Moving `c` ahead of `start(a)` is refused. If `start` throws, `c` is set in one
 program and not in the other.
 
+### Lexical cells
+
+[Lowering](../corejs/Lowering/Locals.lean) uses the original source unit and a canonical
+binder number for each nested binding. A parameter initializer that reads an outer variable
+therefore reaches that cell even when the function body declares a variable of the same name.
+The two halves of a derived constructor share these keys. Opaque calls still receive captured
+cells in the resolver's order. On readback, the staged syntax check compares the partition of
+identifier sites into binders; the independent CoreJS decode reconstructs the keys using the
+original unit ordinals.
+
 ### Loops
 
 The checker follows the loop's test, body and update in execution order. It copies the initializer's `let`

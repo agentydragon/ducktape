@@ -74,7 +74,7 @@ def dispatchConstruct (call : Call W) (construct : Val → Val → List Val → 
           let result ←
             match f.opaqueBody with
             | some (_, _, _, .refused reason) =>
-              unknown s!"deferred function {f.name}: {reason}"
+              unknown s!"deferred function {bindingSpelling f.name}: {reason}"
             | some (_, _, _, .suspended) =>
               unknown "model: a generator is not a constructor"
             | some (code, part, free, .world) =>

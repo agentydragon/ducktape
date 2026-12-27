@@ -357,9 +357,9 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     if exported then
       let .declaration d := ast | throw (.unclassified "expected a module declaration")
       let (bindings, s) ←
-        (FromESTree.linkedDeclaration imports declaring d profile located format.shared).mapError loweringRefusal
+        (FromESTree.linkedDeclaration origin imports declaring d profile located format.shared).mapError loweringRefusal
       return (s, bindings, sites.templates.toList)
-    return (← (FromESTree.linkedUnit imports declaring ast profile located format.shared).mapError loweringRefusal, [],
+    return (← (FromESTree.linkedUnit origin imports declaring ast profile located format.shared).mapError loweringRefusal, [],
         sites.templates.toList)
   let lowerConcrete := lowerConcrete' none
   let retain (loaderNames : Option (List Name)) := do
@@ -424,12 +424,12 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
         -- Concrete lowering resolves names statically, so it never sees the cells a
         -- direct `eval` reaches.
         checkOperationsDeclarationContext (.stmt j) "expression statement" located format.shared
-        return ((← (FromESTree.linkedUnit imports declaring ast profile located format.shared).mapError loweringRefusal),
+        return ((← (FromESTree.linkedUnit origin imports declaring ast profile located format.shared).mapError loweringRefusal),
           [], [])
       -- Lower concretely under the declaration context check; retain what doesn't lower.
       if sites.templates.isEmpty &&
           (checkOperationsDeclarationContext (.stmt j) "expression statement" none format.shared).toBool then
-        if let .ok stmt := FromESTree.linkedUnit imports declaring ast profile none format.shared then
+        if let .ok stmt := FromESTree.linkedUnit origin imports declaring ast profile none format.shared then
           return (stmt, [], [])
       return ← retain none
     let simpleControl := located.isNone && (match j with
@@ -464,7 +464,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       let (ast, sites) := numberSites origin format.scripts j
       let concrete : Except String Stmt :=
         if sites.templates.isEmpty then
-          (FromESTree.linkedUnit imports declaring ast profile located format.shared).mapError
+          (FromESTree.linkedUnit origin imports declaring ast profile located format.shared).mapError
             LoweringError.reason
         else .error "template sites"
       match concrete with
@@ -527,7 +527,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
     checkOperationsDeclarationContext node kind location format.shared
   let (ast, sites) := numberDefaultSites origin format.scripts d
   let (name, s) ←
-    (FromESTree.linkedDefaultExport imports declaring ast profile location format.shared).mapError loweringRefusal
+    (FromESTree.linkedDefaultExport origin imports declaring ast profile location format.shared).mapError loweringRefusal
   return (s, name, sites.templates.toList)
 
 /-- Lower one linked statement with the parser's callable and template
