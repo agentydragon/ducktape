@@ -642,11 +642,11 @@ them. Never recreate storage or replay a command to simulate rollback.
   makes orphaned storage recoverable by UID. Immutable reservations avoid a live writer
   handoff. Revisit offline attachment if retaining the same address through an upgrade
   becomes important.
-- **Environment-owned Workspace.** Defer automatic deletion. A future design would
-  need explicit ownership, behavior on failed creation and protection against deleting
-  a Volume that has since been reused. For independent v2 Workspaces only
-  `DeleteVolume` destroys the Volume. Legacy Environment-owned PVCs retain their
+- **Workspace lifetime.** Independent v2 Workspaces survive Environment deletion.
+  Only `DeleteVolume` destroys them. Legacy Environment-owned PVCs retain their
   existing deletion behavior.
+  TODO: Consider whether any use case warrants tying a Workspace's lifetime to
+  its Environment. No such option is planned.
 - **Open for review.** Decide initial image publication rules, numeric quotas and output
   retention and which interactive Executor
   operations merit first-class Actions. Compare explicit per-UID disposal grants with
