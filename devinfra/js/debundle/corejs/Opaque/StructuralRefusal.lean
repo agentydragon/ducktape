@@ -2,7 +2,6 @@ module
 
 public import CoreJS.Heap.Node
 public import CoreJS.HostContract.Promise
-public import CoreJS.Equivalence.LinkedScheduleDifference
 
 @[expose] public section
 
@@ -121,25 +120,22 @@ inductive StructuralRefusal where
   | unclassified (reason : String)
   | coded (code : StructuralRefusalCode) (reason : String)
   | region (witness : RegionWitness) (reason : String)
-  | linkedSchedule (difference : LinkedScheduleDifference) (reason : String)
   | concreteLowering (error : CoreJS.LoweringError)
   deriving Repr, Inhabited
 
 def StructuralRefusal.reason : StructuralRefusal → String
   | .unclassified reason | .coded _ reason => reason
   | .region _ reason => reason
-  | .linkedSchedule _ reason => reason
   | .concreteLowering error => error.reason
 
 def StructuralRefusal.loweringCause? : StructuralRefusal → Option CoreJS.LoweringRefusalCause
   | .concreteLowering error => error.cause?
-  | .unclassified _ | .coded _ _ | .region _ _ | .linkedSchedule _ _ => none
+  | .unclassified _ | .coded _ _ | .region _ _ => none
 
 def StructuralRefusal.mapReason (f : String → String) : StructuralRefusal → StructuralRefusal
   | .unclassified reason => .unclassified (f reason)
   | .coded code reason => .coded code (f reason)
   | .region witness reason => .region witness (f reason)
-  | .linkedSchedule difference reason => .linkedSchedule difference (f reason)
   | .concreteLowering error => .concreteLowering (error.mapReason f)
 
 end CoreJS.LinkedBehavior

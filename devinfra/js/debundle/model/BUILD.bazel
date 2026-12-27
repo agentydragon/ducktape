@@ -899,7 +899,6 @@ test_runner(
     src = "LinkedAsyncTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/checker:scope_check",
         "//devinfra/js/debundle/corejs:machine",
         "//devinfra/js/debundle/corejs:modules_checked_link",
         "//devinfra/js/debundle/corejs:modules_linked_input",

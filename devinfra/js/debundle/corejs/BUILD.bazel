@@ -216,85 +216,14 @@ executable_test(
 )
 
 lean_library(
-    name = "machine_compose",
-    srcs = ["Machine/Compose.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":machine"],
-)
-
-lean_proof_test(
-    name = "machine_compose_axioms_test",
-    modules = ["CoreJS.Machine.Compose"],
-    required_theorems = [
-        "CoreJS.Machine.Config.finished_cases",
-        "CoreJS.Machine.Config.finished?_under",
-        "CoreJS.Machine.step_noThrow",
-        "CoreJS.Machine.step_under",
-    ],
-    deps = [":machine_compose"],
-)
-
-lean_library(
-    name = "equivalence_linked_schedule_difference",
-    srcs = ["Equivalence/LinkedScheduleDifference.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":syntax"],
-)
-
-lean_library(
     name = "opaque_structural_refusal",
     srcs = ["Opaque/StructuralRefusal.lean"],
     import_prefix = "CoreJS",
     module_system = True,
     deps = [
-        ":equivalence_linked_schedule_difference",
         ":heap_node",
         ":host_contract_promise",
     ],
-)
-
-lean_library(
-    name = "equivalence_unit_agreement",
-    srcs = ["Equivalence/UnitAgreement.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":modules_program_link"],
-)
-
-lean_library(
-    name = "equivalence_scope_kernel",
-    srcs = ["Equivalence/ScopeKernel.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":equivalence_unit_agreement",
-        ":runtime_class_ops",
-        ":runtime_function_ops",
-    ],
-)
-
-lean_proof_test(
-    name = "scope_kernel_axioms_test",
-    modules = ["CoreJS.Equivalence.ScopeKernel"],
-    required_theorems = [
-        "CoreJS.M.bind_congr",
-        "CoreJS.copyBindings_congr",
-        "CoreJS.derivedCtorCode_agree",
-        "CoreJS.enterBlock_congr",
-        "CoreJS.getRef_agree",
-        "CoreJS.initClosures_agree",
-        "CoreJS.initVar_agree",
-        "CoreJS.makeClassMethod_agree",
-        "CoreJS.makeFunc_agree",
-        "CoreJS.makeSuperRef_names",
-        "CoreJS.opaqueCells_agree",
-        "CoreJS.putRef_agree",
-        "CoreJS.readVar_agree",
-        "CoreJS.writeVar_agree",
-    ],
-    deps = [":equivalence_scope_kernel"],
 )
 
 lean_library(
@@ -316,33 +245,6 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [":runtime_property_access"],
-)
-
-lean_library(
-    name = "machine_expression",
-    srcs = ["Machine/Expression.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":machine",
-        ":value_primitive_literal",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_expression_axioms_test",
-    modules = ["CoreJS.Machine.Expression"],
-    required_theorems = [
-        "CoreJS.Machine.Evaluates.assignMember",
-        "CoreJS.Machine.Evaluates.binary",
-        "CoreJS.Machine.Evaluates.binaryResult",
-        "CoreJS.Machine.Evaluates.member",
-        "CoreJS.Machine.Evaluates.named",
-        "CoreJS.Machine.Evaluates.operands",
-        "CoreJS.Machine.literalStep",
-        "CoreJS.Machine.resumeValue",
-    ],
-    deps = [":machine_expression"],
 )
 
 lean_library(
@@ -723,14 +625,6 @@ lean_library(
 )
 
 lean_library(
-    name = "value_primitive_literal",
-    srcs = ["Value/PrimitiveLiteral.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [":value_object_model"],
-)
-
-lean_library(
     name = "runtime_ecmascript_premises",
     srcs = ["Runtime/ECMAScript/Premises.lean"],
     import_prefix = "CoreJS",
@@ -872,9 +766,8 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [
-        ":equivalence_linked_schedule_difference",
         ":equivalence_syntax_match",
-        ":equivalence_unit_agreement",
+        ":modules_program_link",
     ],
 )
 
@@ -1013,38 +906,24 @@ executable_test(
     ],
 )
 
-lean_library(
-    name = "modules_ordered_links",
-    srcs = ["Modules/OrderedLinks.lean"],
-    import_prefix = "CoreJS",
-    module_system = True,
-    deps = [
-        ":equivalence_unit_agreement",
-        ":modules_link_world",
-        ":syntax_fragment",
-    ],
-)
-
 lean_proof_test(
-    name = "ordered_links_axioms_test",
+    name = "checked_links_axioms_test",
     modules = [
         "CoreJS.Modules.CheckedLink",
-        "CoreJS.Modules.OrderedLinks",
-        "CoreJS.Equivalence.UnitAgreement",
+        "CoreJS.Modules.LinkWorld",
         "CoreJS.Equivalence.UnitMatch",
     ],
     required_theorems = [
-        "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
         "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
         "CoreJS.LinkedBehavior.exportsMatch_from_checked",
         "CoreJS.LinkedBehavior.link_from_probe",
         "CoreJS.LinkedBehavior.sameUnits?",
-        "CoreJS.capture_agree",
         "CoreJS.inRegion_ok_state",
     ],
     deps = [
         ":equivalence_unit_match",
-        ":modules_ordered_links",
+        ":modules_checked_link",
+        ":modules_link_world",
     ],
 )
 
@@ -1053,7 +932,7 @@ lean_library(
     srcs = ["Equivalence/ScheduleLaws.lean"],
     import_prefix = "CoreJS",
     module_system = True,
-    deps = [":equivalence_unit_agreement"],
+    deps = [":modules_program_link"],
 )
 
 lean_library(
@@ -1074,7 +953,6 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.ScheduleLaws.filterIdle",
-        "CoreJS.ScheduleLaws.sameRows",
     ],
     deps = [
         ":equivalence_schedule_laws",
@@ -2538,8 +2416,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.inRegion_result",
         "CoreJS.inRegion_ok_state",
-        "CoreJS.initFunction_unhoisted",
-        "CoreJS.initFunctions_eq_indexed",
+        "CoreJS.unitsOf_eq_indexed",
     ],
     deps = [":modules_program_link"],
 )
@@ -3094,4 +2971,93 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     private_deps = [":machine"],
+)
+
+executable_test(
+    name = "equivalence_unit_match_test",
+    src = "Equivalence/UnitMatchTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":equivalence_unit_match",
+        ":machine_job",
+        ":modules_linked_input",
+        "//devinfra/js/debundle/estree:decode",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "machine_assign_test",
+    src = "Machine/AssignTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_job"],
+)
+
+executable_test(
+    name = "machine_binding_test",
+    src = "Machine/BindingTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_job"],
+)
+
+executable_test(
+    name = "machine_chain_test",
+    src = "Machine/ChainTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_job"],
+)
+
+executable_test(
+    name = "machine_global_read_test",
+    src = "Machine/GlobalReadTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":machine_job",
+        ":runtime_web_startup",
+    ],
+)
+
+executable_test(
+    name = "machine_invocation_test",
+    src = "Machine/InvocationTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_job"],
+)
+
+executable_test(
+    name = "machine_logic_test",
+    src = "Machine/LogicTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_job"],
+)
+
+executable_test(
+    name = "machine_loop_test",
+    src = "Machine/LoopTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_job"],
+)
+
+executable_test(
+    name = "machine_method_test",
+    src = "Machine/MethodTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_job"],
+)
+
+executable_test(
+    name = "machine_statements_test",
+    src = "Machine/StatementsTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":machine_job"],
 )

@@ -1,21 +1,19 @@
 module
 
-import Checker.Scope.Check
+import CoreJS.Machine.Job
 
 public section
 
-open CoreJS Debundle.Checker.MachineScope
+open CoreJS
 
 private def fn (params : List Name) (body : Stmt) : Expr :=
   .func (.mk (.fixed "") .normal false params [body])
 
--- Run exactly the expression covered by the supplied scope proof.
-private def run (a : Expr) (_ : Scoped a) : Res World.probe Machine.Ret :=
+private def run (a : Expr) : Res World.probe Machine.Ret :=
   Machine.run 128 (.expr ⟨[], .undef, none⟩ a, []) (initialState World.probe 1 [])
 
 private def expectThrow (a : Expr) (expected : Float) : IO Unit := do
-  let some ⟨proof⟩ := check a | throw <| IO.userError "scope checker rejected invocation"
-  let .throw (.num err) _ := run a proof | throw <| IO.userError "expected a numeric throw"
+  let .throw (.num err) _ := run a | throw <| IO.userError "expected a numeric throw"
   unless err == expected do throw <| IO.userError s!"expected {expected}, got {err}"
 
 private def savedConstructor : IO Unit := do
@@ -23,7 +21,6 @@ private def savedConstructor : IO Unit := do
   let rebind := Func.mk (.fixed "") .normal false [] [
     .expr (.assign (.var "C") (.num 0)), .ret (.num 7)]
   let expr := Expr.new (.var "C") [.get (.var "source") (.str "x")]
-  unless (check expr).isSome do throw <| IO.userError "scope checker rejected argument read"
   let program := Program.single [
     .decl .let_ "C" ctor,
     .decl .const "source" (.obj [.getter (.str "x") rebind]),
@@ -40,7 +37,6 @@ private def iteratorThrow : IO Unit := do
   let later := Expr.call (fn [] (.throw (.num 2))) []
   let callee := fn [] (.throw (.num 3))
   for expr in [Expr.call callee [source, later], .new callee [source, later]] do
-    unless (check expr).isSome do throw (IO.userError "scope checker rejected spread")
     let action : M World.probe Machine.Ret := do
       let xs ← alloc {proto := some objectProto, props := []}
       let env ← declare ⟨[], .undef, none⟩ [("xs", {value := some (.obj xs), mutable := false})]
@@ -58,8 +54,7 @@ def main : IO Unit := do
   let invoke := fn ["f"] (.ret (.call (.var "f") []))
   let callback := fn [] (.ret (.num 7))
   let call := Expr.call invoke [callback]
-  let some ⟨proof⟩ := check call | throw (IO.userError "scope checker rejected callback")
-  let .ok (.val (.num value)) _ := run call proof | throw (IO.userError "function argument")
+  let .ok (.val (.num value)) _ := run call | throw (IO.userError "function argument")
   unless value == 7 do throw (IO.userError "callback result")
 
   let first := Expr.call (fn [] (.throw (.num 1))) []
@@ -73,14 +68,10 @@ def main : IO Unit := do
   expectThrow (.new outer []) 3
   expectThrow (.new (.num 0) [second]) 2
   let invalid := Expr.new (.num 0) []
-  let some ⟨proof⟩ := check invalid | throw <| IO.userError "scope checker required a constructor"
-  let .throw (.error .type _) _ := run invalid proof
+  let .throw (.error .type _) _ := run invalid
     | throw <| IO.userError "expected TypeError for non-constructor"
   iteratorThrow
   let args := [Expr.num 1, .spreadArg (.arr []), .spreadArg (.arr [.num 2, .num 3]), .num 4]
   let last := fn ["a", "b", "c", "d"] (.throw (.var "d"))
   expectThrow (.call last args) 4
   expectThrow (.new last args) 4
-  let pause := Expr.prim .awaitValue [.var "xs"]
-  if (check (.new (.var "C") [.spreadArg pause])).isSome then
-    throw (IO.userError "accepted a pausing spread operand")

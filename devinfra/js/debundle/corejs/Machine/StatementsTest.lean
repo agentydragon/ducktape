@@ -1,50 +1,18 @@
 module
 
-import Checker.Scope.Check
-import CoreJS.Equivalence.UnitMatch
+import CoreJS.Machine.Job
 
-open CoreJS Debundle.Checker.MachineScope
+open CoreJS
 
 private def save (value : Expr) : Stmt := .expr (.assign (.var "result") value)
 
 private def expect (label : String) (stmt : Stmt) (expected : Float) : IO Unit := do
-  unless supported stmt do throw (IO.userError s!"{label}: scope check failed")
   let program := Program.single [
     .decl .let_ "result" (.num 0), .decl .const "err" (.num 10), stmt,
     .throw (.binary .add (.var "result") (.var "err"))]
   let .throw (.num actual) _ := Machine.runProgram World.probe [] 192 program
     | throw (IO.userError s!"{label}: expected numeric result")
   unless expected == actual do throw (IO.userError s!"{label}: got {actual}")
-
-private def checkOpaque : IO Unit := do
-  let decls := [("result", DeclKind.var)]
-  let funs : List OpaqueHoist := [("helper", 0, .ordinary false)]
-  let vars : List (Name × Addr) := [("result", ⟨1, 0⟩), ("helper", ⟨1, 1⟩), ("input", ⟨1, 2⟩)]
-  let env : Env := ⟨vars, .undef, none⟩
-  for action in [OpaqueRun.world, .closures [("result", 0, false)]] do
-    let stmt := Stmt.opaque 7 decls funs ["input", "missing"] action
-    unless supported stmt do throw (IO.userError "opaque statement failed scope check")
-    let agrees := fun name =>
-      let other := { env with vars := (name, ⟨1, 3⟩) :: vars }
-      (LinkedBehavior.sameUnits? [(0, stmt, env)] [(0, stmt, other)]).isSome
-    unless agrees "unrelated" do throw (IO.userError "unrelated binding blocked opaque scope")
-    for name in ["result", "helper", "input", "missing"] do
-      if agrees name then throw (IO.userError s!"opaque scope ignored changed binding: {name}")
-
-/-- The first await tick can retain an environment even when all free cells agree. -/
-private def checkPausedScope : IO Unit := do
-  let stmt := Stmt.expr (.prim (.await (.assign "dst")) [.var "src"])
-  let env : Env := ⟨[("src", ⟨0, 0⟩), ("dst", ⟨0, 1⟩), ("unused", ⟨0, 2⟩)], .undef, none⟩
-  let small := env.capture stmt.free
-  unless (LinkedBehavior.sameUnits? [(0, stmt, env)] [(0, stmt, small)]).isSome do
-    throw (IO.userError "fixture changed a free binding")
-  if supported stmt then throw (IO.userError "scope checker accepted a retained assignment environment")
-  let state := { initialState World.probe 1 [] with
-    cells := #[#[⟨some (.bool true), true⟩, ⟨some .undef, true⟩, ⟨some .undef, true⟩], #[]] }
-  for (current, unused) in [(env, some (⟨0, 2⟩ : Addr)), (small, none)] do
-    let .ok (.paused (.bool true) [.assignPut saved (.name "dst"), .exprStmt]) _ :=
-      Machine.run 1 (.stmt current stmt, []) state | throw (IO.userError "missing first-tick assignment frame")
-    unless saved.vars.lookup "unused" == unused do throw (IO.userError "wrong retained environment")
 
 /-- Each effect appends one digit to the same captured cell. -/
 private def record (digit : Expr) : Expr :=
@@ -67,7 +35,6 @@ private def checkGetter : IO Unit := do
   for (body, expected) in [([method []], (1235 : Float)), ([.throw (.num 4)], 145),
       ([method [.throw (.num 4)]], 12345)] do
     let stmt := protectedCall body
-    unless supported stmt do throw (IO.userError "guarded method call failed scope check")
     let .ok .normal final := Machine.execStmt 256 env stmt start
       | throw (IO.userError "guarded method call did not finish normally")
     let .ok (.num actual) _ := readCell cell final | throw (IO.userError "lost result cell")
@@ -76,7 +43,6 @@ private def checkGetter : IO Unit := do
 
   -- A refusal cuts off the argument, catch and finally. The getter already wrote 1.
   let refuse := protectedCall [.expr (.prim (.unresolvedImport "main" "../missing.mjs") [])]
-  unless supported refuse do throw (IO.userError "refusing getter failed scope check")
   let .unknown (.model _) stopped := Machine.execStmt 256 env refuse start
     | throw (IO.userError "a handler intercepted a model refusal")
   unless readCell cell stopped matches .ok (.num 1) _ do
@@ -85,7 +51,6 @@ private def checkGetter : IO Unit := do
   -- With an ordinary realm the same write succeeds and the method runs.
   let write := Stmt.expr (.assign (.member (.prim .getPrototypeOf [.obj []]) (.str "x")) (.num 1))
   let edit := protectedCall [write, method []]
-  unless supported edit do throw (IO.userError "writing getter failed scope check")
   let .ok .normal final := Machine.execStmt 256 env edit start
     | throw (IO.userError "unrestricted prototype write failed")
   unless readCell cell final matches .ok (.num 1235) _ do
@@ -109,12 +74,6 @@ private def checkReturn : IO Unit := do
 public def main : IO Unit := do
   checkGetter
   checkReturn
-  checkOpaque
-  checkPausedScope
-  let construct := Expr.new (.prim (.globalRef "RegExp") []) [.str "x", .str "g"]
-  unless supported (.tryCatch (.block [save construct]) none
-      (.block [save (.regexp ⟨"x", "g"⟩)])) do
-    throw (IO.userError "constructor with literal fallback")
   expect "normal skips catch" (.tryCatch (.block [save (.num 2)]) none
     (.block [save (.num 9)])) 12
   expect "unbound catch keeps prior effects" (.tryCatch
@@ -140,11 +99,5 @@ public def main : IO Unit := do
   expect "break crosses unrelated label" (.labelScope "outer" (.block [
     .labelScope "inner" (.tryFinally (.breakTo "outer") (save (.num 6))), save (.num 7)])) 16
   let jump := Stmt.labelContinue "outer" (.tryFinally .brk (.continueTo "outer"))
-  unless supported jump do throw (IO.userError "labelled continue rejected")
   let .ok .cont _ := Machine.execStmt 64 ⟨[], .undef, none⟩ jump (initialState World.probe 1 [])
     | throw (IO.userError "labelled continue did not override break")
-  let pause := Stmt.expr (.prim .awaitValue [.var "pending"])
-  if supported (.tryCatch (.block []) none (.block [pause])) then
-    throw (IO.userError "accepted a handler that could retain the stack")
-  if supported (.tryFinally (.block []) (.block [pause])) then
-    throw (IO.userError "accepted a finalizer that could retain the stack")

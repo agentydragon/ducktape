@@ -1,27 +1,11 @@
 module
 
-import Checker.Scope.Assign
-import Checker.Scope.Check
-import CoreJS.Equivalence.UnitMatch
+import CoreJS.Machine.Job
 
-open CoreJS Debundle.Checker
-open MachineScope
+open CoreJS
 
 private def assignment : Expr :=
   .assign (.member (.var "base") (.var "key")) (.get (.var "source") (.var "key"))
-
-private theorem named (x : Name) : Scoped (.var x) := by
-  intro w e e' agree k l ret
-  exact OrderedGlobalRead.Immediate.eval (.named (agree.vars x (by simp [Expr.free]))) ret
-
-example : Scoped assignment :=
-  Scoped.assign (ScopedTarget.member (named _) (named _)) (Scoped.get (named _) (named _))
-
--- The function may capture live bindings beyond those in the target.
-example (f : Func) : Scoped (.assign (.member (.var "target") (.var "key")) (.func f)) := by
-  apply Scoped.assign (ScopedTarget.member (named _) (named _))
-  intro w e e' agree k l ret
-  exact OrderedGlobalRead.Immediate.eval (.inlineFunc agree) ret
 
 private def exercise (abrupt : Bool) : IO Unit := do
   let failRead := Func.mk (.fixed "") .normal false [] [.throw (.num 1)]
@@ -46,28 +30,10 @@ private def exercise (abrupt : Bool) : IO Unit := do
   unless v == (if abrupt then 9 else 7) do
     throw (IO.userError "wrong assignment result, receiver or abrupt completion")
 
-private def checkScopes (expr : Expr) : IO Unit := do
-  let stmt := Stmt.decl .const "result" expr
-  let units (x y outer : Addr) : List LinkedUnit :=
-    [(0, stmt, { vars := [("x", x), ("y", y), ("x", outer), ("result", ⟨1, 3⟩)],
-                 this := .undef })]
-  let x : Addr := ⟨1, 0⟩
-  let y : Addr := ⟨1, 1⟩
-  let other : Addr := ⟨1, 2⟩
-  let matchesScope := fun us => (LinkedBehavior.sameUnits? (units x y other) us).isSome
-  unless supported stmt && matchesScope (units x y y) do
-    throw (IO.userError "a hidden outer binding changed the assignment")
-  if matchesScope (units other y x) || matchesScope (units x other y) then
-    throw (IO.userError "accepted a redirected assignment target or operand")
-
 private def names : IO Unit := do
   let set := fun rhs => Expr.assign (.var "x") rhs
   let add := fun rhs => Expr.assignOp (.var "x") .add rhs
   let logical := Expr.assignLogical (.var "x")
-  for op in [LogOp.or, .and, .nullish] do
-    checkScopes (logical op (.var "y"))
-  checkScopes (set (.var "y"))
-  checkScopes (add (.var "y"))
   let run := fun stmts => Machine.runProgram World.probe [] 128 (.single stmts)
   -- x += (x = 5) uses the old 2 and stores and returns 7.
   let .throw (.num n) _ := run [.decl .let_ "x" (.num 2),
@@ -99,23 +65,12 @@ private def names : IO Unit := do
       | throw (IO.userError "wrote a constant binding")
     let .throw (.num _) _ := run [.decl .const "x" (.num 1), .expr (op fail)]
       | throw (IO.userError "a failed write masked an abrupt RHS")
-    if (check (op (.prim .awaitValue [.num 1]))).isSome then
-      throw (IO.userError "accepted a suspending assignment operand")
 
 private def references : IO Unit := do
   let target := Target.member (.var "x") (.var "y")
   let post := Expr.update target true false
   let remove := Expr.delete (.var "x") (.var "y")
   let add := Expr.assignOp target .add
-  unless (check (.assignLogical (.member .this (.str "key")) .nullish (.host "value"))).isSome do
-    throw (IO.userError "rejected logical assignment with this and a host handle")
-  for a in [post, remove, add (.num 1), .assignLogical target .or (.num 1)] do
-    checkScopes a
-    unless supported (.expr a) do throw (IO.userError "rejected a reference statement")
-  let pause := Expr.prim .awaitValue [.num 1]
-  for a in [Expr.update (.member pause .undef) false true, Expr.delete .undef pause, add pause,
-      .assignLogical target .nullish pause, .assignLogical (.member pause .undef) .or (.num 1)] do
-    if supported (.expr a) then throw (IO.userError "accepted a suspending operand")
   let run := fun props stmts => Machine.runProgram World.probe [] 256 (.single ([
     .decl .let_ "x" (.obj props), .decl .let_ "y" (.num 1),
     .decl .const "alias" (.var "x")] ++ stmts))

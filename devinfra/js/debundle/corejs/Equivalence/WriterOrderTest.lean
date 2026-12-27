@@ -16,8 +16,9 @@ private def check (fail : Bool) : IO Unit := do
     .decl .const "answer" (.call (.var "write") []), .decl .const "late" (.num 7)]
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link")
   let [entered, calls, fn, snap, tag, invoke, _] := unitsOf linked | throw (IO.userError "rows")
+  let [(_, env)] := linked | throw (IO.userError "expected one module")
   let cell (t : State World.probe) (name : Name) : Option Val := do
-    let addr ← invoke.env.vars.lookup name
+    let addr ← env.vars.lookup name
     let b ← t.cellAt addr
     b.value
   if fail then
@@ -25,7 +26,7 @@ private def check (fail : Bool) : IO Unit := do
       let setup := [entered, fn] ++ (if initialized then [calls] else [])
       let .ok () start := Machine.runUnits 96 setup ready | throw (IO.userError "writer setup")
       let .throw (.error .reference _) bare := Machine.runUnits 96 [invoke] start | throw (IO.userError "writer TDZ")
-      let .ok () marked := initVar tag.env "marker" (.num 1) bare | throw (IO.userError "marker cell")
+      let .ok () marked := initVar env "marker" (.num 1) bare | throw (IO.userError "marker cell")
       for first in [false, true] do
         let order := if first then [tag, invoke] else [invoke, tag]
         let .throw (.error .reference _) t := Machine.runUnits 96 order start | throw (IO.userError "expected TDZ")

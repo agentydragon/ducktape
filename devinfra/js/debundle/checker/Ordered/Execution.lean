@@ -1,20 +1,15 @@
 module
 
-public import Checker.Statement.Checkpoint
-public import Checker.Scope.Check
-public import Checker.Ordered.GlobalRead
-public import CoreJS.Machine.Expression
-public import CoreJS.Modules.OrderedLinks
-public import CoreJS.Value.PrimitiveLiteral
 public import CoreJS.Equivalence.OrderedRows
-public import CoreJS.Preserve.Fuel
 public import CoreJS.Equivalence.UnitMatch
+public import CoreJS.Machine.Basic
+public import CoreJS.Modules.LinkWorld
 
 @[expose] public section
 
 namespace Debundle.Checker.OrderedMachine
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
+open CoreJS CoreJS.LinkedBehavior
 
 variable {w : World}
 
@@ -36,152 +31,14 @@ theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.re
 
 open Machine
 
-export CoreJS.Machine (literalStep)
-
-def elements? : List Expr → Option (List Val)
-  | [] => some []
-  | e :: es => do return (← e.literalValue?) :: (← elements? es)
-
-/-- Consume the head literal without evaluating the remaining elements. -/
-theorem literalHead {e : Expr} {v : Val} (lit : e.literalValue? = some v)
-    (env : Env) (tail : List Expr) (k : List Frame) (n : Nat) :
-    (Machine.run (n+3) (.args env (e :: tail), k) : M w Ret) =
-      Machine.run n (.args env tail, .argTail [v] :: k) := by
-  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst v <;> rfl
-
-/-- Literal arguments use four transitions each and one for the empty tail.
-Truncated subtraction also captures exhaustion on the way to the frame. -/
-private theorem arguments {es : List Expr} {vs : List Val} (hit : elements? es = some vs)
-    (env : Env) (k : List Frame) (n : Nat) :
-    (Machine.run n (.args env es, k) : M w Ret) =
-      Machine.run (n - (4 * vs.length + 1)) (.ret (.vals vs), k) := by
-  induction es generalizing vs k n with
-  | nil =>
-    simp only [elements?, Option.some.injEq] at hit
-    subst vs
-    cases n <;> rfl
-  | cons e es ih =>
-    simp only [elements?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at hit
-    obtain ⟨v, lit, tail, rest, rfl⟩ := hit
-    match n with
-    | 0 | 1 | 2 =>
-      rw [List.length_cons, Nat.sub_eq_zero_of_le (by omega)]
-      cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at lit <;> rfl
-    | n + 3 =>
-      rw [literalHead lit env es k n, ih rest, List.length_cons,
-        show n + 3 - (4 * (tail.length + 1) + 1) = n - (4 * tail.length + 1) - 1 by omega]
-      cases n - (4 * tail.length + 1) with
-      | zero => rfl
-      | succ =>
-        match tail with
-        | [] | [_] | _ :: _ :: _ => rfl
-
-def array? : Expr → Option (Nat × Obj)
-  | .arr es => do
-    let vs ← elements? es
-    return (4 * vs.length + 1, arrayObject vs)
-  | .prim (.sparseArray holes) es => do
-    let vs ← elements? es
-    return (4 * vs.length + 1, sparseArrayObject holes vs)
-  | _ => none
-
-def arrayRun (env : Env) (kind : DeclKind) (x : Name) (o : Obj) : Nat → M w Ret
-  | 0 => outOfFuel
-  | n+1 => do
-    let a ← alloc o
-    Machine.run n (.ret (.val (.obj a)), [.declStmt env kind x])
-
-private theorem arrayStep (env : Env) (kind : DeclKind) (x : Name) (m : Nat)
-    (obj : Obj) (next : M w Machine.Next)
-    (eq : next = do Machine.give (.val (.obj (← alloc obj)))) :
-    (Machine.Next.over [.declStmt env kind x] <$> Machine.guarded next >>= Machine.run m) =
-      arrayRun env kind x obj (m+1) := by
-  funext s
-  simp only [eq, map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
-  cases s.heap[s.region]? <;> rfl
-
-theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost, o))
-    (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
-    (Machine.execStmt (n+2) env (.decl kind x e) : M w Flow) =
-      (arrayRun env kind x o (n - cost) >>= Ret.flow?) := by
-  unfold array? at hit
-  split at hit
-  all_goals try contradiction
-  all_goals
-    rename_i es
-    simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at hit
-    obtain ⟨vs, vals, rfl, rfl⟩ := hit
-    unfold Machine.execStmt
-    apply M.bind_congr _ (fun _ => rfl)
-    first
-    | change Machine.run n (.args env es, [.arrayDone, .declStmt env kind x]) = _
-    | change Machine.run n (.args env es, [.primArgs (.sparseArray _), .declStmt env kind x]) = _
-    rw [arguments vals]
-    cases n - (4 * vs.length + 1) with
-    | zero => rfl
-    | succ m =>
-      have sparse (obj : Obj) :
-          (do Machine.give (.val (← Val.obj <$> alloc obj)) : M w Machine.Next) =
-            (do Machine.give (.val (.obj (← alloc obj)))) := by
-        simp only [map_eq_pure_bind, bind_assoc, pure_bind]
-      match vs with
-      | [] | [_] | _ :: _ :: _ => first | exact arrayStep env kind x m _ _ rfl | exact arrayStep env kind x m _ _ (sparse _)
-
-/-- Allocate only once all dense elements have returned. -/
-theorem arrayValuesKind (kind : DeclKind) (env : Env) (x : Name) (vs : List Val) (n : Nat) :
-    (Machine.run (n+1) (.ret (.vals vs), [.arrayDone, .declStmt env kind x]) : M w Ret) =
-      arrayRun env kind x (arrayObject vs) (n+1) := by
-  match vs with
-  | [] | [_] | _ :: _ :: _ => exact arrayStep env kind x n _ _ rfl
-
-theorem arrayValues (env : Env) (x : Name) (vs : List Val) (n : Nat) :
-    (Machine.run (n+1) (.ret (.vals vs), [.arrayDone, .declStmt env .const x]) : M w Ret) =
-      arrayRun env .const x (arrayObject vs) (n+1) := by
-  exact arrayValuesKind .const env x vs n
-
-/-- Equal environments permit arbitrary statements. Changed environments
-use the same scope checker for ordinary statements and direct calls. It
-answers for almost every statement, and scopes are long lists, so it goes first. -/
-def compatible : List LinkedUnit → List LinkedUnit → Bool
-  | [], [] => true
-  | u :: us, v :: vs => (MachineScope.supported u.stmt || decide (u.env = v.env)) && compatible us vs
-  | _, _ => false
-
-/-- Transfer an ordered schedule at any budget. The caller discharges the
-statement obligation for each corresponding pair of active scopes. -/
-theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
-    (step : ∀ p ∈ us.zip vs, Agree p.1.stmt.free p.1.env p.2.env →
-      (Machine.execStmt n p.1.env p.1.stmt : M w Flow) =
-        Machine.execStmt n p.2.env p.1.stmt) :
-    (Machine.runUnits n us : M w Unit) = Machine.runUnits n vs := by
-  exact OrderedRows.same (Machine.runUnits n) (Machine.execStmt n) (fun _ _ => rfl) same step
-
-theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
-    (ok : compatible us vs = true) (n : Nat) :
-    (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs := by
-  apply run_congr same
-  clear same
-  induction us generalizing vs with
-  | nil => simp
-  | cons u us ih =>
-    cases vs with
-    | nil => contradiction
-    | cons v vs =>
-      simp only [compatible, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at ok
-      simp only [List.zip_cons_cons, List.forall_mem_cons]
-      refine ⟨fun agree => ?_, ih ok.2⟩
-      rcases ok.1 with shape | eq
-      · exact MachineScope.statement agree shape n
-      · rw [eq]
-
 def activeRows (full : List LinkedUnit) :=
   full.filter fun u => !u.stmt.inert
 
 def active {p : Program} {d : Display} (l : CheckedLink p w d) :=
   activeRows (unitsOf l.linked)
 
-/-- Empty-schedule and first-tick checks see every linked row. Alignment and
-scope checks share the rows left after removing inert declarations. -/
+/-- Empty-schedule and first-tick checks see every linked row. The comparison
+sees the rows left after removing inert declarations. -/
 structure Rows {p : Program} {d : Display} (link : CheckedLink p w d) where
   full : List LinkedUnit
   units : List LinkedUnit
@@ -206,16 +63,27 @@ private theorem enter_empty {ss : List Stmt} (empty : (lexDecls ss).isEmpty = tr
     (enterBlock env ss : M w Env) = pure env := by
   have none : lexDecls ss = [] := List.isEmpty_iff.mp empty
   have functions : funDecls ss = [] := by
-    cases found : funDecls ss with
-    | nil => rfl
-    | cons f fs =>
-      have mem : f ∈ funDecls ss := by simp [found]
-      have name := funDecl_name_lex (funDecl_of_mem mem)
-      simp [lexNames, none] at name
+    unfold funDecls
+    refine List.filterMap_eq_nil_iff.mpr fun stmt mem => ?_
+    cases stmt <;> try rfl
+    rename_i f
+    have name : (f.name, true) ∈ lexDecls ss := List.mem_flatMap.mpr ⟨_, mem, by simp⟩
+    simp [none] at name
   unfold enterBlock
   rw [none, functions]
   cases env
   rfl
+
+/-- An await statement can pause before entering its expression. -/
+def enters : Expr → Bool
+  | .prim (.await _) _ => false
+  | _ => true
+
+private theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (k : List Frame) (n : Nat) :
+    (Machine.run (n+1) (.stmt env (.expr a), k) : M w Ret) =
+      Machine.run n (.expr env a, .exprStmt :: k) := by
+  cases a <;> try rfl
+  case prim p es => cases p <;> first | rfl | contradiction
 
 /-- At one tick a statement may already have inspected the world. Require
 a pure first transition before claiming equality below the inert-row bound.
@@ -228,7 +96,7 @@ other receivers can stop earlier (e.g. symbols), and a direct
 def pureStart : List LinkedUnit → Bool
   | [] => true
   | (_, stmt, env) :: _ => match stmt with
-    | .expr e => MachineScope.enters e
+    | .expr e => enters e
     | .block ss | .loop ss .. => (lexDecls ss).isEmpty
     | .forOf kind pattern .. => (lexDecls [.bind kind pattern .undef]).isEmpty
     | .opaque _ _ _ _ .world => decide (env.this = .undef)
@@ -247,7 +115,7 @@ theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
       specialize safe rfl
       cases stmt
       case expr e =>
-        rw [Machine.runUnits, Machine.execStmt, MachineScope.enterExpr e safe]
+        rw [Machine.runUnits, Machine.execStmt, enterExpr e safe]
         rfl
       case «opaque» code decls funs free act =>
         cases act with
@@ -295,29 +163,11 @@ theorem runUnits_one (u : LinkedUnit) (us vs : List LinkedUnit) :
       cases finish
   | _ => rfl
 
-/-- Compare the actual first statement, including its allocation region.
-For a change of environment, use the statement's continuation proof at
-one tick with agreement on its free names. -/
-def firstTick? (u v : LinkedUnit) :
-    Option (PLift (∀ w : World, (Machine.runUnits 1 [u] : M w Unit) = Machine.runUnits 1 [v])) := do
-  let ⟨same⟩ ← sameUnits? [u] [v]
-  let proof : Option (PLift (u.env = v.env ∨ MachineScope.ScopedStmt u.stmt)) :=
-    if scope : u.env = v.env then some ⟨.inl scope⟩
-    else (MachineScope.checkStmt u.stmt).map fun h => ⟨.inr h.down⟩
-  let ⟨step⟩ ← proof
-  return ⟨fun _ => run_congr same 1 (by
-    intro p mem agree
-    have hp : p = (u, v) := by simpa using mem
-    subst p
-    rcases step with eq | body
-    · exact congrArg (fun e => Machine.execStmt 1 e u.stmt) eq
-    · exact body.exec agree 1)⟩
-
 /-- Test the full rows, including inert declarations before the first
 active statement. Identical actions need not be independently pure. -/
 def sameStart (us vs : List LinkedUnit) : Bool :=
   (pureStart us && pureStart vs) || match us, vs with
-    | u :: _, v :: _ => (firstTick? u v).isSome
+    | u :: _, v :: _ => (sameUnits? [u] [v]).isSome
     | _, _ => false
 
 theorem runUnits_small {us vs : List LinkedUnit} (n : Nat) (small : n < 2)
@@ -332,8 +182,8 @@ theorem runUnits_small {us vs : List LinkedUnit} (n : Nat) (small : n < 2)
     have hit := (Bool.or_eq_true_iff.mp (safe rfl)).resolve_left pure
     match us, vs with
     | u :: us, v :: vs =>
-      obtain ⟨⟨step⟩, _⟩ := Option.isSome_iff_exists.mp (show (firstTick? u v).isSome = true from hit)
-      rw [runUnits_one u us [], runUnits_one v vs [], step w]
+      obtain ⟨⟨same⟩, _⟩ := Option.isSome_iff_exists.mp (show (sameUnits? [u] [v]).isSome = true from hit)
+      rw [runUnits_one u us [], runUnits_one v vs [], same]
     | [], _ | _ :: _, [] => contradiction
   | _ + 2 => omega
 
