@@ -44,6 +44,54 @@ test("entering the cycle through the other owner refuses to reverse startup effe
   assert.equal(existsSync(out), false);
 });
 
+test("a consumer can enter the cycle before the facade's direct requests", () => {
+  const viaResult = (imports) => {
+    const spec = cycleOptions(["log", "result", "b", "a"]);
+    spec.owners.find(({ name }) => name === "b").imports = ["log", "a"];
+    spec.owners.find(({ name }) => name === "result").imports = imports;
+    return spec;
+  };
+  const { out } = runSelectorSpec(viaResult(["b", "a"]));
+  const { log, result } = observeModule(path.join(out, "entry.mjs")).exports;
+  assert.deepEqual(log, ["a ready", "b ready"]);
+  assert.equal(result, true);
+  const reversed = runSelectorSpec({ ...viaResult(["a", "b"]), expectedExit: 1 });
+  assert.equal(existsSync(reversed.out), false);
+  const { scheduleFailure } = reversed.verdict.refusal;
+  // Locate both effects in the source and in the candidate's reversed schedule.
+  const { candidateOrder, original, candidate, units } = scheduleFailure;
+  const source = readFileSync(path.join(fixtures, "two_module", "entry.mjs"), "utf8");
+  assert.deepEqual(
+    units
+      .filter(({ id }) => id === original.unit || id === candidate.unit)
+      .map((unit) => [source.slice(...unit.source.range), unit.candidate.module, unit.candidate.position]),
+    [
+      ['log.push("a ready");', "main/a.mjs", 4],
+      ['log.push("b ready");', "main/b.mjs", 2],
+    ]
+  );
+  // log.mjs already finished. Neither that sibling nor the facade's later
+  // direct requests belong to the first-visit path through result.mjs.
+  assert.deepEqual(
+    candidateOrder.map(({ module, position, firstImporter }) => [module, position, firstImporter]),
+    [
+      ["main/b.mjs", 1, "main/a.mjs"],
+      ["main/a.mjs", 2, "main/result.mjs"],
+      ["main/result.mjs", 3, "entry.mjs"],
+      ["entry.mjs", 4, null],
+    ]
+  );
+  assert.deepEqual(candidateOrder[0].requests, [{ index: 1, module: "main/a.mjs" }]);
+  assert.deepEqual(candidateOrder[2].requests, [
+    { index: 0, module: "main/a.mjs" },
+    { index: 1, module: "main/b.mjs" },
+  ]);
+  assert.deepEqual(
+    candidateOrder[3].requests.map(({ index }) => index),
+    [1, 2, 3]
+  );
+});
+
 test("a selector owner cannot omit a dependency", () => {
   const { out, verdict } = runSelectorSpec({ ...cycleOptions(undefined, false), expectedExit: 1 });
   assert.match(verdict.reason, /main\/a\.mjs: imports: missing main\/b\.mjs/);
