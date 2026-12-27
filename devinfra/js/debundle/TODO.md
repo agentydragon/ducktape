@@ -23,34 +23,32 @@ Start with a fixed source, authored owners and ordered requests. A strict
 success must certify the installed files. The [architecture](docs/architecture.md)
 shows where each check lives.
 
-1. **Find wrong results on accepted splits.** Source and output share
-   [parsing, binding resolution and lowering](cli/examples/plain_trust/README.md).
-   Compare them independently in fresh Node processes. Extend the
-   [saved closure test](cli/tests/corpus/corpus_saved_closure_test.mjs)
-   with a second client that registers a callback, replaces a live export
-   and then invokes the callback. Check which value the callback observes
-   and whether the saved function keeps its identity. Reduce the first
-   difference to a public regression and block the affected path until it is fixed.
-2. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+Source and output share
+[parsing, binding resolution and lowering](cli/examples/plain_trust/README.md).
+Compare them independently in fresh Node processes, as in the
+[saved closure test](cli/tests/corpus/corpus_saved_closure_test.mjs).
+Reduce the first difference to a public regression and block the affected path until it is fixed.
+
+1. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
    are controls. Try a complete minified Immer entry. Call `produce` with
    a nested update and check that the original is intact and an untouched
    branch keeps its identity. Author the upstream layout, report source recovery
    separately from certification and reproduce any blocker on a synthetic
    input. [Lodash](integration/library_splits/lodash/README.md) still
    needs implementation-defined function text for strict startup.
-3. **Make selector failures actionable.** Extend the bounded
+2. **Make selector failures actionable.** Extend the bounded
    [first mismatch hint](SPEC.md#outcomes) to windows with multiple top-level
    statement gaps. Keep the interactive budget.
-4. **Identify exhausted resources.** Carry the source site, operation and
+3. **Identify exhausted resources.** Carry the source site, operation and
    limit through the [verdict](cli/STARTUP.md).
    Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).
    Distinguish exhaustion, unsupported semantics and a real throw.
-5. **Measure scaling on changed orders.** Vary shared prefix length, crossings
+4. **Measure scaling on changed orders.** Vary shared prefix length, crossings
    and live objects independently. Include a late refusal. Measure time and
    peak memory on [complete entries](debug/operations_perf/README.md#compare-two-builds).
    Optimize the dominant stage with identical verdicts and output.
    [CLI experiments to try](plans/performance.md) · [Profiling](debug/operations_perf/README.md)
-6. **Check later loads in the deployed app.** Pick a public
+5. **Check later loads in the deployed app.** Pick a public
    app that loads a chunk on demand (the [Kanban client](integration/kanban/README.md)
    does not). Trigger one such load. Compare the resolved URL, loaded module and
    visible result on both deployments.

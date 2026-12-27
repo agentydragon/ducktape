@@ -5,13 +5,13 @@ import { pathToFileURL } from "node:url";
 
 import { runSpec } from "../../cli_fixture.mjs";
 
-function observeInFreshNode(entry) {
+function observeInFreshNode(entry, client) {
   const child = spawnSync(
     process.execPath,
     [
       "--input-type=module",
       "-e",
-      "const api = await import(process.argv[1]); console.log(JSON.stringify(await api.exercise()));",
+      `const api = await import(process.argv[1]); console.log(JSON.stringify(await (${client})(api)));`,
       pathToFileURL(entry).href,
     ],
     { encoding: "utf8" }
@@ -40,8 +40,9 @@ test("an accepted saved closure split preserves alias writes, throws, and queued
   assert.equal(verdict.status, "accepted");
   assert.ok(containsAliasWrite(ast("main/scenario.mjs")), "the split must move the writer body");
 
-  const original = observeInFreshNode(entry);
-  const emitted = observeInFreshNode(`${out}/entry.mjs`);
+  const exercise = (api) => api.exercise();
+  const original = observeInFreshNode(entry, exercise);
+  const emitted = observeInFreshNode(`${out}/entry.mjs`, exercise);
   const expected = {
     aliasIsCell: true,
     savedIsWriter: true,
@@ -54,5 +55,34 @@ test("an accepted saved closure split preserves alias writes, throws, and queued
     events: ["call", "write", "throw:expected", "read"],
   };
   assert.deepEqual(original, expected);
+  assert.deepEqual(emitted, original);
+});
+
+test("a queued callback sees the replacement while the saved function keeps its identity", () => {
+  const { entry, out, verdict } = runSpec("captures_replacement", { equivalence: "all_outcomes" });
+  assert.equal(verdict.status, "accepted");
+  assert.ok(verdict.moves.length > 0);
+
+  async function readAfterReplacement(api) {
+    const saved = api.transform;
+    const pending = new Promise((resolve) => queueMicrotask(() => resolve(api.transform)));
+    const replacement = api.replace(3);
+    const observed = await pending;
+    return {
+      observedIsReplacement: observed === replacement,
+      savedIsOriginal: saved === api.original,
+      observedValue: observed(10),
+      savedValue: saved(10),
+    };
+  }
+
+  const original = observeInFreshNode(entry, readAfterReplacement);
+  const emitted = observeInFreshNode(`${out}/entry.mjs`, readAfterReplacement);
+  assert.deepEqual(original, {
+    observedIsReplacement: true,
+    savedIsOriginal: true,
+    observedValue: 13,
+    savedValue: 10,
+  });
   assert.deepEqual(emitted, original);
 });
