@@ -414,6 +414,18 @@ def IntegerViewKind.name : IntegerViewKind → String
   | .int32 => "Int32Array"
   | .uint32 => "Uint32Array"
 
+def IntegerViewKind.intrinsicId : IntegerViewKind → IntrinsicId
+  | .uint8 => .«%Uint8Array%»
+  | .uint16 => .«%Uint16Array%»
+  | .int32 => .«%Int32Array%»
+  | .uint32 => .«%Uint32Array%»
+
+def IntegerViewKind.prototypeIntrinsicId : IntegerViewKind → IntrinsicId
+  | .uint8 => .«%Uint8Array.prototype%»
+  | .uint16 => .«%Uint16Array.prototype%»
+  | .int32 => .«%Int32Array.prototype%»
+  | .uint32 => .«%Uint32Array.prototype%»
+
 def IntegerViewKind.ofName? (name : String) : Option IntegerViewKind :=
   all.find? (·.name == name)
 

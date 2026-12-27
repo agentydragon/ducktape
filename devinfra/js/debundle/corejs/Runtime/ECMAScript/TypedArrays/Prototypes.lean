@@ -11,7 +11,7 @@ namespace CoreJS
 /-- Global lookup and the heap constructor use the same intrinsic identity.
 The binding name alone does not authorize native dispatch. -/
 def IntegerViewKind.identity (kind : IntegerViewKind) : IntrinsicIdentity :=
-  IntrinsicIdentity.ofPath kind.name
+  IntrinsicIdentity.ofHandle kind.intrinsicId.handle
 
 def IntegerViewKind.ofHostHandle? (handle : HostIdentity) : Option IntegerViewKind :=
   all.find? (HostIdentity.intrinsic ·.identity == handle)
@@ -30,10 +30,10 @@ reserved slots before user code runs. The generated rows keep property
 order and resolve both links through the same addresses as global lookup.
 Later mutations affect the heap, never these initialization records. -/
 def integerViewPrototypeObject (kind : IntegerViewKind) : Obj :=
-  SpecRealm.materialize (IntrinsicIdentity.pathHandle s!"{kind.name}.prototype")
+  SpecRealm.materialize kind.prototypeIntrinsicId.handle
 
 def integerViewConstructorObject (kind : IntegerViewKind) : Obj :=
-  SpecRealm.materialize (IntrinsicIdentity.pathHandle kind.name)
+  SpecRealm.materialize kind.intrinsicId.handle
 
 end CoreJS
 
