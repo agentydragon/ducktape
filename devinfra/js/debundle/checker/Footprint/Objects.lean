@@ -14,6 +14,14 @@ open CoreJS HostFree
 
 variable {s : Probe}
 
+/-- Callability is determined by this one heap object, including proxy slots.
+The footprint therefore reads exactly its `.object` point. -/
+theorem isCallable_object_agrees {w : World} {a : Addr} {t : State w}
+    (agree : Alike [.object a] s.state t) :
+    isCallable t (.obj a) = isCallable s.state (.obj a) := by
+  have same := agree.object (a := a) (by simp)
+  simp only [isCallable, same]
+
 /-- Strict delete inspects the own descriptor without invoking an accessor.
 The realm's own objects may be sealed by a host promise. -/
 def deleteProp? (base key : Val) : Search (Run s (fun w => (deleteProp base key : M w Val))) :=
@@ -305,10 +313,11 @@ def copySpread? (n : Nat) (call : Invoke n) (target : Addr) (excluded : List Nam
 
 private def callable? (a : Addr) :
     Search (Run s (fun w => (do pure (isCallable (← getState) (.obj a)) : M w Bool))) :=
-  let result := (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
+  let result := isCallable s.state (.obj a)
   return ⟨[.object a], [], .ok result, fun w t _ agree => ⟨trivial, fun _ => by
     change Res.ok (isCallable t (.obj a)) t = _
-    simp only [isCallable, agree.object (a := a) (by simp), s.state_objAt]; rfl⟩⟩
+    rw [isCallable_object_agrees (s := s) (agree := agree)]
+    rfl⟩⟩
 
 private def descriptorField (n : Nat) (a : Addr) (k : String) {w : World} : M w (Option Val) := do
   if (← lookupProp a k).isSome then some <$> getProp (Machine.call n) (.obj a) (.str k)

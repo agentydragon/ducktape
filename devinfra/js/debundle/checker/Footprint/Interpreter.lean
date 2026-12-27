@@ -171,12 +171,14 @@ private def unary? (op : UnOp) (v : Val) : Search (Run s (fun w => (do lift (uno
   else
     match op, v with
     | .typeof, .obj a =>
-      let callable := (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
+      let callable := isCallable s.state (.obj a)
       let tag := if callable then TypeofTag.function.text else TypeofTag.object.text
       return ⟨[.object a], [], .ok (.str tag), fun w t _ agree => ⟨trivial, fun _ => by
-        have here := agree.object (a := a) (by simp)
+        have agrees := isCallable_object_agrees (s := s) (agree := agree)
         have same : unop t .typeof (.obj a) = .ok (.str tag) := by
-          simp only [unop, typeOf, isCallable, here, s.state_objAt]; rfl
+          simp only [unop, typeOf]
+          rw [agrees]
+          rfl
         change lift (unop t .typeof (.obj a)) t = _
         rw [same]; rfl⟩⟩
     | _, _ => failure
