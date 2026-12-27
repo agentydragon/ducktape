@@ -95,7 +95,23 @@ private def references : IO Unit := do
     | throw (IO.userError "lost the computed reference")
   unless result == 7 do throw (IO.userError "compound assignment used a redirected target")
 
+private def arrayAssignment : IO Unit := do
+  -- The computed target mutates the source before next reads its second element.
+  let key := Expr.seq (.assign (.member (.var "items") (.str "1")) (.num 7)) (.str "v")
+  let targets := [none, some (Target.member (.var "box") key), some (.var "end")]
+  let program := Program.single [
+    .decl .const "items" (.arr [.num 1, .num 2]),
+    .decl .const "box" (.obj []),
+    .decl .let_ "end" (.num 3),
+    .decl .const "result" (.assignArray targets (.var "items")),
+    .ite (.logical .and (.binary .strictEq (.var "items") (.var "result"))
+      (.binary .strictEq (.var "end") .undef)) (.throw (.get (.var "box") (.str "v"))) (.throw .null)]
+  let .throw (.num n) _ := Machine.runProgram World.probe [] 256 program
+    | throw (IO.userError "array assignment lost the RHS or exhausted cursor")
+  unless n == 7 do throw (IO.userError "iterator advanced before target evaluation")
+
 public def main : IO Unit := do
+  arrayAssignment
   names
   references
   exercise false

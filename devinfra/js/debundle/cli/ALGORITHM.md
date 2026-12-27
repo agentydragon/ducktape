@@ -87,6 +87,11 @@ A local `new` follows the constructor and instance fields, passing the original 
 run at class definition time. All these operations contribute their reads and writes to the enclosing
 statement, including writes to captured bindings.
 
+Array bindings, array destructuring assignments and spreads share the machine's iterator operations. The checker
+follows native array iteration when it can verify the methods and data reads. In `[box[key()]] = items`, it
+evaluates the target before advancing the iterator. A throw from the target or the write closes a live iterator;
+a throw from the step itself does not. The assignment returns `items`.
+
 ### Allocation
 
 Each statement allocates in its own region, so an object has the same address in both orders. No renaming of addresses

@@ -195,6 +195,9 @@ inductive Frame where
   | hasBase (key : Val)
   | deleteBase (env : Env) (k : Expr)
   | deleteKey (base : Val)
+  | assignSource (env : Env) (targets : List (Option Target))
+  | assignStep (env : Env) (rest : List (Option Target)) (source : Val) (cursor : Option IteratorCursor)
+  | assignRest (env : Env) (rest : List (Option Target)) (source : Val) (cursor : Option IteratorCursor)
   | assignTarget (env : Env) (rhs : Expr)
   | assignPut (env : Env) (r : Ref)
   | assignOpTarget (env : Env) (op : BinOp) (rhs : Expr)
@@ -294,6 +297,8 @@ inductive Control where
   | bind (env : Env) (kind : DeclKind) (pattern : BindingPattern) (value : Val)
   /-- The rest of an object pattern's properties, read from `value`. -/
   | bindProps (env : Env) (kind : DeclKind) (props : List (Expr × BindingPattern)) (value : Val)
+  /-- Array assignment keeps the source as its expression result, even after exhaustion. -/
+  | assignElems (env : Env) (targets : List (Option Target)) (source : Val) (cursor : Option IteratorCursor)
   /-- The rest of an array pattern's elements, then its rest element. -/
   | bindElems (env : Env) (kind : DeclKind) (elements : List (Option BindingPattern))
       (cursor : Option IteratorCursor) (rest : Option BindingPattern)
