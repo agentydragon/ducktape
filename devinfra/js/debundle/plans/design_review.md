@@ -58,9 +58,6 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
       and [`worldAnswer`](../corejs/Runtime/HostCall/Interaction.lean)
       across primitive calls, observations and conversations. Compare state
       updates and ownership of handed objects through a reentrant callback.
-- [ ] **C2. Replies.** Extend the [observed read proof](../corejs/Runtime/HostCall/Properties.lean)
-      to `writeHostProperty`. Specify who supplies each reply and when it is
-      legal. Prove a missing answer cannot silently certify a program.
 - [ ] **C3. Assumptions.** Separate [starting realm facts](checker_steps.md#patches-to-built-ins)
       from invariants such as a non-writable, non-configurable data property. Test an initially patched realm
       separately from a legal [replacement during execution](../model/writable_global_test.mjs).

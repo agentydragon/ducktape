@@ -235,6 +235,48 @@ def observeHostIn (name : HostIdentity) (key : String) : M W Val :=
 def writeHostProperty (owner : HostIdentity) (key : String) (value : HostWrite) : M W Val :=
   worldAnswer (.write owner key value) fromWorld
 
+section Write
+
+variable {owner : HostIdentity} {key : String} {value : HostWrite} {s next : State W} {v : Val}
+
+/-- Only the setter for this receiver, key and payload can answer. Decode
+even a decline or an exception in the state supplied with that reply. -/
+theorem writeHostProperty_reply {reply : HostResult} {state : W.σ}
+    (answer : W.hostSet owner key value s.world.state = some (reply, state)) :
+    writeHostProperty owner key value s = fromWorld reply { s with world := { s.world with state } } := by
+  simp [writeHostProperty, worldAnswer, World.respond, answer]
+
+/-- An unsupported write stops at the state reached after handoff. -/
+theorem writeHostProperty_missing (missing : W.hostSet owner key value s.world.state = none) :
+    ∃ reason, writeHostProperty owner key value s = .unknown (.model reason) s := by
+  simp [writeHostProperty, worldAnswer, World.respond, missing]
+
+theorem writeHostProperty_return_iff :
+    writeHostProperty owner key value s = .ok v next ↔
+      ∃ p state, W.hostSet owner key value s.world.state = some (.ret p, state) ∧
+        v = p.val ∧ next = { s with world := { s.world with state } } := by
+  rw [writeHostProperty, worldAnswer_return_iff]
+  cases answer : W.hostSet owner key value s.world.state <;> simp [World.respond, answer]
+
+/-- Both a thrown JS primitive and a host-reported engine error are
+abrupt completions. Neither rolls back the setter's private state. -/
+theorem writeHostProperty_throw_iff :
+    writeHostProperty owner key value s = .throw v next ↔
+      ∃ state, next = { s with world := { s.world with state } } ∧
+        ((∃ p, W.hostSet owner key value s.world.state = some (.throw p, state) ∧ v = p.val) ∨
+         (∃ kind msg, W.hostSet owner key value s.world.state = some (.error kind msg, state) ∧
+            v = .error kind msg)) := by
+  cases answer : W.hostSet owner key value s.world.state with
+  | none =>
+    obtain ⟨_, stopped⟩ := writeHostProperty_missing answer
+    simp [stopped]
+  | some result =>
+    obtain ⟨reply, state⟩ := result
+    rw [writeHostProperty_reply answer]
+    cases reply <;> simp [fromWorld, resourceLimit, and_assoc] <;> grind
+
+end Write
+
 def setHostProperty (owner : HostIdentity) (key : String) (value : Val) : M W Unit := do
   match value with
   | .host id => discard (writeHostProperty owner key (.host id))

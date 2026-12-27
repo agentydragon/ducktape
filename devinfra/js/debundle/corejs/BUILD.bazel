@@ -1484,26 +1484,45 @@ lean_library(
     deps = [":state"],
 )
 
+lean_library(
+    name = "runtime_host_call_write",
+    srcs = ["Runtime/HostCall/Write.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":opaque_callback_handle"],
+)
+
 lean_proof_test(
     name = "host_interaction_axioms_test",
     modules = [
         "CoreJS.Runtime.HostCall.Interaction",
+        "CoreJS.Runtime.HostCall.Write",
         "CoreJS.State.World",
     ],
     required_theorems = [
+        "CoreJS.HostWrite.Handoff.resolve",
         "CoreJS.World.observeRef_reply_iff",
         "CoreJS.fromWorld_accepted_iff",
         "CoreJS.host_roundtrip",
         "CoreJS.readHostRef_direct",
         "CoreJS.readHostRef_missing",
         "CoreJS.readHostRef_success_has_reply",
+        "CoreJS.setHostProperty_handoff",
+        "CoreJS.setHostProperty_missing",
+        "CoreJS.setHostProperty_return_iff",
+        "CoreJS.setHostProperty_throw_iff",
         "CoreJS.talk_apply",
         "CoreJS.worldAnswer_return_iff",
         "CoreJS.worldAnswer_success_iff",
         "CoreJS.worldAnswer_unavailable",
+        "CoreJS.writeHostProperty_missing",
+        "CoreJS.writeHostProperty_reply",
+        "CoreJS.writeHostProperty_return_iff",
+        "CoreJS.writeHostProperty_throw_iff",
     ],
     deps = [
         ":runtime_host_call_interaction",
+        ":runtime_host_call_write",
         ":state_world",
     ],
 )
