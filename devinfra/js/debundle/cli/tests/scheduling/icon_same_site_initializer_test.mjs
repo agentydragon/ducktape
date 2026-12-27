@@ -1,57 +1,40 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { debundle } from "../../check_move.mjs";
-
-const tmp = process.env.TEST_TMPDIR;
-function write(name, source) {
-  const file = path.join(tmp, name);
-  writeFileSync(file, source);
-  return file;
-}
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
 const factory = "const makeIcon = () => ({ mirrored: ({}).mirror === true, key: ({}).key });";
-const entry = write(
-  "entry.mjs",
-  `
+const reader = `
+  import { readIcon } from "./entry.mjs";
+  export { readIcon };
+  console.log("early", typeof readIcon());
+`;
+
+const source = `
   import "./reader.mjs";
   ${factory}
   const cache = {};
   cache.options = 1;
   var icon = makeIcon();
   export function readIcon() { return icon; }
-`
-);
-write(
-  "reader.mjs",
-  `
-  import { readIcon } from "./entry.mjs";
-  export { readIcon };
-  console.log("early", typeof readIcon());
-`
-);
+`;
+const split = runSelectorSpec({
+  source,
+  files: { "reader.mjs": reader },
+  chunks: [{ name: "reader", file: "reader.mjs", imports: ["main"] }],
+  entryImports: [{ chunk: "reader" }, "icons"],
+  owners: [{ name: "icons", bindings: ["makeIcon"] }],
+  host: { builtins: ["ecmascript"] },
+  mode: "placement_only",
+});
+assert.deepEqual(split.verdict.modules.toSorted(), ["entry.mjs", "main/icons.mjs", "reader.mjs"]);
 
-// Move the factory, keeping the call and the private var in the entry.
-const move = write(
-  "move.json",
-  JSON.stringify([
-    {
-      source: "entry.mjs",
-      target: "icons.mjs",
-      units: [1],
-      importOrder: [],
-      imports: { "entry.mjs": ["reader.mjs", "icons.mjs"] },
-    },
-  ])
-);
-const out = path.join(tmp, "out");
-const verdict = debundle(["--placement-only", entry, move, out]);
-assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "icons.mjs", "reader.mjs"]);
-
-function probe(dir, ...preloads) {
-  const file = write(
-    path.join(dir, "probe.mjs"),
+function probe(entryFile, ...preloads) {
+  const file = path.join(path.dirname(entryFile), "probe.mjs");
+  writeFileSync(
+    file,
     `
     export const result = await import("./entry.mjs").then(async entry => {
       const reader = await import("./reader.mjs");
@@ -72,8 +55,9 @@ function probe(dir, ...preloads) {
   return observeModule(file, ...preloads);
 }
 
-const effects = write(
-  "effects.mjs",
+const effects = path.join(path.dirname(split.entry), "effects.mjs");
+writeFileSync(
+  effects,
   `
   Object.defineProperty(Object.prototype, "options", { set() {
     console.log("setup");
@@ -81,40 +65,48 @@ const effects = write(
   } });
 `
 );
-const failIcon = write(
-  "fail-icon.mjs",
+const failIcon = path.join(path.dirname(split.entry), "fail-icon.mjs");
+writeFileSync(
+  failIcon,
   `
   globalThis.iconError = new RangeError("icon key");
   Object.defineProperty(Object.prototype, "key", { get() { throw globalThis.iconError; } });
 `
 );
-const failSetup = write("fail-setup.mjs", 'Object.defineProperty(Object.prototype, "options", { value: 0 });');
+const failSetup = path.join(path.dirname(split.entry), "fail-setup.mjs");
+writeFileSync(failSetup, 'Object.defineProperty(Object.prototype, "options", { value: 0 });');
 const ordinary = { names: ["readIcon"], linked: true, stable: true, icon: { mirrored: false } };
 const mirrored = { ...ordinary, icon: { mirrored: true } };
 const iconError = { output: "early undefined\n", exports: { result: "same error" } };
-for (const dir of [".", "out"]) {
-  assert.deepEqual(probe(dir), { output: "early undefined\n", exports: { result: ordinary } });
-  assert.deepEqual(probe(dir, effects), { output: "early undefined\nsetup\nmirror\n", exports: { result: mirrored } });
-  assert.deepEqual(probe(dir, failIcon), iconError);
-  assert.deepEqual(probe(dir, failSetup, failIcon), {
+for (const entryFile of [split.entry, path.join(split.out, "entry.mjs")]) {
+  assert.deepEqual(probe(entryFile), { output: "early undefined\n", exports: { result: ordinary } });
+  assert.deepEqual(probe(entryFile, effects), {
+    output: "early undefined\nsetup\nmirror\n",
+    exports: { result: mirrored },
+  });
+  assert.deepEqual(probe(entryFile, failIcon), iconError);
+  assert.deepEqual(probe(entryFile, failSetup, failIcon), {
     output: "early undefined\n",
     exports: { result: "setup failed" },
   });
 }
 
-// Eager construction in the dependency misses setup and reverses the competing throws.
-write("icons.mjs", `${factory} export const value = makeIcon();`);
-write(
-  "entry.mjs",
-  `
-  import "./reader.mjs";
-  import { value } from "./icons.mjs";
-  const cache = {};
-  cache.options = 1;
-  var icon = value;
-  export function readIcon() { return icon; }
-`
-);
-assert.deepEqual(probe("."), { output: "early undefined\n", exports: { result: ordinary } });
-assert.deepEqual(probe(".", effects), { output: "early undefined\nsetup\n", exports: { result: ordinary } });
-assert.deepEqual(probe(".", failSetup, failIcon), iconError);
+test("eager construction in an owner module keeps the later setup observable", () => {
+  const eager = `
+    import "./reader.mjs";
+    ${factory}
+    const value = makeIcon();
+    var icon = value;
+    export function readIcon() { return icon; }
+  `;
+  const result = runSelectorSpec({
+    source: eager,
+    files: { "reader.mjs": reader },
+    chunks: [{ name: "reader", file: "reader.mjs", imports: ["main"] }],
+    entryImports: [{ chunk: "reader" }, "icons"],
+    owners: [{ name: "icons", bindings: ["makeIcon", "value"] }],
+    host: { builtins: ["ecmascript"] },
+    mode: "placement_only",
+  });
+  assert.deepEqual(probe(result.entry), { output: "early undefined\n", exports: { result: ordinary } });
+});

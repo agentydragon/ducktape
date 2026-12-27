@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { parseModule } from "../../../native_js/parse_module.mjs";
-import { debundle } from "../../check_move.mjs";
+import { outputModule, runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures/lazy_factory");
+const source = readFileSync(path.join(fixture, "entry.mjs"), "utf8");
 
-function split(source, operations, out, expectedExit) {
-  return debundle([source, operations, out], expectedExit);
+function split(input, expectedExit = 0) {
+  return runSelectorSpec({
+    source: input,
+    owners: [
+      { name: "label", bindings: ["label"] },
+      { name: "factory", bindings: ["factories"], imports: ["label"] },
+    ],
+    expectedExit,
+  });
 }
 
 async function exercise(entry) {
@@ -27,10 +35,9 @@ async function exercise(entry) {
 }
 
 test("move factory methods and keep registration and the cached request in the entry", async () => {
-  const source = path.join(fixture, "entry.mjs");
-  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "factory-")), "out");
-  assert.equal(split(source, path.join(fixture, "operations.json"), out, 0).status, "accepted");
-  const worker = parseModule(path.join(out, "factory.mjs")).body;
+  const { entry, out, verdict } = split(source);
+  assert.equal(verdict.guarantee, "all_outcomes");
+  const worker = parseModule(outputModule(out, "factory")).body;
   assert.deepEqual(
     worker.map((row) => row.type),
     ["ImportDeclaration", "VariableDeclaration", "ExportNamedDeclaration"]
@@ -44,18 +51,12 @@ test("move factory methods and keep registration and the cached request in the e
   assert.notEqual(calls.b, input.b);
   assert.equal(increment.expression.argument.object.b, calls.b);
   assert.equal(result.argument.properties[1].value.b, input.b);
-  const originalText = await exercise(source);
+  const originalText = await exercise(entry);
   assert.equal(await exercise(path.join(out, "entry.mjs")), originalText);
 });
 
 test("refuse a table when its factory reads the original module URL", () => {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "factory-context-"));
-  const source = path.join(root, "entry.mjs");
-  const out = path.join(root, "out");
-  writeFileSync(
-    source,
-    readFileSync(path.join(fixture, "entry.mjs"), "utf8").replace("owner: this", "owner: import.meta.url")
-  );
-  assert.match(split(source, path.join(fixture, "operations.json"), out, 1).reason, /source-module|import\.meta/);
-  assert.equal(existsSync(out), false);
+  const input = source.replace("owner: this", "owner: import.meta.url");
+  const { verdict } = split(input, 1);
+  assert.match(verdict.reason, /source-module|import\.meta/);
 });

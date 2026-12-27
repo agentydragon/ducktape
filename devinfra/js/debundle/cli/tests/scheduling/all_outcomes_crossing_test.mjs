@@ -1,31 +1,30 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
 
-import {
-  movedLeaf,
-  movedReadingEntry,
-  placement,
-  certify,
-  refuseFirstOperation,
-  strictRefusal,
-} from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
 // Move `const moved = "marker"` ahead of one retained unit that completes
 // normally. `CoreJS.IndepSwap.Indep.swap` proves all-outcomes for such an
 // exchange when both units complete or exhaust their bound and neither reads
 // what the other writes.
 
-function split(source, units, layout) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossing-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const ops = path.join(tmp, "operations.json");
-  const out = path.join(tmp, "split");
-  writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", units, ...layout }]));
-  return { entry, ops, out };
+function split(source, statements, { expectedExit = 0, host } = {}) {
+  const sourceMatches = statements.map((statement) => {
+    const declaration = statement.match(/^\s*(?:const|let|var|class|function)\s+([\w$]+)/);
+    const bindings = declaration ? [declaration[1]] : [];
+    bindings.push(...[...statement.matchAll(/,\s*([\w$]+)\s*=/g)].map((match) => match[1]));
+    return { match: statement, bindings, ...(bindings.length ? {} : { claimStatement: true }) };
+  });
+  return runSelectorSpec({
+    source,
+    owners: [{ name: "moved", sourceMatches }],
+    host,
+    mode: "equivalence_only",
+    expectedExit,
+  });
 }
 
 const crossed = [
@@ -43,8 +42,7 @@ const crossed = [
 for (const [name, retained] of crossed) {
   test(`move a string constant ahead of ${name} with all-outcomes`, () => {
     const source = `${retained}\nconst moved = "marker";\nexport { moved };\n`;
-    const { entry, ops, out } = split(source, [1], movedLeaf);
-    certify(entry, ops, out);
+    const { entry, out } = split(source, ['const moved = "marker";']);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")).exports, observeModule(entry).exports);
   });
 }
@@ -60,9 +58,9 @@ for (const [first, second, units] of [
 ]) {
   test(`exchange a local constant-returning call: ${second} before ${first}`, () => {
     const source = ["function make() { return 1; }", first, second, publish].join("\n");
-    const { entry, ops, out } = split(source, units, movedLeaf);
-    const verdict = certify(entry, ops, out);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    const statements = units.includes(0) ? ["function make() { return 1; }", marker] : [marker];
+    const { entry, out, verdict } = split(source, statements);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/moved.mjs"]);
     const original = observeModule(entry);
     assert.deepEqual(original, { exports: { retained: 1, moved: "marker" }, output: "" });
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
@@ -82,9 +80,11 @@ for (const [first, second, units] of [
       second,
       "export { count, retained, moved };",
     ].join("\n");
-    const { entry, ops, out } = split(source, units, movedLeaf);
-    const verdict = certify(entry, ops, out);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    const statements = units.includes(0)
+      ? ["function make() { return 1; }", "let count = 0;", "count = 2;", marker]
+      : [marker];
+    const { entry, out, verdict } = split(source, statements);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/moved.mjs"]);
     const original = observeModule(entry);
     assert.deepEqual(original, { exports: { count: 2, retained: 1, moved: "marker" }, output: "" });
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
@@ -113,9 +113,8 @@ for (const [read, first, second] of [
       second,
       "export { make, alias, retained, moved };",
     ].join("\n");
-    const { entry, ops, out } = split(source, [0, 1, 3], movedLeaf);
-    const verdict = certify(entry, ops, out);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    const { entry, out, verdict } = split(source, ["function make() { return 1; }", `const alias = ${read};`, marker]);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/moved.mjs"]);
     const original = observeAlias(entry);
     assert.deepEqual(original, { exports: { retained: 1, moved: "marker", same: true, value: 1 }, output: "" });
     assert.deepEqual(observeAlias(path.join(out, "entry.mjs")), original);
@@ -136,11 +135,10 @@ for (const [first, second] of [
       second,
       "export { make, alias, retained, moved };",
     ].join("\n");
-    const { entry, ops, out } = split(source, [0, 1, 3], movedLeaf);
+    const { entry, out, verdict } = split(source, ["function make() { return 1; }", "const alias = make;", marker]);
     const original = observeAlias(entry);
     assert.deepEqual(original, { exports: { retained: 1, moved: "marker", same: true, value: 1 }, output: "" });
-    const verdict = certify(entry, ops, out);
-    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/moved.mjs"]);
     assert.deepEqual(observeAlias(path.join(out, "entry.mjs")), original);
   });
 }
@@ -156,9 +154,16 @@ test("a setter can replace the supplier before the call is saved", () => {
       second,
       "export { make, alias, retained, moved };",
     ].join("\n");
-  const units = [0, 1, 2, 3, 5];
-  const { entry, ops, out } = split(program(savedCall, marker), units, movedLeaf);
-  const reordered = split(program(marker, savedCall), units, movedLeaf).entry;
+  const source = program(savedCall, marker);
+  const statements = [
+    "function make() { return 1; }",
+    "function replace() { make = () => moved; }",
+    'if (typeof replaceFactory !== "undefined") replace();',
+    "const alias = make;",
+    marker,
+  ];
+  const { entry, out, verdict } = split(source, statements, { expectedExit: 1 });
+  const reordered = split(program(marker, savedCall), statements).entry;
   assert.deepEqual(observeAlias(entry), observeAlias(reordered));
   const replace = path.join(path.dirname(entry), "replace.mjs");
   writeFileSync(replace, "globalThis.replaceFactory = true;");
@@ -167,7 +172,6 @@ test("a setter can replace the supplier before the call is saved", () => {
     exports: { retained: "marker", moved: "marker", same: true, value: "marker" },
     output: "",
   });
-  const verdict = strictRefusal([entry, ops, out]);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
@@ -182,10 +186,17 @@ test("a captured setter can replace the callee on an unrecorded branch", () => {
       second,
       "export { make, alias, retained, moved };",
     ].join("\n");
-  const units = [0, 1, 2, 3, 5];
-  const { entry, ops, out } = split(program(call, marker), units, movedLeaf);
+  const source = program(call, marker);
+  const statements = [
+    "function make() { return 1; }",
+    "const alias = make;",
+    "function setFactory(next) { make = next; }",
+    'if (typeof replaceFactory !== "undefined") setFactory(() => moved);',
+    marker,
+  ];
+  const { entry, out, verdict } = split(source, statements, { expectedExit: 1 });
   // The proposed order is a separate Node control, never published by the CLI.
-  const reordered = split(program(marker, call), units, movedLeaf).entry;
+  const reordered = split(program(marker, call), statements).entry;
   const original = observeAlias(entry);
   assert.deepEqual(original, { exports: { retained: 1, moved: "marker", same: true, value: 1 }, output: "" });
   assert.deepEqual(observeAlias(reordered), original);
@@ -196,7 +207,6 @@ test("a captured setter can replace the callee on an unrecorded branch", () => {
     exports: { retained: "marker", moved: "marker", same: false, value: 1 },
     output: "",
   });
-  const verdict = strictRefusal([entry, ops, out]);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
@@ -206,18 +216,17 @@ for (const [name, body, error] of [
 ]) {
   test(`refuse to advance the marker when the callee ${name}`, () => {
     const source = [`function make() { ${body} }`, call, marker, publish].join("\n");
-    const { entry, ops, out } = split(source, [2], movedLeaf);
+    const { entry, verdict } = split(source, [marker], { expectedExit: 1 });
     assert.deepEqual(observeModule(entry), { output: "", error });
-    const verdict = strictRefusal([entry, ops, out]);
     assert.notEqual(verdict.guarantee, "all_outcomes");
   });
 }
 
 test("a replaced callee cannot use the hoisted function's return proof", () => {
   const source = ["function make() { return 1; }", "make = () => moved;", call, marker, publish].join("\n");
-  const { entry, ops, out } = split(source, [3], movedLeaf);
+  const { entry, verdict } = split(source, [marker], { expectedExit: 1 });
   assert.deepEqual(observeModule(entry), { output: "", error: "ReferenceError" });
-  strictRefusal([entry, ops, out]);
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("one successful import cannot justify a conditional callee replacement", () => {
@@ -229,75 +238,71 @@ test("one successful import cannot justify a conditional callee replacement", ()
     publish,
   ].join("\n");
   // Keep the conditional write with its binding. Only the call and marker exchange.
-  const { entry, ops, out } = split(source, [0, 1, 3], movedLeaf);
+  const { entry, verdict } = split(
+    source,
+    ["function make() { return 1; }", 'if (typeof replaceFactory !== "undefined") make = () => moved;', marker],
+    { expectedExit: 1 }
+  );
   assert.deepEqual(observeModule(entry), { exports: { retained: 1, moved: "marker" }, output: "" });
   const replace = path.join(path.dirname(entry), "replace.mjs");
   writeFileSync(replace, "globalThis.replaceFactory = true;");
   assert.deepEqual(observeModule(entry, replace), { output: "", error: "ReferenceError" });
-  const verdict = strictRefusal([entry, ops, out]);
   assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("a moved initializer cannot cross a write to a binding it reads", () => {
   const source = "let base = 1;\nbase = 2;\nconst moved = base;\nexport { moved };\n";
-  const { entry, ops, out } = split(source, [2], movedReadingEntry);
-  const verdict = refuseFirstOperation([entry, ops, out]);
-  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  const { verdict } = split(source, ["const moved = base;"], { expectedExit: 1 });
+  assert.equal(verdict.status, "rejected");
 });
 
 test("closure creation can exchange after an opaque prefix without executing the bodies", () => {
-  const { entry, ops, out } = split(
-    "document.foo(); var a = async x => x, b = y => a(y); export { a, b };",
-    [0, 2],
-    movedReadingEntry
-  );
-  assert.equal(placement([entry, ops, out]).guarantee, "all_outcomes");
+  const { verdict } = split("document.foo(); var a = async x => x, b = y => a(y); export { a, b };", [
+    "document.foo();",
+    "var a = async x => x, b = y => a(y);",
+  ]);
+  assert.equal(verdict.guarantee, "all_outcomes");
 });
 
 test("reading the function value during initialization still depends on the first assignment", () => {
-  const { entry, ops, out } = split(
+  const { verdict } = split(
     "document.foo(); var a = async x => x, b = a; export { a, b };",
-    [0, 2],
-    movedReadingEntry
+    ["var a = async x => x, b = a;"],
+    { expectedExit: 1 }
   );
-  const verdict = strictRefusal([entry, ops, out]);
-  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  assert.match(verdict.reason, /a/);
 });
 
 test("a literal array and a closure can exchange after an opaque call", () => {
-  const { entry, ops, out } = split(
+  const { verdict } = split(
     'document.foo(); var cursors = ["ns", "nesw", "ew", "nwse"], name = file => file.name; export { cursors, name };',
-    [0, 2],
-    movedLeaf
+    ["document.foo();", 'var cursors = ["ns", "nesw", "ew", "nwse"], name = file => file.name;']
   );
-  assert.equal(placement([entry, ops, out]).guarantee, "all_outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
 });
 
 test("array elements that read a preceding assignment must stay after it", () => {
-  const { entry, ops, out } = split(
-    "document.foo(); var a = x => x, b = [a]; export { a, b };",
-    [0, 2],
-    movedReadingEntry
-  );
-  const verdict = strictRefusal([entry, ops, out]);
-  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  const { verdict } = split("document.foo(); var a = x => x, b = [a]; export { a, b };", ["var a = x => x, b = [a];"], {
+    expectedExit: 1,
+  });
+  assert.match(verdict.reason, /a/);
 });
 
 test("a minified object and a closure can exchange after an opaque call", () => {
-  const { entry, ops, out } = split(
+  const { verdict } = split(
     "document.foo(); var sides = {e: !0, s: !0, n: !0, w: !0}, name = file => file.name; export { sides, name };",
-    [0, 2],
-    movedLeaf
+    ["document.foo();", "var sides = {e: !0, s: !0, n: !0, w: !0}, name = file => file.name;"]
   );
-  assert.equal(placement([entry, ops, out]).guarantee, "all_outcomes");
+  assert.equal(verdict.guarantee, "all_outcomes");
 });
 
 test("an object field cannot move ahead of the assignment it reads", () => {
-  const { entry, ops, out } = split(
+  const { verdict } = split(
     "document.foo(); var a = x => x, b = {e: a}; export { a, b };",
-    [0, 2],
-    movedReadingEntry
+    ["var a = x => x, b = {e: a};"],
+    {
+      expectedExit: 1,
+    }
   );
-  const verdict = strictRefusal([entry, ops, out]);
-  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  assert.match(verdict.reason, /a/);
 });

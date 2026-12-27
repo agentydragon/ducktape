@@ -793,16 +793,19 @@ cli_test(
 cli_test(
     name = "adjacent_exchange_test",
     src = "tests/scheduling/adjacent_exchange_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "all_outcomes_crossing_test",
     src = "tests/scheduling/all_outcomes_crossing_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "allocation_exchange_test",
     src = "tests/scheduling/allocation_exchange_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
@@ -820,6 +823,7 @@ cli_test(
 cli_test(
     name = "computed_initializer_test",
     src = "tests/scheduling/computed_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = [
         "computed_initializer",
         "initializer_exchange",
@@ -829,6 +833,7 @@ cli_test(
 cli_test(
     name = "const_initializer_test",
     src = "tests/scheduling/const_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = [
         "const_initializer",
         "const_member_read",
@@ -844,27 +849,34 @@ cli_test(
 cli_test(
     name = "early_initializer_test",
     src = "tests/scheduling/early_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "effect_exchange_test",
     src = "tests/scheduling/effect_exchange_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "graph_exchange_test",
     src = "tests/scheduling/graph_exchange_test.mjs",
-    fixtures = ["graph_exchange"],
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "icon_exception_order_test",
     src = "tests/scheduling/icon_exception_order_test.mjs",
+    data = [
+        "tests/scheduling/icon_jsx_fixture.mjs",
+        "tests/scheduling/yaml_spec_helpers.mjs",
+    ],
 )
 
 cli_test(
     name = "icon_same_site_initializer_test",
     src = "tests/scheduling/icon_same_site_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
@@ -887,18 +899,21 @@ cli_test(
 cli_test(
     name = "lazy_cycles_test",
     src = "tests/scheduling/lazy_cycles_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["lazy_cycles"],
 )
 
 cli_test(
     name = "lazy_factory_test",
     src = "tests/scheduling/lazy_factory_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["lazy_factory"],
 )
 
 cli_test(
     name = "construct_crossings_test",
     src = "tests/scheduling/construct_crossings_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
@@ -914,6 +929,7 @@ cli_test(
 cli_test(
     name = "opaque_initializer_test",
     src = "tests/scheduling/opaque_initializer_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["opaque_initializer"],
 )
 
@@ -925,17 +941,20 @@ cli_test(
 cli_test(
     name = "promise_warning_test",
     src = "tests/scheduling/promise_warning_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "staged_registration_test",
     src = "tests/scheduling/staged_registration_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["staged_registration"],
 )
 
 cli_test(
     name = "standard_builtins_test",
     src = "tests/scheduling/standard_builtins_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
@@ -1006,12 +1025,6 @@ cli_test(
         "certified_exchanged_export_read",
         "exchanged_export_read",
     ],
-)
-
-cli_test(
-    name = "icon_jsx_footprint_test",
-    src = "tests/scheduling/icon_jsx_footprint_test.mjs",
-    data = ["tests/scheduling/icon_jsx_fixture.mjs"],
 )
 
 cli_test(
