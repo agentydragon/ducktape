@@ -268,6 +268,8 @@ export function SandboxPage({
     if (authored) {
       const id = crypto.randomUUID();
       sessionStorage.setItem(pendingThread(threadId), id);
+      // TODO: Publish shared guidance through the Thread service (e.g. in tool descriptions)
+      // so the launcher only needs to pass the Thread ID and a pointer to the guidance.
       spec.instructions += [
         "",
         "Your conversation with the operator is in authored Thread " + id + ".",
