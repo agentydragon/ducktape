@@ -31,9 +31,9 @@ private def classMethod? (env : Env) (home : Addr) (key : PropertyKey) (affix : 
 
 private def methodDesc (kind : Machine.MethodKind) (enumerable : Bool) (closure : Val) : Desc :=
   { (match kind with
-    | .method => { value := some closure, writable := some true }
-    | .getter => { get := some closure }
-    | .setter => { set := some closure } : Desc) with
+    | .method => { kind := .data (.value closure (some true)) }
+    | .getter => { kind := .accessor (.getter closure none) }
+    | .setter => { kind := .accessor (.setter closure) } : Desc) with
     enumerable := some enumerable, configurable := some true }
 
 /-- MethodDefinitionEvaluation after the key. -/

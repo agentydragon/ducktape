@@ -43,6 +43,12 @@ keeps_rule instanceOf
 /-! ## Runtime.ECMAScript.Object.Definition -/
 
 keeps_rule descriptorInput
+@[grind ←] theorem visible_descFromFields {e c v w g st} (hv : Visible V v) (hg : Visible V g) (hs : Visible V st) :
+    Visible V (Desc.fromFields? e c v w g st) := by
+  unfold Desc.fromFields?
+  split <;> grind
+
+keeps_rule requireDesc
 keeps_rule toDesc
 keeps_rule definePropertiesKeys
 keeps_rule definePropertiesOwnProperty

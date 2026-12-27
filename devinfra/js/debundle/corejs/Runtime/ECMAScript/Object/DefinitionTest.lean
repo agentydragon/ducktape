@@ -78,7 +78,52 @@ private def checkBatch (abrupt : Bool) : IO Unit := do
     check ((after.objAt a).bind Obj.proto == some (errorFamilyProto false (some .type)) &&
       own after target "added" == some (.data (.bool true) false false false)) "earlier definition lost"
 
+private def checkAccessorUpdates : IO Unit := do
+  let original := Property.accessor (.host "read") (.host "write") false true
+  let .ok target start := alloc { proto := none, props := [("x", original)] } initial
+    | throw <| IO.userError "accessor setup"
+  let update (fields : List (PropertyKey × Property)) : M realm Val := do
+    let d ← alloc { proto := none, props := fields }
+    direct Object.definePropertyHandle [.obj target, .str "x", .obj d]
+  let .ok _ changed := update [("enumerable", .data (.bool true) true true true)] start
+    | throw <| IO.userError "generic update failed"
+  check (own changed target "x" == some (.accessor (.host "read") (.host "write") true true))
+    "generic descriptor lost the accessors"
+  let .ok _ cleared := update [("set", .data .undef true true true)] changed
+    | throw <| IO.userError "explicit undefined setter failed"
+  check (own cleared target "x" == some (.accessor (.host "read") .undef true true))
+    "omitted getter or explicit undefined setter lost"
+  let .ok _ data := update [("value", .data .undef true true true)] cleared
+    | throw <| IO.userError "explicit undefined value failed"
+  check (own data target "x" == some (.data .undef false true true))
+    "explicit undefined value must convert a configurable accessor to data"
+
+/-- Field reads can have effects even when conversion ultimately fails. -/
+private def checkMixed (badGetter : Bool) : IO Unit := do
+  let .ok (target, _) start := setup initial | throw <| IO.userError "setup"
+  let .ok desc s := alloc { proto := none, props := [
+      ("value", .data .undef true true true),
+      ("get", .accessor (.host "get") .undef true true),
+      ("set", .accessor (.host "set") .undef true true)] } start
+    | throw <| IO.userError "mixed descriptor setup"
+  let read : Call realm := fun f _ _ => do
+    if f == .host "get" then
+      createData target "getter" (.bool true)
+      return if badGetter then .num 0 else .undef
+    let before ← getNonProxyObj target
+    if (before.props.lookup (.str "getter")).isNone then unknown "setter read before getter"
+    createData target "setter" (.bool true)
+    return .undef
+  let .throw (.obj err) after := defineProperty read false [.obj target, .str "new", .obj desc] s
+    | throw <| IO.userError "mixed descriptor did not throw"
+  check ((after.objAt err).bind Obj.proto == some (errorFamilyProto false (some .type)) &&
+    (own after target "new").isNone && (own after target "getter").isSome &&
+    (own after target "setter").isNone == badGetter) "wrong descriptor validation order"
+
 def main : IO Unit := do
   checkSingle
+  checkAccessorUpdates
+  checkMixed false
+  checkMixed true
   checkBatch true
   checkBatch false
