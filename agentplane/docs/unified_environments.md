@@ -478,7 +478,10 @@ the process running. Granting Actions raw Gateway access would solve none of the
 This deliberately trades a possible missed start for protection against duplicate effects.
 Keep a compact used-key record for the Environment lifetime. Bound command counts, retained
 bytes and reader waits. Restrict command details to the submitting principal under the current
-binding. Keep scripts and output out of logs. Actions keeps its own bounded authorized result.
+binding. Keep scripts and output out of logs. At completion, Actions stores the bounded
+[public JSON result](../plans/task_dag.md#action-result-storage), including any wrapper.
+An authorized retry reads that snapshot even after the Runtime evicts its output or the
+RPC schema changes. It cannot recover bytes omitted from the snapshot.
 On Action worker handoff recover the original command by key. Preserve `execution_unknown` if
 the effect cannot be established. A nonzero exit is a completed command result.
 
@@ -572,8 +575,9 @@ workspace_volume_uid=W, harness_store_uid=H, require_operations=["host_codex"])`
    or an operator Decision releases the exact request. Save E and wait for `exec`.
 3. Start C on E with the observed execution revision, `argv=["bash","-lc","make test"]`,
    cwd `file:///state/workspaces/project`, 120 seconds and 64 KiB per stream.
-   Read C to exit. If the MCP wait expires, retrieve the Action result. Reconnect
-   using C and the output cursor. Never repeat the build to recover its output.
+   If the MCP wait expires, look up the original Action request. Its completed start
+   result gives you C. Read C to exit, resuming from the output cursor after a disconnect.
+   Never repeat the build to recover its output.
 4. Suspend and delete E to release W. The checkout and build outputs on W remain
    available. To start a native coding Session later, create a compatible Environment
    with W and a HarnessStore. No Session or History connection was needed for the build.
