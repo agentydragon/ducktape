@@ -49,7 +49,7 @@ import { Operation } from "../../proto/command_pb";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { ThreadMetadataSchema } from "../../app/api/app_service_pb";
 
-function watchedSession(id = "thread-id", name = "sandbox", uid = "sandbox-uid") {
+function watchedSession(id = "thread-id", uid = "sandbox-uid") {
   return create(SessionSchema, {
     sessionId: id,
     createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
@@ -119,10 +119,7 @@ it("filters and counts archives from Dispatcher, not App metadata", () => {
 });
 
 it("filters Sandbox membership from Dispatcher Sessions", () => {
-  const sessions = [
-    watchedSession("thread-id", "sandbox", "opaque-uid"),
-    watchedSession("other-thread-id", "other-sandbox", "other-uid"),
-  ];
+  const sessions = [watchedSession("thread-id", "opaque-uid"), watchedSession("other-thread-id", "other-uid")];
   const result = selectThreadWindow({ ...listing, sandboxUID: "opaque-uid" }, null, sessions, new Map(), new Map());
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual(["thread-id"]);
 });
@@ -176,7 +173,7 @@ it.each([
   const result = selectThreadWindow(
     { ...listing, includeArchived: true },
     null,
-    [watchedSession("archived-session", "archived-sandbox", "archived-sandbox-uid")],
+    [watchedSession("archived-session", "archived-sandbox-uid")],
     new Map([["archived-session", metadata]]),
     new Map([["archived-session", summary]])
   );
