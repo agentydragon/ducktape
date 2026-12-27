@@ -1,8 +1,10 @@
 # Where a split is checked
 
 Start with the [acceptance contract](../cli/SPEC.md) and [algorithm](../cli/ALGORITHM.md).
-The [entry point](../cli/Main.lean) accepts an operation log or an
-authored selector tree. [RunLog](../cli/Application/RunLog.lean)
+The [entry point](../cli/Main.lean) dispatches commands and starts
+[REPL sessions](../cli/REPL.lean). [Run](../cli/Application/Run.lean) checks
+each request and [Verdict](../cli/Reporting/Verdict.lean) renders its result.
+[RunLog](../cli/Application/RunLog.lean)
 and [RunAuthored](../cli/Application/RunAuthored.lean) share
 [startup checks](../cli/Application/Startup.lean) and
 [graph publication](../cli/Application/PublishGraph.lean).
