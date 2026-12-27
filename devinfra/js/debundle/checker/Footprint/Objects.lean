@@ -312,8 +312,13 @@ private def applyDefinitions? (target : Addr) (own : target.region ≠ 0) :
   | [], _ => return .ret ()
   | (k, d) :: ds, _ => do
     tick
-    (← defineOne? target k d (fun _ => writeObj target) (fun update => writeDefinition? target own update)).bind
-      fun _ => applyDefinitions? target own ds
+    -- Follow the runtime binds so each write sees the preceding edits.
+    by
+      simp only [defineCollectedProperties]
+      repeat' first
+        | exact applyDefinitions? target own ds
+        | exact defineOne? target k d (fun _ => writeObj target) (fun update => writeDefinition? target own update)
+        | refine compose ?_ (fun _ {_} => ?_)
 
 private def definitionKeys? (source : Addr) :
     Search (Run s (fun w => (definePropertiesKeys (.obj source) : M w (List PropertyKey)))) := do
