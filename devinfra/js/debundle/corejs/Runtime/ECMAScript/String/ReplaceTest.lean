@@ -11,7 +11,7 @@ public def main : IO Unit := do
   let invoke := Machine.call (W := World.probe) 8 (.host (.intrinsic .«%String.prototype.replace%»))
     (.str "hello") [.str "h", .str "y"]
   let .ok (.str (.text "yello")) _ := invoke s | throw (IO.userError "plain replacement failed")
-  let proto := SpecRealm.addr "%String.prototype%"
+  let proto := SpecRealm.addrFixed IntrinsicId.«%String.prototype%»
   let key := PropertyKey.symbol (.wellKnown .replace)
   let refuse : (Obj → Obj) → IO Unit := fun update => do
     let .ok () changed := modifyObj proto update s | throw (IO.userError "missing String prototype")

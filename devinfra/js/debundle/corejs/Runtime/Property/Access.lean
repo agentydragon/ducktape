@@ -45,7 +45,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
       -- Ambient String can still be an opaque host identity. Exposing the
       -- heap constructor here would let one intrinsic compare unequal to
       -- itself, or let an alias bypass a promised static member read.
-      if k == .str "constructor" && value == .obj (SpecRealm.addr "%String%") then
+      if k == .str "constructor" && value == .obj (SpecRealm.addrFixed IntrinsicId.«%String%») then
         sync (unknown "primitive String constructor identity is not unified with ambient String")
       else pure value
   | .bigint _ => sync (unknown "BigInt prototype lookup")

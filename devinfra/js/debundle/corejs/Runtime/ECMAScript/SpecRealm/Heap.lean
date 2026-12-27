@@ -59,6 +59,15 @@ def addr (id : Id) : Addr :=
 /-- Resolve a fixed spec intrinsic whose spelling is checked against the generated catalog. -/
 def addrFixed (id : IntrinsicId) : Addr := addr id.handle
 
+/-- Resolve a computed spec path without panicking when the generated catalog has no row. -/
+def addrPathChecked (path : String) : Except String Addr := do
+  let handle := "%" ++ path ++ "%"
+  let some id := IntrinsicId.ofHandle? handle
+    | throw s!"unknown intrinsic path {handle} in the generated catalog"
+  let some address := addresses.get? id.handle
+    | throw s!"intrinsic path {handle} has no initial heap address"
+  return address
+
 /-- Primitive strings inherit from this realm slot even if the global String
 binding changes. Make region zero explicit for the reachability frame.
 `HeapMap.stringPrototype_addr` checks the link to the generated address. -/

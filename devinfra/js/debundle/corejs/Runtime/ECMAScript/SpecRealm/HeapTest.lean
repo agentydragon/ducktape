@@ -72,6 +72,17 @@ private def checkFixedIds : IO Unit := do
       s!"the fixed intrinsic lookup did not round-trip {id.handle}"
     require (SpecRealm.addresses.get? id.handle).isSome
       s!"the fixed intrinsic ID has no heap address: {id.handle}"
+  let computedPath := s!"{IntegerViewKind.uint8.name}.prototype"
+  match SpecRealm.addrPathChecked computedPath with
+  | .ok address => do
+      require (address == integerViewProto .uint8)
+        "the computed typed-array prototype path resolved to the wrong address"
+  | .error reason => throw (IO.userError s!"the computed typed-array path failed: {reason}")
+  match SpecRealm.addrPathChecked "MissingIntrinsic" with
+  | .error reason =>
+      require (reason == "unknown intrinsic path %MissingIntrinsic% in the generated catalog")
+        "an unknown computed intrinsic path did not return a useful error"
+  | .ok _ => throw (IO.userError "an unknown computed intrinsic path resolved successfully")
 
 def main : IO Unit := do
   checkAddresses
@@ -84,7 +95,7 @@ def main : IO Unit := do
   require (read true false == none) "a writable property can be assigned"
   require (read false true == none) "a configurable property can be redefined"
   let arrayIterator := builtins[arrayIteratorProto.index]!
-  let arrayIteratorNextAddr := SpecRealm.addr "%ArrayIteratorPrototype.next%"
+  let arrayIteratorNextAddr := SpecRealm.addrFixed IntrinsicId.«%ArrayIteratorPrototype.next%»
   let arrayIteratorNext := builtins[arrayIteratorNextAddr.index]!
   require (arrayIterator.proto == some iteratorProto)
     "%ArrayIteratorPrototype% must use the spec prototype link"
@@ -107,16 +118,18 @@ def main : IO Unit := do
     let keys := o.properties.map fun
       | SpecRealm.Property.data key .. | .accessor key .. => key.toPropertyKey
     require ((obj.props.map (·.1)).drop (obj.props.length - keys.length) == keys) s!"{o.id} lost a property"
-  let object := builtins[(SpecRealm.addr "%Object%").index]!
+  let object := builtins[(SpecRealm.addrFixed IntrinsicId.«%Object%»).index]!
   require (match object.code with | some (.host name) => name == IntrinsicName.object | _ => false) "%Object% must dispatch on its intrinsic name"
   require (object.props.lookup (.str "prototype") == some (Property.data (.obj objectProto) false false false))
     "%Object%.prototype must be the hand-written %Object.prototype%"
-  let string := builtins[(SpecRealm.addr "%String%").index]!
+  let string := builtins[(SpecRealm.addrFixed IntrinsicId.«%String%»).index]!
   require (string.props.lookup (.str "prototype") ==
       some (Property.data (.obj SpecRealm.stringPrototype) false false false))
     "string primitives and %String%.prototype must share the same object"
   let global := builtins[globalObject.index]!
-  require (global.props.lookup (.str "Object") == some (Property.data (.obj (SpecRealm.addr "%Object%")) true false true))
+  let objectConstructor := SpecRealm.addrFixed IntrinsicId.«%Object%»
+  require (global.props.lookup (.str "Object") ==
+      some (Property.data (.obj objectConstructor) true false true))
     "the global Object binding must hold %Object%"
   require (global.props.lookup (.str "globalThis") == some (Property.data (.obj globalObject) true false true))
     "globalThis must be the global object"
@@ -131,6 +144,6 @@ def main : IO Unit := do
     require (global.props.lookup (.str kind.name) ==
         some (Property.data (.obj (integerViewConstructor kind)) true false true))
       s!"the global {kind.name} binding must use its realm constructor"
-  let species := builtins[(SpecRealm.addr "%Symbol%").index]!.props.lookup (.str "species")
+  let species := builtins[(SpecRealm.addrFixed IntrinsicId.«%Symbol%»).index]!.props.lookup (.str "species")
   require (species == some (Property.data (.symbol (.wellKnown .species)) false false false))
     "Symbol.species must be present though no program can use it as a key"
