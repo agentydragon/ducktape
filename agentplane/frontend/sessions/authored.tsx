@@ -330,7 +330,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         const [leading, ...more] = indicators(thread);
         const at = thread.lastActivityAt ?? thread.createdAt;
         const activity = at && (
-          <Text component="span" size="xs" c="dimmed">
+          <Text component="span" size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
             <TimeAgo value={timestampDate(at)} />
           </Text>
         );
@@ -357,6 +357,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 {progress}
                 {activity}
               </Group>
+              <ReadFailure id={thread.threadId} />
               <Text component="div" c="dimmed" w="100%">
                 <Markdown singleLine size="xs" source={preview} />
               </Text>
@@ -375,6 +376,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
               {activity}
               {more}
             </Group>
+            <ReadFailure id={thread.threadId} />
             <Markdown singleLine source={preview} />
           </Paper>
         );
@@ -516,19 +518,19 @@ function readChange(id: string): ReturnType<typeof itemMutation> {
   return itemMutation("authored-thread", id, "seen", `Mark Thread ${id.slice(0, 8)} read`);
 }
 
-function ReadProgress({ id }: { id: string }): JSX.Element {
+function ReadProgress({ id }: { id: string }): JSX.Element | null {
   const { mutationKey } = readChange(id);
-  const { error, shownBy } = useMutationProgress(mutationKey);
-  return (
+  const { pending, shownBy } = useMutationProgress(mutationKey);
+  return pending ? (
     <span ref={shownBy}>
       <PendingMark mutationKey={mutationKey} />
-      {error && (
-        <Text component="span" size="xs" role="alert" c="red">
-          Could not mark read: {error}
-        </Text>
-      )}
     </span>
-  );
+  ) : null;
+}
+
+function ReadFailure({ id }: { id: string }): JSX.Element | null {
+  const { error } = useMutationProgress(readChange(id).mutationKey);
+  return <ChangeFailure size="xs" error={error && `Could not mark read: ${error}`} />;
 }
 
 function ThreadReadMarker({ id, change }: { id: string; change: bigint }): JSX.Element {
@@ -723,6 +725,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           )}
         </Group>
       </TopbarTitle>
+      <ReadFailure id={id} />
       <ChangeFailure error={useMutationProgress(changeTitle.mutationKey).error} />
       {observed && delivery !== "" && deliveryStatus && (
         <LastSeen status={deliveryStatus}>
