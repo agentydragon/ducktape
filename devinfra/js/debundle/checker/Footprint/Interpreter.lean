@@ -33,7 +33,7 @@ def quietEnter : Control → Bool
     match e with
     | .undef | .null | .bool _ | .num _ | .str _ | .host _ | .this | .arr _ | .get .. | .chain .. | .assign ..
     | .hasProp .. | .delete ..
-    | .assignOp .. | .assignLogical .. | .call .. | .callMethod .. | .new .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. | .update .. => true
+    | .assignArray .. | .assignOp .. | .assignLogical .. | .call .. | .callMethod .. | .new .. | .binary .. | .logical .. | .cond .. | .seq .. | .prim .. | .update .. => true
     | .unary op a => !(op matches .typeof) || !(a matches .var _)
     | _ => false
   | .args .. | .target .. | .props .. | .members .. | .fields .. | .stmts .. => true
@@ -193,12 +193,14 @@ theorem blind_resume {w : World} {r : Ret} {f : Frame} (ok : quietResume r f = t
 
 /-- Frames that drop a throw, and handlers without a parameter. -/
 def quietUnwind : Frame → Bool
+  | .assignStep _ _ _ (some _) | .assignRest _ _ _ (some _) => false
   | .catch _ (some _) _ | .bindElemGuard _ _ _ (some _) _ | .forOfTurn .. => false
   | _ => true
 
 theorem blind_unwind {w : World} {f : Frame} (ok : quietUnwind f = true) (v : Val) (h₀ : Hooks World.probe)
     (h : Hooks w) : Blind (unwind h₀ v f) (unwind h v f) := by
   cases f with
+  | assignStep _ _ _ cursor | assignRest _ _ _ cursor => cases cursor <;> first | (cases ok; done) | exact blind_pure _
   | bindElemGuard _ _ _ cursor _ => cases cursor <;> first | (cases ok; done) | exact blind_throw _
   | «catch» env param handler => cases param <;> first | (cases ok; done) | exact blind_pure _
   | forOfTurn => cases ok
@@ -269,6 +271,7 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
   else
     match c with
     | .bind env kind (.array elems rest) v => arrayBind? n env kind elems rest v
+    | .assignElems env targets source cursor => assignElems? n env targets source cursor
     | .bindElems env kind elems cursor rest => bindElems? n env kind elems cursor rest
     | .bindRest env kind cursor rest => bindRest? n env kind cursor rest
     | .expr env (.func f) => do return (← give? (← makeFunc? env f)).cast fun _ _ _ _ => rfl
@@ -450,6 +453,9 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
     | .derivedMembers env name self members ctor c ctorEnv, .keys keys => do
       return (← give? (← derivedClassFinish? n eval env name self members ctor c ctorEnv keys)).cast fun _ _ _ _ => rfl
     | .argHead env true es, .val v => spread? n env es v
+    | .assignSource env targets, .val v => assignSource? n env targets v
+    | .assignStep env rest source cursor, .ref ref => assignStep? n env rest source cursor ref
+    | .assignRest env rest source cursor, .val _ => return .ret ((.assignElems env rest source cursor, []) : Next)
     | .bindElemGuard env kind elems cursor rest, .unit => return .ret ((.bindElems env kind elems cursor rest, []) : Next)
     | .memberKey env proto c (.method static _ f) ms, .val k => do
       return (← member? env proto c static k .method f ms).cast fun _ _ _ _ => rfl
@@ -650,6 +656,7 @@ private def unwind? (n : Nat) (v : Val) (f : Frame) (s : Probe) :
   if ok : quietUnwind f then Run.ofBlind fun w => blind_unwind ok v _ (Machine.hooks w n)
   else
     match f with
+    | .assignStep _ _ _ (some cursor) | .assignRest _ _ _ (some cursor) => close? n cursor (.error v)
     | .bindElemGuard env kind elems (some cursor) rest => unwindElem? n env kind elems cursor rest v
     | .catch env (some x) handler => do
       return (← (← declare? env [(x, { value := some v, mutable := true })]).then_

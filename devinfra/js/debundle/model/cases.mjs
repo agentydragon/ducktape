@@ -729,6 +729,18 @@ export const cases = [
       try { var { x } = null; } catch (e) { console.log("null rejected", x); }`,
   },
   {
+    name: "array assignment observes writes to the source and evaluates targets after exhaustion",
+    end: "normal",
+    source: `
+      const values = [1, 2];
+      const box = {};
+      let keys = 0;
+      function key() { keys++; values[1] = 7; return "v"; }
+      const result = ([, box[key()], box.end, box[key() + "2"]] = values);
+      console.log(result === values, keys, box.v, box.end, box.v2);
+    `,
+  },
+  {
     name: "array assignment evaluates each target before the iterator step that fills it",
     end: "normal",
     source: `

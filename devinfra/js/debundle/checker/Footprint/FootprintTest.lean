@@ -46,20 +46,21 @@ private def lastSummary (body : List Stmt) : IO (Option (Option Bool)) := do
   return some ((Footprint.summary? k.answers k.state u).map fun x => x.throws)
 
 /-- A native cursor requires the live iteration methods. Unlike a spread,
-a short binding also observes return, including an inherited method. -/
+a short binding or assignment also observes return, including an inherited method. -/
 private def checkIteratorGuards : IO Unit := do
   let array := Expr.arr [.num 1]
   let spread := const "copy" (.arr [.spreadArg array])
   let short := Stmt.bind .const (.array [some (.name "x")] none) array
-  let (ready, units) ← linkUnits [spread, short]
-  let [copy, bind] := units | throw (IO.userError "expected two iterator users")
+  let (ready, units) ← linkUnits [spread, short, .expr (.assignArray [] array)]
+  let [copy, bind, assign] := units | throw (IO.userError "expected three iterator users")
   let check (name : String) (owner : Addr) (key : PropertyKey) (expectCopy : Bool) := do
     let .ok () state := modifyObj owner (fun o =>
       { o with props := setOwn o.props key (.data (.num 0) true false true) }) ready
       | throw (IO.userError "cannot patch iterator method")
     let k := Footprint.Known.start [] state
     unless (Footprint.summary? k.answers k.state copy).isSome == expectCopy &&
-        (Footprint.summary? k.answers k.state bind).isNone do
+        (Footprint.summary? k.answers k.state bind).isNone &&
+        (Footprint.summary? k.answers k.state assign).isNone do
       throw (IO.userError s!"incorrect iterator guard for {name}")
   check "Symbol.iterator" arrayProto (.symbol (.wellKnown .iterator)) false
   check "next" arrayIteratorProto (.str "next") false
@@ -230,6 +231,14 @@ public def main : IO Unit := do
   -- A throw stops the second statement of either order.
   check "throwing neighbor" .keep [start, .throw (.num 1), label]
   let fail := const "fail" (arrow [] [.throw (.num 1)])
+  let writeArray := const "result" (.assignArray [none, some (.var "calls")] (.arr [.num 1, .num 2]))
+  check "array assignment" .swap [counter, writeArray, label]
+  check "array assignment changes a following read" .keep [counter, writeArray, const "picked" (.var "calls")]
+  check "empty assignment closes" .swap [.expr (.assignArray [] (.arr [])), label]
+  check "array assignment after exhaustion" .swap [box, .expr (.assignArray [some field_] (.arr [])), label]
+  let badKey := Target.member (.var "box") (call "fail")
+  unless (← lastSummary [box, fail, .expr (.assignArray [some badKey] (.arr [.num 1]))]) matches some (some true) do
+    throw (IO.userError "expected a target throw to propagate through iterator close")
   let abrupt := BindingPattern.defaultValue (.name "value") (call "fail")
   let interrupted := Stmt.bind .const (.array [some abrupt] none) (.arr [.undef, .num 2])
   unless (← lastSummary [fail, interrupted]) matches some (some true) do
