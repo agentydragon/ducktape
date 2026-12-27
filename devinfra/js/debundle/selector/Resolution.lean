@@ -228,13 +228,18 @@ structure PropagationStep where
   eliminatedRows : Nat
   deriving Repr, BEq, Inhabited
 
+abbrev StableBindings := Array (Array (Option String))
+
+def stableBindings (entities : Array Entity) (results : Array Result) : StableBindings :=
+  entities.mapIdx fun index entity =>
+    entity.columns.mapIdx fun position _ => settled results index position
+
 /-- Return a bounded explanation from a rejected entity through the settled
 projected references that selected its targets. Each step records the binding
-that removed rows from that entity. The visited set prevents cycles. -/
-def propagationExplanation (entities : Array Entity) (results : Array Result)
-    (root : Nat) (limit := 8) : Array PropagationStep := Id.run do
-  let stable := entities.mapIdx fun index entity =>
-    entity.columns.mapIdx fun position _ => settled results index position
+that removed rows from that entity. The visited set prevents cycles. Callers
+inspecting several roots can share one stable-binding snapshot. -/
+def propagationExplanationWithStable (entities : Array Entity) (results : Array Result)
+    (stable : StableBindings) (root : Nat) (limit := 8) : Array PropagationStep := Id.run do
   let rec walk (index fuel : Nat) (visited : List Nat) : Array PropagationStep := Id.run do
     if fuel == 0 || visited.contains index then return #[]
     let some entity := entities[index]? | return #[]
@@ -267,6 +272,10 @@ def propagationExplanation (entities : Array Entity) (results : Array Result)
       if steps.size >= fuel then break
     return steps
   return walk root limit []
+
+def propagationExplanation (entities : Array Entity) (results : Array Result)
+    (root : Nat) (limit := 8) : Array PropagationStep :=
+  propagationExplanationWithStable entities results (stableBindings entities results) root limit
 
 inductive Decision where
   | resolved (place : Place) (byReferences : Bool)

@@ -60,6 +60,9 @@ def main : IO Unit := do
   check (explanation == #[{
     entity := 1, reference := "Anchor", targetEntity := 0, binding := "a", eliminatedRows := 1
   }]) "reference propagation did not explain the eliminated candidate"
+  check (propagationExplanationWithStable conflictEntities conflictResults
+      (stableBindings conflictEntities conflictResults) 1 == explanation)
+    "shared stable bindings changed the propagation explanation"
   let mut chainEntities : Array Entity := #[{
     columns := #[.named "E0"]
     rows := #[row 0 "v0"]
