@@ -238,13 +238,15 @@ private def requireDesc? (d : Option Desc) : Search (Run s (fun w => (requireDes
   | none => failure
 
 private def toDesc? (n : Nat) (call : Invoke n) (a : Addr) :
-    Search (Run s (fun w => (toDesc (Machine.call n) (.obj a) : M w Desc))) := do
-  (← flag? n call a "enumerable").bind fun _ => do
-    (← flag? n call a "configurable").bind fun _ => do
-      (← field? n call a "value").bind fun _ => do
-        (← flag? n call a "writable").bind fun _ => do
-          (← accessor? n call a "get").bind fun _ => do
-            (← accessor? n call a "set").bind fun _ => requireDesc? _
+    Search (Run s (fun w => (toDesc (Machine.call n) (.obj a) : M w Desc))) := by
+  -- The evaluator supplies the field names, order and final classification.
+  simp only [toDesc, descriptorInput, requireObj, pure_bind]
+  repeat' first
+    | exact flag? n call a _
+    | exact accessor? n call a _
+    | exact field? n call a _
+    | exact requireDesc? _
+    | refine compose ?_ (fun _ {_} => ?_)
 
 /-- Both Object APIs reject failed definitions with a realm-dependent
 TypeError. Only their success continuations differ. -/
@@ -271,10 +273,15 @@ def defineProperty? (n : Nat) (call : Invoke n) (args : List Val) :
   match args with
   | [.obj a, key, .obj desc] => do
     if own : a.region ≠ 0 then
-      (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k => do
-        (← toDesc? n call desc).bind fun d => do
-          defineOne? a k d (fun w update => (do writeObj a update; pure (.obj a) : M w Val))
-            fun update => do (← writeDefinition? a own update).then_ fun _ _ => blind_pure _
+      by
+        simp only [defineProperty, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+          Option.getD_some, definitionTarget, requireObj, pure_bind, Bool.false_eq_true, ↓reduceIte]
+        repeat' first
+          | exact Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _
+          | exact toDesc? n call desc
+          | exact defineOne? a _ _ (fun w update => (do writeObj a update; pure (.obj a) : M w Val))
+              fun update => do (← writeDefinition? a own update).then_ fun _ _ => blind_pure _
+          | refine compose ?_ (fun _ {_} => ?_)
     else failure
   | _ => failure
 
