@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { dump } from "../frontend/parser.mjs";
+import { dump } from "../estree/acorn/parser.mjs";
 
 const file = join(process.env.TEST_TMPDIR, "cells.mjs");
 const ast = join(process.env.TEST_TMPDIR, "cells.jsonl");

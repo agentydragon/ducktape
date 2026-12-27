@@ -1,0 +1,53 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+
+js_library(
+    name = "survey_source",
+    srcs = ["survey_source.mjs"],
+    deps = [
+        "//devinfra/js/debundle:node_modules/acorn",
+        "//devinfra/js/debundle:node_modules/eslint-scope",
+    ],
+)
+
+js_library(
+    name = "host_inventory",
+    srcs = ["host_inventory.mjs"],
+    deps = [
+        ":survey_source",
+        "//devinfra/js/debundle:node_modules/globals",
+    ],
+)
+
+# The host inventory: which standard and host features a set of JavaScript files uses.
+js_test(
+    name = "host_inventory_test",
+    data = [":host_inventory"],
+    entry_point = "host_inventory_test.mjs",
+)
+
+js_library(
+    name = "syntax_inventory",
+    srcs = ["syntax_inventory.mjs"],
+    visibility = [
+        "//devinfra/js/debundle/model:__pkg__",
+    ],
+    deps = ["//devinfra/js/debundle:node_modules/acorn"],
+)
+
+js_test(
+    name = "syntax_inventory_test",
+    data = [":syntax_inventory"],
+    entry_point = "syntax_inventory_test.mjs",
+)
+
+js_library(
+    name = "lint_sources",
+    testonly = True,
+    srcs = glob(["*.mjs"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)

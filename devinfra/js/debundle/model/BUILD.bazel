@@ -49,7 +49,7 @@ _DIFFERENTIAL_DATA = [
     "module_cases.mjs",
     "opaque_cases.mjs",
     "//devinfra/js/debundle/testing:seeded_random",
-    "//devinfra/js/debundle/frontend:parser",
+    "//devinfra/js/debundle/estree/acorn:parser",
     "//devinfra/js/debundle/model/gen:program_generator",
     "//devinfra/js/debundle/corejs",
     "//devinfra/js/debundle/model/es_order:evalorder",
@@ -302,7 +302,7 @@ js_test(
     name = "thenable_differential_test",
     data = [
         ":thenable_test_runner",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "thenable_differential_test.mjs",
     env = {"RUNNER": "$(rootpath :thenable_test_runner)"},
@@ -357,7 +357,7 @@ js_test(
     name = "proxy_own_keys_differential_test",
     data = [
         "//devinfra/js/debundle/corejs",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "proxy_own_keys_differential_test.mjs",
     env = {"COREJS": "$(rootpath //devinfra/js/debundle/corejs)"},
@@ -367,7 +367,7 @@ js_test(
     name = "reflect_get_differential_test",
     data = [
         "//devinfra/js/debundle/corejs",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "reflect_get_differential_test.mjs",
     env = {"COREJS": "$(rootpath //devinfra/js/debundle/corejs)"},
@@ -384,7 +384,7 @@ js_test(
     name = "reflect_set_differential_test",
     data = [
         "//devinfra/js/debundle/corejs",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "reflect_set_differential_test.mjs",
     env = {"COREJS": "$(rootpath //devinfra/js/debundle/corejs)"},
@@ -409,7 +409,7 @@ js_test(
     name = "apply_array_like_differential_test",
     data = [
         ":apply_array_like_test_runner",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "apply_array_like_differential_test.mjs",
     env = {"APPLY_ARRAY_LIKE_TEST": "$(rootpath :apply_array_like_test_runner)"},
@@ -478,7 +478,7 @@ js_test(
     name = "editor_bound_functions_differential_test",
     data = [
         ":editor_bound_functions_test_runner",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "editor_bound_functions_differential_test.mjs",
     env = {"EDITOR_BOUND_FUNCTIONS_TEST": "$(rootpath :editor_bound_functions_test_runner)"},
@@ -557,7 +557,7 @@ js_test(
     name = "own_enumeration_differential_test",
     data = [
         ":own_enumeration_test_runner",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "own_enumeration_differential_test.mjs",
     env = {"OWN_ENUMERATION_TEST": "$(rootpath :own_enumeration_test_runner)"},
@@ -801,7 +801,7 @@ js_test(
     name = "object_assign_differential_test",
     data = [
         ":object_assign_test_runner",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "object_assign_differential_test.mjs",
     env = {"OBJECT_ASSIGN_TEST": "$(rootpath :object_assign_test_runner)"},
@@ -861,7 +861,7 @@ js_test(
     name = "parameter_cells_test",
     data = [
         "//devinfra/js/debundle/corejs",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
         "//devinfra/js/debundle/native_js",
     ],
     entry_point = "parameter_cells_test.mjs",
@@ -935,7 +935,7 @@ js_test(
         "linked_async_fixture.mjs",
         ":linked_async_test_runner",
         "//devinfra/js/debundle/cli:fixtures/loaders_memo/entry.mjs",
-        "//devinfra/js/debundle/frontend:parser",
+        "//devinfra/js/debundle/estree/acorn:parser",
     ],
     entry_point = "linked_async_differential_test.mjs",
     env = {
@@ -961,7 +961,7 @@ js_test(
     name = "gen_validity_test",
     size = "medium",
     data = [
-        "//devinfra/js/debundle/frontend:syntax_inventory",
+        "//devinfra/js/debundle/debug/inventory:syntax_inventory",
         "//devinfra/js/debundle/model/gen:program_generator",
     ],
     entry_point = "gen_validity_test.mjs",
@@ -972,14 +972,14 @@ js_test(
     timeout = "long",
     data = [
         "//devinfra/js/debundle/corejs",
-        "//devinfra/js/debundle/frontend:annotated_estree",
-        "//devinfra/js/debundle/frontend:dump_ast",
-        "//devinfra/js/debundle/frontend:parser",
-        "//devinfra/js/debundle/frontend:scope_metadata",
+        "//devinfra/js/debundle/estree/acorn:annotated_estree",
+        "//devinfra/js/debundle/estree/acorn:dump_ast",
+        "//devinfra/js/debundle/estree/acorn:parser",
+        "//devinfra/js/debundle/estree/acorn:scope_metadata",
     ],
     entry_point = "corejs_ast_lowering_test.mjs",
     env = {
         "COREJS": "$(rootpath //devinfra/js/debundle/corejs)",
-        "DUMP_AST": "$(rootpath //devinfra/js/debundle/frontend:dump_ast)",
+        "DUMP_AST": "$(rootpath //devinfra/js/debundle/estree/acorn:dump_ast)",
     },
 )

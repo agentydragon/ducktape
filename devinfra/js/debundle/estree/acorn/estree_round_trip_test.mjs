@@ -13,7 +13,7 @@ const run = (files) => execFileSync(process.env.ROUND_TRIP, files, { encoding: "
 
 const sources = ["estree_syntax", "estree_syntax_default", "estree_syntax_function"]
   .map((name) => new URL(`./testdata/${name}.mjs.txt`, import.meta.url))
-  .concat([new URL("../frontend/scope_metadata.mjs", import.meta.url)]);
+  .concat([new URL("./scope_metadata.mjs", import.meta.url)]);
 const options = [{}, { includeOpaqueCaptures: true }, { legacy: true }, { includeOpaqueCaptures: true, legacy: true }];
 const files = sources.flatMap((url, i) =>
   options.map((option, j) => {

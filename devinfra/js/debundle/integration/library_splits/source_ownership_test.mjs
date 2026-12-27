@@ -4,7 +4,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { gunzipSync, gzipSync } from "node:zlib";
 import ts from "typescript";
-import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
+import { topLevelStatements } from "../../estree/acorn/scope_metadata.mjs";
 import { parseModule } from "../../native_js/parse_module.mjs";
 import { attribute, composeAcorn, sha256 } from "./source_ownership.mjs";
 import { smoke } from "./smoke.mjs";

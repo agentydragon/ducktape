@@ -5,9 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 importers:
-  .: {}
-
-  frontend:
+  .:
     dependencies:
       acorn:
         specifier: 8.19.0

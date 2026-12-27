@@ -1,5 +1,5 @@
 {
-  "name": "debundle-node-frontend",
+  "name": "debundle-node-tools",
   "private": true,
   "type": "module",
   "dependencies": {

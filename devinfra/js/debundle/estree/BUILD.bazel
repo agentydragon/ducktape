@@ -1,5 +1,7 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test", "test_runner")
+load("//devinfra/lint:linters.bzl", "eslint_test")
 
 package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 
@@ -140,12 +142,46 @@ executable_test(
 )
 
 test_runner(
+    name = "binding_readback",
+    src = "BindingReadback.lean",
+    module_system = True,
+    deps = [
+        ":output_check",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+js_test(
+    name = "import_binding_readback_test",
+    data = [
+        ":binding_readback",
+        "//devinfra/js/debundle",
+    ],
+    entry_point = "import_binding_readback_test.mjs",
+    env = {
+        "BINDING_READBACK": "$(rootpath :binding_readback)",
+        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
+    },
+)
+
+js_library(
+    name = "lint_sources",
+    testonly = True,
+    srcs = glob(["*.mjs"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)
+
+test_runner(
     name = "round_trip_test_runner",
     src = "RoundTripTest.lean",
     import_prefix = "ESTree",
     module_system = True,
     visibility = [
-        "//devinfra/js/debundle/frontend:__pkg__",
+        "//devinfra/js/debundle/estree/acorn:__pkg__",
     ],
     deps = [
         ":decode",

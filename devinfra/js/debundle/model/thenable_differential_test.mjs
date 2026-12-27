@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { dump } from "../frontend/parser.mjs";
+import { dump } from "../estree/acorn/parser.mjs";
 
 function model(source, budget = 32) {
   const input = JSON.stringify({ source: dump(source, { includeOpaqueCaptures: true }), budget }) + "\n";

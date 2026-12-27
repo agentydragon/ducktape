@@ -69,7 +69,7 @@ import { checkCompletion, checkSliceStop } from "./differential_oracle.mjs";
 import { moduleCases } from "./module_cases.mjs";
 import { bits, opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
 import { hostRequestCases } from "./host_request_cases.mjs";
-import { acorn, dump, eslintScope } from "../frontend/parser.mjs";
+import { acorn, dump, eslintScope } from "../estree/acorn/parser.mjs";
 
 const option = (name, fallback) => {
   const i = process.argv.lastIndexOf(`--${name}`);
