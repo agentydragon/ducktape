@@ -20,7 +20,7 @@ def integerViewBaseObject : Obj :=
   { proto := some objectProto, props := SpecRealm.properties "%TypedArray.prototype%" }
 
 def integerViewBaseConstructorObject : Obj :=
-  { proto := some functionProto, code := some (.host (.intrinsic ⟨"%TypedArray%"⟩)),
+  { proto := some functionProto, code := some (.host (.intrinsic .«%TypedArray%»)),
     props := nativeFunctionProperties "TypedArray" 0 ++ SpecRealm.properties "%TypedArray%" }
 
 /-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors)
@@ -30,10 +30,10 @@ reserved slots before user code runs. The generated rows keep property
 order and resolve both links through the same addresses as global lookup.
 Later mutations affect the heap, never these initialization records. -/
 def integerViewPrototypeObject (kind : IntegerViewKind) : Obj :=
-  SpecRealm.materialize (IntrinsicIdentity.ofPath s!"{kind.name}.prototype").handle
+  SpecRealm.materialize (IntrinsicIdentity.pathHandle s!"{kind.name}.prototype")
 
 def integerViewConstructorObject (kind : IntegerViewKind) : Obj :=
-  SpecRealm.materialize kind.identity.handle
+  SpecRealm.materialize (IntrinsicIdentity.pathHandle kind.name)
 
 end CoreJS
 

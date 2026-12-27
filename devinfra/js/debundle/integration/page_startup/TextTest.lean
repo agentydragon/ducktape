@@ -33,8 +33,8 @@ private def searchResults : IO Json := do
     hostResult method (stringSearch (.intrinsic (.member "String.prototype" method)) (.str text) args))
 
 private def caseResults : IO Json := do
-  let lower ← hostResult "toLowerCase" (asciiCase (HostIdentity.intrinsic ⟨"%String.prototype.toLowerCase%"⟩) (.str "INDEX_42") [])
-  let upper ← hostResult "toUpperCase" (asciiCase (HostIdentity.intrinsic ⟨"%String.prototype.toUpperCase%"⟩) (.str "index_42") [])
+  let lower ← hostResult "toLowerCase" (asciiCase (HostIdentity.intrinsic .«%String.prototype.toLowerCase%») (.str "INDEX_42") [])
+  let upper ← hostResult "toUpperCase" (asciiCase (HostIdentity.intrinsic .«%String.prototype.toUpperCase%») (.str "index_42") [])
   let some localized := asciiLocaleUpperCase "canvas I 42!" |
     throw (IO.userError "locale-independent ASCII was refused")
   return Lean.toJson [lower, upper, ← textJSON localized]
@@ -68,10 +68,10 @@ private def checkRefusals : IO Unit := do
       throw (IO.userError s!"unsupported regexp was evaluated: /{source}/{flags}")
   unless (regexpSearch "word" "" "éword").isNone do
     throw (IO.userError "literal regexp accepted non-ASCII input")
-  unless (stringSearch (HostIdentity.intrinsic ⟨"%String.prototype.includes%"⟩) (.str "word") [.num 0]).isNone do
+  unless (stringSearch (HostIdentity.intrinsic .«%String.prototype.includes%») (.str "word") [.num 0]).isNone do
     throw (IO.userError "substring search accepted a non-string query")
-  unless (asciiCase (HostIdentity.intrinsic ⟨"%String.prototype.toUpperCase%"⟩) (.str "ß") []).isNone &&
-      (asciiCase (HostIdentity.intrinsic ⟨"%String.prototype.toLowerCase%"⟩) (.str "I") [.str "tr"]).isNone &&
+  unless (asciiCase (HostIdentity.intrinsic .«%String.prototype.toUpperCase%») (.str "ß") []).isNone &&
+      (asciiCase (HostIdentity.intrinsic .«%String.prototype.toLowerCase%») (.str "I") [.str "tr"]).isNone &&
       (asciiLocaleUpperCase "i").isNone && (asciiLocaleUpperCase (JSString.ofUnits [0xd800])).isNone do
     throw (IO.userError "unsupported case conversion was evaluated")
 

@@ -40,7 +40,7 @@ def main : IO Unit := do
     [.num Num.inf], [.str "2.7"], [.bool true], [.null]]
   for source in [text, isolated] do
     for position in positions do
-      match NativePrimitiveCalls.primitiveCall (HostIdentity.intrinsic ⟨"%String.prototype.charAt%"⟩) (.str source) position with
+      match NativePrimitiveCalls.primitiveCall (HostIdentity.intrinsic .«%String.prototype.charAt%») (.str source) position with
       | some (.ret (.str value)) => printUnits (.ok value)
       | _ => throw (IO.userError "unexpected charAt result")
   for method in ["startsWith", "endsWith", "includes", "indexOf"] do

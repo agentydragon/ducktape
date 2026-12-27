@@ -50,11 +50,11 @@ def assumptions (p : HostPremises) : List String :=
         | .identity id =>
           match ref with
           | .property IntrinsicName.symbol k =>
-            if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => HostIdentity.intrinsic ⟨sym.identity⟩ == id) then s!"the well-known {k} symbol"
+            if (WellKnownSymbol.ofMember? k).any (fun (sym : WellKnownSymbol) => HostIdentity.intrinsic (.ofHandle sym.identity) == id) then s!"the well-known {k} symbol"
             else s!"the stable host reference {id}"
           | _ => match id with
             | IntrinsicName.array => "the intrinsic Array constructor"
-            | .intrinsic ⟨"%Array.from%"⟩ => "the intrinsic Array.from function"
+            | .intrinsic .«%Array.from%» => "the intrinsic Array.from function"
             | IntrinsicName.symbol => "the intrinsic Symbol function"
             | .embedder "window" => "the same page object"
             | _ => s!"the stable host reference {id}"

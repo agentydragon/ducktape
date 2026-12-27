@@ -39,7 +39,7 @@ private def acquire? (n : Nat) (source : Val) :
   | .obj a =>
     let path ← lookup? s a (.symbol (.wellKnown .iterator))
     match method : path.descriptor, next : s.objAt arrayIteratorProto with
-    | some (.data (.host (.intrinsic ⟨"%Array.prototype.values%"⟩)) ..), some o =>
+    | some (.data (.host (.intrinsic .«%Array.prototype.values%»)) ..), some o =>
       match own : o.props.lookup (.str "next") with
       | some (.data (.obj addr) ..) =>
         if ok : o.proxy = none ∧ (addr == arrayIteratorNextAddr) = true then
@@ -49,7 +49,7 @@ private def acquire? (n : Nat) (source : Val) :
               rw [s.state_objAt, next] at here
               obtain ⟨proxy, prop⟩ := path.correct t (agree.mono fun _ h => List.mem_cons_of_mem _ h)
               have get : getProp (Machine.call n) (.obj a) (.symbol (.wellKnown .iterator)) t =
-                  .ok (.host (.intrinsic ⟨"%Array.prototype.values%"⟩)) t := by
+                  .ok (.host (.intrinsic .«%Array.prototype.values%»)) t := by
                 change getFrom _ a _ (.symbol (.wellKnown .iterator)) t = _
                 rw [getFrom_of_noProxy _ _ proxy]
                 simp only [getOrdinaryFromWith, M.bind_apply, prop, method]

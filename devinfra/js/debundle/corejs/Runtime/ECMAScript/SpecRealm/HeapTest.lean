@@ -41,6 +41,14 @@ private def hostNames (o : Obj) : List HostIdentity :=
 
 /-- Every ECMA-262 name the initial heap and the host premises use is an id of the generated table. -/
 private def checkNames : IO Unit := do
+  for (o, index) in SpecRealm.objects.zipIdx do
+    let id := IntrinsicIdentity.ofHandle o.id
+    require (id == .row index && id.handle == o.id && SpecRealm.hostName o.id == .intrinsic id)
+      s!"intrinsic catalog differs from the realm at {o.id}"
+  require (SpecRealm.hostName "Number.parseInt" == .intrinsic .«%parseInt%» &&
+    SpecRealm.hostName "Set.prototype.keys" == .intrinsic .«%Set.prototype.values%» &&
+    SpecRealm.hostName "%NoSuchIntrinsic%" == .embedder "%NoSuchIntrinsic%")
+    "the recording boundary lost a shared function or promoted a non-intrinsic"
   let premises := HostPremises.ecmascript.refs.flatMap fun (ref, value) =>
     (match ref with | .property owner _ => [owner] | _ => []) ++
       (match value with | .identity name => [name] | _ => [])
@@ -78,7 +86,7 @@ def main : IO Unit := do
       some (Property.data (.str "next") false false true))
     "the saved Array Iterator next function must keep its spec name"
   require (match arrayIteratorNext.code with
-      | some (.host (.intrinsic ⟨"%ArrayIteratorPrototype.next%"⟩)) => true
+      | some (.host (.intrinsic .«%ArrayIteratorPrototype.next%»)) => true
       | _ => false)
     "the spec next function must retain its modeled host behavior"
   -- A fresh object's own keys are its row's, after a built-in function's "length" and "name".

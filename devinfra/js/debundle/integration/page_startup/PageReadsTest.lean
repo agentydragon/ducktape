@@ -16,7 +16,7 @@ def main : IO Unit := do
     unless read (.binding name) == some (.identity (.embedder "window")) do
       throw (IO.userError s!"wrong identity for {name}")
   unless read (.binding "Error") == read (.property (.embedder "window") "Error") &&
-      read (.binding "Error") == some (.identity (.intrinsic ⟨"%Error%"⟩)) &&
+      read (.binding "Error") == some (.identity (.intrinsic .«%Error%»)) &&
       read (.importMeta "env") == some .undef && (read (.importMeta "url")).isNone do
     throw (IO.userError "unexpected Error binding or import.meta observation")
   let clipboard : HostRef := .property (.embedder "navigator") "clipboard"

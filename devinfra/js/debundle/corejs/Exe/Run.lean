@@ -424,7 +424,7 @@ def hostRefs (j : Json) : Except String (List (HostRef × HostIdentity)) := do
     | .error _ => pure false
   -- `symbolMember` observes only a well-known symbol that is not in every realm.
   let symbols ← (WellKnownSymbol.all.filter (!·.inEveryRealm)).filterM fun sym => observed s!"{sym.member}Symbol"
-  let symbolRefs := symbols.map fun sym => (HostRef.property IntrinsicName.symbol sym.member, HostIdentity.intrinsic ⟨sym.identity⟩)
+  let symbolRefs := symbols.map fun sym => (HostRef.property IntrinsicName.symbol sym.member, HostIdentity.intrinsic (.ofHandle sym.identity))
   let keyFor := if ← observed "keyForRegistry" then
       [(.property IntrinsicName.symbol "keyFor", IntrinsicName.symbolKeyFor)]
     else []

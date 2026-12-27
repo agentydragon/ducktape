@@ -218,16 +218,16 @@ def CollectionCall.local? (name : HostIdentity) (receiver : Val) (args : List Va
   if receiver matches .host _ then none
   else
     match name with
-    | (.intrinsic ⟨"%Set.prototype.add%"⟩) =>
+    | (.intrinsic .«%Set.prototype.add%») =>
       guard (SetKey.ofVal? (args.headD .undef)).isSome
       return .setAdd
-    | (.intrinsic ⟨"%Set.prototype.has%"⟩) => return .setHas
-    | .intrinsic ⟨"get %Set.prototype.size%"⟩ => return .setSize
-    | (.intrinsic ⟨"%Map.prototype.has%"⟩) => return .mapHas
-    | (.intrinsic ⟨"%Map.prototype.get%"⟩) => return .mapGet
-    | (.intrinsic ⟨"%Map.prototype.set%"⟩) => return .mapSet
-    | (.intrinsic ⟨"%WeakSet.prototype.has%"⟩) => return .weakSetHas
-    | (.intrinsic ⟨"%WeakSet.prototype.add%"⟩) => return .weakSetAdd
+    | (.intrinsic .«%Set.prototype.has%») => return .setHas
+    | .intrinsic .«get %Set.prototype.size%» => return .setSize
+    | (.intrinsic .«%Map.prototype.has%») => return .mapHas
+    | (.intrinsic .«%Map.prototype.get%») => return .mapGet
+    | (.intrinsic .«%Map.prototype.set%») => return .mapSet
+    | (.intrinsic .«%WeakSet.prototype.has%») => return .weakSetHas
+    | (.intrinsic .«%WeakSet.prototype.add%») => return .weakSetAdd
     | _ => none
 
 def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) : M W Val :=

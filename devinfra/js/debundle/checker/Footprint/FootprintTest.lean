@@ -497,13 +497,13 @@ public def main : IO Unit := do
   check "pointers to two allocations" .keep (after [.expr (.assign (.var "shared") (.obj [])),
     .expr (.assign (.var "shared") (.obj []))])
   -- A promised answer counts only while the host is still in its first state.
-  let min := HostRef.property (.intrinsic ⟨"%Math%"⟩) "min"
+  let min := HostRef.property (.intrinsic .«%Math%») "min"
   let promises := [HostPromise.ecmascript, .importMetaAbsent "env"]
   let answers (ps : List HostPromise) (before : List Stmt) (needs : List Footprint.Point) := do
     let (ready, units) ← linkUnits before
     let k := (Footprint.Known.start ps ready).extend units
     return if k.covers needs then some (k.uses needs) else none
-  let native := Footprint.Point.answer (.read min (.identity (.intrinsic ⟨"%Math.min%"⟩)))
+  let native := Footprint.Point.answer (.read min (.identity (.intrinsic .«%Math.min%»)))
   let env := Footprint.Point.answer (.read (.importMeta "env") .undef)
   for (name, ps, before, needs, expected) in [
       ("no promise", [], [box], [native], none),
@@ -551,7 +551,7 @@ public def main : IO Unit := do
   check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]
     (ps := promises)
   check "unlisted member" .opaque [const "seen" (member "Math" "unlisted"), label] (ps := promises)
-  check "constant without a promise" .swap [const "seen" (.get (.host (.intrinsic ⟨"%Math%"⟩)) (.str "PI")), label]
+  check "constant without a promise" .swap [const "seen" (.get (.host (.intrinsic .«%Math%»)) (.str "PI")), label]
   -- [[Call]] on an intrinsic that the evaluator answers itself.
   let members := promises ++ [.observations "more-members" { refs := [
     (.property IntrinsicName.symbol "keyFor", .identity IntrinsicName.symbolKeyFor),

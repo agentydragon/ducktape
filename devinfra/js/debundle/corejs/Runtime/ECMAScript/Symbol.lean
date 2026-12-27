@@ -9,9 +9,9 @@ public import CoreJS.Runtime.Coercion
 
 namespace CoreJS
 
-def Symbol.prototypeHandle : HostIdentity := .intrinsic (.ofPath "Symbol.prototype")
-def Symbol.toStringHandle : HostIdentity := (.intrinsic (.member "Symbol.prototype" "toString"))
-def Symbol.valueOfHandle : HostIdentity := (.intrinsic (.member "Symbol.prototype" "valueOf"))
+def Symbol.prototypeHandle : HostIdentity := .intrinsic .«%Symbol.prototype%»
+def Symbol.toStringHandle : HostIdentity := .intrinsic .«%Symbol.prototype.toString%»
+def Symbol.valueOfHandle : HostIdentity := .intrinsic .«%Symbol.prototype.valueOf%»
 
 variable {W : World}
 

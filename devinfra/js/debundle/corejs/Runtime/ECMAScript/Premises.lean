@@ -50,7 +50,7 @@ def inheritedFunctionReads : List (HostRef × HostValue) :=
    member Object.prototypeHasOwnPropertyHandle "call" Function.prototypeCallHandle]
 
 /-- Separate observations installed only by their respective worlds. -/
-def arrayValuesCall := member (.intrinsic ⟨"%Array.prototype.values%"⟩) "call" Function.prototypeCallHandle
+def arrayValuesCall := member (.intrinsic .«%Array.prototype.values%») "call" Function.prototypeCallHandle
 def objectToStringCall := member Object.prototypeToStringHandle "call" Function.prototypeCallHandle
 
 /-- Select a guard on an existing observation. This lookup cannot supply a
@@ -68,13 +68,13 @@ def ecmascript : HostPremises := Id.run do
     member IntrinsicName.math key (.intrinsic (.member "Math" key))
   return {
     typeofBindings := types .function ["BigInt"]
-    typeofIdentities := types .function (mapIteratorFunctions ++ [(.intrinsic ⟨"%Proxy%"⟩),
+    typeofIdentities := types .function (mapIteratorFunctions ++ [(.intrinsic .«%Proxy%»),
       Promise.resolve, Promise.reject, Promise.prototypeThen,
       Promise.prototypeCatch, IntrinsicName.finalizationRegistry,
       Array.prototypeAtHandle, IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeReverse,
       IntrinsicName.arrayPrototypeJoin,
       Object.isHandle, Object.assignHandle, Object.setPrototypeOfHandle,
-      (.intrinsic ⟨"%String.prototype.match%"⟩), (.intrinsic ⟨"%RegExp.prototype[%Symbol.match%]%"⟩),
+      (.intrinsic .«%String.prototype.match%»), .intrinsic .«%RegExp.prototype[%Symbol.match%]%»,
       Error.isErrorHandle, Error.prototypeToStringHandle] ++ IntegerViewKind.all.map (.intrinsic ·.identity))
     refs := bindings ecmascriptBindings ++
       [member IntrinsicName.reflect "defineProperty" IntrinsicName.reflectDefineProperty,
@@ -91,24 +91,24 @@ def ecmascript : HostPremises := Id.run do
         ("isExtensible", Object.isExtensibleHandle), ("isFrozen", Object.isFrozenHandle),
         ("isSealed", Object.isSealedHandle), ("preventExtensions", Object.preventExtensionsHandle),
         ("seal", Object.sealHandle),
-        ("getOwnPropertyDescriptor", (.intrinsic (.member "Object" "getOwnPropertyDescriptor"))),
+        ("getOwnPropertyDescriptor", .intrinsic .«%Object.getOwnPropertyDescriptor%»),
         ("getOwnPropertyDescriptors", Object.getOwnPropertyDescriptorsHandle),
         ("getOwnPropertyNames", Object.getOwnPropertyNamesHandle),
         ("getOwnPropertySymbols", Object.getOwnPropertySymbolsHandle),
-        ("getPrototypeOf", (.intrinsic (.member "Object" "getPrototypeOf"))),
-        ("entries", (.intrinsic (.member "Object" "entries"))), ("keys", (.intrinsic (.member "Object" "keys"))),
-        ("setPrototypeOf", Object.setPrototypeOfHandle), ("values", (.intrinsic (.member "Object" "values"))),
+        ("getPrototypeOf", .intrinsic .«%Object.getPrototypeOf%»),
+        ("entries", .intrinsic .«%Object.entries%»), ("keys", .intrinsic .«%Object.keys%»),
+        ("setPrototypeOf", Object.setPrototypeOfHandle), ("values", .intrinsic .«%Object.values%»),
         ("prototype", Object.prototypeHandle)] ++
       members IntrinsicName.array [("isArray", Array.isArrayHandle), ("prototype", Array.prototypeHandle)] ++
       [member Error.identity "prototype" Error.prototypeHandle] ++
       [member IntrinsicName.function "prototype" Function.prototypeHandle] ++
       members Promise.identity [("resolve", Promise.resolve), ("reject", Promise.reject)] ++
       members IntrinsicName.symbol
-        ([.replace, .split, .isConcatSpreadable].map fun (sym : WellKnownSymbol) => (sym.member, HostIdentity.intrinsic ⟨sym.identity⟩)) ++
-      [member (.intrinsic ⟨"%Date%"⟩) "now" IntrinsicName.dateNow] ++
+        ([.replace, .split, .isConcatSpreadable].map fun (sym : WellKnownSymbol) => (sym.member, HostIdentity.intrinsic (.ofHandle sym.identity))) ++
+      [member (.intrinsic .«%Date%») "now" IntrinsicName.dateNow] ++
       mathMethods ++
       [(.property IntrinsicName.math "LN2", .number 0x3fe62e42fefa39ef),
-       member (.intrinsic ⟨"%String%"⟩) "fromCharCode" fromCharCode,
+       member (.intrinsic .«%String%») "fromCharCode" fromCharCode,
        (.property Object.setPrototypeOfHandle "length", .number 0x4000000000000000)] ++
       inheritedFunctionReads }
 

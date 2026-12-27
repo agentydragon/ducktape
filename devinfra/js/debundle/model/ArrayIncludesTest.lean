@@ -17,7 +17,7 @@ private def includesWorld : World where
   init := []
   step := fun _ _ _ state => (.ret .undef, state)
   talk := fun
-    | .host (.intrinsic ⟨"%Array.prototype.includes%"⟩) receiver args false, pending =>
+    | .host (.intrinsic .«%Array.prototype.includes%») receiver args false, pending =>
       advance pending (ArrayIncludes.start receiver args)
     | result, pending :: rest => advance rest (ArrayIncludes.resume pending result)
     | .value value, [] => (.done value, [])
@@ -50,7 +50,7 @@ private def traversalCases : M includesWorld (List Bool) := do
 
   let sameObject ← eval (.obj [])
   let otherObject ← eval (.obj [])
-  let objectArray ← Machine.construct 200 (.host (.intrinsic ⟨"%Array%"⟩)) (.host (.intrinsic ⟨"%Array%"⟩)) [sameObject]
+  let objectArray ← Machine.construct 200 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»)) [sameObject]
   let sameHandle ← includes objectArray [sameObject]
   let differentHandle ← includes objectArray [otherObject]
 

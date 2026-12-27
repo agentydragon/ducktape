@@ -130,16 +130,16 @@ or arguments. Other families supply their own identity lookup. -/
 def call? : HostIdentity → Option Call
   | IntrinsicName.object => some .object
   | Function.prototypeBindHandle => some .bind
-  | (.intrinsic ⟨"%TypedArray%"⟩) => some .typedArrayBase
+  | (.intrinsic .«%TypedArray%») => some .typedArrayBase
   | Object.isHandle => some .objectIs
   | IntrinsicName.encodeURIComponent => some .encodeURIComponent
   | IntrinsicName.stringPrototypeLocaleUpperCase => some .localeUpperCase
-  | (.intrinsic ⟨"%Proxy%"⟩) => some .proxy
+  | (.intrinsic .«%Proxy%») => some .proxy
   | Object.assignHandle => some .assign
   | IntrinsicName.setPrototypeForEach => some .setForEach
   | Function.prototypeApplyHandle => some .apply
-  | (.intrinsic ⟨"%Array.prototype.values%"⟩) => some .arrayValues
-  | (.intrinsic ⟨"%ArrayIteratorPrototype.next%"⟩) => some .arrayNext
+  | (.intrinsic .«%Array.prototype.values%») => some .arrayValues
+  | (.intrinsic .«%ArrayIteratorPrototype.next%») => some .arrayNext
   | Collection.mapPrototypeValuesHandle => some .mapValues
   | Collection.mapIteratorPrototypeNextHandle => some .mapNext
   | Iterator.prototypeIteratorHandle => some .iterator
@@ -174,7 +174,7 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
       (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key
     value.map (·, s)
   -- A reference-world binding, independent of the typeof-only host promise.
-  | .binding "BigInt", s => some (.identity (.intrinsic ⟨"%BigInt%"⟩), s)
+  | .binding "BigInt", s => some (.identity (.intrinsic .«%BigInt%»), s)
   | .binding name, s => (errorConstructor config name).map (·, s)
   | _, _ => none
 
@@ -216,7 +216,7 @@ def receiverName? (id : HostIdentity) : Option String :=
 
 /-- Every intrinsic with a known type is an ordinary object or function, never [[IsHTMLDDA]]. -/
 def hostObject (name : HostIdentity) : Option HostObjectIdentity :=
-  if callable name || (intrinsicType? name).isSome || BoundFunctions.isIdentity name || name == (.intrinsic ⟨"%BigInt%"⟩) || name == .embedder "Error.captureStackTrace" ||
+  if callable name || (intrinsicType? name).isSome || BoundFunctions.isIdentity name || name == (.intrinsic .«%BigInt%») || name == .embedder "Error.captureStackTrace" ||
       name == Array.prototypeAtHandle ||
       name == IntrinsicName.object || name == Symbol.prototypeHandle || (CollectionKind.ofHostHandle? name).isSome ||
       FinalizationRegistry.isIdentity name || name == IntrinsicName.finalizationRegistry ||
@@ -226,7 +226,7 @@ def hostObject (name : HostIdentity) : Option HostObjectIdentity :=
 
 def hostTypeof (name : HostIdentity) : Option String :=
   if callable name || BoundFunctions.isIdentity name || (name matches .proxy true _) ||
-      name == (.intrinsic ⟨"%BigInt%"⟩) || name == .embedder "Error.captureStackTrace" || (errorRealmConstructor? name).isSome then some "function"
+      name == (.intrinsic .«%BigInt%») || name == .embedder "Error.captureStackTrace" || (errorRealmConstructor? name).isSome then some "function"
   else if name == Symbol.prototypeHandle || FinalizationRegistry.isIdentity name || (name matches .proxy false _) then some "object"
   else none
 
@@ -263,7 +263,7 @@ def startNative (config : Config) (platformCallable : HostIdentity → Bool) (ms
   if fn == Error.identity then return request s (Error.start none receiver args construct)
   if let some kind := NativeErrorKind.all.find? (·.identity == fn) then
     return request s (Error.start (some kind) receiver args construct)
-  if fn == (.intrinsic ⟨"%BigInt%"⟩) then
+  if fn == (.intrinsic .«%BigInt%») then
     if construct then return ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩
     return request s (bigIntCall config (args.headD (.prim .undef))) .raiseError
   if let some next := PromiseSetup.start fn receiver args construct s.promises config.errorRealm then
@@ -331,20 +331,20 @@ theorem typeError_message (config : Config) (platform : HostIdentity → Bool) (
 /-- Exact conversion through native dispatch, without a frame or host effects. -/
 theorem bigint_from_string (config : Config) (platform : HostIdentity → Bool) (s : State) (receiver : WVal)
     (text : JSString) (rest : List WVal) (n : Int) (parsed : BigInt.ofString? text = some n) :
-    startNative config platform (.host (.intrinsic ⟨"%BigInt%"⟩) receiver (.prim (.str text) :: rest) false) s =
+    startNative config platform (.host (.intrinsic .«%BigInt%») receiver (.prim (.str text) :: rest) false) s =
       some ⟨.done (.prim (.bigint n)), s, none⟩ := by
   change some (request s (bigIntCall config (.prim (.str text))) .raiseError) = _
   rw [show bigIntCall config (.prim (.str text)) = .done (.prim (.bigint n)) by simp [bigIntCall, parsed]]
   rfl
 
 theorem bigint_not_constructor (config : Config) (platform : HostIdentity → Bool) (s : State) (target : WVal) (args : List WVal) :
-    startNative config platform (.host (.intrinsic ⟨"%BigInt%"⟩) target args true) s =
+    startNative config platform (.host (.intrinsic .«%BigInt%») target args true) s =
       some ⟨.throw (.error .type "BigInt is not a constructor"), s, none⟩ := by
   rfl
 
 theorem bigint_object_refused (config : Config) (platform : HostIdentity → Bool) (s : State) (receiver : WVal)
     (key : Nat) (rest : List WVal) :
-    startNative config platform (.host (.intrinsic ⟨"%BigInt%"⟩) receiver (.handle key :: rest) false) s =
+    startNative config platform (.host (.intrinsic .«%BigInt%») receiver (.handle key :: rest) false) s =
       some ⟨.unknown "BigInt requires primitive conversion", s, none⟩ := by
   rfl
 
@@ -423,7 +423,7 @@ def resume (frame : Frame) (reply : Told) (s : State) : Next :=
 raises exactly the handle supplied by the allocator, without a second copy. -/
 theorem bigint_null_throws (platform : HostIdentity → Bool) (s : State) (receiver : WVal)
     (rest : List WVal) (k : Nat) :
-    startNative { errorRealm := some .node } platform (.host (.intrinsic ⟨"%BigInt%"⟩) receiver (.prim .null :: rest) false) s =
+    startNative { errorRealm := some .node } platform (.host (.intrinsic .«%BigInt%») receiver (.prim .null :: rest) false) s =
       some ⟨.newError (some .type) (some "Cannot convert null to a BigInt"), s, some .raiseError⟩ ∧
     resume .raiseError (.value (.handle k)) s = ⟨.throw (.handle k), s, none⟩ := by
   exact ⟨rfl, rfl⟩

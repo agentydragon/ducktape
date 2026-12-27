@@ -16,9 +16,9 @@ inductive Kind where
   | entries
 
 def kindFor : HostIdentity → Option Kind
-  | (.intrinsic ⟨"%Object.keys%"⟩) => some .keys
-  | (.intrinsic ⟨"%Object.values%"⟩) => some .values
-  | (.intrinsic ⟨"%Object.entries%"⟩) => some .entries
+  | (.intrinsic .«%Object.keys%») => some .keys
+  | (.intrinsic .«%Object.values%») => some .values
+  | (.intrinsic .«%Object.entries%») => some .entries
   | _ => none
 
 structure Enumeration where

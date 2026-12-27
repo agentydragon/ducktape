@@ -76,7 +76,7 @@ theorem readObservedRef_success_has_reply {ref : HostRef} {s : State W} {value :
 /-- Properties whose observation returns a host value directly. Reads of
 modeled intrinsic prototypes validate the handle and return a heap object. -/
 def observedHostProperty (owner : HostIdentity) (key : String) : Bool :=
-   (owner == IntrinsicName.array && key != "prototype") ||
+  (owner == IntrinsicName.array && key != "prototype") ||
     (owner == IntrinsicName.object &&
       (key == "defineProperties" || key == "defineProperty" || key == "freeze" || key == "getOwnPropertyDescriptors")) ||
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
@@ -113,7 +113,7 @@ def symbolMember (k : String) : M W Val :=
   | some sym =>
     if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
     else do
-      if (← readHostRef (.property IntrinsicName.symbol k)) == .host (.intrinsic ⟨sym.identity⟩) then
+      if (← readHostRef (.property IntrinsicName.symbol k)) == .host (.intrinsic (.ofHandle sym.identity)) then
         pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none =>
@@ -127,9 +127,9 @@ def symbolMember (k : String) : M W Val :=
 def intrinsicConstant? (owner : HostIdentity) (key : String) : Option HostValue := do
   let supported : Bool := match owner, key with
     | IntrinsicName.math, "PI"
-    | (.intrinsic ⟨"%Number%"⟩), "EPSILON" | (.intrinsic ⟨"%Number%"⟩), "MAX_SAFE_INTEGER" | (.intrinsic ⟨"%Number%"⟩), "MIN_SAFE_INTEGER"
-    | (.intrinsic ⟨"%Number%"⟩), "MAX_VALUE" | (.intrinsic ⟨"%Number%"⟩), "MIN_VALUE" | (.intrinsic ⟨"%Number%"⟩), "NaN"
-    | (.intrinsic ⟨"%Number%"⟩), "NEGATIVE_INFINITY" | (.intrinsic ⟨"%Number%"⟩), "POSITIVE_INFINITY" => true
+    | (.intrinsic .«%Number%»), "EPSILON" | (.intrinsic .«%Number%»), "MAX_SAFE_INTEGER" | (.intrinsic .«%Number%»), "MIN_SAFE_INTEGER"
+    | (.intrinsic .«%Number%»), "MAX_VALUE" | (.intrinsic .«%Number%»), "MIN_VALUE" | (.intrinsic .«%Number%»), "NaN"
+    | (.intrinsic .«%Number%»), "NEGATIVE_INFINITY" | (.intrinsic .«%Number%»), "POSITIVE_INFINITY" => true
     | _, _ => false
   guard supported
   return .number (← SpecRealm.fixedNumber? SpecRealm.objects (toString owner) key)

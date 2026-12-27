@@ -26,9 +26,9 @@ private def world : World where
   init := []
   step := fun _ _ _ pending => (.ret .undef, pending)
   talk := fun
-    | .host (.intrinsic ⟨"%Object.entries%"⟩) _ args false, pending => start pending .entries args
-    | .host (.intrinsic ⟨"%Object.keys%"⟩) _ args false, pending => start pending .keys args
-    | .host (.intrinsic ⟨"%Object.values%"⟩) _ args false, pending => start pending .values args
+    | .host (.intrinsic .«%Object.entries%») _ args false, pending => start pending .entries args
+    | .host (.intrinsic .«%Object.keys%») _ args false, pending => start pending .keys args
+    | .host (.intrinsic .«%Object.values%») _ args false, pending => start pending .values args
     | result, pending :: rest => advance rest (OwnEnumeration.resume pending result)
     | _, [] => (.unknown "unexpected own enumeration conversation", [])
 
