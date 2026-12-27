@@ -1,27 +1,21 @@
-load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library")
 load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test")
 
 package(default_visibility = ["//visibility:private"])
 
-js_binary(
-    name = "update_unicode_tables",
-    data = ["//devinfra/js/debundle/frontend:parser"],
-    entry_point = "unicode_tables.mjs",
+genrule(
+    name = "unicode_tables_source",
+    outs = ["UnicodeTables.lean"],
+    cmd = "BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/frontend:unicode_tables) > $@",
+    tools = ["//devinfra/js/debundle/frontend:unicode_tables"],
 )
 
-js_test(
-    name = "unicode_tables_test",
-    data = [
-        "RegExp.lean",
-        "Unicode.lean",
-        "//devinfra/js/debundle/frontend:parser",
-    ],
-    entry_point = "unicode_tables.mjs",
-    env = {
-        "REGEXP_FILE": "$(rootpath RegExp.lean)",
-        "UNICODE_FILE": "$(rootpath Unicode.lean)",
-    },
+lean_library(
+    name = "unicode_tables",
+    srcs = [":unicode_tables_source"],
+    import_prefix = "NativeJS",
+    module_system = True,
 )
 
 lean_library(
@@ -29,6 +23,7 @@ lean_library(
     srcs = ["Unicode.lean"],
     import_prefix = "NativeJS",
     module_system = True,
+    deps = [":unicode_tables"],
 )
 
 lean_library(
@@ -41,6 +36,7 @@ lean_library(
     ],
     deps = [
         ":unicode",
+        ":unicode_tables",
         "//devinfra/js/debundle/corejs:value_js_string",
         "//devinfra/js/debundle/corejs:value_number",
     ],
