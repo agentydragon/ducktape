@@ -72,7 +72,8 @@ def Satisfied (p : HostPremises) (w : World) : Prop :=
         w.globalTypeof name w.init = some (.ret (.str value.text), w.init)) ∧
     (∀ ref value, p.refs.lookup ref = some value → w.InitialRead ref value) ∧
     (∀ id t, p.typeofIdentities.lookup id = some t → w.hostTypeof id = some t.text) ∧
-    ∀ name, p.absent name = true → w.hostRef (.binding name) w.init = none
+    ∀ name, p.absent name = true → w.hostRef (.binding name) w.init = none ∧
+      w.bindingValue name w.init = none
 
 
 /-- State of the owned data properties in one reference run. The base world
@@ -98,6 +99,16 @@ def location (w : World) : HostRef → HostRef
     | id => .property id key
   | ref => ref
 
+/-- A property promised under another handle and a typeof-only fact about
+the corresponding global also prevent a delegated write hiding behind an
+entry answer. -/
+def owns (p : HostPremises) (w : World) (ref : HostRef) : Bool :=
+  (p.refs.lookup ref).isSome ||
+  p.refs.any (fun (candidate, _) => location w candidate == ref) ||
+  match ref with
+  | .binding key => (p.typeofBindings.lookup key).isSome
+  | _ => false
+
 def writableData (key : String) (properties : List SpecRealm.Property) : Bool :=
   properties.any fun
     | .data (.str k) _ true _ _ => k == key
@@ -113,18 +124,20 @@ def Realm.advance (r : Realm σ) (reply : α × σ) : α × Realm σ :=
   (reply.1, { r with base := reply.2 })
 
 def direct : HostWrite → Option HostValue
+  | .host id => some (.identity id)
   | .prim .undef => some .undef
   | .prim (.num n) => some (.number n.toBits)
   | _ => none
 
-def tag : HostWrite → String
-  | .prim .undef => "undefined"
-  | .prim .null => "object"
-  | .prim (.num _) => "number"
-  | .prim (.bigint _) => "bigint"
-  | .prim (.bool _) => "boolean"
-  | .prim (.str _) => "string"
-  | .handle _ callable => if callable then "function" else "object"
+def tag? (hostTypeof : HostIdentity → Option String) : HostWrite → Option String
+  | .host id => hostTypeof id
+  | .prim .undef => some "undefined"
+  | .prim .null => some "object"
+  | .prim (.num _) => some "number"
+  | .prim (.bigint _) => some "bigint"
+  | .prim (.bool _) => some "boolean"
+  | .prim (.str _) => some "string"
+  | .handle _ callable => some (if callable then "function" else "object")
 
 /-- Reference worlds own the data slots that they initialize. Only the
 evaluator hands them objects; delegated calls return through the same store.
@@ -136,10 +149,15 @@ def startupWorld (p : HostPremises) (w : World) : World :=
     step := fun fn this args s => s.advance (w.step fn this args s.base)
     talk := fun msg s => s.advance (w.talk msg s.base)
     integerElement := fun view i s => w.integerElement view i s.base
-    hostIn := fun owner key s => (w.hostIn owner key s.base).map s.advance
+    hostInObject := fun owner => w.hostInObject owner || match canonical w owner with
+      | .intrinsic _ | .embedder "window" | .embedder "globalThis" => true
+      | _ => false
+    hostIn := fun owner key s =>
+      if (s.writes.lookup (location w (.property owner key))).isSome then some (true, s)
+      else (w.hostIn owner key s.base).map s.advance
     globalTypeof := fun name s =>
       match s.writes.lookup (.binding name) with
-      | some value => some (.ret (.str (tag value)), s)
+      | some value => (tag? w.hostTypeof value).map fun tag => (.ret (.str tag), s)
       | none =>
         match p.typeofBindings.lookup name with
         | some value => some (.ret (.str value.text), s)
@@ -152,9 +170,13 @@ def startupWorld (p : HostPremises) (w : World) : World :=
         | some value => some (value, s)
         | none => if p.absentRef ref then none else (w.hostRef ref s.base).map s.advance
 
+    bindingValue := fun key s =>
+      match s.writes.lookup (.binding key) with
+      | some v => some (v.value, s)
+      | none => if p.absent key then none else (w.bindingValue key s.base).map s.advance
     hostSet := fun owner key v s =>
       let ref := location w (.property owner key)
-      if (p.refs.lookup ref).isSome || (p.refs.lookup (.property owner key)).isSome then
+      if p.owns w ref then
         if writable ref then some (.ret .undef, s.store ref v) else none
       else (w.hostSet owner key v s.base).map s.advance
     hostGetValue := fun owner key s =>

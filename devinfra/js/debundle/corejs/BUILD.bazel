@@ -2231,6 +2231,7 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [
+        ":host_contract_premises",
         ":host_contract_profile",
         ":lowering_estree_name",
         ":lowering_locals",

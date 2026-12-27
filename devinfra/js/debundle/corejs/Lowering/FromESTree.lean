@@ -7,6 +7,7 @@ public import CoreJS.Lowering.ESTreeName
 public import CoreJS.Lowering.Locals
 public import CoreJS.Syntax.Fragment
 public import CoreJS.HostContract.Profile
+public import CoreJS.HostContract.Premises
 public import CoreJS.Modules.ModuleInput
 public import CoreJS.Value.Number
 public import CoreJS.Runtime.ECMAScript.SpecRealm.Name
@@ -455,6 +456,11 @@ private def linkedIdentifierTarget (cx : Lowering) (scope : LinkedExprScope) (id
   let ref ← reference cx.locals cx.imports (scope.inFunction || scope.allowClassLocals) id cx.profile
   if let .get (.prim .globalObject []) key := ref then
     return .member (.prim .globalObject []) key
+  if let .prim (.globalRef x) [] := ref then
+    -- An object-record binding is written through the same receiver as
+    -- globalThis.x. Only the reference world can authorize the actual store.
+    if HostPremises.writable (.binding x) then
+      return .member (.host (.embedder "globalThis")) (.str x)
   let .var name := ref | throw "expected a binding in linked assignment"
   -- Glue imports keep the original module reference annotation. Local references shadow imports.
   if id.binding != some .nested && cx.imports.contains name then
@@ -841,7 +847,8 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     let targetName :=
       match target, left with
       | .var name, .identifier id | .frozen name, .identifier id => cx.bindingName id name
-      | .member (.prim .globalObject []) _, .identifier id => .fixed id.name
+      | .member (.prim .globalObject []) _, .identifier id
+      | .member (.host (.embedder "globalThis")) _, .identifier id => .fixed id.name
       | _, _ => .fixed ""
     let named := linkedExprScoped cx scope targetName
     match op with

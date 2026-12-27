@@ -55,7 +55,7 @@ namespace HostPremises
 /-- Every admitted write changes the observed property, including through
 a second handle for the same receiver. The base state need not be comparable. -/
 theorem observe_alias_write {p : HostPremises} {w : World} {owner target : HostIdentity} {key : String}
-    (owned : (p.refs.lookup (location w (.property owner key))).isSome = true)
+    (owned : p.owns w (location w (.property owner key)) = true)
     (allowed : writable (location w (.property owner key)) = true)
     (alias : location w (.property target key) = location w (.property owner key))
     (v : HostWrite) (s : Realm w.σ) :

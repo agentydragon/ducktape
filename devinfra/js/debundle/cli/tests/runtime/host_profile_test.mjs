@@ -280,7 +280,7 @@ test("a property read promise cannot answer presence checks or authorize global 
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "global-presence-"));
   const source = path.join(dir, "entry.mjs");
   for (const [body, expected, reason] of [
-    ['export const result = "optionalService" in root;', false, "unclassified host in optionalService in globalThis"],
+    ['export const result = "optionalService" in root;', false, "unsupported host in optionalService in globalThis"],
     [
       "root.optionalService = 7; export const result = root.optionalService;",
       7,

@@ -80,6 +80,7 @@ def extend (w : World) : World :=
           | .binding name => if binds name then some (.identity (SpecRealm.hostName name), s, talks) else none
           | .property (.embedder "console") "log" => some (.identity consoleLog, s, talks)
           | _ => none
+      bindingValue := fun name (s, talks) => (w.bindingValue name s).map fun (value, s) => (value, s, talks)
       integerElement := fun view index (s, _) => w.integerElement view index s
       hostSet := fun owner key value (s, talks) =>
         (w.hostSet owner key value s).map fun (result, s) => (result, s, talks)

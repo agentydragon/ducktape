@@ -294,7 +294,7 @@ test("replacing the global TypeError stops before construction", () => {
     TypeError = function Replacement(text) { this.message = "custom:" + text; };
     if (new TypeError(String(a)).message !== "custom:2") throw 1;
   `,
-    /opaque code/
+    /an object is written to a property of host value globalThis/
   );
   assert.equal(reference.position, 1);
 });

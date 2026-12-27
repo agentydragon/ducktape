@@ -21,10 +21,12 @@ inductive WVal where
 handed object can cross by reference. Keep its callability with the handle
 so a later write cannot leave stale metadata behind. -/
 inductive HostWrite where
+  | host (id : HostIdentity)
   | prim (value : Primitive)
   | handle (index : Nat) (callable : Bool)
 
 def HostWrite.value : HostWrite → WVal
+  | .host id => .host id
   | .prim p => .prim p
   | .handle k _ => .handle k
 
@@ -238,6 +240,9 @@ structure World where
   globalTypeof : String → σ → Option (HostResult × σ) := fun _ _ => none
   /-- Read a host-owned identity and the resulting state. -/
   hostRef : HostRef → σ → Option (HostValue × σ) := fun _ _ => none
+  /-- A global data slot may contain a program object previously handed
+  to the world. A missing reply is distinct from explicit undefined. -/
+  bindingValue : String → σ → Option (WVal × σ) := fun _ _ => none
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
   hostObject : HostIdentity → Option HostObjectIdentity := fun _ => none
@@ -292,7 +297,7 @@ def World.probe : World where
     | .host fn _ _ true, st => (.unknown s!"host value {fn} is constructed", st)
     | _, st => (.unknown "unexpected opaque code in a closed linked program", st)
 
-/-- A direct observation takes precedence. Only a property read can fall
+/-- A direct observation takes precedence. Property and binding reads can fall
 back to a represented value from the world. -/
 def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
     Option ((HostValue ⊕ WVal) × w.σ) :=
@@ -300,6 +305,7 @@ def World.observeRef (w : World) (ref : HostRef) (state : w.σ) :
   | some (value, next) => some (.inl value, next)
   | none =>
     match ref with
+    | .binding name => (w.bindingValue name state).map fun (value, next) => (.inr value, next)
     | .property owner key => (w.hostGetValue owner key state).map fun (value, next) => (.inr value, next)
     | _ => none
 
@@ -335,10 +341,10 @@ def World.respond (w : World) {α : Type} (op : HostInteraction α) (s : w.σ) :
   | .write owner key value =>
     require (w.hostSet owner key value s) (.model (match value with
       | .prim _ => s!"a property of host value {owner} is written"
-      | .handle .. => s!"an object is written to a property of host value {owner}"))
+      | .host _ | .handle .. => s!"an object is written to a property of host value {owner}"))
 
 /-- A legal reply to an ambient reference read. Direct observations take
-precedence; only properties may be answered by a represented world value.
+precedence; only properties and bindings may be answered by a represented world value.
 In particular, `HostValue.undef` is an answer, while `none` is unavailable. -/
 def World.RefReply (w : World) (ref : HostRef) (before : w.σ)
     (answer : HostValue ⊕ WVal) (after : w.σ) : Prop :=
@@ -349,7 +355,10 @@ def World.RefReply (w : World) (ref : HostRef) (before : w.σ)
     | .property owner key =>
       ∃ value next, w.hostGetValue owner key before = some (value, next) ∧
         answer = .inr value ∧ after = next
-    | .binding _ | .importMeta _ => False
+    | .binding name =>
+      ∃ value next, w.bindingValue name before = some (value, next) ∧
+        answer = .inr value ∧ after = next
+    | .importMeta _ => False
 
 /-- The common observation path accepts exactly the replies provided by the
 world's direct reference observation or its property-value fallback. -/
@@ -359,7 +368,18 @@ theorem World.observeRef_reply_iff (w : World) (ref : HostRef) (before : w.σ)
   cases observed : w.hostRef ref before with
   | none =>
     cases ref with
-    | binding name => simp [World.observeRef, World.RefReply, observed]
+    | binding name =>
+      cases fallback : w.bindingValue name before with
+      | none => simp [World.observeRef, World.RefReply, observed, fallback]
+      | some result =>
+        rcases result with ⟨value, next⟩
+        simp [World.observeRef, World.RefReply, observed, fallback]
+        constructor
+        · rintro ⟨hanswer, hstate⟩
+          exact ⟨value, ⟨rfl, hstate⟩, hanswer.symm⟩
+        · rintro ⟨other, ⟨hvalue, hstate⟩, hanswer⟩
+          subst other
+          exact ⟨hanswer.symm, hstate⟩
     | importMeta key => simp [World.observeRef, World.RefReply, observed]
     | property owner key =>
       cases fallback : w.hostGetValue owner key before with

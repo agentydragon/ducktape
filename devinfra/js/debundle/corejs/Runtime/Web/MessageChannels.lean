@@ -72,7 +72,7 @@ def setHandler (state : State) (owner key : String) (value : HostWrite) : Option
   | .prim .null => return assignHandler state index none
   | .prim _ => return (.unknown "MessagePort.onmessage primitive assignment requires null", state)
   | .handle handle true => return assignHandler state index (some handle)
-  | .handle _ false => return (.unknown "MessagePort.onmessage needs a callable object", state)
+  | .host _ | .handle _ false => return (.unknown "MessagePort.onmessage needs a callable object", state)
 
 end CoreJS.MessageChannels
 

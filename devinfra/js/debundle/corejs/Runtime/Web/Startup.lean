@@ -229,9 +229,10 @@ def windowSet (config : Config) (owner key : String) (value : HostWrite) (s : St
       return (result, {s with dom})
   if let some assignment := MessageChannels.setHandler s.channels owner key value then
     return tracePortAssignment s assignment
-  let kind := match value with
-    | .prim _ => ExpandoKind.primitive
-    | .handle .. => ExpandoKind.handle
+  let kind ← match value with
+    | .host _ => none
+    | .prim _ => some ExpandoKind.primitive
+    | .handle .. => some ExpandoKind.handle
   guard (config.allowsExpando owner key kind)
   return setExpando s owner key value
 
