@@ -9,6 +9,7 @@ import (
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -82,6 +83,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 		return err
 	}
 	timeout := c.GetRequestTimeout().AsDuration()
+	methods[discovery.Method] = methods[pb.ThreadService_ReadThread_FullMethodName]
 	opts := append(methods.ServerOptions(timeout), observability.GRPCServerOption(), grpc.Creds(security))
 	server := grpc.NewServer(append(opts, grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	changes, err := wakeups.Listen(ctx, url, store.ChangesChannel)
@@ -90,6 +92,9 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 	}
 	defer changes.Close()
 	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db), Changes: changes, Timeout: timeout, Lease: c.GetWatchLease().AsDuration()})
+	if err := discovery.Register(server, &pb.ThreadService_ServiceDesc); err != nil {
+		return err
+	}
 	h := health.NewServer()
 	healthpb.RegisterHealthServer(server, h)
 	stopGate := identitycache.GateHealth(ctx, h, ids.WaitCurrent)

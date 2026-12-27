@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/environmentinventory"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
@@ -236,6 +237,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	methods[dispatcherpb.JournalAuthorizationService_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
+	methods[discovery.Method] = dispatcherRule
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
@@ -266,6 +268,9 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		}),
 	)...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
+	if err := discovery.Register(server, &dispatcherpb.SessionDispatcherService_ServiceDesc); err != nil {
+		return err
+	}
 	dispatcherpb.RegisterJournalAuthorizationServiceServer(server, dispatcher.JournalAuthorization{Store: queueStore})
 	api.Register(server)
 	defer server.Stop()

@@ -64,6 +64,6 @@ func (a *app) root() *cobra.Command {
 	root.SetErr(a.Stderr())
 	root.CompletionOptions.DisableDefaultCmd = true
 	a.BindFlags(root)
-	root.AddCommand(a.guideCommand(), actions.Command(a.Invocation), sessiondispatcher.Command(a.Invocation), history.Command(a.Invocation), notifications.Command(a.Invocation), a.egressCommand(), environments.Command(a.Invocation))
+	root.AddCommand(a.rpcCommand(), a.guideCommand(), actions.Command(a.Invocation), sessiondispatcher.Command(a.Invocation), history.Command(a.Invocation), notifications.Command(a.Invocation), a.egressCommand(), environments.Command(a.Invocation))
 	return root
 }

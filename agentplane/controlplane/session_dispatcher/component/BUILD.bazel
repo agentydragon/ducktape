@@ -21,6 +21,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/internal/environmentinventory",
         "//agentplane/controlplane/session_dispatcher/internal/store",
         "//agentplane/grpc/actionstatus",
+        "//agentplane/grpc/discovery",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
         "//agentplane/history_service/api:session_ingress_go_proto",

@@ -46,11 +46,7 @@ group, so another service joins as one more group under them.
 | `actions events ID [--after SEQUENCE]`                                                                                                                                                                    | `ListActionRequestEvents`, paged                                            |
 | `actions cancel ID`                                                                                                                                                                                       | `CancelActionRequest`                                                       |
 | `session-dispatcher create SESSION_ID [--sandbox NAME] --spec JSON\|@FILE\|- [--sandbox-uid UID] [--identity NAME] [--identity-uid UID] [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcherService.CreateSession` and optional Environment discovery |
-| `session-dispatcher submit-input SESSION_ID --command-id ID --text TEXT`                                                                                                                                  | `SessionDispatcherService.SubmitInput`                                      |
 | `session-dispatcher list [--limit N] [--after TOKEN]`                                                                                                                                                     | `SessionDispatcherService.ListSessions`                                     |
-| `session-dispatcher get-dispatch COMMAND_ID`                                                                                                                                                              | `SessionDispatcherService.GetDispatch`                                      |
-| `session-dispatcher cancel-dispatch COMMAND_ID`                                                                                                                                                           | `SessionDispatcherService.CancelDispatch`                                   |
-| `session-dispatcher interrupt-turn SESSION_ID --command-id ID --turn-id ID`                                                                                                                               | `SessionDispatcherService.InterruptTurn`                                    |
 | `history get-session-summary SESSION_ID`                                                                                                                                                                  | `HistoryService.GetSessionSummary`                                          |
 | `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                     | `HistoryService.ReadSessionEvents`                                          |
 | `environments list [--limit N] [--after TOKEN]`                                                                                                                                                           | `EnvironmentService.ListEnvironments`                                       |
@@ -87,10 +83,19 @@ does not retry a resume mutation; an uncertain reply exits `14` (`execution_unkn
 can refresh the exact target and use only a fresh descriptor's token for another explicit request.
 It never replays earlier input or exec.
 
+Use `agentplane rpc sessions` to list unary methods or `agentplane rpc sessions GetDispatch`
+to see request fields. Add a ProtoJSON request (inline, `@FILE` or `-` for stdin) to call the RPC.
+Use `{}` for an empty request. Calls return the full ProtoJSON response, including in text mode.
+For example, `agentplane rpc sessions GetDispatch '{"commandId":"ID"}'` returns a receipt
+under `.dispatch`. Use `CancelDispatch` with the same request to cancel a queued command.
+Reflection and invocation share a deadline and the configured endpoint credentials. The server
+authorizes each call separately. `rpc threads` uses `AGENTPLANE_THREADS_URL` and optional
+`AGENTPLANE_THREADS_CREDENTIAL` where configured.
+
 Dispatcher mutations require caller-supplied IDs; the CLI does not mint or replace them and gRPC retries
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
-`submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get_session` Action
-with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
+`rpc sessions SubmitInput` and `rpc sessions InterruptTurn`. After an unknown create outcome, use the `sessions/get_session` Action
+with the same ID. After an unknown input outcome, use `rpc sessions GetDispatch` with the same
 command ID.
 
 `create --sandbox NAME --spec SPEC` uses EnvironmentService to discover the target and its pinned
@@ -396,7 +401,7 @@ mutations. `events` has no `--follow` because the service has no push source for
 
 `SIGINT` and `SIGTERM` end the local command and exit `128 + signal`; they do not issue a remote cancel,
 and a mutation's outcome may be unknown. Use the command's caller-held ID to inspect the result where a
-read operation exists before deciding what to do next. `session-dispatcher get-dispatch` also reads interrupt
+read operation exists before deciding what to do next. `rpc sessions GetDispatch` also reads interrupt
 receipts. `actions cancel` and
 `notifications cancel` are explicit operations, and neither implies the other.
 
