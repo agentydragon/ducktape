@@ -186,6 +186,19 @@ Every entity gets exactly one outcome:
 | `duplicate_claim`                         | resolved to a binding another entity already claims; `declaration` gives the original body index (`body_index`) and its keyword `kind` (`function`, `const`, `import`, ...)                | error    |
 | `invalid`                                 | its selector does not parse, uses an unsupported construct, or its matches do not map to places                                                                                            | error    |
 
+A `no_match` for a contiguous multi-statement template can include a
+`selectorFailure.first_mismatch` hint. `logical_module` and `selector_index` identify the selector in
+the chunk. `window_start` is the nearby window's first statement in the source body.
+`template_index` and `body_index` locate the first differing statement in the template and the source,
+respectively. All indices start at zero. `template_span` and `source_span` are half-open UTF-16 ranges
+in the decoded `match` text and original chunk: use `text.slice(span.start, span.end)`.
+
+The hint compares at most 32 complete windows using the first two statements as anchors. It favors the
+longest matching prefix, breaking ties by source order. If the first statement differs, the second
+must match. A refusal probes at most one direct template of 2–16 statements, with a separate limit of
+4,096 matching steps. A missing range, an exhausted probe or no nearby match leaves the hint absent.
+The window is a suggestion for inspection and makes no ownership claim.
+
 When a multi-statement selector and another owner claim the same source unit,
 `selectorFailure.first_conflicting_capture` identifies the first such capture in module, selector, then
 `bindings` order. `selector_index` and `target_position` start at zero. For a named capture, `target_binding`
