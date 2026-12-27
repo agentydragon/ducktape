@@ -75,7 +75,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *tes
 
 			sessionID, commandID := uuid.NewString(), uuid.NewString()
 			spec := &sessionpb.SessionSpec{}
-			testPlacement(spec, seeded.Name, seeded.GetUid())
+			testPlacement(spec, seeded.GetUid())
 			caller := store.IdentityCaller{
 				Identity: identity,
 				Proof: store.IdentityServiceDelegation{

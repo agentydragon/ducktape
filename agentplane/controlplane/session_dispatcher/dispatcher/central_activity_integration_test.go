@@ -15,7 +15,7 @@ import (
 )
 
 func centralActivitySpec(uid string) *sessionpb.SessionSpec {
-	return sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "executor", uid)
+	return sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, uid)
 }
 
 func centralActivitySession(id string) *harnesshostpb.Session {

@@ -126,7 +126,7 @@ func validateRecord(r *Record) error {
 	if r.GetPlacement().GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && r.GetPlacement().GetHarness() != sessionpb.Harness_HARNESS_CODEX {
 		return fmt.Errorf("invalid persisted native harness value %d", r.GetPlacement().GetHarness())
 	}
-	if (r.Placement.Environment != nil && r.Placement.Environment.GetName() == "") || sessionplacement.DestinationUID(r.Placement.Environment, r.Placement.EnvironmentUid) == "" {
+	if sessionplacement.TargetUID(Placement(r)) == "" {
 		return errors.New("persisted native environment identity is incomplete")
 	}
 	if r.TotalContextBudgetTokens != nil {

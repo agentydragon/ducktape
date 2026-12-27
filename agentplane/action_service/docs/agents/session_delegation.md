@@ -202,7 +202,7 @@ Session you also need `control`.
 
 For native placement, use `harness` and `model` from one returned `configurations` entry.
 For central placement, replace the entire `placement` value with
-`{"central_sampler_v1":{"executor_environment":{"uid":"<environment UID>"}}}` and use a configured
+`{"central_sampler_v1":{"executor_environment_uid":"<environment UID>"}}` and use a configured
 central model name supplied by the operator. In either case, put a
 unique directory below the returned `workspace.root` in `cwd`:
 
@@ -213,7 +213,7 @@ unique directory below the returned `workspace.root` in `cwd`:
   "spec": {
     "placement": {
       "environment_hosted": {
-        "environment": { "uid": "<environment UID>" },
+        "environment_uid": "<environment UID>",
         "harness": "<configurations[0].harness>"
       }
     },

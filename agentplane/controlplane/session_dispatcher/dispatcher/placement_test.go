@@ -13,21 +13,20 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 )
 
-func sessionSpecFor(harness sessionpb.Harness, environmentName, environmentUID string) *sessionpb.SessionSpec {
-	target := &sessionpb.ExactEnvironment{Name: environmentName, Uid: environmentUID}
-	return &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, target)}
+func sessionSpecFor(harness sessionpb.Harness, environmentUID string) *sessionpb.SessionSpec {
+	return &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, environmentUID)}
 }
 
-func nativeCreateRequest(sessionID, environmentName, environmentUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
+func nativeCreateRequest(sessionID, environmentUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
 	return &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID, Identity: identity,
-		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CODEX, environmentName, environmentUID),
+		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CODEX, environmentUID),
 	}
 }
 
-func testPlacement(spec *sessionpb.SessionSpec, environmentName, environmentUID string) placement.SessionPlacement {
+func testPlacement(spec *sessionpb.SessionSpec, environmentUID string) placement.SessionPlacement {
 	if placement.PlacementOf(spec) == "" {
-		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: environmentName, Uid: environmentUID})
+		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, environmentUID)
 	}
 	return placement.PlacementOf(spec)
 }
@@ -44,7 +43,7 @@ func testExecutionIdentity() *identitypb.Identity {
 func testStoreCaller() store.ServiceCaller { return store.ServiceCaller{SPIFFEID: peertls.AppURI} }
 
 func createSessionForCaller(s *store.Store, ctx context.Context, sessionID, environmentName, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller store.Caller) (*store.Session, error) {
-	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentName, environmentUID, testPlacement(spec, environmentName, environmentUID),
+	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentName, environmentUID, testPlacement(spec, environmentUID),
 		spec, setupScript, store.SessionExecution{Identity: executionIdentity}, caller, nil)
 }
 

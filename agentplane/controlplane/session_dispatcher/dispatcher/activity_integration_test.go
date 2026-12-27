@@ -31,7 +31,7 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	centralSpec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "shared-host", uid)
+	centralSpec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, uid)
 	if _, err := createSession(store, ctx, central, "shared-host", uid, centralSpec, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestContinuationSurvivesLostWatchAndCannotBeReplaced(t *testing.T) {
 	ctx := admitted(t)
 	id, uid := uuid.NewString(), uuid.NewString()
 	harness := sessionpb.Harness_HARNESS_CODEX
-	if _, err := createSession(db, ctx, id, "host", uid, sessionSpecFor(harness, "host", uid), nil); err != nil {
+	if _, err := createSession(db, ctx, id, "host", uid, sessionSpecFor(harness, uid), nil); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := db.AcquireActivity(ctx, uid)

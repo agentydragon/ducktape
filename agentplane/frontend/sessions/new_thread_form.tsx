@@ -289,11 +289,11 @@ export function NewThreadForm({
                           harness === Harness.CENTRAL_SAMPLER
                             ? {
                                 case: "centralSamplerV1",
-                                value: { executorEnvironment: { name: target.name, uid: target.uid } },
+                                value: { executorEnvironmentUid: target.uid },
                               }
                             : {
                                 case: "environmentHosted",
-                                value: { environment: { name: target.name, uid: target.uid }, harness },
+                                value: { environmentUid: target.uid, harness },
                               },
                       },
                       cwd: cwdTemplate, // The app resolves {session_id} before it creates the Session.

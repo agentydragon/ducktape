@@ -235,7 +235,7 @@ presence rather than duplicating the `SessionSpec` scalar schema.
 The resolved preset carries the placement: native presets use `environment_hosted` with the exact
 current Sandbox identity and harness, while the central-sampler offer uses `central_sampler_v1`
 with that same fixed executor environment. Before writing Thread metadata, the app checks that
-the merged placement targets the requested Sandbox name and UID. Missing, cleared or mismatched
+the merged placement targets the requested Sandbox UID. Missing, cleared or mismatched
 targets return `invalid_argument`. After dispatch, a missing Session or a reply with the wrong Session ID
 or Sandbox target leaves the outcome uncertain. Reconcile using the original Session ID.
 The Connect handlers run the app-owned service in process after operator-cookie-or-OIDC-ID-token

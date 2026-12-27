@@ -61,7 +61,7 @@ func newClaimsFixture(t *testing.T, client identityclaims.Claims, identity auth.
 
 func (f *claimsFixture) create(t *testing.T, sessionID string) error {
 	t.Helper()
-	_, err := f.service.CreateSession(admitted(t), nativeCreateRequest(sessionID, f.environment.Name, f.environment.UID, &identitypb.Identity{Name: f.identity.Name, Uid: f.identity.UID}))
+	_, err := f.service.CreateSession(admitted(t), nativeCreateRequest(sessionID, f.environment.UID, &identitypb.Identity{Name: f.identity.Name, Uid: f.identity.UID}))
 	return err
 }
 

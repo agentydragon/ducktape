@@ -28,22 +28,25 @@ const createSession = definePreview(
     spec: sessionSpec.omit({ harness: true }).extend({
       instructions: z.string().optional(),
       placement: z.union([
-        z.strictObject({ environment_hosted: z.strictObject({ environment: target.strict(), harness: name }) }),
-        z.strictObject({ central_sampler_v1: z.strictObject({ executor_environment: target.strict() }) }),
+        z.strictObject({ environment_hosted: z.strictObject({ environment_uid: name, harness: name }) }),
+        z.strictObject({ central_sampler_v1: z.strictObject({ executor_environment_uid: name }) }),
       ]),
     }),
     setup_script: z.string().nullish(),
   }),
   ({ args }) => {
     const { placement, instructions, ...spec } = args.spec;
-    const { environment, harness } =
+    const { environment_uid, harness } =
       "environment_hosted" in placement
         ? placement.environment_hosted
-        : { environment: placement.central_sampler_v1.executor_environment, harness: "HARNESS_CENTRAL_SAMPLER" };
+        : {
+            environment_uid: placement.central_sampler_v1.executor_environment_uid,
+            harness: "HARNESS_CENTRAL_SAMPLER",
+          };
     return (
       <Stack gap="xs">
         <Text size="sm">Identity UID {args.identity.uid}</Text>
-        <EnvironmentName value={environment} />
+        <span>Environment UID {environment_uid}</span>
         <SessionSetup spec={{ ...spec, harness }} setupScript={args.setup_script} instructions={instructions} />
       </Stack>
     );

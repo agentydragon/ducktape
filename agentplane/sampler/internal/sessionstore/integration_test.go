@@ -196,6 +196,51 @@ func openSessionForStore(t *testing.T, store *Store, setup string) *Session {
 	return session
 }
 
+func TestUIDOnlyRetryPreservesHistoricalAdmission(t *testing.T) {
+	store := newTestStore(t)
+	original := testsupport.SessionConfig("")
+	testsupport.FillSessionConfigurationDefaults(original)
+	target := original.Executor.Target
+	central := original.Spec.Placement.GetCentralSamplerV1()
+	central.ExecutorEnvironmentUid = ""
+	legacy := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), target.Name)
+	legacy = protowire.AppendString(protowire.AppendTag(legacy, 2, protowire.BytesType), target.Uid)
+	central.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), legacy))
+	create := func(request *sessionconfig.Configuration) (*Session, error) {
+		return store.CreateSession(t.Context(), request, "owner", protocol.APIStyleResponses, nil)
+	}
+	first, err := create(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	description, err := Describe(first)
+	if err != nil || description.GetAttached().GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != target.Uid ||
+		!proto.Equal(description.GetExecutor(), original.Executor) {
+		t.Fatalf("historical description = %v, %v", description, err)
+	}
+	retry := proto.CloneOf(original)
+	retry.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}
+	retry.Spec.Placement.GetCentralSamplerV1().Reset()
+	retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = target.Uid
+	reopened, err := create(retry)
+	if err != nil || !bytes.Equal(reopened.Configuration, first.Configuration) {
+		t.Fatalf("UID-only retry changed durable admission: %v", err)
+	}
+	retry.Executor.Target.Name = "other"
+	if _, err := create(retry); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed name = %v", err)
+	}
+	retry.Executor.Target.Name = ""
+	retry.Executor.Target.Uid = "other"
+	if _, err := create(retry); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("mismatched UID = %v", err)
+	}
+	retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = "other"
+	if _, err := create(retry); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed UID = %v", err)
+	}
+}
+
 func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) {
 	store := newTestStore(t)
 	guideA, guideB := "Fixture platform guide A.", "Fixture platform guide B."
@@ -203,7 +248,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
-			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "fixture-executor", Uid: "fixture-executor-uid"}}}},
+			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "fixture-executor-uid"}}},
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: briefing,
 		},
 		Executor: &identitypb.SandboxDestination{
@@ -318,7 +363,7 @@ func TestStoreSessionWithoutPlatformGuidanceKeepsCallerPromptAcrossActivation(t 
 	request := &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
-			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "fixture-executor", Uid: "fixture-executor-uid"}}}},
+			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "fixture-executor-uid"}}},
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: "\n  Fixture raw caller prompt.\n",
 		},
 		Executor: &identitypb.SandboxDestination{
@@ -3080,7 +3125,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-				ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: target.GetName(), Uid: target.GetUid()},
+				ExecutorEnvironmentUid: target.GetUid(),
 			}}},
 			Cwd: "/fixture", Model: "fixture-model",
 		},
@@ -3119,7 +3164,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 		SessionId: uuid.NewString(),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{
-				ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: target.GetName(), Uid: target.GetUid()},
+				ExecutorEnvironmentUid: target.GetUid(),
 			}}},
 			Cwd: "/fixture", Model: "fixture-model",
 		},

@@ -27,7 +27,7 @@ inbox grant does not authorize those commands.
 `--body-file FILE` takes longer text, `-` from stdin. The command names your own Session from
 `AGENTPLANE_SESSION_ID` as `fromSession`; `--from-session` replaces it. Use the Session ID you were given; nothing lists other agents' Sessions. The service resolves the
 Session's current exact Sandbox target through its Dispatcher Session and pins the UID in the answer.
-For `central_sampler_v1` this is its fixed `executor_environment`; Central sampler V1 still requires
+For `central_sampler_v1` this is its fixed `executor_environment_uid`; Central sampler V1 still requires
 that Sandbox-backed target. The body is plain text, 32 KiB at most unless the
 platform says otherwise. `fromSession` lets the recipient answer you; it is optional and nothing
 verifies it.

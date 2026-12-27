@@ -51,8 +51,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
     sandbox: EnvironmentCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path / "workspace")
-    request.spec.placement.central_sampler_v1.executor_environment.name = sandbox.name
-    request.spec.placement.central_sampler_v1.executor_environment.uid = sandbox.uid
+    request.spec.placement.central_sampler_v1.executor_environment_uid = sandbox.uid
     request.setup_script = (
         "printf before > artifact.txt\nprintf 'gateway setup stdout\\n'\nprintf 'gateway setup stderr\\n' >&2\n"
     )
@@ -308,7 +307,6 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         ) as actions,
         sandbox.policy_controller.client(POLICY_MANAGER_URI) as manager,
     ):
-        target = {"name": sandbox.destination.target.name, "uid": sandbox.destination.target.uid}
         instructions = "Standing child instruction: include the marker from the request."
         await manager.create_policy_set(
             "parent-actions",
@@ -346,8 +344,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 session_pb2.SessionSpec(
                     placement=session_pb2.SessionPlacement(
                         environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                            environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
-                            harness=session_pb2.HARNESS_CODEX,
+                            environment_uid=sandbox.uid, harness=session_pb2.HARNESS_CODEX
                         )
                     ),
                     cwd=str(tmp_path),
@@ -444,9 +441,9 @@ async def test_parent_cli_delegates_to_native_and_central_children(
 
         def creation(session_id: str, harness: str) -> dict:
             placement = (
-                {"central_sampler_v1": {"executor_environment": target}}
+                {"central_sampler_v1": {"executor_environment_uid": sandbox.uid}}
                 if harness == "HARNESS_CENTRAL_SAMPLER"
-                else {"environment_hosted": {"environment": target, "harness": harness}}
+                else {"environment_hosted": {"environment_uid": sandbox.uid, "harness": harness}}
             )
             return {
                 "identity": {"uid": sandbox.execution_identity.uid},
@@ -500,7 +497,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         created = await succeeded("sessions", "create", **creation(central, "HARNESS_CENTRAL_SAMPLER"))
         assert created["session"]["identity"] == MessageToDict(sandbox.execution_identity)
         retained = await stack.dispatcher.get_session(central)
-        assert retained.placement.central_sampler_v1.executor_environment.uid == sandbox.uid
+        assert retained.placement.central_sampler_v1.executor_environment_uid == sandbox.uid
 
         async def list_turns(child: str) -> history_service_pb2.ListSessionTurnsResponse:
             listed = await succeeded("history", "list_session_turns", session_id=child, limit=10)

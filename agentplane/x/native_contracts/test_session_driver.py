@@ -78,7 +78,7 @@ async def test_native_session_driver_reads_exact_turn_across_history_outage_and_
     assert session.session_id == session_id
     stored = await dispatcher.get_session(str(session_id))
     assert stored.session_id == str(session_id)
-    assert stored.placement.environment_hosted.environment == spec.placement.environment_hosted.environment
+    assert stored.placement.environment_hosted.environment_uid == spec.placement.environment_hosted.environment_uid
     assert await session.setup_output() == ("NATIVE_SETUP_OUT\n", "NATIVE_SETUP_ERR\n")
 
     # Leave a completed turn ahead of the driver's cursor. Its retained terminal must not satisfy

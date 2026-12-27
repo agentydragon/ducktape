@@ -292,14 +292,14 @@ class Client:
         session = response.session
         match session.placement.WhichOneof("kind"):
             case "environment_hosted":
-                target = session.placement.environment_hosted.environment
+                target = session.placement.environment_hosted.environment_uid
             case "central_sampler_v1":
-                target = session.placement.central_sampler_v1.executor_environment
+                target = session.placement.central_sampler_v1.executor_environment_uid
             case _:
                 raise RuntimeError("Session omitted its exact Environment placement")
-        if not target.name or target.uid != sandbox_uid:
+        if target != sandbox_uid:
             raise RuntimeError("Session creation acknowledged a different Environment identity")
-        self.opened_sandbox_uids.add(target.uid)
+        self.opened_sandbox_uids.add(target)
         return session
 
     async def wait_for_session_acceptance(
@@ -373,11 +373,11 @@ class Client:
             for session in page.sessions:
                 placement = session.placement
                 environment = (
-                    placement.environment_hosted.environment
+                    placement.environment_hosted.environment_uid
                     if placement.WhichOneof("kind") == "environment_hosted"
-                    else placement.central_sampler_v1.executor_environment
+                    else placement.central_sampler_v1.executor_environment_uid
                 )
-                if environment.uid != sandbox_uid:
+                if environment != sandbox_uid:
                     continue
                 try:
                     yield await self._thread(session)

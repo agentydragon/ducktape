@@ -265,7 +265,7 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
           kind: {
             case: "environmentHosted",
             value: {
-              environment: { name: thread.summary.environmentName, uid: thread.summary.environmentUid },
+              environmentUid: thread.summary.environmentUid,
               harness: Harness.CLAUDE,
             },
           },

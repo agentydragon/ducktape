@@ -193,7 +193,7 @@ func initialGuard() *harnesshostpb.DeliveryGuard {
 func openLifecycleSession(id, cwd string) *harnesshostpb.CreateSessionRequest {
 	return &harnesshostpb.CreateSessionRequest{Guard: initialGuard(), SessionId: id, Spec: &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "sandbox-uid"}, Harness: sessionpb.Harness_HARNESS_CLAUDE,
+			EnvironmentUid: "sandbox-uid", Harness: sessionpb.Harness_HARNESS_CLAUDE,
 		}}}, Cwd: cwd, Model: "test-model",
 	}, ExecutionIdentity: &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}}
 }

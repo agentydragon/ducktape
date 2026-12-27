@@ -1,7 +1,6 @@
 package rpc
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -59,41 +58,6 @@ func hostCreateRequest() *harnesshostpb.CreateSessionRequest {
 	return &harnesshostpb.CreateSessionRequest{SessionId: r.SessionId, Spec: r.Spec, ExecutionIdentity: r.ExecutionIdentity}
 }
 
-func TestRetryAcrossExecutorEncodingsKeepsOriginalBinding(t *testing.T) {
-	h, _ := newHostFixture(t)
-	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
-	for _, uidFirst := range []bool{false, true} {
-		legacy := hostCreateRequest()
-		plain := proto.CloneOf(legacy)
-		c := plain.Spec.Placement.GetCentralSamplerV1()
-		c.ExecutorEnvironmentUid, c.ExecutorEnvironment = c.ExecutorEnvironment.Uid, nil
-		first, retry := legacy, plain
-		if uidFirst {
-			first, retry = plain, legacy
-		}
-		if _, err := h.CreateSession(ctx, first); err != nil {
-			t.Fatal(err)
-		}
-		before, err := h.Store.GetSession(ctx, first.SessionId, peertls.SessionsURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		retry.ExecutionIdentity.Name = ""
-		opened, err := h.CreateSession(ctx, retry)
-		if err != nil || !proto.Equal(opened.GetAttached().GetSpec().GetPlacement(), first.Spec.Placement) {
-			t.Fatalf("retry changed placement: %v, %v", opened, err)
-		}
-		after, err := h.Store.GetSession(ctx, first.SessionId, peertls.SessionsURI)
-		if err != nil || !bytes.Equal(before.Configuration, after.Configuration) {
-			t.Fatalf("retry changed stored executor binding: %v", err)
-		}
-		c.ExecutorEnvironmentUid = "another-uid"
-		if _, err := h.CreateSession(ctx, plain); status.Code(err) != codes.AlreadyExists {
-			t.Fatalf("changed executor UID = %v", err)
-		}
-	}
-}
-
 func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	h, _ := newHostFixture(t)
 	transport := &hostTransport{}
@@ -104,7 +68,6 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	}
 	// An exact retry confirms the immutable admission row.
 	createRetry := proto.CloneOf(request)
-	createRetry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Name = ""
 	createRetry.ExecutionIdentity.Name = ""
 	again, err := h.CreateSession(ctx, createRetry)
 	if err != nil || again.GetAttached() == nil {

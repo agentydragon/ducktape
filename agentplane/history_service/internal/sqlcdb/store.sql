@@ -39,8 +39,8 @@ SELECT missing.cursor::bigint FROM unnest($2::bigint[]) AS missing(cursor)
         );
 
 -- name: TransferNative :exec
-UPDATE session_history SET environment_name=$2,
-            environment_uid=$3, feed_state=$4 WHERE id=$1;
+UPDATE session_history SET environment_name=NULL,
+            environment_uid=$2, feed_state=$3 WHERE id=$1;
 
 -- name: RecordFeedState :exec
 UPDATE session_history SET feed_state = $2 WHERE id = $1;

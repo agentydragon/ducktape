@@ -32,9 +32,9 @@ def _clients() -> tuple[Any, Any]:
     return dispatcher, history
 
 
-def _spec(name: str = "sandbox", uid: str = "sandbox-uid") -> session_pb2.SessionSpec:
+def _spec(uid: str = "sandbox-uid") -> session_pb2.SessionSpec:
     spec = session_pb2.SessionSpec()
-    spec.placement.environment_hosted.environment.CopyFrom(session_pb2.ExactEnvironment(name=name, uid=uid))
+    spec.placement.environment_hosted.environment_uid = uid
     spec.placement.environment_hosted.harness = session_pb2.HARNESS_CODEX
     return spec
 
@@ -46,13 +46,7 @@ def _session(
     session_id: UUID | None = None,
     cursor: int = 0,
 ) -> Session:
-    return Session(
-        dispatcher,
-        history,
-        session_id=session_id or uuid4(),
-        environment=session_pb2.ExactEnvironment(name="sandbox", uid="sandbox-uid"),
-        cursor=cursor,
-    )
+    return Session(dispatcher, history, session_id=session_id or uuid4(), environment_uid="sandbox-uid", cursor=cursor)
 
 
 def _completed_turn_page(command_id: str, after_cursor: int) -> history_service_pb2.ReadSessionEventsResponse:
@@ -137,8 +131,7 @@ async def test_created_session_keeps_the_original_environment_identity() -> None
     assert dispatcher.get_session.await_count == 2
     assert all(attempt.args == (str(session_id),) for attempt in dispatcher.get_session.await_args_list)
 
-    spec.placement.environment_hosted.environment.name = "replacement"
-    spec.placement.environment_hosted.environment.uid = "replacement-uid"
+    spec.placement.environment_hosted.environment_uid = "replacement-uid"
     await session.submit_input("fixed-command-id", "use the created Session")
 
     dispatcher.submit_input.assert_awaited_once_with(str(session_id), "fixed-command-id", "use the created Session")

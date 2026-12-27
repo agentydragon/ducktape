@@ -326,7 +326,7 @@ export function centralSamplerOnSandbox(
     kind: {
       case: "centralSamplerV1",
       value: create(CentralSamplerV1PlacementSchema, {
-        executorEnvironment: { name: target.name, uid: target.uid },
+        executorEnvironmentUid: target.uid,
       }),
     },
   });

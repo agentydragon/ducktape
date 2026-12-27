@@ -365,8 +365,8 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 	if stored.EnvironmentDeletedAt != nil {
 		return nil
 	}
-	environment, live, err := w.Catalog.GetEnvironmentSnapshot(ctx, stored.EnvironmentName)
-	if err != nil || !live || environment.UID != stored.EnvironmentUID {
+	environment, live, err := w.Catalog.GetEnvironmentSnapshot(ctx, stored.EnvironmentUID)
+	if err != nil || !live || environment.UID != stored.EnvironmentUID || environment.Name != stored.EnvironmentName {
 		return err
 	}
 	if stored.PlacementGeneration != owner.PlacementGeneration {
