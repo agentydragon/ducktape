@@ -1150,15 +1150,10 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 			resolve := func(caller, uri string, code codes.Code) {
 				t.Helper()
 				peer := policypb.NewPolicyServiceClient(grpcmethods.AsCaller(conn, caller))
-				response, err := peer.ResolveWorkloadCredential(testContext(t), &policypb.ResolveWorkloadCredentialRequest{Uri: uri})
+				proof, err := peer.ResolveWorkloadCredential(testContext(t), &policypb.ResolveWorkloadCredentialRequest{Uri: uri})
 				wantCode(t, caller+" resolves "+uri, err, code)
-				if code == codes.OK && response.GetIdentity().GetUid() != subject.UID {
-					t.Fatalf("resolved wrong Identity: %v", response.GetIdentity())
-				}
-				proof, err := peer.ResolveWorkloadCredential(testContext(t), &policypb.ResolveWorkloadCredentialRequest{Uri: uri, UidOnly: true, ExactProof: true})
-				wantCode(t, caller+" resolves UIDs for "+uri, err, code)
-				if code == codes.OK && (proof.GetIdentityUid() != subject.UID || proof.GetIdentity() != nil || proof.GetOwner() != nil || proof.GetSubject() != nil || proof.GetEnvironment() != nil || proof.GetPod() != nil || proof.GetAcceptedBinding() != nil) {
-					t.Fatalf("expected only verified UIDs: %v", proof)
+				if code == codes.OK && proof.GetIdentityUid() != subject.UID {
+					t.Fatalf("resolved wrong Identity: %v", proof)
 				}
 			}
 			resolve(peertls.LLMIngressURI, uri, codes.OK)

@@ -168,7 +168,7 @@ func (e *Executor) delegatedContext(ctx context.Context, request store.Execution
 			return nil, errors.New("the admitted caller Identity is incomplete")
 		}
 		envelope.EffectiveCaller = &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{
-			Name: caller.Identity.Name, Uid: caller.Identity.UID,
+			Uid: caller.Identity.UID,
 		}}
 	default:
 		return nil, errors.New("the request was recorded for a kind of caller this release does not know")

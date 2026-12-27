@@ -69,7 +69,7 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequ
 		return status.Error(codes.Unauthenticated, "fixture delegated service bearer refused")
 	}
 	envelope := new(delegationpb.Delegation)
-	if err := proto.Unmarshal([]byte(delegations[0]), envelope); err != nil || !proto.Equal(envelope.GetIdentity(), identity) {
+	if err := proto.Unmarshal([]byte(delegations[0]), envelope); err != nil || envelope.GetIdentity().GetUid() != identity.GetUid() || envelope.GetIdentity().GetName() != "" {
 		return status.Error(codes.Unauthenticated, "fixture delegated Identity mismatch")
 	}
 	if _, err := workloadauth.MarshalDelegation(envelope); err != nil {

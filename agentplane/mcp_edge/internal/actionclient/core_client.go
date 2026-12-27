@@ -67,7 +67,7 @@ func (c *Config) resolve(ctx context.Context) (connections.ResolvedGrant, error)
 		}
 		return connections.ResolvedGrant{}, status.Error(codes.Unavailable, "Connection authority unavailable")
 	}
-	if grant == nil || grant.ConnectionID == [16]byte{} || grant.GrantID == [16]byte{} || grant.Identity.Name == "" || grant.Identity.UID == "" {
+	if grant == nil || grant.ConnectionID == [16]byte{} || grant.GrantID == [16]byte{} || grant.Identity.UID == "" {
 		return connections.ResolvedGrant{}, status.Error(codes.Internal, "invalid Connection authority")
 	}
 	return *grant, nil
@@ -80,7 +80,7 @@ func (c *Config) delegated(ctx context.Context) (context.Context, connections.Re
 	}
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{
-			Name: grant.Identity.Name, Uid: grant.Identity.UID,
+			Uid: grant.Identity.UID,
 		}},
 		Provenance: &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{
 			ConnectionId: grant.ConnectionID.String(), GrantId: grant.GrantID.String(),

@@ -49,7 +49,7 @@ func TestProviderAuthorizationDelegatesOnlyForAnIdentityOnTheAgentplaneIngress(t
 	if err := proto.Unmarshal(encoded, envelope); err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(envelope.GetIdentity(), identity) || envelope.GetSession().GetSessionId() != sessionID || envelope.GetAction() != nil {
+	if envelope.GetIdentity().GetUid() != identity.GetUid() || envelope.GetIdentity().GetName() != "" || envelope.GetSession().GetSessionId() != sessionID || envelope.GetAction() != nil {
 		t.Fatalf("envelope = %v, want %v acting for Session %s", envelope, identity, sessionID)
 	}
 	for name, want := range map[string]string{
@@ -107,7 +107,7 @@ func TestProviderAuthorizationUsesCentralSamplerSVIDAndRetainsTypedDelegation(t 
 	if err := proto.Unmarshal(encoded, envelope); err != nil {
 		t.Fatal(err)
 	}
-	if !proto.Equal(envelope.GetIdentity(), identity) || envelope.GetSession().GetSessionId() != sessionID || envelope.GetAction() != nil {
+	if envelope.GetIdentity().GetUid() != identity.GetUid() || envelope.GetIdentity().GetName() != "" || envelope.GetSession().GetSessionId() != sessionID || envelope.GetAction() != nil {
 		t.Fatalf("SVID delegation envelope = %v, want %v acting for Session %s", envelope, identity, sessionID)
 	}
 }
