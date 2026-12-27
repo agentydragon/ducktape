@@ -154,8 +154,10 @@ def assert_vm_process_trace_contract(output_dir: Path, *, sandbox_uids: set[str]
     for span in test_spans:
         if span.get("name") != "system_test.session.create":
             continue
-        uid = _attributes(span).get("sandbox.uid")
+        create_uid = _attributes(span).get("sandbox.uid")
+        assert isinstance(create_uid, str)
+        assert create_uid, "session.create missing sandbox.uid"
         assert any(
-            _resource_uid(operation) == uid and _trace_id(operation) == _trace_id(span)
+            _resource_uid(operation) == create_uid and _trace_id(operation) == _trace_id(span)
             for operation in environment_runtime_creates
-        ), f"session.create trace for {uid} did not reach its Environment Runtime operation span"
+        ), f"session.create trace for {create_uid} did not reach its Environment Runtime operation span"
