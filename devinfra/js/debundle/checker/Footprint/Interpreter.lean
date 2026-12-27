@@ -29,7 +29,7 @@ variable {s : Probe}
 
 /-- Operands an operator converts without calling code or asking the host. -/
 def plainOperands (op : BinOp) (x y : Val) : Bool :=
-  !Val.isHost x && !Val.isHost y && !objectAddition op x y
+  !Val.isHost x && !Val.isHost y && !objectAddition op x y && !binaryUsesRealm op x y
 
 /-- `typeof` looks at the state for an object, and at the world for a host value
 whose type the language does not fix. -/
@@ -60,8 +60,8 @@ private theorem logical_local {op : LogOp} {v : Val} (ok : plainLogical op v = t
 theorem blind_binary {w : World} {op : BinOp} {x y : Val} (ok : plainOperands op x y = true)
     (c₀ : Call World.probe) (c : Call w) : Blind (applyBinary c₀ op x y) (applyBinary c op x y) := by
   simp only [plainOperands, Bool.and_eq_true, Bool.not_eq_true'] at ok
-  simp only [applyBinary, ok.2, Bool.false_eq_true, ↓reduceIte,
-    binop_local ok.1.1 ok.1.2 op w.hostObject World.probe.hostObject]
+  simp only [applyBinary, ok.1.2, liftBinaryResult, ok.2, Bool.false_eq_true, ↓reduceIte,
+    binop_local ok.1.1.1 ok.1.1.2 op w.hostObject World.probe.hostObject]
   exact blind_lift _
 
 private theorem unop_plain {w : World} {op : UnOp} {v : Val} (ok : plainOperand op v = true)

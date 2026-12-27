@@ -55,12 +55,17 @@ def objectAddition (op : BinOp) (x y : Val) : Bool :=
 /-- BigInt division or remainder by zero allocates the realm's RangeError at
 the operation site when that realm is known. Other operator outcomes keep the
 existing lift behavior, including the opaque fallback without realm evidence. -/
+def binaryUsesRealm (op : BinOp) (left right : Val) : Bool :=
+  match op, left, right with
+  | .div, .bigint _, .bigint 0 | .mod, .bigint _, .bigint 0 => true
+  | _, _, _ => false
+
 def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val) : M W Val :=
-  match op, left, right, result with
-  | .div, .bigint _, .bigint 0, .error (.error .range message)
-  | .mod, .bigint _, .bigint 0, .error (.error .range message) =>
-    Error.raiseNative .range (.unobserved message)
-  | _, _, _, result => lift result
+  if binaryUsesRealm op left right then
+    match result with
+    | .error (.error .range message) => Error.raiseNative .range (.unobserved message)
+    | _ => lift result
+  else lift result
 
 /-- ApplyStringOrNumericBinaryOperator converts both values, left first,
 only after both operand expressions have run. -/
