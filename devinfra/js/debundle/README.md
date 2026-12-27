@@ -100,7 +100,7 @@ For focused checks, with the same `p`:
 | ------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | Debundle CLI tests                                | `bbr test "$p/cli/..."`                                                                 |
 | Audit the shared proofs                           | `bbr test "$p/split_plan:axioms_test" "$p/corejs:axioms_test" "$p/checker:axioms_test"` |
-| Compare module evaluation order across 500 graphs | `bbr test "$p/x/es_order:es_order_sweep_test"`                                          |
+| Compare module evaluation order across 500 graphs | `bbr test "$p/model/es_order:es_order_sweep_test"`                                      |
 | Run the broad CoreJS comparison                   | `bbr test "$p/model:corejs_differential_sweep_test"`                                    |
 
 ## Further reading
