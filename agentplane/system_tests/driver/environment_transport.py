@@ -74,10 +74,11 @@ class EnvironmentServiceClient:
 
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
         requested = self._copy_target(target)
-        descriptor = await self.unary(
+        response: environment_service_pb2.GetEnvironmentResponse = await self.unary(
             self.stub.GetEnvironment,
             environment_service_pb2.GetEnvironmentRequest(environment_uid=self._uid(requested)),
         )
+        descriptor = response.environment
         if descriptor.name != requested.name or descriptor.uid != requested.uid:
             raise RuntimeError(f"EnvironmentService returned a different target for {requested}")
         return descriptor

@@ -37,11 +37,11 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 		t.Fatal(err)
 	}
 	methods := auth.Methods{
-		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_GetSession_FullMethodName:    rule,
 	}
 	methods, err = methods.WithServiceDelegation(
-		[]string{dispatcherpb.SessionDispatcher_CreateSession_FullMethodName},
+		[]string{dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName},
 		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
 	)
 	if err != nil {
@@ -53,7 +53,7 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.Creds(credentials.NewTLS(tlsConfig)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, handler)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, handler)
 	return grpcserver.Serve(t, server)
 }
 
@@ -68,10 +68,11 @@ func (i Inventory) GetEnvironmentSnapshot(ctx context.Context, name string) (dis
 	if name != i.Target.Name {
 		return dispatcher.EnvironmentSnapshot{}, false, nil
 	}
-	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
+	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
 		return dispatcher.EnvironmentSnapshot{}, false, err
 	}
+	record := response.GetEnvironment()
 	return dispatcher.EnvironmentSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
 }
 
@@ -79,9 +80,10 @@ func (i Inventory) GetExecutionIdentity(ctx context.Context, environment dispatc
 	if environment.UID != i.Target.Uid || environment.Name != i.Target.Name || environment.Namespace != i.Target.Namespace {
 		return nil, false, nil
 	}
-	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
+	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
 		return nil, false, err
 	}
+	record := response.GetEnvironment()
 	return i.Identity, record.GetIdentityName() == i.Identity.GetName() && record.GetIdentityUid() == i.Identity.GetUid(), nil
 }

@@ -451,6 +451,7 @@ ts_library(
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/identities:client",
         "//agentplane/frontend/transport:environments_client",
+        "//agentplane/frontend/transport:response_fields",
         "//agentplane/proto:identity_pb",
     ],
 )

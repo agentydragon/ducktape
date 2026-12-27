@@ -6,7 +6,7 @@ import { followMigrations, type MigrationsBackend } from "../transport/migration
 import { type StreamStatus, useStreamStatus } from "../transport/stream_status";
 import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { followJournal, followHealth, type CheckedComponentStatus } from "./system_status_client";
-import { JournalStore, SystemComponentState, type GetJournalStatsResponse } from "../../app/api/app_service_pb";
+import { JournalStore, SystemComponentState, type WatchJournalStatsResponse } from "../../app/api/app_service_pb";
 import type {
   BackgroundMigration,
   BackgroundPause,
@@ -185,7 +185,7 @@ function bytes(n: bigint): string {
   return `${tenths / 10n}.${tenths % 10n} ${units[unit]}`;
 }
 
-type JournalRead = { stats: GetJournalStatsResponse | null; status: StreamStatus };
+type JournalRead = { stats: WatchJournalStatsResponse | null; status: StreamStatus };
 function useJournalStats(): JournalRead {
   const { value: stats, connection } = useWatchValue(followJournal);
   return { stats, status: useStreamStatus("Journal storage", connection) };

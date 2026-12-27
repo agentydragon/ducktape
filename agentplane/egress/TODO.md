@@ -9,7 +9,7 @@
 
 ## Consider an explicit whoami RPC
 
-- [ ] An agent reads its own Identity name and UID from `EgressRules.GetRules`, a rules call that
+- [ ] An agent reads its own Identity name and UID from `EgressRulesService.GetRules`, a rules call that
       happens to carry the caller (<SPEC.md>). Consider a dedicated caller-introspection RPC
       (`whoami`: Identity name and UID, and the Sandbox and credential it resolved from), probably
       on a service every workload already reaches, with an `agentplane whoami` command. Weigh it

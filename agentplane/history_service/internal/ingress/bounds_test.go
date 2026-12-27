@@ -24,7 +24,7 @@ type acknowledgementSink struct {
 	grpc.ServerStream
 }
 
-func (acknowledgementSink) Send(*session_ingresspb.Acknowledgement) error { return nil }
+func (acknowledgementSink) Send(*session_ingresspb.PushResponse) error { return nil }
 
 func (acknowledgementSink) Recv() (*session_ingresspb.PushRequest, error) { return nil, io.EOF }
 

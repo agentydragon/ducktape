@@ -97,7 +97,7 @@ func newService(t *testing.T, silenceLimit time.Duration) (*Service, *sql.DB) {
 // call is a journal writer's Push call: frames go out as the test sends them, and acknowledgements are read back.
 type call struct {
 	t      *testing.T
-	stream grpc.BidiStreamingClient[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
+	stream grpc.BidiStreamingClient[session_ingresspb.PushRequest, session_ingresspb.PushResponse]
 	cancel context.CancelFunc
 }
 

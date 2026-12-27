@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import {
   MailboxSubscriptionSchema,
-  SessionDispatcher,
+  SessionDispatcherService,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import {
@@ -23,7 +23,7 @@ afterEach(() => {
 
 it("upserts by subscription and resumes after the last version", async () => {
   vi.useFakeTimers();
-  const { served } = stubRpcWatchFetch(SessionDispatcher.method.watchSubscriptions);
+  const { served } = stubRpcWatchFetch(SessionDispatcherService.method.watchSubscriptions);
   const rows = new Map<string, bigint>();
   const none = vi.fn();
   const stop = followDispatcherSubscriptions(
@@ -62,7 +62,7 @@ it.each([
   [Code.FailedPrecondition, 1],
 ])("handles subscription stream error %i", async (code, calls) => {
   vi.useFakeTimers();
-  const { served } = stubRpcWatchFetch(SessionDispatcher.method.watchSubscriptions);
+  const { served } = stubRpcWatchFetch(SessionDispatcherService.method.watchSubscriptions);
   const none = vi.fn();
   const stop = followDispatcherSubscriptions(
     "session",

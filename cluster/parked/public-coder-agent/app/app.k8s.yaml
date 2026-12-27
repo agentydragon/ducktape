@@ -451,7 +451,7 @@ data:
       routes:
         egress-rules:
           service_prefixes:
-            - /agentplane.egress.EgressRules/
+            - /agentplane.egress.EgressRulesService/
           upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
           transport:
             tls_connect:

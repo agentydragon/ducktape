@@ -81,7 +81,8 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 	if target.GetName() != args.Name || target.GetUid() == "" {
 		return Launched{}, fmt.Errorf("%w: EnvironmentService returned an invalid created target", worker.ErrOutcomeUnknown)
 	}
-	created, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+	read, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+	created := read.GetEnvironment()
 	switch {
 	case status.Code(err) == codes.NotFound || err == nil && (deleting(created) || created.GetUid() != target.GetUid() || created.GetName() != target.GetName()):
 		return Launched{}, fmt.Errorf("%w: created Environment was replaced or deleted before launcher grants", worker.ErrOutcomeUnknown)

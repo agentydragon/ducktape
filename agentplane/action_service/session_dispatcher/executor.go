@@ -260,30 +260,32 @@ func githubWatch(ctx context.Context, peers serviceexec.SelectedPeers, args cont
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "GitHub watch reads require caller delegation and GitHub Observer")
 	}
 	id := args.SubscriptionID.String()
-	sub, err := peers.Dispatcher.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: args.SessionID, SubscriptionId: id})
+	read, err := peers.Dispatcher.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: args.SessionID, SubscriptionId: id})
 	if err != nil {
 		return serviceexec.RPCReadResult("Session Dispatcher", nil, err)
 	}
+	sub := read.GetSubscription()
 	if sub.GetSessionId() != args.SessionID || sub.GetSubscriptionId() != id || sub.GetCancelled() || !sub.GetAccepted() || !sub.GetExpiresAt().AsTime().After(time.Now()) {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "no active watch")
 	}
 	source := sub.GetSource().GetGithub()
 	subject := source.GetSubject()
-	watch := &readspb.Watch{SubscriptionId: id}
 	switch {
 	case subject.GetPullRequest() != nil:
-		pr, err := peers.Observations.GetPullRequest(ctx, watch)
+		observed, err := peers.Observations.GetPullRequest(ctx, &readspb.GetPullRequestRequest{SubscriptionId: id})
 		if err != nil {
 			return serviceexec.RPCReadResult("GitHub Observer", nil, err)
 		}
+		pr := observed.GetPullRequest()
 		if strings.EqualFold(pr.GetRepository(), source.GetRepository()) && pr.GetNumber() == int64(subject.GetPullRequest().GetNumber()) {
 			return serviceexec.ProtoEnvelope("pull_request", pr)
 		}
 	case subject.GetBranch() != nil:
-		branch, err := peers.Observations.GetBranch(ctx, watch)
+		observed, err := peers.Observations.GetBranch(ctx, &readspb.GetBranchRequest{SubscriptionId: id})
 		if err != nil {
 			return serviceexec.RPCReadResult("GitHub Observer", nil, err)
 		}
+		branch := observed.GetBranch()
 		if strings.EqualFold(branch.GetRepository(), source.GetRepository()) && branch.GetBranch() == subject.GetBranch().GetName() {
 			return serviceexec.ProtoEnvelope("branch", branch)
 		}

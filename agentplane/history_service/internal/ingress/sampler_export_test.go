@@ -92,7 +92,7 @@ type samplerExportIngressServer struct {
 	admissions []auth.Admission
 }
 
-func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]) error {
+func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.PushResponse]) error {
 	admission, err := auth.Admitted(stream.Context())
 	if err != nil {
 		return err
@@ -113,11 +113,11 @@ func (s *samplerExportIngressServer) Push(stream grpc.BidiStreamingServer[sessio
 }
 
 type samplerExportStream struct {
-	grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
+	grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.PushResponse]
 	plan *samplerExportPlan
 }
 
-func (s *samplerExportStream) Send(ack *session_ingresspb.Acknowledgement) error {
+func (s *samplerExportStream) Send(ack *session_ingresspb.PushResponse) error {
 	if (s.plan.holdInitialAck && ack.GetCursor() == 0) || (s.plan.holdAckCursor > 0 && ack.GetCursor() == s.plan.holdAckCursor) {
 		s.plan.ackSignalOnce.Do(func() { close(s.plan.ackHeld) })
 		select {
@@ -229,14 +229,14 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 		t.Fatal(err)
 	}
 	methods := auth.Methods{
-		session_ingresspb.SessionJournalIngress_Push_FullMethodName:            pushRule,
-		session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName: protectionRule,
-		session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName: protectionRule,
+		session_ingresspb.SessionJournalIngress_Push_FullMethodName:                   pushRule,
+		session_ingresspb.SamplerJournalRetentionService_GetProtection_FullMethodName: protectionRule,
+		session_ingresspb.SamplerJournalRetentionService_ProtectPrefix_FullMethodName: protectionRule,
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	ingressServer := &samplerExportIngressServer{service: service, plans: plans}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, ingressServer)
-	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &SamplerJournalRetention{History: history, RequestTimeout: callDeadline, AllowProtect: true})
+	session_ingresspb.RegisterSamplerJournalRetentionServiceServer(server, &SamplerJournalRetention{History: history, RequestTimeout: callDeadline, AllowProtect: true})
 	address := grpcserver.Serve(t, server)
 
 	return samplerExportFixture{
@@ -427,11 +427,11 @@ func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string
 }
 
 type dropJournalProofReply struct {
-	session_ingresspb.SamplerJournalRetentionClient
+	session_ingresspb.SamplerJournalRetentionServiceClient
 }
 
 func (c dropJournalProofReply) ProtectPrefix(ctx context.Context, req *session_ingresspb.ProtectPrefixRequest, opts ...grpc.CallOption) (*session_ingresspb.ProtectPrefixResponse, error) {
-	if _, err := c.SamplerJournalRetentionClient.ProtectPrefix(ctx, req, opts...); err != nil {
+	if _, err := c.SamplerJournalRetentionServiceClient.ProtectPrefix(ctx, req, opts...); err != nil {
 		return nil, err
 	}
 	return nil, status.Error(codes.Unavailable, "lost committed proof reply")
@@ -456,7 +456,7 @@ func TestBulkJournalReclamationWithHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	client := session_ingresspb.NewSamplerJournalRetentionClient(conn)
+	client := session_ingresspb.NewSamplerJournalRetentionServiceClient(conn)
 	floor, err := f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, dropJournalProofReply{client})
 	if status.Code(err) != codes.Unavailable || floor != 0 {
 		t.Fatalf("lost reply left floor %d: %v", floor, err)
@@ -517,7 +517,7 @@ func TestRestoredHistoryReconcilesReclaimedSamplerJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	client := session_ingresspb.NewSamplerJournalRetentionClient(conn)
+	client := session_ingresspb.NewSamplerJournalRetentionServiceClient(conn)
 	floor, err := f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, client)
 	if err != nil || floor == 0 || floor != tail-1 {
 		t.Fatalf("reclaim through %d of %d: %v", floor, tail, err)
@@ -546,7 +546,8 @@ func TestRestoredHistoryReconcilesReclaimedSamplerJournal(t *testing.T) {
 	}
 	checkRestore := func(wantLast, wantProtected uint64) {
 		t.Helper()
-		p, err := client.GetProtection(ctx, snapshot.Pin.Binding)
+		response, err := client.GetProtection(ctx, &session_ingresspb.GetProtectionRequest{Binding: snapshot.Pin.Binding})
+		p := response.GetProtection()
 		if err != nil || p.GetStoreId() != snapshot.Pin.StoreID || p.GetLastCursor() != wantLast ||
 			p.GetProtectedThrough() != wantProtected || p.GetSnapshotCursor() != tail {
 			t.Fatalf("restored History = %v, want data %d, protected %d, snapshot %d: %v", p, wantLast, wantProtected, tail, err)

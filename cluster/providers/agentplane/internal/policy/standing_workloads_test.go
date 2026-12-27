@@ -18,7 +18,7 @@ import (
 type standingWorkloadService struct {
 	policypb.PolicyServiceClient
 	identityUID string
-	view        *policypb.StandingWorkloadRegistrationView
+	view        *policypb.GetStandingWorkloadRegistrationResponse
 	lastEnsure  *policypb.EnsureStandingWorkloadRegistrationRequest
 	getIdentity int
 	ignorePin   bool
@@ -34,7 +34,7 @@ func (s *standingWorkloadService) GetIdentity(_ context.Context, in *policypb.Ge
 	}}, nil
 }
 
-func (s *standingWorkloadService) GetStandingWorkloadRegistration(_ context.Context, _ *policypb.StandingWorkloadRegistration, _ ...grpc.CallOption) (*policypb.StandingWorkloadRegistrationView, error) {
+func (s *standingWorkloadService) GetStandingWorkloadRegistration(_ context.Context, _ *policypb.GetStandingWorkloadRegistrationRequest, _ ...grpc.CallOption) (*policypb.GetStandingWorkloadRegistrationResponse, error) {
 	if s.view == nil {
 		return nil, status.Error(codes.NotFound, "registration not found")
 	}
@@ -44,7 +44,7 @@ func (s *standingWorkloadService) GetStandingWorkloadRegistration(_ context.Cont
 func (s *standingWorkloadService) EnsureStandingWorkloadRegistration(_ context.Context, in *policypb.EnsureStandingWorkloadRegistrationRequest, _ ...grpc.CallOption) (*policypb.EnsureStandingWorkloadRegistrationResponse, error) {
 	s.lastEnsure = in
 	if s.view == nil {
-		s.view = &policypb.StandingWorkloadRegistrationView{
+		s.view = &policypb.GetStandingWorkloadRegistrationResponse{
 			Registration: &policypb.PolicyResourceIdentity{Namespace: in.GetOwner().GetNamespace(), Name: in.GetOwner().GetName(), Uid: "registration-uid"},
 			IdentityName: in.GetIdentityName(), Ready: true,
 		}
@@ -84,8 +84,8 @@ func standingWorkloadCR() *v1alpha1.StandingWorkloadRegistration {
 	}
 }
 
-func standingWorkloadView(identityUID string) *policypb.StandingWorkloadRegistrationView {
-	return &policypb.StandingWorkloadRegistrationView{
+func standingWorkloadView(identityUID string) *policypb.GetStandingWorkloadRegistrationResponse {
+	return &policypb.GetStandingWorkloadRegistrationResponse{
 		Registration: &policypb.PolicyResourceIdentity{Namespace: "team", Name: "workload", Uid: "registration-uid"},
 		IdentityName: "agent", IdentityUid: identityUID, Ready: true,
 	}

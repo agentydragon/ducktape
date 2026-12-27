@@ -34,7 +34,7 @@ service HistoryService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Newest first by `first_event_at`, Sessions with nothing folded yet ahead of the rest.
-  rpc GetSessionSummary(GetSessionSummaryRequest) returns (SessionSummary) {
+  rpc GetSessionSummary(GetSessionSummaryRequest) returns (GetSessionSummaryResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // The named Sessions' summaries, in no particular order; a Session with no history is left out.
@@ -441,6 +441,10 @@ message ReadSessionObservationsResponse {
 
 message GetSessionSummaryRequest {
   string session_id = 1;
+}
+
+message GetSessionSummaryResponse {
+  SessionSummary summary = 1;
 }
 
 message BatchGetSessionSummariesRequest {

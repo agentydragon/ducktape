@@ -215,7 +215,7 @@ func TestAnIdentityCallersRequestIsDelegatedAsItsIdentity(t *testing.T) {
 }
 
 type serviceProfileBackend struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	command *dispatcherpb.ChangeModelRequest
 }
 
@@ -227,10 +227,10 @@ func (b *serviceProfileBackend) ChangeModel(_ context.Context, request *dispatch
 func TestServiceProfileDispatchesBySessionWithoutEnvironment(t *testing.T) {
 	backend := &serviceProfileBackend{}
 	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	conn := grpcserver.ConnectInMemory(t, server)
 	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-		Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn),
+		Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(conn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +362,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 func TestExecutorOffersOnlySessionActions(t *testing.T) {
 	executor, err := sessiondispatcher.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
 		Environment: environmentpb.NewEnvironmentServiceClient(nil),
-		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(nil),
+		Dispatcher:  dispatcherpb.NewSessionDispatcherServiceClient(nil),
 		Identities:  policypb.NewPolicyServiceClient(nil),
 	}, time.Second)
 	if err != nil {
@@ -383,21 +383,21 @@ func TestExecutorOffersOnlySessionActions(t *testing.T) {
 }
 
 type observationClient struct {
-	readspb.GitHubObservationsClient
+	readspb.GitHubObservationsServiceClient
 	calls int
 }
 
-func (c *observationClient) GetPullRequest(_ context.Context, w *readspb.Watch, _ ...grpc.CallOption) (*readspb.PullRequestSnapshot, error) {
+func (c *observationClient) GetPullRequest(_ context.Context, w *readspb.GetPullRequestRequest, _ ...grpc.CallOption) (*readspb.GetPullRequestResponse, error) {
 	c.calls++
 	if w.SubscriptionId != serviceexectest.CommandID {
 		return nil, status.Error(codes.NotFound, "unknown watch")
 	}
-	return &readspb.PullRequestSnapshot{Repository: "org/repo", Number: 7, HeadSha: "abc", Checks: []*readspb.Check{{Conclusion: "failure"}}, Reviews: []*readspb.Review{{State: "APPROVED"}}, ReviewList: &readspb.Freshness{CheckedAtUnixMillis: new(int64(123))}}, nil
+	return &readspb.GetPullRequestResponse{PullRequest: &readspb.PullRequestSnapshot{Repository: "org/repo", Number: 7, HeadSha: "abc", Checks: []*readspb.Check{{Conclusion: "failure"}}, Reviews: []*readspb.Review{{State: "APPROVED"}}, ReviewList: &readspb.Freshness{CheckedAtUnixMillis: new(int64(123))}}}, nil
 }
 
-func (c *observationClient) GetBranch(_ context.Context, _ *readspb.Watch, _ ...grpc.CallOption) (*readspb.BranchSnapshot, error) {
+func (c *observationClient) GetBranch(_ context.Context, _ *readspb.GetBranchRequest, _ ...grpc.CallOption) (*readspb.GetBranchResponse, error) {
 	c.calls++
-	return &readspb.BranchSnapshot{Repository: "org/repo", Branch: "main", HeadSha: new("def")}, nil
+	return &readspb.GetBranchResponse{Branch: &readspb.BranchSnapshot{Repository: "org/repo", Branch: "main", HeadSha: new("def")}}, nil
 }
 
 func TestGitHubWatchUsesDelegatedSubscription(t *testing.T) {

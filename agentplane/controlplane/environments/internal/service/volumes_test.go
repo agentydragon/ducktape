@@ -45,7 +45,8 @@ func TestIndependentVolumeClasses(t *testing.T) {
 		if _, err := rpc.CreateVolume(launcher, r); status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("launcher create: %v", err)
 		}
-		got, err := rpc.CreateVolume(ctx, r)
+		gotResponse, err := rpc.CreateVolume(ctx, r)
+		got := gotResponse.GetVolume()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +57,8 @@ func TestIndependentVolumeClasses(t *testing.T) {
 		if *pvc.Spec.StorageClassName != tt.class || *pvc.Spec.VolumeMode != tt.mode || pvc.Spec.Resources.Requests.Storage().Value() != tt.size || got.ClaimUid != string(pvc.UID) {
 			t.Fatal(pvc.Spec)
 		}
-		retry, err := rpc.CreateVolume(ctx, r)
+		retryResponse, err := rpc.CreateVolume(ctx, r)
+		retry := retryResponse.GetVolume()
 		if err != nil || retry.ClaimUid != got.ClaimUid {
 			t.Fatalf("retry %v %v", retry, err)
 		}
@@ -115,7 +117,8 @@ func TestDeleteVolumeWaitsForClaimProtection(t *testing.T) {
 	rpc := serveDiscovery(t, objects.reading(protectedClaimServer{claimServer{objects.objects}}), runtimeconfig.Catalog{})
 	ctx := serviceContext(t, peertls.ActionsURI)
 	r := &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30}
-	volume, err := rpc.CreateVolume(ctx, r)
+	volumeResponse, err := rpc.CreateVolume(ctx, r)
+	volume := volumeResponse.GetVolume()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,14 +170,16 @@ func TestVolumeRecoveryRequiresOriginalAllocation(t *testing.T) {
 			}
 			continue
 		}
-		got, err := rpc.CreateVolume(ctx, r)
+		gotResponse, err := rpc.CreateVolume(ctx, r)
+		got := gotResponse.GetVolume()
 		if err != nil || got.ClaimUid != string(pvc.UID) {
 			t.Fatalf("recovery: %v %v", got, err)
 		}
 		if err := objects.objects.Delete(ctx, &pvc); err != nil {
 			t.Fatal(err)
 		}
-		got, err = rpc.CreateVolume(ctx, r)
+		gotResponse, err = rpc.CreateVolume(ctx, r)
+		got = gotResponse.GetVolume()
 		if err != nil || got.BackingState != "Missing" || got.ClaimUid != string(pvc.UID) {
 			t.Fatalf("missing: %v %v", got, err)
 		}
@@ -188,7 +193,8 @@ func TestWatchVolumes(t *testing.T) {
 	defer cancel()
 	create := func() *pb.Volume {
 		t.Helper()
-		volume, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30})
+		volumeResponse, err := rpc.CreateVolume(ctx, &pb.CreateVolumeRequest{Uid: uuid.NewString(), Purpose: "Workspace", Layout: "DirectoryTree", StorageClass: "ssd", CapacityBytes: 1 << 30})
+		volume := volumeResponse.GetVolume()
 		if err != nil {
 			t.Fatal(err)
 		}

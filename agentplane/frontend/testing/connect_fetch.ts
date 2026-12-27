@@ -58,12 +58,12 @@ const RPC_BACKENDS: Readonly<Record<string, string>> = {
   "agentplane.action_service.OperatorActionService": "actions",
   "agentplane.action_service.WebPushService": "actions",
   "agentplane.app.AppService": "app",
-  "agentplane.egress.EgressAdmin": "egress",
+  "agentplane.egress.EgressAdminService": "egress",
   "agentplane.environments.v1.EnvironmentService": "environments",
   "agentplane.history_service.HistoryService": "history",
   "agentplane.mcp_edge.ConnectionService": "connections",
   "agentplane.policy.v1.PolicyService": "policy",
-  "agentplane.runner_gateway.dispatcher.SessionDispatcher": "dispatcher",
+  "agentplane.runner_gateway.dispatcher.SessionDispatcherService": "dispatcher",
   "agentplane.thread_service.api.threads.ThreadService": "threads",
 };
 

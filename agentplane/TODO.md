@@ -22,30 +22,6 @@
       whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
       [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
 
-- [ ] Decide the request/response convention for resource-returning standard methods: the AIPs
-      (Get/Create/Update return the resource, Delete returns `google.protobuf.Empty`) or buf's per-RPC
-      `<Rpc>Response`. It decides whether buf lint's `RPC_RESPONSE_STANDARD_NAME` and
-      `RPC_REQUEST_RESPONSE_UNIQUE` can be enabled. A wrapper changes the wire, so adopting buf's form
-      needs new methods per RPC. Affected RPCs:
-
-      - `AppService.{GetThreadMetadata,RenameThread}` → `ThreadMetadata`
-      - `EnvironmentService.{GetEnvironment,GetEnvironmentByName}` → `EnvironmentDescriptor`;
-        `{CreateVolume,GetVolume}` → `Volume`; `{DeleteEnvironment,DeleteVolume}` → `Empty`
-      - `SessionDispatcher.{Create,Get,Renew,Cancel}Subscription` → `MailboxSubscription`;
-        `ReportProviderStatus` takes Notification's `Subscription`
-      - `EnvironmentRuntime.GetStatus` → `EnvironmentRuntimeStatus`; `EnvironmentRuntime.Quiesce` and
-        `GatewayLifecycle.Quiesce` share `agentplane.proto.QuiesceResponse` (the gateway forwards it)
-      - `GatewayLifecycle.{PrepareSuspend,ResumeAdmission}` and `LifecycleAuthority.Check` share the
-        `LifecycleFence` request (3 `RPC_REQUEST_RESPONSE_UNIQUE`, 3 `RPC_REQUEST_STANDARD_NAME`). Wrapping
-        the fence changes the wire; per-RPC field-identical copies would duplicate the 10-field
-        authorization-path fence three times, with converters back for `forwardLifecycle` and `Check`
-      - `JournalStatsService.Measure` → `JournalStats` (embedded in `GetJournalStatsResponse`)
-      - `SessionJournalIngress.Push` → `Acknowledgement` (embedded in `GetHTTPBodyHandoffResponse`);
-        `SamplerJournalRetention.GetProtection` (`SamplerJournalBinding` → `SamplerJournalProtection`,
-        both embedded in the `ProtectPrefix` messages)
-      - `HistoryService.GetSessionSummary` → `SessionSummary`; `SamplerAdmin.RecoverSession` →
-        `SessionDescription`
-
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
@@ -146,6 +122,14 @@ protobuf results readable until we decide what agents should see on replay.
       Options: keep them failed, rebuild their projection from validated binary History (verify first
       that every input decodes and the projection is reconstructible), or retire them. A rebuild or
       retirement needs separate operator authorization.
+- [ ] Define one layout for [Environment Runtime state](env/runtime/SPEC.md#durable-state-and-recovery).
+      Make the owner and lifetime of each path clear: HarnessStore, Environment, Session or
+      harness. Decide what Codex must share across Sessions (`/state/codex/` today) and what
+      belongs beside a Session's journal, as Claude's `/state/sessions/<id>/claude/` does.
+      Use one path resolver for startup, recovery and cleanup.
+- [ ] Plan an upgrade from existing state directories before moving files. Test reopening both
+      Codex and Claude Sessions after an interrupted migration, a suspend/resume and a HarnessStore
+      handoff. Preserve journals and native continuations without sharing private state across Sessions.
 - [ ] Run the Claude harness in the exec server's container. The Codex app-server keeps its own
       container and executes commands through the exec server it is pointed at
       (`CODEX_EXEC_SERVER_URL`), in the executor container. A Claude harness in a Pod runs in its own

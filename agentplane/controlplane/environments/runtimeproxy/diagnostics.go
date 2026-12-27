@@ -13,7 +13,7 @@ import (
 // RuntimeStatus is Environments' internal diagnostic read on its replica-local transport.
 // The caller supplies the incarnation from an uncached Sandbox read; no incoming proxy headers
 // or caller credentials are forwarded to the Runtime.
-func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.EnvironmentTarget, incarnationUID string) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.EnvironmentTarget, incarnationUID string) (*sessionpb.GetStatusResponse, error) {
 	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" || incarnationUID == "" {
 		return nil, status.Error(codes.InvalidArgument, "exact environment and incarnation are required")
 	}
@@ -53,8 +53,8 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 
 // Select the diagnostic fields explicitly: an older Runtime can still return the removed
 // per-Session field as unknown protobuf data, which must not cross the proxy boundary.
-func runtimeDiagnostics(snapshot *sessionpb.EnvironmentRuntimeStatus) *sessionpb.EnvironmentRuntimeStatus {
-	return &sessionpb.EnvironmentRuntimeStatus{
+func runtimeDiagnostics(snapshot *sessionpb.GetStatusResponse) *sessionpb.GetStatusResponse {
+	return &sessionpb.GetStatusResponse{
 		Processes:                snapshot.GetProcesses(),
 		EnvironmentRuntimeBootId: snapshot.GetEnvironmentRuntimeBootId(),
 		Lifecycle:                snapshot.GetLifecycle(),

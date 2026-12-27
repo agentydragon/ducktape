@@ -17,7 +17,7 @@ import (
 )
 
 type Server struct {
-	readspb.UnimplementedGitHubObservationsServer
+	readspb.UnimplementedGitHubObservationsServiceServer
 	DB     *sql.DB
 	AppID  int64
 	MaxAge time.Duration
@@ -41,7 +41,7 @@ func (s *Server) freshness(at sql.NullTime, healthy bool) *readspb.Freshness {
 	return f
 }
 
-func (s *Server) GetBranch(ctx context.Context, req *readspb.Watch) (*readspb.BranchSnapshot, error) {
+func (s *Server) GetBranch(ctx context.Context, req *readspb.GetBranchRequest) (*readspb.GetBranchResponse, error) {
 	id, err := uuid.Parse(req.GetSubscriptionId())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid watch ID")
@@ -50,10 +50,10 @@ func (s *Server) GetBranch(ctx context.Context, req *readspb.Watch) (*readspb.Br
 	if err != nil {
 		return nil, failed(ctx, err)
 	}
-	return &readspb.BranchSnapshot{Repository: r.FullName, Branch: r.SubjectKey, HeadSha: r.HeadSha, Freshness: s.freshness(r.LastSuccessAt, r.Healthy)}, nil
+	return &readspb.GetBranchResponse{Branch: &readspb.BranchSnapshot{Repository: r.FullName, Branch: r.SubjectKey, HeadSha: r.HeadSha, Freshness: s.freshness(r.LastSuccessAt, r.Healthy)}}, nil
 }
 
-func (s *Server) GetPullRequest(ctx context.Context, req *readspb.Watch) (*readspb.PullRequestSnapshot, error) {
+func (s *Server) GetPullRequest(ctx context.Context, req *readspb.GetPullRequestRequest) (*readspb.GetPullRequestResponse, error) {
 	id, err := uuid.Parse(req.GetSubscriptionId())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid watch ID")
@@ -78,7 +78,7 @@ func (s *Server) GetPullRequest(ctx context.Context, req *readspb.Watch) (*reads
 	if err := tx.Commit(); err != nil {
 		return nil, failed(ctx, err)
 	}
-	return p, nil
+	return &readspb.GetPullRequestResponse{PullRequest: p}, nil
 }
 
 func (s *Server) resources(ctx context.Context, q *sqlcdb.Queries, p *readspb.PullRequestSnapshot, installation, repo int64) error {

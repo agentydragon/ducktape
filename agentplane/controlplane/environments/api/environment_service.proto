@@ -31,25 +31,25 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Select an Environment by UID.
-  rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
+  rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Discovers a live, caller-visible Environment by name. Use the returned UID for exact requests.
-  rpc GetEnvironmentByName(GetEnvironmentByNameRequest) returns (EnvironmentDescriptor) {
+  rpc GetEnvironmentByName(GetEnvironmentByNameRequest) returns (GetEnvironmentByNameResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Live diagnostic evidence, available only to the App service peer. Never wakes an environment.
   rpc GetRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (GetRuntimeDiagnosticsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  rpc WatchRuntimeDiagnostics(GetRuntimeDiagnosticsRequest) returns (stream GetRuntimeDiagnosticsResponse) {
+  rpc WatchRuntimeDiagnostics(WatchRuntimeDiagnosticsRequest) returns (stream WatchRuntimeDiagnosticsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  rpc WatchEnvironmentResources(GetEnvironmentResourcesRequest) returns (stream GetEnvironmentResourcesResponse) {
+  rpc WatchEnvironmentResources(WatchEnvironmentResourcesRequest) returns (stream WatchEnvironmentResourcesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc WatchEnvironmentResourceSummaries(BatchGetEnvironmentResourceSummariesRequest)
-      returns (stream BatchGetEnvironmentResourceSummariesResponse) {
+  rpc WatchEnvironmentResourceSummaries(WatchEnvironmentResourceSummariesRequest)
+      returns (stream WatchEnvironmentResourceSummariesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Reports only the currently retained Environment-owned WorkloadCredential. Prior records are
@@ -57,7 +57,7 @@ service EnvironmentService {
   rpc GetEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (GetEnvironmentIdentityRecordResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  rpc WatchEnvironmentIdentityRecord(GetEnvironmentIdentityRecordRequest) returns (stream GetEnvironmentIdentityRecordResponse) {
+  rpc WatchEnvironmentIdentityRecord(WatchEnvironmentIdentityRecordRequest) returns (stream WatchEnvironmentIdentityRecordResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Sends the current snapshot, then updated snapshots of the exact Environment. Intermediate
@@ -79,7 +79,7 @@ service EnvironmentService {
   rpc SuspendEnvironment(SuspendEnvironmentRequest) returns (SuspendEnvironmentResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (google.protobuf.Empty) {
+  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc SetEnvironmentWakeOnSend(SetEnvironmentWakeOnSendRequest) returns (SetEnvironmentWakeOnSendResponse) {
@@ -92,10 +92,10 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Direct Environment managers only. Each Volume has its own storage request.
-  rpc CreateVolume(CreateVolumeRequest) returns (Volume) {
+  rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc GetVolume(GetVolumeRequest) returns (Volume) {
+  rpc GetVolume(GetVolumeRequest) returns (GetVolumeResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
@@ -104,7 +104,7 @@ service EnvironmentService {
   rpc WatchVolumes(WatchVolumesRequest) returns (stream WatchVolumesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  rpc DeleteVolume(DeleteVolumeRequest) returns (google.protobuf.Empty) {
+  rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The template CRUD is for template writers only: the services named in `template_writers`.
@@ -165,6 +165,8 @@ message SuspendEnvironmentResponse {}
 message DeleteEnvironmentRequest {
   string environment_uid = 3;
 }
+
+message DeleteEnvironmentResponse {}
 
 message SetEnvironmentWakeOnSendRequest {
   bool wake_on_send = 2;
@@ -264,15 +266,29 @@ message EnvironmentRemoval {
 message GetEnvironmentRequest {
   string environment_uid = 3;
 }
-message GetEnvironmentResourcesRequest {
+
+message GetEnvironmentResponse {
+  EnvironmentDescriptor environment = 1;
+}
+
+message WatchEnvironmentResourcesRequest {
   string environment_uid = 3;
 }
+
 message GetEnvironmentIdentityRecordRequest {
+  string environment_uid = 3;
+}
+
+message WatchEnvironmentIdentityRecordRequest {
   string environment_uid = 3;
 }
 
 message GetEnvironmentByNameRequest {
   string name = 1;
+}
+
+message GetEnvironmentByNameResponse {
+  EnvironmentDescriptor environment = 1;
 }
 
 message GetRuntimeDiagnosticsRequest {
@@ -281,21 +297,34 @@ message GetRuntimeDiagnosticsRequest {
 }
 
 message GetRuntimeDiagnosticsResponse {
-  string environment_uid = 5;
+  RuntimeDiagnostics diagnostics = 1;
+}
+
+message WatchRuntimeDiagnosticsRequest {
+  // A replacement is not followed.
+  string environment_uid = 3;
+}
+
+message WatchRuntimeDiagnosticsResponse {
+  RuntimeDiagnostics diagnostics = 1;
+}
+
+message RuntimeDiagnostics {
+  string environment_uid = 1;
   // The workload Pod UID used by the fenced read, distinct from the Environment UID.
   string incarnation_uid = 2;
   // When Environments completed this live read; this is not a cached current-Session view.
   google.protobuf.Timestamp observed_at = 3;
   // Includes the Runtime boot ID that was authenticated by this replica's watch.
-  agentplane.proto.EnvironmentRuntimeStatus status = 4;
+  agentplane.proto.GetStatusResponse status = 4;
 }
 
-message BatchGetEnvironmentResourceSummariesRequest {
+message WatchEnvironmentResourceSummariesRequest {
   // 1..100 Environment UIDs.
   repeated string environment_uids = 3;
 }
 
-message BatchGetEnvironmentResourceSummariesResponse {
+message WatchEnvironmentResourceSummariesResponse {
   repeated EnvironmentResourceSummary items = 1;
 }
 
@@ -307,7 +336,7 @@ message EnvironmentResourceSummary {
   repeated string sampled_resource_ids = 4;
 }
 
-message GetEnvironmentResourcesResponse {
+message WatchEnvironmentResourcesResponse {
   string environment_uid = 4;
   ResourceStatus status = 2;
   repeated ResourceReading readings = 3;
@@ -380,6 +409,11 @@ message EnvironmentResourceWarning {
 }
 
 message GetEnvironmentIdentityRecordResponse {
+  // Present only when the current Environment-owned WorkloadCredential acts as an Identity.
+  agentplane.proto.Identity identity = 1;
+}
+
+message WatchEnvironmentIdentityRecordResponse {
   // Present only when the current Environment-owned WorkloadCredential acts as an Identity.
   agentplane.proto.Identity identity = 1;
 }
@@ -627,7 +661,7 @@ message EnvironmentTemplate {
   string name = 1;
   string uid = 2;
   // A `EnvironmentTemplateSpec` (agentplane/controlplane/environments/templatespec) as JSON: exactly one of `pod` or `vm`, its
-  // `stateVolume`, a `runtimeVolume` (optional only for `pod`) and an optional `workspaceVolume`. Unknown fields are refused.
+  // `stateVolume` and an optional `workspaceVolume`. Unknown fields are refused.
   google.protobuf.Struct spec = 3;
 }
 
@@ -682,13 +716,16 @@ message Volume {
   bool deleting = 8;
 }
 
+message CreateVolumeResponse { Volume volume = 1; }
 message GetVolumeRequest { string uid = 1; }
+message GetVolumeResponse { Volume volume = 1; }
 message ListVolumesRequest { string after_uid = 1; }
 message ListVolumesResponse {
   repeated Volume volumes = 1;
   string next_after_uid = 2;
 }
 message DeleteVolumeRequest { string uid = 1; }
+message DeleteVolumeResponse {}
 
 message WatchVolumesRequest {}
 message VolumeRemoval { string uid = 1; }

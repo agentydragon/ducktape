@@ -286,7 +286,8 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 	environment := f.environment(t)
 	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	f.record(t, environment)
-	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
+	gotResponse, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
+	got := gotResponse.GetEnvironment()
 	if err != nil || got.GetObservedState().GetOperatingMode() != environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED {
 		t.Fatalf("GetEnvironment on a suspended target = %v, %v", got, err)
 	}
@@ -397,7 +398,8 @@ func TestWatchEnvironmentCoalescesCurrentPodStatusAndFencesReplacement(t *testin
 	if replacement.UID == pod.UID {
 		t.Fatal("replacement Pod reused the previous UID")
 	}
-	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
+	gotResponse, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
+	got := gotResponse.GetEnvironment()
 	if err != nil || got.GetKubernetesDiagnostics().GetPod() != nil {
 		t.Fatalf("same-name replacement GetEnvironment = %v, %v, want no current Pod", got, err)
 	}

@@ -43,7 +43,6 @@ def guest_config_data(
     gateway = launcher_relay.GUEST_GATEWAY
     disks = KUBEVIRT["disks"]
     state = KUBEVIRT["state"]
-    runtime_volume = KUBEVIRT["runtime_volume"]
     runtime_tls = KUBEVIRT["environment_runtime_tls"]
     runtime_trust = KUBEVIRT["environment_runtime_trust"]
     files = KUBEVIRT["files"]
@@ -64,7 +63,6 @@ def guest_config_data(
         session_reconcile_concurrency=session_reconcile_concurrency,
         codex_readiness=codex_readiness,
         state_dir=state["mount"],
-        runtime_dir=runtime_volume["mount"],
         workspace_root=disks["workspace"]["mount"],
         initialization_cwd=disks["workspace"]["mount"],
         control=config_pb2.EnvironmentRuntimeControl(

@@ -33,7 +33,7 @@ type quiesceIngress struct {
 	result        chan error
 }
 
-func (s *quiesceIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) (resultErr error) {
+func (s *quiesceIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.PushResponse]) (resultErr error) {
 	defer func() { s.result <- resultErr }()
 	if values, ok := metadata.FromIncomingContext(stream.Context()); ok {
 		s.authorization <- firstString(values.Get("authorization"))
@@ -45,7 +45,7 @@ func (s *quiesceIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequ
 	if announce := frame.GetAnnounce(); announce == nil || announce.GetSessionId() == "" {
 		return errors.New("first ingress frame was not a Session announcement")
 	}
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: 0}); err != nil {
+	if err := stream.Send(&ingresspb.PushResponse{Cursor: 0}); err != nil {
 		return err
 	}
 	for cursor := uint64(1); cursor < s.sealCursor; cursor++ {
@@ -57,7 +57,7 @@ func (s *quiesceIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequ
 			return errors.New("Environment Runtime sent a nonsequential EventEntry")
 		}
 	}
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: s.sealCursor - 1}); err != nil {
+	if err := stream.Send(&ingresspb.PushResponse{Cursor: s.sealCursor - 1}); err != nil {
 		return err
 	}
 	close(s.underAckSent)
@@ -81,7 +81,7 @@ func (s *quiesceIngress) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequ
 	if sealed == nil || sealed.GetCursor() != s.sealCursor {
 		return errors.New("Environment Runtime sent the seal before the final journal cursor")
 	}
-	return stream.Send(&ingresspb.Acknowledgement{Cursor: s.sealCursor, Sealed: true})
+	return stream.Send(&ingresspb.PushResponse{Cursor: s.sealCursor, Sealed: true})
 }
 
 func TestIngressSupervisorPublishesSealedAcknowledgementToQuiesce(t *testing.T) {

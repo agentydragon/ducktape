@@ -34,7 +34,7 @@ import (
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
 	History          *storage.Store
-	Placement        dispatcherpb.JournalAuthorizationClient
+	Placement        dispatcherpb.JournalAuthorizationServiceClient
 	CommitEntryLimit int
 	CommitByteLimit  int
 	FrameQueueLimit  int
@@ -44,7 +44,7 @@ type Service struct {
 	SamplerServiceActor string
 }
 
-type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.Acknowledgement]
+type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushRequest, session_ingresspb.PushResponse]
 
 // pusher is a Push caller: a Sandbox Identity or an exact service actor.
 type pusher interface{ isPusher() }
@@ -281,7 +281,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		}
 	}
 	isSampler := sampler != nil
-	initial := &session_ingresspb.Acknowledgement{
+	initial := &session_ingresspb.PushResponse{
 		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil,
 	}
 	if isSampler {
@@ -401,7 +401,7 @@ func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal, trigger
 }
 
 func (c *pushCall) acknowledge(cursor uint64, sealed bool) error {
-	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed})
+	return c.stream.Send(&session_ingresspb.PushResponse{Cursor: cursor, Sealed: sealed})
 }
 
 // failure answers a failed call. Refusals are already status errors; the message of any other error can carry

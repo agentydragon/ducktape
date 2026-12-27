@@ -90,12 +90,12 @@ func (r *observedRuntime) validateFence(ctx context.Context) error {
 	return nil
 }
 
-func (r *observedRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (r *observedRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	if err := r.validateFence(ctx); err != nil {
 		return nil, err
 	}
 	r.calls.Add(1)
-	return &sessionpb.EnvironmentRuntimeStatus{}, nil
+	return &sessionpb.GetStatusResponse{}, nil
 }
 
 func (r *observedRuntime) Quiesce(ctx context.Context, _ *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error) {
@@ -215,9 +215,9 @@ type statusOnlyRuntime struct {
 	calls atomic.Int32
 }
 
-func (r *statusOnlyRuntime) GetStatus(context.Context, *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (r *statusOnlyRuntime) GetStatus(context.Context, *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	r.calls.Add(1)
-	return &sessionpb.EnvironmentRuntimeStatus{}, nil
+	return &sessionpb.GetStatusResponse{}, nil
 }
 
 func startProductionRuntime(t *testing.T, f *environmentFixture, g *Server) (runtimeDestination, *statusOnlyRuntime) {
@@ -581,7 +581,7 @@ func (r *reconnectingRuntime) WatchState(request *environmentruntimepb.WatchStat
 	return stream.Context().Err()
 }
 
-func (r *reconnectingRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (r *reconnectingRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	if got := md.Get("agentplane-sandbox-uid"); len(got) != 1 || got[0] != r.environmentUID {
 		return nil, status.Error(codes.FailedPrecondition, "stale Runtime Sandbox")
@@ -592,7 +592,7 @@ func (r *reconnectingRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetSta
 	if got := md.Get("agentplane-environment-runtime-boot-id"); len(got) != 1 || got[0] != fmt.Sprintf("boot-%d", r.observations.Load()) {
 		return nil, status.Error(codes.Unavailable, "stale Runtime boot metadata")
 	}
-	return &sessionpb.EnvironmentRuntimeStatus{}, nil
+	return &sessionpb.GetStatusResponse{}, nil
 }
 
 func TestRuntimeObserverReconnectsBeforeNextDiscoveryAndFencesOldBoot(t *testing.T) {

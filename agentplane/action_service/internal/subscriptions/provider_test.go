@@ -27,7 +27,7 @@ var database *postgres.Database
 func TestMain(m *testing.M) { os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database)) }
 
 type receiver struct {
-	pb.SessionDispatcherClient
+	pb.SessionDispatcherServiceClient
 	requests   []*pb.DeliverProviderObservationRequest
 	loseSecond bool
 }
@@ -40,7 +40,7 @@ func (r *receiver) DeliverProviderObservation(_ context.Context, req *pb.Deliver
 	return &pb.DeliverProviderObservationResponse{Deliveries: []*pb.ProviderDelivery{{SubscriptionId: req.SubscriptionIds[0], Outcome: pb.ProviderDelivery_OUTCOME_DELIVERED, Cursor: int64(len(r.requests))}}}, nil
 }
 
-func (r *receiver) ReportProviderStatus(context.Context, *npb.Subscription, ...grpc.CallOption) (*pb.ReportProviderStatusResponse, error) {
+func (r *receiver) ReportProviderStatus(context.Context, *pb.ReportProviderStatusRequest, ...grpc.CallOption) (*pb.ReportProviderStatusResponse, error) {
 	return &pb.ReportProviderStatusResponse{}, nil
 }
 

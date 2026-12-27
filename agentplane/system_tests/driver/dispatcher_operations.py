@@ -6,7 +6,7 @@ from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb
 from agentplane.testing.retry import assertion_attempts
 
 BOUND_SECONDS = 300
-type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
+type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceAsyncStub
 
 
 async def session_until(stub: Dispatcher, session: str, predicate: Callable[[pb.Session], bool]) -> pb.Session:

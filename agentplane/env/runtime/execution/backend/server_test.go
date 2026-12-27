@@ -154,7 +154,7 @@ func TestStartOwnedIsOwnedAndFencedByProcessController(t *testing.T) {
 }
 
 type changingCompanion struct {
-	controlpb.UnimplementedCompanionControlServer
+	controlpb.UnimplementedCompanionControlServiceServer
 	mu          sync.Mutex
 	inspections int
 	fences      []string
@@ -185,7 +185,7 @@ func TestFenceContainerBindsDelayedInspectToObservedGeneration(t *testing.T) {
 	}
 	server := grpc.NewServer()
 	fake := &changingCompanion{}
-	controlpb.RegisterCompanionControlServer(server, fake)
+	controlpb.RegisterCompanionControlServiceServer(server, fake)
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -201,7 +201,7 @@ func TestFenceContainerBindsDelayedInspectToObservedGeneration(t *testing.T) {
 }
 
 type claimTestCompanion struct {
-	controlpb.UnimplementedCompanionControlServer
+	controlpb.UnimplementedCompanionControlServiceServer
 	released chan struct{}
 }
 
@@ -235,7 +235,7 @@ func TestClaimHandshakeContextDoesNotEndEstablishedLease(t *testing.T) {
 	}
 	server := grpc.NewServer()
 	fake := &claimTestCompanion{released: make(chan struct{})}
-	controlpb.RegisterCompanionControlServer(server, fake)
+	controlpb.RegisterCompanionControlServiceServer(server, fake)
 	go func() { _ = server.Serve(listener) }()
 	defer server.Stop()
 	handshake, cancel := context.WithTimeout(context.Background(), 3*time.Second)

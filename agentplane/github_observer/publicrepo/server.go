@@ -11,7 +11,7 @@ import (
 )
 
 type Server struct {
-	readspb.UnimplementedGitHubReadsServer
+	readspb.UnimplementedGitHubReadsServiceServer
 	Visibility *Visibility
 }
 
@@ -25,7 +25,8 @@ func ValidRepository(repo *readspb.Repository) bool {
 	return len(repo.GetOwner()) <= 100 && len(repo.GetName()) <= 100 && valid(repo.GetOwner()) && valid(repo.GetName())
 }
 
-func (s *Server) GetRepositoryVisibility(ctx context.Context, repo *readspb.Repository) (*readspb.RepositoryVisibility, error) {
+func (s *Server) GetRepositoryVisibility(ctx context.Context, request *readspb.GetRepositoryVisibilityRequest) (*readspb.GetRepositoryVisibilityResponse, error) {
+	repo := request.GetRepository()
 	if !ValidRepository(repo) {
 		return nil, status.Error(codes.InvalidArgument, "invalid GitHub repository")
 	}
@@ -33,5 +34,5 @@ func (s *Server) GetRepositoryVisibility(ctx context.Context, repo *readspb.Repo
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot confirm GitHub visibility", err)
 	}
-	return &readspb.RepositoryVisibility{Public: public}, nil
+	return &readspb.GetRepositoryVisibilityResponse{Public: public}, nil
 }

@@ -14,7 +14,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from agentplane.egress.api import egress_admin_pb2 as pb, egress_admin_pb2_grpc as rpc
 
 
-class FakeEgressAdmin(rpc.EgressAdminServicer):
+class FakeEgressAdmin(rpc.EgressAdminServiceServicer):
     def __init__(self) -> None:
         self.decisions: dict[tuple[str, str], list[pb.Decision]] = {}
         self.changed = asyncio.Event()

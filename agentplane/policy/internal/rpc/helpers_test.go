@@ -73,7 +73,7 @@ func (e *testEnvironments) requestDeletion(environment *environmentRecord) {
 	e.deleting[types.NamespacedName{Namespace: environment.namespace, Name: environment.name}] = time.Now()
 }
 
-func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
+func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	uid := request.GetEnvironmentUid()
@@ -95,5 +95,5 @@ func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmen
 	if requested, deleting := e.deleting[key]; deleting {
 		descriptor.ObservedState.DeletionRequestedAt = timestamppb.New(requested)
 	}
-	return descriptor, nil
+	return &environmentpb.GetEnvironmentResponse{Environment: descriptor}, nil
 }

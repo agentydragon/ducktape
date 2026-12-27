@@ -19,19 +19,19 @@ func TestSnapshotsRequireLiveWatchAndAccess(t *testing.T) {
 	pr := h.follow(pullRequestSource(7))
 	h.reconcileAll(h.claim())
 	s := snapshot.Server{DB: h.db, AppID: fixture.AppID, MaxAge: time.Minute}
-	b := &readspb.Watch{SubscriptionId: branch.ID.String()}
-	p := &readspb.Watch{SubscriptionId: pr.ID.String()}
-	head, err := s.GetBranch(t.Context(), b)
-	if err != nil || !head.GetFreshness().GetFresh() || head.GetHeadSha() == "" {
+	b := &readspb.GetBranchRequest{SubscriptionId: branch.ID.String()}
+	p := &readspb.GetPullRequestRequest{SubscriptionId: pr.ID.String()}
+	branchRead, err := s.GetBranch(t.Context(), b)
+	if head := branchRead.GetBranch(); err != nil || !head.GetFreshness().GetFresh() || head.GetHeadSha() == "" {
 		t.Fatalf("branch: %v %v", head, err)
 	}
-	pull, err := s.GetPullRequest(t.Context(), p)
-	if err != nil || !pull.GetFreshness().GetFresh() || pull.GetNumber() != 7 || pull.GetHeadSha() == "" {
+	read, err := s.GetPullRequest(t.Context(), p)
+	if pull := read.GetPullRequest(); err != nil || !pull.GetFreshness().GetFresh() || pull.GetNumber() != 7 || pull.GetHeadSha() == "" {
 		t.Fatalf("PR: %v %v", pull, err)
 	}
 	postgres.Exec(t, h.db, "UPDATE github_subject SET last_success_at=now()-interval '2 minutes'")
-	pull, err = s.GetPullRequest(t.Context(), p)
-	if err != nil || pull.Freshness.Fresh || pull.Freshness.CheckedAtUnixMillis == nil {
+	read, err = s.GetPullRequest(t.Context(), p)
+	if pull := read.GetPullRequest(); err != nil || pull.GetFreshness().GetFresh() || pull.GetFreshness().CheckedAtUnixMillis == nil {
 		t.Fatalf("stale: %v %v", pull, err)
 	}
 	postgres.Exec(t, h.db, "UPDATE subscription SET expires_at=now() WHERE id=$1", branch.ID)

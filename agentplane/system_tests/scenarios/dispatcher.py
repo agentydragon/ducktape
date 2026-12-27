@@ -52,7 +52,7 @@ WORKLOAD = "sessions"
 DATABASE = "session_dispatcher"
 BOUND_SECONDS = 300
 WAKE_SECONDS = 120
-type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
+type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceAsyncStub
 
 
 class DispatchFailedError(RuntimeError):
@@ -383,18 +383,18 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
                 server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
             )
         )
-        stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
-        descriptor = await environment_service_pb2_grpc.EnvironmentServiceStub(channel).GetEnvironment(
+        stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
+        read = await environment_service_pb2_grpc.EnvironmentServiceStub(channel).GetEnvironment(
             environments_pb.GetEnvironmentRequest(environment_uid=uid), timeout=15
         )
-        assert descriptor.uid == uid
+        assert read.environment.uid == uid
         async with dial(
             target,
             channel_credentials=await service_credentials(cluster),
             server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
         ) as anonymous_channel:
             with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
-                await session_dispatcher_pb2_grpc.SessionDispatcherStub(anonymous_channel).ListDispatches(
+                await session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(anonymous_channel).ListDispatches(
                     pb.ListDispatchesRequest(filter=pb.DispatchFilter(environment_uid=uid)), timeout=15
                 )
             assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
@@ -473,7 +473,7 @@ SELECT pg_notify('sandbox_record_changes', namespace || '/' || name) FROM releas
                 server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
             )
         )
-        stub = session_dispatcher_pb2_grpc.SessionDispatcherStub(peer_channel)
+        stub = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(peer_channel)
 
         try:
             admitted = await _dispatch_until(stub, session, lambda row: row.state == pb.DELIVERY_STATE_RUNNER_ADMITTED)
@@ -743,13 +743,13 @@ async def _wakes_only_opted_in_sandbox(
                 server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
             )
             try:
-                stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
+                stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
                 observer_channel = dial(
                     target,
                     channel_credentials=observer_authentication.channel_credentials,
                     server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
                 )
-                observer_stub = session_dispatcher_pb2_grpc.SessionDispatcherStub(observer_channel)
+                observer_stub = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(observer_channel)
                 created = await stub.CreateSession(
                     pb.CreateSessionRequest(
                         session_id=session,

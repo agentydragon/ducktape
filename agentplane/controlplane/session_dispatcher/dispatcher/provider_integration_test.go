@@ -24,12 +24,12 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-func providerFixture(t *testing.T) (*store.Store, dispatcherpb.SessionDispatcherClient) {
+func providerFixture(t *testing.T) (*store.Store, dispatcherpb.SessionDispatcherServiceClient) {
 	t.Helper()
 	return providerFixtureFor(t, peertls.GitHubObserverURI)
 }
 
-func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatcherpb.SessionDispatcherClient) {
+func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatcherpb.SessionDispatcherServiceClient) {
 	t.Helper()
 	queue, url := testStoreWithURL(t, 5)
 	for _, id := range []string{"a", "b", "closed"} {
@@ -43,9 +43,9 @@ func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatche
 		t.Fatal(err)
 	}
 	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, ProviderMethods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, principal)
-	return queue, dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, principal))
+	return queue, dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(conn, principal))
 }
 
 func providerWatch(t *testing.T, queue *store.Store, session, provider, principal string) string {
@@ -59,7 +59,7 @@ func providerWatch(t *testing.T, queue *store.Store, session, provider, principa
 	return id
 }
 
-func providerAccept(t *testing.T, client dispatcherpb.SessionDispatcherClient, id string) int64 {
+func providerAccept(t *testing.T, client dispatcherpb.SessionDispatcherServiceClient, id string) int64 {
 	t.Helper()
 	receipt, err := client.DecideProviderSubscription(t.Context(), &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: id, Accepted: proto.Bool(true)})
 	if err != nil || !receipt.GetAccepted() {
@@ -68,7 +68,7 @@ func providerAccept(t *testing.T, client dispatcherpb.SessionDispatcherClient, i
 	return receipt.Cursor
 }
 
-func providerSnapshot(t *testing.T, client dispatcherpb.SessionDispatcherClient, provider string) ([]*dispatcherpb.ProviderSubscription, error) {
+func providerSnapshot(t *testing.T, client dispatcherpb.SessionDispatcherServiceClient, provider string) ([]*dispatcherpb.ProviderSubscription, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -329,10 +329,10 @@ func TestActionsProviderIsolation(t *testing.T) {
 		t.Fatalf("wrong owner: %v", err)
 	}
 	providerAccept(t, actions, own)
-	if _, err := actions.ReportProviderStatus(ctx, &notificationspb.Subscription{Id: other}); status.Code(err) != codes.NotFound {
+	if _, err := actions.ReportProviderStatus(ctx, &dispatcherpb.ReportProviderStatusRequest{Subscription: &notificationspb.Subscription{Id: other}}); status.Code(err) != codes.NotFound {
 		t.Fatalf("cross-owner status: %v", err)
 	}
-	if _, err := actions.ReportProviderStatus(ctx, &notificationspb.Subscription{Id: own}); err != nil {
+	if _, err := actions.ReportProviderStatus(ctx, &dispatcherpb.ReportProviderStatusRequest{Subscription: &notificationspb.Subscription{Id: own}}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := queue.ProviderStatuses(ctx, "b", testStoreCaller())

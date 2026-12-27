@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountReact } from "../../../util/frontend/testing/react";
 
 import { stubRpcWatchFetch } from "../testing/rpc_watch";
-import { EgressAdmin } from "../../egress/api/egress_admin_pb";
+import { EgressAdminService } from "../../egress/api/egress_admin_pb";
 import { useCredentialMetadata } from "./credential_watch";
 
 function Host() {
@@ -26,7 +26,7 @@ afterEach(() => {
 
 it("applies credential snapshots and UID-fenced changes, then clears on disconnect", async () => {
   vi.useFakeTimers();
-  const watches = stubRpcWatchFetch(EgressAdmin.method.watchCredentials).served;
+  const watches = stubRpcWatchFetch(EgressAdminService.method.watchCredentials).served;
   const { container, unmount } = await mountReact(<Host />);
   const watch = watches[0];
   await act(async () => {

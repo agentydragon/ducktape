@@ -23,10 +23,10 @@ import {
   EnvironmentConditionSchema,
   EnvironmentPhase,
   EnvironmentResourceWarning_Reason,
-  GetEnvironmentResourcesResponseSchema,
+  WatchEnvironmentResourcesResponseSchema,
   ResourceStatus,
   type EnvironmentDescriptor,
-  type GetEnvironmentResourcesResponse,
+  type WatchEnvironmentResourcesResponse,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import { OwnerReferenceSchema } from "../../proto/kubernetes_pb";
@@ -55,11 +55,11 @@ export type SandboxThreadFixtureState = {
   mapThread: (thread: ThreadView) => ThreadView;
 };
 
-export function visualResources(sandbox: EnvironmentDescriptor): GetEnvironmentResourcesResponse {
+export function visualResources(sandbox: EnvironmentDescriptor): WatchEnvironmentResourcesResponse {
   const pod = sandbox.kubernetesDiagnostics?.pod;
   const environmentUid = sandbox.uid;
   if (pod?.status?.phase !== "Running") {
-    return create(GetEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
+    return create(WatchEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
   }
   const sampledAt = timestampAgo(21_000);
   const mib = 1024n * 1024n;
@@ -98,7 +98,7 @@ export function visualResources(sandbox: EnvironmentDescriptor): GetEnvironmentR
       warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_DISK_SPACE } : undefined,
     };
   };
-  return create(GetEnvironmentResourcesResponseSchema, {
+  return create(WatchEnvironmentResourcesResponseSchema, {
     environmentUid,
     status: ResourceStatus.AVAILABLE,
     readings: vm

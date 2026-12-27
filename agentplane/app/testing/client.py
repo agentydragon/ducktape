@@ -153,16 +153,16 @@ class Client:
             "GetEnvironment",
             environment_service_pb2.GetEnvironmentRequest(environment_uid=self._environment_uid(target)),
         )
-        return environment_service_pb2.EnvironmentDescriptor.FromString(response)
+        return environment_service_pb2.GetEnvironmentResponse.FromString(response).environment
 
-    async def runtime_diagnostics(self, target: EnvironmentRef) -> session_pb2.EnvironmentRuntimeStatus:
+    async def runtime_diagnostics(self, target: EnvironmentRef) -> session_pb2.GetStatusResponse:
         response = environment_service_pb2.GetRuntimeDiagnosticsResponse.FromString(
             await self._rpc(
                 "environments",
                 "GetRuntimeDiagnostics",
                 environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=self._environment_uid(target)),
             )
-        )
+        ).diagnostics
         if (
             response.environment_uid != target.uid
             or not response.incarnation_uid
@@ -395,21 +395,21 @@ class Client:
     async def _thread(self, session: session_dispatcher_pb2.Session) -> ThreadView:
         thread_id = session.session_id
         summary = MessageToDict(
-            history_service_pb2.SessionSummary.FromString(
+            history_service_pb2.GetSessionSummaryResponse.FromString(
                 await self._rpc(
                     "history",
                     "GetSessionSummary",
                     history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id)),
                 )
-            )
+            ).summary
         )
         try:
             metadata = MessageToDict(
-                app_service_pb2.ThreadMetadata.FromString(
+                app_service_pb2.GetThreadMetadataResponse.FromString(
                     await self._rpc(
                         "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(thread_id))
                     )
-                )
+                ).metadata
             )
         except httpx.HTTPStatusError as error:
             if error.response.status_code != HTTPStatus.NOT_FOUND:
@@ -496,4 +496,4 @@ class Client:
         data = await self._rpc(
             "history", "GetSessionSummary", history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id))
         )
-        return history_service_pb2.SessionSummary.FromString(data)
+        return history_service_pb2.GetSessionSummaryResponse.FromString(data).summary

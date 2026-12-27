@@ -72,11 +72,11 @@ func sessionTestEnvironment() *environmentpb.EnvironmentDescriptor {
 	}
 }
 
-func (p *sessionTestPeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
+func (p *sessionTestPeer) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.GetEnvironmentResponse, error) {
 	if request.GetEnvironmentUid() != p.environment.GetUid() {
 		return nil, status.Error(codes.NotFound, "requested Environment target was replaced or removed")
 	}
-	return proto.CloneOf(p.environment), nil
+	return &environmentpb.GetEnvironmentResponse{Environment: proto.CloneOf(p.environment)}, nil
 }
 
 func (p *sessionTestPeer) GetIdentity(_ context.Context, request *policypb.GetIdentityRequest, _ ...grpc.CallOption) (*policypb.GetIdentityResponse, error) {

@@ -124,7 +124,8 @@ func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, reques
 	return response, nil
 }
 
-func (s *Service) GetStandingWorkloadRegistration(ctx context.Context, owner *policypb.StandingWorkloadRegistration) (*policypb.StandingWorkloadRegistrationView, error) {
+func (s *Service) GetStandingWorkloadRegistration(ctx context.Context, request *policypb.GetStandingWorkloadRegistrationRequest) (*policypb.GetStandingWorkloadRegistrationResponse, error) {
+	owner := request.GetOwner()
 	key, err := s.standingOwner(ctx, owner)
 	if err != nil {
 		return nil, err
@@ -139,7 +140,7 @@ func (s *Service) GetStandingWorkloadRegistration(ctx context.Context, owner *po
 		return nil, status.Error(codes.NotFound, "standing workload registration not found for this declaration")
 	}
 	ready := record.Status.Ready
-	return &policypb.StandingWorkloadRegistrationView{
+	return &policypb.GetStandingWorkloadRegistrationResponse{
 		Registration: registrationIdentity(record), IdentityName: record.Subject.Name, IdentityUid: string(record.Subject.UID),
 		Ready: record.Status.ObservedGeneration == record.Generation && ready != nil && ready.True,
 	}, nil

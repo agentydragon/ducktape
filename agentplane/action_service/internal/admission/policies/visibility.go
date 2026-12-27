@@ -13,13 +13,13 @@ type Visibility interface {
 }
 
 type ObserverVisibility struct {
-	Client readspb.GitHubReadsClient
+	Client readspb.GitHubReadsServiceClient
 }
 
 func (o ObserverVisibility) IsPublic(ctx context.Context, owner, repo string) (bool, error) {
 	if o.Client == nil {
 		return false, errors.New("GitHub Observer not configured")
 	}
-	evidence, err := o.Client.GetRepositoryVisibility(ctx, &readspb.Repository{Owner: owner, Name: repo})
+	evidence, err := o.Client.GetRepositoryVisibility(ctx, &readspb.GetRepositoryVisibilityRequest{Repository: &readspb.Repository{Owner: owner, Name: repo}})
 	return evidence.GetPublic(), err
 }

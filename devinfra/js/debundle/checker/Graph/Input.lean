@@ -88,7 +88,7 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
   for req in original.imports do
     checkDependency req.source
     deps := deps.push req.source
-  let targets ← summary.dynamicImports.filterMapM fun request =>
+  let targets ← (summary.dynamicImports ++ summary.absoluteRequires).filterMapM fun request =>
     (reservedResource? input.baseUrl name request).mapError fun why => s!"dynamic import {request}: {why}"
   let uses := input.standInUses
   let uses : LocationUses :=

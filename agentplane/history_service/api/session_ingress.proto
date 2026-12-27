@@ -9,15 +9,17 @@ import "agentplane/proto/event_log.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
+// Runtimes in running Sandboxes call this name; renaming it would break them.
+// buf:lint:ignore SERVICE_SUFFIX
 service SessionJournalIngress {
   // Each call carries one Session; concurrent calls may copy the same immutable journal.
   // The first response answers `announce`.
-  rpc Push(stream PushRequest) returns (stream Acknowledgement);
+  rpc Push(stream PushRequest) returns (stream PushResponse);
 }
 
 // The Dispatcher alone may commit a native writer handoff after validating
 // termination and destination storage. Does not itself reopen a journal.
-service NativeJournalPlacement {
+service NativeJournalPlacementService {
   rpc TransferSealed(TransferSealedRequest) returns (TransferSealedResponse);
 }
 
@@ -65,7 +67,7 @@ message BatchLimits {
 }
 
 // Sent after each commit, and in answer to every heartbeat.
-message Acknowledgement {
+message PushResponse {
   // Every entry of the Session through this cursor is committed, including entries supplied by
   // another call. May exceed this call's sent prefix; never decreases within a call.
   uint64 cursor = 1;
@@ -87,9 +89,17 @@ message Heartbeat {}
 
 // Direct Sampler service SVID only. Neither operation binds a writer, reopens a
 // seal, grants Push authority or requires a live execution Identity.
-service SamplerJournalRetention {
-  rpc GetProtection(SamplerJournalBinding) returns (SamplerJournalProtection);
+service SamplerJournalRetentionService {
+  rpc GetProtection(GetProtectionRequest) returns (GetProtectionResponse);
   rpc ProtectPrefix(ProtectPrefixRequest) returns (ProtectPrefixResponse);
+}
+
+message GetProtectionRequest {
+  SamplerJournalBinding binding = 1;
+}
+
+message GetProtectionResponse {
+  SamplerJournalProtection protection = 1;
 }
 
 message SamplerJournalBinding {

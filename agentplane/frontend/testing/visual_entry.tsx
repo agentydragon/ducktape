@@ -59,7 +59,7 @@ import {
   payloadKey,
   viewState,
 } from "./thread_rows";
-import { SessionDispatcher } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
  * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, event stream and watch routes; the
@@ -81,7 +81,7 @@ import {
   WatchPolicyBindingsResponseSchema,
   WatchPolicySetsResponseSchema,
 } from "../../policy/api/policy_service_pb";
-import { EgressAdmin, WatchDecisionsResponseSchema } from "../../egress/api/egress_admin_pb";
+import { EgressAdminService, WatchDecisionsResponseSchema } from "../../egress/api/egress_admin_pb";
 import { SubjectSchema } from "../../policy/api/policy_types_pb";
 import { ConnectionService } from "../../mcp_edge/api/connection_service_pb";
 import {
@@ -89,7 +89,7 @@ import {
   RuntimeAdmission,
   VolumeSchema,
   ResourceStatus,
-  BatchGetEnvironmentResourceSummariesResponseSchema,
+  WatchEnvironmentResourceSummariesResponseSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
@@ -290,7 +290,10 @@ const publications = {
   mcpLinkageChanged: [OperatorActionService.method.watchMcpServers],
   mcpHealthChanged: [ActionService.method.watchActionGroups],
   pushBrowserAdded: [WebPushService.method.watchPushSubscriptions],
-  notificationExtraEntry: [SessionDispatcher.method.watchMailboxStatus, SessionDispatcher.method.followMailbox],
+  notificationExtraEntry: [
+    SessionDispatcherService.method.watchMailboxStatus,
+    SessionDispatcherService.method.followMailbox,
+  ],
 };
 
 type Flag =
@@ -625,7 +628,7 @@ registerRoutes(
     const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
     retainedVolumes.push(volume);
     publishStreams(EnvironmentService.method.watchVolumes);
-    return volume;
+    return { volume };
   }),
   rpcRoute(EnvironmentService.method.deleteVolume, ({ uid }) => {
     const index = retainedVolumes.findIndex((v) => v.request?.uid === uid);
@@ -771,7 +774,7 @@ registerRoutes(
     const { environmentUids } = input;
     return rpcWatch(
       [
-        create(BatchGetEnvironmentResourceSummariesResponseSchema, {
+        create(WatchEnvironmentResourceSummariesResponseSchema, {
           items: environmentUids.map((uid) => {
             const sandbox = sandboxByUid(uid);
             if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
@@ -790,25 +793,27 @@ registerRoutes(
   rpcRoute(EnvironmentService.method.watchRuntimeDiagnostics, (input, signal) =>
     rpcWatch(
       [
-        runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
-          environmentRuntimeBootId: "visual-runner-boot-01",
-          lifecycle: acknowledgedQuiescingLifecycleFixture({
-            generation: 3n,
-            sessionId: "ready-session",
-            journalSealUid: "visual-incarnation-01",
-            journalSealCursor: 19n,
-            acknowledgementCursor: 18n,
+        {
+          diagnostics: runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
+            environmentRuntimeBootId: "visual-runner-boot-01",
+            lifecycle: acknowledgedQuiescingLifecycleFixture({
+              generation: 3n,
+              sessionId: "ready-session",
+              journalSealUid: "visual-incarnation-01",
+              journalSealCursor: 19n,
+              acknowledgementCursor: 18n,
+            }),
+            processes: [
+              {
+                processId: "visual-claude-process-01",
+                pid: 18001n,
+                harness: Harness.CLAUDE,
+                state: ProcessState.RUNNING,
+                assignedSessionIds: ["ready-session"],
+              },
+            ],
           }),
-          processes: [
-            {
-              processId: "visual-claude-process-01",
-              pid: 18001n,
-              harness: Harness.CLAUDE,
-              state: ProcessState.RUNNING,
-              assignedSessionIds: ["ready-session"],
-            },
-          ],
-        }),
+        },
       ],
       signal
     )
@@ -838,12 +843,14 @@ registerRoutes(
   }),
   rpcRoute(AppService.method.getThreadMetadata, (input) => {
     const thread = threadById(input.threadId);
-    return thread === undefined ? fail(Code.NotFound, "thread not found") : threadState.mapThread(thread).metadata;
+    return thread === undefined
+      ? fail(Code.NotFound, "thread not found")
+      : { metadata: threadState.mapThread(thread).metadata };
   }),
   rpcRoute(HistoryService.method.getSessionSummary, (input) => {
     const thread = threadById(input.sessionId);
     if (thread === undefined) return fail(Code.NotFound, "session not found");
-    return create(SessionSummarySchema, threadState.mapThread(thread).summary);
+    return { summary: create(SessionSummarySchema, threadState.mapThread(thread).summary) };
   }),
   ...archive.routes
 );
@@ -890,15 +897,15 @@ const postKeys: string[] = [];
 const postedMessages: { messageId: string; position: bigint; revision: bigint; body: string }[] = [];
 registerRoutes(
   ...notificationRoutes((flag) => flags.has(flag)),
-  rpcRoute(SessionDispatcher.method.getSession, (input) => ({
+  rpcRoute(SessionDispatcherService.method.getSession, (input) => ({
     session: {
       sessionId: input.sessionId,
       status: { activity: { kind: { case: "observed" as const, value: { sessionId: input.sessionId } } } },
     },
   })),
   // An archive stays in flight, so a scene can show a change that nothing on screen holds any more.
-  rpcRoute(SessionDispatcher.method.archiveSession, () => UNANSWERED),
-  rpcRoute(SessionDispatcher.method.listSubscriptions, () => ({
+  rpcRoute(SessionDispatcherService.method.archiveSession, () => UNANSWERED),
+  rpcRoute(SessionDispatcherService.method.listSubscriptions, () => ({
     subscriptions: flags.has("authoredThreads")
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]
       : [],
@@ -987,7 +994,7 @@ registerRoutes(
     // The controller removes a Sandbox asynchronously; keep it in the watch until the test advances it.
     return {};
   }),
-  rpcRoute(EgressAdmin.method.watchDecisions, (input, signal) => {
+  rpcRoute(EgressAdminService.method.watchDecisions, (input, signal) => {
     const uid = input.filter?.scope.case === "identityUid" ? input.filter.scope.value : undefined;
     const identity = identities.find((item) => item.identity?.uid === uid)?.identity;
     if (!identity?.uid) {
@@ -1180,7 +1187,7 @@ const visualHarness = {
   setThreadArchived(threadId: string, archived: boolean): void {
     const thread = requiredThread(threadId);
     thread.metadata.archived = archived;
-    publishStreams(SessionDispatcher.method.watchSessions);
+    publishStreams(SessionDispatcherService.method.watchSessions);
   },
   setHistoricalThread,
   setRequiredEnvironment,

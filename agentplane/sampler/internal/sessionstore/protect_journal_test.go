@@ -24,20 +24,24 @@ import (
 )
 
 type protectionServer struct {
-	ingresspb.UnimplementedSamplerJournalRetentionServer
+	ingresspb.UnimplementedSamplerJournalRetentionServiceServer
 	get     func(*ingresspb.SamplerJournalBinding) (*ingresspb.SamplerJournalProtection, error)
 	protect func(context.Context, *ingresspb.ProtectPrefixRequest) (*ingresspb.ProtectPrefixResponse, error)
 }
 
-func (s protectionServer) GetProtection(_ context.Context, binding *ingresspb.SamplerJournalBinding) (*ingresspb.SamplerJournalProtection, error) {
-	return s.get(binding)
+func (s protectionServer) GetProtection(_ context.Context, request *ingresspb.GetProtectionRequest) (*ingresspb.GetProtectionResponse, error) {
+	protection, err := s.get(request.GetBinding())
+	if err != nil {
+		return nil, err
+	}
+	return &ingresspb.GetProtectionResponse{Protection: protection}, nil
 }
 
 func (s protectionServer) ProtectPrefix(ctx context.Context, req *ingresspb.ProtectPrefixRequest) (*ingresspb.ProtectPrefixResponse, error) {
 	return s.protect(ctx, req)
 }
 
-func protectionTestClient(t *testing.T, receiver protectionServer) ingresspb.SamplerJournalRetentionClient {
+func protectionTestClient(t *testing.T, receiver protectionServer) ingresspb.SamplerJournalRetentionServiceClient {
 	t.Helper()
 	ca := peertlstesting.NewCA(t)
 	credentials, err := ca.Issue(t, peertls.HistoryIngressURI).ServerCredentials(peertls.CentralSamplerURI)
@@ -45,7 +49,7 @@ func protectionTestClient(t *testing.T, receiver protectionServer) ingresspb.Sam
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(grpc.Creds(credentials))
-	ingresspb.RegisterSamplerJournalRetentionServer(server, receiver)
+	ingresspb.RegisterSamplerJournalRetentionServiceServer(server, receiver)
 	target := grpcserver.Serve(t, server)
 	tls := ca.IssueClientTLS(t, peertls.CentralSamplerURI, peertls.HistoryIngressURI)
 	conn, err := historyexport.OpenJournalMaintenanceConn(target, tls, 5*time.Second)
@@ -53,7 +57,7 @@ func protectionTestClient(t *testing.T, receiver protectionServer) ingresspb.Sam
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return ingresspb.NewSamplerJournalRetentionClient(conn)
+	return ingresspb.NewSamplerJournalRetentionServiceClient(conn)
 }
 
 var protectionOptions = JournalProtectionOptions{

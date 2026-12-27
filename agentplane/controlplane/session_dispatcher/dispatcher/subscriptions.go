@@ -83,12 +83,16 @@ func subscriptionDays(days *int32) (int32, error) {
 	return *days, nil
 }
 
-func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.CreateSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.CreateSubscriptionRequest) (*dispatcherpb.CreateSubscriptionResponse, error) {
 	owner, err := s.subscriptionOwner(ctx, r.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
-	return s.createSubscription(ctx, r, owner)
+	sub, err := s.createSubscription(ctx, r, owner)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.CreateSubscriptionResponse{Subscription: sub}, nil
 }
 
 // SetupThreadSubscription only provisions the initial watch. The provider
@@ -171,23 +175,31 @@ func (s *Service) subscriptionTarget(ctx context.Context, sessionID, subscriptio
 	return owner, id, nil
 }
 
-func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (s *Service) GetSubscription(ctx context.Context, r *dispatcherpb.GetSubscriptionRequest) (*dispatcherpb.GetSubscriptionResponse, error) {
 	owner, id, err := s.subscriptionTarget(ctx, r.GetSessionId(), r.GetSubscriptionId())
 	if err != nil {
 		return nil, err
 	}
-	return subscriptionResult(s.Store.GetSubscription(ctx, r.SessionId, id, owner))
+	sub, err := subscriptionResult(s.Store.GetSubscription(ctx, r.SessionId, id, owner))
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.GetSubscriptionResponse{Subscription: sub}, nil
 }
 
-func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (s *Service) CancelSubscription(ctx context.Context, r *dispatcherpb.CancelSubscriptionRequest) (*dispatcherpb.CancelSubscriptionResponse, error) {
 	owner, id, err := s.subscriptionTarget(ctx, r.GetSessionId(), r.GetSubscriptionId())
 	if err != nil {
 		return nil, err
 	}
-	return subscriptionResult(s.Store.UpdateSubscription(ctx, r.SessionId, id, nil, owner))
+	sub, err := subscriptionResult(s.Store.UpdateSubscription(ctx, r.SessionId, id, nil, owner))
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.CancelSubscriptionResponse{Subscription: sub}, nil
 }
 
-func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSubscriptionRequest) (*dispatcherpb.MailboxSubscription, error) {
+func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSubscriptionRequest) (*dispatcherpb.RenewSubscriptionResponse, error) {
 	owner, id, err := s.subscriptionTarget(ctx, r.GetSubscription().GetSessionId(), r.GetSubscription().GetSubscriptionId())
 	if err != nil {
 		return nil, err
@@ -208,7 +220,11 @@ func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSu
 			return nil, err
 		}
 	}
-	return subscriptionResult(s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: s.SubscriptionLimits}, owner))
+	renewed, err := subscriptionResult(s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: s.SubscriptionLimits}, owner))
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.RenewSubscriptionResponse{Subscription: renewed}, nil
 }
 
 func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {
@@ -319,7 +335,8 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 	}
 }
 
-func (s *Service) ReportProviderStatus(ctx context.Context, r *notificationspb.Subscription) (*dispatcherpb.ReportProviderStatusResponse, error) {
+func (s *Service) ReportProviderStatus(ctx context.Context, request *dispatcherpb.ReportProviderStatusRequest) (*dispatcherpb.ReportProviderStatusResponse, error) {
+	r := request.GetSubscription()
 	caller, err := s.providerCaller(ctx)
 	if err != nil {
 		return nil, err

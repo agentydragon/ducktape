@@ -121,7 +121,8 @@ func TestGetClaimedIdentityRequiresTheMatchingOwnerAndLiveIncarnation(t *testing
 	const key = "ns/box/uid"
 	f.claim(t, ClaimOwnerSandbox, identity, key)
 	request := &policypb.GetClaimedIdentityRequest{IdentityName: "agent", ClaimKey: key}
-	got, err := f.owners[ClaimOwnerSandbox].GetClaimedIdentity(testContext(t), request)
+	gotResponse, err := f.owners[ClaimOwnerSandbox].GetClaimedIdentity(testContext(t), request)
+	got := gotResponse.GetIdentity()
 	if err != nil || got.GetUid() != identity.GetIdentity().GetUid() {
 		t.Fatalf("claimed Identity = %v, %v", got, err)
 	}

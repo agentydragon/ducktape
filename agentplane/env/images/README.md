@@ -29,7 +29,9 @@ any pin bump.
 Publish the runner disk and the NixOS guest before switching templates. Verify the image
 references in the rendered workloads. The new runner ignores an old `runtime_dir` setting.
 Older runners require that setting, and older guests require the `runtime` virtiofs tag at
-`/runtime` during boot. A Pod restart or a VM replacement can expose a mismatched pair.
+`/runtime` during boot. Pod ConfigMaps keep the setting while an older runner can restart
+in place. The setting does not create a claim or mount. Once all such Pods are gone, stop
+rendering it and reserve Configuration field 19 and its name.
 
 Before resuming existing environments, check the saved template and its image pins against
 the mounted configuration. Check that the controller and template schema accept only the

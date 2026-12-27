@@ -108,9 +108,9 @@ func (i *authorityInventory) failEnvironmentRead(err error) {
 type authorityPeers struct {
 	service           *Service
 	owner             *identitypb.Identity
-	component         dispatcherpb.SessionDispatcherClient
-	sameNamedIdentity dispatcherpb.SessionDispatcherClient
-	otherIdentity     dispatcherpb.SessionDispatcherClient
+	component         dispatcherpb.SessionDispatcherServiceClient
+	sameNamedIdentity dispatcherpb.SessionDispatcherServiceClient
+	otherIdentity     dispatcherpb.SessionDispatcherServiceClient
 }
 
 // authorityClients exercises the live workload Identity rule and the independent component grant.
@@ -142,11 +142,11 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods[dispatcherpb.SessionDispatcher_SetupThreadSubscription_FullMethodName] = appOnly
+	methods[dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName] = appOnly
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
-	dial := func(uri string) dispatcherpb.SessionDispatcherClient {
+	dial := func(uri string) dispatcherpb.SessionDispatcherServiceClient {
 		t.Helper()
 		return authoritySVIDClient(t, serverAddr, uri, ca, ca.Issue(t, uri))
 	}
@@ -167,7 +167,7 @@ func authoritySVIDClient(
 	address, workloadURI string,
 	ca *transporttesting.CA,
 	presented peertls.Config,
-) dispatcherpb.SessionDispatcherClient {
+) dispatcherpb.SessionDispatcherServiceClient {
 	t.Helper()
 	clientCredential := ca.Issue(t, workloadURI)
 	clientTLS, err := clientCredential.ClientTLSConfig(peertls.SessionDispatcherURI)
@@ -186,11 +186,11 @@ func authoritySVIDClient(
 		grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)),
 		grpc.WithNoProxy(),
 	)
-	return dispatcherpb.NewSessionDispatcherClient(connection)
+	return dispatcherpb.NewSessionDispatcherServiceClient(connection)
 }
 
 type countingAuthorityDispatcher struct {
-	dispatcherpb.SessionDispatcherServer
+	dispatcherpb.SessionDispatcherServiceServer
 	listCalls atomic.Int32
 }
 
@@ -199,7 +199,7 @@ func (s *countingAuthorityDispatcher) ListSessions(
 	request *dispatcherpb.ListSessionsRequest,
 ) (*dispatcherpb.ListSessionsResponse, error) {
 	s.listCalls.Add(1)
-	return s.SessionDispatcherServer.ListSessions(ctx, request)
+	return s.SessionDispatcherServiceServer.ListSessions(ctx, request)
 }
 
 type authoritySVIDServer struct {
@@ -227,7 +227,7 @@ func serveAuthoritySVIDServer(
 		Environments: inventory, EnvironmentRules: environmentRules, PolicyReady: func() error { return nil },
 		Hub: hub, WatchLease: 10 * time.Second,
 	}
-	counted := &countingAuthorityDispatcher{SessionDispatcherServer: service}
+	counted := &countingAuthorityDispatcher{SessionDispatcherServiceServer: service}
 	ca := transporttesting.NewCA(t)
 	serverCredential := ca.Issue(t, peertls.SessionDispatcherURI)
 	serverTLS, err := serverCredential.WorkloadServerTLSConfig(peertls.SessionDispatcherURI)
@@ -236,12 +236,12 @@ func serveAuthoritySVIDServer(
 	}
 	serverTLS.NextProtos = []string{"h2", "http/1.1"}
 	server := grpc.NewServer(append(Methods(auth.AnySubject(svids)).ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, counted)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, counted)
 	serverAddr := grpcserver.Serve(t, server)
 	return authoritySVIDServer{queueStore: queueStore, address: serverAddr, ca: ca, counted: counted}
 }
 
-func (s authoritySVIDServer) client(t *testing.T, uri string, leaf peertls.Config) dispatcherpb.SessionDispatcherClient {
+func (s authoritySVIDServer) client(t *testing.T, uri string, leaf peertls.Config) dispatcherpb.SessionDispatcherServiceClient {
 	t.Helper()
 	return authoritySVIDClient(t, s.address, uri, s.ca, leaf)
 }
@@ -429,7 +429,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	if err != nil || !proto.Equal(first, again) {
 		t.Fatalf("privileged receipt retry: %v %v", again, err)
 	}
-	for name, peer := range map[string]dispatcherpb.SessionDispatcherClient{"same-named Identity": peers.sameNamedIdentity, "other Identity": peers.otherIdentity} {
+	for name, peer := range map[string]dispatcherpb.SessionDispatcherServiceClient{"same-named Identity": peers.sameNamedIdentity, "other Identity": peers.otherIdentity} {
 		if _, err := peer.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.NotFound {
 			t.Fatalf("%s learned a retained receipt: %v", name, err)
 		}
@@ -548,7 +548,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		t.Fatalf("backend third page: %v %v", third, err)
 	}
 	// A cursor is position only; workload Identities cannot use a backend cursor as authority.
-	for name, peer := range map[string]dispatcherpb.SessionDispatcherClient{"same-named Identity": peers.sameNamedIdentity, "other Identity": peers.otherIdentity} {
+	for name, peer := range map[string]dispatcherpb.SessionDispatcherServiceClient{"same-named Identity": peers.sameNamedIdentity, "other Identity": peers.otherIdentity} {
 		page, err := peer.ListSessions(authoritySVIDContext(t), &dispatcherpb.ListSessionsRequest{PageToken: first.GetNextPageToken()})
 		if err != nil || len(page.GetSessions()) != 0 || page.GetNextPageToken() != "" {
 			t.Fatalf("%s gained backend scope from cursor: %v %v", name, page, err)

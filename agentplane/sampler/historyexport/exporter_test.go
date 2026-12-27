@@ -79,14 +79,14 @@ func TestAcknowledgementValidatesTheSessionJournal(t *testing.T) {
 	outbox := acknowledgementOutbox{cursor: journalCursor + 1}
 	for _, test := range []struct {
 		name    string
-		ack     *ingresspb.Acknowledgement
+		ack     *ingresspb.PushResponse
 		invalid bool
 	}{
-		{"unchanged", &ingresspb.Acknowledgement{Cursor: journalCursor}, false},
-		{"newer source commit", &ingresspb.Acknowledgement{Cursor: journalCursor + 1}, false},
-		{"backwards", &ingresspb.Acknowledgement{Cursor: journalCursor - 1}, true},
-		{"beyond journal", &ingresspb.Acknowledgement{Cursor: journalCursor + 2}, true},
-		{"sealed", &ingresspb.Acknowledgement{Cursor: journalCursor, Sealed: true}, true},
+		{"unchanged", &ingresspb.PushResponse{Cursor: journalCursor}, false},
+		{"newer source commit", &ingresspb.PushResponse{Cursor: journalCursor + 1}, false},
+		{"backwards", &ingresspb.PushResponse{Cursor: journalCursor - 1}, true},
+		{"beyond journal", &ingresspb.PushResponse{Cursor: journalCursor + 2}, true},
+		{"sealed", &ingresspb.PushResponse{Cursor: journalCursor, Sealed: true}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := validateAcknowledgement(t.Context(), outbox, "session", test.ack, journalCursor, journalCursor)
@@ -213,7 +213,7 @@ func TestPendingScanRepeatsOnPeriodicFallbackWithoutActivity(t *testing.T) {
 }
 
 type pageRecorder struct {
-	grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement]
+	grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.PushResponse]
 	frames []*ingresspb.PushRequest
 }
 

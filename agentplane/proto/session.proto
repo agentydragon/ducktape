@@ -171,7 +171,7 @@ message Sealed {
 // Live introspection only. Process identifiers never become command destinations.
 message GetStatusRequest {}
 
-message EnvironmentRuntimeStatus {
+message GetStatusResponse {
   repeated HarnessProcessStatus processes = 1;
   reserved 2;
   reserved "sessions";

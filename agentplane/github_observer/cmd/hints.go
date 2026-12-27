@@ -14,30 +14,30 @@ import (
 )
 
 type hintServer struct {
-	readspb.UnimplementedGitHubHintsServer
+	readspb.UnimplementedGitHubHintsServiceServer
 	state *githubstate.State
 	appID int64
 }
 
-func (s *hintServer) Nudge(ctx context.Context, h *readspb.RefreshHint) (*readspb.NudgeResponse, error) {
+func (s *hintServer) Nudge(ctx context.Context, h *readspb.NudgeRequest) (*readspb.NudgeResponse, error) {
 	if !publicrepo.ValidRepository(h.GetRepository()) {
 		return nil, status.Error(codes.InvalidArgument, "invalid repository")
 	}
 	kind, key, feedback := "pull_request", "", ""
 	var number int64
 	switch target := h.Target.(type) {
-	case *readspb.RefreshHint_Branch:
+	case *readspb.NudgeRequest_Branch:
 		kind, key = "branch", target.Branch
 		if len(key) > 1024 || strings.ContainsRune(key, 0) {
 			return nil, status.Error(codes.InvalidArgument, "invalid branch")
 		}
-	case *readspb.RefreshHint_PullRequest:
+	case *readspb.NudgeRequest_PullRequest:
 		number = target.PullRequest
-	case *readspb.RefreshHint_Conversation:
+	case *readspb.NudgeRequest_Conversation:
 		number, feedback = target.Conversation, "issue_comment"
-	case *readspb.RefreshHint_Reviews:
+	case *readspb.NudgeRequest_Reviews:
 		number, feedback = target.Reviews, "pull_request_review"
-	case *readspb.RefreshHint_InlineComments:
+	case *readspb.NudgeRequest_InlineComments:
 		number, feedback = target.InlineComments, "pull_request_review_comment"
 	}
 	if number > 0 {

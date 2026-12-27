@@ -12,9 +12,9 @@ import (
 
 // The sender shares the Observer peer's deadline. Never block an execution or
 // retain its result while Observer is slow or unavailable.
-type githubHints chan *readspb.RefreshHint
+type githubHints chan *readspb.NudgeRequest
 
-func (h githubHints) run(ctx context.Context, client readspb.GitHubHintsClient) {
+func (h githubHints) run(ctx context.Context, client readspb.GitHubHintsServiceClient) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -48,7 +48,7 @@ func (e hintingExecutor) Execute(ctx context.Context, request store.ExecutionReq
 
 // Only reviewed GitHub bindings can supply these contract IDs. An MCP tool
 // error can be a successfully completed MCP exchange.
-func githubHint(contract string, args, result json.RawMessage) *readspb.RefreshHint {
+func githubHint(contract string, args, result json.RawMessage) *readspb.NudgeRequest {
 	var a struct {
 		Owner, Repo, Branch string
 		PullNumber          int64
@@ -67,29 +67,29 @@ func githubHint(contract string, args, result json.RawMessage) *readspb.RefreshH
 	if json.Unmarshal(args, &a) != nil || a.Owner == "" || a.Repo == "" || json.Unmarshal(result, &answer) != nil || answer.IsError {
 		return nil
 	}
-	hint := &readspb.RefreshHint{Repository: &readspb.Repository{Owner: a.Owner, Name: a.Repo}}
+	hint := &readspb.NudgeRequest{Repository: &readspb.Repository{Owner: a.Owner, Name: a.Repo}}
 	switch contract {
 	case "github.push_files", "github.create_branch", "github.create_or_update_file", "github.delete_file":
 		if a.Branch == "" {
 			return nil
 		}
-		hint.Target = &readspb.RefreshHint_Branch{Branch: a.Branch}
+		hint.Target = &readspb.NudgeRequest_Branch{Branch: a.Branch}
 	case "github.add_issue_comment":
 		if a.IssueNumber <= 0 {
 			return nil
 		}
-		hint.Target = &readspb.RefreshHint_Conversation{Conversation: a.IssueNumber}
+		hint.Target = &readspb.NudgeRequest_Conversation{Conversation: a.IssueNumber}
 	default:
 		if a.PullNumber <= 0 {
 			return nil
 		}
 		switch contract {
 		case "github.pull_request_review_write":
-			hint.Target = &readspb.RefreshHint_Reviews{Reviews: a.PullNumber}
+			hint.Target = &readspb.NudgeRequest_Reviews{Reviews: a.PullNumber}
 		case "github.add_reply_to_pull_request_comment":
-			hint.Target = &readspb.RefreshHint_InlineComments{InlineComments: a.PullNumber}
+			hint.Target = &readspb.NudgeRequest_InlineComments{InlineComments: a.PullNumber}
 		default:
-			hint.Target = &readspb.RefreshHint_PullRequest{PullRequest: a.PullNumber}
+			hint.Target = &readspb.NudgeRequest_PullRequest{PullRequest: a.PullNumber}
 		}
 	}
 	return hint

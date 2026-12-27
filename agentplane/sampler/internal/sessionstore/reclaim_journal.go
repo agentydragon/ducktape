@@ -29,7 +29,7 @@ type JournalReclaimResult struct {
 
 // ReclaimJournalPrefix removes at most one already-protected page. The caller
 // must re-read the floor after an ambiguous commit before requesting another.
-func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.SamplerJournalRetentionClient, sessionID, destination string, options JournalReclaimOptions) (JournalReclaimResult, error) {
+func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.SamplerJournalRetentionServiceClient, sessionID, destination string, options JournalReclaimOptions) (JournalReclaimResult, error) {
 	var result JournalReclaimResult
 	id, err := uuid.Parse(sessionID)
 	if err != nil || id == uuid.Nil || id.String() != sessionID || destination == "" || client == nil || options.RecentTail == 0 {
@@ -82,11 +82,11 @@ func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.Sampl
 	result.EncodedBytes = journalPayloadBytes(sources)
 	// A remote watermark alone says nothing about equality of today's local
 	// bytes. Recheck this exact page without extending the requested coverage.
-	protection, err := client.GetProtection(ctx, state.binding)
+	protection, err := client.GetProtection(ctx, &ingresspb.GetProtectionRequest{Binding: state.binding})
 	if err != nil {
 		return JournalReclaimResult{}, err
 	}
-	if _, err := validateHistoryProtection(protection, state, state.storeID.UUID); err != nil {
+	if _, err := validateHistoryProtection(protection.GetProtection(), state, state.storeID.UUID); err != nil {
 		return JournalReclaimResult{}, err
 	}
 	reply, err := client.ProtectPrefix(ctx, &ingresspb.ProtectPrefixRequest{

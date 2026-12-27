@@ -51,7 +51,7 @@ type API struct {
 	dispatcherReady chan struct{}
 	methods         auth.Methods
 	management      *environmentservice.Service
-	authority       environmentruntimepb.LifecycleAuthorityServer
+	authority       environmentruntimepb.LifecycleAuthorityServiceServer
 	drain           watchDrain
 }
 
@@ -86,7 +86,7 @@ func (a API) WatchOption() grpc.ServerOption {
 
 func (a API) Register(server *grpc.Server) {
 	environmentpb.RegisterEnvironmentServiceServer(server, a.management)
-	environmentruntimepb.RegisterLifecycleAuthorityServer(server, a.authority)
+	environmentruntimepb.RegisterLifecycleAuthorityServiceServer(server, a.authority)
 	if a.proxy != nil {
 		a.proxy.server.RegisterProxy(server)
 	}
@@ -225,7 +225,7 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	methods[environmentruntimepb.LifecycleAuthority_Check_FullMethodName] = proxyRule
+	methods[environmentruntimepb.LifecycleAuthorityService_Check_FullMethodName] = proxyRule
 	rpcHealth := health.NewServer()
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	api := API{
@@ -329,12 +329,13 @@ func (s *Server) Start(ctx context.Context) error {
 }
 
 type lifecycleAuthority struct {
-	environmentruntimepb.UnimplementedLifecycleAuthorityServer
+	environmentruntimepb.UnimplementedLifecycleAuthorityServiceServer
 	namespace string
 	records   *recordstore.Store
 }
 
-func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
+func (a *lifecycleAuthority) Check(ctx context.Context, request *environmentruntimepb.LifecycleAuthorityServiceCheckRequest) (*environmentruntimepb.LifecycleAuthorityServiceCheckResponse, error) {
+	f := request.GetFence()
 	if f.GetHolder() == "" || f.EnvironmentName == "" || f.ResourceVersion == "" || f.EnvironmentUid == "" || f.AssignmentGeneration == 0 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle fence")
 	}
@@ -366,5 +367,5 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 	if !owned {
 		return nil, status.Error(codes.FailedPrecondition, "Sandbox ownership changed or expired")
 	}
-	return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, nil
+	return &environmentruntimepb.LifecycleAuthorityServiceCheckResponse{}, nil
 }

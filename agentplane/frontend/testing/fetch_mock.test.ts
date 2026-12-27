@@ -121,7 +121,7 @@ it("rejects duplicate RPC paths even when their handlers differ", () => {
   const method = AppService.method.getThreadMetadata;
   const route = rpcRoute(method, () => ({}));
   registerRoutes(route);
-  expect(() => registerRoutes(rpcRoute(method, () => ({ name: "other" })))).toThrow(
+  expect(() => registerRoutes(rpcRoute(method, () => ({ metadata: { name: "other" } })))).toThrow(
     `Duplicate fixture route: POST ${route.path}`
   );
 });

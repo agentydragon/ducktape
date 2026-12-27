@@ -31,7 +31,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -58,20 +57,20 @@ func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, req
 	return &environmentpb.CreateEnvironmentResponse{Name: request.GetName(), Uid: "sandbox-uid"}, nil
 }
 
-func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*emptypb.Empty, error) {
+func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.deleted = request.GetEnvironmentUid()
-	return &emptypb.Empty{}, nil
+	return &environmentpb.DeleteEnvironmentResponse{}, nil
 }
 
-func (s *generatedEnvironmentService) DeleteVolume(ctx context.Context, request *environmentpb.DeleteVolumeRequest) (*emptypb.Empty, error) {
+func (s *generatedEnvironmentService) DeleteVolume(ctx context.Context, request *environmentpb.DeleteVolumeRequest) (*environmentpb.DeleteVolumeResponse, error) {
 	peer, err := peertls.PeerIdentity(ctx)
 	if err != nil || peer != peertls.AppURI {
 		return nil, status.Error(codes.Unauthenticated, "App SVID is required")
 	}
 	s.deletedVolume = request.GetUid()
-	return &emptypb.Empty{}, nil
+	return &environmentpb.DeleteVolumeResponse{}, nil
 }
 
 func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentIdentityRecordRequest) (*environmentpb.GetEnvironmentIdentityRecordResponse, error) {
@@ -132,13 +131,13 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t *testing.T) {
 	observedAt := time.Date(2026, time.November, 16, 12, 34, 56, 0, time.UTC)
 	const environmentUID = "sandbox-uid"
-	service := &generatedEnvironmentService{diagnosticsResponse: &environmentpb.GetRuntimeDiagnosticsResponse{
+	service := &generatedEnvironmentService{diagnosticsResponse: &environmentpb.GetRuntimeDiagnosticsResponse{Diagnostics: &environmentpb.RuntimeDiagnostics{
 		EnvironmentUid: environmentUID, IncarnationUid: "pod-uid", ObservedAt: timestamppb.New(observedAt),
-		Status: &sessionpb.EnvironmentRuntimeStatus{
+		Status: &sessionpb.GetStatusResponse{
 			EnvironmentRuntimeBootId: "boot-id",
 			Processes:                []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-1"}}},
 		},
-	}}
+	}}}
 	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
@@ -242,7 +241,7 @@ func (s *generatedPushService) ListPushSubscriptions(ctx context.Context, _ *web
 }
 
 type generatedDispatcherService struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	authorization []string
 	unaryStarted  chan struct{}
 	unaryCanceled chan struct{}
@@ -251,7 +250,7 @@ type generatedDispatcherService struct {
 }
 
 type generatedMetadataDispatcherService struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 }
 
 func (s *generatedDispatcherService) GetDispatch(ctx context.Context, request *dispatcherpb.GetDispatchRequest) (*dispatcherpb.GetDispatchResponse, error) {
@@ -447,10 +446,10 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 
 func TestDispatcherConnectStream(t *testing.T) {
 	backend := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(backend, &generatedMetadataDispatcherService{})
+	dispatcherpb.RegisterSessionDispatcherServiceServer(backend, &generatedMetadataDispatcherService{})
 	upstream := appFacadesForTest(t, grpcserver.Serve(t, backend), &appconfig.Settings{}).DispatcherHTTP
 	server := connectTestServer(t, upstream, "")
-	client := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](server.Client(), server.URL+dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName)
+	client := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](server.Client(), server.URL+dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName)
 	stream, err := client.CallServerStream(t.Context(), connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{}))
 	if err != nil {
 		t.Fatal(err)
@@ -487,10 +486,10 @@ func (s *generatedMetadataDispatcherService) ListSessionDispatches(ctx context.C
 
 func TestDispatcherConnectUsesAppCredentialsAndDeadline(t *testing.T) {
 	address, tls := appMTLSPeer(t, peertls.SessionDispatcherURI, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, &generatedMetadataDispatcherService{})
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, &generatedMetadataDispatcherService{})
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{SessionDispatcherTls: tls}).DispatcherHTTP
-	const procedure = dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName
+	const procedure = dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName
 	response := forwardConnect(t, upstream, "/upstream/dispatcher", procedure, &dispatcherpb.ListSessionDispatchesRequest{SessionId: "session-a", PageToken: "cursor", Limit: 5})
 	var page dispatcherpb.ListSessionDispatchesResponse
 	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextPageToken() != "next" {
@@ -534,8 +533,8 @@ func (s *generatedEnvironmentService) ListVolumes(ctx context.Context, req *envi
 	return &environmentpb.ListVolumesResponse{NextAfterUid: "next"}, nil
 }
 
-func (s *generatedEnvironmentService) CreateVolume(_ context.Context, req *environmentpb.CreateVolumeRequest) (*environmentpb.Volume, error) {
-	return &environmentpb.Volume{Request: req, ClaimUid: "pinned"}, nil
+func (s *generatedEnvironmentService) CreateVolume(_ context.Context, req *environmentpb.CreateVolumeRequest) (*environmentpb.CreateVolumeResponse, error) {
+	return &environmentpb.CreateVolumeResponse{Volume: &environmentpb.Volume{Request: req, ClaimUid: "pinned"}}, nil
 }
 
 func TestVolumeConnectUsesAppCredentialsAndDeadline(t *testing.T) {
@@ -552,9 +551,9 @@ func TestVolumeConnectUsesAppCredentialsAndDeadline(t *testing.T) {
 	}
 	req := &environmentpb.CreateVolumeRequest{Uid: "volume-a", CapacityBytes: 1 << 40, Purpose: "Workspace", StorageClass: "ssd", Layout: "DirectoryTree"}
 	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_CreateVolume_FullMethodName, req)
-	var volume environmentpb.Volume
-	if err := proto.Unmarshal(response.Body.Bytes(), &volume); err != nil || !proto.Equal(volume.GetRequest(), req) || volume.GetClaimUid() != "pinned" {
-		t.Fatalf("volume: %v, %v", &volume, err)
+	var created environmentpb.CreateVolumeResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &created); err != nil || !proto.Equal(created.GetVolume().GetRequest(), req) || created.GetVolume().GetClaimUid() != "pinned" {
+		t.Fatalf("volume: %v, %v", &created, err)
 	}
 	response = forwardConnect(t, upstream, prefix, environmentpb.EnvironmentService_DeleteVolume_FullMethodName, &environmentpb.DeleteVolumeRequest{Uid: req.GetUid()})
 	if service.deletedVolume != req.GetUid() || response.Body.Len() != 0 {
@@ -571,11 +570,11 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 		watchCanceled: make(chan struct{}),
 	}
 	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	upstream := appFacadesForTest(t, grpcserver.Serve(t, server), &appconfig.Settings{SessionDispatcherRequestTimeout: durationpb.New(unaryTimeout)}).DispatcherHTTP
 
 	proxy := connectTestServer(t, upstream, "")
-	get := connect.NewClient[dispatcherpb.GetDispatchRequest, dispatcherpb.GetDispatchResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName)
+	get := connect.NewClient[dispatcherpb.GetDispatchRequest, dispatcherpb.GetDispatchResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcherService_GetDispatch_FullMethodName)
 	if _, err := get.CallUnary(t.Context(), connect.NewRequest(&dispatcherpb.GetDispatchRequest{CommandId: "command-a"})); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
 		t.Fatalf("unary deadline: %v", err)
 	}
@@ -583,7 +582,7 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	watch := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName)
+	watch := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName)
 	watchDone := make(chan struct{})
 	go func() {
 		if stream, err := watch.CallServerStream(ctx, connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{})); err == nil {

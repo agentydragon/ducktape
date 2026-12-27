@@ -34,6 +34,16 @@ def main : IO Unit := do
   let summary ← IO.ofExcept (summarize source)
   require (summary.sourceText == source) "source changed"
   require (summary.dependent && summary.dynamicImports == ["./lazy.js"]) "dynamic imports differ"
+  let requests ← IO.ofExcept (summarize r#"
+    function load(path) {
+      import.meta.require("./relative.js");
+      import.meta.require(path);
+      import.meta.require?.("/optional.js");
+      return import.meta.require("/app/part.mjs");
+    }
+  "#)
+  require (requests.dependent && requests.absoluteRequires == ["/app/part.mjs"])
+    "expected only the direct literal absolute require"
   require summary.writtenImports.isEmpty "unexpected import write"
   let build := fun s => StandIn.ofSummary "lib/vendor.js" s 7
   let m ← IO.ofExcept (build summary)

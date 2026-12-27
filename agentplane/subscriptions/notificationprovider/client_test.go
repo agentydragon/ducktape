@@ -16,7 +16,7 @@ import (
 )
 
 type receiptDispatcher struct {
-	pb.SessionDispatcherClient
+	pb.SessionDispatcherServiceClient
 	deliveries []*pb.ProviderDelivery
 }
 
@@ -83,7 +83,7 @@ func TestPendingSnapshot(t *testing.T) {
 }
 
 type watchDispatcher struct {
-	pb.SessionDispatcherClient
+	pb.SessionDispatcherServiceClient
 	streams chan chan *pb.WatchProviderSubscriptionsResponse
 }
 

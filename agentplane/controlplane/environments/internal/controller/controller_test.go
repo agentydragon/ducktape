@@ -90,8 +90,7 @@ func testTemplate(image string) *recordstore.Template {
 					VolumeMounts: []corev1.VolumeMount{{Name: "state", MountPath: "/state"}},
 				}}},
 			},
-			StateVolume:   templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: testClaim()},
-			RuntimeVolume: &templatespec.StateVolume{Name: "runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: testClaim()},
+			StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: testClaim()},
 		},
 	}
 }
@@ -284,7 +283,7 @@ func getPVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 
 func getRuntimePVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 	t.Helper()
-	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: RuntimeVolumeName(sandboxName)})
+	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: sandboxName + "-runtime"})
 }
 
 func runningReason(t *testing.T, r *Reconciler) string {
@@ -586,19 +585,6 @@ func TestRunningEnvironmentGetsStateVolumeAndPod(t *testing.T) {
 	if claim != StateVolumeName(sandboxName) {
 		t.Errorf("Pod state volume claims %q, want %q", claim, StateVolumeName(sandboxName))
 	}
-	// The Runtime claim is the Sandbox's own as well, beside a state claim that could move.
-	runtime := getRuntimePVC(t, c)
-	if runtime == nil || runtime.Labels[reference.SandboxUIDLabel] != environmentUID || len(runtime.OwnerReferences) != 0 {
-		t.Fatalf("Runtime PVC = %v, want one labelled for the Sandbox", runtime)
-	}
-	if !slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
-		return v.Name == "runtime" && v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == runtime.Name
-	}) {
-		t.Errorf("Pod volumes = %v, want the Runtime PVC", pod.Spec.Volumes)
-	}
-	if volumes := getEnvironment(t, r).Status.Volumes; volumes == nil || volumes.Runtime == nil || volumes.Runtime.UID != string(runtime.UID) {
-		t.Errorf("volume bindings = %+v, want Runtime PVC %s", volumes, runtime.UID)
-	}
 	if status := getEnvironment(t, r).Status; status.Incarnation == nil || status.Incarnation.Name != sandboxName {
 		t.Errorf("status incarnation = %v", status.Incarnation)
 	}
@@ -674,7 +660,6 @@ func TestStartingPodReportsWhatItsLatestEventSaysItWaitsOn(t *testing.T) {
 func TestPodWithoutRuntimeVolume(t *testing.T) {
 	t.Parallel()
 	template := workspaceTemplate("pod", templatespec.DirectoryTree)
-	template.Spec.RuntimeVolume = nil
 	r, c := newReconciler(t, false, template)
 	reconcileOnce(t, r)
 	if getPVC(t, c) == nil || getRuntimePVC(t, c) != nil {
@@ -685,7 +670,7 @@ func TestPodWithoutRuntimeVolume(t *testing.T) {
 	pod := getPod(t, c)
 	if pod == nil || getWorkspacePVC(t, c) == nil || getRuntimePVC(t, c) != nil ||
 		getEnvironment(t, r).Status.Volumes.Runtime != nil || slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
-		return v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == RuntimeVolumeName(sandboxName))
+		return v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == sandboxName+"-runtime")
 	}) {
 		t.Fatalf("unexpected Pod or retained volumes: %v, %+v", pod, getEnvironment(t, r).Status.Volumes)
 	}
@@ -702,47 +687,6 @@ func TestPodWithoutRuntimeVolume(t *testing.T) {
 	if _, err := r.Rows.Get(t.Context(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) || getPVC(t, c) != nil ||
 		getRuntimePVC(t, c) != nil || getWorkspacePVC(t, c) != nil || getPod(t, c) != nil {
 		t.Fatalf("teardown incomplete: %v", err)
-	}
-}
-
-func TestPodOmittingRuntimeVolumeRetainsPriorClaimAndBinding(t *testing.T) {
-	t.Parallel()
-	r, c := runningWithRuntime(t)
-	retained := getRuntimePVC(t, c)
-	template := testTemplate("test-image:v2")
-	template.Spec.RuntimeVolume = nil
-	replaceTemplate(t, r, template)
-	setRunning(t, r, false)
-	quiesceSessions(t, r)
-	reconcileOnce(t, r)
-	setRunning(t, r, true)
-	reconcileOnce(t, r)
-	pod := getPod(t, c)
-	if pod == nil || slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == "runtime" }) {
-		t.Fatalf("new incarnation still requires the Runtime PVC: %v", pod)
-	}
-	if claim, binding := getRuntimePVC(t, c), getEnvironment(t, r).Status.Volumes.Runtime; claim == nil || claim.UID != retained.UID ||
-		binding == nil || binding.UID != string(retained.UID) {
-		t.Fatalf("lost retained Runtime claim or pin: %v, %+v", claim, binding)
-	}
-
-	// Losing an unused claim cannot block stopping the new Pod. A later declaration
-	// must still respect the original UID pin and refuse to create a replacement.
-	if err := c.Delete(t.Context(), retained); err != nil {
-		t.Fatal(err)
-	}
-	setRunning(t, r, false)
-	quiesceSessions(t, r)
-	reconcileOnce(t, r)
-	reconcileOnce(t, r)
-	if getPod(t, c) != nil || getEnvironment(t, r).Status.StopStage != observedstate.StopStageStopped {
-		t.Fatalf("unused Runtime claim blocked suspension: %s", runningReason(t, r))
-	}
-	replaceTemplate(t, r, testTemplate("test-image:v3"))
-	setRunning(t, r, true)
-	reconcileOnce(t, r)
-	if getPod(t, c) != nil || getRuntimePVC(t, c) != nil || runningReason(t, r) != "VolumeLayoutMismatch" {
-		t.Fatal("redeclaring the lost claim bypassed its recorded binding")
 	}
 }
 
@@ -934,8 +878,6 @@ func TestUnrunnableEnvironmentStartsNoWorkload(t *testing.T) {
 	stateVolumeDefined.Spec.Pod.Spec.Volumes = []corev1.Volume{{Name: "state", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
 	noRuntimeContainer := testTemplate("test-image:v1")
 	noRuntimeContainer.Spec.Pod.Spec.Containers[0].Name = "not-the-runner"
-	vmWithoutRuntime := testVMTemplate("test-guest:v1")
-	vmWithoutRuntime.Spec.RuntimeVolume = nil
 	bothKinds := testVMTemplate("test-guest:v1")
 	bothKinds.Spec.Pod = testTemplate("test-image:v1").Spec.Pod
 	workspaceVolumeDefined := testWorkspaceVMTemplate("test-guest:v1")
@@ -963,7 +905,6 @@ func TestUnrunnableEnvironmentStartsNoWorkload(t *testing.T) {
 			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)}},
 		}},
 		{name: "TemplateWithoutAnEnvironmentRuntimeContainerIsRefused", reason: "TemplateInvalid", template: noRuntimeContainer},
-		{name: "VMRequiresRuntimeVolume", reason: "VolumeLayoutMismatch", template: vmWithoutRuntime, noStatePVC: true},
 		{name: "TemplateWithBothKindsIsRefused", reason: "TemplateInvalid", template: bothKinds, noStatePVC: true},
 		{name: "VMTemplateWithoutKubeVirtStaysUnreadyWithoutStartingWorkload", reason: "KubeVirtMissing", template: testVMTemplate("test-guest:v1"), noKubeVirt: true},
 		{name: "WorkspaceVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "VolumeLayoutMismatch", template: testWorkspaceVMTemplate("test-guest:v1"), objects: []client.Object{
@@ -1188,7 +1129,7 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 	r.Quiescer.(*fakeQuiescer).err = errors.New("Environment Runtime unreachable")
 	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
-	if getPod(t, c) == nil || getPVC(t, c) == nil || getRuntimePVC(t, c) == nil {
+	if getPod(t, c) == nil || getPVC(t, c) == nil || getRuntimePVC(t, c) != nil {
 		t.Fatal("deletion removed the Pod or a retained PVC before the Sessions were sealed")
 	}
 	if incarnation := getEnvironment(t, r).Status.Incarnation; incarnation == nil || incarnation.Name != sandboxName || incarnation.UID != "uid-pod" {
@@ -2034,4 +1975,18 @@ func (r racingBind) Ensure(ctx context.Context, request requester.Request) (requ
 		return credential, r.race(ctx)
 	}
 	return credential, nil
+}
+
+func TestRetiredRuntimeClaimDeletionChecksOriginalUID(t *testing.T) {
+	sb := &environmentapi.Environment{}
+	sb.Status.Volumes = &environmentapi.EnvironmentVolumes{Runtime: &environmentapi.StateBinding{Name: "old-runtime", UID: "original"}}
+	pvc := &corev1.PersistentVolumeClaim{}
+	pvc.Name, pvc.UID = "old-runtime", "replacement"
+	if !skipClaim(sb, pvc) {
+		t.Fatal("would delete a replacement PVC")
+	}
+	pvc.UID = "original"
+	if skipClaim(sb, pvc) {
+		t.Fatal("would leak the original retired claim")
+	}
 }

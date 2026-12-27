@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"google.golang.org/protobuf/types/known/emptypb"
-
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
@@ -19,11 +17,11 @@ import (
 // JournalAuthorization exposes only a comparison with committed placement.
 // A pending destination cannot export until CompleteHandoff publishes it.
 type JournalAuthorization struct {
-	dispatcherpb.UnimplementedJournalAuthorizationServer
+	dispatcherpb.UnimplementedJournalAuthorizationServiceServer
 	Store *store.Store
 }
 
-func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dispatcherpb.CheckJournalExporterRequest) (*emptypb.Empty, error) {
+func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dispatcherpb.CheckJournalExporterRequest) (*dispatcherpb.CheckJournalExporterResponse, error) {
 	if !canonicaluuid.Valid(req.GetSessionId()) || req.GetEnvironmentUid() == "" || req.GetHarnessStoreUid() == "" || req.GetPlacementGeneration() < 1 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete native journal placement")
 	}
@@ -34,10 +32,10 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dis
 	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.EnvironmentUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity) || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
 		return nil, status.Error(codes.PermissionDenied, "native journal placement changed")
 	}
-	return &emptypb.Empty{}, nil
+	return &dispatcherpb.CheckJournalExporterResponse{}, nil
 }
 
-type NativeHistory = ingress.NativeJournalPlacementClient
+type NativeHistory = ingress.NativeJournalPlacementServiceClient
 
 func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, req *dispatcherpb.AttachSessionRequest) (harnessHostTarget, error) {
 	var zero harnessHostTarget

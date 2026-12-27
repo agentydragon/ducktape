@@ -108,7 +108,7 @@ func TestRulesTextShowsPostgresConnectionDetailsAndPasswordPlaceholder(t *testin
 
 // egressFake records the actual gRPC metadata received from the CLI.
 type egressFake struct {
-	egressrulespb.UnimplementedEgressRulesServer
+	egressrulespb.UnimplementedEgressRulesServiceServer
 	response *egressrulespb.GetRulesResponse
 	unaryLog
 	err error
@@ -125,7 +125,7 @@ func newEgressFake(t *testing.T) (*egressFake, string) {
 	}
 	fake := &egressFake{response: &egressrulespb.GetRulesResponse{}}
 	server := fake.newServer()
-	egressrulespb.RegisterEgressRulesServer(server, fake)
+	egressrulespb.RegisterEgressRulesServiceServer(server, fake)
 	address := grpcserver.Serve(t, server)
 	return fake, "http://" + address
 }

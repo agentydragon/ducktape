@@ -39,9 +39,9 @@ import type { ThreadView } from "../sessions/client";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "../sessions/testing/model_catalog";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ActionService, type WatchActionPolicyRequest } from "../../action_service/api/action_service_pb";
-import { EgressAdmin, type WatchDecisionsRequest } from "../../egress/api/egress_admin_pb";
+import { EgressAdminService, type WatchDecisionsRequest } from "../../egress/api/egress_admin_pb";
 import {
-  SessionDispatcher,
+  SessionDispatcherService,
   SessionStatus_Materialization,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcWatchRoute, type ServedRpcWatch } from "../testing/rpc_watch";
@@ -305,7 +305,7 @@ async function render({
   if (routeNavigation) inventory.snapshot.push(makeReadySandbox("other-test", "00000000-0000-4000-8000-000000000002"));
   const appMethods = AppService.method;
   const environments = EnvironmentService.method;
-  const dispatcher = SessionDispatcher.method;
+  const dispatcher = SessionDispatcherService.method;
   vi.stubGlobal(
     "fetch",
     rpcFetch([
@@ -313,7 +313,7 @@ async function render({
         actionPolicies.push(request);
         return rpcWatch([], signal);
       }),
-      rpcRoute(EgressAdmin.method.watchDecisions, (request, signal) => {
+      rpcRoute(EgressAdminService.method.watchDecisions, (request, signal) => {
         egressWatches.push({ request, signal });
         return rpcWatch([{ frame: { case: "caughtUp" as const, value: {} } }], signal);
       }),
@@ -357,7 +357,7 @@ async function render({
         const uid = watch.request.environmentUid;
         readRuntime(uid);
         void runtimeDiagnostics(uid).then(
-          (frame) => watch.send(frame),
+          (frame) => watch.send({ diagnostics: frame }),
           (error: ConnectError) => watch.refuse(error.code, error.rawMessage)
         );
       }).route,
@@ -796,7 +796,7 @@ it("follows the runner watch and replaces old process and Session details", asyn
       },
     ],
   });
-  await act(async () => diagnostics.send(status));
+  await act(async () => diagnostics.send({ diagnostics: status }));
   await vi.waitFor(() => expect(container.textContent).toContain("boot-after-refresh"));
   expect(container.textContent).toContain("Progress · Closed");
   expect(container.textContent).not.toContain("Blocked at History acknowledgement");

@@ -98,7 +98,7 @@ async def wait_for_async_function(page: Page, expression: str, arg: object = Non
         )
 
 
-DISPATCHER = "**/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcher/"
+DISPATCHER = "**/upstream/dispatcher/agentplane.runner_gateway.dispatcher.SessionDispatcherService/"
 HISTORY = "**/upstream/history/agentplane.history_service.HistoryService/"
 
 

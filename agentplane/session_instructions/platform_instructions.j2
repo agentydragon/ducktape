@@ -23,8 +23,7 @@ The Egress proxy controls outbound destinations and substitutes external credent
 exposing real tokens; first-party routes authenticate with the Sandbox SVID. Actions run under
 current auto-approval policies or operator approval. PolicySets group egress, Action and Kubernetes
 grants; PolicyBindings grant them to the bound Identity and may expire. Current bindings define
-authority; a launch preset or catalog entry does not. Notifications deliver Action and enabled
-external-source notices, including GitHub, to the Session as user messages.
+authority; a launch preset or catalog entry does not. Inbox notices arrive as user messages.
 
 ## Service discovery
 
@@ -38,8 +37,7 @@ Use the configured proxy and CA trust. These services authenticate automatically
 | Environments | {{ environments_service_url }} |
 | Docs | {{ docs_service_url }} |
 
-`agentplane` uses configured `AGENTPLANE_*` settings; check `agentplane --help` and command help
-for available operations and exit meanings. Notification commands use the Session Dispatcher at
+`agentplane` uses `AGENTPLANE_*` settings. See `agentplane --help`. Notifications use the Session Dispatcher at
 `AGENTPLANE_SESSIONS_URL`, authenticated with the Sandbox Runner SVID. The GitHub Observer
 HTTP listener is reserved for the signed GitHub webhook.
 
@@ -49,11 +47,13 @@ For help, use `agentplane guide PATH` as printed, or omit PATH for the index.
 - Use proxy credentials or diagnose refusals: `/egress/credentials.md`
 - Discover operations: `agentplane actions list` and `agentplane actions show GROUP/ACTION`
 - Submit and track an Action: `/actions/action_lifecycle.md`. Recover a lost reply: `/actions/recovery.md`
-- Existing worker follow-ups: prefer `agentplane notifications send SESSION_ID --body '…'`
-  when authorized. It needs no Action approval. See `/notifications/messages.md`.
+- When you start or take over a worker, run `agentplane notifications subscribe session WORKER_SESSION_ID`.
+  Verify the result separately.
+- For worker follow-ups, prefer `agentplane notifications send SESSION_ID --body '…'`
+  when authorized. No Action approval needed. See `/notifications/messages.md`.
 - Start a Session task or read Session history: `/actions/session_delegation.md`
 - Check Kubernetes access or request grants: `/actions/kubernetes.md`
-- Follow Actions or GitHub activity: `/notifications/subscriptions.md` or `/notifications/github.md`
+- Follow Sessions or Actions: `/notifications/subscriptions.md`. GitHub: `/notifications/github.md`
 - Handle a notice: `/notifications/inbox_handling.md`.
 
 Before protected calls, check `agentplane egress rules` and applicable Action policy. Use authorized

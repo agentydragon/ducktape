@@ -20,7 +20,7 @@ import (
 
 // Client shares the Dispatcher connection across provider watches and deliveries.
 type Client struct {
-	Dispatcher pb.SessionDispatcherClient
+	Dispatcher pb.SessionDispatcherServiceClient
 }
 
 // ErrDenied rejects a pending subscription without exposing the underlying

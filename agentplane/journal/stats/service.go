@@ -31,7 +31,7 @@ func newService(db *sql.DB, sessions, blocks string) *service {
  FROM pg_stat_user_tables WHERE relid = '` + blocks + `'::regclass`}
 }
 
-func (s *service) Measure(ctx context.Context, _ *pb.MeasureRequest) (*pb.JournalStats, error) {
+func (s *service) Measure(ctx context.Context, _ *pb.MeasureRequest) (*pb.MeasureResponse, error) {
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		return nil, err
@@ -48,5 +48,5 @@ func (s *service) Measure(ctx context.Context, _ *pb.MeasureRequest) (*pb.Journa
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "measure journal storage", err)
 	}
 	m.MeasuredAt = timestamppb.New(at)
-	return m, nil
+	return &pb.MeasureResponse{Stats: m}, nil
 }
