@@ -258,8 +258,8 @@ structure World where
   /-- Region-0 objects the bundle promises no code modifies, by index, each with the id of
   the promise a modification breaks (`writeObj`). -/
   sealed : List (Nat × String) := []
-  /-- Keys promised absent from the null-prototype ordinary-object root. Each
-  entry carries the promise id to report if a write would break the condition. -/
+  /-- Global absence observations for which the reference model cannot
+  follow an inherited lookup after a write to Object.prototype. -/
   absentRootKeys : List (PropertyKey × String) := []
   /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
   type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/

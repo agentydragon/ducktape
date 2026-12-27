@@ -787,6 +787,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.World.initialRead_iff_respond",
         "CoreJS.HostPromise.admits_global_replacement",
+        "CoreJS.HostPromise.admits_effectful_replacement",
         "CoreJS.HostPromise.observedBinding_after_write",
         "CoreJS.HostPromise.intrinsic_after_write",
         "CoreJS.HostPremises.satisfied_startupWorld",

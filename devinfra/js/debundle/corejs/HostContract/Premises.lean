@@ -139,9 +139,17 @@ def tag? (hostTypeof : HostIdentity → Option String) : HostWrite → Option St
   | .prim (.str _) => some "string"
   | .handle _ callable => some (if callable then "function" else "object")
 
-/-- Reference worlds own the data slots that they initialize. Only the
-evaluator hands them objects; delegated calls return through the same store.
-An unmodeled descriptor is never treated as an ordinary writable slot. -/
+/-- Build a concrete reference execution. The initialized slots belong to
+this realm; `w` supplies services and private state for everything else.
+A private step, conversation reply or getter cannot write a realm slot by
+changing that private state. It must ask the evaluator to write or re-enter
+JavaScript, or decline if those effects cannot be expressed. In particular
+this adapter cannot replay a service that independently maintains a second
+copy of the global object. See `Realm.advance` and `Realm.store`.
+
+The general theorem instead ranges over all worlds satisfying `Satisfied`.
+Such worlds can change a binding in any reply, even without re-entry
+(`HostPromise.admits_effectful_replacement`). -/
 def startupWorld (p : HostPremises) (w : World) : World :=
   { w with
     σ := Realm w.σ

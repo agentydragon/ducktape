@@ -6,6 +6,32 @@ public import CoreJS.HostContract.Promise
 
 namespace CoreJS
 
+/-- A single admitted world can replace Array by a call,
+an opaque conversation that throws, or an effectful read. Each path leads
+to the same changed binding. Admission constrains only the first read. -/
+theorem HostPromise.admits_effectful_replacement (bits : UInt64) :
+    ∃ (w : World) (next : w.σ),
+      HostPromise.Worlds [.unreplacedBinding "Array" IntrinsicName.array] w ∧
+      w.respond (.read (.binding "Array")) w.init = .ok (.inl (.identity IntrinsicName.array), w.init) ∧
+      w.respond (.call (.embedder "patch") .undef []) w.init = .ok (.ret .undef, next) ∧
+      w.respond (.message (.host (.embedder "patch") (.prim .undef) [] false)) w.init =
+        .ok (.throw (.prim .undef), next) ∧
+      w.respond (.read (.property (.embedder "other") "getter")) w.init = .ok (.inl .undef, next) ∧
+      w.respond (.read (.binding "Array")) next = .ok (.inl (.number bits), next) := by
+  let w : World := {
+    σ := Bool
+    init := false
+    step := fun _ _ _ _ => (.ret .undef, true)
+    talk := fun _ _ => (.throw (.prim .undef), true)
+    hostRef := fun
+      | .binding "Array", s => some (if s then .number bits else .identity IntrinsicName.array, s)
+      | .property (.embedder "other") "getter", _ => some (.undef, true)
+      | _, _ => none }
+  refine ⟨w, true, ?_, rfl, rfl, rfl, rfl, rfl⟩
+  intro p mem
+  obtain rfl := List.mem_singleton.mp mem
+  rfl
+
 /-- A promised reference is a direct reply. A represented property in
 the fallback store cannot stand in for this observation. -/
 theorem World.initialRead_iff_respond {w : World} {ref : HostRef} {value : HostValue} :
