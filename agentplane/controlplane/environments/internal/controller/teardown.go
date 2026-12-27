@@ -7,7 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,7 +27,7 @@ type labelled struct {
 // the launch ConfigMap go only once no such Pod or VM is left, nor its VM's VMI, so no guest still writes to the
 // state PVC. A replacement for a pinned claim is foreign even if it copied the label.
 // It returns what is still being deleted, or nil once nothing is left.
-func (r *KubernetesBackend) teardown(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
+func (r *KubernetesBackend) teardown(ctx context.Context, environment *environmentapi.Sandbox, w workload) (*unready, error) {
 	var blocked *unready
 	if w.pod != nil {
 		if err := r.deleteIfLive(ctx, w.pod); err != nil {
@@ -46,7 +46,7 @@ func (r *KubernetesBackend) teardown(ctx context.Context, sandbox *sandboxapi.Sa
 	if r.kubeVirt {
 		workloads = append(workloads, labelled{kind: "VM", list: &kubevirtv1.VirtualMachineList{}})
 	}
-	left, err := r.deleteLabelled(ctx, sandbox, workloads)
+	left, err := r.deleteLabelled(ctx, environment, workloads)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (r *KubernetesBackend) teardown(ctx context.Context, sandbox *sandboxapi.Sa
 	if w.vmi != nil {
 		return deleting("VMI", w.vmi.Name), nil
 	}
-	return r.deleteLabelled(ctx, sandbox, []labelled{
+	return r.deleteLabelled(ctx, environment, []labelled{
 		{kind: "PVC", list: &corev1.PersistentVolumeClaimList{}},
 		{kind: "ConfigMap", list: &corev1.ConfigMapList{}},
 	})
@@ -66,22 +66,22 @@ func (r *KubernetesBackend) teardown(ctx context.Context, sandbox *sandboxapi.Sa
 // deleteLabelled deletes the objects of these kinds that carry the Sandbox's UID label and returns the first still
 // present, or nil when there are none. An object another controller owns, such as a VMI or its virt-launcher Pod,
 // goes with its owner, so it is waited for, not deleted.
-func (r *KubernetesBackend) deleteLabelled(ctx context.Context, sandbox *sandboxapi.Sandbox, kinds []labelled) (*unready, error) {
+func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *environmentapi.Sandbox, kinds []labelled) (*unready, error) {
 	var blocked *unready
 	for _, kind := range kinds {
 		// Only a live list can establish that the previous stage has drained.
-		if err := r.uncached.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
+		if err := r.uncached.List(ctx, kind.list, client.InNamespace(environment.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(environment.UID)}); err != nil {
 			return nil, err
 		}
 		if err := meta.EachListItem(kind.list, func(item runtime.Object) error {
 			child := item.(client.Object)
-			if pvc, ok := child.(*corev1.PersistentVolumeClaim); ok && skipClaim(sandbox, pvc) {
+			if pvc, ok := child.(*corev1.PersistentVolumeClaim); ok && skipClaim(environment, pvc) {
 				return nil
 			}
 			if blocked == nil {
 				blocked = deleting(kind.kind, child.GetName())
 			}
-			if owner := metav1.GetControllerOf(child); owner != nil && owner.UID != sandbox.UID {
+			if owner := metav1.GetControllerOf(child); owner != nil && owner.UID != environment.UID {
 				return nil
 			}
 			return r.deleteIfLive(ctx, child)
@@ -94,7 +94,7 @@ func (r *KubernetesBackend) deleteLabelled(ctx context.Context, sandbox *sandbox
 
 // The UID precondition on Delete only protects against replacement after the list.
 // Check the durable binding too, in case the original was already gone.
-func skipClaim(sb *sandboxapi.Sandbox, pvc *corev1.PersistentVolumeClaim) bool {
+func skipClaim(sb *environmentapi.Sandbox, pvc *corev1.PersistentVolumeClaim) bool {
 	volumes := sb.Status.Volumes
 	if volumes == nil {
 		return false

@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -56,11 +56,11 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	req := reconcile.Request{NamespacedName: key}
 	policy := policyservicetesting.New(t, key.Namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "worker")
-	sb := &sandboxapi.Sandbox{
+	sb := &environmentapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Generation: 1},
-		Spec: sandboxapi.SandboxSpec{
+		Spec: environmentapi.EnvironmentSpec{
 			Template: "runner", TemplateUID: "00000000-0000-4000-8000-000000000001",
-			Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
+			Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 		},
 	}
 	recordstoretesting.Record(t, db, sb)
@@ -78,7 +78,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 			WithWriter: (&writerGate{namespace: key.Namespace, locks: db, timeout: time.Minute}).run,
 			Kube:       sandboxcontroller.NewKubernetesBackend(objects, objects, false, rows),
 			Rows:       rows, Templates: rows, Namespace: key.Namespace, Now: time.Now,
-			Claims: sandboxclaims.Disabled(), Credentials: credentials, Identities: policy.View(),
+			Claims: environmentclaims.Disabled(), Credentials: credentials, Identities: policy.View(),
 		}
 	}
 	old, next := replica("old", stores[0]), replica("next", stores[1])
@@ -88,8 +88,8 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: key.Namespace, Name: key.Name, UID: "late-pod",
 		Labels: map[string]string{
-			reference.SandboxUIDLabel:                          string(sb.UID),
-			sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef",
+			reference.SandboxUIDLabel:                              string(sb.UID),
+			environmentapi.EnvironmentRuntimeCredentialMetadataKey: "0123456789abcdef0123456789abcdef",
 		},
 	}}
 	takeOver := func() {

@@ -4,7 +4,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"google.golang.org/grpc/codes"
@@ -19,7 +19,7 @@ var errSupersededConnection = status.Error(codes.Aborted, "superseded by a newer
 type runtimeConnection struct {
 	destination runtimeDestination
 	resources   atomic.Pointer[environmentruntimepb.RuntimeResources]
-	identity    *sandboxreader.Identity
+	identity    *environmentreader.Identity
 	podUID      string
 	bootID      string
 	runtime     environmentruntimepb.EnvironmentRuntimeClient
@@ -31,7 +31,7 @@ type runtimeConnection struct {
 	endErr      error
 }
 
-func (c *runtimeConnection) matches(target *sandboxreader.Identity, incarnationUID string) bool {
+func (c *runtimeConnection) matches(target *environmentreader.Identity, incarnationUID string) bool {
 	return c.podUID == incarnationUID && proto.Equal(c.identity, target)
 }
 
@@ -89,10 +89,10 @@ func (c *connections) remove(connection *runtimeConnection, err error) {
 	connection.end(err)
 }
 
-func (c *connections) holder(sandboxUID string) (*runtimeConnection, error) {
+func (c *connections) holder(environmentUID string) (*runtimeConnection, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	connection := c.local[sandboxUID]
+	connection := c.local[environmentUID]
 	if connection == nil {
 		return nil, status.Error(codes.Unavailable, runtimeConnectionUnavailable)
 	}

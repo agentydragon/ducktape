@@ -1,12 +1,12 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
-    name = "sandboxclaims",
+    name = "environmentclaims",
     srcs = ["owner.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims",
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims",
     visibility = ["//agentplane/controlplane/environments:__subpackages__"],
     deps = [
-        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/identity/auth",
         "//agentplane/policy/client/identityclaims",
         "@io_k8s_apimachinery//pkg/types",
@@ -15,11 +15,11 @@ go_library(
 )
 
 go_test(
-    name = "sandboxclaims_test",
+    name = "environmentclaims_test",
     srcs = ["owner_test.go"],
-    embed = [":sandboxclaims"],
+    embed = [":environmentclaims"],
     deps = [
-        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/identity/auth",
         "//agentplane/policy/client/identityclaims",
         "//agentplane/policy/client/identityclaims/testing",
@@ -29,13 +29,13 @@ go_test(
 )
 
 go_test(
-    name = "sandboxclaims_database_test",
+    name = "environmentclaims_database_test",
     size = "medium",
     srcs = ["owner_database_test.go"],
-    embed = [":sandboxclaims"],
+    embed = [":environmentclaims"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/controlplane/environments/sandboxapi",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/api:policy_service_go_proto",

@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 )
 
 type runtimeAssignmentColumns sqlcdb.ReadEnvironmentsRow
@@ -22,7 +22,7 @@ func optionalText(x *string) string {
 	return ""
 }
 
-func (c runtimeAssignmentColumns) value() (*sandboxapi.RuntimeAssignment, error) {
+func (c runtimeAssignmentColumns) value() (*environmentapi.RuntimeAssignment, error) {
 	if !c.Generation.Valid {
 		return nil, nil
 	}
@@ -33,7 +33,7 @@ func (c runtimeAssignmentColumns) value() (*sandboxapi.RuntimeAssignment, error)
 	if !ok {
 		return nil, fmt.Errorf("typed Runtime assignment has unknown admission %q", *c.Admission)
 	}
-	assignment := &sandboxapi.RuntimeAssignment{
+	assignment := &environmentapi.RuntimeAssignment{
 		Generation:      c.Generation.Int64,
 		IncarnationUID:  optionalText(c.IncarnationUID),
 		Host:            optionalText(c.Host),
@@ -46,7 +46,7 @@ func (c runtimeAssignmentColumns) value() (*sandboxapi.RuntimeAssignment, error)
 }
 
 // normalizeRuntimeAssignment applies the legacy fixed-port default and the durable withdrawal shape.
-func normalizeRuntimeAssignment(assignment *sandboxapi.RuntimeAssignment) (*sandboxapi.RuntimeAssignment, error) {
+func normalizeRuntimeAssignment(assignment *environmentapi.RuntimeAssignment) (*environmentapi.RuntimeAssignment, error) {
 	if assignment == nil {
 		return nil, nil
 	}
@@ -69,7 +69,7 @@ func normalizeRuntimeAssignment(assignment *sandboxapi.RuntimeAssignment) (*sand
 		copy.AcceptedBootID = ""
 	} else {
 		if copy.Port == 0 {
-			copy.Port = sandboxapi.EnvironmentRuntimeServicePort
+			copy.Port = environmentapi.EnvironmentRuntimeServicePort
 		}
 		if copy.Port < 1 || copy.Port > 65535 {
 			return nil, fmt.Errorf("Runtime assignment port %d is outside the TCP port range", copy.Port)
@@ -78,7 +78,7 @@ func normalizeRuntimeAssignment(assignment *sandboxapi.RuntimeAssignment) (*sand
 	return &copy, nil
 }
 
-func runtimeAssignmentsEqual(a, b *sandboxapi.RuntimeAssignment) (bool, error) {
+func runtimeAssignmentsEqual(a, b *environmentapi.RuntimeAssignment) (bool, error) {
 	first, err := normalizeRuntimeAssignment(a)
 	if err != nil {
 		return false, err
@@ -93,7 +93,7 @@ func runtimeAssignmentsEqual(a, b *sandboxapi.RuntimeAssignment) (bool, error) {
 	return *first == *second, nil
 }
 
-func (s *Store) syncRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, current, next *sandboxapi.Sandbox) error {
+func (s *Store) syncRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, current, next *environmentapi.Sandbox) error {
 	stored := current.Status.RuntimeAssignment
 	desired := next.Status.RuntimeAssignment
 	if desired == nil && stored != nil {
@@ -103,7 +103,7 @@ func (s *Store) syncRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, cu
 			if stored.Generation == int64(^uint64(0)>>1) {
 				return errors.New("Runtime assignment generation cannot advance after withdrawal")
 			}
-			desired = &sandboxapi.RuntimeAssignment{Generation: stored.Generation + 1}
+			desired = &environmentapi.RuntimeAssignment{Generation: stored.Generation + 1}
 		}
 	}
 	if desired == nil {

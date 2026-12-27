@@ -10,7 +10,7 @@ import (
 
 type EnvironmentTemplateSpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
-	ForProvider              templatespec.SandboxTemplateSpec `json:"forProvider"`
+	ForProvider              templatespec.EnvironmentTemplateSpec `json:"forProvider"`
 }
 
 type EnvironmentTemplateStatus struct {

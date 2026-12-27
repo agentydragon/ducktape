@@ -3,14 +3,14 @@ package sandboxcontroller
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	corev1 "k8s.io/api/core/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 )
 
 func TestReplacementRequiresStorageCheck(t *testing.T) {
 	t.Parallel()
-	sb := &sandboxapi.Sandbox{}
+	sb := &environmentapi.Sandbox{}
 	uid := "sealed"
 	sb.Status.QuiescedIncarnation = &uid
 	pod := &corev1.Pod{}
@@ -31,7 +31,7 @@ func TestReplacementRequiresStorageCheck(t *testing.T) {
 
 func TestPodTransitionWaitsForVMIAndPreservesDisks(t *testing.T) {
 	t.Parallel()
-	sb := &sandboxapi.Sandbox{}
+	sb := &environmentapi.Sandbox{}
 	w := workload{vm: &kubevirtv1.VirtualMachine{Spec: *testVMTemplate("guest").Spec.VM}, vmi: &kubevirtv1.VirtualMachineInstance{}}
 	if got := decideWorkload(sb, w, true, nil, nil, true); got.action != keepWorkload || got.checkWorkspace {
 		t.Fatalf("stopping VMI must finish first: %+v", got)

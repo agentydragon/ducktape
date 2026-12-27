@@ -2,12 +2,12 @@
 package reference
 
 const (
-	SandboxKind    = "Sandbox"
-	SandboxGroup   = "agentplane.allegedly.works"
-	SandboxVersion = "v1alpha1"
+	SandboxKind        = "Sandbox"
+	EnvironmentGroup   = "agentplane.allegedly.works"
+	EnvironmentVersion = "v1alpha1"
 
-	// SandboxAPIVersion identifies the owner in existing workload registrations and launcher grants.
-	SandboxAPIVersion = SandboxGroup + "/" + SandboxVersion
+	// EnvironmentAPIVersion identifies the owner in existing workload registrations and launcher grants.
+	EnvironmentAPIVersion = EnvironmentGroup + "/" + EnvironmentVersion
 
 	// SandboxLabel and SandboxUIDLabel attach a Kubernetes object to its Environment.
 	SandboxLabel    = "agentplane.allegedly.works/sandbox"

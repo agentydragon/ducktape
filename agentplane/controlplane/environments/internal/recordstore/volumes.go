@@ -8,7 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
@@ -163,7 +163,7 @@ func (s *Store) VolumeIDs(ctx context.Context, after uuid.UUID, limit int) ([]uu
 
 // attachVolumes runs in the Sandbox insert transaction. Its row owns both
 // reservations until teardown removes it, including while suspended.
-func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *sandboxapi.Sandbox, defaults bool) error {
+func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *environmentapi.Sandbox, defaults bool) error {
 	if !defaults && sb.Spec.HarnessStoreUID == "" && sb.Spec.WorkspaceVolumeUID == "" {
 		return nil
 	}
@@ -220,14 +220,14 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *sandboxapi.Sandbo
 		*target = id.String()
 		return err
 	}
-	bindings := &sandboxapi.SandboxVolumes{}
+	bindings := &environmentapi.EnvironmentVolumes{}
 	if raw := sb.Spec.HarnessStoreUID; raw != "" {
 		layout := tmpl.Spec.StateVolume.Layout
 		pin, err := reserve(raw, HarnessStore, layout)
 		if err != nil {
 			return err
 		}
-		bindings.State = &sandboxapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: layout}
+		bindings.State = &environmentapi.StateBinding{Name: pin.Name, UID: pin.UID, Layout: layout}
 	} else if defaults {
 		state := tmpl.Spec.StateVolume
 		if err := allocate(&sb.Spec.HarnessStoreUID, HarnessStore, state.Layout, state.Claim); err != nil {
@@ -243,7 +243,7 @@ func attachVolumes(ctx context.Context, q *sqlcdb.Queries, sb *sandboxapi.Sandbo
 		if err != nil {
 			return err
 		}
-		bindings.Workspace = &sandboxapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: w.Layout}
+		bindings.Workspace = &environmentapi.WorkspaceBinding{Name: pin.Name, UID: pin.UID, Layout: w.Layout}
 	} else if w := tmpl.Spec.WorkspaceVolume; defaults && w != nil {
 		if err := allocate(&sb.Spec.WorkspaceVolumeUID, Workspace, w.Layout, w.Claim); err != nil {
 			return err

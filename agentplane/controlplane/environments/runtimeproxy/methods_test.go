@@ -11,7 +11,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -41,7 +41,7 @@ func bearing(t *testing.T, token string) context.Context {
 }
 
 func TestEveryRPCRefusesLegacyBearerCallers(t *testing.T) {
-	f := newSandboxFixture(t)
+	f := newEnvironmentFixture(t)
 	g := f.newServer(t)
 	methods := serverMethods(t, g)
 	connection := serveServer(t, g, registerStandIns)
@@ -65,11 +65,11 @@ func TestEveryRPCRefusesLegacyBearerCallers(t *testing.T) {
 }
 
 func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.T) {
-	f := newSandboxFixture(t)
-	sandbox := f.sandbox.DeepCopy()
-	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	sandbox.Status.Incarnation = nil
-	if err := f.rows.WriteStatus(t.Context(), sandbox); err != nil {
+	f := newEnvironmentFixture(t)
+	environment := f.environment.DeepCopy()
+	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	environment.Status.Incarnation = nil
+	if err := f.rows.WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
 	g := f.newServer(t)
@@ -79,7 +79,7 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 	stream, err := executorpb.NewExecutorClient(connection).OpenSession(bearing(t, ""), &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
 			Destination: &identitypb.SandboxDestination{
-				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.sandbox.Name, Uid: string(f.sandbox.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.sandbox.Name},
+				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.environment.Name, Uid: string(f.environment.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.environment.Name},
 			},
 			ExpectedIncarnationUid: string(f.pod.UID), SessionId: "sampler-session",
 		},
@@ -98,17 +98,17 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 }
 
 func TestCheckpointedLauncherWithIncarnationRoutesAsSuspended(t *testing.T) {
-	sandbox := &sandboxapi.Sandbox{}
-	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	sandbox.Status.StopStage = observedstate.StopStageStopped
-	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "launcher", UID: "pod-uid"}
-	if phase := sandboxPhase(sandbox); phase != modeSuspended {
+	environment := &environmentapi.Sandbox{}
+	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	environment.Status.StopStage = observedstate.StopStageStopped
+	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "launcher", UID: "pod-uid"}
+	if phase := environmentPhase(environment); phase != modeSuspended {
 		t.Fatalf("checkpointed launcher phase = %s, want Suspended", phase)
 	}
 }
 
 func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
-	f := newSandboxFixture(t)
+	f := newEnvironmentFixture(t)
 	g := f.newServer(t)
 	g.config.RuntimeReaders = []string{peertls.AppURI, peertls.GitHubObserverURI}
 	g.config.ControllerServices = []string{peertls.SandboxControllerURI}
@@ -150,7 +150,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 }
 
 func TestEmptyServiceGrantsAdmitNobody(t *testing.T) {
-	f := newSandboxFixture(t)
+	f := newEnvironmentFixture(t)
 	g := f.newServer(t)
 	g.config.RuntimeReaders = nil
 	g.config.ControllerServices = nil

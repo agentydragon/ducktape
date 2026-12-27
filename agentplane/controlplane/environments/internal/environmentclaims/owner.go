@@ -1,11 +1,11 @@
-// Package sandboxclaims is the Sandbox Controller's side of the Identity delete rule: a Sandbox claims the Identity
+// Package environmentclaims is the Sandbox Controller's side of the Identity delete rule: a Sandbox claims the Identity
 // incarnation its `spec.identity` names for as long as it names it, so PolicyService refuses to delete the Identity
 // meanwhile (agentplane/policy/SPEC.md, "Identity claims").
 //
 // The claim key is the Sandbox's own `namespace/name/uid`, plus the binding ID after a rebind. The UID does not exist before the Sandbox does, so a create
 // registers right after the Sandbox is created and deletes it again if that fails; every other bind registers before
 // the object is written.
-package sandboxclaims
+package environmentclaims
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"golang.org/x/sync/semaphore"
@@ -44,9 +44,9 @@ type Owner struct {
 
 // Binding is one Sandbox's claim on the Identity it names.
 type Binding struct {
-	Sandbox  types.NamespacedName
-	Key      string
-	Identity auth.Identity
+	Environment types.NamespacedName
+	Key         string
+	Identity    auth.Identity
 }
 
 // New returns an Owner that claims through claims. requestTimeout bounds each PolicyService call and a whole sync;
@@ -68,9 +68,9 @@ func (o *Owner) Enabled() bool { return o.claims != nil }
 func (o *Owner) SyncInterval() time.Duration { return o.interval }
 
 // Key is the claim key of one Sandbox incarnation.
-func Key(sandbox *sandboxapi.Sandbox) string {
-	key := fmt.Sprintf("%s/%s/%s", sandbox.Namespace, sandbox.Name, sandbox.UID)
-	if ref := sandbox.Spec.Identity; ref != nil && ref.ClaimID != "" {
+func Key(environment *environmentapi.Sandbox) string {
+	key := fmt.Sprintf("%s/%s/%s", environment.Namespace, environment.Name, environment.UID)
+	if ref := environment.Spec.Identity; ref != nil && ref.ClaimID != "" {
 		return key + "/" + ref.ClaimID
 	}
 	return key
@@ -105,12 +105,12 @@ func (o *Owner) Release(ctx context.Context, identityUID, key string) error {
 // Hold makes the claim of an existing Sandbox the one on identity, which the Identity view says is what it names. It
 // registers when the Sandbox is not already held on it and then releases the claim it held before, so a failed
 // release is retried by the next call.
-func (o *Owner) Hold(ctx context.Context, sandbox *sandboxapi.Sandbox, identity auth.Identity) error {
+func (o *Owner) Hold(ctx context.Context, environment *environmentapi.Sandbox, identity auth.Identity) error {
 	if !o.Enabled() {
 		return nil
 	}
-	name := types.NamespacedName{Namespace: sandbox.Namespace, Name: sandbox.Name}
-	want := Binding{Sandbox: name, Key: Key(sandbox), Identity: identity}
+	name := types.NamespacedName{Namespace: environment.Namespace, Name: environment.Name}
+	want := Binding{Environment: name, Key: Key(environment), Identity: identity}
 	o.mu.Lock()
 	previous, ok := o.held[name]
 	o.mu.Unlock()
@@ -181,7 +181,7 @@ func (o *Owner) Sync(ctx context.Context, list func(ctx context.Context) ([]Bind
 	}
 	held := make(map[types.NamespacedName]Binding, len(sent))
 	for _, binding := range sent {
-		held[binding.Sandbox] = binding
+		held[binding.Environment] = binding
 	}
 	for _, claim := range gone {
 		slog.WarnContext(ctx, "claim sync: the Identity a Sandbox names died meanwhile", "key", claim.Key, "identity", claim.Identity.Name, "uid", claim.Identity.UID)

@@ -147,7 +147,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 		if owner.GetController() {
 			return nil, status.Error(codes.Aborted, "PolicyBinding is owned by the Sandbox controller")
 		}
-		if owner.GetApiVersion() != reference.SandboxAPIVersion || (target.Name != "" && owner.GetName() != target.Name) || owner.GetUid() != target.Uid {
+		if owner.GetApiVersion() != reference.EnvironmentAPIVersion || (target.Name != "" && owner.GetName() != target.Name) || owner.GetUid() != target.Uid {
 			return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
 		}
 		target.Name = owner.GetName()
@@ -173,7 +173,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 }
 
 func validEnvironmentName(name string) error {
-	if !reference.IsValidSandboxName(name) {
+	if !reference.IsValidEnvironmentName(name) {
 		return status.Error(codes.InvalidArgument, "invalid Sandbox name")
 	}
 	return nil

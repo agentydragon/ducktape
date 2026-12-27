@@ -13,7 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -133,17 +133,17 @@ func (s *Store) Close() error {
 }
 
 // Get returns the recorded Sandbox with this name, or ErrNotFound.
-func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi.Sandbox, error) {
+func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*environmentapi.Sandbox, error) {
 	return readEnvironment(ctx, s.queries, name)
 }
 
-func readEnvironment(ctx context.Context, q *sqlcdb.Queries, name types.NamespacedName) (*sandboxapi.Sandbox, error) {
+func readEnvironment(ctx context.Context, q *sqlcdb.Queries, name types.NamespacedName) (*environmentapi.Sandbox, error) {
 	return readOne(ctx, q, sqlcdb.ReadEnvironmentsParams{Namespace: name.Namespace, ExactName: &name.Name})
 }
 
 // GetByUID resolves an exact incarnation in one snapshot. Alternate UUID spellings
 // do not match the canonical UID exposed by the service.
-func (s *Store) GetByUID(ctx context.Context, namespace, uid string) (*sandboxapi.Sandbox, error) {
+func (s *Store) GetByUID(ctx context.Context, namespace, uid string) (*environmentapi.Sandbox, error) {
 	id, err := uuid.Parse(uid)
 	if err != nil || id.String() != uid {
 		return nil, ErrNotFound
@@ -151,7 +151,7 @@ func (s *Store) GetByUID(ctx context.Context, namespace, uid string) (*sandboxap
 	return readOne(ctx, s.queries, sqlcdb.ReadEnvironmentsParams{Namespace: namespace, ExactUID: &id})
 }
 
-func readOne(ctx context.Context, q *sqlcdb.Queries, params sqlcdb.ReadEnvironmentsParams) (*sandboxapi.Sandbox, error) {
+func readOne(ctx context.Context, q *sqlcdb.Queries, params sqlcdb.ReadEnvironmentsParams) (*environmentapi.Sandbox, error) {
 	rows, err := q.ReadEnvironments(ctx, params)
 	if err != nil {
 		return nil, err
@@ -162,21 +162,21 @@ func readOne(ctx context.Context, q *sqlcdb.Queries, params sqlcdb.ReadEnvironme
 	return decodeRow(rows[0])
 }
 
-func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
-	sandbox, err := typedSandbox(row)
+func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Sandbox, error) {
+	environment, err := typedEnvironment(row)
 	if err != nil {
 		return nil, err
 	}
-	sandbox.Status.RuntimeAssignment, err = runtimeAssignmentColumns(row).value()
+	environment.Status.RuntimeAssignment, err = runtimeAssignmentColumns(row).value()
 	if err != nil {
 		return nil, err
 	}
-	return sandbox, nil
+	return environment, nil
 }
 
 // ListPage returns the namespace's recorded Sandboxes in name order: after the name after, at most limit of them when
 // limit is positive. next names the last one returned when more follow.
-func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int64) (items []sandboxapi.Sandbox, next string, err error) {
+func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int64) (items []environmentapi.Sandbox, next string, err error) {
 	if namespace == "" {
 		return nil, "", errors.New("recorded Sandboxes are listed per namespace")
 	}
@@ -189,11 +189,11 @@ func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int
 		return nil, "", err
 	}
 	for _, row := range rows {
-		sandbox, err := decodeRow(row)
+		environment, err := decodeRow(row)
 		if err != nil {
 			return nil, "", err
 		}
-		items = append(items, *sandbox)
+		items = append(items, *environment)
 	}
 	if limit > 0 && int64(len(items)) > limit {
 		items = items[:limit]
@@ -205,16 +205,16 @@ func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int
 func key(namespace, name string) string { return namespace + "/" + name }
 
 // record normalizes the values for equality checks, excluding separately compared fields.
-func record(sandbox *sandboxapi.Sandbox) ([]byte, error) {
-	stored := sandbox.DeepCopy()
+func record(environment *environmentapi.Sandbox) ([]byte, error) {
+	stored := environment.DeepCopy()
 	stored.ResourceVersion = ""
 	stored.ManagedFields = nil
 	stored.Status.RuntimeAssignment = nil
-	stored.SetGroupVersionKind(sandboxapi.GroupVersion.WithKind(reference.SandboxKind))
+	stored.SetGroupVersionKind(environmentapi.GroupVersion.WithKind(reference.SandboxKind))
 	return json.Marshal(stored)
 }
 
-// TrySandboxLock serializes control-plane writes to one Sandbox for the transaction.
-func TrySandboxLock(ctx context.Context, tx *sql.Tx, namespace, name string) (bool, error) {
+// TryEnvironmentLock serializes control-plane writes to one Sandbox for the transaction.
+func TryEnvironmentLock(ctx context.Context, tx *sql.Tx, namespace, name string) (bool, error) {
 	return sqlcdb.New(tx).TrySandboxLock(ctx, WriterKey(namespace, name))
 }

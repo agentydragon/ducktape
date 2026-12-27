@@ -15,11 +15,11 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"google.golang.org/grpc/codes"
@@ -36,9 +36,9 @@ import (
 type Access struct {
 	namespace  string
 	identities auth.IdentityUIDReader
-	claims     *sandboxclaims.Owner
+	claims     *environmentclaims.Owner
 	records    Records
-	reader     *sandboxreader.Reader
+	reader     *environmentreader.Reader
 	actor      Actor
 	// minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 	minimumIdleSuspend time.Duration
@@ -46,12 +46,12 @@ type Access struct {
 
 // Records reads and writes the Sandboxes, as recordstore.Records does.
 type Records interface {
-	sandboxreader.Records
+	environmentreader.Records
 	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
-	WriteBinding(context.Context, *sandboxapi.Sandbox, func(context.Context) error) error
-	CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error
-	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
-	RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox) error
+	WriteBinding(context.Context, *environmentapi.Sandbox, func(context.Context) error) error
+	CreateWithReceipt(ctx context.Context, environment *environmentapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error
+	WriteSpec(ctx context.Context, environment *environmentapi.Sandbox, change func(*environmentapi.EnvironmentSpec)) error
+	RequestDeletion(ctx context.Context, environment *environmentapi.Sandbox) error
 }
 
 // Actor is the service principal whose idempotent creation receipt is recorded.
@@ -61,7 +61,7 @@ type Actor struct{ ServiceSPIFFEID string }
 // templates; identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
 // the Sandboxes it binds; minimumIdleSuspend is the shortest idle suspend duration a caller may set.
 func New(
-	namespace string, records Records, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor,
+	namespace string, records Records, identities auth.IdentityUIDReader, claims *environmentclaims.Owner, actor Actor,
 	minimumIdleSuspend time.Duration,
 ) (*Access, error) {
 	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" || minimumIdleSuspend <= 0 {
@@ -70,7 +70,7 @@ func New(
 	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
 		return nil, err
 	}
-	reader, err := sandboxreader.New(namespace, records, identities)
+	reader, err := environmentreader.New(namespace, records, identities)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +95,7 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	// Old callers may still send retired launch settings. Recover an exact
 	// receipt above, but never acknowledge a new launch we cannot perform.
 	if len(request.ProtoReflect().GetUnknown()) != 0 {
-		return nil, &InvalidSandboxError{Reason: "unsupported Environment creation fields"}
+		return nil, &InvalidEnvironmentError{Reason: "unsupported Environment creation fields"}
 	}
 
 	// A retry can recover the recorded result even after the Identity is gone.
@@ -109,9 +109,9 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		return nil, err
 	}
 	if expected := request.GetActingIdentityUid(); expected != identity.UID {
-		return nil, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
+		return nil, &InvalidEnvironmentError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
 	}
-	resource := sandboxForCreate(request, a.namespace, identity)
+	resource := environmentForCreate(request, a.namespace, identity)
 	if err := a.records.CreateWithReceipt(ctx, resource, a.actor.ServiceSPIFFEID, request); err != nil {
 		existing, retryErr := a.retry(ctx, request)
 		if retryErr != nil {
@@ -124,7 +124,7 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	}
 	// The claim key holds the UID the create just assigned, so this is the earliest the claim can be made. The
 	// controller starts nothing until it holds the claim, and a Sandbox whose claim fails is deleted again.
-	if err := a.claims.Register(ctx, identity, sandboxclaims.Key(resource)); err != nil {
+	if err := a.claims.Register(ctx, identity, environmentclaims.Key(resource)); err != nil {
 		if deleteErr := a.deleteUnclaimed(ctx, resource); deleteErr != nil {
 			slog.ErrorContext(ctx, "delete the Sandbox whose Identity claim failed", "sandbox", resource.Name, "error", deleteErr)
 		}
@@ -136,21 +136,21 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 // Suspend requests that the exact current Sandbox stop. It does not wait for controller status.
 func (a *Access) Suspend(ctx context.Context, name, uid string) error {
 	if uid == "" {
-		return &InvalidSandboxError{Reason: "Sandbox UID is required"}
+		return &InvalidEnvironmentError{Reason: "Sandbox UID is required"}
 	}
 	return a.setStopped(ctx, name, uid)
 }
 
 // updateUnlessDeleting rechecks the UID and deletion state on each conflict retry.
 // A suspended Sandbox is still eligible for updates.
-func (a *Access) updateUnlessDeleting(ctx context.Context, name, uid string, update func(*sandboxapi.Sandbox) error) error {
+func (a *Access) updateUnlessDeleting(ctx context.Context, name, uid string, update func(*environmentapi.Sandbox) error) error {
 	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
 			return err
 		}
 		if resource.DeletionTimestamp != nil {
-			return &SandboxTearingDownError{Name: name}
+			return &EnvironmentTearingDownError{Name: name}
 		}
 		return update(resource)
 	})
@@ -158,11 +158,11 @@ func (a *Access) updateUnlessDeleting(ctx context.Context, name, uid string, upd
 
 // SetWakeOnSend changes the durable wake policy on the UID selected by the caller.
 func (a *Access) SetWakeOnSend(ctx context.Context, name, uid string, wakeOnSend bool) error {
-	return a.updateUnlessDeleting(ctx, name, uid, func(resource *sandboxapi.Sandbox) error {
+	return a.updateUnlessDeleting(ctx, name, uid, func(resource *environmentapi.Sandbox) error {
 		if resource.Spec.WakeOnSend == wakeOnSend {
 			return nil
 		}
-		return a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.WakeOnSend = wakeOnSend })
+		return a.records.WriteSpec(ctx, resource, func(spec *environmentapi.EnvironmentSpec) { spec.WakeOnSend = wakeOnSend })
 	})
 }
 
@@ -176,11 +176,11 @@ func (a *Access) SetIdleSuspendAfter(ctx context.Context, name, uid string, valu
 		}
 		duration = &metav1.Duration{Duration: value.AsDuration()}
 	}
-	return a.updateUnlessDeleting(ctx, name, uid, func(resource *sandboxapi.Sandbox) error {
+	return a.updateUnlessDeleting(ctx, name, uid, func(resource *environmentapi.Sandbox) error {
 		if sameDuration(resource.Spec.IdleSuspendAfter, duration) {
 			return nil
 		}
-		return a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.IdleSuspendAfter = duration })
+		return a.records.WriteSpec(ctx, resource, func(spec *environmentapi.EnvironmentSpec) { spec.IdleSuspendAfter = duration })
 	})
 }
 
@@ -200,7 +200,7 @@ func (a *Access) WaitForIdentityName(ctx context.Context, uid string) (string, e
 		return "", ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "", &InvalidSandboxError{Reason: "unknown identity UID"}
+		return "", &InvalidEnvironmentError{Reason: "unknown identity UID"}
 	}
 	if err != nil {
 		return "", err
@@ -219,7 +219,7 @@ func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.
 		return nil, fmt.Errorf("read Identity %s: %w", name, err)
 	}
 	if !found || uid == "" {
-		return nil, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s is unavailable", name)}
+		return nil, &InvalidEnvironmentError{Reason: fmt.Sprintf("Identity %s is unavailable", name)}
 	}
 	return &identitypb.Identity{Name: name, Uid: uid}, nil
 }
@@ -229,16 +229,16 @@ func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.
 // former Identity is released once the write has committed.
 func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *identitypb.Identity) error {
 	if expected != nil && (expected.GetName() == "" || expected.GetUid() == "") {
-		return &InvalidSandboxError{Reason: "the exact Identity name and UID are required"}
+		return &InvalidEnvironmentError{Reason: "the exact Identity name and UID are required"}
 	}
-	return a.updateUnlessDeleting(ctx, name, uid, func(resource *sandboxapi.Sandbox) error {
+	return a.updateUnlessDeleting(ctx, name, uid, func(resource *environmentapi.Sandbox) error {
 		if expected != nil {
 			current, err := a.ResolveIdentity(ctx, expected.GetName())
 			if err != nil {
 				return err
 			}
 			if current.GetUid() != expected.GetUid() {
-				return &SandboxConflictError{Name: "Identity changed; refresh and try again"}
+				return &EnvironmentConflictError{Name: "Identity changed; refresh and try again"}
 			}
 		}
 		if expected == nil {
@@ -246,11 +246,11 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 				return nil
 			}
 			if !stopped(resource) {
-				return &SandboxNotStoppedError{Name: name}
+				return &EnvironmentNotStoppedError{Name: name}
 			}
 			// The write overwrites resource with the stored record, so the former claim is captured first.
 			former := resource.DeepCopy()
-			if err := a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Identity = nil }); err != nil {
+			if err := a.records.WriteSpec(ctx, resource, func(spec *environmentapi.EnvironmentSpec) { spec.Identity = nil }); err != nil {
 				return err
 			}
 			a.releaseFormer(ctx, former, "")
@@ -260,15 +260,15 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 			return nil
 		}
 		if !stopped(resource) {
-			return &SandboxNotStoppedError{Name: name}
+			return &EnvironmentNotStoppedError{Name: name}
 		}
 		former := resource.DeepCopy()
 		// Never reuse a claim when rebinding A -> B -> A. An earlier
 		// release can arrive after both writes have committed.
-		bound := &sandboxapi.IdentityRef{Name: expected.GetName(), UID: expected.GetUid(), ClaimID: rand.Text()}
+		bound := &environmentapi.IdentityRef{Name: expected.GetName(), UID: expected.GetUid(), ClaimID: rand.Text()}
 		resource.Spec.Identity = bound
 		if err := a.records.WriteBinding(ctx, resource, func(ctx context.Context) error {
-			if err := a.claims.Register(ctx, auth.Identity{Name: bound.Name, UID: bound.UID}, sandboxclaims.Key(resource)); err != nil {
+			if err := a.claims.Register(ctx, auth.Identity{Name: bound.Name, UID: bound.UID}, environmentclaims.Key(resource)); err != nil {
 				return claimError(bound.Name, err)
 			}
 			return nil
@@ -284,7 +284,7 @@ func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *id
 // releaseFormer releases the claim on the Identity the Sandbox named before a committed change. The change stays
 // committed when this fails: the next sync (or the controller's next reconcile) drops the stray claim, which only
 // delays an Identity delete.
-func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox, newUID string) {
+func (a *Access) releaseFormer(ctx context.Context, before *environmentapi.Sandbox, newUID string) {
 	ref := before.Spec.Identity
 	if ref == nil {
 		return
@@ -295,7 +295,7 @@ func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox, 
 		// removes any claim it left behind; this authoring path never recovers one by name.
 		return
 	}
-	err := a.claims.Release(ctx, uid, sandboxclaims.Key(before))
+	err := a.claims.Release(ctx, uid, environmentclaims.Key(before))
 	if err != nil {
 		slog.WarnContext(ctx, "release the claim on the former Identity; the next sync repairs it", "sandbox", before.Name, "error", err)
 	}
@@ -304,23 +304,23 @@ func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox, 
 // claimError says why a bind was refused: the Identity died, or its claim could not be made.
 func claimError(identity string, err error) error {
 	if errors.Is(err, identityclaims.ErrIdentityGone) {
-		return &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", identity)}
+		return &InvalidEnvironmentError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", identity)}
 	}
 	return fmt.Errorf("claim Identity %s: %w", identity, err)
 }
 
 // stopped is whether nothing runs as the Sandbox, as the controller last reported: it never reported, or the
 // workload stopped.
-func stopped(resource *sandboxapi.Sandbox) bool {
+func stopped(resource *environmentapi.Sandbox) bool {
 	return (resource.Status.OperatingMode == "" || resource.Status.StopStage == observedstate.StopStageStopped)
 }
 
 // deleteUnclaimed deletes a Sandbox just created whose Identity claim failed, as the controller may have changed it
 // since.
-func (a *Access) deleteUnclaimed(ctx context.Context, resource *sandboxapi.Sandbox) error {
+func (a *Access) deleteUnclaimed(ctx context.Context, resource *environmentapi.Sandbox) error {
 	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		current, err := a.incarnation(ctx, resource.Name, string(resource.UID))
-		var missing *SandboxNotFoundError
+		var missing *EnvironmentNotFoundError
 		if errors.As(err, &missing) {
 			return nil
 		}
@@ -339,7 +339,7 @@ func (a *Access) deleteUnclaimed(ctx context.Context, resource *sandboxapi.Sandb
 // requests against a Sandbox already deleting are idempotent.
 func (a *Access) Delete(ctx context.Context, name, uid string) error {
 	if uid == "" {
-		return &InvalidSandboxError{Reason: "Sandbox UID is required"}
+		return &InvalidEnvironmentError{Reason: "Sandbox UID is required"}
 	}
 	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
@@ -351,33 +351,33 @@ func (a *Access) Delete(ctx context.Context, name, uid string) error {
 }
 
 func (a *Access) setStopped(ctx context.Context, name, uid string) error {
-	return a.updateUnlessDeleting(ctx, name, uid, func(resource *sandboxapi.Sandbox) error {
+	return a.updateUnlessDeleting(ctx, name, uid, func(resource *environmentapi.Sandbox) error {
 		if !resource.Spec.Running {
 			return nil
 		}
-		return a.records.WriteSpec(ctx, resource, func(spec *sandboxapi.SandboxSpec) { spec.Running = false })
+		return a.records.WriteSpec(ctx, resource, func(spec *environmentapi.EnvironmentSpec) { spec.Running = false })
 	})
 }
 
-func (a *Access) beginTeardown(ctx context.Context, resource *sandboxapi.Sandbox, name, uid string) error {
+func (a *Access) beginTeardown(ctx context.Context, resource *environmentapi.Sandbox, name, uid string) error {
 	if resource.UID != types.UID(uid) {
-		return &SandboxNotFoundError{Name: name}
+		return &EnvironmentNotFoundError{Name: name}
 	}
 	if resource.DeletionTimestamp != nil {
 		return nil
 	}
 	switch resource.Status.OperatingMode {
-	case sandboxapi.OperatingModeRunning:
-		return &SandboxRunningError{Name: name}
-	case sandboxapi.OperatingModeSuspended:
+	case environmentapi.OperatingModeRunning:
+		return &EnvironmentRunningError{Name: name}
+	case environmentapi.OperatingModeSuspended:
 		// A concurrent wake can win the version check and leave the old
 		// suspended status visible on our retry.
 		if resource.Spec.Running && !resource.IdleAtCurrentGeneration() {
-			return &SandboxRunningError{Name: name}
+			return &EnvironmentRunningError{Name: name}
 		}
 		return a.records.RequestDeletion(ctx, resource)
 	default:
-		return &SandboxModeUnknownError{Name: name}
+		return &EnvironmentModeUnknownError{Name: name}
 	}
 }
 
@@ -389,76 +389,76 @@ func (a *Access) requireIdentity(ctx context.Context, name string) (auth.Identit
 		return auth.Identity{}, fmt.Errorf("read Identity: %w", err)
 	}
 	if !found || uid == "" {
-		return auth.Identity{}, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", name)}
+		return auth.Identity{}, &InvalidEnvironmentError{Reason: fmt.Sprintf("Identity %s does not exist or is being deleted", name)}
 	}
 	return auth.Identity{Name: name, UID: uid}, nil
 }
 
 // retry returns the Sandbox an earlier identical create by this caller made, nil when the name is free, and a
 // conflict when the name is taken by anything else.
-func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*sandboxapi.Sandbox, error) {
+func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentapi.Sandbox, error) {
 	name := request.GetName()
 	resource, err := a.read(ctx, name)
 	if err != nil {
-		var missing *SandboxNotFoundError
+		var missing *EnvironmentNotFoundError
 		if errors.As(err, &missing) {
 			return nil, nil
 		}
 		return nil, err
 	}
 	if resource.DeletionTimestamp != nil {
-		return nil, &SandboxConflictError{Name: name}
+		return nil, &EnvironmentConflictError{Name: name}
 	}
 	matches, err := a.records.MatchesCreation(ctx, string(resource.UID), a.actor.ServiceSPIFFEID, request)
 	if err != nil {
 		return nil, err
 	}
 	if !matches {
-		return nil, &SandboxConflictError{Name: name}
+		return nil, &EnvironmentConflictError{Name: name}
 	}
 	return resource, nil
 }
 
-func (a *Access) incarnation(ctx context.Context, name, uid string) (*sandboxapi.Sandbox, error) {
+func (a *Access) incarnation(ctx context.Context, name, uid string) (*environmentapi.Sandbox, error) {
 	resource, err := a.read(ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	if string(resource.UID) != uid {
-		return nil, &SandboxNotFoundError{Name: name}
+		return nil, &EnvironmentNotFoundError{Name: name}
 	}
 	return resource, nil
 }
 
-func (a *Access) read(ctx context.Context, name string) (*sandboxapi.Sandbox, error) {
+func (a *Access) read(ctx context.Context, name string) (*environmentapi.Sandbox, error) {
 	view, err := a.reader.Get(ctx, name)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return nil, &SandboxNotFoundError{Name: name}
+			return nil, &EnvironmentNotFoundError{Name: name}
 		}
 		return nil, err
 	}
 	return view.Resource, nil
 }
 
-func sandboxForCreate(
+func environmentForCreate(
 	request *environmentpb.CreateEnvironmentRequest,
 	namespace string,
 	identity auth.Identity,
-) *sandboxapi.Sandbox {
+) *environmentapi.Sandbox {
 	labels := map[string]string{}
 	if request.Preset != nil {
 		labels[view.PresetLabel] = request.GetPreset()
 	}
 	inboxTags := uniqueSorted(request.GetInboxTags())
-	resource := &sandboxapi.Sandbox{
-		TypeMeta: metav1.TypeMeta{APIVersion: sandboxapi.GroupVersion.String(), Kind: reference.SandboxKind},
+	resource := &environmentapi.Sandbox{
+		TypeMeta: metav1.TypeMeta{APIVersion: environmentapi.GroupVersion.String(), Kind: reference.SandboxKind},
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace, Name: request.GetName(),
 		},
-		Spec: sandboxapi.SandboxSpec{
+		Spec: environmentapi.EnvironmentSpec{
 			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
-			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
+			Template: request.GetTemplate(), Running: true, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
 		},
 	}
@@ -473,17 +473,17 @@ func sandboxForCreate(
 
 func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdleSuspend time.Duration) error {
 	if request == nil {
-		return &InvalidSandboxError{Reason: "valid name and template are required"}
+		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
 	}
 	name := request.GetName()
-	if !reference.IsValidSandboxName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
-		return &InvalidSandboxError{Reason: "valid name and template are required"}
+	if !reference.IsValidEnvironmentName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
+		return &InvalidEnvironmentError{Reason: "valid name and template are required"}
 	}
 	if request.GetActingIdentityUid() == "" {
-		return &InvalidSandboxError{Reason: "the exact Identity name and UID the Environment acts as are required"}
+		return &InvalidEnvironmentError{Reason: "the exact Identity name and UID the Environment acts as are required"}
 	}
 	if request.Preset != nil && !validLabelValue(request.GetPreset()) {
-		return &InvalidSandboxError{Reason: "preset must be a valid label value"}
+		return &InvalidEnvironmentError{Reason: "preset must be a valid label value"}
 	}
 	if request.IdleSuspendAfter != nil {
 		if err := validateIdleSuspendAfter(request.IdleSuspendAfter, minimumIdleSuspend); err != nil {
@@ -496,7 +496,7 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdle
 // Reject protobuf durations that saturate when converted to Go's narrower duration range.
 func validateIdleSuspendAfter(value *durationpb.Duration, minimum time.Duration) error {
 	if err := value.CheckValid(); err != nil || value.AsDuration() < minimum || !proto.Equal(value, durationpb.New(value.AsDuration())) {
-		return &InvalidSandboxError{Reason: fmt.Sprintf("idle suspend duration must be at least %s and representable", minimum)}
+		return &InvalidEnvironmentError{Reason: fmt.Sprintf("idle suspend duration must be at least %s and representable", minimum)}
 	}
 	return nil
 }

@@ -9,12 +9,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resourcemetrics"
@@ -22,7 +23,6 @@ import (
 	environmentservice "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -118,7 +118,7 @@ type PolicyView struct {
 // records holds the Sandbox records and the templates, and must be listening.
 func New(
 	settings *environmentsconfig.EnvironmentService, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme,
-	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner,
+	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *environmentclaims.Owner,
 	inspector requester.Inspector, records *recordstore.Store, shared *PolicyView,
 ) (*Server, error) {
 	if identities == nil {
@@ -345,7 +345,7 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 	}
 	route := sb.Status.RuntimeAssignment
 	if string(sb.UID) != f.EnvironmentUid || sb.ResourceVersion != f.ResourceVersion || route == nil ||
-		route.Admission != sandboxapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
+		route.Admission != environmentapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
 		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
 	}
 	if route.IncarnationUID != f.IncarnationUid || route.AcceptedBootID != f.AcceptedBootId {

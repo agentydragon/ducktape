@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -32,12 +32,12 @@ func (k *KubernetesBackend) deleteUnscheduled(ctx context.Context, pod *corev1.P
 	return client.IgnoreNotFound(k.client.Delete(ctx, pod, client.Preconditions{UID: &uid, ResourceVersion: &version}))
 }
 
-func (k *KubernetesBackend) createPod(ctx context.Context, sandbox *sandboxapi.Sandbox, template *recordstore.Template, credential requester.Issued) (*corev1.Pod, *unready, error) {
-	pod, blocked := render(sandbox, template, credential)
+func (k *KubernetesBackend) createPod(ctx context.Context, environment *environmentapi.Sandbox, template *recordstore.Template, credential requester.Issued) (*corev1.Pod, *unready, error) {
+	pod, blocked := render(environment, template, credential)
 	if blocked != nil {
 		return nil, blocked, nil
 	}
-	if err := k.createChild(ctx, sandbox, "Pod", pod); err != nil {
+	if err := k.createChild(ctx, environment, "Pod", pod); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			// A Pod this Sandbox does not control holds the name.
 			return nil, &unready{reason: "PodConflict", message: fmt.Sprintf("Pod %s exists and is not this Sandbox's", pod.Name)}, nil

@@ -47,7 +47,7 @@ everything else the controller does is unaffected.
 
 A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) controller:
 
-- [`sandboxapi`](sandboxapi/types.go) contains the Sandbox record and scheme, with Bazel
+- [`environmentapi`](environmentapi/types.go) contains the Sandbox record and scheme, with Bazel
   visibility limited to Environments. Crossplane compiles the [template schema](templatespec/types.go)
   against its own Kubernetes dependencies. Bazel runs the pinned `controller-gen` and Go SDK to
   generate deep-copy methods from declared inputs.
@@ -105,9 +105,9 @@ scripts already cleared from Environment records.
 
 ## Sandbox records
 
-[Sandbox records](sandboxapi/types.go) live in the Environments database.
+[Sandbox records](environmentapi/types.go) live in the Environments database.
 The Sandbox Controller reconciles desired state and owns status. EnvironmentService reads
-[exact Sandbox incarnations and Identity bindings](internal/sandboxreader/reader.go)
+[exact Sandbox incarnations and Identity bindings](internal/environmentreader/reader.go)
 and serves the canonical `EnvironmentDescriptor` through get, list and watch.
 [Management RPCs](internal/service/management.go) provide template listing,
 idempotent creation and [guarded updates](internal/service/management/access.go)
@@ -131,7 +131,7 @@ nullable Session IDs.
 `spec.inboxTags` are plain strings with no backing object; a `session_inbox_access` rule targeting
 one covers every Sandbox holding it ([messages](../../subscriptions/docs/agents/messages.md)).
 
-Kubebuilder markers on [`SandboxTemplateSpec`](templatespec/types.go) shape
+Kubebuilder markers on [`EnvironmentTemplateSpec`](templatespec/types.go) shape
 `spec.forProvider` in Crossplane's `EnvironmentTemplate` CRD. The
 [admission test](templatespec/test_template_admission.py) exercises the generated CEL
 rules on a real API server. Bound every list a rule iterates or sits under with `MaxItems` to stay

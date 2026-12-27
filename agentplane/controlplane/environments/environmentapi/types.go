@@ -1,4 +1,4 @@
-package sandboxapi
+package environmentapi
 
 import (
 	"encoding/json"
@@ -12,7 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-type SandboxSpec struct {
+type EnvironmentSpec struct {
 	// Immutable references to independently managed storage. Empty selects template-owned storage.
 	WorkspaceVolumeUID string `json:"workspaceVolumeUID,omitempty"`
 	HarnessStoreUID    string `json:"harnessStoreUID,omitempty"`
@@ -198,10 +198,10 @@ func (a *RuntimeAssignment) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type SandboxStatus struct {
-	RuntimeAssignment *RuntimeAssignment `json:"runtimeAssignment,omitempty"`
-	Volumes           *SandboxVolumes    `json:"volumes,omitempty"`
-	Incarnation       *Incarnation       `json:"incarnation,omitempty"`
+type EnvironmentStatus struct {
+	RuntimeAssignment *RuntimeAssignment  `json:"runtimeAssignment,omitempty"`
+	Volumes           *EnvironmentVolumes `json:"volumes,omitempty"`
+	Incarnation       *Incarnation        `json:"incarnation,omitempty"`
 	// IdleSuspendAt is the controller's next attempt to suspend an idle Sandbox, when one is scheduled.
 	IdleSuspendAt *metav1.Time `json:"idleSuspendAt,omitempty"`
 	// IdleSuspendBlockers are the live runner facts keeping autosuspend from suspending this Sandbox.
@@ -233,7 +233,7 @@ type WorkspaceBinding struct {
 	Layout templatespec.VolumeLayout `json:"layout"`
 }
 
-type SandboxVolumes struct {
+type EnvironmentVolumes struct {
 	State *StateBinding `json:"state,omitempty"`
 	// Runtime is the Sandbox's own Runtime volume claim.
 	Runtime   *StateBinding     `json:"runtime,omitempty"`
@@ -258,8 +258,8 @@ const (
 type Sandbox struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              SandboxSpec   `json:"spec"`
-	Status            SandboxStatus `json:"status,omitempty"`
+	Spec              EnvironmentSpec   `json:"spec"`
+	Status            EnvironmentStatus `json:"status,omitempty"`
 }
 
 // IdleAtCurrentGeneration reports whether idle suspension still overrides

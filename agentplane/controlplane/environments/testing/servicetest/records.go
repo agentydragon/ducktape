@@ -6,9 +6,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/protobuf/proto"
@@ -41,7 +41,7 @@ func NewRecords(t *testing.T) Records {
 // SeedTemplate creates the Pod template a fixture's Environments start from.
 func (r Records) SeedTemplate(t *testing.T, name string) {
 	t.Helper()
-	spec := &templatespec.SandboxTemplateSpec{
+	spec := &templatespec.EnvironmentTemplateSpec{
 		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{
 			Containers: []corev1.Container{{Name: "test", Image: "test.invalid/runner"}},
 		}},
@@ -65,43 +65,43 @@ type SeedSpec struct {
 // Seed writes an Environment for a test standing in for the Sandbox Controller.
 func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *identitypb.EnvironmentTarget {
 	t.Helper()
-	sandbox := &sandboxapi.Sandbox{
+	environment := &environmentapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: name.Namespace, Name: name.Name},
-		Spec: sandboxapi.SandboxSpec{
+		Spec: environmentapi.EnvironmentSpec{
 			Template: spec.Template, Running: spec.Running, WakeOnSend: spec.WakeOnSend,
-			Identity: &sandboxapi.IdentityRef{Name: spec.Identity.GetName(), UID: spec.Identity.GetUid()},
+			Identity: &environmentapi.IdentityRef{Name: spec.Identity.GetName(), UID: spec.Identity.GetUid()},
 		},
 	}
 	if generation := spec.IdleWakeGeneration; generation != nil {
-		sandbox.Spec.WakeGeneration = *generation
+		environment.Spec.WakeGeneration = *generation
 	}
-	if err := r.store.Create(t.Context(), sandbox); err != nil {
+	if err := r.store.Create(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
-	if sandbox.Spec.TemplateUID == "" {
+	if environment.Spec.TemplateUID == "" {
 		t.Fatalf("seed Environment %s: template %q was not seeded", name, spec.Template)
 	}
 	if generation := spec.IdleWakeGeneration; generation != nil {
-		sandbox.Status = sandboxapi.SandboxStatus{
-			OperatingMode:             sandboxapi.OperatingModeSuspended,
+		environment.Status = environmentapi.EnvironmentStatus{
+			OperatingMode:             environmentapi.OperatingModeSuspended,
 			StopStage:                 observedstate.StopStageStopped,
 			SuspendedBy:               new(observedstate.SuspendedByIdle),
 			SuspendedAtWakeGeneration: generation,
 		}
-		if err := r.store.WriteStatus(t.Context(), sandbox); err != nil {
+		if err := r.store.WriteStatus(t.Context(), environment); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
+	return &identitypb.EnvironmentTarget{Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID)}
 }
 
 // SetReadiness records the controller's Ready condition.
 func (r Records) SetReadiness(t *testing.T, name types.NamespacedName, condition metav1.Condition) {
 	t.Helper()
-	sandbox := r.get(t, name)
-	condition.Type = sandboxapi.ConditionReady
-	meta.SetStatusCondition(&sandbox.Status.Conditions, condition)
-	if err := r.store.WriteStatus(t.Context(), sandbox); err != nil {
+	environment := r.get(t, name)
+	condition.Type = environmentapi.ConditionReady
+	meta.SetStatusCondition(&environment.Status.Conditions, condition)
+	if err := r.store.WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -121,13 +121,13 @@ func (r Records) CreateIntent(t *testing.T, name types.NamespacedName) (string, 
 	return actor, &request
 }
 
-func (r Records) get(t *testing.T, name types.NamespacedName) *sandboxapi.Sandbox {
+func (r Records) get(t *testing.T, name types.NamespacedName) *environmentapi.Sandbox {
 	t.Helper()
-	sandbox, err := r.store.Get(t.Context(), name)
+	environment, err := r.store.Get(t.Context(), name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sandbox
+	return environment
 }
 
 // Remove deletes the named Sandbox's record, as the Sandbox Controller does once a deleted Sandbox's teardown ends.

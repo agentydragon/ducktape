@@ -23,8 +23,8 @@ import (
 
 const testTemplate = "test-template"
 
-func templateSpec(stateVolume string) *templatespec.SandboxTemplateSpec {
-	return &templatespec.SandboxTemplateSpec{
+func templateSpec(stateVolume string) *templatespec.EnvironmentTemplateSpec {
+	return &templatespec.EnvironmentTemplateSpec{
 		Pod:           &corev1.PodTemplateSpec{},
 		StateVolume:   templatespec.StateVolume{Name: stateVolume, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 		RuntimeVolume: &templatespec.StateVolume{Name: "test-runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
@@ -194,7 +194,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 	vm := templateSpec("vm-state")
 	vm.Pod = nil
 	vm.VM = &kubevirtv1.VirtualMachineSpec{Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{}}
-	specs := map[string]*templatespec.SandboxTemplateSpec{"pod": pod, "vm": vm}
+	specs := map[string]*templatespec.EnvironmentTemplateSpec{"pod": pod, "vm": vm}
 	ids := map[string]uuid.UUID{}
 	specs["legacy"] = vm
 	for name, spec := range specs {
@@ -232,7 +232,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 	}
 	defer store.Close()
 	// Earlier templates get a Runtime volume claimed like their state volume.
-	for _, spec := range []*templatespec.SandboxTemplateSpec{pod, vm} {
+	for _, spec := range []*templatespec.EnvironmentTemplateSpec{pod, vm} {
 		spec.RuntimeVolume = &templatespec.StateVolume{Name: "runtime", Claim: spec.StateVolume.Claim, Layout: spec.StateVolume.Layout}
 	}
 	for name, spec := range specs {

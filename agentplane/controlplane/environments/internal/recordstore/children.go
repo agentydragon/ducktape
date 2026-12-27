@@ -8,7 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -20,7 +20,7 @@ type ChildCreate struct {
 	Kind, Name string
 }
 
-func (s *Store) BeginChildCreate(ctx context.Context, sb *sandboxapi.Sandbox, op ChildCreate) error {
+func (s *Store) BeginChildCreate(ctx context.Context, sb *environmentapi.Sandbox, op ChildCreate) error {
 	// Invalidate observations made before the reservation so a stale pass cannot unbind a newer credential.
 	version, err := s.queries.BeginChild(ctx, sqlcdb.BeginChildParams{
 		UID:             string(sb.UID),

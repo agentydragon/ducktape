@@ -8,9 +8,9 @@ import (
 	"strconv"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc/codes"
@@ -24,7 +24,7 @@ import (
 )
 
 type runtimeDestination struct {
-	identity *sandboxreader.Identity
+	identity *environmentreader.Identity
 	podUID   string
 	peerURI  string
 	target   string
@@ -37,54 +37,54 @@ func (d runtimeDestination) equal(other runtimeDestination) bool {
 }
 
 // runtimeDestination derives the Sandbox identity and address from its active Environment Runtime workload.
-func (g *Server) runtimeDestination(ctx context.Context, sandbox *sandboxapi.Sandbox) (runtimeDestination, error) {
-	ref := sandbox.Status.Incarnation
+func (g *Server) runtimeDestination(ctx context.Context, environment *environmentapi.Sandbox) (runtimeDestination, error) {
+	ref := environment.Status.Incarnation
 	if ref == nil {
 		return runtimeDestination{}, status.Error(codes.Unavailable, "Sandbox has no Environment Runtime incarnation")
 	}
 	var pod corev1.Pod
-	if err := g.readWorkload(ctx, sandbox.Namespace, ref.Name, &pod); err != nil {
+	if err := g.readWorkload(ctx, environment.Namespace, ref.Name, &pod); err != nil {
 		return runtimeDestination{}, err
 	}
-	view := routingView(sandboxreader.View{Identity: &sandboxreader.Identity{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: string(sandbox.UID),
-	}, Resource: sandbox})
-	if !podIsReadyForSandbox(&pod, view) || pod.Status.PodIP == "" {
+	view := routingView(environmentreader.View{Identity: &environmentreader.Identity{
+		Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID),
+	}, Resource: environment})
+	if !podIsReadyForEnvironment(&pod, view) || pod.Status.PodIP == "" {
 		return runtimeDestination{}, status.Error(codes.Unavailable, "Environment Runtime Pod is unavailable")
 	}
-	credentialID := pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
-	if owner := metav1.GetControllerOf(&pod); owner != nil && owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
+	credentialID := pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
+	if owner := metav1.GetControllerOf(&pod); owner != nil && owner.APIVersion == environmentVMIAPIVer && owner.Kind == environmentVMIKind {
 		var vmi kubevirtv1.VirtualMachineInstance
 		if err := g.readWorkload(ctx, pod.Namespace, owner.Name, &vmi); err != nil {
 			return runtimeDestination{}, err
 		}
-		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[reference.SandboxLabel] != sandbox.Name {
+		if vmi.UID != owner.UID || !vmi.DeletionTimestamp.IsZero() || vmi.Labels[reference.SandboxLabel] != environment.Name {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "Sandbox workload VM incarnation changed")
 		}
 		vmOwner := metav1.GetControllerOf(&vmi)
-		if vmOwner == nil || vmOwner.APIVersion != sandboxVMIAPIVer || vmOwner.Kind != "VirtualMachine" || vmOwner.Name != sandbox.Name {
+		if vmOwner == nil || vmOwner.APIVersion != environmentVMIAPIVer || vmOwner.Kind != "VirtualMachine" || vmOwner.Name != environment.Name {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "workload VMI is not owned by its Sandbox VM")
 		}
 		var vm kubevirtv1.VirtualMachine
 		if err := g.readWorkload(ctx, pod.Namespace, vmOwner.Name, &vm); err != nil {
 			return runtimeDestination{}, err
 		}
-		if vm.UID != vmOwner.UID || vm.Labels[reference.SandboxUIDLabel] != string(sandbox.UID) {
+		if vm.UID != vmOwner.UID || vm.Labels[reference.SandboxUIDLabel] != string(environment.UID) {
 			return runtimeDestination{}, status.Error(codes.PermissionDenied, "workload VM is not owned by its Sandbox")
 		}
-		credentialID = vmi.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+		credentialID = vmi.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	}
 	var uri string
 	if g.config.RunnerSecurity.Mode == peertls.MutualTLS {
 		var err error
-		uri, err = workloadid.ID{Namespace: sandbox.Namespace, Name: sandbox.Name, CredentialID: credentialID}.URI()
+		uri, err = workloadid.ID{Namespace: environment.Namespace, Name: environment.Name, CredentialID: credentialID}.URI()
 		if err != nil {
 			return runtimeDestination{}, err
 		}
 	}
 	return runtimeDestination{
 		identity: view.identity, podUID: ref.UID, peerURI: uri,
-		target: net.JoinHostPort(pod.Status.PodIP, strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort)),
+		target: net.JoinHostPort(pod.Status.PodIP, strconv.Itoa(environmentapi.EnvironmentRuntimeServicePort)),
 	}, nil
 }
 
@@ -108,17 +108,17 @@ func (g *Server) validateRuntimeDestination(ctx context.Context, expected runtim
 	if expected.identity.Namespace != g.config.Namespace {
 		return status.Error(codes.PermissionDenied, "Environment Runtime is outside the Environments namespace")
 	}
-	sandbox, err := g.sandboxes.rows.Get(ctx, client.ObjectKey{Namespace: expected.identity.Namespace, Name: expected.identity.Name})
+	environment, err := g.environments.rows.Get(ctx, client.ObjectKey{Namespace: expected.identity.Namespace, Name: expected.identity.Name})
 	if errors.Is(err, recordstore.ErrNotFound) {
 		return status.Error(codes.Unavailable, "Sandbox is gone")
 	}
 	if err != nil {
 		return err
 	}
-	if string(sandbox.UID) != expected.identity.Uid {
+	if string(environment.UID) != expected.identity.Uid {
 		return status.Error(codes.PermissionDenied, "Sandbox incarnation was replaced")
 	}
-	current, err := g.runtimeDestination(ctx, sandbox)
+	current, err := g.runtimeDestination(ctx, environment)
 	if err != nil {
 		return err
 	}

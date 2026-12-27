@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -86,14 +86,14 @@ func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{UID: "uid"}}
-	sb.Status.Incarnation = &sandboxapi.Incarnation{UID: "pod"}
-	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: sandboxapi.RuntimeDraining, AcceptedBootID: "boot"}
+	sb := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{UID: "uid"}}
+	sb.Status.Incarnation = &environmentapi.Incarnation{UID: "pod"}
+	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: environmentapi.RuntimeDraining, AcceptedBootID: "boot"}
 	idle := time.Unix(42, 0)
 	if _, err := client.Quiesce(t.Context(), sb, &idle); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("missing attempt: %v", err)
 	}
-	sb.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: "pod"}
+	sb.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
 	if _, err := client.Quiesce(t.Context(), sb, &idle); status.Code(err) != codes.Unavailable || g.calls.Load() != 1 {
 		t.Fatalf("lost reply: %v, calls=%d", err, g.calls.Load())
 	}

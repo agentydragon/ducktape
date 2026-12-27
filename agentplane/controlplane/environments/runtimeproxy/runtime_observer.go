@@ -72,7 +72,7 @@ type runtimeObserver struct {
 }
 
 // RunRuntimeObservers keeps one observer per reachable Environment Runtime, reconciling each Sandbox that
-// RuntimeDiscoveryHandler or FollowSandboxRows enqueues against the Server's reader (in production the informer
+// RuntimeDiscoveryHandler or FollowEnvironmentRows enqueues against the Server's reader (in production the informer
 // cache, with Sandboxes from their rows), so no Kubernetes read repeats on a timer. Every replica observes
 // independently; connection availability never chooses command queue ownership.
 func (g *Server) RunRuntimeObservers(ctx context.Context) error {
@@ -111,13 +111,13 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 	readCtx, release := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
 	defer release()
 	var wanted *runtimeDestination
-	sandbox, err := g.sandboxes.rows.Get(readCtx, client.ObjectKey{Namespace: g.config.Namespace, Name: name})
+	environment, err := g.environments.rows.Get(readCtx, client.ObjectKey{Namespace: g.config.Namespace, Name: name})
 	switch {
 	case errors.Is(err, recordstore.ErrNotFound):
 	case err != nil:
 		return fmt.Errorf("read Sandbox: %w", err)
 	default:
-		destination, err := g.runtimeDestination(readCtx, sandbox)
+		destination, err := g.runtimeDestination(readCtx, environment)
 		if _, verdict := status.FromError(err); !verdict {
 			return err
 		}
@@ -173,7 +173,7 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 // labelled with.
 func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	enqueue := func(obj any) {
-		if name, ok := observedSandbox(obj); ok {
+		if name, ok := observedEnvironment(obj); ok {
 			g.observerQueue.Add(name)
 		}
 	}
@@ -184,11 +184,11 @@ func (g *Server) RuntimeDiscoveryHandler() toolscache.ResourceEventHandler {
 	}
 }
 
-// FollowSandboxRows enqueues Sandboxes for RunRuntimeObservers from their rows: every recorded Sandbox at the start,
+// FollowEnvironmentRows enqueues Sandboxes for RunRuntimeObservers from their rows: every recorded Sandbox at the start,
 // the Sandbox each change notice names, and every recorded Sandbox again after each LISTEN connection change, because
 // notices sent meanwhile are lost. A Sandbox whose row went during such a gap needs none: its Environment Runtime Pod
 // goes with it, and the Pod's informer event enqueues it.
-func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store) error {
+func (g *Server) FollowEnvironmentRows(ctx context.Context, rows *recordstore.Store) error {
 	reconnected, stop, err := rows.SubscribeNames(func(name types.NamespacedName) {
 		if name.Namespace == g.config.Namespace {
 			g.observerQueue.Add(name.Name)
@@ -206,8 +206,8 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 				slog.Warn("Environment Runtime discovery could not list Sandbox rows", "error", err)
 				return retry.RetryableError(err)
 			}
-			for _, sandbox := range recorded {
-				g.observerQueue.Add(sandbox.Name)
+			for _, environment := range recorded {
+				g.observerQueue.Add(environment.Name)
 			}
 			return nil
 		}); err != nil {
@@ -221,9 +221,9 @@ func (g *Server) FollowSandboxRows(ctx context.Context, rows *recordstore.Store)
 	}
 }
 
-// observedSandbox names the Sandbox an Environment Runtime Pod is labelled with; a Pod without the label concerns
+// observedEnvironment names the Sandbox an Environment Runtime Pod is labelled with; a Pod without the label concerns
 // none.
-func observedSandbox(obj any) (string, bool) {
+func observedEnvironment(obj any) (string, bool) {
 	if tombstone, ok := obj.(toolscache.DeletedFinalStateUnknown); ok {
 		obj = tombstone.Obj
 	}

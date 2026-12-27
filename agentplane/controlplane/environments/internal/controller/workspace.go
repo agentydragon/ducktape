@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -26,17 +26,17 @@ func layoutMismatch(message string) *unready {
 	return &unready{reason: "VolumeLayoutMismatch", message: message}
 }
 
-func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, template *recordstore.Template) (*unready, error) {
+func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, environment *environmentapi.Sandbox, template *recordstore.Template) (*unready, error) {
 	workspace := template.Spec.WorkspaceVolume
-	pvc, err := r.Kube.claim(ctx, sandbox, workspaceClaimName(sandbox))
+	pvc, err := r.Kube.claim(ctx, environment, workspaceClaimName(environment))
 	if err != nil {
 		return nil, err
 	}
-	var binding *sandboxapi.WorkspaceBinding
-	if sandbox.Status.Volumes != nil {
-		binding = sandbox.Status.Volumes.Workspace
+	var binding *environmentapi.WorkspaceBinding
+	if environment.Status.Volumes != nil {
+		binding = environment.Status.Volumes.Workspace
 	}
-	if sandbox.Spec.WorkspaceVolumeUID != "" {
+	if environment.Spec.WorkspaceVolumeUID != "" {
 		if binding == nil || workspace == nil || binding.Layout != workspace.Layout {
 			return layoutMismatch("attached workspace layout differs from the template"), nil
 		}
@@ -44,7 +44,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 	}
 	if workspace == nil {
 		// A VM template's DataVolume claim is not a managed workspace claim.
-		if binding != nil || (pvc != nil && ownedBy(pvc, sandbox)) {
+		if binding != nil || (pvc != nil && ownedBy(pvc, environment)) {
 			return layoutMismatch("retained workspace cannot lose its layout declaration"), nil
 		}
 		return nil, nil
@@ -59,7 +59,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 		if binding != nil {
 			return layoutMismatch("the recorded workspace claim is missing"), nil
 		}
-		pvc, err = r.Kube.createClaim(ctx, sandbox, WorkspaceVolumeName(sandbox.Name), workspace.Claim, WorkspaceRecordAnnotation, want)
+		pvc, err = r.Kube.createClaim(ctx, environment, WorkspaceVolumeName(environment.Name), workspace.Claim, WorkspaceRecordAnnotation, want)
 		if err != nil {
 			return nil, err
 		}
@@ -67,7 +67,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 	if pvc == nil {
 		return layoutMismatch("workspace claim disappeared during creation"), nil
 	}
-	if conflict := claimConflict(pvc, sandbox, "VolumeLayoutMismatch"); conflict != nil {
+	if conflict := claimConflict(pvc, environment, "VolumeLayoutMismatch"); conflict != nil {
 		return conflict, nil
 	}
 	var recorded workspaceRecord
@@ -78,17 +78,17 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 	if pvc.UID == "" {
 		return layoutMismatch("workspace claim has no UID"), nil
 	}
-	current := &sandboxapi.WorkspaceBinding{Name: pvc.Name, UID: string(pvc.UID), Layout: recorded.Layout}
+	current := &environmentapi.WorkspaceBinding{Name: pvc.Name, UID: string(pvc.UID), Layout: recorded.Layout}
 	if binding != nil && !equality.Semantic.DeepEqual(binding, current) {
 		return layoutMismatch("workspace claim identity or layout differs from the recorded binding"), nil
 	}
 	if binding == nil {
-		if sandbox.Status.Volumes == nil {
-			sandbox.Status.Volumes = &sandboxapi.SandboxVolumes{}
+		if environment.Status.Volumes == nil {
+			environment.Status.Volumes = &environmentapi.EnvironmentVolumes{}
 		}
-		sandbox.Status.Volumes.Workspace = current
+		environment.Status.Volumes.Workspace = current
 		// Persist the identity before a workload can start; a status conflict leaves the PVC intact.
-		if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
+		if err := r.Rows.WriteStatus(ctx, environment); err != nil {
 			return nil, err
 		}
 	}

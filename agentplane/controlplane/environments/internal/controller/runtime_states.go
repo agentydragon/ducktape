@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -33,14 +33,14 @@ type RuntimeWatcher interface {
 
 // RuntimeSnapshot is immutable after publication. LastSeen uses the controller's clock.
 type RuntimeSnapshot struct {
-	Target     RuntimeTarget
-	SandboxUID types.UID
-	PodUID     string
-	BootID     string
-	LastSeen   time.Time
-	Connected  bool
-	Generation uint64
-	Facts      EnvironmentRuntimeFacts
+	Target         RuntimeTarget
+	EnvironmentUID types.UID
+	PodUID         string
+	BootID         string
+	LastSeen       time.Time
+	Connected      bool
+	Generation     uint64
+	Facts          EnvironmentRuntimeFacts
 }
 
 func (s RuntimeSnapshot) fresh(now time.Time) bool {
@@ -137,20 +137,20 @@ func (s *RuntimeStates) Forget(key types.NamespacedName) {
 	}
 }
 
-func (s *RuntimeStates) Snapshot(sandbox *sandboxapi.Sandbox, podUID string) RuntimeSnapshot {
+func (s *RuntimeStates) Snapshot(environment *environmentapi.Sandbox, podUID string) RuntimeSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	current := s.active[client.ObjectKeyFromObject(sandbox)]
-	if current == nil || current.snapshot.SandboxUID != sandbox.UID || current.snapshot.PodUID != podUID {
+	current := s.active[client.ObjectKeyFromObject(environment)]
+	if current == nil || current.snapshot.EnvironmentUID != environment.UID || current.snapshot.PodUID != podUID {
 		return RuntimeSnapshot{}
 	}
 	return current.snapshot
 }
 
 func (s *RuntimeStates) notify(ctx context.Context, target RuntimeTarget) {
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: target.Namespace, Name: target.Name, UID: types.UID(target.EnvironmentUID)}}
+	environment := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: target.Namespace, Name: target.Name, UID: types.UID(target.EnvironmentUID)}}
 	select {
-	case s.Events <- event.GenericEvent{Object: sandbox}:
+	case s.Events <- event.GenericEvent{Object: environment}:
 	case <-ctx.Done():
 	}
 }
@@ -179,8 +179,8 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 			}
 			previous := observation.snapshot
 			observation.snapshot = RuntimeSnapshot{
-				Target:     observation.target,
-				SandboxUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,
+				Target:         observation.target,
+				EnvironmentUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,
 				BootID: response.EnvironmentRuntimeBootId, LastSeen: s.Now(), Connected: true, Facts: facts, Generation: generation,
 			}
 			changed := !previous.Connected || previous.BootID != response.EnvironmentRuntimeBootId || !reflect.DeepEqual(previous.Facts, facts)

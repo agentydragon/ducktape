@@ -41,12 +41,12 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 		return err
 	}
 	target := types.NamespacedName{Namespace: s.namespace, Name: initial.GetName()}
-	// sandboxChanged signals after the Sandbox's row changed or the change listener reconnected.
-	sandboxChanged, stopSandboxes, err := s.records.SubscribeName(target)
+	// environmentChanged signals after the Sandbox's row changed or the change listener reconnected.
+	environmentChanged, stopEnvironments, err := s.records.SubscribeName(target)
 	if err != nil {
 		return watchFailure(ctx, err)
 	}
-	defer stopSandboxes()
+	defer stopEnvironments()
 	// A Sandbox may name a VM Pod independently of its own name. Watching this namespace-scoped
 	// collection and filtering by the reported Pod name avoids missing a new incarnation between
 	// opening a Pod watch and receiving the Sandbox status event that names it.
@@ -95,7 +95,7 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 					return err
 				}
 				break waitForChange
-			case <-sandboxChanged:
+			case <-environmentChanged:
 				break waitForChange
 
 			case event, open = <-pods.ResultChan():

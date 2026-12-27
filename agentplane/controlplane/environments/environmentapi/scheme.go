@@ -1,4 +1,4 @@
-package sandboxapi
+package environmentapi
 
 import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	GroupVersion  = schema.GroupVersion{Group: reference.SandboxGroup, Version: reference.SandboxVersion}
+	GroupVersion  = schema.GroupVersion{Group: reference.EnvironmentGroup, Version: reference.EnvironmentVersion}
 	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
 	AddToScheme   = SchemeBuilder.AddToScheme
 )

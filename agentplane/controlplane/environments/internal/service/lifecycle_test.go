@@ -11,18 +11,18 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -46,16 +46,16 @@ import (
 )
 
 const (
-	testNamespace         = "agentplane"
-	testSandbox           = "workspace"
-	testSandboxUID        = "00000000-0000-4000-8000-00000000000a"
-	replacementSandboxUID = "00000000-0000-4000-8000-00000000000b"
-	executionUID          = "execution-uid"
-	executionIdentityName = "workspace-identity"
-	resumePolicySetUID    = "00000000-0000-4000-8000-00000000000c"
+	testNamespace             = "agentplane"
+	testEnvironment           = "workspace"
+	testEnvironmentUID        = "00000000-0000-4000-8000-00000000000a"
+	replacementEnvironmentUID = "00000000-0000-4000-8000-00000000000b"
+	executionUID              = "execution-uid"
+	executionIdentityName     = "workspace-identity"
+	resumePolicySetUID        = "00000000-0000-4000-8000-00000000000c"
 )
 
-var sandboxKey = types.NamespacedName{Namespace: testNamespace, Name: testSandbox}
+var environmentKey = types.NamespacedName{Namespace: testNamespace, Name: testEnvironment}
 
 func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
@@ -80,13 +80,13 @@ type faultyRecords struct {
 	faults writeFaults
 }
 
-func (r faultyRecords) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error {
+func (r faultyRecords) WriteSpec(ctx context.Context, environment *environmentapi.Sandbox, change func(*environmentapi.EnvironmentSpec)) error {
 	if r.faults.before != nil {
 		if err := r.faults.before(ctx); err != nil {
 			return err
 		}
 	}
-	if err := r.Records.WriteSpec(ctx, sandbox, change); err != nil {
+	if err := r.Records.WriteSpec(ctx, environment, change); err != nil {
 		return err
 	}
 	if r.faults.after != nil {
@@ -106,18 +106,18 @@ func (o lifecycleObjects) withFaults(before, after func(context.Context) error) 
 	return o
 }
 
-// sandbox is the test Sandbox's row.
-func (o lifecycleObjects) sandbox(t *testing.T) *sandboxapi.Sandbox {
+// environment is the test Sandbox's row.
+func (o lifecycleObjects) environment(t *testing.T) *environmentapi.Sandbox {
 	t.Helper()
-	sandbox, err := o.rows.Get(t.Context(), sandboxKey)
+	environment, err := o.rows.Get(t.Context(), environmentKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sandbox
+	return environment
 }
 
-// sandboxConflict is the Conflict a write over a changed Sandbox row fails with.
-func sandboxConflict(reason string) error {
+// environmentConflict is the Conflict a write over a changed Sandbox row fails with.
+func environmentConflict(reason string) error {
 	return fmt.Errorf("%s: %w", reason, recordstore.ErrChanged)
 }
 
@@ -196,7 +196,7 @@ func serveEnvironmentService(
 		}
 	}
 	apiService, err := environmentservice.New(testNamespace, objects.objects, identities, runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{
-		Claims: sandboxclaims.Disabled(), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
+		Claims: environmentclaims.Disabled(), Records: objects.rows, MinimumIdleSuspendAfter: time.Minute,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -207,44 +207,44 @@ func serveEnvironmentService(
 	return connection
 }
 
-func suspendedSandbox(policy *sandboxapi.ResumePolicy, running bool, by observedstate.SuspendedBy, generation int64) *sandboxapi.Sandbox {
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testSandbox, UID: types.UID(testSandboxUID)},
-		Spec:       sandboxapi.SandboxSpec{Template: "runner", Running: running, WakeOnSend: true, ResumePolicy: policy, WakeGeneration: generation},
-		Status: sandboxapi.SandboxStatus{
-			OperatingMode: sandboxapi.OperatingModeSuspended,
+func suspendedEnvironment(policy *environmentapi.ResumePolicy, running bool, by observedstate.SuspendedBy, generation int64) *environmentapi.Sandbox {
+	environment := &environmentapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testEnvironment, UID: types.UID(testEnvironmentUID)},
+		Spec:       environmentapi.EnvironmentSpec{Template: "runner", Running: running, WakeOnSend: true, ResumePolicy: policy, WakeGeneration: generation},
+		Status: environmentapi.EnvironmentStatus{
+			OperatingMode: environmentapi.OperatingModeSuspended,
 			StopStage:     observedstate.StopStageStopped,
 			SuspendedBy:   &by,
 		},
 	}
 	if by == observedstate.SuspendedByIdle {
-		sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(generation)
+		environment.Status.SuspendedAtWakeGeneration = proto.Int64(generation)
 	}
-	return sandbox
+	return environment
 }
 
 // testObjects records sandbox beside its execution ServiceAccount, which has executionUID.
-func testObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID string) lifecycleObjects {
+func testObjects(t *testing.T, environment *environmentapi.Sandbox, executionUID string) lifecycleObjects {
 	t.Helper()
-	return recordedObjects(t, sandbox, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
-		Namespace: testNamespace, Name: testSandbox, UID: types.UID(executionUID),
+	return recordedObjects(t, environment, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
+		Namespace: testNamespace, Name: testEnvironment, UID: types.UID(executionUID),
 	}})
 }
 
 // recordedObjects records sandbox as the test Sandbox's row beside objects.
-func recordedObjects(t *testing.T, sandbox *sandboxapi.Sandbox, objects ...client.Object) lifecycleObjects {
+func recordedObjects(t *testing.T, environment *environmentapi.Sandbox, objects ...client.Object) lifecycleObjects {
 	t.Helper()
 	rows, db := recordstoretesting.Listening(t)
-	recordstoretesting.Record(t, db, sandbox)
+	recordstoretesting.Record(t, db, environment)
 	return lifecycleObjects{objects: clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...).Build(), db: db, rows: rows}
 }
 
 // testIdentityObjects is testObjects with the Sandbox acting as the execution Identity, which the test creates
 // through the PolicyService Fixture: newExecutionIdentity.
-func testIdentityObjects(t *testing.T, sandbox *sandboxapi.Sandbox, executionUID string) lifecycleObjects {
+func testIdentityObjects(t *testing.T, environment *environmentapi.Sandbox, executionUID string) lifecycleObjects {
 	t.Helper()
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: executionIdentityName}
-	return testObjects(t, sandbox, executionUID)
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName}
+	return testObjects(t, environment, executionUID)
 }
 
 // newExecutionIdentity creates the execution Identity and binds its UID to the Sandbox when named.
@@ -252,13 +252,13 @@ func newExecutionIdentity(t *testing.T, objects lifecycleObjects) (*policyservic
 	t.Helper()
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, executionIdentityName)
-	sandbox, err := objects.rows.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testSandbox})
+	environment, err := objects.rows.Get(t.Context(), types.NamespacedName{Namespace: testNamespace, Name: testEnvironment})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref := sandbox.Spec.Identity; ref != nil && ref.Name == executionIdentityName {
+	if ref := environment.Spec.Identity; ref != nil && ref.Name == executionIdentityName {
 		ref.UID = identity.UID
-		recordstoretesting.Record(t, objects.db, sandbox)
+		recordstoretesting.Record(t, objects.db, environment)
 	}
 	return policy, identity
 }
@@ -289,11 +289,11 @@ func identityResumeRules(identity auth.Identity, selectors []*resourcepb.Environ
 }
 
 func targetHandle(uid string) *identitypb.EnvironmentTarget {
-	return &identitypb.EnvironmentTarget{Namespace: testNamespace, Name: testSandbox, Uid: uid}
+	return &identitypb.EnvironmentTarget{Namespace: testNamespace, Name: testEnvironment, Uid: uid}
 }
 
 func targetToken(uid string, generation int64) string {
-	return lifecycle.NewResumeToken(&lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: uid}, generation)
+	return lifecycle.NewResumeToken(&lifecycle.Target{Namespace: testNamespace, Name: testEnvironment, Uid: uid}, generation)
 }
 
 func directContext(t *testing.T, uri string) context.Context {
@@ -313,7 +313,7 @@ func resumeRequest(uid string, generation int64) *environmentpb.ResumeEnvironmen
 // delegatedResume has the Actions service resume the Sandbox on behalf of caller.
 func (h lifecycleHarness) delegatedResume(t *testing.T, caller auth.Identity, generation int64) error {
 	t.Helper()
-	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContextFor(t, caller), resumeRequest(testSandboxUID, generation))
+	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContextFor(t, caller), resumeRequest(testEnvironmentUID, generation))
 	return err
 }
 
@@ -327,48 +327,48 @@ func requireRequestedStopDetails(t *testing.T, err error) {
 	}
 }
 
-func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedSandbox(t *testing.T) {
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
+func TestServiceWithoutOperatorRoleCannotResumeIdleSuspendedEnvironment(t *testing.T) {
+	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
 	h := newHarness(t, objects, nil)
-	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.GitHubObserverURI), resumeRequest(testSandboxUID, 4))
+	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.GitHubObserverURI), resumeRequest(testEnvironmentUID, 4))
 	if status.Code(err) != codes.PermissionDenied || response != nil {
 		t.Fatalf("non-operator service resume = %+v, %v; want PermissionDenied", response, err)
 	}
-	if got := objects.sandbox(t); !got.Spec.Running || got.Spec.WakeGeneration != 4 {
+	if got := objects.environment(t); !got.Spec.Running || got.Spec.WakeGeneration != 4 {
 		t.Fatalf("denied non-operator service changed Sandbox spec = %+v", got.Spec)
 	}
 }
 
-func TestIdentityGrantCanResumeForeignSandbox(t *testing.T) {
-	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 4)
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
-	objects := testObjects(t, sandbox, executionUID)
+func TestIdentityGrantCanResumeForeignEnvironment(t *testing.T) {
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 4)
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent"}
+	objects := testObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
-	target := policy.CreateIdentityAndWait(t, sandbox.Spec.Identity.Name)
-	sandbox.Spec.Identity.UID = target.UID
-	recordstoretesting.Record(t, objects.db, sandbox)
-	rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{Sandbox: &resourcepb.SandboxTarget{Uid: string(sandbox.UID)}}}, nil)
+	target := policy.CreateIdentityAndWait(t, environment.Spec.Identity.Name)
+	environment.Spec.Identity.UID = target.UID
+	recordstoretesting.Record(t, objects.db, environment)
+	rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{Sandbox: &resourcepb.SandboxTarget{Uid: string(environment.UID)}}}, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
-	request := resumeRequest(testSandboxUID, 4)
+	request := resumeRequest(testEnvironmentUID, 4)
 
 	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
 		delegatedContextFor(t, caller), request,
 	)
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED ||
-		response.GetEnvironmentUid() != testSandboxUID ||
+		response.GetEnvironmentUid() != testEnvironmentUID ||
 		response.GetEligibility().GetReason() != environmentlifecyclepb.ResumeEligibilityReason_RESUME_ELIGIBILITY_REASON_ALLOWED_IDENTITY_GRANT {
 		t.Fatalf("granted foreign resume = %+v, %v", response, err)
 	}
 }
 
 func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
-	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 3)
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "another-agent"}
-	objects := testObjects(t, sandbox, executionUID)
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 3)
+	environment.Spec.Identity = &environmentapi.IdentityRef{Name: "another-agent"}
+	objects := testObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
-	target := policy.CreateIdentityAndWait(t, sandbox.Spec.Identity.Name)
-	sandbox.Spec.Identity.UID = target.UID
-	recordstoretesting.Record(t, objects.db, sandbox)
+	target := policy.CreateIdentityAndWait(t, environment.Spec.Identity.Name)
+	environment.Spec.Identity.UID = target.UID
+	recordstoretesting.Record(t, objects.db, environment)
 	h := newIdentityHarness(t, policy, objects, nil, access.NewIndex(), func() error { return nil })
 	err := h.delegatedResume(t, caller, 3)
 	if status.Code(err) != codes.NotFound {
@@ -378,23 +378,23 @@ func TestIdentityResumeHidesForeignTargetWithoutGrant(t *testing.T) {
 
 func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 	t.Run("stale indexed Identity UID", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
-		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: executionIdentityName}
-		objects := testObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
+		environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName}
+		objects := testObjects(t, environment, executionUID)
 		policy, current := newExecutionIdentity(t, objects)
 		indexed := auth.Identity{Name: current.Name, UID: "old-identity-uid"}
 		rules := identityResumeRules(indexed, []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}, nil)
 		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
 		ctx := delegatedContextFor(t, current)
-		_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(ctx, resumeRequest(testSandboxUID, 2))
+		_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(ctx, resumeRequest(testEnvironmentUID, 2))
 		if status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("stale indexed Identity grant returned %v, want PermissionDenied", err)
 		}
 	})
 
 	t.Run("expired binding", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
-		objects := testIdentityObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
+		objects := testIdentityObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, timestamppb.New(time.Now().Add(-time.Second)))
 		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
@@ -406,8 +406,8 @@ func TestIdentityGrantSubjectUIDAndExpiryAreChecked(t *testing.T) {
 }
 
 func TestIdentityGrantNeverOverridesRequestedStop(t *testing.T) {
-	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 6)
-	objects := testIdentityObjects(t, sandbox, executionUID)
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 6)
+	objects := testIdentityObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	rules := selfResumeRules(caller, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
@@ -419,8 +419,8 @@ func TestIdentityGrantNeverOverridesRequestedStop(t *testing.T) {
 }
 
 func TestIdentityResumeFailsClosedWithoutPolicyReadiness(t *testing.T) {
-	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 6)
-	objects := testIdentityObjects(t, sandbox, executionUID)
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 6)
+	objects := testIdentityObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	rules := selfResumeRules(caller, nil)
 	h := newIdentityHarness(t, policy, objects, nil, rules, nil)
@@ -431,8 +431,8 @@ func TestIdentityResumeFailsClosedWithoutPolicyReadiness(t *testing.T) {
 }
 
 func TestDelegatedActorDoesNotAuthorizeIdentityResume(t *testing.T) {
-	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
-	objects := testIdentityObjects(t, sandbox, executionUID)
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
+	objects := testIdentityObjects(t, environment, executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	h := newIdentityHarness(t, policy, objects, []string{peertls.ActionsURI}, access.NewIndex(), func() error { return nil })
 	err := h.delegatedResume(t, caller, 2)
@@ -443,15 +443,15 @@ func TestDelegatedActorDoesNotAuthorizeIdentityResume(t *testing.T) {
 
 func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T) {
 	t.Run("grant revocation", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		objects := testIdentityObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
+		objects := testIdentityObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
 		patches := 0
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			rules.DeleteBinding("resume-grant")
-			return sandboxConflict("policy changed during resume")
+			return environmentConflict("policy changed during resume")
 		}, nil)
 		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, caller, 5)
@@ -461,19 +461,19 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 	})
 
 	t.Run("bound target Identity is deleted", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
-		objects := testObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
+		environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent"}
+		objects := testObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		target := policy.CreateIdentityAndWait(t, "target-agent")
-		sandbox.Spec.Identity.UID = target.UID
-		recordstoretesting.Record(t, objects.db, sandbox)
+		environment.Spec.Identity.UID = target.UID
+		recordstoretesting.Record(t, objects.db, environment)
 		rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "target-agent", Uid: target.UID}}}, nil)
 		patches := 0
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			policy.DeleteIdentityAndWait(t, target)
-			return sandboxConflict("target Identity changed during resume")
+			return environmentConflict("target Identity changed during resume")
 		}, nil)
 		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, caller, 5)
@@ -483,24 +483,24 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 	})
 
 	t.Run("bound target is rebound", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "target-agent"}
-		objects := testObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
+		environment.Spec.Identity = &environmentapi.IdentityRef{Name: "target-agent"}
+		objects := testObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		target := policy.CreateIdentityAndWait(t, "target-agent")
-		sandbox.Spec.Identity.UID = target.UID
-		recordstoretesting.Record(t, objects.db, sandbox)
+		environment.Spec.Identity.UID = target.UID
+		recordstoretesting.Record(t, objects.db, environment)
 		replacement := policy.CreateIdentityAndWait(t, "replacement-agent")
 		rules := identityResumeRules(caller, []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: "target-agent", Uid: target.UID}}}, nil)
 		patches := 0
 		// The rebinding changes the row under the resume's write, which then conflicts.
 		faulty := objects.withFaults(func(ctx context.Context) error {
 			patches++
-			current, err := objects.rows.Get(ctx, sandboxKey)
+			current, err := objects.rows.Get(ctx, environmentKey)
 			if err != nil {
 				return err
 			}
-			current.Spec.Identity = &sandboxapi.IdentityRef{Name: replacement.Name, UID: replacement.UID}
+			current.Spec.Identity = &environmentapi.IdentityRef{Name: replacement.Name, UID: replacement.UID}
 			return objects.rows.WriteSpec(ctx, current)
 		}, nil)
 		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
@@ -511,15 +511,15 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 	})
 
 	t.Run("caller Identity is deleted", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		objects := testIdentityObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
+		objects := testIdentityObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
 		patches := 0
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			policy.DeleteIdentityAndWait(t, caller)
-			return sandboxConflict("caller Identity changed during resume")
+			return environmentConflict("caller Identity changed during resume")
 		}, nil)
 		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, caller, 5)
@@ -529,8 +529,8 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 	})
 
 	t.Run("policy readiness changes", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
-		objects := testIdentityObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 5)
+		objects := testIdentityObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
 		var policyErr error
@@ -538,7 +538,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		faulty := objects.withFaults(func(context.Context) error {
 			patches++
 			policyErr = errors.New("policy reader became unavailable")
-			return sandboxConflict("Sandbox changed during resume")
+			return environmentConflict("Sandbox changed during resume")
 		}, nil)
 		h := newIdentityHarness(t, policy, faulty, nil, rules, func() error { return policyErr })
 		err := h.delegatedResume(t, caller, 5)
@@ -549,7 +549,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 }
 
 func TestDelegatedActorDoesNotInheritOperatorAuthority(t *testing.T) {
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2), executionUID)
+	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2), executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	h := newPolicyHarness(t, policy, objects, []string{peertls.ActionsURI})
 	err := h.delegatedResume(t, caller, 2)
@@ -559,10 +559,10 @@ func TestDelegatedActorDoesNotInheritOperatorAuthority(t *testing.T) {
 }
 
 func TestServiceWithoutDelegationGrantCannotDelegateTokenlessResume(t *testing.T) {
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1), executionUID)
+	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1), executionUID)
 	policy, caller := newExecutionIdentity(t, objects)
 	h := newPolicyHarness(t, policy, objects, []string{peertls.ActionsURI})
-	request := &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID}
+	request := &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testEnvironmentUID}
 	_, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(delegatedContextFor(t, caller), request)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted Identity delegation returned %v, want PermissionDenied", err)
@@ -571,9 +571,9 @@ func TestServiceWithoutDelegationGrantCannotDelegateTokenlessResume(t *testing.T
 
 func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing.T) {
 	t.Run("replacement UID", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1)
-		sandbox.UID = replacementSandboxUID
-		objects := testIdentityObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1)
+		environment.UID = replacementEnvironmentUID
+		objects := testIdentityObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
 		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
@@ -583,8 +583,8 @@ func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing
 		}
 	})
 	t.Run("requested stop is sticky", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, false, observedstate.SuspendedByRequested, 1)
-		objects := testIdentityObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, false, observedstate.SuspendedByRequested, 1)
+		objects := testIdentityObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
 		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
@@ -595,8 +595,8 @@ func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing
 		requireRequestedStopDetails(t, err)
 	})
 	t.Run("recorded Requested status stays sticky during reconciliation", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByRequested, 1)
-		objects := testIdentityObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByRequested, 1)
+		objects := testIdentityObjects(t, environment, executionUID)
 		policy, caller := newExecutionIdentity(t, objects)
 		rules := selfResumeRules(caller, nil)
 		h := newIdentityHarness(t, policy, objects, nil, rules, func() error { return nil })
@@ -609,9 +609,9 @@ func TestTargetReplacementAndRequestedStopAreNotOrdinaryResumeTargets(t *testing
 }
 
 func TestDirectServiceOperatorCanResumeRequestedStopWithoutToken(t *testing.T) {
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 7), executionUID)
+	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 7), executionUID)
 	h := newHarness(t, objects, []string{peertls.AppURI})
-	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID})
+	response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testEnvironmentUID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,12 +625,12 @@ func TestDirectServiceOperatorCanResumeRequestedStopWithoutToken(t *testing.T) {
 
 func TestIncompleteCurrentGenerationIdleSuspensionIsStillStopping(t *testing.T) {
 	t.Run("current generation is still stopping", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 4)
-		sandbox.Status.StopStage = ""
-		objects := testObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 4)
+		environment.Status.StopStage = ""
+		objects := testObjects(t, environment, executionUID)
 		h := newHarness(t, objects, []string{peertls.AppURI})
 		response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
-			directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 4),
+			directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 4),
 		)
 		if status.Code(err) != codes.FailedPrecondition || response != nil {
 			t.Fatalf("resume before idle stop completed = %+v, %v; want FailedPrecondition", response, err)
@@ -644,18 +644,18 @@ func TestIncompleteCurrentGenerationIdleSuspensionIsStillStopping(t *testing.T) 
 			assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_QUIESCING || assessment.GetTargetGeneration() != 4 {
 			t.Fatalf("resume assessment = %v; want failed quiescing at generation 4", st.Details()[0])
 		}
-		if current := objects.sandbox(t); !current.Spec.Running || current.Spec.WakeGeneration != 4 {
+		if current := objects.environment(t); !current.Spec.Running || current.Spec.WakeGeneration != 4 {
 			t.Fatalf("incomplete idle resume mutated state: spec=%+v", current.Spec)
 		}
 	})
 	t.Run("stale idle marker after an accepted wake is not blocking", func(t *testing.T) {
-		sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 4)
-		sandbox.Spec.WakeGeneration = 5
-		sandbox.Status.StopStage = ""
-		objects := testObjects(t, sandbox, executionUID)
+		environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 4)
+		environment.Spec.WakeGeneration = 5
+		environment.Status.StopStage = ""
+		objects := testObjects(t, environment, executionUID)
 		h := newHarness(t, objects, []string{peertls.AppURI})
 		response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
-			directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 5),
+			directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 5),
 		)
 		if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING || response.GetWakeGeneration() != 5 {
 			t.Fatalf("resume after wake generation advanced = %+v, %v; want ALREADY_RUNNING at generation 5", response, err)
@@ -665,20 +665,20 @@ func TestIncompleteCurrentGenerationIdleSuspensionIsStillStopping(t *testing.T) 
 
 func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *testing.T) {
 	t.Run("old token is state changed", func(t *testing.T) {
-		objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 3), executionUID)
+		objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 3), executionUID)
 		h := newHarness(t, objects, []string{peertls.AppURI})
 		client := environmentpb.NewEnvironmentServiceClient(h.conn)
-		first, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 3))
+		first, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 3))
 		if err != nil || first.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED || first.GetWakeGeneration() != 4 {
 			t.Fatalf("first resume = %+v, %v", first, err)
 		}
-		second, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 3))
+		second, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 3))
 		if err != nil || second.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_STATE_CHANGED || second.GetWakeGeneration() != 4 {
 			t.Fatalf("stale resume = %+v, %v", second, err)
 		}
 	})
 	t.Run("two simultaneous requests converge on one generation", func(t *testing.T) {
-		objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 8), executionUID)
+		objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 8), executionUID)
 		var mu sync.Mutex
 		arrived := 0
 		release := make(chan struct{})
@@ -702,7 +702,7 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 		results := make(chan result, 2)
 		for range 2 {
 			go func() {
-				response, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 8))
+				response, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 8))
 				results <- result{response: response, err: err}
 			}()
 		}
@@ -721,21 +721,21 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 				t.Fatalf("concurrent outcome = %+v", got.response)
 			}
 		}
-		if current := objects.sandbox(t); requested != 1 || changed != 1 || current.Spec.WakeGeneration != 9 {
+		if current := objects.environment(t); requested != 1 || changed != 1 || current.Spec.WakeGeneration != 9 {
 			t.Fatalf("concurrent requests requested=%d changed=%d generation=%d", requested, changed, current.Spec.WakeGeneration)
 		}
 	})
 	t.Run("resource version conflict retries against same token", func(t *testing.T) {
 		conflicts := 0
-		objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 5), executionUID).withFaults(func(context.Context) error {
+		objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 5), executionUID).withFaults(func(context.Context) error {
 			if conflicts == 0 {
 				conflicts++
-				return sandboxConflict("resource version changed")
+				return environmentConflict("resource version changed")
 			}
 			return nil
 		}, nil)
 		h := newHarness(t, objects, []string{peertls.AppURI})
-		response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 5))
+		response, err := environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 5))
 		if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED || response.GetWakeGeneration() != 6 {
 			t.Fatalf("resume after conflict = %+v, %v", response, err)
 		}
@@ -747,7 +747,7 @@ func TestOldGenerationDoesNotAdvanceASecondWakeAndConcurrentConflictRereads(t *t
 
 func TestLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 	patches := 0
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 9), executionUID).withFaults(
+	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 9), executionUID).withFaults(
 		func(context.Context) error {
 			patches++
 			return nil
@@ -756,7 +756,7 @@ func TestLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 	)
 	h := newHarness(t, objects, []string{peertls.AppURI})
 	client := environmentpb.NewEnvironmentServiceClient(h.conn)
-	_, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 9))
+	_, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 9))
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("lost patch reply returned %v, want Unavailable", err)
 	}
@@ -765,7 +765,7 @@ func TestLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 	if !ok || wake.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || wake.GetTargetGeneration() != 9 {
 		t.Fatalf("unknown outcome details = %v", st.Details())
 	}
-	response, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 9))
+	response, err := client.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 9))
 	if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_STATE_CHANGED {
 		t.Fatalf("retry of uncertain old token = %+v, %v", response, err)
 	}
@@ -775,20 +775,20 @@ func TestLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 }
 
 func TestSameNameServiceAccountSelfWakeIsRetired(t *testing.T) {
-	caller := &lifecycle.ServiceAccountIdentity{Account: &identitypb.ServiceAccount{Namespace: testNamespace, Name: testSandbox}, Uid: executionUID}
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1), executionUID)
+	caller := &lifecycle.ServiceAccountIdentity{Account: &identitypb.ServiceAccount{Namespace: testNamespace, Name: testEnvironment}, Uid: executionUID}
+	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 1), executionUID)
 	h := newHarness(t, objects, nil)
-	assessment, err := h.service.AssessAutomaticWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}, lifecycle.AccountWakeCaller{Account: caller})
+	assessment, err := h.service.AssessAutomaticWake(t.Context(), &lifecycle.Target{Namespace: testNamespace, Name: testEnvironment, Uid: testEnvironmentUID}, lifecycle.AccountWakeCaller{Account: caller})
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED {
 		t.Fatalf("AssessAutomaticWake = %+v, %v", assessment, err)
 	}
 }
 
 func TestAutomaticWakeBrokerDoesNotOverrideRequestedStop(t *testing.T) {
-	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 1)
-	objects := testObjects(t, sandbox, executionUID)
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, false, observedstate.SuspendedByRequested, 1)
+	objects := testObjects(t, environment, executionUID)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 1)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testEnvironmentUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 1)
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_DENIED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP {
 		t.Fatalf("broker wake of requested stop = %+v, %v", assessment, err)
@@ -796,16 +796,16 @@ func TestAutomaticWakeBrokerDoesNotOverrideRequestedStop(t *testing.T) {
 }
 
 func TestWakeBrokerGrantRemainsAutomaticOnly(t *testing.T) {
-	sandbox := suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
-	objects := testObjects(t, sandbox, executionUID)
+	environment := suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 2)
+	objects := testObjects(t, environment, executionUID)
 	h := newHarness(t, objects, nil)
-	target := &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}
+	target := &lifecycle.Target{Namespace: testNamespace, Name: testEnvironment, Uid: testEnvironmentUID}
 	assessment, err := h.service.AssessAutomaticWake(t.Context(), target, lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI})
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_ALLOWED_WAKE_BROKER {
 		t.Fatalf("broker automatic assessment = %+v, %v", assessment, err)
 	}
 	_, err = environmentpb.NewEnvironmentServiceClient(h.conn).ResumeEnvironment(
-		directContext(t, peertls.GitHubObserverURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testSandboxUID},
+		directContext(t, peertls.GitHubObserverURI), &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: testEnvironmentUID},
 	)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("automatic wake broker explicit resume returned %v, want PermissionDenied", err)
@@ -813,32 +813,32 @@ func TestWakeBrokerGrantRemainsAutomaticOnly(t *testing.T) {
 }
 
 func TestResumeTokenBindsTargetAndGeneration(t *testing.T) {
-	target := &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}
-	if lifecycle.NewResumeToken(target, 3) == lifecycle.NewResumeToken(target, 4) || lifecycle.NewResumeToken(target, 3) == lifecycle.NewResumeToken(&lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: "other"}, 3) {
+	target := &lifecycle.Target{Namespace: testNamespace, Name: testEnvironment, Uid: testEnvironmentUID}
+	if lifecycle.NewResumeToken(target, 3) == lifecycle.NewResumeToken(target, 4) || lifecycle.NewResumeToken(target, 3) == lifecycle.NewResumeToken(&lifecycle.Target{Namespace: testNamespace, Name: testEnvironment, Uid: "other"}, 3) {
 		t.Fatal("resume token did not bind target UID and generation")
 	}
 }
 
 func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
-	base := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 5), executionUID)
+	base := testIdentityObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 5), executionUID)
 	policy, identity := newExecutionIdentity(t, base)
 	patches := 0
 	objects := base.withFaults(func(ctx context.Context) error {
 		patches++
 		// All policy checks have completed. The deletion request changes the row before the wake's guarded write.
-		current, err := base.rows.Get(ctx, sandboxKey)
+		current, err := base.rows.Get(ctx, environmentKey)
 		if err != nil {
 			return err
 		}
 		return base.rows.RequestDeletion(ctx, current)
 	}, nil)
 	h := newPolicyHarness(t, policy, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}, 5)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testEnvironmentUID), lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}, 5)
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_FAILED || assessment.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED {
 		t.Fatalf("wake racing deletion = %+v, %v", assessment, err)
 	}
-	if current := base.sandbox(t); current.DeletionTimestamp == nil || current.Spec.WakeGeneration != 5 || patches != 1 {
+	if current := base.environment(t); current.DeletionTimestamp == nil || current.Spec.WakeGeneration != 5 || patches != 1 {
 		t.Fatalf("deletion wake mutation: timestamp=%v generation=%d patches=%d", current.DeletionTimestamp, current.Spec.WakeGeneration, patches)
 	}
 }
@@ -846,9 +846,9 @@ func TestAutomaticWakeDeletionRacesGuardedPatch(t *testing.T) {
 // A Sandbox acting as an Identity wakes for that Identity's queued work under the existing
 // allowOwnServiceAccount opt-in; another Identity, a replaced incarnation, a Sandbox acting as none
 // and a disabled policy are refused.
-func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
-	allowOwn := &sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}
-	target := &lifecycle.Target{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}
+func TestAutomaticWakeAuthorizesTheEnvironmentsOwnIdentity(t *testing.T) {
+	allowOwn := &environmentapi.ResumePolicy{AllowOwnServiceAccount: true}
+	target := &lifecycle.Target{Namespace: testNamespace, Name: testEnvironment, Uid: testEnvironmentUID}
 	own := func(agent auth.Identity) lifecycle.IdentityWakeCaller {
 		return lifecycle.IdentityWakeCaller{Identity: &identitypb.Identity{Name: agent.Name, Uid: agent.UID}}
 	}
@@ -858,7 +858,7 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 		}
 	}
 	for name, tc := range map[string]struct {
-		policy *sandboxapi.ResumePolicy
+		policy *environmentapi.ResumePolicy
 		named  string
 		caller func(agent auth.Identity) lifecycle.IdentityWakeCaller
 		state  environmentlifecyclepb.WakeState
@@ -871,16 +871,16 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 		"Sandbox acts as none": {allowOwn, "", own, environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, environmentlifecyclepb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED},
 	} {
 		t.Run(name, func(t *testing.T) {
-			sandbox := suspendedSandbox(tc.policy, true, observedstate.SuspendedByIdle, 1)
+			environment := suspendedEnvironment(tc.policy, true, observedstate.SuspendedByIdle, 1)
 			if tc.named != "" {
-				sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: tc.named}
+				environment.Spec.Identity = &environmentapi.IdentityRef{Name: tc.named}
 			}
-			objects := recordedObjects(t, sandbox)
+			objects := recordedObjects(t, environment)
 			policy := newPolicy(t)
 			agent := policy.CreateIdentityAndWait(t, "agent")
-			if sandbox.Spec.Identity != nil {
-				sandbox.Spec.Identity.UID = agent.UID
-				recordstoretesting.Record(t, objects.db, sandbox)
+			if environment.Spec.Identity != nil {
+				environment.Spec.Identity.UID = agent.UID
+				recordstoretesting.Record(t, objects.db, environment)
 			}
 			h := newPolicyHarness(t, policy, objects, nil)
 			caller := tc.caller(agent)
@@ -888,7 +888,7 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 			if err != nil || assessment.GetState() != tc.state || assessment.GetReason() != tc.reason {
 				t.Fatalf("AssessAutomaticWake = %+v, %v; want %v %v", assessment, err, tc.state, tc.reason)
 			}
-			response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), caller, 1)
+			response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testEnvironmentUID), caller, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -907,7 +907,7 @@ func TestAutomaticWakeAuthorizesTheSandboxesOwnIdentity(t *testing.T) {
 }
 
 func TestAutomaticWakeRechecksWakeOnSendAfterConflict(t *testing.T) {
-	base := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 9), executionUID)
+	base := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 9), executionUID)
 	patches := 0
 	objects := base.withFaults(func(ctx context.Context) error {
 		patches++
@@ -915,7 +915,7 @@ func TestAutomaticWakeRechecksWakeOnSendAfterConflict(t *testing.T) {
 			return nil
 		}
 		// Disable automatic wake after the broker is authorized, without advancing the generation.
-		current, err := base.rows.Get(ctx, sandboxKey)
+		current, err := base.rows.Get(ctx, environmentKey)
 		if err != nil {
 			return err
 		}
@@ -923,7 +923,7 @@ func TestAutomaticWakeRechecksWakeOnSendAfterConflict(t *testing.T) {
 		return base.rows.WriteSpec(ctx, current)
 	}, nil)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testEnvironmentUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -932,7 +932,7 @@ func TestAutomaticWakeRechecksWakeOnSendAfterConflict(t *testing.T) {
 		wake.GetReason() != environmentlifecyclepb.WakeReason_WAKE_REASON_RESUME_POLICY_DISABLED || wake.GetTargetGeneration() != 9 {
 		t.Fatalf("wake after policy change = %+v", wake)
 	}
-	if current := base.sandbox(t); patches != 1 || current.Spec.WakeGeneration != 9 || current.Spec.WakeOnSend {
+	if current := base.environment(t); patches != 1 || current.Spec.WakeGeneration != 9 || current.Spec.WakeOnSend {
 		t.Fatalf("got %d patches, generation %d, wakeOnSend %t", patches, current.Spec.WakeGeneration, current.Spec.WakeOnSend)
 	}
 }
@@ -940,12 +940,12 @@ func TestAutomaticWakeRechecksWakeOnSendAfterConflict(t *testing.T) {
 func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing.T) {
 	patches := 0
 	var rpc environmentpb.EnvironmentServiceClient
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 9), executionUID).withFaults(func(context.Context) error {
+	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 9), executionUID).withFaults(func(context.Context) error {
 		patches++
 		if patches == 1 {
 			// The automatic path has authorized generation 10. Let the explicit owner win before
 			// its write reaches the row.
-			response, err := rpc.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 9))
+			response, err := rpc.ResumeEnvironment(directContext(t, peertls.AppURI), resumeRequest(testEnvironmentUID, 9))
 			if err != nil || response.GetOutcome() != environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED {
 				return fmt.Errorf("explicit contender = %+v, %v", response, err)
 			}
@@ -954,7 +954,7 @@ func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing
 	}, nil)
 	h := newHarness(t, objects, []string{peertls.AppURI})
 	rpc = environmentpb.NewEnvironmentServiceClient(h.conn)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testEnvironmentUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
 	assessment := response.GetWake()
 	// The explicit resume advanced the generation the automatic wake expected, so it writes nothing.
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED ||
@@ -968,7 +968,7 @@ func TestAutomaticWakeConflictWithExplicitResumeAdvancesOneGeneration(t *testing
 
 func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 	patches := 0
-	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 9), executionUID).withFaults(
+	objects := testObjects(t, suspendedEnvironment(&environmentapi.ResumePolicy{}, true, observedstate.SuspendedByIdle, 9), executionUID).withFaults(
 		func(context.Context) error {
 			patches++
 			return nil
@@ -976,12 +976,12 @@ func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 		func(context.Context) error { return errors.New("reply lost after the automatic write committed") },
 	)
 	h := newHarness(t, objects, nil)
-	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testSandboxUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
+	response, err := h.service.WakeEnvironment(t.Context(), targetHandle(testEnvironmentUID), lifecycle.ServiceWakeCaller{SPIFFEID: peertls.GitHubObserverURI}, 9)
 	assessment := response.GetWake()
 	if err != nil || assessment.GetState() != environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN || assessment.GetTargetGeneration() != 9 {
 		t.Fatalf("lost automatic reply = %+v, %v", assessment, err)
 	}
-	if current := objects.sandbox(t); patches != 1 || current.Spec.WakeGeneration != 10 {
+	if current := objects.environment(t); patches != 1 || current.Spec.WakeGeneration != 10 {
 		t.Fatalf("patches=%d generation=%d, want one attempt with committed generation 10", patches, current.Spec.WakeGeneration)
 	}
 }

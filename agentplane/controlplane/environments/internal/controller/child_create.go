@@ -7,8 +7,8 @@ import (
 	"maps"
 	"net/http"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -36,7 +36,7 @@ func (t CreateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // Child names can be reused. Only the exact attempt on the live child
 // proves that an uncertain POST completed. Absence cannot prove failure.
-func (k *KubernetesBackend) recoverCreate(ctx context.Context, sb *sandboxapi.Sandbox) error {
+func (k *KubernetesBackend) recoverCreate(ctx context.Context, sb *environmentapi.Sandbox) error {
 	op, err := k.rows.PendingChildCreate(ctx, sb.UID)
 	if err != nil || op == nil {
 		return err
@@ -65,7 +65,7 @@ func (k *KubernetesBackend) recoverCreate(ctx context.Context, sb *sandboxapi.Sa
 	return k.rows.FinishChildCreate(ctx, sb.UID, op.Attempt)
 }
 
-func (k *KubernetesBackend) createChild(ctx context.Context, sb *sandboxapi.Sandbox, kind string, child client.Object, opts ...client.CreateOption) error {
+func (k *KubernetesBackend) createChild(ctx context.Context, sb *environmentapi.Sandbox, kind string, child client.Object, opts ...client.CreateOption) error {
 	op := recordstore.ChildCreate{Kind: kind, Name: child.GetName(), Attempt: uuid.New()}
 	annotations := maps.Clone(child.GetAnnotations())
 	if annotations == nil {

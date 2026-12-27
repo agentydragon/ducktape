@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -36,7 +36,7 @@ func openMigrated(t *testing.T) *Store {
 func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
-	sb := testSandbox("locked", firstUID, "pod", "1")
+	sb := testEnvironment("locked", firstUID, "pod", "1")
 	put(t, store, sb)
 	if ok, err := store.ClaimController(ctx, sb, "same", time.Minute); err != nil || !ok {
 		t.Fatalf("initial claim: %v %v", ok, err)
@@ -92,15 +92,15 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	}
 }
 
-func testSandbox(name string, uid types.UID, template, resourceVersion string) *sandboxapi.Sandbox {
-	return &sandboxapi.Sandbox{
+func testEnvironment(name string, uid types.UID, template, resourceVersion string) *environmentapi.Sandbox {
+	return &environmentapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: name, UID: uid, ResourceVersion: resourceVersion},
-		Spec:       sandboxapi.SandboxSpec{Template: template, Running: true},
+		Spec:       environmentapi.EnvironmentSpec{Template: template, Running: true},
 	}
 }
 
 // recorded is the Sandbox stored under uid, or nil without a row.
-func recorded(t *testing.T, db *sql.DB, uid types.UID) *sandboxapi.Sandbox {
+func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Sandbox {
 	t.Helper()
 	var object []byte
 	err := db.QueryRowContext(t.Context(), `SELECT object FROM sandbox_record WHERE uid = $1`, uid).Scan(&object)
@@ -110,15 +110,15 @@ func recorded(t *testing.T, db *sql.DB, uid types.UID) *sandboxapi.Sandbox {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sandbox sandboxapi.Sandbox
-	if err := json.Unmarshal(object, &sandbox); err != nil {
+	var environment environmentapi.Sandbox
+	if err := json.Unmarshal(object, &environment); err != nil {
 		t.Fatal(err)
 	}
-	return &sandbox
+	return &environment
 }
 
 // put preserves the exact UID and revision required by fencing tests.
-func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
+func put(t *testing.T, store *Store, environment *environmentapi.Sandbox) {
 	t.Helper()
 	tx, err := store.db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -126,10 +126,10 @@ func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(t.Context(), `INSERT INTO sandbox_record (uid, namespace, name, resource_version)
-		VALUES ($1, $2, $3, $4)`, sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.ResourceVersion); err != nil {
+		VALUES ($1, $2, $3, $4)`, environment.UID, environment.Namespace, environment.Name, environment.ResourceVersion); err != nil {
 		t.Fatal(err)
 	}
-	if err := ReplaceFields(t.Context(), tx, sandbox); err != nil {
+	if err := ReplaceFields(t.Context(), tx, environment); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

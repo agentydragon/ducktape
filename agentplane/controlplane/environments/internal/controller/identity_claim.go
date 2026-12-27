@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"k8s.io/apimachinery/pkg/types"
@@ -28,13 +28,13 @@ const (
 // when it names none, and left alone while the view cannot say. It is the repair path for a Sandbox written by Flux
 // or `kubectl`, which never went through the EnvironmentService. A failed bind gates the next start only (the
 // returned gate); a running workload is never stopped for it.
-func (r *Reconciler) holdClaim(ctx context.Context, sandbox *sandboxapi.Sandbox, lookup runtimecredentials.IdentityLookup) (*unready, error) {
+func (r *Reconciler) holdClaim(ctx context.Context, environment *environmentapi.Sandbox, lookup runtimecredentials.IdentityLookup) (*unready, error) {
 	switch lookup := lookup.(type) {
 	case runtimecredentials.UnknownIdentity:
 		return nil, nil
 	case runtimecredentials.LiveIdentity:
 		identity := auth.Identity{Name: lookup.Identity.Name, UID: string(lookup.Identity.UID)}
-		err := r.Claims.Hold(ctx, sandbox, identity)
+		err := r.Claims.Hold(ctx, environment, identity)
 		switch {
 		case err == nil:
 			return nil, nil
@@ -44,7 +44,7 @@ func (r *Reconciler) holdClaim(ctx context.Context, sandbox *sandboxapi.Sandbox,
 			return &unready{reason: reasonIdentityClaimUnavailable, message: fmt.Sprintf("claiming Identity %s failed: %v", identity.Name, err), retryAfter: claimRetry}, nil
 		}
 	default:
-		return nil, r.Claims.Drop(ctx, types.NamespacedName{Namespace: sandbox.Namespace, Name: sandbox.Name})
+		return nil, r.Claims.Drop(ctx, types.NamespacedName{Namespace: environment.Namespace, Name: environment.Name})
 	}
 }
 
@@ -78,16 +78,16 @@ func (s claimSync) Start(ctx context.Context) error {
 // listBindings is every Sandbox that names a live Identity, read from the rows with the Identity incarnation the view
 // resolves. A Sandbox whose Identity is gone has no claim. A view that is not current fails the sync rather than
 // dropping claims.
-func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding, error) {
-	sandboxes, _, err := r.Rows.ListPage(ctx, r.Namespace, "", 0)
+func (r *Reconciler) listBindings(ctx context.Context) ([]environmentclaims.Binding, error) {
+	environments, _, err := r.Rows.ListPage(ctx, r.Namespace, "", 0)
 	if err != nil {
 		return nil, fmt.Errorf("list Sandboxes: %w", err)
 	}
 	snapshot := r.Identities.Snapshot()
-	var bindings []sandboxclaims.Binding
-	for i := range sandboxes {
-		sandbox := &sandboxes[i]
-		ref := sandbox.Spec.Identity
+	var bindings []environmentclaims.Binding
+	for i := range environments {
+		environment := &environments[i]
+		ref := environment.Spec.Identity
 		if ref == nil {
 			continue
 		}
@@ -100,7 +100,7 @@ func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding,
 			return nil, err
 		}
 		if found && identity.UID == uid {
-			bindings = append(bindings, sandboxclaims.Binding{Sandbox: client.ObjectKeyFromObject(sandbox), Key: sandboxclaims.Key(sandbox), Identity: identity})
+			bindings = append(bindings, environmentclaims.Binding{Environment: client.ObjectKeyFromObject(environment), Key: environmentclaims.Key(environment), Identity: identity})
 		}
 	}
 	return bindings, nil

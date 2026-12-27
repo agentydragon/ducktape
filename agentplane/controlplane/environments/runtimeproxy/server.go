@@ -48,10 +48,10 @@ func validateControlTiming(timing ControlTiming) error {
 // Server serves the per-Sandbox Runtime proxy and dials authenticated Runtimes.
 // Environments owns the receiver and its independent Runtime observation.
 type Server struct {
-	config      Config
-	sandboxes   *sandboxResolver
-	connections *connections
-	objects     client.Reader
+	config       Config
+	environments *environmentResolver
+	connections  *connections
+	objects      client.Reader
 	// observerQueue holds the names of Sandboxes whose observer RunRuntimeObservers must reconcile.
 	observerQueue workqueue.TypedRateLimitingInterface[string]
 }
@@ -75,13 +75,13 @@ func New(
 	if err := validateControlTiming(config.ControlTiming); err != nil {
 		return nil, err
 	}
-	sandboxes, err := newSandboxResolver(config.Namespace, objects, rows, objectsHealth, identities)
+	environments, err := newEnvironmentResolver(config.Namespace, objects, rows, objectsHealth, identities)
 	if err != nil {
 		return nil, err
 	}
 	server := &Server{
 		config: config, objects: objects,
-		sandboxes: sandboxes, connections: newConnections(),
+		environments: environments, connections: newConnections(),
 		observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]()),
 	}
 	return server, nil

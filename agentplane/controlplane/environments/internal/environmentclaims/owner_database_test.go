@@ -1,4 +1,4 @@
-package sandboxclaims
+package environmentclaims
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -67,7 +67,7 @@ func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
 		t.Fatalf("register on a deleted incarnation = %v, want ErrIdentityGone", err)
 	}
 
-	if err := owner.Hold(t.Context(), &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "s", UID: "uid-1"}}, held); err != nil {
+	if err := owner.Hold(t.Context(), &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "s", UID: "uid-1"}}, held); err != nil {
 		t.Fatal(err)
 	}
 	if !deleteRefused(held) {
@@ -80,7 +80,7 @@ func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
 	if !deleteRefused(stray) {
 		t.Fatal("an Identity claimed by an uncommitted bind was deleted")
 	}
-	kept := Binding{Sandbox: types.NamespacedName{Namespace: "ns", Name: "s"}, Key: "ns/s/uid-1", Identity: held}
+	kept := Binding{Environment: types.NamespacedName{Namespace: "ns", Name: "s"}, Key: "ns/s/uid-1", Identity: held}
 	if err := owner.Sync(t.Context(), func(context.Context) ([]Binding, error) { return []Binding{kept}, nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
 		t.Fatal("the sync dropped the claim of an existing Sandbox")
 	}
 
-	if err := owner.Drop(t.Context(), kept.Sandbox); err != nil {
+	if err := owner.Drop(t.Context(), kept.Environment); err != nil {
 		t.Fatal(err)
 	}
 	if deleteRefused(held) {

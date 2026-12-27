@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -68,13 +68,13 @@ func Replicas(t *testing.T, n int) ([]*recordstore.Store, *sql.DB) {
 // store write does. A Sandbox without a UID gets a new one, and one without a resource version the next, as a store
 // write gives it; Record sets both on sandbox. Tests use it to record a Sandbox whose UID they chose, and to change a
 // row behind its writers' backs.
-func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
+func Record(t *testing.T, db *sql.DB, environment *environmentapi.Sandbox) {
 	t.Helper()
-	if sandbox.UID == "" {
-		sandbox.UID = types.UID(uuid.NewString())
+	if environment.UID == "" {
+		environment.UID = types.UID(uuid.NewString())
 	}
 	var identityName, identityUID string
-	if ref := sandbox.Spec.Identity; ref != nil && ref.UID != "" {
+	if ref := environment.Spec.Identity; ref != nil && ref.UID != "" {
 		identityName, identityUID = ref.Name, ref.UID
 	}
 	tx, err := db.BeginTx(t.Context(), nil)
@@ -82,13 +82,13 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(t.Context(), `DELETE FROM runtime_assignment WHERE environment_uid=(SELECT uid FROM sandbox_record WHERE namespace=$1 AND name=$2)`, sandbox.Namespace, sandbox.Name); err != nil {
+	if _, err := tx.ExecContext(t.Context(), `DELETE FROM runtime_assignment WHERE environment_uid=(SELECT uid FROM sandbox_record WHERE namespace=$1 AND name=$2)`, environment.Namespace, environment.Name); err != nil {
 		t.Fatal(err)
 	}
 	// Reusing a name replaces the parent. Cascade the old incarnation's fields
 	// and receipt before inserting the successor, without mutating a UID.
 	if _, err := tx.ExecContext(t.Context(), `DELETE FROM sandbox_record
-		WHERE namespace=$1 AND name=$2 AND uid<>$3`, sandbox.Namespace, sandbox.Name, sandbox.UID); err != nil {
+		WHERE namespace=$1 AND name=$2 AND uid<>$3`, environment.Namespace, environment.Name, environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sandbox_record
@@ -100,25 +100,25 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid
 		WHERE sandbox_record.uid = EXCLUDED.uid
 		RETURNING resource_version::text`,
-		sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID).Scan(&sandbox.ResourceVersion); err != nil {
+		environment.UID, environment.Namespace, environment.Name, environment.ResourceVersion, environment.Spec.TemplateUID, identityName, identityUID).Scan(&environment.ResourceVersion); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordstore.ReplaceFields(t.Context(), tx, sandbox); err != nil {
+	if err := recordstore.ReplaceFields(t.Context(), tx, environment); err != nil {
 		t.Fatal(err)
 	}
-	if a := sandbox.Status.RuntimeAssignment; a != nil {
+	if a := environment.Status.RuntimeAssignment; a != nil {
 		port := a.Port
 		if port == 0 && a.IncarnationUID != "" {
-			port = sandboxapi.EnvironmentRuntimeServicePort
+			port = environmentapi.EnvironmentRuntimeServicePort
 		}
 		if _, err := tx.ExecContext(t.Context(), `INSERT INTO runtime_assignment
  (environment_uid,generation,incarnation_uid,host,port,expected_peer_uri,admission,accepted_boot_id)
  VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,0),NULLIF($6,''),$7,NULLIF($8,''))`,
-			sandbox.UID, a.Generation, a.IncarnationUID, a.Host, port, a.ExpectedPeerURI, strings.TrimPrefix(a.Admission.String(), "RUNTIME_ADMISSION_"), a.AcceptedBootID); err != nil {
+			environment.UID, a.Generation, a.IncarnationUID, a.Host, port, a.ExpectedPeerURI, strings.TrimPrefix(a.Admission.String(), "RUNTIME_ADMISSION_"), a.AcceptedBootID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	notifyAndCommit(t, tx, sandbox.Namespace+"/"+sandbox.Name)
+	notifyAndCommit(t, tx, environment.Namespace+"/"+environment.Name)
 }
 
 // Forget deletes the named Sandbox's row and notifies its change as a store write does.
@@ -189,7 +189,7 @@ func notifyAndCommit(t *testing.T, tx *sql.Tx, key string) {
 // ChangeWithLostNotice writes sandbox over its row at the next resource version, which it sets on sandbox, without the
 // notice a store write sends, then ends the LISTEN connection of the store on db, which reconnects at once. The store
 // is left as after a change committed while its listener was down: only the connection change tells it to read again.
-func ChangeWithLostNotice(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
+func ChangeWithLostNotice(t *testing.T, db *sql.DB, environment *environmentapi.Sandbox) {
 	t.Helper()
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -197,10 +197,10 @@ func ChangeWithLostNotice(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := tx.QueryRowContext(t.Context(), `UPDATE sandbox_record SET resource_version = nextval('sandbox_record_version')
-		WHERE uid = $1 RETURNING resource_version::text`, sandbox.UID).Scan(&sandbox.ResourceVersion); err != nil {
+		WHERE uid = $1 RETURNING resource_version::text`, environment.UID).Scan(&environment.ResourceVersion); err != nil {
 		t.Fatal(err)
 	}
-	if err := recordstore.ReplaceFields(t.Context(), tx, sandbox); err != nil {
+	if err := recordstore.ReplaceFields(t.Context(), tx, environment); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {

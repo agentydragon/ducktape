@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -290,7 +290,7 @@ func (s *Service) collectionSnapshot(ctx context.Context, caller environmentCall
 // collectionItem rereads only the Sandbox affected by a source event. The returned Pod name is
 // tracked even when the item is not currently visible, so a later incarnation event can reconcile it.
 func (s *Service) collectionItem(ctx context.Context, caller environmentCaller, broad bool, name string) (*environmentpb.EnvironmentDescriptor, string, error) {
-	v, err := s.sandboxes.Get(ctx, name)
+	v, err := s.environments.Get(ctx, name)
 	if status.Code(err) == codes.NotFound {
 		return nil, "", nil
 	}
@@ -305,13 +305,13 @@ func (s *Service) collectionItem(ctx context.Context, caller environmentCaller, 
 	return item, podName, err
 }
 
-func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCaller, broad bool, resource *sandboxapi.Sandbox) (*environmentpb.EnvironmentDescriptor, error) {
+func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCaller, broad bool, resource *environmentapi.Sandbox) (*environmentpb.EnvironmentDescriptor, error) {
 	if !broad {
 		if caller.identity == nil {
 			return nil, nil
 		}
-		target := &sandboxreader.Identity{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}
-		readable, err := s.canReadSandbox(ctx, caller.identity, target)
+		target := &environmentreader.Identity{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}
+		readable, err := s.canReadEnvironment(ctx, caller.identity, target)
 		if err != nil {
 			return nil, watchFailure(ctx, err)
 		}

@@ -8,17 +8,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -49,13 +49,13 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 		t.Fatalf("LoadControlPlaneConfig returned noncanonical harness catalog: %#v", got)
 	}
 
-	sandboxUID := types.UID("00000000-0000-4000-8000-00000000000c")
-	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agentplane", Name: "workspace", UID: sandboxUID},
-		Spec:       sandboxapi.SandboxSpec{Template: "runner-vm"},
+	environmentUID := types.UID("00000000-0000-4000-8000-00000000000c")
+	environment := &environmentapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "agentplane", Name: "workspace", UID: environmentUID},
+		Spec:       environmentapi.EnvironmentSpec{Template: "runner-vm"},
 	}
 	rows, db := recordstoretesting.Listening(t)
-	recordstoretesting.Record(t, db, sandbox)
+	recordstoretesting.Record(t, db, environment)
 	objects := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()
 	identities := policyservicetesting.New(t, "agentplane", peertls.SandboxControllerURI).View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
@@ -68,7 +68,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	service, err := environmentservice.New(
 		"agentplane", objects, identities, catalog, lifecycleManager,
 		environmentservice.Options{
-			Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(config.GetServiceReaders()...), Records: rows, MinimumIdleSuspendAfter: time.Minute,
+			Claims: environmentclaims.Disabled(), ServiceReaders: sets.New(config.GetServiceReaders()...), Records: rows, MinimumIdleSuspendAfter: time.Minute,
 		},
 	)
 	if err != nil {
