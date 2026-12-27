@@ -144,12 +144,12 @@ def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
       | some (.data ..) => setOwn? n (.obj a) (.str text) v
       | prop =>
         if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
-            o.integerView = none ∧ o.extensible = true ∧ (integerIndex (.str name)).isCanonical = false then do
+            o.integerView = none ∧ (integerIndex (.str name)).isCanonical = false then do
           let result ← lookup? s a (.str name)
-          let ⟨_, own, plain, ordinary, view, extensible, nonIndex⟩ := ok
+          let ⟨_, own, plain, ordinary, view, nonIndex⟩ := ok
           let step := setterOrFresh? n call name v result nonIndex <|
-            if absent : prop = none then
-              pure (createOnReceiver n name v found (field.trans absent) own plain ordinary view extensible)
+            if fresh : prop = none ∧ o.extensible = true then
+              pure (createOnReceiver n name v found (field.trans fresh.1) own plain ordinary view fresh.2)
             else failure
           let write ← compose step.run
             (g := fun w outcome => (outcome.requireSuccess : M w Unit)) fun outcome {_} =>
