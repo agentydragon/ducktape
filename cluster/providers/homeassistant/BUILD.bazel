@@ -1,5 +1,6 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
 load("//cluster/providers:crossplane_provider.bzl", "crossplane_provider_image")
-load("//devinfra/python:defs.bzl", "py_binary", "py_test")
+load("//devinfra/python:defs.bzl", "py_binary")
 
 exports_files([
     "go.mod",
@@ -21,26 +22,28 @@ py_binary(
     deps = ["@pypi_homeassistant//homeassistant"],
 )
 
-py_test(
+go_test(
     name = "test_installation",
     size = "large",
-    srcs = ["test_installation.py"],
+    srcs = ["installation_test.go"],
     data = [
         ":ha",
         "//cluster/providers/homeassistant/apis/v1alpha1:crds",
         "//cluster/providers/homeassistant/cmd/provider",
     ],
     env = {
-        "HA_BIN": "$(rootpath :ha)",
-        "PROVIDER_BIN": "$(rootpath //cluster/providers/homeassistant/cmd/provider)",
-        "HA_CRDS": "$(rootpath //cluster/providers/homeassistant/apis/v1alpha1:crds)",
+        "HA_BIN": "$(rlocationpath :ha)",
+        "PROVIDER_BIN": "$(rlocationpath //cluster/providers/homeassistant/cmd/provider)",
+        "CRD_DIR": "$(rlocationpath //cluster/providers/homeassistant/apis/v1alpha1:crds)",
     },
     deps = [
-        "//:conftest",
-        "//agentplane/testing:kubernetes_apiserver",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//kubernetes_asyncio",
-        "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
+        "//cluster/providers/crdtest",
+        "@io_bazel_rules_go//go/runfiles",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/api/errors",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1/unstructured",
+        "@io_k8s_apimachinery//pkg/util/wait",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
     ],
 )

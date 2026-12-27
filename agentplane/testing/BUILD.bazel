@@ -19,7 +19,6 @@ _TEST_VISIBILITY = [
     "//cluster/cdk8s/agentplane:__pkg__",
     "//cluster/providers/attic/apis/v1alpha1:__pkg__",
     "//cluster/providers/buildbuddy/apis/v1alpha1:__pkg__",
-    "//cluster/providers/homeassistant:__pkg__",
     "//cluster/providers/agentplane/apis/v1alpha1:__pkg__",
 ]
 
