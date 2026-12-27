@@ -167,6 +167,8 @@ public def main : IO Unit := do
   let inherited := const "box" (.obj [.proto (.obj [.setter (.str "v")
     (.mk (.fixed "set v") .method false ["x"] [.expr (host)] none)])])
   let data := PropDef.init (.str "v") (.obj [.init (.str "value") (.num 3)])
+  check "primitive definition bypasses inherited setter" .swap
+    [inherited, .expr (.prim .defineProperties [.var "box", .obj [data]]), label]
   check "definition bypasses inherited setter" .swap [inherited, saved, defineMany [data], label] (ps := [.ecmascript])
   check "assignment can reach inherited setter" .opaque [inherited, put 2, label]
   let late := defineMany [data, .getter (.str "later") (.mk (.fixed "") .method false []

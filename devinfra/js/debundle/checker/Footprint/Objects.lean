@@ -306,16 +306,27 @@ private def applyDefinitions? (target : Addr) (own : target.region ≠ 0) :
     (← defineOne? target k d (fun _ => writeObj target) (fun update => writeDefinition? target own update)).bind
       fun _ => applyDefinitions? target own ds
 
+private def definitionKeys? (source : Addr) :
+    Search (Run s (fun w => (definePropertiesKeys (.obj source) : M w (List PropertyKey)))) := do
+  (← keyOrder? source false).bind fun o => return .ret (Obj.orderedOwnKeys o)
+
+/-- Follow the evaluator's binds, solving each operation with its own
+footprint rule. An unrecognized effect leaves an unsolved goal here. -/
 def defineProperties? (n : Nat) (call : Invoke n) (args : List Val) :
     Search (Run s (fun w => (objectDefineProperties (Machine.call n) args : M w Val))) :=
   match args with
   | .obj target :: .obj source :: _ => do
     if own : target.region ≠ 0 then
-      let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
-        (← keyOrder? source false).bind fun o => return .ret (Obj.orderedOwnKeys o)
-      keys.bind fun ks => do
-        (← collectDefinitions? n call source ks).bind fun ds => do
-          (← applyDefinitions? target own ds).then_ fun _ _ => blind_pure _
+      by
+        unfold objectDefineProperties
+        simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+          definitionTarget, requireObj, pure_bind]
+        repeat' first
+          | exact definitionKeys? source
+          | exact collectDefinitions? n call source _
+          | exact applyDefinitions? target own _
+          | exact pure (.ret _)
+          | refine compose ?_ (fun _ {_} => ?_)
     else failure
   | _ => failure
 

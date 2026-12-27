@@ -426,11 +426,14 @@ private def truth? (v : Val) : Search (Run s (fun w => (lift (toBoolean v w.host
     Run.ofBlind fun w => by rw [toBoolean_local plain w.hostObject World.probe.hostObject]; exact blind_lift _
   else failure
 
-private def compose {α β : Type} {m : ∀ w, M w α} {g : ∀ w, α → M w β}
-    (first : Search (Run s m))
-    (next : ∀ (v : α) {s : Probe}, Search (Run s (fun w => g w v))) :
-    Search (Run s (fun w => m w >>= g w)) := do
-  (← first).bind fun v => next v
+/-- A saved method reaches the same primitive as a primitive frame.
+Keep the operation rules here; callers only adapt the result to the frame. -/
+private def primitive? (answers : Answers) (n : Nat) (call : Invoke n) (p : Prim) (args : List Val) :
+    Search (Run s (fun w => (prim (Machine.call n) p args : M w Val))) :=
+  match p with
+  | .defineProperty => defineProperty? n call args
+  | .defineProperties => defineProperties? n call args
+  | other => hostPrim? answers (fun _ => Machine.call n) other args
 
 private def operand? (r : Ret) : Search (Run s (fun w => (r.val? : M w Val))) :=
   Run.ofBlind fun _ => blind_val r
@@ -562,16 +565,12 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
         · split <;> first | exact blind_pure _ | exact blind_throw _
         · exact blind_pure _
       return (← give? value).cast fun _ _ _ _ => rfl
-    | .primArgs .defineProperty, .vals vs => do
-      return (← give? (← defineProperty? n call vs)).cast fun _ _ _ _ => rfl
-    | .primArgs .defineProperties, .vals vs => do
-      return (← give? (← defineProperties? n call vs)).cast fun _ _ _ _ => rfl
     | .primArgs .forInKeys, .vals [.obj a] => do
       return (← give? (← forInKeys? a)).cast fun _ _ _ _ => rfl
     | .primArgs .checkForInKeys, .vals [.obj a, .obj table] => do
       return (← give? (← checkForInKeys? a table)).cast fun _ _ _ _ => rfl
     | .primArgs p, .vals vs => do
-      return (← give? (← hostPrim? answers (fun _ => Machine.call n) p vs)).cast fun _ _ _ _ => rfl
+      return (← give? (← primitive? answers n call p vs)).cast fun _ _ _ _ => rfl
     | _, _ => failure
 
 private def literal? {m : ∀ w, M w Next} (action : Search (Run s m)) :
@@ -773,12 +772,12 @@ private def call? (answers : Answers) : (n : Nat) → Calls n
       | _, _ => failure
   | n+1, _, .host Object.definePropertyHandle, _, args => do
     tick
-    return (← (← defineProperty? n (call? answers n) args).lift?).cast fun _ _ _ _ _ => by
-      rw [Machine.call]; rfl
+    return (← (← primitive? answers n (call? answers n) .defineProperty args).lift?).cast fun _ _ _ _ _ => by
+      rw [Machine.call]
   | n+1, _, .host Object.definePropertiesHandle, _, args => do
     tick
-    return (← (← defineProperties? n (call? answers n) args).lift?).cast fun _ _ _ _ _ => by
-      rw [Machine.call]; rfl
+    return (← (← primitive? answers n (call? answers n) .defineProperties args).lift?).cast fun _ _ _ _ _ => by
+      rw [Machine.call]
   | n+1, _, .host name, this, args => do
     tick
     (← callIntrinsic? n name this args).lift?
