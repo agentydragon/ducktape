@@ -841,6 +841,7 @@ app/Sandbox Service database changes requires its own migration safety review.
 flowchart LR
     CLAUDE_CODE_WEB_BRIDGE[Unscheduled: a frontend for Claude Code web sessions]
     SESSION_LAUNCH_FRICTION[Alongside: fewer clicks on reused environments]
+    ENVIRONMENT_BULK_DELETE[Unscheduled: delete selected Environments]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
     ACTION_SURFACES_DESIGN[Decision: where and in what states Actions render]
     EGRESS_RELAY_RENAME[Deferred: rename egress sidecar to relay]
@@ -934,6 +935,13 @@ can feed `DAILY_CI_AGENT` without waiting for scheduled wake. Use the
   retry. Define recovery for a permanently lost B before permitting any retarget.
   Preserve the [close and archive fence](../controlplane/session_dispatcher/internal/store/admission.go).
   Verify one History writer, unchanged retained events and no duplicate delivery.
+
+### `ENVIRONMENT_BULK_DELETE` — delete selected Environments
+
+**Unscheduled. No prerequisites.** Add row checkboxes and a **Delete selected** action to the
+Sandboxes page. Confirm the selected Environments together and show which deletions failed.
+Test a mixed result: a denied deletion stays visible, and unselected Environments and replacements
+with the same name are untouched.
 
 ### `SESSION_LAUNCH_FRICTION` — fewer clicks to start useful work
 
