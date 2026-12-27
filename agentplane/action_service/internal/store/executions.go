@@ -169,15 +169,6 @@ func (s *Store) FinishExecution(ctx context.Context, id uuid.UUID, lease Lease, 
 		return err
 	}
 	document := jsonParam(jsonValue(outcome.Result))
-	// Freeze the public response at completion. Later RPC schema changes must
-	// not change what a retry or a history read returns.
-	if typed := outcome.RPCResult; typed != nil {
-		data, err := typed.MarshalJSON()
-		if err != nil {
-			return err
-		}
-		document = jsonParam(data)
-	}
 	failure, err := encodeExecutionError(outcome.Error)
 	if err != nil {
 		return err

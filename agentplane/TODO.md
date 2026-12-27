@@ -26,9 +26,6 @@
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
 
-**[Action result storage](plans/task_dag.md#action-result-storage) is paused.** Keep JSON and
-protobuf results readable until we decide what agents should see on replay.
-
 - [ ] Remove remaining ProtoJSON persistence ([cutover tasks](plans/task_dag.md#stored-data-cutovers)). Track each writer together with its readers. Use
       [background migrations](postgres/background/README.md) for growing tables and keep old
       readers working until the backfill and rollout are complete.

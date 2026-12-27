@@ -155,7 +155,7 @@ func TestReflectedActions(t *testing.T) {
 		t.Fatal("admitted body exceeding the protovalidate byte limit")
 	}
 	out, err := ex.Attempt(t.Context(), test.RequestForGroup("threads", "read_thread", map[string]any{"thread_id": id, "after_change": "0"}))
-	if err != nil || out.RPCResult == nil || !strings.Contains(string(out.Result), id) {
+	if err != nil || out.State != store.ExecutionSucceeded || !strings.Contains(string(out.Result), id) {
 		t.Fatalf("read: %+v, %v", out, err)
 	}
 	out, err = ex.Attempt(t.Context(), test.RequestForGroup("threads", "post_message", post))

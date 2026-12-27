@@ -8,8 +8,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/google/uuid"
@@ -391,8 +389,6 @@ type ExecutionRequest struct {
 
 // ExecutionOutcome is the terminal outcome an executor delivers.
 type ExecutionOutcome struct {
-	// RPCResult, when set, is the typed source of Result and the only copy persisted.
-	RPCResult *actionresult.RPCResult
 	// State is succeeded, failed, cancelled or execution_unknown.
 	State ExecutionState
 	// Result is any JSON value; nil or JSON null for none.

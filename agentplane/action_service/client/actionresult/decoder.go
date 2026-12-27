@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	pb "github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -60,19 +59,4 @@ func (d *Decoder) ExecutionError(from *pb.ExecutionError) json.RawMessage {
 
 func (d *Decoder) State(state pb.ActionState) string {
 	return d.Enum(state, "ACTION_STATE_")
-}
-
-// RPCResult retains the backend message until the Action response is presented.
-// Field is empty for a bare response and names the wrapper for a composite result.
-type RPCResult struct {
-	Message proto.Message
-	Field   string
-}
-
-func (r RPCResult) MarshalJSON() ([]byte, error) {
-	encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(r.Message)
-	if err != nil || r.Field == "" {
-		return encoded, err
-	}
-	return json.Marshal(map[string]json.RawMessage{r.Field: encoded})
 }

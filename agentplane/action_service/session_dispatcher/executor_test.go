@@ -330,8 +330,18 @@ func TestGitHubWatchUsesDelegatedSubscription(t *testing.T) {
 				return sessiondispatcher.NewExecutor(caller, service, budget)
 			}, false)
 			outcome, err := executor.Attempt(t.Context(), requestFor(contract.ActionGitHubWatch, map[string]string{"session_id": serviceexectest.SessionID, "subscription_id": serviceexectest.CommandID}))
-			if err != nil || observer.calls != tc.wantCalls || (outcome.State == store.ExecutionSucceeded) != (tc.want != "") || !strings.Contains(string(outcome.Result), tc.want) {
+			if err != nil || observer.calls != tc.wantCalls || (outcome.State == store.ExecutionSucceeded) != (tc.want != "") {
 				t.Fatalf("calls=%d outcome=%+v err=%v", observer.calls, outcome, err)
+			}
+			if tc.want != "" {
+				var envelope map[string]json.RawMessage
+				field := "pull_request"
+				if tc.branch != "" {
+					field = "branch"
+				}
+				if err := json.Unmarshal(outcome.Result, &envelope); err != nil || len(envelope) != 1 || !strings.Contains(string(envelope[field]), tc.want) {
+					t.Fatalf("expected %s wrapper, got %s", field, outcome.Result)
+				}
 			}
 			if tc.name == "pull request" && (!strings.Contains(string(outcome.Result), "failure") || !strings.Contains(string(outcome.Result), "checked_at_unix_millis")) {
 				t.Fatalf("missing checks or freshness: %s", outcome.Result)
