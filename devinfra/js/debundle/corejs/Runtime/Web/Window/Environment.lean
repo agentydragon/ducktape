@@ -51,7 +51,7 @@ structure WindowEnvironment where
 /-- The ambient binding and the property are separate observations. Use this
 pair only for a deployment that establishes both. -/
 def WindowEnvironment.globalRead (key : String) (value : HostValue) : List (HostRef × HostValue) :=
-  [(.binding key, value), (.property "window" key, value)]
+  [(.binding key, value), (.property (.embedder "window") key, value)]
 
 /-- Consistency of [HasProperty](https://tc39.es/ecma262/#sec-hasproperty)
 and [Get](https://tc39.es/ecma262/#sec-get-o-p) for stable deployment data.
@@ -59,13 +59,13 @@ Absence excludes inherited values too. Inspect only initial host observations,
 without calling getters or proxy traps. An unanswered read supplies no value;
 an observed undefined does not determine membership. -/
 def World.allowsPropertyPresence (w : World) (owner key : String) (present : Bool) : Bool :=
-  present || match w.observeRef (.property owner key) w.init with
+  present || match w.observeRef (.property (.embedder owner) key) w.init with
     | none | some (.inl .undef, _) | some (.inr (.prim .undef), _) => true
     | some _ => false
 
 theorem World.absentPropertyRead {w : World} {owner key : String} {value : HostValue ⊕ WVal} {next : w.σ}
     (checked : w.allowsPropertyPresence owner key false = true)
-    (read : w.observeRef (.property owner key) w.init = some (value, next)) :
+    (read : w.observeRef (.property (.embedder owner) key) w.init = some (value, next)) :
     value = .inl .undef ∨ value = .inr (.prim .undef) := by
   unfold allowsPropertyPresence at checked
   rw [read] at checked
@@ -75,10 +75,10 @@ theorem World.absentPropertyRead {w : World} {owner key : String} {value : HostV
 Both reads and the evaluator's binding-type observation preserve host state. -/
 theorem HostPremises.numericWindowGlobal {p : HostPremises} {w : World} {key : String}
     {bits : UInt64} {present : Bool} (h : p.Satisfied w)
-    (property : p.refs.lookup (.property "window" key) = some (.number bits))
+    (property : p.refs.lookup (.property (.embedder "window") key) = some (.number bits))
     (binding : p.refs.lookup (.binding key) = some (.number bits))
     (checked : w.allowsPropertyPresence "window" key present = true) :
-    present = true ∧ w.StableRead (.property "window" key) (.number bits) ∧
+    present = true ∧ w.StableRead (.property (.embedder "window") key) (.number bits) ∧
     w.StableRead (.binding key) (.number bits) ∧
     ∀ s, w.observeBindingType key (·.typeof? w.hostTypeof) s = some (.ret (.str "number"), s) := by
   have prop := h.2.1 _ _ property
@@ -92,10 +92,10 @@ theorem HostPremises.numericWindowGlobal {p : HostPremises} {w : World} {key : S
 
 def WindowEnvironment.premises (env : WindowEnvironment) : HostPremises where
   refs :=
-    (env.topWindow.toList.flatMap fun top => WindowEnvironment.globalRead "top" (.identity top)) ++
+    (env.topWindow.toList.flatMap fun top => WindowEnvironment.globalRead "top" (.identity (.embedder top))) ++
     (env.devicePixelRatioBits.toList.flatMap fun bits => WindowEnvironment.globalRead "devicePixelRatio" (.number bits)) ++
-    (if env.outsideEvent then [(.property "window" "event", .undef)] else []) ++
-    (if env.clipboard.any (·.available) then [(.property "navigator" "clipboard", .identity "clipboard")] else [])
+    (if env.outsideEvent then [(.property (.embedder "window") "event", .undef)] else []) ++
+    (if env.clipboard.any (·.available) then [(.property (.embedder "navigator") "clipboard", .identity (.embedder "clipboard"))] else [])
 
 def WindowEnvironment.text (env : WindowEnvironment) : String → String → Option String
   | "location", "origin" => env.origin
@@ -109,26 +109,33 @@ operations; neither a missing observation nor a false presence produces a value.
 def WindowEnvironment.specialize (env : WindowEnvironment) (base : World) : World :=
   env.premises.specialize { base with
     hostObject := fun name => (base.hostObject name).orElse fun _ => do
-      guard ((env.topWindow.any fun top => name == top || name == "window") ||
-        (name == "clipboard" && env.clipboard.any (·.available)))
+      let .embedder id := name | none
+      guard ((env.topWindow.any fun top => id == top || id == "window") ||
+        (id == "clipboard" && env.clipboard.any (·.available)))
       return { identity := name }
-    hostGetValue := fun owner key s =>
-      ((env.text owner key).map fun v => (WVal.prim (.str v), s)).orElse fun _ =>
-        base.hostGetValue owner key s
-    hostInObject := fun owner => base.hostInObject owner ||
+    hostGetValue := fun id key s =>
+      ((match id with | .embedder owner => env.text owner key | _ => none).map fun v => (WVal.prim (.str v), s)).orElse fun _ =>
+        base.hostGetValue id key s
+    hostInObject := fun id =>
+      base.hostInObject id || match id with
+      | .embedder owner =>
       (owner == "window" && env.topWindow.isSome) ||
       (owner == "window" && !env.windowPresence.isEmpty) ||
       (owner == "window" && env.openFilePicker.isSome) ||
       (env.clipboard.isSome && ["window", "navigator", "HTMLCanvasElement.prototype"].contains owner) ||
       (owner == "clipboard" && env.clipboard.any (·.available))
-    hostIn := fun owner key s =>
+      | _ => false
+    hostIn := fun id key s =>
+      match id with
+      | .embedder owner =>
       if owner == "window" && key == "top" && env.topWindow.isSome then some (true, s)
       else
         let observed := if owner == "window" && key == "showOpenFilePicker" then env.openFilePicker
           else env.clipboard.bind (·.has owner key)
         (observed.map (·, s)).orElse fun _ =>
           ((if owner == "window" then env.windowPresence.lookup key else none).map (·, s)).orElse fun _ =>
-            base.hostIn owner key s }
+            base.hostIn id key s
+      | _ => base.hostIn id key s }
 
 theorem WindowEnvironment.satisfied_specialize (env : WindowEnvironment) (base : World) :
     env.premises.Satisfied (env.specialize base) :=

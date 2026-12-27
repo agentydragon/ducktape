@@ -11,8 +11,8 @@ open CoreJS
 private def host (observedApply : Option HostValue) : World :=
   { World.probe with
     hostRef := fun
-      | .property "%Object.assign%" "apply", state
-      | .property "%String.fromCharCode%" "apply", state => observedApply.map (·, state)
+      | .property (.intrinsic ⟨"%Object.assign%"⟩) "apply", state
+      | .property (.intrinsic ⟨"%String.fromCharCode%"⟩) "apply", state => observedApply.map (·, state)
       | ref, state => (HostPremises.ecmascript.refs.lookup ref).map (·, state) }
 
 private def read (binding member : String) : Expr :=
@@ -34,9 +34,9 @@ private def afterUpdate (w : World) (update : Val → M w Unit) : IO (State w) :
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "could not update Function.prototype.apply")
 
-private def checkReads {w : World} (state : State w) (expected : String → Except UnknownReason Val) : IO Unit := do
-  let reads := [("%Object.assign%", read "Object" "assign"),
-    ("%String.fromCharCode%", read "String" "fromCharCode")]
+private def checkReads {w : World} (state : State w) (expected : HostIdentity → Except UnknownReason Val) : IO Unit := do
+  let reads := [(Object.assignHandle, read "Object" "assign"),
+    (IntrinsicName.stringFromCharCode, read "String" "fromCharCode")]
   for (owner, expr) in reads do
     match expected owner, eval expr state with
     | .ok value, .ok observed _ =>
@@ -49,16 +49,16 @@ private def remove {w : World} (prototype : Val) : M w Unit :=
   discard (deleteProp prototype (.str "apply"))
 
 def main : IO Unit := do
-  let native := host (some (.identity "%Function.prototype.apply%"))
-  checkReads (initial native) (fun _ => .ok (.host "%Function.prototype.apply%"))
-  let changed (owner : String) : Except UnknownReason Val :=
+  let native := host (some (.identity (.intrinsic ⟨"%Function.prototype.apply%"⟩)))
+  checkReads (initial native) (fun _ => .ok (.host (.intrinsic ⟨"%Function.prototype.apply%"⟩)))
+  let changed (owner : HostIdentity) : Except UnknownReason Val :=
     .error (.model s!"cannot verify {owner}.apply after Function.prototype.apply changed")
   checkReads (← afterUpdate native remove) changed
   let replaced ← afterUpdate native fun prototype => do
     setProp (Machine.call 30) prototype (.str "apply") (← eval callback)
   checkReads replaced changed
-  let own := host (some (.identity "own apply"))
-  checkReads (← afterUpdate own remove) (fun _ => .ok (.host "own apply"))
+  let own := host (some (.identity (.embedder "own apply")))
+  checkReads (← afterUpdate own remove) (fun _ => .ok (.host (.embedder "own apply")))
   let missing := host none
   checkReads (← afterUpdate missing remove) (fun owner => .error (.unansweredHostRef (.property owner "apply")))
 

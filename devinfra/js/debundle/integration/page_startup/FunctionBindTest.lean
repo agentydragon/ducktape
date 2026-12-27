@@ -49,18 +49,18 @@ private def program : Program :=
     .ite (.binary .strictEq (.get (.var "bound") (.str "length")) (.num 1))
       (.block [])
       (.throw (.str "bound function length")),
-    .expr (.callMethod (.host "window") (.str "addEventListener") [.str "click", .var "bound"])]
+    .expr (.callMethod (.host (.embedder "window")) (.str "addEventListener") [.str "click", .var "bound"])]
 
 private def boundApply : M (PageStartup.page "https://example.test" {}) Val := do
   let function ← machineExpr (.func (.mk (.fixed "add") .normal false ["first", "second"]
     [.ret (.binary .add (.var "first") (.var "second"))]))
-  let bound ← Machine.call 200 (.host "%Function.prototype.bind%") function [.null, .num 4]
+  let bound ← Machine.call 200 (.host (.intrinsic ⟨"%Function.prototype.bind%"⟩)) function [.null, .num 4]
   let arguments ← machineExpr (.arr [.num 3])
-  Machine.call 200 (.host "%Function.prototype.apply%") bound [.undef, arguments]
+  Machine.call 200 (.host (.intrinsic ⟨"%Function.prototype.apply%"⟩)) bound [.undef, arguments]
 
 private def bindSetPrototypeOf : M (PageStartup.page "https://example.test" {}) (List Val) := do
   let call := Machine.call 200
-  let object := Expr.get (.host "window") (.str "Object")
+  let object := Expr.get (.host (.embedder "window")) (.str "Object")
   let target ← machineExpr (.logical .or (.get object (.str "setPrototypeOf")) .null)
   let receiver ← machineExpr (.obj [])
   let parent ← machineExpr (.obj [.init (.str "inherited") (.str "from prototype")])
@@ -80,7 +80,7 @@ private def readReplacedNativeBind : M (PageStartup.page "https://example.test" 
   setProp call prototype (.str "bind") (.num 42)
   let replaced ← getProp call prototype (.str "bind")
   unless replaced == .num 42 do unknown "could not replace Function.prototype.bind"
-  let object := Expr.get (.host "window") (.str "Object")
+  let object := Expr.get (.host (.embedder "window")) (.str "Object")
   machineExpr (.get (.get object (.str "setPrototypeOf")) (.str "bind"))
 
 def main : IO Unit := do

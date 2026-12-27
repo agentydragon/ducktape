@@ -28,7 +28,7 @@ def continueWith (tag : P → F) (state : S) (next : Request × Option P) : Next
 /-- [Call](https://tc39.es/ecma262/#sec-call) supplies the resolved thisArgument.
 For an unanswered call, include only a host identity recognized by the realm.
 Never inspect a program object or render argument values. -/
-def missingCall (receiverName? : String → Option String) (name : String) (receiver : WVal) : String :=
+def missingCall (receiverName? : HostIdentity → Option String) (name : HostIdentity) (receiver : WVal) : String :=
   let reason := s!"unimplemented host function {name}"
   match receiver with
   | .host id =>
@@ -39,7 +39,7 @@ def missingCall (receiverName? : String → Option String) (name : String) (rece
 
 /-- Start a nested host call without consuming the caller's frame. A reply
 resumes only the top frame; its next request replaces that frame. -/
-def talk (receiverName? : String → Option String)
+def talk (receiverName? : HostIdentity → Option String)
     (start : Told → S → Option (Next S F)) (resume : F → Told → S → Next S F)
     (getFrames : S → List F) (setFrames : S → List F → S) (message : Told) (state : S) :
     Request × S :=

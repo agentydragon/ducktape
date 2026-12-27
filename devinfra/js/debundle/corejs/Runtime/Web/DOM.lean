@@ -65,7 +65,7 @@ def hostFunction (features : Features) (name : String) : Bool :=
 def hostObject (features : Features) (name : String) : Option HostObjectIdentity :=
   if hostFunction features name || (hasInterface features "Element" && name == "Element.prototype") ||
       name.startsWith "dom.abortController." || name.startsWith "dom.element." || name.startsWith "dom.style." then
-    some { identity := name }
+    some { identity := .embedder name }
   else (DetachedCanvasImage.hostObject name).orElse fun _ => TextNodes.hostObject name
 
 def hostTypeof (features : Features) (name : String) : Option String :=
@@ -82,21 +82,21 @@ def read (features : Features) (state : State) (ref : HostRef) : Option HostValu
   (DetachedCanvasImage.read state.canvasImage ref).orElse fun _ =>
     (TextNodes.ref ref).orElse fun _ =>
       match ref with
-      | .binding key | .property "window" key => do
+      | .binding key | .property (.embedder "window") key => do
         guard (hasInterface features key)
-        return .identity key
-      | .property "Element" "prototype" => do
+        return .identity (.embedder key)
+      | .property (.embedder "Element") "prototype" => do
         guard (hasInterface features "Element")
-        return .identity "Element.prototype"
-      | .property "Element.prototype" "replaceChildren" => do
+        return .identity (.embedder "Element.prototype")
+      | .property (.embedder "Element.prototype") "replaceChildren" => do
         guard features.nativeReplaceChildren
-        return .identity WebName.elementReplaceChildren
-      | .property "document" key => do
+        return .identity (.embedder WebName.elementReplaceChildren)
+      | .property (.embedder "document") key => do
         guard (features.document.lookup key == some false)
         return .undef
-      | .property owner "style" => do
+      | .property (.embedder owner) "style" => do
         let id ← (List.range state.divCount).find? (fun id => owner == elementName id)
-        return .identity (styleName id)
+        return .identity (.embedder (styleName id))
       | _ => none
 
 /-- A `false` is an observed absence, not a fallback for an unrecognized key. -/
@@ -128,12 +128,12 @@ def write (state : State) (owner key : String) (value : Primitive) : Option (Hos
 
 def talk (message : Told) (state : State) : Option (Request × State) :=
   match message with
-  | .host WebName.abortController (.host WebName.abortController) [] true =>
-    some (.done (.host s!"dom.abortController.{state.abortControllers}"),
+  | .host (.embedder WebName.abortController) (.host (.embedder WebName.abortController)) [] true =>
+    some (.done (.host (.embedder s!"dom.abortController.{state.abortControllers}")),
       {state with abortControllers := state.abortControllers + 1})
-  | .host WebName.documentCreateElement (.host "document") [.prim (.str tag)] false =>
+  | .host (.embedder WebName.documentCreateElement) (.host (.embedder "document")) [.prim (.str tag)] false =>
     if tag == "div" then
-      some (.done (.host (elementName state.divCount)), {state with divCount := state.divCount + 1})
+      some (.done (.host (.embedder (elementName state.divCount))), {state with divCount := state.divCount + 1})
     else canvasImage
   | _ =>
     canvasImage.orElse fun _ =>

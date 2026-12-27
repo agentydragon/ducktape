@@ -30,21 +30,21 @@ private def errorWorld (snapshot : Option ErrorRealmSnapshot) (error domExceptio
     hostRef := fun
       | .binding "Error", state => some (error, state)
       | .binding "DOMException", state => some (domException, state)
-      | .binding "window", state => some (.identity "window", state)
-      | .property "window" "Error", state => some (error, state)
-      | .property "%Error%" "stackTraceLimit", state => some (.number 0x4031000000000000, state)
-      | .property "%Error%" "captureStackTrace", state => some (.identity "HostStackCapture", state)
-      | .property "%Error%" "isError", state => some (.identity "HostErrorCheck", state)
+      | .binding "window", state => some (.identity (.embedder "window"), state)
+      | .property (.embedder "window") "Error", state => some (error, state)
+      | .property (.intrinsic ⟨"%Error%"⟩) "stackTraceLimit", state => some (.number 0x4031000000000000, state)
+      | .property (.intrinsic ⟨"%Error%"⟩) "captureStackTrace", state => some (.identity (.embedder "HostStackCapture"), state)
+      | .property (.intrinsic ⟨"%Error%"⟩) "isError", state => some (.identity (.embedder "HostErrorCheck"), state)
       | _, _ => none
     hostGetValue := fun
-      | "window", "DOMException", state =>
+      | .embedder "window", "DOMException", state =>
         match domException with
         | .identity name => some (.host name, state)
         | .number bits => some (.prim (.num (Float.ofBits bits)), state)
         | .undef => some (.prim .undef, state)
       | _, _, _ => none }
 
-private def realm : World := errorWorld (.some .chromium) (.identity "%Error%") (.identity "DOMException")
+private def realm : World := errorWorld (.some .chromium) (.identity (.intrinsic ⟨"%Error%"⟩)) (.identity (.embedder "DOMException"))
 
 private abbrev errorInstanceWorld : World :=
   HostPremises.ecmascript.specialize (ECMAScriptStartup.world {errorRealm := some .chromium})
@@ -76,7 +76,7 @@ private def checkDescriptors (call : Call realm) (error dom domPrototype : Val) 
   unless errorKeys == ["length", "name", "prototype", "captureStackTrace", "isError", "stackTraceLimit"].map .str do
     unknown "pinned Error own keys changed"
   let isError ← getOwnPropertyDescriptor error (.str "isError")
-  unless (← getProp call isError (.str "value")) == .host "Error.isError" &&
+  unless (← getProp call isError (.str "value")) == .host (.embedder "Error.isError") &&
       (← getProp call isError (.str "writable")) == .bool true &&
       (← getProp call isError (.str "enumerable")) == .bool false &&
       (← getProp call isError (.str "configurable")) == .bool true do
@@ -87,7 +87,7 @@ private def checkDescriptors (call : Call realm) (error dom domPrototype : Val) 
         [.str "constructor", .symbol (.wellKnown .toStringTag)] do
     unknown "pinned DOMException own keys changed"
   let name ← getOwnPropertyDescriptor domPrototype (.str "name")
-  unless (← getProp call name (.str "get")) == .host "get DOMException.prototype.name" &&
+  unless (← getProp call name (.str "get")) == .host (.embedder "get DOMException.prototype.name") &&
       (← getProp call name (.str "set")) == .undef &&
       (← getProp call name (.str "enumerable")) == .bool true &&
       (← getProp call name (.str "configurable")) == .bool true do
@@ -116,7 +116,7 @@ private def modeledHeritage : M realm (List Bool) := do
     domProtoParent == errorPrototype, abortCode == .num 20, protoCode == .num 20, tag == .str "DOMException",
     aliasError == error, (← eval (windowMember "DOMException")) == domException,
     ← heritage (windowMember "Error"), ← heritage (windowMember "DOMException"),
-    stackTraceLimit == .num 10, captureStackTrace == .host "Error.captureStackTrace", aliasWrite == .num 17]
+    stackTraceLimit == .num 10, captureStackTrace == .host (.embedder "Error.captureStackTrace"), aliasWrite == .num 17]
 
 private def checkBoundaries : IO Unit := do
   for (name, identity) in [("Error", "%Error%"), ("DOMException", "DOMException")] do
@@ -125,24 +125,24 @@ private def checkBoundaries : IO Unit := do
       unless called == s!"host function {identity} is called" && constructed == s!"host value {identity} is constructed" do
         throw (IO.userError "error call or construction reached the wrong host identity")
     | _, _ => throw (IO.userError "error call and construction must remain host operations")
-  let optedOut := errorWorld none (.identity "%Error%") (.identity "DOMException")
-  for (expr, expected) in [(binding "Error", .host "%Error%"), (windowMember "Error", .host "%Error%"),
-      (binding "DOMException", .host "DOMException"), (windowMember "DOMException", .host "DOMException"),
+  let optedOut := errorWorld none (.identity (.intrinsic ⟨"%Error%"⟩)) (.identity (.embedder "DOMException"))
+  for (expr, expected) in [(binding "Error", .host (.intrinsic ⟨"%Error%"⟩)), (windowMember "Error", .host (.intrinsic ⟨"%Error%"⟩)),
+      (binding "DOMException", .host (.embedder "DOMException")), (windowMember "DOMException", .host (.embedder "DOMException")),
       (.get (binding "Error") (.str "stackTraceLimit"), .num 17),
-      (.get (windowMember "Error") (.str "captureStackTrace"), .host "HostStackCapture"),
-      (.get (binding "Error") (.str "isError"), .host "HostErrorCheck")] do
+      (.get (windowMember "Error") (.str "captureStackTrace"), .host (.embedder "HostStackCapture")),
+      (.get (binding "Error") (.str "isError"), .host (.embedder "HostErrorCheck"))] do
     match runExpr optedOut expr with
     | .ok seen _ => unless seen == expected do throw (IO.userError "opted-out realm value changed")
     | _ => throw (IO.userError "opted-out realm value did not reach the host")
-  let replaced := errorWorld (.some .chromium) (.identity "CustomError") (.identity "CustomDOMException")
+  let replaced := errorWorld (.some .chromium) (.identity (.embedder "CustomError")) (.identity (.embedder "CustomDOMException"))
   for (name, identity) in [("Error", "CustomError"), ("DOMException", "CustomDOMException")] do
     match runExpr replaced (binding name), runExpr replaced (.new (binding name) []) with
     | .ok (.host seen) _, .unknown (.world reason) _ =>
-      unless seen == identity && reason == s!"host value {identity} is constructed" do
+      unless seen == .embedder identity && reason == s!"host value {identity} is constructed" do
         throw (IO.userError "a replaced global lost its host identity")
     | _, _ => throw (IO.userError "a replaced error global was treated as intrinsic")
   match runExpr replaced (windowMember "Error"), runExpr replaced (windowMember "DOMException") with
-  | .ok (.host "CustomError") _, .ok (.host "CustomDOMException") _ => pure ()
+  | .ok (.host (.embedder "CustomError")) _, .ok (.host (.embedder "CustomDOMException")) _ => pure ()
   | _, _ => throw (IO.userError "realm conversion used the member name to replace a host value")
   let replaced := errorWorld (.some .chromium) .undef .undef
   for name in ["Error", "DOMException"] do
@@ -190,9 +190,9 @@ private def checkECMAScriptPrototype : IO Unit := do
   match runExpr world (.call create [.null, .obj []]) with
   | .unknown (.model "Object.create with properties") _ => pure ()
   | _ => throw (IO.userError "Object.create did not stop at the descriptor overload")
-  let unobserved := errorWorld none (.identity "%Error%") .undef
+  let unobserved := errorWorld none (.identity (.intrinsic ⟨"%Error%"⟩)) .undef
   match runExpr unobserved proto with
-  | .unknown (.unansweredHostRef (.property "%Error%" "prototype")) _ => pure ()
+  | .unknown (.unansweredHostRef (.property (.intrinsic ⟨"%Error%"⟩) "prototype")) _ => pure ()
   | _ => throw (IO.userError "an unobserved Error prototype became an intrinsic")
 
 private def checkMessage (error : Val) (expected : Option JSString) : M errorInstanceWorld Bool := do
@@ -258,7 +258,7 @@ private def checkConstructionBoundaries : IO Unit := do
     throw (IO.userError "Error allocation did not extend the heap with the live prototype")
   let .unknown .. := getOwnPropertyDescriptor (.obj a) (.str "stack") next |
     throw (IO.userError "unmodeled stack descriptor was decided")
-  let .unknown .. := hasOwnProperty (.host "Error instance 0") (.str "message") next |
+  let .unknown .. := hasOwnProperty (.host (.embedder "Error instance 0")) (.str "message") next |
     throw (IO.userError "a string forged an Error handle")
   for expr in [
       .new (binding "Error") [.num 1],
@@ -408,7 +408,7 @@ def main : IO Unit := do
       dataIs ctor "name" (.str "Error") false false true,
       dataIs ctor "length" (.num 1) false false true,
       dataIs ctor "prototype" (.obj errorProto) false false false,
-      dataIs proto "constructor" (.host "%Error%") true false true,
+      dataIs proto "constructor" (.host (.intrinsic ⟨"%Error%"⟩)) true false true,
       dataIs proto "name" (.str "Error") true false true,
       dataIs proto "message" (.str "") true false true, methodAttributes proto "toString"]
   unless

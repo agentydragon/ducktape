@@ -129,7 +129,7 @@ keeps_rule awaitedPromise
 
 /-! ## Machine.CallDispatch -/
 
-@[grind ←] private theorem visible_hostNewTarget {snapshot : Option ErrorRealmSnapshot} {name : String} {target : Val}
+@[grind ←] private theorem visible_hostNewTarget {snapshot : Option ErrorRealmSnapshot} {name : HostIdentity} {target : Val}
     (h : Visible V target) : Visible V (hostNewTarget snapshot name target) := by
   unfold hostNewTarget
   split <;> simp [h]

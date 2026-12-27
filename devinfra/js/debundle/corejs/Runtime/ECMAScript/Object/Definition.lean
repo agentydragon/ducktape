@@ -79,7 +79,7 @@ def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
   | .bigint _ | .num _ | .bool _ | .symbol _ => pure []
   | .undef | .null => Error.nullishToObject
   | .error .. => unknown "engine error properties are inspected"
-  | .probe _ => unknown "a checker symbol is inspected"
+  | .probe _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
 
 def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option Property) :=
@@ -94,7 +94,7 @@ def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option
   | .bigint _ | .num _ | .bool _ | .symbol _ => pure none
   | .undef | .null => Error.nullishToObject
   | .error .. => unknown "engine error properties are inspected"
-  | .probe _ => unknown "a checker symbol is inspected"
+  | .probe _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
 
 def propertyKeyValue : PropertyKey → Val

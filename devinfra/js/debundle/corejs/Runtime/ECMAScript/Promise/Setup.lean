@@ -19,7 +19,7 @@ namespace CoreJS.PromiseSetup
 inductive Pending where
   | promiseType (executor : WVal)
   | promiseAllocate (executor : WVal)
-  | promiseExecutor (result : WVal) (reject : String)
+  | promiseExecutor (result : WVal) (reject : HostIdentity)
   | thenValue (promise value : WVal) (result : WVal)
   | rejectSelf (promise : WVal)
   | promiseFinish (promise : WVal)
@@ -33,30 +33,24 @@ inductive Pending where
   | forward
 
 structure State where
-  resolvers : List (String × (WVal × Bool)) := []
+  resolvers : List (HostIdentity × (WVal × Bool)) := []
   /-- Membership is the negation of the pair's shared [[AlreadyResolved]].
   Never recycle identities: already-used functions stay in resolvers. -/
-  openPairs : List (String × String) := []
+  openPairs : List (HostIdentity × HostIdentity) := []
 
 abbrev Next := Request × Option Pending × State
-
-def resolverPrefix : String := "promise resolver "
-
-/-- The world reserves these host identities for resolving functions. -/
-def isResolver (name : String) : Bool :=
-  name.startsWith resolverPrefix
 
 def propertyKey (name : String) : WVal := .prim (.str name)
 
 /-- Promise native functions and allocated resolver identities. -/
-def recognizes (name : String) : Bool :=
-  isResolver name ||
+def recognizes (name : HostIdentity) : Bool :=
+  (name matches .resolver _) ||
     [Promise.identity, Promise.resolve, Promise.reject, Promise.prototypeThen, Promise.prototypeCatch].contains name
 
 /-- Reserve the resolving functions of `promise` (CreateResolvingFunctions, § 27.2.1.3). -/
-def State.resolving (s : State) (promise : WVal) : String × String × State :=
-  let resolve := s!"{resolverPrefix}{s.resolvers.length}"
-  let reject := s!"{resolverPrefix}{s.resolvers.length + 1}"
+def State.resolving (s : State) (promise : WVal) : HostIdentity × HostIdentity × State :=
+  let resolve := HostIdentity.resolver s.resolvers.length
+  let reject := HostIdentity.resolver (s.resolvers.length + 1)
   (resolve, reject, {
     resolvers := (resolve, promise, false) :: (reject, promise, true) :: s.resolvers,
     openPairs := (resolve, reject) :: s.openPairs })
@@ -68,10 +62,10 @@ def resolveValue (promise value result : WVal) (s : State) : Next :=
   | .handle _ => (.get value (propertyKey "then"), some (.thenValue promise value result), s)
   | _ => (.prim (.settlePromise false) [promise, value], some (.promiseFinish result), s)
 
-def invokeResolver (name : String) (value : WVal) (s : State)
+def invokeResolver (name : HostIdentity) (value : WVal) (s : State)
     (errorRealm : Option ErrorRealmSnapshot) : Option Next := do
   let (promise, reject) ← s.resolvers.lookup name
-  let matchesPair := fun pair : String × String => pair.1 == name || pair.2 == name
+  let matchesPair := fun pair : HostIdentity × HostIdentity => pair.1 == name || pair.2 == name
   unless s.openPairs.any matchesPair do return (.done (.prim .undef), none, s)
   -- Claim *before* Get: even a reentrant getter sees an inert pair.
   let claimed := { s with openPairs := s.openPairs.filter (fun pair => !matchesPair pair) }
@@ -88,7 +82,7 @@ def invokeResolver (name : String) (value : WVal) (s : State)
           some (.rejectSelf promise), claimed)
   return resolveValue promise value (.prim .undef) claimed
 
-def start (name : String) (receiver : WVal) (args : List WVal) (construct : Bool) (s : State)
+def start (name : HostIdentity) (receiver : WVal) (args : List WVal) (construct : Bool) (s : State)
     (errorRealm : Option ErrorRealmSnapshot) : Option Next :=
   let arg := args.headD (.prim .undef)
   match name, receiver, construct with

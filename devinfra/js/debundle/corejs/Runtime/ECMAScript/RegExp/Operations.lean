@@ -65,13 +65,13 @@ def regexpWordReplace (search : Val) (prepared : Option (Bool × JSString)) : M 
     | none => unknown "unsupported RegExp replacement pattern, descriptor or substitution"
   | _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
 
-def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
-  name == "%String.prototype.replace%" &&
+def regexpWordReplaceCall (name : HostIdentity) (this : Val) (args : List Val) : Bool :=
+  name == (.intrinsic ⟨"%String.prototype.replace%"⟩) &&
     (match this, args with
     | .str _, .obj _ :: .str _ :: _ => true
     | _, _ => false)
 
-def regexpWordReplacement? (state : State W) (name : String) (this : Val)
+def regexpWordReplacement? (state : State W) (name : HostIdentity) (this : Val)
     (args : List Val) : Option (Bool × JSString) :=
   match this, args with
   | .str text, .obj a :: .str literal :: _ =>
@@ -82,7 +82,7 @@ def regexpWordReplacement? (state : State W) (name : String) (this : Val)
       | _, _ => none
   | _, _ => none
 
-def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
+def regexpWordReplaceEligible (state : State W) (name : HostIdentity) (this : Val)
     (args : List Val) : Bool :=
   (regexpWordReplacement? state name this args).isSome
 

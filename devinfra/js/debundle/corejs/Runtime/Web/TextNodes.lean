@@ -18,7 +18,7 @@ def createIdentity : String := "Document.prototype.createTextNode"
 def nodeName (id : Nat) : String := s!"dom.textNode.{id}"
 
 def hostObject (name : String) : Option HostObjectIdentity :=
-  if name == createIdentity || name.startsWith "dom.textNode." then some {identity := name}
+  if name == createIdentity || name.startsWith "dom.textNode." then some {identity := .embedder name}
   else none
 
 def hostTypeof (name : String) : Option String :=
@@ -26,7 +26,7 @@ def hostTypeof (name : String) : Option String :=
   else (hostObject name).map fun _ => "object"
 
 def ref : HostRef → Option HostValue
-  | .property "document" "createTextNode" => some (.identity createIdentity)
+  | .property (.embedder "document") "createTextNode" => some (.identity (.embedder createIdentity))
   | _ => none
 
 def State.nodeIndex (state : State) (owner : String) : Option Nat :=
@@ -48,9 +48,9 @@ def write (state : State) (owner key : String) (value : Primitive) : Option (Hos
   | .error (.unknown why) => (.unknown why, state)
 
 def talk (message : Told) (state : State) : Option (Request × State) := do
-  let .host name (.host "document") (.prim (.str text) :: _) false := message | none
+  let .host (.embedder name) (.host (.embedder "document")) (.prim (.str text) :: _) false := message | none
   guard (name == createIdentity)
-  return (.done (.host (nodeName state.data.size)), {state with data := state.data.push text})
+  return (.done (.host (.embedder (nodeName state.data.size))), {state with data := state.data.push text})
 
 end CoreJS.TextNodes
 

@@ -762,7 +762,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     if let some location := cx.location then
       if ModuleInput.isImportMetaUrl e then
         -- The module's URL, uninspectable: only the deployment knows its base.
-        return .host s!"import.meta.url {location.path}"
+        return .host (.embedder s!"import.meta.url {location.path}")
     let lower := linkedExprScoped cx scope (.fixed "")
     if let some name := privateMember? cx.privates e then
       return .prim (.privateSlot .get) [.var (privateTable name), ← lower m.object]
@@ -1014,7 +1014,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
         if let some target := ModuleInput.resolvedMetaTarget location.path e then
           -- Under the static resolver contract, this literal resolves back to the
           -- original module URL. Model it as the same opaque host read as import.meta.url.
-          return .host s!"import.meta.url {target}"
+          return .host (.embedder s!"import.meta.url {target}")
     match callee with
     | .member calleeMember =>
       if let some name := privateMember? cx.privates callee then
@@ -1045,7 +1045,7 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       return .var newTargetName
     if let some source := ModuleInput.hostImport? cx.shared e then
       -- The host runs the request; nothing is known about it beyond its argument.
-      return .call (.host "import()") [← linkedExprScoped cx scope (.fixed "") source]
+      return .call (.host (.embedder "import()")) [← linkedExprScoped cx scope (.fixed "") source]
     if let some location := cx.location then
       if let some specifier := ModuleInput.literalImportSpecifier e then
         match ModuleInput.resolve location.path specifier with

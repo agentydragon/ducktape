@@ -22,7 +22,7 @@ def binds (name : String) : Bool :=
       | .data (.str key) .. | .accessor (.str key) .. => key == name
       | _ => false
 
-def consoleLog : String := "console.log"
+def consoleLog : HostIdentity := .embedder "console.log"
 
 /-- The evaluator operation that carries out a call of a host value: `console.log`, or a built-in that
 `NativeCalls` dispatches for the reference worlds of the CLI. -/
@@ -78,7 +78,7 @@ def extend (w : World) : World :=
         | none =>
           match ref with
           | .binding name => if binds name then some (.identity (SpecRealm.hostName name), s, talks) else none
-          | .property "console" "log" => some (.identity consoleLog, s, talks)
+          | .property (.embedder "console") "log" => some (.identity consoleLog, s, talks)
           | _ => none
       integerElement := fun view index (s, _) => w.integerElement view index s
       hostSet := fun owner key value (s, talks) =>

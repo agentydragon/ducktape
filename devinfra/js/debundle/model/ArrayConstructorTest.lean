@@ -7,34 +7,34 @@ public section
 
 open CoreJS
 
-private def ctor : Val := .host "%Array%"
+private def ctor : Val := .host (.intrinsic ⟨"%Array%"⟩)
 
-private def prototypeWorld (identity : String) : World :=
+private def prototypeWorld (identity : HostIdentity) : World :=
   { World.probe with
     hostRef := fun
-      | .binding "Array", state => some (.identity "%Array%", state)
-      | .property "%Array%" "prototype", state => some (.identity identity, state)
-      | .property "%Array%" "isArray", state => some (.identity "%Array.isArray%", state)
+      | .binding "Array", state => some (.identity (.intrinsic ⟨"%Array%"⟩), state)
+      | .property (.intrinsic ⟨"%Array%"⟩) "prototype", state => some (.identity identity, state)
+      | .property (.intrinsic ⟨"%Array%"⟩) "isArray", state => some (.identity (.intrinsic ⟨"%Array.isArray%"⟩), state)
       | _, _ => none }
 
-private def objectPrototypeWorld (identity : Option String) : World :=
+private def objectPrototypeWorld (identity : Option HostIdentity) : World :=
   { World.probe with
     hostRef := fun
-      | .binding "window", state => some (.identity "window", state)
+      | .binding "window", state => some (.identity (.embedder "window"), state)
       | .binding "Object", state
-      | .property "window" "Object", state => some (.identity "%Object%", state)
-      | .property "%Object%" "prototype", state => identity.map fun name => (.identity name, state)
+      | .property (.embedder "window") "Object", state => some (.identity (.intrinsic ⟨"%Object%"⟩), state)
+      | .property (.intrinsic ⟨"%Object%"⟩) "prototype", state => identity.map fun name => (.identity name, state)
       | _, _ => none }
 
 private def proxyWorld : World :=
-  let base := prototypeWorld "%Array.prototype%"
+  let base := prototypeWorld Array.prototypeHandle
   { base with
     talk := fun
-      | .host "%Array.isArray%" (.host "%Array%") [.host "array proxy"] false, state =>
+      | .host (.intrinsic ⟨"%Array.isArray%"⟩) (.host (.intrinsic ⟨"%Array%"⟩)) [.host (.embedder "array proxy")] false, state =>
         (.done (.prim (.bool true)), state)
-      | .host "%Array.isArray%" (.host "%Array%") [.host "object proxy"] false, state =>
+      | .host (.intrinsic ⟨"%Array.isArray%"⟩) (.host (.intrinsic ⟨"%Array%"⟩)) [.host (.embedder "object proxy")] false, state =>
         (.done (.prim (.bool false)), state)
-      | .host "%Array.isArray%" (.host "%Array%") [.host "revoked proxy"] false, state =>
+      | .host (.intrinsic ⟨"%Array.isArray%"⟩) (.host (.intrinsic ⟨"%Array%"⟩)) [.host (.embedder "revoked proxy")] false, state =>
         (.throw (.error .type "revoked proxy"), state)
       | told, state => base.talk told state }
 
@@ -102,7 +102,7 @@ private def scenario : M World.probe (List Bool) := do
       ownData two "0" (.num 1), ownData two "1" (.num 2), lengthIs two 2,
       (afterSetter.props.lookup (.str "0")).isNone, lengthIs afterSetter 3]
 
-private def observedPrototypeScenario : M (prototypeWorld "%Array.prototype%") (List Bool) := do
+private def observedPrototypeScenario : M (prototypeWorld Array.prototypeHandle) (List Bool) := do
   let call := Machine.call 30
   let eval := ModelTest.runValue 30 ⟨[], .undef, none⟩
   let prototype := Expr.get (.prim (.globalRef "Array") []) (.str "prototype")
@@ -128,7 +128,7 @@ private def observedPrototypeScenario : M (prototypeWorld "%Array.prototype%") (
   let xsLength ← getProp call xs (.str "length")
   discard (deleteProp proto (.str "at"))
   let deleted ← getProp call xs (.str "at")
-  pure [proto == actual, brand == .bool true, method == .host "%Array.prototype.at%" && method == inherited,
+  pure [proto == actual, brand == .bool true, method == .host (.intrinsic ⟨"%Array.prototype.at%"⟩) && method == inherited,
     current == replacement, currentInherited == replacement, result == .num 105,
     methodDescriptor matches some (.data _ true false true),
     named == .num 1, protoLength == .num 0, xsLength == .num 2, deleted == .undef]
@@ -227,7 +227,7 @@ private def checkOpaqueArrayPrototypes : IO Unit := do
     | _ => throw (IO.userError "an opaque object constructor prototype was replaced by Object.prototype")
 
 private def checkUnclassifiedOpaqueReturn : IO Unit := do
-  let completion := WVal.host "unclassified return"
+  let completion := WVal.host (.embedder "unclassified return")
   let world := opaqueCompletionWorld completion
   match opaqueBaseConstructorScenario completion (initialState world 1 []) with
   | .unknown (.model message) _ =>
@@ -236,8 +236,8 @@ private def checkUnclassifiedOpaqueReturn : IO Unit := do
   | _ => throw (IO.userError "an unclassified host return was treated as a primitive")
 
 private def checkPrototypeRefusals : IO Unit := do
-  let ref := HostRef.property "%Array%" "prototype"
-  let wrongWorld := prototypeWorld "another.prototype"
+  let ref := HostRef.property (.intrinsic ⟨"%Array%"⟩) "prototype"
+  let wrongWorld := prototypeWorld (.embedder "another.prototype")
   match getProp (Machine.call 30) ctor (.str "prototype") (initialState World.probe 1 []) with
   | .unknown (.unansweredHostRef actual) _ =>
     unless actual = ref do throw (IO.userError s!"unexpected missing host reference {repr actual}")
@@ -248,7 +248,7 @@ private def checkPrototypeRefusals : IO Unit := do
 
 private def objectPrototypeExpr : Expr := .get (.prim (.globalRef "Object") []) (.str "prototype")
 
-private def observedObjectPrototypeScenario : M (objectPrototypeWorld (some "%Object.prototype%")) (List Bool) := do
+private def observedObjectPrototypeScenario : M (objectPrototypeWorld (some Object.prototypeHandle)) (List Bool) := do
   let eval := ModelTest.runValue 30 ⟨[], .undef, none⟩
   let call := Machine.call 30
   let direct ← eval objectPrototypeExpr
@@ -262,9 +262,9 @@ private def observedObjectPrototypeScenario : M (objectPrototypeWorld (some "%Ob
   pure [direct == actual, observedAlias == direct, ownValue == .num 42, inheritedValue == .num 42]
 
 private def checkObjectPrototypeRefusals : IO Unit := do
-  let missing := UnknownReason.unansweredHostRef (.property "%Object%" "prototype")
+  let missing := UnknownReason.unansweredHostRef (.property (.intrinsic ⟨"%Object%"⟩) "prototype")
   let wrong := UnknownReason.model "ambient Object.prototype has an unsupported identity"
-  for (identity, expected) in [(none, missing), (some "another.prototype", wrong)] do
+  for (identity, expected) in [(none, missing), (some (.embedder "another.prototype"), wrong)] do
     let w := objectPrototypeWorld identity
     match ModelTest.runValue 30 ⟨[], .undef, none⟩ objectPrototypeExpr (initialState w 1 []) with
     | .unknown actual _ =>
@@ -276,17 +276,17 @@ private def arrayBrandScenario : M proxyWorld (List Bool) := do
   let array := Expr.arr [.num 1]
   let arrayLike := Expr.obj [.init (.str "length") (.num 1)]
   let inheritsArray := Expr.prim .create [array]
-  let cases : List (List Expr × Bool) := [([array], true), ([array, .host "unused"], true),
+  let cases : List (List Expr × Bool) := [([array], true), ([array, .host (.embedder "unused")], true),
     ([arrayLike], false), ([inheritsArray], false), ([.null], false), ([], false),
-    ([.host "array proxy"], true), ([.host "object proxy"], false)]
+    ([.host (.embedder "array proxy")], true), ([.host (.embedder "object proxy")], false)]
   let booleans ← cases.mapM fun (args, expected) => do
     return (← brand args) == .bool expected
-  let revoked ← attempt (brand [.host "revoked proxy"])
+  let revoked ← attempt (brand [.host (.embedder "revoked proxy")])
   return booleans ++ [revoked matches .error (.error .type _)]
 
 private def checkUnresolvedArrayBrand : IO Unit := do
-  let world := prototypeWorld "%Array.prototype%"
-  let call := arrayBrandCall [.host "unclassified proxy"]
+  let world := prototypeWorld Array.prototypeHandle
+  let call := arrayBrandCall [.host (.embedder "unclassified proxy")]
   match ModelTest.runValue 30 ⟨[], .undef, none⟩ call (initialState world 1 []) with
   | .unknown (.world "host function %Array.isArray% is called") _ => pure ()
   | _ => throw (IO.userError "an opaque Array.isArray argument must be answered by its world")
@@ -305,7 +305,7 @@ def main : IO Unit := do
   checkPrototypeRefusals
   checkObjectPrototypeRefusals
   checkUnresolvedArrayBrand
-  let world := prototypeWorld "%Array.prototype%"
+  let world := prototypeWorld Array.prototypeHandle
   let same := Expr.binary .strictEq (.get (.arr []) (.str "constructor")) (.prim (.globalRef "Array") [])
   match ModelTest.runValue 30 ⟨[], .undef, none⟩ same (initialState world 1 []) with
   | .ok (.bool true) _ => pure ()

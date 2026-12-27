@@ -18,7 +18,7 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.closure f _ _) =>
       pure (f.kind == .normal || f.kind == .classCtor)
     | some (.host name) =>
-      if name == "%Function.prototype%" then
+      if name == (.intrinsic ⟨"%Function.prototype%"⟩) then
         pure false
       else if name == IntrinsicName.object || (errorRealmConstructor? name).isSome ||
           name == CollectionKind.map.identity || name == CollectionKind.set.identity then
@@ -29,7 +29,7 @@ def isConstructor (v : Val) : M W Bool := do
       pure constructor
     | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
       pure false
-  | .probe _ => unknown "a checker symbol is inspected"
+  | .probe _ => unknown probeInspection
   | .host name =>
     -- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
     -- checks the evaluated identity, before reading its prototype. These
@@ -44,7 +44,7 @@ def isConstructor (v : Val) : M W Bool := do
 def finishClassParents (base : Val) (parent : Option Addr) : M W (Addr × Option Addr) :=
   match base with
   | .obj a => pure (a, parent)
-  | .probe _ => unknown "a checker symbol is inspected"
+  | .probe _ => unknown probeInspection
   | .host name =>
     if name == IntrinsicName.object then pure (objectConstructorLink, parent)
     else if name == DOMException.identity then pure (domExceptionConstructorLink, parent)
@@ -240,7 +240,7 @@ read remains the ordinary `getProp`, so getters and prototype lookup keep
 their observable effects; this helper only classifies the observed value. -/
 def constructorProto : Val → M W Addr
   | .obj p => pure p
-  | .probe _ => unknown "a checker symbol is inspected"
+  | .probe _ => unknown probeInspection
   | .host name => unknown s!"opaque constructor prototype {name} is inspected"
   | .error _ _ => unknown "engine error is an opaque constructor prototype"
   | _ => pure objectProto
@@ -262,7 +262,7 @@ a primitive and silently substituting `this`. -/
 def baseConstructorResult (receiver result : Val) : M W Val :=
   match result with
   | .obj _ | .error .. => pure result
-  | .probe _ => unknown "a checker symbol is inspected"
+  | .probe _ => unknown probeInspection
   | .host name =>
     if (W.hostObject name).isSome then pure result
     else unknown s!"host value {name} is inspected"

@@ -8,7 +8,7 @@ open CoreJS
 
 private def call : Call World.probe := Machine.call 30
 
-private def regexpConstructor : Val := .host "%RegExp%"
+private def regexpConstructor : Val := .host (.intrinsic ⟨"%RegExp%"⟩)
 
 private def newRegExp : List Val → M World.probe Val :=
   Machine.construct 30 regexpConstructor regexpConstructor

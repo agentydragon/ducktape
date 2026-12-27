@@ -8,11 +8,11 @@ public import CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 namespace CoreJS
 
-@[match_pattern] abbrev Iterator.prototypeIteratorHandle : String := "%Iterator.prototype[%Symbol.iterator%]%"
-@[match_pattern] abbrev Function.prototypeHandle : String := "%Function.prototype%"
-@[match_pattern] abbrev Function.prototypeApplyHandle : String := "%Function.prototype.apply%"
-@[match_pattern] abbrev Function.prototypeBindHandle : String := "%Function.prototype.bind%"
-@[match_pattern] abbrev Function.prototypeCallHandle : String := IntrinsicName.functionCall
+@[match_pattern] abbrev Iterator.prototypeIteratorHandle : HostIdentity := .intrinsic ⟨"%Iterator.prototype[%Symbol.iterator%]%"⟩
+@[match_pattern] abbrev Function.prototypeHandle : HostIdentity := .intrinsic ⟨"%Function.prototype%"⟩
+@[match_pattern] abbrev Function.prototypeApplyHandle : HostIdentity := .intrinsic ⟨"%Function.prototype.apply%"⟩
+@[match_pattern] abbrev Function.prototypeBindHandle : HostIdentity := .intrinsic ⟨"%Function.prototype.bind%"⟩
+@[match_pattern] abbrev Function.prototypeCallHandle : HostIdentity := IntrinsicName.functionCall
 
 def FuncKind.hasOwnPrototype : FuncKind → Bool
   | .normal | .generator | .asyncGenerator => true
@@ -31,7 +31,7 @@ def Func.intrinsicProto (f : Func) : Addr :=
 
 def functionPrototype : Obj :=
   { proto := some objectProto, code := some (.host Function.prototypeHandle),
-    props := nativeFunctionProperties "" 0 ++ SpecRealm.properties Function.prototypeHandle }
+    props := nativeFunctionProperties "" 0 ++ SpecRealm.properties (toString Function.prototypeHandle) }
 
 def functionToStringObject : Obj :=
   { proto := some functionProto, code := some (.host IntrinsicName.functionPrototypeToString),

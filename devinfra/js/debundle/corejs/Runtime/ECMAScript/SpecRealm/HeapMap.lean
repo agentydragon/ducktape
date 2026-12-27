@@ -127,7 +127,7 @@ theorem integerViewSlots (kind : IntegerViewKind) :
     (initialState w regions d).objAt (integerViewConstructor kind) =
       some (materialize kind.identity.handle) ∧
     (initialState w regions d).objAt (integerViewProto kind) =
-      some (materialize (IntrinsicName.ofPath s!"{kind.name}.prototype")) := by
+      some (materialize (IntrinsicIdentity.ofPath s!"{kind.name}.prototype").handle) := by
   rw [reservedSlot w regions d (a := integerViewConstructor kind) rfl (by cases kind <;> decide),
     reservedSlot w regions d (a := integerViewProto kind) rfl (by cases kind <;> decide)]
   cases kind <;> exact ⟨rfl, rfl⟩
@@ -153,7 +153,7 @@ theorem functionSlot (ok : check addresses) (mem : o ∈ fresh)
     {name length configurable} (fn : o.kind = .function name length configurable) :
     ∃ obj, (initialState w regions d).objAt (addr o.id) = some obj ∧
       obj.proto = o.proto.map addr ∧ obj.extensible = o.extensible ∧
-      obj.code = some (.host o.id) ∧
+      obj.code = some (.host (.intrinsic ⟨o.id⟩)) ∧
       obj.props = (PropertyKey.str "length", CoreJS.Property.data (.num (Float.ofNat length))
           false false configurable) ::
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString))

@@ -214,20 +214,20 @@ inductive CollectionCall where
 
 /-- Opaque host receivers and unrepresented Set additions go to the world.
 The operations themselves check collection brands and supported keys. -/
-def CollectionCall.local? (name : String) (receiver : Val) (args : List Val) : Option CollectionCall := do
+def CollectionCall.local? (name : HostIdentity) (receiver : Val) (args : List Val) : Option CollectionCall := do
   if receiver matches .host _ then none
   else
     match name with
-    | "%Set.prototype.add%" =>
+    | (.intrinsic ⟨"%Set.prototype.add%"⟩) =>
       guard (SetKey.ofVal? (args.headD .undef)).isSome
       return .setAdd
-    | "%Set.prototype.has%" => return .setHas
-    | "get %Set.prototype.size%" => return .setSize
-    | "%Map.prototype.has%" => return .mapHas
-    | "%Map.prototype.get%" => return .mapGet
-    | "%Map.prototype.set%" => return .mapSet
-    | "%WeakSet.prototype.has%" => return .weakSetHas
-    | "%WeakSet.prototype.add%" => return .weakSetAdd
+    | (.intrinsic ⟨"%Set.prototype.has%"⟩) => return .setHas
+    | .intrinsic ⟨"get %Set.prototype.size%"⟩ => return .setSize
+    | (.intrinsic ⟨"%Map.prototype.has%"⟩) => return .mapHas
+    | (.intrinsic ⟨"%Map.prototype.get%"⟩) => return .mapGet
+    | (.intrinsic ⟨"%Map.prototype.set%"⟩) => return .mapSet
+    | (.intrinsic ⟨"%WeakSet.prototype.has%"⟩) => return .weakSetHas
+    | (.intrinsic ⟨"%WeakSet.prototype.add%"⟩) => return .weakSetAdd
     | _ => none
 
 def CollectionCall.run (op : CollectionCall) (receiver : Val) (args : List Val) : M W Val :=

@@ -47,6 +47,8 @@ structure ProbeSymbol where
   binding : Addr
   deriving DecidableEq, Hashable
 
+def probeInspection := "a checker symbol is inspected"
+
 inductive Val where
   | probe (symbol : ProbeSymbol)
   | undef
@@ -58,7 +60,7 @@ inductive Val where
   | symbol (id : SymbolId)
   | obj (a : Addr)
   | error (kind : ErrorKind) (msg : String)
-  | host (name : String)
+  | host (name : HostIdentity)
   deriving DecidableEq
 
 /-- Whether a value is an engine-generated error diagnostic rather than a
@@ -338,7 +340,7 @@ inductive Code where
   derivedBody (before : List Stmt) (superArgs : SuperCall) (body : Func) (closed : Env)
     (fields : List (PropertyKey × Expr))
   | closure (f : Func) (env : Env) (fields : List (PropertyKey × Expr))
-  | host (name : String)
+  | host (name : HostIdentity)
   /-- Part of the code the world runs with the supplied cells. The constructor capability is
   independent of changes to the function's public `prototype` property. -/
   | opaque (code part : Nat) (cells : List (Option Addr)) (constructor : Bool)
@@ -425,7 +427,7 @@ def IntegerViewKind.width : IntegerViewKind → Nat
 /-- Integer storage stays in the world. The heap object owns its ordinary
 properties and prototype independently of this backing store. -/
 structure IntegerView where
-  backing : String
+  backing : HostIdentity
   length : Nat
   kind : IntegerViewKind
   deriving DecidableEq, Repr
@@ -692,8 +694,8 @@ def Val.primitive? : Val → Option Primitive
 
 /-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
 for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/
-def intrinsicLink (key : String) (identity : IntrinsicIdentity) : PropertyKey × Property :=
-  (.str key, .data (.host identity.handle) true false true)
+def intrinsicLink (key : String) (identity : HostIdentity) : PropertyKey × Property :=
+  (.str key, .data (.host identity) true false true)
 
 def stringTag (name : String) : PropertyKey × Property :=
   (.symbol (.wellKnown .toStringTag), .data (.str name) false false true)

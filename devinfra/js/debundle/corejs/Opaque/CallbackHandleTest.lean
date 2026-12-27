@@ -64,9 +64,9 @@ private abbrev echo : World where
   init := []
   step := fun _ _ _ state => (.unknown "unexpected primitive call", state)
   talk := fun
-    | .host "echo" (.prim .undef) [.handle k] false, log => (.done (.handle k), log ++ [k])
-    | .host "fail" (.prim .undef) [.handle k] false, log => (.throw (.handle k), log ++ [k])
-    | .host "alias" (.prim .undef) [.handle k] false, log => (.done (.handle 2), log ++ [k])
+    | .host (.embedder "echo") (.prim .undef) [.handle k] false, log => (.done (.handle k), log ++ [k])
+    | .host (.embedder "fail") (.prim .undef) [.handle k] false, log => (.throw (.handle k), log ++ [k])
+    | .host (.embedder "alias") (.prim .undef) [.handle k] false, log => (.done (.handle 2), log ++ [k])
     | _, log => (.unknown "unexpected handoff", log)
 
 private def duplicateSlots : IO Unit := do
@@ -82,9 +82,9 @@ private def duplicateSlots : IO Unit := do
   have old := info.keptLookup alias
   unless first == 1 && reused.world.handed == #[b, a, a] do
     throw (IO.userError "conversion did not reuse the first matching slot")
-  let .fuel := Machine.call 1 (.host "echo") .undef [.obj a] seeded
+  let .fuel := Machine.call 1 (.host (.embedder "echo")) .undef [.obj a] seeded
     | throw (IO.userError "host replied without a conversation tick")
-  let .ok (.obj original) t := Machine.call 2 (.host "echo") .undef [.obj a] seeded
+  let .ok (.obj original) t := Machine.call 2 (.host (.embedder "echo")) .undef [.obj a] seeded
     | throw (IO.userError "missing echo")
   unless original == a && t.world.state == [1] && t.world.handed == #[b, a, a] do
     throw (IO.userError "echo confused the canonical slot and its alias")
@@ -92,11 +92,11 @@ private def duplicateSlots : IO Unit := do
   have _preserved := fresh.keptLookup old
   unless next == 3 && appended.world.handed == #[b, a, a, c] do
     throw (IO.userError "fresh conversion overwrote an existing slot")
-  let .throw (.obj thrown) u := Machine.call 2 (.host "fail") .undef [.obj c] t
+  let .throw (.obj thrown) u := Machine.call 2 (.host (.embedder "fail")) .undef [.obj c] t
     | throw (IO.userError "host could not throw the new object")
   unless thrown == c && u.world.state == [1, 3] && u.world.handed == appended.world.handed do
     throw (IO.userError "throw lost the slot or the conversation state")
-  let .ok (.obj returned) v := Machine.call 2 (.host "alias") .undef [.obj b] u
+  let .ok (.obj returned) v := Machine.call 2 (.host (.embedder "alias")) .undef [.obj b] u
     | throw (IO.userError "old alias no longer resolves")
   unless returned == a && v.world.state == [1, 3, 0] && v.world.handed == u.world.handed do
     throw (IO.userError "a later handoff retargeted an old alias")

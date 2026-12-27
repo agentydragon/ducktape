@@ -17,7 +17,7 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
     (call : Val → Val → List Val → m Val) (owner : String) (names : List String) (base : Val) :
     PropertyKey → m Val
   | .str k =>
-    if names.contains k then pure (.host (IntrinsicIdentity.member owner k).handle)
+    if names.contains k then pure (.host (.intrinsic (.member owner k)))
     else getFromWith sync call objectProto base (.str k)
   | .symbol sym => getFromWith sync call objectProto base (.symbol sym)
 
@@ -57,7 +57,7 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     sync (unknown "a property of a symbol primitive")
   | .error .. =>
     sync (unknown "a property of an engine error")
-  | .probe _ => sync (unknown "a checker symbol is inspected")
+  | .probe _ => sync (unknown probeInspection)
   | .host name =>
     match ← sync (toKey key) with
     | .str k =>
@@ -107,7 +107,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
     unknown "a property is set on a primitive"
   | .error .. =>
     unknown "a property of an engine error"
-  | .probe _ => unknown "a checker symbol is inspected"
+  | .probe _ => unknown probeInspection
   | .host name =>
     match ← toKey key with
     | .str key => setHostProperty name key v
@@ -120,7 +120,7 @@ def hasProp (key base : Val) : M W Val := do
     pure (.bool (← lookupProp a (← toKey key)).isSome)
   | .error .. =>
     unknown "a property of an engine error"
-  | .probe _ => unknown "a checker symbol is inspected"
+  | .probe _ => unknown probeInspection
   | .host name =>
     match ← toKey key with
     | .str k => observeHostIn name k

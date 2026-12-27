@@ -75,8 +75,8 @@ theorem readObservedRef_success_has_reply {ref : HostRef} {s : State W} {value :
 
 /-- Properties whose observation returns a host value directly. Reads of
 modeled intrinsic prototypes validate the handle and return a heap object. -/
-def observedHostProperty (owner key : String) : Bool :=
-  owner == "window" || owner.startsWith "window." || (owner == IntrinsicName.array && key != "prototype") ||
+def observedHostProperty (owner : HostIdentity) (key : String) : Bool :=
+   (owner == IntrinsicName.array && key != "prototype") ||
     (owner == IntrinsicName.object &&
       (key == "defineProperties" || key == "defineProperty" || key == "freeze" || key == "getOwnPropertyDescriptors")) ||
     (owner == IntrinsicName.symbol && (key == "for" || key == "keyFor")) ||
@@ -85,7 +85,7 @@ def observedHostProperty (owner key : String) : Bool :=
 /-- OrdinaryHasProperty on an observed callable. Check the host's own
 descriptor and both live prototype objects. No Get of the tag occurs, so
 an accessor and a data property holding undefined both count as present. -/
-def functionTag? (s : State W) (name : String) : Option Bool := do
+def functionTag? (s : State W) (name : HostIdentity) : Option Bool := do
   let host ← W.hostObject name
   guard (host.identity == name && !host.htmlDda && intrinsicType? name == some .function)
   let own ← host.ownFunctionTag
@@ -98,10 +98,10 @@ def functionTag? (s : State W) (name : String) : Option Bool := do
 /-- A measured negative function tag makes the ordinary prototype walk for
 `Get(@@toStringTag)` side-effect free. The actual read still goes through the
 shared `[[Get]]` implementation after this premise is checked. -/
-def functionTagAbsent (name : String) : M W Bool := fun s =>
+def functionTagAbsent (name : HostIdentity) : M W Bool := fun s =>
   .ok (functionTag? s name == some false) s
 
-def hasHostSymbol (name : String) (key : PropertyKey) : M W Val := fun s =>
+def hasHostSymbol (name : HostIdentity) (key : PropertyKey) : M W Val := fun s =>
   match if key == .symbol (.wellKnown .toStringTag) then functionTag? s name else none with
   | some found => .ok (.bool found) s
   | none => .unknown (.model s!"a symbol property of host value {name}") s
@@ -113,7 +113,7 @@ def symbolMember (k : String) : M W Val :=
   | some sym =>
     if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
     else do
-      if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.identity then
+      if (← readHostRef (.property IntrinsicName.symbol k)) == .host (.intrinsic ⟨sym.identity⟩) then
         pure (.symbol (.wellKnown sym))
       else unknown s!"ambient {sym.description} has an unsupported identity"
   | none =>
@@ -124,15 +124,15 @@ def symbolMember (k : String) : M W Val :=
     else unknown "a property of host value %Symbol%"
 
 /-- The supported fixed constants. -/
-def intrinsicConstant? (owner key : String) : Option HostValue := do
+def intrinsicConstant? (owner : HostIdentity) (key : String) : Option HostValue := do
   let supported : Bool := match owner, key with
     | IntrinsicName.math, "PI"
-    | "%Number%", "EPSILON" | "%Number%", "MAX_SAFE_INTEGER" | "%Number%", "MIN_SAFE_INTEGER"
-    | "%Number%", "MAX_VALUE" | "%Number%", "MIN_VALUE" | "%Number%", "NaN"
-    | "%Number%", "NEGATIVE_INFINITY" | "%Number%", "POSITIVE_INFINITY" => true
+    | (.intrinsic ⟨"%Number%"⟩), "EPSILON" | (.intrinsic ⟨"%Number%"⟩), "MAX_SAFE_INTEGER" | (.intrinsic ⟨"%Number%"⟩), "MIN_SAFE_INTEGER"
+    | (.intrinsic ⟨"%Number%"⟩), "MAX_VALUE" | (.intrinsic ⟨"%Number%"⟩), "MIN_VALUE" | (.intrinsic ⟨"%Number%"⟩), "NaN"
+    | (.intrinsic ⟨"%Number%"⟩), "NEGATIVE_INFINITY" | (.intrinsic ⟨"%Number%"⟩), "POSITIVE_INFINITY" => true
     | _, _ => false
   guard supported
-  return .number (← SpecRealm.fixedNumber? SpecRealm.objects owner key)
+  return .number (← SpecRealm.fixedNumber? SpecRealm.objects (toString owner) key)
 
 /-- [Math.PI](https://tc39.es/ecma262/#sec-math.pi) on the intrinsic receiver. -/
 def mathPI : HostValue :=
@@ -149,18 +149,18 @@ def inheritedFunctionMethodIntact (key : String) (expected : Val) : M W Bool := 
 An observation of the initial method is usable only while the prototype still
 has that data property. A different reply is the host's own observation.
 Value identity alone does not establish absence of an own property. -/
-def readInheritedHostMethod (owner key : String) (expected : Val) : M W Val := do
+def readInheritedHostMethod (owner : HostIdentity) (key : String) (expected : Val) : M W Val := do
   let observed ← readObservedRef (.property owner key)
   if observed == expected then
     if ← inheritedFunctionMethodIntact key expected then pure observed
     else
-      let display := if owner == IntrinsicName.object then "Object" else owner
+      let display := if owner == IntrinsicName.object then "Object" else toString owner
       unknown s!"cannot verify {display}.{key} after Function.prototype.{key} changed"
   else pure observed
 
 /-- Resolve a constructor's observed prototype to its heap object, which
 participates in ordinary prototype reads and writes. -/
-def readIntrinsicPrototype (constructor owner handle : String) (prototype : Addr) : M W Val := do
+def readIntrinsicPrototype (constructor : String) (owner handle : HostIdentity) (prototype : Addr) : M W Val := do
   if (← readHostRef (.property owner "prototype")) == .host handle then
     pure (.obj prototype)
   else
@@ -168,7 +168,7 @@ def readIntrinsicPrototype (constructor owner handle : String) (prototype : Addr
 
 /-- After observed properties and Symbol, try intrinsic constants and
 prototypes, inherited methods, then the host's own answer. -/
-def intrinsicHostMember (name k : String) : M W Val :=
+def intrinsicHostMember (name : HostIdentity) (k : String) : M W Val :=
   match intrinsicConstant? name k with
   | some value => pure value.val
   | none =>
@@ -196,7 +196,7 @@ def intrinsicHostMember (name k : String) : M W Val :=
 
 /-- A member of a global of the host: a function the world answers for, a well-known symbol,
 an ECMAScript constant of an intrinsic (`intrinsicConstant?`), or else what the world observes. -/
-def hostMember (name k : String) : M W Val :=
+def hostMember (name : HostIdentity) (k : String) : M W Val :=
   if observedHostProperty name k then readObservedRef (.property name k)
   else if name == IntrinsicName.symbol then symbolMember k
   else intrinsicHostMember name k

@@ -14,8 +14,8 @@ namespace CoreJS.SpecRealm
 
 /-- Intrinsics whose hand-written objects stand for them. -/
 def aliases : List (Id × Addr) :=
-  (IntegerViewKind.all.map fun k => (IntrinsicName.ofPath k.name, integerViewConstructor k)) ++
-  (IntegerViewKind.all.map fun k => (IntrinsicName.ofPath s!"{k.name}.prototype", integerViewProto k)) ++
+  (IntegerViewKind.all.map fun k => ((IntrinsicIdentity.ofPath k.name).handle, integerViewConstructor k)) ++
+  (IntegerViewKind.all.map fun k => ((IntrinsicIdentity.ofPath s!"{k.name}.prototype").handle, integerViewProto k)) ++
   [("%Object.prototype%", objectProto), ("%Function.prototype%", functionProto), ("%Array.prototype%", arrayProto),
     ("%AsyncFunction.prototype%", asyncFunctionProto), ("%Iterator.prototype%", iteratorProto),
     ("%GeneratorFunction.prototype.prototype%", generatorProto),
@@ -63,14 +63,14 @@ def stringPrototype : Addr := ⟨0, (addr "%String.prototype%").index⟩
 /-- The handwritten table reserves each integer-view constructor under the
 matching spec intrinsic name. -/
 theorem integerViewConstructorAlias (kind : IntegerViewKind) :
-    aliases.lookup (IntrinsicName.ofPath kind.name) = some (integerViewConstructor kind) := by
+    aliases.lookup (IntrinsicIdentity.ofPath kind.name).handle = some (integerViewConstructor kind) := by
   cases kind <;> simp [aliases, regexpGetters, IntegerViewKind.all, IntegerViewKind.name,
-    IntrinsicName.ofPath, List.lookup]
+    IntrinsicIdentity.ofPath, List.lookup]
 
 /-- The generated objects excluded from `fresh` cannot overwrite any reserved
 integer-view constructor alias when the address table is built. -/
 theorem freshExcludesIntegerViewConstructor (kind : IntegerViewKind) (o : Object)
-    (h : o ∈ fresh) : o.id ≠ IntrinsicName.ofPath kind.name := by
+    (h : o ∈ fresh) : o.id ≠ (IntrinsicIdentity.ofPath kind.name).handle := by
   intro heq
   have hnone : (aliases.lookup o.id).isNone := by
     have hfilter : o ∈ objects ∧ (aliases.lookup o.id).isNone := by
@@ -82,7 +82,7 @@ theorem freshExcludesIntegerViewConstructor (kind : IntegerViewKind) (o : Object
 /-- The stable constructor view used by proof-heavy global initialization. The
 independent table check lives in `SpecRealm/HeapTest.lean`. -/
 theorem addr_integerViewConstructor (kind : IntegerViewKind) :
-    addr (IntrinsicName.ofPath kind.name) = integerViewConstructor kind := by
+    addr (IntrinsicIdentity.ofPath kind.name).handle = integerViewConstructor kind := by
   simp only [addr, integerViewConstructorAlias]
 
 def wellKnown (member : String) : WellKnownSymbol :=
@@ -118,7 +118,7 @@ def Object.toObj (o : Object) : Obj :=
   | .ordinary => base
   | .function name length configurable =>
     { base with
-      code := some (.host o.id),
+      code := some (.host (.intrinsic ⟨o.id⟩)),
       props := [((PropertyKey.str "length"), CoreJS.Property.data (.num (Float.ofNat length)) false false configurable),
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString)) false false configurable)] ++ props }
   | .string => { base with kind := .primitiveWrapper (.str ""), props := fixed "length" (.num 0) :: props }
@@ -137,7 +137,7 @@ def materialize (id : Id) : Obj :=
 hand-written object too is a reference to it. Any other function or constructor is its opaque host identity, which
 calls dispatch on. -/
 def properties (id : Id) : List (PropertyKey × CoreJS.Property) :=
-  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host id
+  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host (.intrinsic ⟨id⟩)
   match objects.find? (·.id == id) with
   | none => panic! s!"no spec object {id}"
   | some row => row.properties.map fun

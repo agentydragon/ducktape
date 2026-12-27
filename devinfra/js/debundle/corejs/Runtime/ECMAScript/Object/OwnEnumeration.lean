@@ -15,10 +15,10 @@ inductive Kind where
   | values
   | entries
 
-def kindFor : String → Option Kind
-  | "%Object.keys%" => some .keys
-  | "%Object.values%" => some .values
-  | "%Object.entries%" => some .entries
+def kindFor : HostIdentity → Option Kind
+  | (.intrinsic ⟨"%Object.keys%"⟩) => some .keys
+  | (.intrinsic ⟨"%Object.values%"⟩) => some .values
+  | (.intrinsic ⟨"%Object.entries%"⟩) => some .entries
   | _ => none
 
 structure Enumeration where

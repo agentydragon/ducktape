@@ -25,7 +25,7 @@ def compatible (ps : List HostPromise) (keys : List String) (compile : Bool) : B
     ps.all (fun p => p == .ecmascript || p == .ecmascriptGlobal || p == .intrinsic .objectFreeze) &&
     keys.all fun key =>
       (facts.refs.lookup (.binding key)).isNone &&
-      (facts.refs.lookup (.property "globalThis" key)).isNone &&
+      (facts.refs.lookup (.property (.embedder "globalThis") key)).isNone &&
       (facts.typeofBindings.lookup key).isNone
 
 theorem compile_requires_isolation {ps keys} (ok : compatible ps keys true = true) :
@@ -39,14 +39,14 @@ theorem specialize_slot {ps keys compile key} (ok : compatible ps keys compile =
     (selected : key ∈ keys) (w : World) (s : w.σ) :
     let actual := (HostPromise.premisesFor ps).specialize w
     actual.observeRef (.binding key) s = w.observeRef (.binding key) s ∧
-    actual.observeRef (.property "globalThis" key) s = w.observeRef (.property "globalThis" key) s ∧
+    actual.observeRef (.property (.embedder "globalThis") key) s = w.observeRef (.property (.embedder "globalThis") key) s ∧
     actual.globalTypeof key s = w.globalTypeof key s := by
   simp only [compatible, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at ok
   obtain ⟨⟨binding, property⟩, tag⟩ := ok.2 key selected
   simp [World.observeRef, HostPremises.specialize, HostPremises.absentRef, HostPremises.absent, binding, property, tag]
   constructor
   · cases w.hostRef (.binding key) s <;> rfl
-  · cases w.hostRef (.property "globalThis" key) s <;> rfl
+  · cases w.hostRef (.property (.embedder "globalThis") key) s <;> rfl
 
 /-- The evaluator supplies callability when handing an object to the host. -/
 private def slotTag : HostWrite → String
@@ -70,8 +70,8 @@ private def binding : Option HostWrite → Option HostValue
 private def store (slots : Slots) (key : String) (value : HostWrite) : Slots :=
   (key, value) :: slots.filter (fun p => p.1 != key)
 
-private def owns (keys : List String) (owner key : String) : Bool :=
-  owner == "globalThis" && eligible key && keys.contains key
+private def owns (keys : List String) (owner : HostIdentity) (key : String) : Bool :=
+  owner == .embedder "globalThis" && eligible key && keys.contains key
 
 /-- Select a fresh startup witness, never a stable read promise. Keep the
 ordinary host conversation and a separate table of own data properties.
@@ -88,17 +88,17 @@ def world (base : World) (keys : List String) : World where
   integerElement := fun a n s => base.integerElement a n s.1
   globalTypeof := fun name s =>
     if name == "globalThis" then some (.ret (.str "object"), s)
-    else if owns keys "globalThis" name then
+    else if owns keys (.embedder "globalThis") name then
       some (.ret (.str (JSString.text (((s.2.lookup name).map slotTag).getD "undefined"))), s)
     else (base.globalTypeof name s.1).map fun (v, next) => (v, next, s.2)
   hostObject := fun name =>
-    if name == "globalThis" then some { identity := name } else base.hostObject name
-  hostTypeof := fun name => if name == "globalThis" then some "object" else base.hostTypeof name
+    if name == .embedder "globalThis" then some { identity := name } else base.hostObject name
+  hostTypeof := fun name => if name == .embedder "globalThis" then some "object" else base.hostTypeof name
   hostRef := fun ref s =>
     match ref with
-    | .binding "globalThis" | .property "globalThis" "globalThis" => some (.identity "globalThis", s)
+    | .binding "globalThis" | .property (.embedder "globalThis") "globalThis" => some (.identity (.embedder "globalThis"), s)
     | .binding name =>
-      if owns keys "globalThis" name then (binding (s.2.lookup name)).map (·, s)
+      if owns keys (.embedder "globalThis") name then (binding (s.2.lookup name)).map (·, s)
       else (base.hostRef ref s.1).map fun (v, next) => (v, next, s.2)
     | .property owner key =>
       if owns keys owner key then none
@@ -110,7 +110,7 @@ def world (base : World) (keys : List String) : World where
   hostSet := fun owner key value s =>
     if owns keys owner key then some (.ret .undef, s.1, store s.2 key value)
     else (base.hostSet owner key value s.1).map fun (v, next) => (v, next, s.2)
-  hostInObject := fun owner => owner == "globalThis" || base.hostInObject owner
+  hostInObject := fun owner => owner == .embedder "globalThis" || base.hostInObject owner
   hostIn := fun owner key s =>
     if owns keys owner key then some ((s.2.lookup key).isSome, s)
     else (base.hostIn owner key s.1).map fun (v, next) => (v, next, s.2)
@@ -134,12 +134,12 @@ def without (base : World) (names : List String) : World :=
     hostRef := fun ref s =>
       match ref with
       | .binding name => if absent name then none else base.hostRef ref s
-      | .property "globalThis" key => if absent key then some (.undef, s) else base.hostRef ref s
+      | .property (.embedder "globalThis") key => if absent key then some (.undef, s) else base.hostRef ref s
       | _ => base.hostRef ref s
     hostIn := fun owner key s =>
-      if owner == "globalThis" && absent key then some (false, s) else base.hostIn owner key s
+      if owner == .embedder "globalThis" && absent key then some (false, s) else base.hostIn owner key s
     hostSet := fun owner key value s =>
-      if owner == "globalThis" && absent key then none else base.hostSet owner key value s }
+      if owner == .embedder "globalThis" && absent key then none else base.hostSet owner key value s }
 
 /-- In every host state, typeof observes absence without resolving a value.
 No ordinary write, including a callable handle, can preserve a stale answer. -/
@@ -150,9 +150,9 @@ theorem absent_integrity (base : World) (names : List String) (name : String)
     eligible name = false ∧
       w.hostRef (.binding name) s = none ∧
       w.globalTypeof name s = some (.ret (.str "undefined"), s) ∧
-      w.observeRef (.property "globalThis" name) s = some (.inl .undef, s) ∧
-      w.hostIn "globalThis" name s = some (false, s) ∧
-      w.hostSet "globalThis" name value s = none ∧
+      w.observeRef (.property (.embedder "globalThis") name) s = some (.inl .undef, s) ∧
+      w.hostIn (.embedder "globalThis") name s = some (false, s) ∧
+      w.hostSet (.embedder "globalThis") name value s = none ∧
       (.str name, "absent global prototype:" ++ name) ∈ w.absentRootKeys := by
   have disjoint : eligible name = false := by
     simp [optionalHost] at valid
@@ -170,9 +170,9 @@ theorem specialized_absence {ps keys names compile name}
     let w := (HostPromise.premisesFor ps).specialize (without (world base keys) names)
     w.observeBindingType name classify s = some (.ret (.str "undefined"), s) ∧
       w.observeRef (.binding name) s = none ∧
-      w.observeRef (.property "globalThis" name) s = some (.inl .undef, s) ∧
-      w.hostIn "globalThis" name s = some (false, s) ∧
-      w.hostSet "globalThis" name value s = none ∧
+      w.observeRef (.property (.embedder "globalThis") name) s = some (.inl .undef, s) ∧
+      w.hostIn (.embedder "globalThis") name s = some (false, s) ∧
+      w.hostSet (.embedder "globalThis") name value s = none ∧
       (.str name, "absent global prototype:" ++ name) ∈ w.absentRootKeys := by
   obtain ⟨_, bare, tag, property, missing, write, guard⟩ :=
     absent_integrity (world base keys) names name valid mem s value
@@ -188,8 +188,8 @@ theorem specialized_absence {ps keys names compile name}
 theorem initial_absence (base : World) (keys : List String) (key : String)
     (valid : eligible key = true) (mem : key ∈ keys) :
     let w := world base keys
-    w.observeRef (.property "globalThis" key) w.init = some (.inr (.prim .undef), w.init) ∧
-    w.hostIn "globalThis" key w.init = some (false, w.init) := by
+    w.observeRef (.property (.embedder "globalThis") key) w.init = some (.inr (.prim .undef), w.init) ∧
+    w.hostIn (.embedder "globalThis") key w.init = some (false, w.init) := by
   have ne : key ≠ "globalThis" := by
     intro eq
     simp [eligible, eq] at valid
@@ -201,9 +201,9 @@ theorem handle_readback (base : World) (keys : List String) (key : String)
     (valid : eligible key = true) (mem : key ∈ keys)
     (s : (world base keys).σ) (handle : Nat) (callable : Bool) :
     let w := world base keys
-    ∃ next, w.hostSet "globalThis" key (.handle handle callable) s = some (.ret .undef, next) ∧
-      w.observeRef (.property "globalThis" key) next = some (.inr (.handle handle), next) ∧
-      w.hostIn "globalThis" key next = some (true, next) ∧
+    ∃ next, w.hostSet (.embedder "globalThis") key (.handle handle callable) s = some (.ret .undef, next) ∧
+      w.observeRef (.property (.embedder "globalThis") key) next = some (.inr (.handle handle), next) ∧
+      w.hostIn (.embedder "globalThis") key next = some (true, next) ∧
       w.hostRef (.binding key) next = none ∧
       w.globalTypeof key next = some (.ret (.str (if callable then "function" else "object")), next) := by
   have ne : key ≠ "globalThis" := by

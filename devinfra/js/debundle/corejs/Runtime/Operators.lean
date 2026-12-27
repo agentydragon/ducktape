@@ -15,7 +15,7 @@ def isCallable (s : State W) : Val → Bool
   | .obj a => (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
   | _ => false
 
-def HostValue.typeof? (hostTypeof : String → Option String) : HostValue → Option String
+def HostValue.typeof? (hostTypeof : HostIdentity → Option String) : HostValue → Option String
   | .identity id => ((intrinsicType? id).map TypeofTag.text).orElse fun _ => hostTypeof id
   | .number _ => some TypeofTag.number.text
   | .undef => some TypeofTag.undefined.text
@@ -30,7 +30,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .symbol _ => pure TypeofTag.symbol.text
   | .obj a => pure (if isCallable s (.obj a) then TypeofTag.function.text else TypeofTag.object.text)
   | .error .. => pure TypeofTag.object.text
-  | .probe _ => .error (.unknown "a checker symbol is inspected")
+  | .probe _ => .error (.unknown probeInspection)
   | .host name =>
     match (HostValue.identity name).typeof? W.hostTypeof with
     | some t => pure t
@@ -159,10 +159,10 @@ def Val.numberLike : Val → Bool
   | _ => false
 
 /-- `===`. Whether two error objects of the engine are one object is not recorded. -/
-def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+def strictEq (a b : Val) (hostObject : HostIdentity → Option HostObjectIdentity := fun _ => none) :
     Except Abort Bool :=
   match a, b with
-  | .probe _, _ | _, .probe _ => .error (.unknown "a checker symbol is inspected")
+  | .probe _, _ | _, .probe _ => .error (.unknown probeInspection)
   | .host a, .host b =>
     if (intrinsicType? a).isSome && (intrinsicType? b).isSome then pure (a == b)
     else match hostObject a, hostObject b with
@@ -196,7 +196,7 @@ def sameValue : Val → Val → Except Abort Bool
 
 /-- `==`. A host object is loosely equal to null and undefined only if
 it has the HTMLDDA internal slot (ECMA-262 Annex B). -/
-def looseEq (a b : Val) (hostObject : String → Option HostObjectIdentity) : Except Abort Bool :=
+def looseEq (a b : Val) (hostObject : HostIdentity → Option HostObjectIdentity) : Except Abort Bool :=
   match a, b with
   | .host name, .null | .host name, .undef | .null, .host name | .undef, .host name =>
     match hostObject name with
@@ -257,7 +257,7 @@ def ofInt32 (i : Int) : Val :=
   .num (Float.ofInt i)
 
 /-- `binop` once neither operand needs BigInt arithmetic. -/
-def binopNumeric (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIdentity) :
+def binopNumeric (op : BinOp) (a b : Val) (hostObject : HostIdentity → Option HostObjectIdentity) :
     Except Abort Val :=
   let arith (f : Float → Float → Float) : Except Abort Val := do
     let x ← toNumber a
@@ -303,7 +303,7 @@ def binopNumeric (op : BinOp) (a b : Val) (hostObject : String → Option HostOb
   | .gt => .bool <$> relational (fun x y => decide (x > y)) (· == .gt) a b
   | .ge => .bool <$> relational (fun x y => decide (x ≥ y)) (· != .lt) a b
 
-def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+def binop (op : BinOp) (a b : Val) (hostObject : HostIdentity → Option HostObjectIdentity := fun _ => none) :
     Except Abort Val :=
   match a, b with
   | .bigint x, .bigint y =>
@@ -318,7 +318,7 @@ def binop (op : BinOp) (a b : Val) (hostObject : String → Option HostObjectIde
 /-- Only equality consults the host classifier. Arithmetic, including
 string concatenation, gives the same result in every world. -/
 theorem binop_arithmetic {op : BinOp} (arith : op.comparison = false) (a b : Val)
-    (hostObject : String → Option HostObjectIdentity) :
+    (hostObject : HostIdentity → Option HostObjectIdentity) :
     binop op a b hostObject = binop op a b := by
   have same : binopNumeric op a b hostObject = binopNumeric op a b (fun _ => none) := by
     cases op <;> first | rfl | contradiction
@@ -358,11 +358,11 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   | .string => .str <$> stringCallText v
 
 /-- Does `&&`, `||` or `??` stop at its left operand? -/
-def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
+def shortCircuits (op : LogOp) (v : Val) (hostObject : HostIdentity → Option HostObjectIdentity := fun _ => none) :
     Except Abort Bool :=
   match op, v with
   | .nullish, .undef | .nullish, .null => pure false
-  | .nullish, .probe _ => .error (.unknown "a checker symbol is inspected")
+  | .nullish, .probe _ => .error (.unknown probeInspection)
   | .nullish, .host name =>
     if (hostObject name).isSome then pure true else inspectsHost name
   | .nullish, _ => pure true

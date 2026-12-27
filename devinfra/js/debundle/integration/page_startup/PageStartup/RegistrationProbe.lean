@@ -57,7 +57,7 @@ without offering another unit the first one's frame. -/
 def probe (base slot : String) (graph : LinkedGraph) : IO Json := do
   unless base.endsWith "/" do throw (IO.userError "expected a deployment URL ending in /")
   let basic := page base {}
-  if (basic.observeRef (.property "window" slot) basic.init).isSome then
+  if (basic.observeRef (.property (.embedder "window") slot) basic.init).isSome then
     throw (IO.userError "registry slot already belongs to the page")
   let baseline := graph.originalLink.forWorld basic []
   let schedule := unitsOf baseline.linked

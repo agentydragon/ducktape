@@ -36,7 +36,7 @@ private theorem plain_result {e : Except Abort Val} (h : ∀ v, e = .ok v → v.
       repeat' (split at h)
       all_goals cases h <;> rfl
 
-private theorem visible_binopNumeric {op : BinOp} {a b : Val} {host : String → Option HostObjectIdentity} :
+private theorem visible_binopNumeric {op : BinOp} {a b : Val} {host : HostIdentity → Option HostObjectIdentity} :
     Visible V (binopNumeric op a b host) :=
   plain_result fun v h => by
     cases op <;> simp only [binopNumeric, Functor.map, Except.map, bind, Except.bind, pure, Except.pure] at h
@@ -49,7 +49,7 @@ private theorem visible_bigintArith {op : BinOp} {a b : Int} : Visible V (bigint
     simp only [bigintArith, Functor.map, Except.map] at h
     split at h <;> cases h <;> rfl
 
-@[grind ←] theorem visible_binop {op : BinOp} {a b : Val} {host : String → Option HostObjectIdentity} :
+@[grind ←] theorem visible_binop {op : BinOp} {a b : Val} {host : HostIdentity → Option HostObjectIdentity} :
     Visible V (binop op a b host) := by
   unfold binop
   repeat' split

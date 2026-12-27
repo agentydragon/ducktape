@@ -19,7 +19,7 @@ open CoreJS HostFree
 variable {s : Probe}
 
 /-- The dispatcher reaches the intrinsic's own operation in every state. -/
-private theorem call_answered {w : World} {n : Nat} {name : String} {this : Val} {args : List Val} {m : M w Val}
+private theorem call_answered {w : World} {n : Nat} {name : HostIdentity} {this : Val} {args : List Val} {m : M w Val}
     (dispatch : (Machine.call (n+1) (.host name) this args : M w Val) =
       hostInvoke (fun run => run) (Machine.converse n) name this args)
     (descriptors : (name == Object.getOwnPropertyDescriptorsHandle) = false)
@@ -161,14 +161,14 @@ private def integrityCall? (op : IntegrityCall) (v : Val) : Search (Run s (fun w
 
 /-! ## Dispatch -/
 
-private theorem call_integrity {w : World} {n : Nat} {name : String} {receiver : Val} {args : List Val} {op : IntegrityCall}
+private theorem call_integrity {w : World} {n : Nat} {name : HostIdentity} {receiver : Val} {args : List Val} {op : IntegrityCall}
     (h : IntegrityCall.ofIntrinsic? name = some op) (known : inspectable (args.headD .undef) = true) :
     (Machine.call (n+1) (.host name) receiver args : M w Val) = integrityCall op (args.headD .undef) := by
   unfold IntegrityCall.ofIntrinsic? at h
   split at h <;> cases h <;> answered receiver inspecting known
 
 /-- [[Call]] on a host function. -/
-def callIntrinsic? (n : Nat) (name : String) (receiver : Val) (args : List Val) :
+def callIntrinsic? (n : Nat) (name : HostIdentity) (receiver : Val) (args : List Val) :
     Search (Run s (fun w => (Machine.call (n+1) (.host name) receiver args : M w Val))) :=
   match name with
   | IntrinsicName.symbol => do
@@ -190,7 +190,7 @@ def callIntrinsic? (n : Nat) (name : String) (receiver : Val) (args : List Val) 
   | Object.createHandle => do
     return (← objectCreate? args).cast fun _ _ _ _ => by
       rw [show Machine.call (n+1) _ receiver args = _ by answered receiver]; rfl
-  | "%String%" => do
+  | .intrinsic ⟨"%String%"⟩ => do
     return (← (← Run.ofBlind fun _ => blind_lift (stringCallText (args.headD (.str "")))).then_
       (g := fun w text => (pure (.str text) : M w Val)) fun _ _ => blind_pure _).cast fun _ _ _ _ => by
       rw [show Machine.call (n+1) _ receiver args = _ by answered receiver]; rfl
@@ -226,12 +226,12 @@ private theorem constructHost_empty {w : World} {other : M w Val} (k : Collectio
     constructHost other k.identity (.host k.identity) args = .obj <$> alloc (collectionObject k) := by
   cases k <;> rcases args with _ | ⟨_ | _, _⟩ <;> first | (cases empty; done) | rfl
 
-private theorem construct_host {w : World} (n : Nat) (name : String) (args : List Val) :
+private theorem construct_host {w : World} (n : Nat) (name : HostIdentity) (args : List Val) :
     (Machine.construct (n+1) (.host name) (.host name) args : M w Val) =
       constructHost (hostNew (Machine.converse n) name (.host name) args) name (.host name) args := rfl
 
 /-- [[Construct]] on a host function, as its own new target. -/
-def constructIntrinsic? (n : Nat) (name : String) (args : List Val) :
+def constructIntrinsic? (n : Nat) (name : HostIdentity) (args : List Val) :
     Search (Run s (fun w => (Machine.construct (n+1) (.host name) (.host name) args : M w Val))) :=
   if array : name = IntrinsicName.array then do
     return (← constructArray? args).cast fun _ _ _ _ => by subst array; rw [construct_host]; rfl
