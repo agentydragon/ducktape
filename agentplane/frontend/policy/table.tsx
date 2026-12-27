@@ -21,6 +21,7 @@ export const BINDING_GRANT_HELP =
 
 function provenance(binding: PolicyBinding): "git" | "sandbox" | "sandboxGrant" | "identity" | "operator" {
   if ("kustomize.toolkit.fluxcd.io/name" in binding.labels) return "git";
+  if (binding.environmentOwner) return binding.environmentOwner.controllerManaged ? "sandbox" : "sandboxGrant";
   if (binding.ownerReferences.some((owner) => owner.kind === "Sandbox")) {
     return binding.ownerReferences.some((owner) => owner.controller && owner.kind === "Sandbox")
       ? "sandbox"

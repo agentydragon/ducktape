@@ -91,9 +91,9 @@ func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmen
 	descriptor := &environmentpb.EnvironmentDescriptor{Name: key.Name, Uid: uid, ObservedState: &environmentpb.EnvironmentObservedState{}}
 	if environment.identity != "" {
 		descriptor.IdentityName = proto.String(environment.identity)
-		if environment.identityUID != "" {
-			descriptor.IdentityUid = proto.String(environment.identityUID)
-		}
+	}
+	if environment.identityUID != "" {
+		descriptor.IdentityUid = proto.String(environment.identityUID)
 	}
 	if requested, deleting := e.deleting[key]; deleting {
 		descriptor.ObservedState.DeletionRequestedAt = timestamppb.New(requested)

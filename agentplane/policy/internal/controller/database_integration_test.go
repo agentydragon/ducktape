@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
@@ -90,12 +91,28 @@ func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 	owned("test-live", live)
 	owned("test-gone", gone)
 	owned("test-unanswered", unanswered)
+	for name, uid := range map[string]types.UID{"typed-live": live, "typed-gone": gone, "typed-unanswered": unanswered} {
+		owner := &policypb.PolicyEnvironmentOwner{Uid: string(uid)}
+		insertPolicy(t, store, identitystore.Set, name, &recordspb.PolicySet{Generation: 1, EnvironmentOwner: owner, Spec: &resourcepb.PolicySetSpec{}})
+		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
+			Generation: 1, EnvironmentOwner: owner,
+			Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}}},
+		})
+	}
 	r := &OwnerCleanup{Policies: store, Environments: testEnvironments{
 		gone:       status.Error(codes.NotFound, "environment not found"),
 		unanswered: status.Error(codes.Unavailable, "Environments is restarting"),
 	}}
 	if err := r.refresh(t.Context()); err == nil {
 		t.Fatal("a Sandbox owner EnvironmentService did not answer for went unreported")
+	}
+	for _, kind := range []identitystore.PolicyKind{identitystore.Binding, identitystore.Set} {
+		for name, kept := range map[string]bool{"typed-live": true, "typed-gone": false, "typed-unanswered": true} {
+			_, err := store.Policy(t.Context(), kind, name)
+			if (kept && err != nil) || (!kept && !errors.Is(err, identitystore.ErrPolicyNotFound)) {
+				t.Errorf("%s %s: read %v, want it kept: %v", kind, name, err, kept)
+			}
+		}
 	}
 	for name, kept := range map[string]bool{"test-live": true, "test-gone": false, "test-unanswered": true} {
 		_, err := store.Policy(t.Context(), identitystore.Binding, name)

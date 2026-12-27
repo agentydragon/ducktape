@@ -126,8 +126,11 @@ func launcherPolicySpec(uid uuid.UUID, target *resourcepb.SessionIdentity, grant
 	return spec, nil
 }
 
-func launcherOwned(owners []*kubernetespb.OwnerReference, ownerUID uuid.UUID) bool {
-	return slices.ContainsFunc(owners, func(ref *kubernetespb.OwnerReference) bool {
+func launcherOwned(record resolution.Ownership, ownerUID uuid.UUID) bool {
+	if owner := record.GetEnvironmentOwner(); owner != nil {
+		return !owner.GetControllerManaged() && owner.GetUid() == ownerUID.String()
+	}
+	return slices.ContainsFunc(record.GetOwnerReferences(), func(ref *kubernetespb.OwnerReference) bool {
 		return ref.GetKind() == reference.SandboxKind && ref.GetApiVersion() == reference.EnvironmentAPIVersion && ref.GetUid() == ownerUID.String()
 	})
 }
@@ -148,7 +151,7 @@ func (s *Service) storeLauncherGrant(ctx context.Context, name string, set *reco
 			if err != nil {
 				return err
 			}
-			if !launcherOwned(stored.GetOwnerReferences(), ownerUID) || !proto.Equal(stored.GetSpec(), set.GetSpec()) {
+			if !launcherOwned(stored, ownerUID) || !proto.Equal(stored.GetSpec(), set.GetSpec()) {
 				return identitystore.ErrPolicyExists
 			}
 		}
@@ -168,7 +171,7 @@ func (s *Service) storeLauncherGrant(ctx context.Context, name string, set *reco
 				return err
 			}
 			pin := uuid.NullUUID{UUID: identityUID, Valid: true}
-			if !launcherOwned(stored.GetOwnerReferences(), ownerUID) || record.IdentityUID != pin || !sameLauncherBinding(stored.GetSpec(), binding.GetSpec()) {
+			if !launcherOwned(stored, ownerUID) || record.IdentityUID != pin || !sameLauncherBinding(stored.GetSpec(), binding.GetSpec()) {
 				return identitystore.ErrPolicyExists
 			}
 			return nil

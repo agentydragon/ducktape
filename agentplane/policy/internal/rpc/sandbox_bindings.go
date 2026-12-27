@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -116,7 +115,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if request.GetEnvironmentUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Environment UID is required")
 	}
-	target := &identitypb.EnvironmentTarget{Namespace: s.namespace, Uid: request.GetEnvironmentUid()}
+	uid := request.GetEnvironmentUid()
 	if request.GetBindingUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "PolicyBinding UID is required")
 	}
@@ -138,28 +137,11 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if _, fromFlux := binding.GetLabels()[fluxKustomizationNameLabel]; fromFlux {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
-	// Only the legacy operator grant for this Sandbox incarnation: its one non-controller Sandbox owner reference.
-	ownedByEnvironment := false
-	for _, owner := range binding.GetOwnerReferences() {
-		if owner.GetKind() != reference.SandboxKind {
-			continue
-		}
-		if owner.GetController() {
-			return nil, status.Error(codes.Aborted, "PolicyBinding is owned by the Sandbox controller")
-		}
-		if owner.GetApiVersion() != reference.EnvironmentAPIVersion || (target.Name != "" && owner.GetName() != target.Name) || owner.GetUid() != target.Uid {
-			return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
-		}
-		target.Name = owner.GetName()
-		ownedByEnvironment = true
-	}
-	if !ownedByEnvironment {
-		return nil, status.Error(codes.Aborted, "PolicyBinding is not this Sandbox's grant")
-	}
-	if err := validEnvironmentName(target.Name); err != nil {
+	legacyName, err := operatorGrantOwner(binding, uid)
+	if err != nil {
 		return nil, err
 	}
-	identity, err := s.environmentIdentity(ctx, target)
+	identity, err := s.environmentIdentity(ctx, uid, legacyName)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +154,37 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
 }
 
+// operatorGrantOwner checks the exact Environment and returns the additional
+// name pin carried by legacy grants. Controller grants are never revocable here.
+func operatorGrantOwner(binding *recordspb.PolicyBinding, uid string) (string, error) {
+	if owner := binding.GetEnvironmentOwner(); owner != nil {
+		if owner.GetControllerManaged() || owner.GetUid() != uid {
+			return "", status.Error(codes.Aborted, "PolicyBinding is not this Sandbox's operator grant")
+		}
+		return "", nil
+	}
+	var name string
+	for _, owner := range binding.GetOwnerReferences() {
+		if owner.GetKind() != reference.SandboxKind {
+			continue
+		}
+		if owner.GetController() {
+			return "", status.Error(codes.Aborted, "PolicyBinding is owned by the Sandbox controller")
+		}
+		if owner.GetApiVersion() != reference.EnvironmentAPIVersion || (name != "" && owner.GetName() != name) || owner.GetUid() != uid {
+			return "", status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
+		}
+		name = owner.GetName()
+		if err := validEnvironmentName(name); err != nil {
+			return "", err
+		}
+	}
+	if name == "" {
+		return "", status.Error(codes.Aborted, "PolicyBinding is not this Sandbox's grant")
+	}
+	return name, nil
+}
+
 func validEnvironmentName(name string) error {
 	if !reference.IsValidEnvironmentName(name) {
 		return status.Error(codes.InvalidArgument, "invalid Sandbox name")
@@ -181,16 +194,26 @@ func validEnvironmentName(name string) error {
 
 // environmentIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
 // spec.identity names. An operator grant on a Sandbox binds that Identity.
-func (s *Service) environmentIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identitystore.Record, error) {
-	environment, err := s.environment(ctx, target.GetUid())
+func (s *Service) environmentIdentity(ctx context.Context, uid, legacyName string) (identitystore.Record, error) {
+	environment, err := s.environment(ctx, uid)
 	if err != nil {
 		return identitystore.Record{}, err
 	}
-	if environment.name != target.GetName() {
+	if legacyName != "" && environment.name != legacyName {
 		return identitystore.Record{}, errEnvironmentNotFound
 	}
 	if environment.deleting {
 		return identitystore.Record{}, errEnvironmentNotFound
+	}
+	if environment.identityUID != "" {
+		identity, err := s.mutationIdentity(ctx, "", environment.identityUID)
+		if err != nil {
+			return identitystore.Record{}, err
+		}
+		if !environment.matchesIdentity(identity.Name, identity.UID.String()) {
+			return identitystore.Record{}, errIdentityNotFound
+		}
+		return identity, nil
 	}
 	if environment.identity == "" {
 		return identitystore.Record{}, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")

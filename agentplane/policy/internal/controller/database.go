@@ -9,10 +9,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -159,13 +159,11 @@ func (r *OwnerCleanup) refresh(ctx context.Context) error {
 	var orphaned []identitystore.PolicyRecord
 	var failures []error
 	for _, record := range slices.Concat(bindings, sets) {
-		owned, ok := record.Proto.(interface {
-			GetOwnerReferences() []*kubernetespb.OwnerReference
-		})
+		owned, ok := record.Proto.(resolution.Ownership)
 		if !ok {
 			return fmt.Errorf("%s %q record is %T", record.Kind, record.Name, record.Proto)
 		}
-		live, err := r.ownersLive(ctx, owned.GetOwnerReferences())
+		live, err := r.ownersLive(ctx, owned)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("checking owners of %s %q: %w", record.Kind, record.Name, err))
 		} else if !live {
@@ -196,14 +194,18 @@ func (r *OwnerCleanup) refresh(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-func (r *OwnerCleanup) ownersLive(ctx context.Context, refs []*kubernetespb.OwnerReference) (bool, error) {
+func (r *OwnerCleanup) ownersLive(ctx context.Context, record resolution.Ownership) (bool, error) {
+	if owner := record.GetEnvironmentOwner(); owner != nil {
+		return r.environmentLive(ctx, owner.GetUid())
+	}
+	refs := record.GetOwnerReferences()
 	if len(refs) == 0 {
 		return true, nil
 	}
 	for _, ref := range refs {
 		switch ref.GetKind() {
 		case reference.SandboxKind:
-			live, err := r.environmentLive(ctx, ref)
+			live, err := r.environmentLive(ctx, ref.GetUid())
 			if err != nil || live {
 				return live, err
 			}
@@ -214,16 +216,16 @@ func (r *OwnerCleanup) ownersLive(ctx context.Context, refs []*kubernetespb.Owne
 	return false, nil
 }
 
-// environmentLive asks EnvironmentService whether the Sandbox incarnation ref names is recorded, a deleting one included.
-func (r *OwnerCleanup) environmentLive(ctx context.Context, ref *kubernetespb.OwnerReference) (bool, error) {
+// environmentLive asks EnvironmentService whether the Sandbox incarnation is recorded, a deleting one included.
+func (r *OwnerCleanup) environmentLive(ctx context.Context, uid string) (bool, error) {
 	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		EnvironmentUid: ref.GetUid(),
+		EnvironmentUid: uid,
 	})
 	if status.Code(err) == codes.NotFound {
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read Sandbox %s: %w", ref.GetName(), err)
+		return false, fmt.Errorf("read Sandbox UID %s: %w", uid, err)
 	}
 	return true, nil
 }
