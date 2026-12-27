@@ -81,6 +81,23 @@ test("each iteration captures its own loop and body cells", () => {
 });
 
 for (const kind of ["const", "let"]) {
+  test(`a for-in ${kind} key stays fresh while the body var is shared across continue and break`, () => {
+    check(
+      `const key = "outer";
+       const readers = [];
+       const before = last === undefined;
+       for (${kind} key in { a: 1, b: 2, c: 3 }) {
+         var last = key;
+         readers.push(() => [key, last]);
+         if (key === "a") continue;
+         break;
+       }
+       export const result = [before, readers[0](), readers[1](), readers.length, key];`,
+      ["key"],
+      { result: [true, ["a", "b"], ["b", "b"], 2, "outer"] }
+    );
+  });
+
   test(`top-level for-in captures each ${kind} key separately and preserves the outer binding`, () => {
     check(
       `const key = "outer";
@@ -191,7 +208,7 @@ test("for-in writes the outer member before the body shadows its receiver", () =
        seen.push(read(), obj.key);
      }
      export { seen, obj };`,
-    [0],
+    ["obj"],
     { seen: ["a", "inner", "b", "inner"], obj: { key: "b" } }
   );
 });
@@ -208,7 +225,7 @@ test("for-in evaluates the source once and the receiver and property in order pe
          trace.push(obj.key);
        }
        export { trace };`,
-      [0],
+      ["trace"],
       { trace }
     );
   }
@@ -228,7 +245,7 @@ for (const target of ["key", "box.key"]) {
          readers.push(() => [last, current]);
        }
        export const result = [readers[0](), readers[1](), last, current];`,
-      [0],
+      ["readers"],
       { result: [["b", "a"], ["b", "b"], "b", "outer"] }
     );
   });
@@ -241,23 +258,23 @@ for (const target of ["key", "box.key"]) {
        const before = last === undefined;
        for (${target} in src) { var last = "visited"; }
        export const result = [before, last === undefined];`,
-      [0],
+      ["src"],
       { result: [true, true] }
     );
   });
 }
 
 test("retain a member for-in with a nested var writing a catch parameter", () => {
-  const args = stage(
+  const staged = stage(
     `const obj = {};
      for (obj.key in { a: 1 }) {
        try { throw 1; } catch (x) { var x = obj.key; obj.caught = x; }
      }
      export { obj };`,
-    [0]
+    ["obj"]
   );
-  assert.deepEqual(observeModule(args[0]).exports, { obj: { key: "a", caught: "a" } });
-  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+  assert.deepEqual(observeModule(staged.entry).exports, { obj: { key: "a", caught: "a" } });
+  assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
 });
 
 test("a for-in key can be reassigned only with a mutable binding", () => {

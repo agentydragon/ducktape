@@ -435,10 +435,10 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     let simpleControl := located.isNone && (match j with
       | .block _ => simpleBlockVars j
       | .if_ _ yes no => simpleBlockVars yes && no.all simpleBlockVars
-      -- Both loops write the hoisted module cell. The for-in lowering checks
-      -- for a single uninitialized identifier and assigns it only on a key.
+      -- The head and body use separate binders. A lexical head gets a
+      -- fresh cell even when a direct body var belongs to the module.
       | .for_ (some (.variable { kind := .var, .. })) _ _ body
-      | .forIn (.variable { kind := .var, .. }) _ body => simpleBlockVars body
+      | .forIn (.variable _) _ body => simpleBlockVars body
       -- An assignment head declares nothing. Require a local module binding
       -- before lowering its per-key assignment, even if no keys are visited.
       | .forIn (.pattern (.identifier id)) _ body =>
@@ -450,9 +450,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       | .try_ stmts handler cleanup => simpleBlockVars (.block stmts) &&
           handler.all (fun h => (ESTree.Scan.varNames (.block h.body)).isEmpty) &&
           cleanup.all (fun block => (ESTree.Scan.varNames (.block block)).isEmpty)
-      -- A lexical for-in head has a fresh cell per iteration. Keep hoisted
-      -- vars in its body on the retained path.
-      | .for_ .. | .forIn (.variable _) .. => (ESTree.Scan.topDefs (.statement j)).isEmpty
+      | .for_ .. => (ESTree.Scan.topDefs (.statement j)).isEmpty
       | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.shared
