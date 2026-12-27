@@ -1,6 +1,7 @@
 module
 
 import Checker.Startup.DeploymentStartup
+import Checker.Graph.Layout
 import Checker.Graph.Transition
 import CoreJS.Machine.Basic
 import NativeJS.Input
@@ -11,9 +12,9 @@ open Debundle.Request
 
 open CoreJS CoreJS.LinkedBehavior Debundle.Checker
 
-/-- A declared batch splits the first two initializers. A request to
-rewrite the stand-in's imports fails between the batch and two phases. -/
-private def retainedLog : IO Unit := do
+/-- A complete layout that rewrites an opaque stand-in's imports is refused.
+The same moves with its original empty row and the final entry row are accepted. -/
+private def atomicLayout : IO Unit := do
   let entry := "entry.mjs"
   let dep := "shared.mjs"
   let parsed ← IO.ofExcept (NativeJS.resolveSource
@@ -24,28 +25,26 @@ private def retainedLog : IO Unit := do
   let summary ← IO.ofExcept (ESTree.StandInSummary.summarize provider.program provider.writtenImports.toList)
   let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
   let initial ← IO.ofExcept (GraphState.init [] entry preview)
-  let batch := Operation.batch [⟨entry, "a.mjs", [1], .declared []⟩,
-    ⟨entry, "b.mjs", [2], .declared ["a.mjs"]⟩] [(entry, [dep, "b.mjs"]), (dep, [])]
-  -- The phases can reuse c.mjs only if the failed batch leaves it free.
-  let rewrite := Operation.batch [⟨entry, "c.mjs", [3], .declared ["b.mjs"]⟩]
-    [(entry, [dep, "c.mjs"]), (dep, ["a.mjs"])]
-  -- Reuse the stand-in's original empty row, without redeclaring it after the refusal.
-  let phases := Operation.batch [⟨entry, "c.mjs", [3], .declared ["b.mjs"]⟩,
-    ⟨entry, "d.mjs", [4], .declared ["c.mjs"]⟩] [(entry, [dep, "d.mjs"])] .preserve
-  match run : applyKeepGoing (·.apply · []) initial [batch, rewrite, phases] with
-  | (next, [bad]) =>
-    have _sources := GraphState.applyKeepGoing_sources run
-    unless bad.operation == 2 && bad.refusal.reason.contains "cannot rewrite the imports of an opaque stand-in" do
-      throw (IO.userError (toString bad))
-    unless next.layout.installed.evalOrder ==
-        [dep, "a.mjs", "b.mjs", "c.mjs", "d.mjs", entry] do
-      throw (IO.userError "lost an accepted placement from the log")
-    let some part := next.parts.find? (·.standIn) | throw (IO.userError "lost the summarized source")
-    unless part.file.name == dep && part.original.imports.isEmpty && part.declared[dep]? == some [] do
-      throw (IO.userError "the refused declaration leaked into the retained graph")
-  | (_, bad) => throw (IO.userError s!"unexpected refusals: {bad.map toString}")
+  let moves : List MoveOperation := [
+    ⟨entry, "a.mjs", [1], []⟩,
+    ⟨entry, "b.mjs", [2], ["a.mjs"]⟩,
+    ⟨entry, "c.mjs", [3], ["b.mjs"]⟩,
+    ⟨entry, "d.mjs", [4], ["c.mjs"]⟩,
+  ]
+  let .error refusal := GraphState.applyLayout initial
+      { moves := moves.take 3, imports := [(entry, [dep, "c.mjs"]), (dep, ["a.mjs"])] } [] |
+    throw (IO.userError "rewrote the imports of an opaque stand-in")
+  unless refusal.reason.contains "cannot rewrite the imports of an opaque stand-in" do
+    throw (IO.userError refusal.reason)
+  let next ← IO.ofExcept ((GraphState.applyLayout initial
+    { moves, imports := [(entry, [dep, "d.mjs"]), (dep, [])] } []).mapError (·.reason))
+  unless next.layout.installed.evalOrder == [dep, "a.mjs", "b.mjs", "c.mjs", "d.mjs", entry] do
+    throw (IO.userError "installed the wrong module order")
+  let some part := next.parts.find? (·.standIn) | throw (IO.userError "lost the summarized source")
+  unless part.file.name == dep && part.original.imports.isEmpty && part.declared[dep]? == some [] do
+    throw (IO.userError "changed the summarized source's empty imports")
 
-/-- Moving the last reader of first.mjs puts the second log first unless
+/-- Moving the last reader of first.mjs puts the second initializer first unless
 the entry requests first.mjs explicitly. The provider stays opaque. -/
 private def retainedProvider : IO Unit := do
   let entry := "entry.mjs"
@@ -58,27 +57,30 @@ private def retainedProvider : IO Unit := do
   let provider ← IO.ofExcept (NativeJS.resolveSource "export const unit = 1;")
   let summary ← IO.ofExcept (ESTree.StandInSummary.summarize provider.program provider.writtenImports.toList)
   let (preview, _) ← IO.ofExcept (input.pushStandIn dep summary)
-  let mut state ← IO.ofExcept (GraphState.init [] entry preview)
-  for (target, ordinal) in [("first.mjs", 1), ("second.mjs", 2)] do
-    let request : MoveOperation := ⟨entry, target, [ordinal], .declared [dep]⟩
-    match accepted : state.apply (.move request) [] with
-    | .error refusal => throw (IO.userError refusal.reason)
-    | .ok next =>
-      have _rows := GraphState.apply_move_sources accepted
-      state := next
-  let third : MoveOperation := ⟨entry, "third.mjs", [3], .declared ["first.mjs"]⟩
-  let .error reordered := state.apply (.move third) []
-    | throw (IO.userError "silently kept the entry's request for first.mjs")
+  let initial ← IO.ofExcept (GraphState.init [] entry preview)
+  let firstMove : MoveOperation := ⟨entry, "first.mjs", [1], [dep]⟩
+  let secondMove : MoveOperation := ⟨entry, "second.mjs", [2], [dep]⟩
+  let thirdMove : MoveOperation := ⟨entry, "third.mjs", [3], ["first.mjs"]⟩
+  let moves := [
+    firstMove,
+    secondMove,
+    thirdMove,
+  ]
+  let .error reordered := GraphState.applyLayout initial
+      { moves, imports := [(entry, [dep, "second.mjs", "third.mjs"])] } [] |
+    throw (IO.userError "accepted an order that schedules second.mjs before first.mjs")
   unless reordered.scheduleFailure.any (·.units.map (·.id) |>.isPerm [1, 2]) do throw (IO.userError reordered.reason)
   let order := [dep, "first.mjs", "second.mjs", "third.mjs"]
-  state ← IO.ofExcept ((state.apply (.batch [third] [(entry, order)]) []).mapError (·.reason))
+  let state ← IO.ofExcept ((GraphState.applyLayout initial { moves, imports := [(entry, order)] } [])
+    .mapError (·.reason))
   let some main := state.layout.installed.find entry | throw (IO.userError "missing entry")
-  let some first := main.imports.find? (·.source == "first.mjs") | throw (IO.userError "lost the retained request")
-  unless first.names.isEmpty && state.layout.installed.evalOrder ==
+  let some firstImport := main.imports.find? (·.source == "first.mjs") | throw (IO.userError "lost the retained request")
+  unless firstImport.names.isEmpty && state.layout.installed.evalOrder ==
       [dep, "first.mjs", "second.mjs", "third.mjs", entry] do
     throw (IO.userError "expected the retained request to restore effect order")
-  let .error refused := state.apply (.move ⟨dep, "bad.mjs", [0], .exact []⟩) []
-    | throw (IO.userError "moved from the summarized provider after the declared batch")
+  let .error refused := GraphState.applyLayout state
+      { moves := [⟨dep, "bad.mjs", [0], []⟩], imports := [] } []
+    | throw (IO.userError "moved from the summarized provider after the full layout")
   unless refused.reason.contains "opaque stand-in" do throw (IO.userError refused.reason)
 
 private def decode (input : GraphInput) (name source : String) : Except String GraphInput := do
@@ -133,8 +135,8 @@ def main : IO Unit := do
   unless refusal == "provider.mjs: statement 0: unsupported array hole" do throw (IO.userError refusal)
   let full ← IO.ofExcept (decode input dep "export function later() { return [, ...[]]; }")
   let initial ← IO.ofExcept (GraphState.init [] entry full)
-  let request := Operation.move ⟨entry, "worker.mjs", [1], .exact []⟩
-  let moved ← IO.ofExcept ((initial.apply request []).mapError (·.reason))
+  let moved ← IO.ofExcept ((GraphState.applyLayout initial
+    { moves := [⟨entry, "worker.mjs", [1], []⟩], imports := [] } []).mapError (·.reason))
   let deployment : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
   match accepted : moved.checkDeploymentStartup deployment with
   | .error why => throw (IO.userError why)
@@ -155,6 +157,6 @@ def main : IO Unit := do
     "const field = (o,k,v) => (write(o,k,v), v); export { field };") true
   providerOrigin "export const field = 1;" false
   retainedProvider
-  retainedLog
+  atomicLayout
 
 end

@@ -1,6 +1,7 @@
 module
 
 import Checker.Startup.Checkpoint
+import Checker.Graph.Layout
 import Checker.Graph.Trace
 import Checker.Startup.Reference
 public import Checker.Ownership.Coverage
@@ -135,20 +136,22 @@ private def controls : IO Unit := do
     | .ok _ => throw (IO.userError "planner accepted a misaligned member table")
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let batch ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
-  let ops := operations steps
-  let _ ← IO.ofExcept (check [chunk] batch.moves ops batch.state)
-  unless batch.moves.map (·.operation.units) == [[0], [1]] do
+  let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
+  let moves := (Resolved.ChunkPlan.layout steps).moves
+  let _ ← IO.ofExcept (check [chunk] run.moves moves run.state)
+  unless run.moves.map (·.operation.units) == [[0], [1]] do
     throw (IO.userError "expected two singleton owners")
   -- Alter only the original owner rows. The accepted moves and the graph
   -- (including both equal-valued declarations) still agree with each other.
   let ownership := chunk.placement.ownership
   let stale := { ownership with units := #[⟨0, some "right"⟩, ⟨1, some "left"⟩, ⟨2, none⟩] }
   let swapped := { chunk with placement := { chunk.placement with ownership := stale } }
-  if (check [swapped] batch.moves ops batch.state).isOk then
+  if (check [swapped] run.moves moves run.state).isOk then
     throw (IO.userError "swapped resolver ordinals passed with an unchanged graph")
-  if (check [chunk] batch.moves (operations (steps.map fun step => { step with moves := step.moves.reverse })) batch.state).isOk then
-    throw (IO.userError "batch assembly reordered the accepted owners")
+  if (check [chunk] run.moves
+      (Resolved.ChunkPlan.layout (steps.map fun step => { step with moves := step.moves.reverse })).moves
+      run.state).isOk then
+    throw (IO.userError "layout assembly reordered the accepted owners")
 
 open CoreJS CoreJS.LinkedBehavior
 
@@ -184,9 +187,9 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     have matched := completed.transfer
       fun r => (state.layout.certified.before _ completed.1 state.startupDisplay r).mp
     have _startup := state.readback (placementOnly := false) read installed (fun _ => ⟨_, _, matched⟩)
-    let ops := operations steps
-    let _ ← IO.ofExcept (check [chosen] run.moves ops state)
-    return (check [expected] run.moves ops state).map fun _ => ()
+    let moves := (Resolved.ChunkPlan.layout steps).moves
+    let _ ← IO.ofExcept (check [chosen] run.moves moves state)
+    return (check [expected] run.moves moves state).map fun _ => ()
   match verdict with
   | .ok () => unless shouldPass do throw (IO.userError "swapped owners were published")
   | .error reason =>
@@ -216,26 +219,27 @@ private def renamedOwners : IO Unit := do
   physical root expected expected input "requested" true
   physical root expected swapped input "swapped" false
 
-/-- Both statements have exactly the same syntax. In one atomic batch the
+/-- Both statements have exactly the same syntax. In one atomic layout the
 second move selects from the module just created by the first move. -/
 private def nested : IO Unit := do
   let parsed ← IO.ofExcept (NativeJS.resolveSource "7; 7; export const result = 7;")
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let group : MoveOperation := ⟨entry, "pair.mjs", [0, 1], .declared []⟩
-  let takeOne (ordinal : Nat) : MoveOperation := ⟨group.target, "single.mjs", [ordinal], .declared []⟩
+  let group : MoveOperation := ⟨entry, "pair.mjs", [0, 1], []⟩
+  let takeOne (ordinal : Nat) : MoveOperation := ⟨group.target, "single.mjs", [ordinal], []⟩
   let split (ordinal : Nat) := do
     -- Keep both schedules in original order, regardless of which file runs first.
     let targets := [group.target, (takeOne ordinal).target]
     let order := if ordinal == 0 then targets.reverse else targets
-    IO.ofExcept ((initial.apply (.batch [group, takeOne ordinal] [(entry, order)]) []).mapError (·.reason))
+    IO.ofExcept ((GraphState.applyLayout initial
+      { moves := [group, takeOne ordinal], imports := [(entry, order)] } []).mapError (·.reason))
   let left ← split 0
   let right ← split 1
   let verify := PlacementIntent.check initial.before input.widths [group, takeOne 0]
   let _ ← IO.ofExcept (verify left.checked.program)
   if (verify right.checked.program).isOk then
-    throw (IO.userError "nested batch exchanged identical statements at different original ordinals")
+    throw (IO.userError "nested layout exchanged identical statements at different original ordinals")
 
 end Debundle.Checker
 

@@ -1,5 +1,6 @@
 module
 
+import Checker.Graph.Layout
 import Checker.Graph.Transition
 import Checker.Ordered.Execution
 import CoreJS.Modules.LinkWorld
@@ -81,8 +82,8 @@ def test : IO Unit := do
   let graph ← parseGraph
     ("function unused() { return 0; } export const result = oracle(); " ++
       "if (result) throw 'normal reply'; else throw 'false reply';")
-  let op : Operation := .move ⟨graph.entry, "worker.mjs", [0], .exact []⟩
-  let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let moved ← IO.ofExcept ((GraphState.applyLayout graph
+    { moves := [⟨graph.entry, "worker.mjs", [0], []⟩], imports := [] } []).mapError (·.reason))
   checkSite graph.originalLink
   checkSite moved.layout.link
   let mutant := changedFalseBranch moved.layout.installed

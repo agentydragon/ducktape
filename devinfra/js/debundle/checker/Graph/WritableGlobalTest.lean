@@ -4,6 +4,7 @@ import CoreJS.Modules.ConstructedOutput
 import CoreJS.Modules.LinkedInput
 import ESTree.Units
 import NativeJS.Input
+import Checker.Graph.Layout
 import Checker.Graph.Transition
 import Checker.Startup.Reference
 
@@ -29,8 +30,10 @@ public def main (args : List String) : IO Unit := do
   let nodes := file.nodes
   let input ← IO.ofExcept (({ profile := .standaloneECMAScript } : GraphInput).push file)
   let state ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
-  let move (id : Nat) : Operation := .move { source := "entry.mjs", target := "saved.mjs", units := [id] }
-  let moved ← IO.ofExcept ((state.apply (move 0) []).mapError (·.reason))
+  let move (id : Nat) : MoveOperation :=
+    { source := "entry.mjs", target := "saved.mjs", units := [id], importOrder := [] }
+  let moved ← IO.ofExcept ((GraphState.applyLayout state
+    { moves := [move 0], imports := [] } []).mapError (·.reason))
   unless (moved.checked.program.find "saved.mjs").map (fun m => m.body.map Prod.fst) == some [0] do
     throw (IO.userError "the saved constructor did not move")
   let files ← readOutput out
@@ -47,7 +50,7 @@ public def main (args : List String) : IO Unit := do
     let link ← IO.ofExcept (checkLink program)
     let run := ReferenceRun.of link []
     discard <| IO.ofExcept run.certificate
-  let .error refusal := state.apply (move 4) []
+  let .error refusal := GraphState.applyLayout state { moves := [move 4], imports := [] } []
     | throw (IO.userError "accepted a fresh lookup ahead of the callback")
   let some failure := refusal.scheduleFailure | throw (IO.userError refusal.reason)
   unless failure.units.any (·.id == 4) do

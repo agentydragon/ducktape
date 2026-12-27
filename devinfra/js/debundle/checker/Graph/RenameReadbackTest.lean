@@ -1,5 +1,6 @@
 module
 
+import Checker.Graph.Layout
 import Checker.Graph.Transition
 import Checker.Graph.Rename
 import Checker.Graph.Emit
@@ -20,7 +21,8 @@ private def check : Except String Unit := do
   let file ← GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList)
   let input ← ({} : GraphInput).push file
   let initial ← GraphState.init [] file.name input
-  let moved ← (initial.apply (.move ⟨file.name, "cells.mjs", [0, 1], .declared []⟩) []).mapError (·.reason)
+  let moved ← (GraphState.applyLayout initial
+    { moves := [⟨file.name, "cells.mjs", [0, 1], []⟩], imports := [] } []).mapError (·.reason)
   let requests : List RenameOperation :=
     [⟨"cells.mjs", "left", "temp"⟩, ⟨"cells.mjs", "temp", "current"⟩, ⟨"cells.mjs", "right", "other"⟩]
   let state ← requests.foldlM (fun s op => (s.rename (RenameFacts.ofNodes ·.nodes) op).mapError (·.reason)) moved

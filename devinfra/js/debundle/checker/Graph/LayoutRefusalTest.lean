@@ -1,5 +1,6 @@
 module
 
+import Checker.Graph.Layout
 import Checker.Graph.MixedBatchFixture
 
 open CoreJS Debundle.Checker
@@ -15,7 +16,8 @@ public def main : IO Unit := do
     let state ← IO.ofExcept (fixture exportHidden)
     for reversed in [false, true] do
       let requests := [(library, if reversed then [right, left] else [left, right])]
-      match exportHidden, reversed, state.apply (.batch moves requests .checked) [] with
+      match exportHidden, reversed,
+          GraphState.applyLayout state { moves, imports := requests } [] with
       | true, false, .ok _ => pure ()
       | false, false, .error why => checkExportRefusal why
       -- With both faults, the refusal reports the schedule.
