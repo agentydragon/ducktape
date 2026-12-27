@@ -923,9 +923,13 @@ def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := Selector.Matc
       throw s!"indexed settled candidates differ from exhaustive matching in chunk {indexedChunk.chunk}"
     let entities := indexedChunk.entities.map (·.entity)
     let exhaustiveEntities := exhaustiveChunk.entities.map (·.entity)
+    let indexedStable := Selector.Resolution.stableBindings entities indexedSettled
+    let exhaustiveStable := Selector.Resolution.stableBindings exhaustiveEntities exhaustiveSettled
     for index in [:entities.size] do
-      let indexedChain := Selector.Resolution.propagationExplanation entities indexedSettled index
-      let exhaustiveChain := Selector.Resolution.propagationExplanation exhaustiveEntities exhaustiveSettled index
+      let indexedChain := Selector.Resolution.propagationExplanationWithStable
+        entities indexedSettled indexedStable index
+      let exhaustiveChain := Selector.Resolution.propagationExplanationWithStable
+        exhaustiveEntities exhaustiveSettled exhaustiveStable index
       if indexedChain != exhaustiveChain then
         throw s!"indexed propagation explanations differ from exhaustive matching in chunk {indexedChunk.chunk}"
 

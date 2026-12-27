@@ -447,9 +447,16 @@ private def firstMismatch? (settled : SettledChunk) : Option Json := do
 /-- Explain one reference-conflicted selector through the settled projected
 references that narrowed its targets. Resolution caps each chain at eight steps. -/
 private def firstPropagation? (settled : SettledChunk) : Option Json := do
-  for (candidate, i) in settled.candidates.entities.zipIdx do
-    let .error (.conflict _) := settled.sourceResults[i]! | continue
-    let chain := Selector.Resolution.propagationExplanation settled.sourceEntities settled.sourceResults i
+  let conflicts := settled.sourceResults.zipIdx.filterMap fun (result, index) =>
+    match result with
+    | .error (.conflict _) => some index
+    | _ => none
+  guard (!conflicts.isEmpty)
+  let stable := Selector.Resolution.stableBindings settled.sourceEntities settled.sourceResults
+  for i in conflicts do
+    let some candidate := settled.candidates.entities[i]? | continue
+    let chain := Selector.Resolution.propagationExplanationWithStable
+      settled.sourceEntities settled.sourceResults stable i
     if chain.isEmpty then continue
     let steps ← chain.mapM fun step => do
       let some source := settled.candidates.entities[step.entity]? | none
