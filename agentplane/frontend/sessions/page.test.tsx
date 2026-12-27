@@ -2812,6 +2812,20 @@ it("renders a server-only no-op control as a settled label, not a progress light
   expect((await openDeliveryDetails(row)).textContent).toContain("model already selected");
 });
 
+it("does not repeat a confirmed input at the tail when its message precedes the displayed window", async () => {
+  const command = entity({
+    case: "command",
+    value: { operation: Operation.SUBMIT_INPUT, outcome: ThreadCommandOutcome.EFFECTED, outcomeCursor: 2n },
+  });
+  const confirmation = entity({
+    case: "confirmedInput",
+    value: { originCommandIds: [command.entityId], harnessMessageId: "older-message" },
+  });
+  const rows = [viewState(), command];
+  const container = await render(threadState({ rows, held: [...rows, confirmation] }));
+  expect(container.querySelector(".transcript-user-bubble")).toBeNull();
+});
+
 it.each([
   ["failed", "failed", "Failed: runner unavailable"],
   ["noop", "noop", "No-op: harness was stopping"],

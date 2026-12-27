@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   type ThreadView,
@@ -14,7 +14,6 @@ import { watchDispatches } from "./dispatch_watch";
 import { DeliveryState, type Dispatch } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import type { LocalCommands, LocalCommand, LocalCommandSnapshot, PendingCommand } from "./local_commands";
 import type { ThreadDeliveryState } from "./thread_delivery";
-import type { ThreadEntity } from "../../history_service/api/history_service_pb";
 
 export interface CommandIssue {
   kind: "refused" | "unconfirmed";
@@ -40,7 +39,7 @@ interface ThreadCommands {
 
 export function useThreadCommands(
   thread: ThreadView,
-  entities: ThreadEntity[],
+  confirmedCommandIds: ReadonlySet<string>,
   { local, store }: Pick<ThreadDeliveryState, "local" | "store">
 ): ThreadCommands {
   const threadId = thread.metadata.threadId;
@@ -61,14 +60,7 @@ export function useThreadCommands(
       pruneCommandErrors(previous, new Set(local.commands.map((command) => command.command.commandId)))
     );
   }, [local.commands]);
-  const effectedCommandIds = useMemo(
-    () =>
-      new Set(
-        entities.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
-      ),
-    [entities]
-  );
-  useEffect(() => void store.observeCommandIds(effectedCommandIds), [effectedCommandIds, store]);
+  useEffect(() => void store.observeCommandIds(confirmedCommandIds), [confirmedCommandIds, store]);
 
   const deliver = useCallback(
     async (value: LocalCommand): Promise<void> => {

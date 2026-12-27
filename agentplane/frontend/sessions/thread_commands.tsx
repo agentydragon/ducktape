@@ -165,6 +165,7 @@ export function LocalControlCommands({
 
 /** Keep unadmitted input and input outcomes without confirmed messages at the history tail. */
 export function PendingInputMessages({
+  confirmedCommandIds,
   commands,
   entities,
   localSendRows,
@@ -177,6 +178,7 @@ export function PendingInputMessages({
   executionProgress,
   dismissedExecutionIds,
 }: {
+  confirmedCommandIds: ReadonlySet<string>;
   commands: LocalCommand[];
   entities: ThreadEntity[];
   localSendRows: ThreadEntity[];
@@ -196,11 +198,6 @@ export function PendingInputMessages({
     [localSendRows, store]
   );
   const localCommandIds = new Set(inputCommands.map((value) => value.command.commandId));
-  const confirmedCommandIds = new Set(
-    entities
-      .filter((row) => row.entity.case === "confirmedInput")
-      .flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
-  );
   const historyMessageIds = new Set(entities.filter(pendingSentMessage).map((row) => row.entityId));
   const projectedOutcomes = entities
     .filter(
