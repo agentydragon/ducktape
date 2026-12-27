@@ -115,6 +115,16 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 		want   codes.Code
 	}{
 		{name: "placement", want: codes.OK},
+		{name: "UID only", mutate: func(r *harnesshostpb.CreateSessionRequest) {
+			c := r.Spec.Placement.GetCentralSamplerV1()
+			c.ExecutorEnvironmentUid, c.ExecutorEnvironment = c.ExecutorEnvironment.Uid, nil
+		}, want: codes.OK},
+		{name: "mixed", mutate: func(r *harnesshostpb.CreateSessionRequest) {
+			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = "sandbox-uid"
+		}, want: codes.InvalidArgument},
+		{name: "conflicting", mutate: func(r *harnesshostpb.CreateSessionRequest) {
+			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = "other"
+		}, want: codes.InvalidArgument},
 		{name: "explicitly empty setup", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.SetupScript = new("") }, want: codes.OK},
 		{name: "setup script", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.SetupScript = new("echo setup") }, want: codes.OK},
 		{name: "missing placement", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.Spec.Placement = nil }, want: codes.InvalidArgument},
@@ -149,6 +159,12 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 					t.Fatalf("stored setup_script = %v, want %v", configuration, request)
 				}
 				destination := configuration.GetExecutor()
+				if request.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment == nil {
+					if destination.GetOwner() != nil || destination.GetTarget().GetName() != "" || destination.GetTarget().GetNamespace() != "" || destination.GetTarget().GetUid() != "sandbox-uid" {
+						t.Fatalf("UID-only executor = %v", destination)
+					}
+					return
+				}
 				if destination.GetTarget().GetNamespace() != "fixture" || destination.GetTarget().GetName() != "executor" || destination.GetTarget().GetUid() != "sandbox-uid" || destination.GetOwner().GetNamespace() != "fixture" || destination.GetOwner().GetName() != "executor" || configuration.GetExpectedIncarnationUid() != "" {
 					t.Fatalf("configuration=%v", configuration)
 				}

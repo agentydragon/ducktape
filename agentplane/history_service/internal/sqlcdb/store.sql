@@ -1,5 +1,5 @@
 -- name: LockHistory :one
-SELECT exporter_generation, source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_uid,
+SELECT exporter_generation, source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_name, environment_uid,
         writer_identity_name, writer_identity_uid, execution_identity_name, execution_identity_uid
         FROM session_history WHERE id = $1 FOR UPDATE;
 
@@ -25,7 +25,7 @@ UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid =
 UPDATE session_history SET exporter_generation=$2, environment_name=$3, environment_uid=$4 WHERE id=$1;
 
 -- name: BindEnvironment :exec
-UPDATE session_history SET environment_uid = $2 WHERE id = $1;
+UPDATE session_history SET environment_uid = $2, environment_name = COALESCE(environment_name, $3) WHERE id = $1;
 
 -- name: AppendCursor :exec
 UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1;

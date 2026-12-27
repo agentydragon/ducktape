@@ -851,20 +851,52 @@ func TestPlacedSuccessorReplaysBacklogAndFencesOpenStream(t *testing.T) {
 	}
 }
 
+func TestSameCursorAcceptsOnlyEquivalentPlacements(t *testing.T) {
+	named := &historypb.SessionFeedState{Attached: &sessionpb.Attached{LastCursor: 1, Spec: &sessionpb.SessionSpec{
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
+			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Harness: sessionpb.Harness_HARNESS_CODEX, Environment: &sessionpb.ExactEnvironment{Name: "host", Uid: "uid"}},
+		}},
+	}}}
+	plain := proto.CloneOf(named)
+	host := plain.Attached.Spec.Placement.GetEnvironmentHosted()
+	host.Environment, host.EnvironmentUid = nil, "uid"
+	before := proto.CloneOf(plain)
+	if err := mergeFeedState(plain, named); err != nil || !proto.Equal(plain, before) {
+		t.Fatalf("equivalent UID-only announcement: %v, %v", plain, err)
+	}
+	host.EnvironmentUid = "other"
+	assertError(t, mergeFeedState(plain, named), ErrConflict)
+	plain.Attached.ExporterGeneration = 2
+	if err := mergeFeedState(plain, named); err != nil {
+		t.Fatalf("new exporter: %v", err)
+	}
+	host.Environment = &sessionpb.ExactEnvironment{Name: "other", Uid: "other"}
+	assertError(t, mergeFeedState(plain, named), ErrConflict)
+}
+
 func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
+	t.Run("named", func(t *testing.T) { testTransferSealed(t, false) })
+	t.Run("UID only", func(t *testing.T) { testTransferSealed(t, true) })
+}
+
+func testTransferSealed(t *testing.T, uidOnly bool) {
 	store := testStore(t)
 	ctx := t.Context()
 	id := uuid.New()
 	owner := testIdentityWriter.Identity
 	old := testIdentityEnvironment
-	next := Environment{Name: old.Name, UID: uuid.NewString()}
+	next := Environment{Name: "successor", UID: uuid.NewString()}
+	destination := next
+	if uidOnly {
+		destination.Name = ""
+	}
 	if _, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner); err != nil {
 		t.Fatal(err)
 	}
 	appendEntries(t, store, id, entry(1))
 	incarnation := uuid.NewString()
 	seal := &sessionpb.Sealed{Cursor: 1, IncarnationUid: &incarnation}
-	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, seal), ErrConflict)
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, destination, seal), ErrConflict)
 	attached := &sessionpb.Attached{SessionId: id.String(), LastCursor: 1, Spec: &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: old.Name, Uid: old.UID}},
@@ -875,17 +907,35 @@ func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
 	}
 	bad := proto.CloneOf(seal)
 	bad.Cursor++
-	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, bad), ErrConflict)
-	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, destination, bad), ErrConflict)
+	if err := store.TransferSealedNative(ctx, id, owner, old.UID, destination, seal); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
+	if err := store.TransferSealedNative(ctx, id, owner, old.UID, destination, seal); err != nil {
 		t.Fatalf("retry after lost transfer response: %v", err)
 	}
-	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, bad), ErrConflict)
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, destination, bad), ErrConflict)
 	_, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner)
 	assertError(t, err, ErrEnvironmentMismatch)
+	checkName := func(want sql.NullString) {
+		t.Helper()
+		var name sql.NullString
+		if err := store.db.QueryRowContext(ctx, "SELECT environment_name FROM session_history WHERE id=$1", id).Scan(&name); err != nil || name != want {
+			t.Fatalf("name = %v, want %v: %v", name, want, err)
+		}
+	}
+	checkName(sql.NullString{String: destination.Name, Valid: !uidOnly})
+	page := readPage(t, store, id, 0, 1)
+	moved := page.GetFeedState().GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted()
+	if uidOnly {
+		if moved.GetEnvironment() != nil || moved.GetEnvironmentUid() != next.UID {
+			t.Fatalf("UID transfer = %v", moved)
+		}
+	} else if moved.GetEnvironmentUid() != "" || moved.GetEnvironment().GetName() != next.Name || moved.GetEnvironment().GetUid() != next.UID {
+		t.Fatalf("named transfer = %v", moved)
+	}
 	checkpoint, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, next, &owner)
+	checkName(sql.NullString{String: next.Name, Valid: true})
 	if err != nil || checkpoint.Cursor != 1 || !proto.Equal(checkpoint.Seal, seal) {
 		t.Fatalf("transferred checkpoint: %+v %v", checkpoint, err)
 	}
@@ -1007,7 +1057,7 @@ func TestAServiceWriterMayBindWithoutEnvironmentProvenance(t *testing.T) {
 	if serviceURI != serviceWriter.SPIFFEID || environmentName.Valid || environmentUID.Valid {
 		t.Fatalf("service writer=%q environment=%v/%v", serviceURI, environmentName, environmentUID)
 	}
-	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Environment{UID: "test-environment-uid"}, nil); !errors.Is(err, ErrInvalidArgument) {
+	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Environment{UID: "test-environment-uid"}, nil); err != nil {
 		t.Fatalf("environment UID without a name: %v", err)
 	}
 }
