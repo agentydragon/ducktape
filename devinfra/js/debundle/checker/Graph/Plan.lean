@@ -2,7 +2,7 @@ module
 
 public import Checker.Graph.Module
 public import Checker.Graph.Identity
-public import OperationLog.Operation
+public import Checker.Graph.Layout
 public import Checker.Graph.Move
 public import Checker.Graph.Rename
 import Checker.Ownership.ImportProviders
@@ -68,10 +68,9 @@ structure GraphPart where
   ⟨part.file.name, part.staticResolve⟩
 
 /-- Plan `spec` inside the original lexical scope of `part` and build its
-modules. Standalone moves can supply a priority; declared batches defer all
-ordering to the final import check in `settle`. -/
-private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignment)
-    (priority : Option (String → List String)) : Except String (List CoreJS.Module) := do
+modules. Import order is settled only once the whole layout is known. -/
+private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignment) :
+    Except String (List CoreJS.Module) := do
   let providers := ImportProviders.index part.original.imports
   let rows ← part.sourceRows.get
   let rowsOf := rows.summaries
@@ -88,10 +87,7 @@ private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignmen
       let used : Std.HashSet Name :=
         m.body.foldl (fun used (_, stmt) => used.insertMany stmt.free) {}
       external := ImportProviders.usedBy providers used
-    let named := external ++ m.imports
-    let imports := match priority with
-      | some order => SplitPlan.orderFileImports (order m.name) (·.source) named []
-      | none => named
+    let imports := external ++ m.imports
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
       if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
@@ -125,18 +121,7 @@ def GraphPart.current (part : GraphPart) : Except String Program := do
     return { m with body }
   return ⟨part.file.name, modules⟩
 
-/-- Construct a standalone move; its target order is checked after linking. -/
-def GraphPart.move (part : GraphPart) (current : Program) (request : MoveOperation) :
-    Except String GraphPart := do
-  let modules ← part.build (placement current request)
-    (some fun name => (part.declared[name]?).getD (request.importPriority current name))
-  let declared := match request.importOrder with
-    | .declared order => part.declared.insert request.target order
-    | .exact _ => part.declared
-  return { part with modules, declared }
-
-/-- File-local selection state. A later request can move a unit again from
-its new owner; no imports or intermediate graph are needed for that lookup. -/
+/-- Accumulate disjoint claims on this input file before building its modules. -/
 structure DeclaredPart where
   current : Program
   rows : Std.HashMap Nat (String × CoreJS.Stmt)
@@ -165,17 +150,10 @@ def GraphPart.finishDeclared (part : GraphPart) (draft : DeclaredPart) :
     entry := draft.current.entry
     modules := (draft.current.modules.map fun m =>
       (m.name, m.body.filterMap fun (id, _) => if keep m.name id then some id else none)) ++
-      requests.map fun r => (r.target, r.units.filter (keep r.target)) }
-  let declared := requests.foldl (fun d r => d.insert r.target r.importOrder.order) part.declared
-  let modules ← part.build spec none
+      requests.map fun r => (r.target, r.units) }
+  let declared := requests.foldl (fun d r => d.insert r.target r.importOrder) part.declared
+  let modules ← part.build spec
   return { part with modules, declared }
-
-theorem GraphPart.move_source {part next : GraphPart} {current request}
-    (result : part.move current request = .ok next) :
-    (next.file.name, next.original, next.standIn) = (part.file.name, part.original, part.standIn) := by
-  simp only [GraphPart.move, bind, Except.bind, pure, Except.pure] at result
-  split at result <;> cases result
-  rfl
 
 theorem GraphPart.finishDeclared_source {part next : GraphPart} {draft}
     (result : part.finishDeclared draft = .ok next) :

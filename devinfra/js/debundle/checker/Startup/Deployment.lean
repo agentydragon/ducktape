@@ -5,7 +5,7 @@ public import CoreJS.Runtime.Web.Startup
 public import CoreJS.Runtime.Web.Window.Bindings
 public import CoreJS.Runtime.Web.Window.Environment
 public import CoreJS.Runtime.Web.Window.Premises
-import OperationLog.Fields
+import Checker.Spec.Fields
 public import Lean.Data.Json
 
 public section

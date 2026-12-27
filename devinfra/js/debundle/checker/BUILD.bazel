@@ -156,7 +156,6 @@ lean_library(
     module_system = True,
     deps = [
         ":graph_identity",
-        ":graph_replay",
         ":refusal_evidence",
     ],
 )
@@ -187,9 +186,17 @@ lean_library(
 )
 
 lean_library(
-    name = "graph_replay",
+    name = "spec_fields",
     testonly = False,
-    srcs = ["Graph/Replay.lean"],
+    srcs = ["Spec/Fields.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+)
+
+lean_library(
+    name = "graph_layout",
+    testonly = False,
+    srcs = ["Graph/Layout.lean"],
     import_prefix = "Checker",
     module_system = True,
 )
@@ -225,12 +232,12 @@ lean_library(
     ],
     deps = [
         ":graph_identity",
+        ":graph_layout",
         ":graph_module",
         ":graph_move",
         ":graph_rename",
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/estree:units",
-        "//devinfra/js/debundle/operation_log:operation",
     ],
 )
 
@@ -250,13 +257,13 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_layout",
         ":graph_pinned_unit",
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/corejs:syntax_fragment",
         "//devinfra/js/debundle/corejs:syntax_primitive_rhs",
         "//devinfra/js/debundle/corejs:syntax_statement_summary",
         "//devinfra/js/debundle/estree:scan",
-        "//devinfra/js/debundle/operation_log:operation",
         "//devinfra/js/debundle/split_plan:module_path",
     ],
 )
@@ -268,12 +275,12 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     deps = [
+        ":graph_layout",
         "//devinfra/js/debundle/corejs:modules_module_input",
         "//devinfra/js/debundle/estree:class_self",
         "//devinfra/js/debundle/estree:map",
         "//devinfra/js/debundle/estree:node",
         "//devinfra/js/debundle/estree:pattern_bindings",
-        "//devinfra/js/debundle/operation_log:operation",
         "//devinfra/js/debundle/split_plan:emit",
     ],
 )
@@ -343,6 +350,7 @@ lean_library(
         ":compare_certify",
         ":graph_identity",
         ":graph_input",
+        ":graph_layout",
         ":graph_module",
         ":graph_move",
         ":graph_plan",
@@ -355,7 +363,6 @@ lean_library(
         "//devinfra/js/debundle/corejs:modules_module_location",
         "//devinfra/js/debundle/corejs:opaque_stand_in",
         "//devinfra/js/debundle/estree:units",
-        "//devinfra/js/debundle/operation_log:operation",
     ],
 )
 
@@ -380,7 +387,6 @@ lean_library(
     private_deps = ["//devinfra/js/debundle/corejs:split_program"],
     deps = [
         ":graph_rename_state",
-        ":graph_replay",
         ":refusal",
         ":refusal_evidence",
     ],
@@ -1368,8 +1374,8 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     private_deps = [
+        ":spec_fields",
         "//devinfra/js/debundle/corejs:modules_program_link",
-        "//devinfra/js/debundle/operation_log:fields",
     ],
     deps = [
         "//devinfra/js/debundle/corejs:runtime_web_startup",
@@ -1693,14 +1699,14 @@ assert_no_deps(
 )
 
 assert_no_deps(
-    name = "replay_no_checker_test",
+    name = "layout_no_checker_test",
     forbidden = [
         "//devinfra/js/debundle/checker:compare_",
         "//devinfra/js/debundle/checker:graph_transition$",
         "//devinfra/js/debundle/checker:refusal",
         "//devinfra/js/debundle/corejs:",
     ],
-    targets = ["//devinfra/js/debundle/checker:graph_replay"],
+    targets = ["//devinfra/js/debundle/checker:graph_layout"],
 )
 
 filegroup(

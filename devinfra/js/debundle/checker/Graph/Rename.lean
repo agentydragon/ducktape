@@ -1,6 +1,6 @@
 module
 
-public import OperationLog.Operation
+public import Checker.Graph.Layout
 public import CoreJS.Modules.ModuleInput
 public import ESTree.ClassSelf
 public import ESTree.Map

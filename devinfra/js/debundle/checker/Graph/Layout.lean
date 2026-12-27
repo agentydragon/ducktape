@@ -1,0 +1,30 @@
+module
+
+public section
+
+namespace Debundle.Request
+
+structure MoveOperation where
+  source : String
+  target : String
+  units : List Nat
+  importOrder : List String
+  deriving Repr, DecidableEq
+
+structure RenameOperation where
+  /-- A current module whose units include the binding's declaration. -/
+  module : String
+  /-- The binding's current display name. -/
+  binding : String
+  to : String
+  deriving Repr, DecidableEq
+
+/-- A single placement. Each move declares the imports of its new owner;
+the other rows declare the final imports of the original chunks. -/
+structure Layout where
+  moves : List MoveOperation
+  imports : List (String × List String)
+
+end Debundle.Request
+
+end

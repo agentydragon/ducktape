@@ -2,7 +2,6 @@ module
 
 public import Checker.Graph.Identity
 public import Checker.Refusal.Evidence
-public import Checker.Graph.Replay
 
 public section
 
@@ -92,7 +91,9 @@ def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
 /-- A refused operation and its number (from 1) in the log. -/
-abbrev LogRefusal := IndexedFailure Refusal
+structure LogRefusal where
+  operation : Nat
+  refusal : Refusal
 
 instance : ToString LogRefusal := ⟨fun r => s!"operation {r.operation}: {r.refusal.reason}"⟩
 

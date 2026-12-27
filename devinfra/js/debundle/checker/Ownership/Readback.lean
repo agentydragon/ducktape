@@ -11,24 +11,20 @@ namespace Debundle.Checker.SelectorReadback
 
 open Resolved
 
-/-- Preserve the frozen chunk rows in one atomic batch. -/
-@[expose] def operations (steps : List Step) : List Operation :=
-  if steps.isEmpty then [] else [Step.batch steps]
-
 structure Selection (initial : GraphState) (existing : List String) where
-  steps : Array Step
+  steps : Array ChunkPlan
   state : GraphState
-  ran : applyAll (·.apply · existing) initial (operations steps.toList) = .ok state
+  ran : initial.applyLayout (ChunkPlan.layout steps.toList) existing = .ok state
 
 variable {initial : GraphState} {existing : List String}
 
 def Selection.moves (run : Selection initial existing) : List Move :=
   run.steps.toList.flatMap (·.moves)
 
-@[expose] def execute (initial : GraphState) (existing : List String) (steps : List Step) :
+@[expose] def execute (initial : GraphState) (existing : List String) (steps : List ChunkPlan) :
     Except LogRefusal (Selection initial existing) :=
-  match ran : applyAll (·.apply · existing) initial (operations steps) with
-  | .error why => .error why
+  match ran : initial.applyLayout (ChunkPlan.layout steps) existing with
+  | .error why => .error ⟨1, why⟩
   | .ok state => .ok ⟨steps.toArray, state, by rw [List.toList_toArray]; exact ran⟩
 
 abbrev Facts := GraphModule → RenameFacts
@@ -86,7 +82,7 @@ def applyEdits (n : Names start facts claims) :
 
 /-- Project the resolver's original rows in accepted owner order. Conversion
 can regroup or refuse owners, but cannot choose the source, route or ordinals
-for a retained owner. In particular, do not read these from the move log. -/
+for a retained owner. In particular, do not read these from the planned moves. -/
 def requested (chunks : List ChunkPlacement) (moves : List Move) :
     Except String (List PlacementIntent.Selection) := do
   let mut index : Std.HashMap String (String × Std.HashMap String (Array Nat)) := {}
@@ -106,33 +102,33 @@ def requested (chunks : List ChunkPlacement) (moves : List Move) :
     return ⟨file, moduleTarget file move.chunk move.owner, selected.toList⟩
 
 /-- Check the selected units independently of batch assembly. -/
-structure Agrees (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operation)
+structure Agrees (chunks : List ChunkPlacement) (moves : List Move) (executed : List MoveOperation)
     (final : GraphState) : Prop where
   rows : requested chunks moves = .ok ((moves.map (·.operation)).map PlacementIntent.selection)
   selections : (moves.map (·.operation)).map PlacementIntent.selection =
-    (ops.flatMap Operation.moveOps).map PlacementIntent.selection
-  layout : final.layout.moves = ops.flatMap Operation.moveOps
+    executed.map PlacementIntent.selection
+  layout : final.layout.moves = executed
 
 /-- Coverage already certifies the original rows. Compare the executed
-operations and final layout without reconstructing those rows again. -/
+moves and final layout without reconstructing those rows again. -/
 def checkExecution {chunks : List ChunkPlacement} {moves : List Move}
     (rows : requested chunks moves = .ok ((moves.map (·.operation)).map PlacementIntent.selection))
-    (ops : List Operation) (final : GraphState) : Except String (PLift (Agrees chunks moves ops final)) := do
+    (executed : List MoveOperation) (final : GraphState) : Except String (PLift (Agrees chunks moves executed final)) := do
   let selected := (moves.map (·.operation)).map PlacementIntent.selection
-  if h : selected = (ops.flatMap Operation.moveOps).map PlacementIntent.selection then
-    if layout : final.layout.moves = ops.flatMap Operation.moveOps then
+  if h : selected = executed.map PlacementIntent.selection then
+    if layout : final.layout.moves = executed then
       return ⟨⟨rows, h, layout⟩⟩
-    else throw "accepted selector operations differ from the final graph"
+    else throw "accepted selector moves differ from the final graph"
   else throw "accepted selector moves differ from the executed owner selections"
 
-def check (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operation) (final : GraphState) :
-    Except String (PLift (Agrees chunks moves ops final)) := do
+def check (chunks : List ChunkPlacement) (moves : List Move) (executed : List MoveOperation) (final : GraphState) :
+    Except String (PLift (Agrees chunks moves executed final)) := do
   match rows : requested chunks moves with
   | .error why => throw why
   | .ok expected =>
     let selected := (moves.map (·.operation)).map PlacementIntent.selection
     if source : expected = selected then
-      checkExecution (rows.trans (congrArg Except.ok source)) ops final
+      checkExecution (rows.trans (congrArg Except.ok source)) executed final
     else throw "accepted selector moves differ from resolved ownership"
 
 /-- The same decoded program witnesses both the accepted graph execution
@@ -140,16 +136,16 @@ and placement for the original, pre-batch selections after display renames. -/
 structure Published (input : GraphInput) (chunks : List ChunkPlacement)
     (run : Selection initial existing) (names : Names run.state facts claims)
     (actual : Except String CoreJS.Program) : Prop where
-  exactSelections : Agrees chunks run.moves (operations run.steps.toList) names.state
+  exactSelections : Agrees chunks run.moves (ChunkPlan.layout run.steps.toList).moves names.state
   decoded : actual = .ok names.state.checked.program
   selected : PlacementIntent.Verified initial.before input.widths (run.moves.map (·.operation)) actual
 
 theorem published {ps entry input chunks actual} (initialized : GraphState.init ps entry input = .ok initial)
     (run : Selection initial existing) (names : Names run.state facts claims)
-    (agree : Agrees chunks run.moves (operations run.steps.toList) names.state)
+    (agree : Agrees chunks run.moves (ChunkPlan.layout run.steps.toList).moves names.state)
     (read : actual = .ok names.state.checked.program) :
     Published input chunks run names actual := by
-  have placed := GraphState.applyAll_placement initialized run.ran
+  have placed := GraphState.applyLayout_placement initialized run.ran
   rw [← names.unchanged] at placed
   exact ⟨agree, read, (placed.of_selections agree.selections).readback read⟩
 
