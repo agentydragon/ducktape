@@ -1,0 +1,4 @@
+kube_customresource_crossplane_generation{paused!="true"}
+unless ignoring (status)
+  (kube_customresource_crossplane_synced_generation{status="True"}
+    == ignoring (status) kube_customresource_crossplane_generation)

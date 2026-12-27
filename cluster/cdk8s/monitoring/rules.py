@@ -165,6 +165,17 @@ _KUBELET_RUNTIME = [
     )
 ]
 
+_CROSSPLANE = [
+    Rule.alert(
+        "CrossplaneReconciliationStalled",
+        (_PROMQL_DIR / "crossplane-reconciliation-stalled.promql").read_text(),
+        for_="15m",
+        labels={"severity": "warning"},
+        summary="Crossplane has not synced {{ $labels.customresource_kind }} {{ $labels.namespace }}/{{ $labels.name }}",
+        description="Check the resource's Synced condition and provider logs. The desired generation has not reconciled successfully for 15 minutes.",
+    )
+]
+
 _EXTERNAL_SECRETS = [
     Rule.alert(
         "ExternalSecretNotReady",
@@ -593,6 +604,7 @@ def chart(app: App) -> Chart:
             [group("control-plane-io", _CONTROL_PLANE_IO), group("kubelet-runtime", _KUBELET_RUNTIME)],
         ),
         ("disk-usage-rules", [group("disk-usage", _DISK_USAGE), group("piraeus-storage", _PIRAEUS)]),
+        ("crossplane-alerts", [group("crossplane", _CROSSPLANE)]),
         ("external-secrets-alerts", [group("external-secrets", _EXTERNAL_SECRETS)]),
         ("flux-alerts", [group("flux", _FLUX)]),
         ("github-quota-alerts", [group("github-quota", _GITHUB_QUOTA)]),

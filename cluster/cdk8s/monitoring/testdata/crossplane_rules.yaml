@@ -1,0 +1,37 @@
+rule_files:
+  - crossplane-alerts.yaml
+evaluation_interval: 1m
+tests:
+  - name: require a successful reconciliation of the current generation, except when paused
+    interval: 1m
+    input_series:
+      - series: kube_customresource_crossplane_generation{namespace="ha",customresource_kind="User",name="reader"}
+        values: 2+0x20
+      - series: kube_customresource_crossplane_synced_generation{namespace="ha",customresource_kind="User",name="reader",status="True"}
+        values: 1+0x16 2+0x3
+      - series: kube_customresource_crossplane_generation{namespace="ha",customresource_kind="User",name="paused",paused="true"}
+        values: 1+0x20
+      - series: kube_customresource_crossplane_generation{namespace="ha",customresource_kind="User",name="failed"}
+        values: 1+0x20
+      - series: kube_customresource_crossplane_synced_generation{namespace="ha",customresource_kind="User",name="failed",status="False"}
+        values: 1+0x16 stale
+      - series: kube_customresource_crossplane_synced_generation{namespace="ha",customresource_kind="User",name="failed",status="True"}
+        values: _x17 1+0x3
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: CrossplaneReconciliationStalled
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: CrossplaneReconciliationStalled
+        exp_alerts:
+          - exp_labels: { namespace: ha, customresource_kind: User, name: reader, severity: warning }
+            exp_annotations:
+              summary: Crossplane has not synced User ha/reader
+              description: Check the resource's Synced condition and provider logs. The desired generation has not reconciled successfully for 15 minutes.
+          - exp_labels: { namespace: ha, customresource_kind: User, name: failed, severity: warning }
+            exp_annotations:
+              summary: Crossplane has not synced User ha/failed
+              description: Check the resource's Synced condition and provider logs. The desired generation has not reconciled successfully for 15 minutes.
+      - eval_time: 19m
+        alertname: CrossplaneReconciliationStalled
+        exp_alerts: []

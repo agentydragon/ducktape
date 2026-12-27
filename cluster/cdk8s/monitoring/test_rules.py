@@ -30,6 +30,7 @@ def rule_files(scratch_app: App) -> dict[str, dict[str, Any]]:
     [
         "notification",
         "client_certificate",
+        "crossplane",
         "github_quota",
         "disk_usage",
         "io_pressure",
