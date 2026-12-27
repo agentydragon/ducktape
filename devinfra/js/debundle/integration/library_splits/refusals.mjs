@@ -78,6 +78,7 @@ for (const [i, row] of rows.entries()) {
   const why = failure?.why ?? row.status;
   counts[why] = (counts[why] ?? 0) + 1;
   if (!failure) continue;
+  console.log(row.reason);
   console.log(`${library} #${i + 1}: ${why}`);
   for (const stop of [failure.original, failure.candidate]) {
     if (!stop) continue;
