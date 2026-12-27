@@ -22,6 +22,15 @@ theorem isCallable_object_agrees {w : World} {a : Addr} {t : State w}
   have same := agree.object (a := a) (by simp)
   simp only [isCallable, same]
 
+/-- Strict deletion's configurable decision is determined by the own
+descriptor of the single object it reads. -/
+theorem ownDeleteDecision_object_agrees {w : World} {a : Addr} {k : PropertyKey} {t : State w}
+    (agree : Alike [.object a] s.state t) :
+    (t.objAt a).map (·.ownDeleteDecision k) =
+      (s.state.objAt a).map (·.ownDeleteDecision k) := by
+  have same := agree.object (a := a) (by simp)
+  simp only [same]
+
 /-- Strict delete inspects the own descriptor without invoking an accessor.
 The realm's own objects may be sealed by a host promise. -/
 def deleteProp? (base key : Val) : Search (Run s (fun w => (deleteProp base key : M w Val))) :=
@@ -29,18 +38,17 @@ def deleteProp? (base key : Val) : Search (Run s (fun w => (deleteProp base key 
   | .obj a => do
     (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k => do
       (← object? a).bind fun o =>
-        Run.branch (fun _ => failure) fun _ =>
-          match o.props.lookup k with
-          | none => return .ret (Val.bool true)
-          | some .unobserved => failure
-          | some (.data ..) | some (.named ..) | some (.accessor ..) =>
-            Run.branch (fun _ => do
-              if own : a.region ≠ 0 then
-                let f := fun (o : Obj) => { o with props := o.props.filter (·.1 != k) }
-                return (← (← modifyObj? a (Obj.withWrite f)).then_
-                  (g := fun w _ => (pure (Val.bool true) : M w Val)) fun _ _ => blind_pure _).cast
-                  fun w _ _ _ => by rw [writeObj_of_region own]
-              else failure) fun _ => Run.ofBlind fun _ => blind_throw _
+        match o.ownDeleteDecision k with
+        | .absent => return .ret (Val.bool true)
+        | .unobserved => failure
+        | .remove =>
+          if own : a.region ≠ 0 then do
+            let f := fun (o : Obj) => { o with props := o.props.filter (·.1 != k) }
+            return (← (← modifyObj? a (Obj.withWrite f)).then_
+              (g := fun w _ => (pure (Val.bool true) : M w Val)) fun _ _ => blind_pure _).cast
+              fun w _ _ _ => by rw [writeObj_of_region own]
+          else failure
+        | .reject => Run.ofBlind fun _ => blind_throw _
   | _ => failure
 
 abbrev Invoke (n : Nat) := ∀ (s : Probe) (f this : Val) (args : List Val),
