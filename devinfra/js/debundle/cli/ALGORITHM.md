@@ -237,8 +237,15 @@ A refusal means that the checker cannot prove the orders equal. They may still b
 | `work`    | The checker's own bound on work ran out.                                      |
 
 The verdict puts this in `refusal.scheduleFailure`: `why`, `binding`, the two `swapped` statements, and for `original` and
-`candidate` the statement reached and its `obstacle`. `onlyOriginal` and `onlyCandidate` list the statements that one
+`candidate` the statement reached on each side. `onlyOriginal` and `onlyCandidate` list the statements that one
 order has already run. `units` maps every ID to its source, and `candidateOrder` is the whole order that was checked.
+
+For each stop, the checker runs the statement once to help explain the refusal. If this probe encounters
+an unknown operation, `probe.reason` describes it. `probe.hostPromises` is true when the probe can consult
+the spec's promised reads and `typeof` answers. After an unknown effect may have changed the host, the
+checker and probe both stop using those answers. If the probe finds no specific unknown operation,
+the stop has `obstacle: "unsummarized"` instead. A probe can stop **after** the orders already disagree:
+look at `why` and `swapped` first and use `missingHostLines` for possible additions to the spec.
 
 When the diagnostic run of a statement reaches a local [evaluation budget](STARTUP.md#evaluation-budgets),
 the corresponding stop also has `resource`. The stop's `unit` identifies the source site in `units`.

@@ -22,25 +22,25 @@ private def refuses (r : Except String HostPromises) (needle : String) (why : St
 private def comparisonWorld : World :=
   { World.probe with
     hostRef := fun
-      | .binding "window", state => some (.identity "window", state)
-      | .property "window" "self", state => some (.identity "self", state)
-      | .property "window" "document", state => some (.identity "document", state)
-      | .property "document" "all", state => some (.identity "document.all", state)
+      | .binding "window", state => some (.identity (.embedder "window"), state)
+      | .property (.embedder "window") "self", state => some (.identity (.embedder "self"), state)
+      | .property (.embedder "window") "document", state => some (.identity (.embedder "document"), state)
+      | .property (.embedder "document") "all", state => some (.identity (.embedder "document.all"), state)
       | _, _ => none
     hostObject := fun
-      | "window" | "self" => some { identity := "window" }
-      | "document" => some { identity := "document" }
-      | "document.all" => some { identity := "document.all", htmlDda := true }
+      | .embedder "window" | .embedder "self" => some { identity := .embedder "window" }
+      | .embedder "document" => some { identity := .embedder "document" }
+      | .embedder "document.all" => some { identity := .embedder "document.all", htmlDda := true }
       | _ => none }
 
 private def checkHostComparisons : IO Unit := do
-  match strictEq (.host "%Number%") (.host "%Number%") with
+  match strictEq (.host (.intrinsic .«%Number%»)) (.host (.intrinsic .«%Number%»)) with
   | .ok true => pure ()
   | _ => throw (IO.userError "the registered Number identity was not compared as an intrinsic")
-  match strictEq (.host "%Number%") (.host "%Number.isFinite%") with
+  match strictEq (.host (.intrinsic .«%Number%»)) (.host (.intrinsic .«%Number.isFinite%»)) with
   | .ok false => pure ()
   | _ => throw (IO.userError "distinct registered Number identities were conflated")
-  match strictEq (.host "%Number%") (.host "unclassified") with
+  match strictEq (.host (.intrinsic .«%Number%»)) (.host (.embedder "unclassified")) with
   | .error (.unknown "host value %Number% is inspected") => pure ()
   | _ => throw (IO.userError "a native identity compared with an opaque host value")
   let window := Expr.prim (.globalRef "window") []
@@ -66,14 +66,14 @@ private def checkHostComparisons : IO Unit := do
     | .ok .. => pure ()
     | .unknown reason _ => throw (IO.userError s!"{name}: {reason}")
     | _ => throw (IO.userError name)
-  let opaqueHandle := Expr.host "unclassified"
+  let opaqueHandle := Expr.host (.embedder "unclassified")
   for expr in [Expr.binary .strictEq window opaqueHandle, .binary .strictNe opaqueHandle opaqueHandle,
       .binary .eq window opaqueHandle, .binary .ne opaqueHandle opaqueHandle,
       .binary .eq opaqueHandle .null, .binary .ne .undef opaqueHandle] do
     match Machine.runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
     | .unknown (.model "host value unclassified is inspected") _ => pure ()
     | _ => throw (IO.userError "comparison accepted an unclassified handle")
-  match Machine.runProgram World.probe [] 1000 (.single [.expr (.binary .eq (.host "document.all") .null)]) with
+  match Machine.runProgram World.probe [] 1000 (.single [.expr (.binary .eq (.host (.embedder "document.all")) .null)]) with
   | .unknown (.model "host value document.all is inspected") _ => pure ()
   | _ => throw (IO.userError "a handle's spelling supplied its HTMLDDA classification")
   match Machine.runProgram comparisonWorld [] 1000 (.single [.expr (.binary .eq document (.num 0))]) with
@@ -82,13 +82,13 @@ private def checkHostComparisons : IO Unit := do
 
 private def splitWorld : World :=
   { World.probe with talk := fun
-      | .host "%String.prototype.split%" receiver [separator, limit] false, state =>
+      | .host (.intrinsic .«%String.prototype.split%») receiver [separator, limit] false, state =>
         (.prim .stringSplit [receiver, separator, limit], state)
       | .value result, state => (.done result, state)
       | message, state => World.probe.talk message state }
 
 private def checkStringSplit : IO Unit := do
-  let splitKey := Expr.get (.host "%Symbol%") (.str "split")
+  let splitKey := Expr.get (.host (.intrinsic .«%Symbol%»)) (.str "split")
   let getterMark := Expr.assignOp (.var "trace") .add (.str "get:")
   let splitter := Expr.func (.mk (.fixed "") .normal false ["text", "limit"]
     [.ret (.binary .add .this (.var "limit"))])
@@ -132,8 +132,8 @@ private def checkStringSplit : IO Unit := do
     | _ => throw (IO.userError "string split did not complete")
 
 private def checkHostTruthiness : IO Unit := do
-  let window := Expr.host "window"
-  let all := Expr.host "document.all"
+  let window := Expr.host (.embedder "window")
+  let all := Expr.host (.embedder "document.all")
   let examples : List (String × Expr) := [
     ("window && true", .logical .and window (.bool true)),
     ("window || false", .binary .strictEq (.logical .or window (.bool false)) window),
@@ -148,14 +148,14 @@ private def checkHostTruthiness : IO Unit := do
     | .ok .. => pure ()
     | .unknown reason _ => throw (IO.userError s!"{name}: {reason}")
     | _ => throw (IO.userError name)
-  let handle := Expr.host "unclassified"
+  let handle := Expr.host (.embedder "unclassified")
   for expr in [Expr.unary .not handle, .logical .nullish handle .null, .cond handle .null .undef] do
     match Machine.runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
     | .unknown (.model "host value unclassified is inspected") _ => pure ()
     | _ => throw (IO.userError "truthiness accepted an unclassified handle")
 
 private def checkDescriptorComparisons : IO Unit := do
-  let original := Val.host "original"
+  let original := Val.host (.embedder "original")
   let replacement := Val.str "replacement"
   let descriptor : Desc := { kind := .data (.value replacement none) }
   for configurable in [false, true] do
@@ -225,9 +225,9 @@ def main : IO Unit := do
   for id in [Object.hasOwnHandle, Array.isArrayHandle] do
     unless toBoolean (.host id) matches .ok true do
       throw (IO.userError s!"expected truthy intrinsic {id}")
-  unless toBoolean (.host "document.all") comparisonWorld.hostObject matches .ok false do
+  unless toBoolean (.host (.embedder "document.all")) comparisonWorld.hostObject matches .ok false do
     throw (IO.userError "HTMLDDA must remain falsy")
-  unless toBoolean (.host "Object.hasOwn") matches .error (.unknown _) do
+  unless toBoolean (.host (.embedder "Object.hasOwn")) matches .error (.unknown _) do
     throw (IO.userError "a spelling alone does not identify an intrinsic")
   checkFunctionMetadata
   checkAmbientUndefinedType
@@ -244,12 +244,12 @@ def main : IO Unit := do
   require (language.typeofBindings == [("BigInt", .function)])
     "BigInt remains an independent typeof-only observation"
   require (!(language.typeofIdentities.any fun (id, _) =>
-      ["%Math.abs%", "%Math.clz32%", "%Math.floor%"].contains id))
+      [(HostIdentity.intrinsic .«%Math.abs%»), (HostIdentity.intrinsic .«%Math.clz32%»), (HostIdentity.intrinsic .«%Math.floor%»)].contains id))
     "ECMAScript derives registered Math callable types without duplicate observations"
-  require ((intrinsicType? "%Number%").map TypeofTag.text == some "function" &&
-      (intrinsicType? "%Math.abs%").map TypeofTag.text == some "function")
+  require ((intrinsicType? (HostIdentity.intrinsic .«%Number%»)).map TypeofTag.text == some "function" &&
+      (intrinsicType? (HostIdentity.intrinsic .«%Math.abs%»)).map TypeofTag.text == some "function")
     "registered native identities supply their ECMAScript typeof"
-  let symbol := HostRef.property "%Symbol%" "for"
+  let symbol := HostRef.property (.intrinsic .«%Symbol%») "for"
   let realm := language.specialize World.probe
   let state := initialState realm 0 []
   let guardExpr := Expr.logical .and
@@ -270,14 +270,14 @@ def main : IO Unit := do
   match strictEq promise promise, strictEq promise error with
   | .ok true, .ok false => pure ()
   | _, _ => throw (IO.userError "native Promise and Error identities were not comparable")
-  let replaced : HostPremises := { refs := [(.binding "Symbol", .identity "%Symbol%"), (symbol, .number 0)] }
+  let replaced : HostPremises := { refs := [(.binding "Symbol", .identity (.intrinsic .«%Symbol%»)), (symbol, .number 0)] }
   let replacedWorld := replaced.specialize World.probe
   match runExpr replacedWorld 100 (.unary .typeof StableIntrinsic.unreplacedSymbol.readExpr)
       (initialState replacedWorld 0 []) with
   | .ok (.str t) _ => require (t == "number") "typeof ignored the replacement value"
   | _ => throw (IO.userError "typeof did not inspect the actual property value")
   -- Override the ambient binding while retaining the standard receiver's property reads.
-  let bindings : HostPremises := { refs := [(.binding "saved", .identity "%Math%"), (.binding "Math", .identity "other")] }
+  let bindings : HostPremises := { refs := [(.binding "saved", .identity (.intrinsic .«%Math%»)), (.binding "Math", .identity (.embedder "other"))] }
   let aliasWorld := bindings.specialize realm
   let member := fun name => Expr.get (.prim (.globalRef name) []) (.str "min")
   let read := fun name fuel => runExpr aliasWorld fuel (member name) (initialState aliasWorld 0 [])
@@ -286,22 +286,22 @@ def main : IO Unit := do
   let .fuel := read "saved" 7 | throw (IO.userError "saved method returned before the final tick")
   let .fuel := read "Math" 6 | throw (IO.userError "rebound method inspected before the property lookup")
   match read "saved" 8 with
-  | .ok (.host "%Math.min%") _ => pure ()
+  | .ok (.host (.intrinsic .«%Math.min%»)) _ => pure ()
   | _ => throw (IO.userError "saved realm receiver lost its static method")
   match read "Math" 7 with
-  | .unknown (.unansweredHostRef (.property "other" "min")) _ => pure ()
+  | .unknown (.unansweredHostRef (.property (.embedder "other") "min")) _ => pure ()
   | _ => throw (IO.userError "a rebound global inherited the native static method")
   let window := HostPromise.premisesFor [HostPromise.windowStartup]
-  require (window.refs.lookup (.binding "document") == some (.identity "document") &&
-    window.refs.lookup (.property "document" "nodeType") == some (.number 0x4022000000000000) &&
+  require (window.refs.lookup (.binding "document") == some (.identity (.embedder "document")) &&
+    window.refs.lookup (.property (.embedder "document") "nodeType") == some (.number 0x4022000000000000) &&
     (window.typeofBindings.lookup "Worker").isNone && (window.refs.lookup symbol).isNone)
     "selecting Window described an undeclared capability"
   let given ← IO.ofExcept (({} : HostPromises).add HostPromise.ecmascript)
-  refuses (given.add (.observations "other" { typeofIdentities := [("%Proxy%", .object)] }))
+  refuses (given.add (.observations "other" { typeofIdentities := [((HostIdentity.intrinsic .«%Proxy%»), .object)] }))
     "same typeof observation" "conflicting host identity types"
   refuses (given.add (.observations "other" { typeofBindings := [("Proxy", .undefined)] }))
     "type of the value read from Proxy" "conflicting global types"
-  refuses (given.add (.observations "other" { typeofIdentities := [("%Symbol.for%", .object)] }))
+  refuses (given.add (.observations "other" { typeofIdentities := [((HostIdentity.intrinsic .«%Symbol.for%»), .object)] }))
     "intrinsic type" "the host cannot reclassify an intrinsic"
   let some base := (({} : HostPromises).add .ecmascript).toOption | throw (IO.userError "bundle refused")
   require (base.entries.map (fun (p, by_) => (p.id, by_)) ==
@@ -318,7 +318,7 @@ def main : IO Unit := do
   refuses (base.add (.intrinsic .standardMathPI)) "is given twice (already implied by `ecmascript`)"
     "a promise the bundle implies"
   -- A test-only descriptor reading the binding `Math` as another host value.
-  let other : StableIntrinsic := ⟨"test-other-Math", ⟨"Math", ⟨"test.otherMath"⟩⟩, ⟨"PI", .number 0⟩⟩
+  let other : StableIntrinsic := ⟨"test-other-Math", ⟨"Math", .unlisted "test.otherMath"⟩, ⟨"PI", .number 0⟩⟩
   refuses (base.add (.intrinsic other)) "contradicts `ecmascript`" "contradiction"
   let some both := (base.add (.importMetaAbsent "env")).toOption | throw (IO.userError "independent promise refused")
   require (both.given == [.ecmascript, .importMetaAbsent "env"]) "independent promises compose"
@@ -330,5 +330,5 @@ def main : IO Unit := do
   require (HostPromise.globalAbsentRootKeys [.ecmascriptGlobal, absent] == [(.str "key:with:colons", absent.id)])
     "only an undefined global property observation protects its inherited key"
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
-  let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", ⟨"WeakMap", ⟨"test.otherWeakMap"⟩⟩, ⟨"size", .undef⟩⟩
+  let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", ⟨"WeakMap", .unlisted "test.otherWeakMap"⟩, ⟨"size", .undef⟩⟩
   refuses (base.add (.intrinsic otherWeakMap)) "contradicts `ecmascript`" "a binding fact contradiction"

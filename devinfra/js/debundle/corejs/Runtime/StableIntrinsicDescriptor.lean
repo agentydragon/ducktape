@@ -34,42 +34,42 @@ namespace StableIntrinsic
 ECMAScript semantics (`intrinsicConstant?`); only the binding is a premise. In a
 browser `window.Math` is this global, so no separate browser descriptor exists. -/
 def standardMathPI : StableIntrinsic :=
-  ⟨"unreplaced_Math", ⟨"Math", .math⟩, ⟨"PI", mathPI⟩⟩
+  ⟨"unreplaced_Math", ⟨"Math", .«%Math%»⟩, ⟨"PI", mathPI⟩⟩
 
 /-- The deployment explicitly promises both the Math binding and its writable method
 ([Math.min](https://tc39.es/ecma262/#sec-math.min)). -/
 def mathMin : StableIntrinsic :=
-  ⟨"native_math_min", ⟨"Math", .math⟩, ⟨"min", .identity IntrinsicIdentity.mathMin.handle⟩⟩
+  ⟨"native_math_min", ⟨"Math", .«%Math%»⟩, ⟨"min", .identity (.intrinsic .«%Math.min%»)⟩⟩
 
 /-- `Symbol.for` read through the unreplaced global `Symbol`. ECMAScript makes `%Symbol%.for` writable, so both reads
 are premised; what a call of the intrinsic returns is ECMAScript semantics (`symbolFor`). -/
 def unreplacedSymbol : StableIntrinsic :=
-  ⟨"unreplaced_Symbol", ⟨"Symbol", .symbol⟩, ⟨"for", .identity IntrinsicName.symbolFor⟩⟩
+  ⟨"unreplaced_Symbol", ⟨"Symbol", .«%Symbol%»⟩, ⟨"for", .identity IntrinsicName.symbolFor⟩⟩
 
 /-- The writable Object.freeze method and the ambient Object binding both
 retain their intrinsic identities throughout initialization. -/
 def objectFreeze : StableIntrinsic :=
-  ⟨"native_object_freeze", ⟨"Object", .object⟩, ⟨"freeze", .identity Object.freezeHandle⟩⟩
+  ⟨"native_object_freeze", ⟨"Object", .«%Object%»⟩, ⟨"freeze", .identity Object.freezeHandle⟩⟩
 
 def objectDefineProperty : StableIntrinsic :=
-  ⟨"Object.defineProperty", ⟨"Object", .object⟩,
+  ⟨"Object.defineProperty", ⟨"Object", .«%Object%»⟩,
     ⟨"defineProperty", .identity Object.definePropertyHandle⟩⟩
 
 def objectDefineProperties : StableIntrinsic :=
-  ⟨"Object.defineProperties", ⟨"Object", .object⟩,
+  ⟨"Object.defineProperties", ⟨"Object", .«%Object%»⟩,
     ⟨"defineProperties", .identity Object.definePropertiesHandle⟩⟩
 
 /-- Whether the descriptor's property value follows from ECMAScript rather
 than a host observation. -/
 def constant (d : StableIntrinsic) : Bool :=
-  !observedHostProperty d.binding.identity.handle d.property.key && d.binding.identity.handle != IntrinsicName.symbol &&
-    intrinsicConstant? d.binding.identity.handle d.property.key == some d.property.value
+  !observedHostProperty (.intrinsic d.binding.identity) d.property.key && (.intrinsic d.binding.identity) != IntrinsicName.symbol &&
+    intrinsicConstant? (.intrinsic d.binding.identity) d.property.key == some d.property.value
 
 /-- A stable intrinsic promise covers the global binding and, for mutable or
 host-observed properties, the property read. -/
 def Satisfied (d : StableIntrinsic) (w : World) : Prop :=
-  w.StableRead (.binding d.binding.name) (.identity d.binding.identity.handle) ∧
-    (d.constant = false → w.StableRead (.property d.binding.identity.handle d.property.key) d.property.value)
+  w.StableRead (.binding d.binding.name) (.identity (.intrinsic d.binding.identity)) ∧
+    (d.constant = false → w.StableRead (.property (.intrinsic d.binding.identity) d.property.key) d.property.value)
 
 abbrev Worlds (ds : List StableIntrinsic) (w : World) : Prop :=
   ∀ d ∈ ds, d.Satisfied w

@@ -81,9 +81,9 @@ grind_pattern snapshotConstructor_region => (snapshotConstructor snapshot a).reg
 
 keeps_rule readObservedRef
 
-theorem functionTagAbsent.keeps {name : String} : Keeps (W := W) V (functionTagAbsent name) (functionTagAbsent name) :=
+theorem functionTagAbsent.keeps {name : HostIdentity} : Keeps (W := W) V (functionTagAbsent name) (functionTagAbsent name) :=
   .read fun _ _ => ⟨trivial, rfl⟩
-theorem hasHostSymbol.keeps {name : String} {key : PropertyKey} :
+theorem hasHostSymbol.keeps {name : HostIdentity} {key : PropertyKey} :
     Keeps (W := W) V (hasHostSymbol name key) (hasHostSymbol name key) :=
   .read fun _ _ => by unfold hasHostSymbol; grind
 
@@ -92,7 +92,7 @@ keeps_rule inheritedFunctionMethodIntact
 keeps_rule readInheritedHostMethod
 keeps_rule readIntrinsicPrototype
 
-theorem visible_inheritedFunctionMethod {owner key : String} {v : Val} (zero : V 0)
+theorem visible_inheritedFunctionMethod {owner : HostIdentity} {key : String} {v : Val} (zero : V 0)
     (found : HostPremises.inheritedFunctionMethod? owner key = some v) : Visible V v := by
   unfold HostPremises.inheritedFunctionMethod? at found
   simp only [bind, Option.bind_eq_some_iff] at found

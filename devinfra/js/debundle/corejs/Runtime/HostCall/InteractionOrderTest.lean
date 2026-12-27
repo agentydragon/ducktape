@@ -8,7 +8,7 @@ open CoreJS
 
 private inductive HostEvent where
   | read (ref : HostRef)
-  | call (name : String) (this : Primitive) (args : List Primitive)
+  | call (name : HostIdentity) (this : Primitive) (args : List Primitive)
   | enter
   | write (value : Primitive)
   | threw (value : Primitive)
@@ -24,8 +24,8 @@ private def hostEventWorld : World where
       (.unknown s!"unexpected host function {name}", events)
   talk := fun _ events => (.unknown "unexpected opaque code", events)
   hostRef := fun
-    | .property "window" "innerWidth", events =>
-      let ref := HostRef.property "window" "innerWidth"
+    | .property (.embedder "window") "innerWidth", events =>
+      let ref := HostRef.property (.embedder "window") "innerWidth"
       some (.number 0x3ff0000000000000, events ++ [.read ref])
     | .property IntrinsicName.math "random", events =>
       let ref := HostRef.property IntrinsicName.math "random"
@@ -36,10 +36,10 @@ private def mathRandom : Expr :=
   .callMethod (.host IntrinsicName.math) (.str "random") []
 
 private def interactionStmts : List Stmt :=
-  [.expr (.get (.host "window") (.str "innerWidth")), .expr mathRandom, .throw (.str "after host call")]
+  [.expr (.get (.host (.embedder "window")) (.str "innerWidth")), .expr mathRandom, .throw (.str "after host call")]
 
 private def expectedEvents : List HostEvent :=
-  [.read (.property "window" "innerWidth"),
+  [.read (.property (.embedder "window") "innerWidth"),
     .read (.property IntrinsicName.math "random"),
     .call IntrinsicName.mathRandom .undef []]
 
@@ -59,13 +59,13 @@ private def reentrant (forge : Bool) : World where
   step := hostEventWorld.step
   hostRef := hostEventWorld.hostRef
   talk := fun
-    | .host "invoke" (.prim .undef) [.handle k] false, events =>
+    | .host (.embedder "invoke") (.prim .undef) [.handle k] false, events =>
       let target := if forge then k + 1 else k
-      (.call (.handle target) (.host "sink") [.prim (.str "first"), .prim (.str "last")], events ++ [.enter])
+      (.call (.handle target) (.host (.embedder "sink")) [.prim (.str "first"), .prim (.str "last")], events ++ [.enter])
     | .threw (.prim reason), events => (.throw (.prim reason), events ++ [.threw reason])
     | _, events => (.unknown "unexpected callback result", events)
   hostSet := fun
-    | "sink", "seen", .prim value, events => some (.ret .undef, events ++ [.write value])
+    | .embedder "sink", "seen", .prim value, events => some (.ret .undef, events ++ [.write value])
     | _, _, _, _ => none
 
 private def checkReentry : IO Unit := do
@@ -74,7 +74,7 @@ private def checkReentry : IO Unit := do
     .expr mathRandom,
     .throw (.var "b")])
   let run (forge : Bool) := Machine.runProgram (reentrant forge) [] 100 (.single [
-    .expr (.call (.host "invoke") [callback])])
+    .expr (.call (.host (.embedder "invoke")) [callback])])
   match run false with
   | .throw (.str "last") s =>
     let expected : List HostEvent := [.enter, .write (.str "first"),
@@ -97,19 +97,66 @@ private def checkFallback : IO Unit := do
     init := []
     step := hostEventWorld.step
     talk := fun
-      | .host Array.isArrayHandle (.host "receiver") [.host "opaque", .prim (.str "extra")] false, events =>
+      | .host Array.isArrayHandle (.host (.embedder "receiver")) [.host (.embedder "opaque"), .prim (.str "extra")] false, events =>
         (.done (.prim (.bool true)), events ++ [.enter])
       | _, events => (.unknown "unexpected conversation", events) }
   let invoke (v : Val) : M world Val :=
-    Machine.call 12 (.host Array.isArrayHandle) (.host "receiver") [v, .str "extra"]
+    Machine.call 12 (.host Array.isArrayHandle) (.host (.embedder "receiver")) [v, .str "extra"]
   let .ok (.bool false) s := invoke .null (initialState world 0 [])
     | throw (IO.userError "expected a local array test")
-  let .ok (.bool true) t := invoke (.host "opaque") s
+  let .ok (.bool true) t := invoke (.host (.embedder "opaque")) s
     | throw (IO.userError "expected the host to answer for its object")
   unless (show List HostEvent from t.world.state) == [.enter] do
     throw (IO.userError "expected exactly one conversation")
 
+/-- A host handle can print exactly like an intrinsic. It must not acquire
+the intrinsic's classification, local call or typed-array metadata access. -/
+private def checkIdentity : IO Unit := do
+  let impostor := HostIdentity.embedder (toString Array.isArrayHandle)
+  let world : World := {
+    World.probe with
+    talk := fun
+      | .host (.embedder "%Array.isArray%") _ [.prim .null] false, s => (.done (.prim (.bool true)), s)
+      | _, s => (.unknown "unexpected conversation", s) }
+  let call (id : HostIdentity) := Machine.call (W := world) 12 (.host id) .undef [.null]
+  let .ok (.bool false) s := call Array.isArrayHandle (initialState world 0 [])
+    | throw (IO.userError "intrinsic array test did not run locally")
+  let .ok (.bool true) _ := call impostor s
+    | throw (IO.userError "embedder handle selected the intrinsic")
+  unless (intrinsicType? impostor).isNone && !isIntrinsicFunction impostor &&
+      (integerViewGetterKey? (.embedder "get %TypedArray.prototype.length%")).isNone &&
+      (integerViewGetterKey? (.intrinsic (.unlisted "get %TypedArray.prototype.lengthExtra%"))).isNone do
+    throw (IO.userError "classification depended on the handle spelling")
+
+/-- A reference saved through a live realm lookup keeps the original code
+after the property is replaced by an embedder function with the same spelling. -/
+private def checkRealmReplacement : IO Unit := do
+  let world : World := {
+    World.probe with
+    hostRef := fun
+      | .binding "original", s => some (.identity IntrinsicName.functionPrototypeToString, s)
+      | _, _ => none
+    talk := fun
+      | .host IntrinsicName.functionPrototypeToString _ [] false, s => (.done (.prim (.str "native")), s)
+      | .host (.embedder "%Function.prototype.toString%") _ [] false, s => (.done (.prim (.str "replacement")), s)
+      | _, s => (.unknown "unexpected conversation", s) }
+  let run : M world (List Val) := do
+    let call := Machine.call (W := world) 32
+    let base := Val.obj functionProto
+    let key := Val.str "toString"
+    let saved ← getProp call base key
+    let alias ← readObservedRef (.binding "original")
+    setProp call base key (.host (.embedder "%Function.prototype.toString%"))
+    let fresh ← getProp call base key
+    return [saved, alias, ← call saved base [], ← call fresh base []]
+  let .ok values _ := run (initialState world 0 [])
+    | throw (IO.userError "realm lookup, replacement or invocation stopped")
+  unless values == [.obj functionToString, .obj functionToString, .str "native", .str "replacement"] do
+    throw (IO.userError "saved and replaced realm methods lost their identities")
+
 def main : IO Unit := do
+  checkRealmReplacement
+  checkIdentity
   checkFallback
   checkReentry
   unless preservesInteractionOrder do

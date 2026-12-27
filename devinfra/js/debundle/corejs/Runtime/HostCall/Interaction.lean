@@ -38,25 +38,25 @@ def hostFunctions : List String :=
   ["Boolean", "Number", "isFinite", "isNaN", "parseFloat", "parseInt"]
 
 /-- List paths or runtime identities from the same owner/member table. -/
-def qualifiedMembers (encode : String → String → String)
-    (table : List (String × List String)) : List String :=
+def qualifiedMembers {α : Type} (encode : String → String → α)
+    (table : List (String × List String)) : List α :=
   table.flatMap fun (owner, members) => members.map (encode owner)
 
 /-- The catalog associates a call behavior with the identity of a native function.
 It supplies no evidence about reading the property in an arbitrary realm. -/
-def staticFunctionIdentities : List String :=
-  hostNamespaces.flatMap fun (owner, keys) => keys.map fun key => (IntrinsicIdentity.member owner key).handle
+def staticFunctionIdentities : List HostIdentity :=
+  hostNamespaces.flatMap fun (owner, keys) => keys.map fun key => (.intrinsic (.member owner key))
 
 /-- Does the world answer for the host function `name`? `some true`: a method, which also takes its receiver. -/
-def worldFunction (name : String) : Option Bool :=
-  if (qualifiedMembers (fun owner key => (IntrinsicIdentity.member owner key).handle) worldMethodNames).contains name then some true
+def worldFunction (name : HostIdentity) : Option Bool :=
+  if (qualifiedMembers (fun owner key => (.intrinsic (.member owner key))) worldMethodNames).contains name then some true
   else
     if hostFunctions.any (IntrinsicName.ofPath · == name) || staticFunctionIdentities.contains name then some false
     else none
 
 /-- The receiver and the arguments the world gets, if it answers for `name` and all of them are primitives. A function
 that is not a method gets no receiver. -/
-def worldArgs (name : String) (this : Val) (args : List Val) :
+def worldArgs (name : HostIdentity) (this : Val) (args : List Val) :
     Option (Primitive × List Primitive) := do
   let method ← worldFunction name
   let this ←
@@ -83,7 +83,7 @@ theorem fromWorld_accepted_iff {s : State W} {result : HostResult} {value : Val}
 
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/
-def hostConstructed (name : String) : Val → M W Val
+def hostConstructed (name : HostIdentity) : Val → M W Val
   | .obj a => pure (.obj a)
   | .host h => pure (.host h)
   | .error kind msg => pure (.error kind msg)
@@ -140,7 +140,7 @@ theorem worldAnswer_return_iff (op : HostInteraction HostResult) {s next : State
 /-- Ask the world to start loading the module at `target`. The request changes only the
 world's private state; the load and its reactions run in later jobs, outside this model. -/
 def requestImport (target : String) : M W Val :=
-  worldAnswer (.call "import()" .undef [.str target]) importAccepted
+  worldAnswer (.call (.embedder "import()") .undef [.str target]) importAccepted
 
 /-! ## The world, stage two: opaque code
 
@@ -169,13 +169,13 @@ def toW (v : Val) : M W WVal :=
         { s with world := { s.world with handed := s.world.handed.push a } }
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
+  | .checkerSymbol _ _ => unknown "checker symbol crosses the host boundary"
   | .undef => pure (.prim .undef)
   | .null => pure (.prim .null)
   | .bool b => pure (.prim (.bool b))
   | .bigint n => pure (.prim (.bigint n))
   | .num n => pure (.prim (.num n))
   | .str x => pure (.prim (.str x))
-  | .checkerSymbol _ _ => unknown "a checker symbol crossed the opaque host boundary"
   | .symbol (.wellKnown sym) => unknown s!"{sym.description} crosses the opaque host boundary"
   | .symbol (.fresh _) => unknown "a fresh symbol crosses the opaque host boundary"
   | .symbol (.registered _) => unknown "a registered symbol crosses the opaque host boundary"
@@ -190,6 +190,11 @@ def fromW : WVal → M W Val
     | none => .unknown (.model "the world names an object it was not handed") s
   | .error kind msg => pure (.error kind msg)
   | .host name => pure (.host name)
+
+/-- Crossing the world boundary preserves the whole identity, including its kind.
+Neither direction reparses a display name or allocates a heap handle. -/
+theorem host_roundtrip (s : State W) (id : HostIdentity) :
+    (do fromW (← toW (.host id))) s = .ok (.host id) s := rfl
 
 /-- Direct observations grant no access to heap objects. Only a represented
 property value can consult the table of previously handed objects. -/
@@ -224,13 +229,13 @@ theorem readHostRef_success_has_reply {ref : HostRef} {s : State W} {value : Val
 
 /-- A world observation for `key in host`, available only for explicitly classified identities.
 `in` tests presence through the prototype chain without reading a property value. -/
-def observeHostIn (name key : String) : M W Val :=
+def observeHostIn (name : HostIdentity) (key : String) : M W Val :=
   worldAnswer (.has name key) fun present => pure (.bool present)
 
-def writeHostProperty (owner key : String) (value : HostWrite) : M W Val :=
+def writeHostProperty (owner : HostIdentity) (key : String) (value : HostWrite) : M W Val :=
   worldAnswer (.write owner key value) fromWorld
 
-def setHostProperty (owner key : String) (value : Val) : M W Unit := do
+def setHostProperty (owner : HostIdentity) (key : String) (value : Val) : M W Unit := do
   match value with
   | .obj addr =>
     let callable := (← getNonProxyObj addr).code.isSome

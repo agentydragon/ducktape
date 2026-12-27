@@ -9,10 +9,10 @@ open CoreJS
 private def call : Call World.probe := Machine.call 30
 
 private def newArray : List Val → M World.probe Val :=
-  Machine.construct 30 (.host "%Array%") (.host "%Array%")
+  Machine.construct 30 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»))
 
 private def constructWeakMap (args : List Val) : M World.probe Val :=
-  Machine.construct 30 (.host "%WeakMap%") (.host "%WeakMap%") args
+  Machine.construct 30 (.host (.intrinsic .«%WeakMap%»)) (.host (.intrinsic .«%WeakMap%»)) args
 
 private def scenario : M World.probe (List Bool) := do
   let empty ← newArray []
@@ -24,7 +24,7 @@ private def scenario : M World.probe (List Bool) := do
   let protoOf (v : Val) := prim call .getPrototypeOf [v]
   return [fromArray != noArgument, (← protoOf fromArray) == prototype,
     (← protoOf nullArgument) == prototype, (← protoOf undefArgument) == prototype,
-    (← getProp call prototype (.str "constructor")) == .host "%WeakMap%"]
+    (← getProp call prototype (.str "constructor")) == .host (.intrinsic .«%WeakMap%»)]
 
 def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }

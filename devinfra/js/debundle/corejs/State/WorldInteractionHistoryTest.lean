@@ -16,23 +16,23 @@ inductive Interaction where
   step := fun _ _ _ history => (.ret .undef, history)
   hostRef := fun ref history =>
     match ref with
-    | .property "window" "innerWidth" =>
+    | .property (.embedder "window") "innerWidth" =>
       let value := HostValue.number 0x3ff0000000000000
       some (value, history ++ [.reply ref value])
-    | .property "window" "innerHeight" =>
+    | .property (.embedder "window") "innerHeight" =>
       let value := HostValue.number 0x4000000000000000
       some (value, history ++ [.reply ref value])
     | _ => none
   talk := fun _ history => (.unknown "unexpected opaque call", history)
 
 @[expose] def interactionStmts : List Stmt :=
-  [.expr (.get (.host "window") (.str "innerWidth")),
-    .expr (.get (.host "window") (.str "innerHeight")),
+  [.expr (.get (.host (.embedder "window")) (.str "innerWidth")),
+    .expr (.get (.host (.embedder "window")) (.str "innerHeight")),
     .throw (.str "after window reads")]
 
 @[expose] def expectedHistory : List Interaction :=
-  [.reply (.property "window" "innerWidth") (.number 0x3ff0000000000000),
-    .reply (.property "window" "innerHeight") (.number 0x4000000000000000)]
+  [.reply (.property (.embedder "window") "innerWidth") (.number 0x3ff0000000000000),
+    .reply (.property (.embedder "window") "innerHeight") (.number 0x4000000000000000)]
 
 /-- The machine retains both ordered stateful property replies when the
 following statement throws, constraining more than the final thrown value. -/

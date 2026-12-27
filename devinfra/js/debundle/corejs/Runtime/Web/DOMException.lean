@@ -8,8 +8,8 @@ public import CoreJS.Value.ObjectModel
 
 namespace CoreJS
 
-@[match_pattern] abbrev DOMException.identity : String := "DOMException"
-@[match_pattern] abbrev DOMException.prototypeHandle : String := "DOMException.prototype"
+@[match_pattern] abbrev DOMException.identity : HostIdentity := .embedder "DOMException"
+@[match_pattern] abbrev DOMException.prototypeHandle : HostIdentity := .embedder "DOMException.prototype"
 
 /-- Accessor keys and the corresponding native getter identities. -/
 def DOMException.getters : List (String × String) :=
@@ -27,7 +27,7 @@ def domExceptionConstants : List (PropertyKey × Property) :=
 
 def domExceptionPrototypeFor (errorPrototype : Addr) (domExceptionConstructor : Val) : Obj :=
   let getters := DOMException.getters.map fun (key, identity) =>
-    (PropertyKey.str key, Property.accessor (.host identity) .undef true true)
+    (PropertyKey.str key, Property.accessor (.host (.embedder identity)) .undef true true)
   { proto := some errorPrototype,
     props := getters ++ domExceptionConstants ++
       [(PropertyKey.str "constructor", .data domExceptionConstructor true false true),

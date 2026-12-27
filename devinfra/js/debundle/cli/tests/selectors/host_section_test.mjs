@@ -188,6 +188,23 @@ test("a refusal names the lines that would let the checker follow the statement"
   }
 });
 
+test("a schedule probe follows promised reads up to the first unanswered one", () => {
+  const source = "const before = 1; const it = [Object, mystery]; export { before, it };";
+  for (const [host, name] of [
+    [{}, "Object"],
+    [{ builtins: ["ecmascript"] }, "mystery"],
+  ]) {
+    const { refusal } = certifyEquivalence(selectorCase(source, "it", { host }).args, 1);
+    const failure = refusal.scheduleFailure;
+    assert.equal(failure.why, "memory");
+    assert.deepEqual(failure.candidate.probe, {
+      hostPromises: !!host.builtins,
+      reason: `unsupported host reference ${name}`,
+    });
+    assert.equal(failure.missingHostLines, undefined);
+  }
+});
+
 test("a stopped reference run names the line that answers its last read", () => {
   for (const [statement, given, missing] of [
     ["const it = Object.prototype.isPrototypeOf;", {}, { builtins: ["ecmascript"] }],

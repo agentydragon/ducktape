@@ -2,10 +2,10 @@ module
 
 public import Checker.Graph.Identity
 public import Checker.Graph.Module
+public import CoreJS.Modules.HostModule
 public import CoreJS.Modules.LinkedInput
 public import CoreJS.Opaque.StandIn
 public import ESTree.StandInSummary
-public import NativeJS.Input
 
 @[expose] public section
 
@@ -59,26 +59,14 @@ def GraphInput.pushAll (input : GraphInput) (files : Array GraphModule) : Except
     (tasks.push (file, Task.spawn fun _ => settings.decode base file), base.advance file.nodes.size)
   lowering.foldlM (init := input) fun input (file, decoded) => return input.add file (← decoded.get)
 
-/-- JavaScript standing for the host module `name`, which has no source here. Its loop is one opaque unit that declares a
-cell for each of the `exports` the graph imports and one for its namespace. The world runs that unit where the module
-would evaluate, and any later unknown code can write the cells, as a host can through `syncBuiltinESMExports`. -/
-def hostModuleSource (specifier : String) (exports : List String) : String :=
-  let quote (s : String) := (Lean.Json.str s).compress
-  let cells := (exports.filter (· != ModuleInput.namespaceExport)).zipIdx
-  s!"do \{ var \{ {String.join (cells.map fun (x, i) => s!"{quote x}: export{i}, ")}namespace } = hostModule({quote specifier}); } while (false);\n" ++
-    s!"export \{ {String.join (cells.map fun (x, i) => s!"export{i} as {quote x}, ")}namespace as {quote ModuleInput.namespaceExport} };\n"
-
-/-- Add a host module after every file that imports from it. -/
+/-- Once every importer is known, add one world operation for the host
+module. Its graph rows have no JavaScript, imports or template sites. -/
 def GraphInput.pushHostModule (input : GraphInput) (name : String) : Except String GraphInput := do
-  let some specifier := ModuleInput.hostSpecifier? name | throw s!"{name} does not name a host module"
   let requested := input.files.toList.flatMap fun (_, original, _) =>
     (original.imports.filter (·.source == name)).flatMap (·.names.map Prod.fst)
-  let parsed ← NativeJS.resolveSource (hostModuleSource specifier requested.eraseDups)
-  let next ← input.push (← GraphModule.fromAST name parsed.program (some []))
-  let some (_, original, _) := next.files.back? | throw s!"{name}: missing host module"
-  unless original.body matches [(_, .opaque _ _ [] [] .world)] do
-    throw s!"{name}: a host module must stay unknown code"
-  return next
+  let original ← HostModule.build name input.nextUnit.toNat requested
+  let file ← GraphModule.fromAST name (HostModule.descriptor name original.exports) (some [])
+  return input.add file (original, [])
 
 /-- An untouched module has either a single opaque placeholder or the actual source
 nodes when its imported field helper and captured member lower selectively. -/

@@ -29,7 +29,7 @@ private def check (key : String) : IO Unit := do
   let .throw .undef _ := run [before, set, cached, observe]
     | throw (IO.userError "the saved value followed a later write")
   let other := HostPremises.windowStartup.specialize Startup.world
-  let .unknown (.unansweredHostRef (.property "window" missing)) _ :=
+  let .unknown (.unansweredHostRef (.property (.embedder "window") missing)) _ :=
     Machine.runProgram other [] 64 (.single [fresh, observe])
     | throw (IO.userError "an unanswered property was treated as a value")
   unless missing == key do throw (IO.userError "wrong missing property")

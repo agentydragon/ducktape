@@ -72,12 +72,12 @@ intrinsic construction/stack access have new behavior. -/
         return (.unknown "unsupported Error new target or second capture", s)
       return ask (.prim .getOwnPropertyDescriptor [s.ctor, key "stackTraceLimit"]) .limitDescriptor s
     | .host fn this [] false =>
-      if fn == getStack then
+      if fn == .embedder getStack then
         if (handle? this).isNone || (s.receiver.bind handle?) != handle? this then return (.unknown "borrowed stack getter", s)
         if let some cached := s.cache then return (.done cached, s)
         return ask (.has (key "prepareStackTrace") s.ctor) .formatter s
     | .host fn this [v] false =>
-      if fn == setStack && (handle? this).isSome && (s.receiver.bind handle?) == handle? this then return (.done (.prim .undef), {s with cache := some v})
+      if fn == .embedder setStack && (handle? this).isSome && (s.receiver.bind handle?) == handle? this then return (.done (.prim .undef), {s with cache := some v})
     | _ => pure ()
     return fallback ()
   let base := page origin {}
@@ -95,9 +95,9 @@ intrinsic construction/stack access have new behavior. -/
     globalTypeof := fun n => liftOpt (base.globalTypeof n)
     hostIn := fun o k => liftOpt (base.hostIn o k)
     hostGetValue := fun o k s =>
-      if o == "window" && k == slot then some (s.slot, s) else liftOpt (base.hostGetValue o k) s
+      if o == .embedder "window" && k == slot then some (s.slot, s) else liftOpt (base.hostGetValue o k) s
     hostSet := fun o k v s =>
-      if o == "window" && k == slot then some (.ret .undef, {s with slot := v.value})
+      if o == .embedder "window" && k == slot then some (.ret .undef, {s with slot := v.value})
       else liftOpt (base.hostSet o k v) s
     talk := fun msg s => talk msg s fun _ => liftPage (base.talk msg) s }
 
@@ -107,7 +107,7 @@ public def prepare {origin slot location} : M (world origin slot location) Unit 
   let ctor ← toW (.obj chromiumErrorConstructor)
   let proto ← toW (.obj chromiumErrorProto)
   let accessor (identity : String) (arity : Float) : Obj :=
-    { proto := some functionProto, code := some (.host identity), props := [
+    { proto := some functionProto, code := some (.host (.embedder identity)), props := [
       ("length", .data (.num arity) false false true), ("name", .data (.str "") false false true)] }
   let getter ← alloc (accessor "get Error instance.stack" 0)
   let setter ← alloc (accessor "set Error instance.stack" 1)

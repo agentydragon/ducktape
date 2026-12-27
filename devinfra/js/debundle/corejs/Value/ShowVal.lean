@@ -20,9 +20,10 @@ def showVal : Val → String
   | .symbol (.wellKnown sym) => sym.description
   | .symbol (.fresh a) => showSymbol a
   | .symbol (.registered key) => s!"Symbol.for({key.quote})"
-  | .checkerSymbol step a => s!"checker-symbol@{step}.{a.region}.{a.index}"
   | .obj a => s!"@{a.region}.{a.index}"
   | .error kind msg => s!"error {reprStr kind} {msg}"
+  | .checkerSymbol step a => s!"checker-symbol@{step}.{a.region}.{a.index}"
+  | .host (.intrinsic id) => s!"intrinsic {id.handle}"
   | .host name => s!"host {name}"
 
 end CoreJS

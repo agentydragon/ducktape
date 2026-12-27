@@ -33,34 +33,29 @@ inductive Pending where
 
 abbrev Next := Request × Option Pending × State
 
-private def identityPrefix := "CoreJS.boundFunction."
-
-private def identity (index : Nat) : String := identityPrefix ++ toString index
-
-private def index? (name : String) : Option Nat := do
-  let index ← (← name.dropPrefix? identityPrefix).toString.toNat?
-  guard (name == identity index)
-  return index
+private def index? : HostIdentity → Option Nat
+  | .boundFunction index => some index
+  | _ => none
 
 /-- The evaluator's state-independent classifiers recognize this private
 namespace. Call and property observations also check the allocated index. -/
-def isIdentity (name : String) : Bool := (index? name).isSome
+def isIdentity (name : HostIdentity) : Bool := (index? name).isSome
 
-private def find? (state : State) (name : String) : Option Entry :=
+private def find? (state : State) (name : HostIdentity) : Option Entry :=
   index? name >>= fun index => state.entries[index]?
 
 /-- The allocated identities that a world may retain. -/
-def identities (state : State) : List String :=
-  (List.range state.entries.size).map identity
+def identities (state : State) : List HostIdentity :=
+  (List.range state.entries.size).map HostIdentity.boundFunction
 
-def read (state : State) (owner key : String) : Option WVal := do
+def read (state : State) (owner : HostIdentity) (key : String) : Option WVal := do
   let bound ← find? state owner
   match key with
   | "name" => return .prim (.str bound.name)
   | "length" => return .prim (.num (Float.ofNat bound.length))
   | _ => none
 
-def call? (state : State) (name : String) (args : List WVal) : Option Request := do
+def call? (state : State) (name : HostIdentity) (args : List WVal) : Option Request := do
   let bound ← find? state name
   return .call bound.target bound.thisArg (bound.prefixArgs ++ args)
 
@@ -102,7 +97,7 @@ def resume (state : State) (pending : Pending) (reply : Told) : Next :=
     | none => (.unknown "Function.prototype.bind target has unsupported length metadata", none, state)
   | .targetName call length, .value name =>
     let entry : Entry := {toCall := call, name := boundName name, length}
-    (.done (.host (identity state.entries.size)), none, {entries := state.entries.push entry})
+    (.done (.host (.boundFunction state.entries.size)), none, {entries := state.entries.push entry})
   | _, _ => (.unknown "unexpected Function.prototype.bind observation", none, state)
 
 end CoreJS.BoundFunctions

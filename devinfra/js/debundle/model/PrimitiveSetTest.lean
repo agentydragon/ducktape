@@ -18,11 +18,11 @@ example (env : Env) (s : State w) :
 -- Await suspends before either the later argument or the constructor runs.
 -- Both frames are needed to resume this exact expression.
 example (env : Env) (s : State w) (later : Expr) :
-    Machine.run 20 (.args env [.prim .awaitValue [.str "x"], later], [.newArgs (.host "%Set%")]) s =
-      .ok (.paused (.str "x") [.argHead env false [later], .newArgs (.host "%Set%")]) s := by rfl
+    Machine.run 20 (.args env [.prim .awaitValue [.str "x"], later], [.newArgs (.host (.intrinsic .«%Set%»))]) s =
+      .ok (.paused (.str "x") [.argHead env false [later], .newArgs (.host (.intrinsic .«%Set%»))]) s := by rfl
 
 private def newSet (args : List Val) : M World.probe Val :=
-  Machine.construct 30 (.host "%Set%") (.host "%Set%") args
+  Machine.construct 30 (.host (.intrinsic .«%Set%»)) (.host (.intrinsic .«%Set%»)) args
 
 private def has (set key : Val) : M World.probe Bool := do
   let method ← getProp (Machine.call 30) set (.str "has")
@@ -32,13 +32,13 @@ private def size (set : Val) (expected : Nat) : M World.probe Bool := do
   return (← getProp (Machine.call 30) set (.str "size")) == .num (Float.ofNat expected)
 
 private def scenario : M World.probe (List Bool) := do
-  let input ← Machine.construct 30 (.host "%Array%") (.host "%Array%")
+  let input ← Machine.construct 30 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»))
     [.str "iframe", .str "embeddable", .str "image"]
   let editor ← newSet [input]
   setProp (Machine.call 30) input (.str "0") (.str "changed")
   let nan := Val.num (0.0 / 0.0)
   let negativeZero := Val.num (Float.ofBits 0x8000000000000000)
-  let items ← Machine.construct 30 (.host "%Array%") (.host "%Array%")
+  let items ← Machine.construct 30 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»))
     [nan, nan, negativeZero, .num 0, .bool false,
     .str "0", .undef, .null]
   let mixed ← newSet [items]
@@ -82,7 +82,7 @@ private def scenario : M World.probe (List Bool) := do
     ← has letters (unit 0xdc00), !(← has letters (unit 0xd83d)), !(← has letters (unit 0xde00)),
     editor != empty,
     (← prim (Machine.call 30) .getPrototypeOf [editor]) == prototype,
-    (← getProp (Machine.call 30) prototype (.str "constructor")) == .host "%Set%",
+    (← getProp (Machine.call 30) prototype (.str "constructor")) == .host (.intrinsic .«%Set%»),
     ← size editor 3, ← has editor (.str "iframe"), ← has editor (.str "image"),
     !(← has editor (.str "changed")), ← size mixed 6, ← has mixed nan, ← has mixed negativeZero,
     ← has mixed (.num 0), ← has mixed (.bool false), ← has mixed (.str "0"),
@@ -101,14 +101,14 @@ private def traversalWorld : World where
   init := []
   step := fun _ _ _ s => (.unknown "unexpected primitive host call", s)
   talk := fun
-    | .host "%Set.prototype.forEach%" receiver args false, s => setStep s (SetMethods.start receiver args)
-    | .host "%Set.prototype.add%" (.handle _) [.host "opaque key"] false, s =>
+    | .host (.intrinsic .«%Set.prototype.forEach%») receiver args false, s => setStep s (SetMethods.start receiver args)
+    | .host (.intrinsic .«%Set.prototype.add%») (.handle _) [.host (.embedder "opaque key")] false, s =>
       (.unknown "the world received an opaque Set.add key", s)
     | .host name _ _ false, s => (.unknown s!"host function {name} is called", s)
     | result, pending :: rest => setStep rest (SetMethods.resume pending result)
     | _, [] => (.unknown "unexpected host result", [])
 
-private def setExpr (args : List Expr) : Expr := .new (.host "%Set%") args
+private def setExpr (args : List Expr) : Expr := .new (.host (.intrinsic .«%Set%»)) args
 
 private def add (receiver value : Expr) : Expr := .callMethod receiver (.str "add") [value]
 
@@ -168,9 +168,9 @@ private def checkTraversalBoundaries : IO Unit := do
     | _ => throw (IO.userError "Set.forEach accepted an incompatible receiver or callback")
   let deleting := Expr.func (.mk (.fixed "remove") .normal false ["item", "duplicate", "set"]
     [.expr (.callMethod (.var "set") (.str "delete") [.var "item"])])
-  let unsupported := [(add empty (.host "opaque key"), UnknownReason.world "the world received an opaque Set.add key"),
+  let unsupported := [(add empty (.host (.embedder "opaque key")), UnknownReason.world "the world received an opaque Set.add key"),
     (forEach (setExpr [.arr [.num 1]]) [deleting], .world "host function %Set.prototype.delete% is called"),
-    (forEach empty [.host "opaque callback"], .world "Set.forEach requires a modeled callback")]
+    (forEach empty [.host (.embedder "opaque callback")], .world "Set.forEach requires a modeled callback")]
   for (expr, expected) in unsupported do
     match run expr with
     | .unknown actual _ =>
@@ -185,10 +185,10 @@ def main : IO Unit := do
   | _ => throw (IO.userError "Set scenario did not complete")
   let replacedAdd : M World.probe Val := do
     discard (deleteProp (.obj (collectionProto .set)) (.str "add"))
-    let array ← Machine.construct 30 (.host "%Array%") (.host "%Array%") [.str "a", .str "b"]
+    let array ← Machine.construct 30 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»)) [.str "a", .str "b"]
     newSet [array]
   let replacedIterator : M World.probe Val := do
-    let array ← Machine.construct 30 (.host "%Array%") (.host "%Array%") [.str "a", .str "b"]
+    let array ← Machine.construct 30 (.host (.intrinsic .«%Array%»)) (.host (.intrinsic .«%Array%»)) [.str "a", .str "b"]
     setProp (Machine.call 30) array (.symbol (.wellKnown .iterator)) .undef
     newSet [array]
   match replacedAdd state, replacedIterator state with
@@ -198,7 +198,7 @@ def main : IO Unit := do
   -- Neither the constructor nor its refusal touches an object that existed before.
   let runKept (s : State World.probe) (guardFails : Bool) : IO Unit := do
     let config : Machine.Config :=
-      (.args ⟨[], .undef, none⟩ [.arr [.str "a"]], [.newArgs (.host "%Set%")])
+      (.args ⟨[], .undef, none⟩ [.arr [.str "a"]], [.newArgs (.host (.intrinsic .«%Set%»))])
     let slots (o : Obj) := (o.proto, o.props, o.kind, o.extensible)
     let kept (t : State World.probe) := s.heap.size == t.heap.size &&
       (List.range s.heap.size).all fun r =>

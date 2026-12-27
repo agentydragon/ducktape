@@ -33,7 +33,7 @@ inductive HostPromise where
   | importMetaAbsoluteRequire
   /-- Reading the global binding `name` returns the host value `identity` and has
   no observable effects throughout initialization. -/
-  | unreplacedBinding (name identity : String)
+  | unreplacedBinding (name : String) (identity : HostIdentity)
   /-- Named, inspectable rows of stable reference and type observations. -/
   | observations (name : String) (facts : HostPremises)
   deriving DecidableEq
@@ -55,7 +55,7 @@ def Satisfied : HostPromise → World → Prop
   | .observations _ facts, w => facts.Satisfied w
   | .intrinsic d, w => d.Satisfied w
   | .importMetaAbsent key, w => w.StableRead (.importMeta key) .undef
-  | .importMetaAbsoluteRequire, w => w.StableRead (.importMeta "require") (.identity "import.meta.require")
+  | .importMetaAbsoluteRequire, w => w.StableRead (.importMeta "require") (.identity (.embedder "import.meta.require"))
   | .unreplacedBinding name identity, w => w.StableRead (.binding name) (.identity identity)
 
 /-- Evidence is a projection from one table of observations; checker rules
@@ -72,14 +72,14 @@ def observationEvidence (facts : HostPremises) :
   | .observations _ required =>
     if included : facts.covers required then some ⟨fun _ h => h.of_covers included⟩ else none
   | .intrinsic d => do
-    let ⟨binding⟩ ← readEvidence facts (.binding d.binding.name) (.identity d.binding.identity.handle)
+    let ⟨binding⟩ ← readEvidence facts (.binding d.binding.name) (.identity (.intrinsic d.binding.identity))
     if constant : d.constant = false then
-      let ⟨member⟩ ← readEvidence facts (.property d.binding.identity.handle d.property.key) d.property.value
+      let ⟨member⟩ ← readEvidence facts (.property (.intrinsic d.binding.identity) d.property.key) d.property.value
       return ⟨fun w h => ⟨binding w h, fun _ => member w h⟩⟩
     else return ⟨fun w h => ⟨binding w h, fun bad => False.elim (constant bad)⟩⟩
   | .unreplacedBinding n id => readEvidence facts (.binding n) (.identity id)
   | .importMetaAbsent k => readEvidence facts (.importMeta k) .undef
-  | .importMetaAbsoluteRequire => readEvidence facts (.importMeta "require") (.identity "import.meta.require")
+  | .importMetaAbsoluteRequire => readEvidence facts (.importMeta "require") (.identity (.embedder "import.meta.require"))
 
 def methodPromises : List HostPromise :=
   [.intrinsic .objectFreeze, .intrinsic .objectDefineProperty, .intrinsic .objectDefineProperties, .intrinsic .mathMin]
@@ -109,7 +109,7 @@ abbrev Worlds (ps : List HostPromise) (w : World) : Prop :=
 /-- Constructor admission uses only the selected observation tables. A
 standalone named promise or an implied descriptor is not such a table.
 Keep the witness independent of the world until the caller specializes it. -/
-def observedBinding? (ps : List HostPromise) (binding identity : String) :
+def observedBinding? (ps : List HostPromise) (binding : String) (identity : HostIdentity) :
     Option (PLift (∀ w, Worlds ps w → w.StableRead (.binding binding) (.identity identity))) :=
   ps.attach.findSome? fun
     | ⟨.observations _ obs, mem⟩ => do
@@ -182,10 +182,10 @@ def sharedMeta (ps : List HostPromise) : List SharedMeta :=
 def reads : HostPromise → List (HostRef × HostValue)
   | .observations _ facts => facts.refs
   | .intrinsic d =>
-    (.binding d.binding.name, .identity d.binding.identity.handle) ::
-      (if d.constant then [] else [(.property d.binding.identity.handle d.property.key, d.property.value)])
+    (.binding d.binding.name, .identity (.intrinsic d.binding.identity)) ::
+      (if d.constant then [] else [(.property (.intrinsic d.binding.identity) d.property.key, d.property.value)])
   | .importMetaAbsent key => [(.importMeta key, .undef)]
-  | .importMetaAbsoluteRequire => [(.importMeta "require", .identity "import.meta.require")]
+  | .importMetaAbsoluteRequire => [(.importMeta "require", .identity (.embedder "import.meta.require"))]
   | .unreplacedBinding name identity => [(.binding name, .identity identity)]
 
 def omitReads (written : List HostRef) (p : HostPromise) :
@@ -245,18 +245,18 @@ def typeofUndefined (binding : String) : HostPromise :=
 /-- A stable, effect-free property read on the isolated global object.
 This gives no answer for an ambient binding or a presence check. -/
 def globalPropertyUndefined (key : String) : HostPromise :=
-  .observations s!"global_property_undefined:{key}" { refs := [(.property "globalThis" key, .undef)] }
+  .observations s!"global_property_undefined:{key}" { refs := [(.property (.embedder "globalThis") key, .undef)] }
 
 /-- Prevent a stable read from hiding a write to the modeled prototype
 that would introduce an inherited property during startup. -/
 def globalAbsentRootKeys (ps : List HostPromise) : List (PropertyKey × String) :=
   ps.flatMap fun p => p.reads.filterMap fun
-    | (.property "globalThis" key, .undef) => some (.str key, p.id)
+    | (.property (.embedder "globalThis") key, .undef) => some (.str key, p.id)
     | _ => none
 
 /-- An effect-free read of a Window property that evaluates to undefined. -/
 def windowPropertyUndefined (key : String) : HostPromise :=
-  .observations s!"window-property-undefined:{key}" { refs := [(.property "window" key, .undef)] }
+  .observations s!"window-property-undefined:{key}" { refs := [(.property (.embedder "window") key, .undef)] }
 
 /-- `globalPropertyUndefined key`, unless the standard global object has the key. -/
 def absentGlobalProperty (key : String) : Except String HostPromise := do

@@ -15,7 +15,7 @@ inductive WVal where
   | wellKnownSymbol (symbol : WellKnownSymbol)
   | handle (k : Nat)
   | error (kind : ErrorKind) (msg : String)
-  | host (name : String)
+  | host (name : HostIdentity)
 
 /-- The values the evaluator can store on a host object. Only a previously
 handed object can cross by reference. Keep its callability with the handle
@@ -35,7 +35,7 @@ inductive Told where
   | run (code part : Nat) (callee this : WVal) (args : List WVal) (construct : Bool)
   /-- A call (`construct`: a `new`) of the host value `fn` that requires a conversation. What it does is the
   world's, which may make requests about the objects it is handed. -/
-  | host (fn : String) (this : WVal) (args : List WVal) (construct : Bool)
+  | host (fn : HostIdentity) (this : WVal) (args : List WVal) (construct : Bool)
   | value (v : WVal)
   | threw (v : WVal)
   | keys (ks : List String)
@@ -111,7 +111,7 @@ inductive Request where
   chooses its prototype and address. The reply is an ordinary handed handle. -/
   | newError (kind : Option NativeErrorKind) (message : Option JSString)
   /-- A view with the fixed prototype of the observed native constructor. -/
-  | newIntegerView (kind backing : String) (length : Nat) (target : WVal)
+  | newIntegerView (kind : String) (backing : HostIdentity) (length : Nat) (target : WVal)
   /-- A function whose body is part `part` of the code that runs; it keeps the bindings that code was handed. -/
   | newFunction (part : Nat) (name : String) (length : Nat) (constructor : Bool)
   | prim (p : Prim) (args : List WVal)
@@ -127,7 +127,7 @@ inductive HostResult where
 /-- Ambient bindings and properties of opaque host objects are distinct observations. -/
 inductive HostRef where
   | binding (name : String)
-  | property (receiver key : String)
+  | property (receiver : HostIdentity) (key : String)
   /-- `import.meta.<key>`: one observation for every module, so lowering it is
   faithful only under a promise that makes every module's read agree
   (`HostPromise.importMetaAbsent`, `HostPromise.importMetaAbsoluteRequire`). -/
@@ -152,7 +152,7 @@ def TypeofTag.text : TypeofTag → String
 /-- A direct host read can return an opaque identity or the exact bits of a Number.
 Neither result grants a handle to a CoreJS heap object. -/
 inductive HostValue where
-  | identity (name : String)
+  | identity (name : HostIdentity)
   | number (bits : UInt64)
   | undef
   deriving DecidableEq
@@ -166,7 +166,7 @@ def HostValue.val : HostValue → Val
 Handles for the same object share a canonical identity and the same HTMLDDA
 classification. HTML's `document.all` is the HTMLDDA object. -/
 structure HostObjectIdentity where
-  identity : String
+  identity : HostIdentity
   htmlDda : Bool := false
   /-- For an observed ordinary callable linked directly to this realm's
   Function.prototype throughout startup, whether it has an own @@toStringTag
@@ -200,13 +200,13 @@ can reenter through a Request, which names objects only by handed handles.
 A reference read may fall back to a represented property value. A direct
 observation (e.g. typed array metadata) must not use that fallback. -/
 inductive HostInteraction : Type → Type where
-  | call (fn : String) (receiver : Primitive) (args : List Primitive) : HostInteraction HostResult
+  | call (fn : HostIdentity) (receiver : Primitive) (args : List Primitive) : HostInteraction HostResult
   | message (told : Told) : HostInteraction Request
   | read (ref : HostRef) : HostInteraction (HostValue ⊕ WVal)
-  | metadata (backing key : String) : HostInteraction HostValue
+  | metadata (backing : HostIdentity) (key : String) : HostInteraction HostValue
   | bindingType (name : String) (classify : HostValue → Option String) : HostInteraction HostResult
-  | has (owner key : String) : HostInteraction Bool
-  | write (owner key : String) (value : HostWrite) : HostInteraction HostResult
+  | has (owner : HostIdentity) (key : String) : HostInteraction Bool
+  | write (owner : HostIdentity) (key : String) (value : HostWrite) : HostInteraction HostResult
 
 /-- Maximum nested dispatches on each path, and keys per trap result.
 Ordinary prototype walks use the size of the heap instead. -/
@@ -222,20 +222,20 @@ structure World where
   σ : Type
   init : σ
   proxyBudget : ProxyBudget := {}
-  step : (fn : String) → (this : Primitive) → (args : List Primitive) → σ → HostResult × σ
+  step : (fn : HostIdentity) → (this : Primitive) → (args : List Primitive) → σ → HostResult × σ
   /-- An ambient `typeof` observation may fail, throw, or change host state. -/
   globalTypeof : String → σ → Option (HostResult × σ) := fun _ _ => none
   /-- Read a host-owned identity and the resulting state. -/
   hostRef : HostRef → σ → Option (HostValue × σ) := fun _ _ => none
   /-- Classify a host object handle without running JavaScript or changing state.
   Return `none` when the handle's value is unknown or is not a host-owned object. -/
-  hostObject : String → Option HostObjectIdentity := fun _ => none
+  hostObject : HostIdentity → Option HostObjectIdentity := fun _ => none
   /-- Snapshot a previously allocated view's in-bounds integer element.
   This reads private bytes, without invoking JavaScript. Missing storage
   or a mismatch with the heap view must return no answer. -/
   integerElement : IntegerView → Nat → σ → Option Float := fun _ _ _ => none
   /-- Assign a primitive or a handed object to a string property. -/
-  hostSet : String → String → HostWrite → σ → Option (HostResult × σ) := fun _ _ _ _ => none
+  hostSet : HostIdentity → String → HostWrite → σ → Option (HostResult × σ) := fun _ _ _ _ => none
   /-- **Stage two**: opaque code, a conversation. Told what to run, or how its last request ended, the world makes its
   next request. It sees the program's objects only through what it was handed, and its own state. -/
   talk : Told → σ → Request × σ
@@ -247,16 +247,16 @@ structure World where
   absentRootKeys : List (PropertyKey × String) := []
   /-- `typeof` of the host value with this name, if the world says. ECMAScript `typeof` runs no code and an object's
   type never changes, so the answer depends on the value alone; a value whose type would change is another value. -/
-  hostTypeof : String → Option String := fun _ => none
+  hostTypeof : HostIdentity → Option String := fun _ => none
   /-- Identities whose host property presence the world models. A predicate also classifies
   identities allocated during evaluation. -/
-  hostInObject : String → Bool := fun _ => false
+  hostInObject : HostIdentity → Bool := fun _ => false
   /-- The actual `in` result and next private host state for a classified object.
   An absent answer is unknown; it does not mean the property is absent. -/
-  hostIn : String → String → σ → Option (Bool × σ) := fun _ _ _ => none
+  hostIn : HostIdentity → String → σ → Option (Bool × σ) := fun _ _ _ => none
   /-- Observe a host property that may contain a handed object. Used when the
   ordinary ambient-reference observation has no answer. -/
-  hostGetValue : String → String → σ → Option (WVal × σ) := fun _ _ _ => none
+  hostGetValue : HostIdentity → String → σ → Option (WVal × σ) := fun _ _ _ => none
   /-- `%Error%` and `DOMException` observations name the constructors of
   the same realm, with the initial own properties and prototype links of
   the selected Error snapshot. Those objects use the CoreJS

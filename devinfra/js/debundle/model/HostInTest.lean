@@ -7,8 +7,9 @@ public section
 
 open CoreJS
 
-private def isWindowIdentity (name : String) : Bool :=
-  name == "window" || name.startsWith "window:"
+private def isWindowIdentity : HostIdentity → Bool
+  | .embedder name => name == "window" || name.startsWith "window:"
+  | _ => false
 
 private def observed : World :=
   { World.probe with
@@ -21,7 +22,7 @@ private def observed : World :=
 
 private def getter : Obj :=
   { proto := none,
-    props := [(.str "getter", .accessor (.host "throws if read") .undef true true)] }
+    props := [(.str "getter", .accessor (.host (.embedder "throws if read")) .undef true true)] }
 
 private def showResult (m : M observed Val) : String :=
   match m (initialState observed 1 []) with
@@ -42,14 +43,14 @@ private def accessor : M observed Val := do
 
 def main : IO Unit := do
   let checks :=
-    [hasProp (.str "top") (.host "window"),
-      hasProp (.str "showOpenFilePicker") (.host "window"),
-      hasProp (.str "ResizeObserver") (.host "window"),
+    [hasProp (.str "top") (.host (.embedder "window")),
+      hasProp (.str "showOpenFilePicker") (.host (.embedder "window")),
+      hasProp (.str "ResizeObserver") (.host (.embedder "window")),
       inherited, accessor,
-      hasProp (.str "top") (.host "window:element:7"),
-      hasProp (.str "unrelated") (.host "window"),
-      hasProp (.str "top") (.host "other"),
-      hasProp (.host "key with side effects") (.num 3)]
+      hasProp (.str "top") (.host (.embedder "window:element:7")),
+      hasProp (.str "unrelated") (.host (.embedder "window")),
+      hasProp (.str "top") (.host (.embedder "other")),
+      hasProp (.host (.embedder "key with side effects")) (.num 3)]
   IO.println (String.intercalate "\n" (checks.map showResult))
 
 end

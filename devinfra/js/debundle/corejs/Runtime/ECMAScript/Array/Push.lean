@@ -31,7 +31,7 @@ structure Pending where
 abbrev Next := Request × Option Pending
 
 /-- Start the modeled `Array.prototype.push` path. -/
-def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
+def start (fn : HostIdentity) (array : WVal) (args : List WVal) : Option Next := do
   if fn != IntrinsicName.arrayPrototypePush then none
   return (.call (.host Array.isArrayHandle) (.prim .undef) [array],
     some ⟨{ array, remaining := args }, .brand⟩)

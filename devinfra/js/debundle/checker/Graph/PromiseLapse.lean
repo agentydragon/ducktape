@@ -18,7 +18,8 @@ open CoreJS CoreJS.LinkedBehavior Footprint
 
 /-- The text of a global, a variable or a member of either. -/
 private def path? : Expr → Option String
-  | .host name | .prim (.globalRef name) _ => some name
+  | .host name => some (toString name)
+  | .prim (.globalRef name) _ => some name
   | .var x => some x
   | .get base (.str key) => do return s!"{← path? base}.{← key.toString?}"
   | _ => none

@@ -35,7 +35,7 @@ private def checkFailure {α : Type} (name : String) (run : M realm α) : IO Uni
       | throw <| IO.userError s!"{name}: rethrow crossed an unobserved {key}"
 
 def main : IO Unit := do
-  let key := Val.host "opaque"
+  let key := Val.host (.embedder "opaque")
   checkFailure "descriptor" (toDesc noCall .null)
   checkFailure "defineProperties" (definePropertiesKeys .undef)
   checkFailure "descriptor read" (getOwnPropertyDescriptor .null key)

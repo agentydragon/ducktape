@@ -39,7 +39,7 @@ inductive Pending where
 abbrev Next := Request × Option Pending
 
 /-- Start the modeled `Array.prototype.concat` path. -/
-def start (fn : String) (receiver : WVal) (args : List WVal) : Option Next := do
+def start (fn : HostIdentity) (receiver : WVal) (args : List WVal) : Option Next := do
   if fn != IntrinsicName.arrayPrototypeConcat then none
   let concat : Concat := { remaining := receiver :: args }
   return (.call (.host Array.isArrayHandle) (.prim .undef) [receiver],

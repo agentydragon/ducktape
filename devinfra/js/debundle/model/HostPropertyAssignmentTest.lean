@@ -17,20 +17,20 @@ private def host : World where
   step := fun _ _ _ s => (.unknown "unexpected host function", s)
   talk := fun _ s => (.unknown "unexpected opaque code", s)
   hostRef := fun
-    | .binding "container", s => some (.identity "container", s)
-    | .property "container" "reserved", s => some (.undef, s)
+    | .binding "container", s => some (.identity (.embedder "container"), s)
+    | .property (.embedder "container") "reserved", s => some (.undef, s)
     | _, _ => none
   hostSet := fun
-    | "container", "ready", .prim (.bool ready), s => some (.ret .undef, {s with ready})
-    | "container", "content", .handle _ true, s => some (.error .type "expected an ordinary object", s)
-    | "container", "content", .handle handle false, s =>
+    | .embedder "container", "ready", .prim (.bool ready), s => some (.ret .undef, {s with ready})
+    | .embedder "container", "content", .handle _ true, s => some (.error .type "expected an ordinary object", s)
+    | .embedder "container", "content", .handle handle false, s =>
       some (.ret (.bool false), {s with content := some handle})
     | _, _, _, _ => none
   hostGetValue := fun
-    | "container", "content", s => some ((s.content.map WVal.handle).getD (.prim .undef), s)
-    | "container", "ready", s => some (.prim (.bool s.ready), s)
-    | "container", "reserved", s => some (.prim (.bool true), s)
-    | "container", "badHandle", s => some (.handle 0, s)
+    | .embedder "container", "content", s => some ((s.content.map WVal.handle).getD (.prim .undef), s)
+    | .embedder "container", "ready", s => some (.prim (.bool s.ready), s)
+    | .embedder "container", "reserved", s => some (.prim (.bool true), s)
+    | .embedder "container", "badHandle", s => some (.handle 0, s)
     | _, _, _ => none
 
 private def randomWorld (available : Bool) (reply : HostResult) : World where
@@ -93,7 +93,7 @@ private def checkStops : IO Unit := do
       throw (IO.userError "a declined write changed the host slot")
   | _ => throw (IO.userError "an unmodeled object write was accepted")
   match run (get "unmodeled") with
-  | .unknown (.unansweredHostRef (.property "container" "unmodeled")) _ => pure ()
+  | .unknown (.unansweredHostRef (.property (.embedder "container") "unmodeled")) _ => pure ()
   | _ => throw (IO.userError "an unmodeled read was accepted")
   match run (get "badHandle") with
   | .unknown (.model "the world names an object it was not handed") _ => pure ()
@@ -113,9 +113,9 @@ private def checkReplyRoutes : IO Unit := do
     unless (show List HostRef from state.world.state).isEmpty do
       throw (IO.userError "a property fallback answered a binding read")
   | _ => throw (IO.userError "a property fallback was accepted for a binding read")
-  match readObservedRef (.property "ambient" "value") initial with
+  match readObservedRef (.property (.embedder "ambient") "value") initial with
   | .ok .undef state =>
-    unless (show List HostRef from state.world.state) == [.property "ambient" "value"] do
+    unless (show List HostRef from state.world.state) == [.property (.embedder "ambient") "value"] do
       throw (IO.userError "a legal property fallback lost its state update")
   | _ => throw (IO.userError "a legal property fallback was not accepted")
 
