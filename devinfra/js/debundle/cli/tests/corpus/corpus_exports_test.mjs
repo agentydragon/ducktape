@@ -32,7 +32,7 @@ test("refuse a split that initializes the counter before the default snapshot", 
 });
 
 test("an exported writer's mutation survives its throw in the fixed split", async () => {
-  const { out, verdict } = runSpec("exports_live_throw");
+  const { entry, out, verdict } = runSpec("exports_live_throw");
   assert.equal(verdict.status, "accepted");
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   const counter = verdict.modules.find((name) => name.endsWith("/counter.mjs"));
@@ -60,7 +60,7 @@ test("an exported writer's mutation survives its throw in the fixed split", asyn
     return trace;
   }
 
-  const original = await observe(source);
+  const original = await observe(entry);
   assert.deepEqual(original, [
     [0, 0, 0, 0],
     [2, 2, 2, 0],

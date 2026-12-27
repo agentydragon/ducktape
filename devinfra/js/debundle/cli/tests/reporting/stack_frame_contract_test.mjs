@@ -28,9 +28,9 @@ writeFileSync(
 );
 const verdict = debundle([
   "--frame-map",
+  "--renames=on",
   "--spec-config",
   config,
-  "--renames=on",
   "--modules-root",
   modules,
   "--chunk",

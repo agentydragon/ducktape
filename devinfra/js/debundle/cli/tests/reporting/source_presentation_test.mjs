@@ -44,7 +44,7 @@ host: { builtins: [ecmascript] }
 `
   );
   const verdict = debundle(
-    ["--spec-config", config, "--renames=on", "--modules-root", modules, "--chunk", "main=entry.mjs", entry, out],
+    ["--renames=on", "--spec-config", config, "--modules-root", modules, "--chunk", "main=entry.mjs", entry, out],
     suffix ? 1 : 0
   );
   assert.equal(verdict.mode, "certified_startup");

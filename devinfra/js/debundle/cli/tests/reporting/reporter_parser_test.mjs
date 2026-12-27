@@ -71,9 +71,9 @@ for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries(
   const out = path.join(root, "out-" + round);
   const report = debundle([
     "--frame-map",
+    "--renames=on",
     "--spec-config",
     config,
-    "--renames=on",
     "--modules-root",
     modules,
     "--chunk",
