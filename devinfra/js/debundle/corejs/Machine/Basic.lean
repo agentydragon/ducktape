@@ -251,7 +251,7 @@ def enter (h : Hooks W) : Control → M W Next
       give (.flow .normal)
     | .opaque code decls funs free (.closures fns) => do
       if decls.length != fns.length then
-        unknown "model: an opaque statement has as many functions as declarations"
+        unknown "model: opaque function count differs from declaration count"
       else
         initClosures code (opaqueCells env decls funs free) env decls fns (funs.length + 1)
         give (.flow .normal)

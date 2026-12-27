@@ -138,7 +138,7 @@ def Replay.next (st : Replay) : Request × Replay :=
 def Replay.told (told : Told) (st : Replay) : Request × Replay :=
   match told, st.talks with
   | .run code part callee this args _, talks =>
-    match st.scripts.lookup ⟨code, part⟩ with
+    match st.scripts.lookup { code, part } with
     | none => (.unknown s!"world: no script for part {part} of opaque code {code}", st)
     | some script =>
       Replay.next
@@ -377,7 +377,7 @@ def scripts (j : Json) : Except String Scripts :=
   match j.getObjVal? "scripts" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun s => do
-        pure (⟨← s.getObjValAs? Nat "code", ← s.getObjValAs? Nat "part"⟩, ← script s)
+        pure ({ code := ← s.getObjValAs? Nat "code", part := ← s.getObjValAs? Nat "part" }, ← script s)
   | .error _ => pure []
 
 /-- `"hostScripts": [{"fn", "steps": [request, …]}, …]`: what the world does for each call of a host value that the
