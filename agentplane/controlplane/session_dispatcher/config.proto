@@ -7,6 +7,7 @@ package agentplane.session_dispatcher;
 import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/postgres/background/runner.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -142,6 +143,7 @@ message Settings {
   CentralSampler central_sampler = 23;
   // Enable only after all Session replicas honor pending handoffs.
   HandoffHistory handoff_history = 24;
+  agentplane.postgres.background.Runner background_migrations = 36 [(buf.validate.field).required = true];
 
   // Retired; a file still carrying them gets the unknown-key warning. The database URL comes from its Secret.
   reserved resolve_workloads_via_policy_service, dispatcher_database_url, delegation;
