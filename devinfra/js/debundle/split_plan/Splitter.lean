@@ -60,11 +60,6 @@ def ModuleAssignment.picked (S : ModuleAssignment) (unitCount : Nat) : List (Mod
   S.modules.map fun (m, ids) =>
     (m, ((ids.filter (· < unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
 
-/-- The authored priority, or the first assigned statement when no priority is given. -/
-def ModuleAssignment.rank (S : ModuleAssignment) (B : UnitSummaries) (m : ModName) : Nat :=
-  if !S.order.isEmpty then S.order.idxOf m
-  else ((S.picked B.length).find? (·.1 == m)).map (fun e => e.2.headD 0) |>.getD 0
-
 /-- Attach glue exports using the same summary array as import planning. -/
 def attachExports (arr : Array UnitSummary) (imported : Std.TreeMap ModName (List Name))
     (base : List PlannedModule) : List PlannedModule :=
@@ -103,7 +98,8 @@ def addOrphanImports (plan : ModulePlan) (rank : ModName → Nat) : ModulePlan :
       else md }
 
 /-- Derive name imports and export glue for a placement. -/
-def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name)) :
+private def buildPlan (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name))
+    (complete : ModulePlan → (ModName → Nat) → ModulePlan) :
     ModulePlan :=
   let arr := B.toArray
   let decl := B.declIdx
@@ -116,7 +112,7 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports :
       (fun acc e => e.2.foldl (fun acc i => if acc.contains i then acc else acc.insert i e.1) acc) ∅
   let owner (u : Name) : Option Nat := (decl[u]?).bind (·.head?)
   let ordered := !S.order.isEmpty
-  let rank := S.rank B
+  let rank (m : ModName) : Nat := if ordered then S.order.idxOf m else (stmtsOf.getD m []).headD 0
   let publicBindings (m : ModName) := if m == S.entry then entryExports else []
   -- what `m` imports for the names it mentions: one entry per module that holds one, by rank
   let named (m : ModName) : List (ModName × List Name) :=
@@ -145,12 +141,17 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports :
     S.modules.map fun (m, _) =>
       { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [],
         entryExports := publicBindings m }
-  finishPlan arr S base
+  complete (finishPlan arr S base) rank
+
+/-- File layouts supply their own side-effect imports. -/
+def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name)) :
+    ModulePlan :=
+  buildPlan B S entryExports fun plan _ => plan
 
 /-- Places statements as the spec says, derives glue from the consumed names,
 and orders imports by where their source first appeared. -/
 def mkPlan (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan :=
-  addOrphanImports (mkPlanWithImports B S []) (S.rank B)
+  buildPlan B S [] addOrphanImports
 
 end SplitPlan
 
