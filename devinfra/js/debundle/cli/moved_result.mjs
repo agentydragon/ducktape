@@ -1,28 +1,49 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { debundle, standardBuiltins } from "./check_move.mjs";
-
-export const providerResultMove = {
-  source: "provider.mjs",
-  target: "result.mjs",
-  units: [0],
-  importOrder: [],
-  imports: { "provider.mjs": ["result.mjs"], "entry.mjs": ["provider.mjs"] },
-};
+import { debundle } from "./check_move.mjs";
 
 // Exercise the same public entry in Node before and after a certified move.
 // A refused graph still has an independently observable native outcome.
-export async function checkMovedResult({ provider, entry, move, observe, failure }) {
+export async function checkMovedResult({ provider, entry, from = "provider", observe, failure }) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "moved-result-"));
   const input = path.join(root, "entry.mjs");
-  const log = path.join(root, "move.json");
+  const config = path.join(root, "config.yaml");
+  const modules = path.join(root, "modules");
   const out = path.join(root, "out");
   writeFileSync(path.join(root, "provider.mjs"), provider);
   writeFileSync(input, entry);
-  writeFileSync(log, JSON.stringify([move]));
-  const verdict = debundle([...standardBuiltins, input, log, out], failure ? 1 : 0);
+  for (const chunk of ["main", "provider"]) mkdirSync(path.join(modules, chunk), { recursive: true });
+  writeFileSync(
+    path.join(modules, from, "result.yaml"),
+    `imports: ${from === "main" ? "[{chunk: provider}]" : "[]"}
+members:
+  - selector: {binding: {name: result}}
+`
+  );
+  writeFileSync(
+    config,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+host: {builtins: [ecmascript]}
+chunks:
+  main:
+    file: entry.mjs
+    module_roots: [main]
+    import_order: ${from === "main" ? "[result]" : "[]"}
+    imports: ${from === "main" ? "[{chunk: provider}, {module: result}]" : "[{chunk: provider}]"}
+  provider:
+    file: provider.mjs
+    module_roots: [provider]
+    import_order: ${from === "provider" ? "[result]" : "[]"}
+    imports: ${from === "provider" ? "[{module: result}]" : "[]"}
+`
+  );
+  const verdict = debundle(
+    ["--lower-all", "--spec-config", config, "--modules-root", modules, input, out],
+    failure ? 1 : 0
+  );
   assert.equal(verdict.mode, "certified_startup");
   assert.equal(verdict.guarantee, "all_outcomes", verdict.reason);
   await observe(pathToFileURL(input));
@@ -39,6 +60,6 @@ export async function checkMovedResult({ provider, entry, move, observe, failure
   assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.ok(verdict.modules.includes("result.mjs"));
+  assert.ok(verdict.modules.includes(`${from}/result.mjs`));
   await observe(pathToFileURL(path.join(out, "entry.mjs")));
 }

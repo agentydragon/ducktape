@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkMovedResult, providerResultMove } from "../../moved_result.mjs";
+import { checkMovedResult } from "../../moved_result.mjs";
 
 function check(body, expected, reason) {
   return checkMovedResult({
-    move: providerResultMove,
     provider: `export const result = (() => { ${body} })();`,
     entry: `import { result } from "./provider.mjs";
       if (result !== ${JSON.stringify(expected)}) throw "wrong conversion";
