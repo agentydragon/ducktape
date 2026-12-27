@@ -213,7 +213,6 @@ def test_vm_template_matches_the_guest_disk_and_runtime_file_contract(
     )
     assert set(runtime_service_unit["RequiresMountsFor"].split()) == {
         contract["state"]["mount"],
-        contract["runtime_volume"]["mount"],
         contract["disks"]["workspace"]["mount"],
         runtime_mount,
         config_mount,

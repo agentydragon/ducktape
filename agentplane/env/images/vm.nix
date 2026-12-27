@@ -14,7 +14,6 @@ let
   inherit (guestContract) disks;
   stateDisk = guestContract.state;
   stateDir = stateDisk.mount;
-  runtimeVolumeDisk = guestContract.runtime_volume;
   workspaceDir = disks.workspace.mount;
   runtimeDir = "/run/agentplane";
   environmentDir = disks.runtime.mount;
@@ -30,7 +29,6 @@ let
   ];
   diskDevice = disk: "/dev/disk/by-id/virtio-${disk.serial}";
   stateDevice = stateDisk.volume_name;
-  runtimeVolumeDevice = runtimeVolumeDisk.volume_name;
   writableOptions = [
     "noatime"
     "nodev"
@@ -68,7 +66,6 @@ let
     && config.fileSystems.${path}.fsType == fsType;
   kubeVirtMountsMatchContract =
     fileSystemMatches stateDir stateDevice stateDisk.filesystem
-    && fileSystemMatches runtimeVolumeDisk.mount runtimeVolumeDevice runtimeVolumeDisk.filesystem
     && fileSystemMatches workspaceDir disks.workspace.device disks.workspace.filesystem
     && fileSystemMatches environmentDir (diskDevice disks.runtime) disks.runtime.filesystem
     && fileSystemMatches runtimeTLS.private_mount runtimeTLS.volume_name runtimeTLS.filesystem
@@ -266,12 +263,6 @@ in
     ${stateDir} = {
       device = stateDevice;
       fsType = stateDisk.filesystem;
-      noCheck = true;
-      options = writableOptions;
-    };
-    ${runtimeVolumeDisk.mount} = {
-      device = runtimeVolumeDevice;
-      fsType = runtimeVolumeDisk.filesystem;
       noCheck = true;
       options = writableOptions;
     };

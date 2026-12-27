@@ -50,7 +50,7 @@ type Config struct {
 	// ControlInterceptor is an in-process control transport interceptor.
 	ControlInterceptor          grpc.UnaryServerInterceptor
 	Control                     *envconfig.EnvironmentRuntimeControl
-	StateDir, RuntimeDir        string
+	StateDir                    string
 	Launch                      *envconfig.Launch
 	HarnessStoreUID             string
 	PlatformInstructions        string
@@ -174,8 +174,8 @@ func sessionStore(dir string) cosistate.Store {
 // selects the production Runtime lifecycle store; a nonnil one lets focused tests inject controller
 // state without changing the production process topology.
 func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Runtime, error) {
-	if !filepath.IsAbs(config.StateDir) || !filepath.IsAbs(config.RuntimeDir) {
-		return nil, errors.New("environment state and Runtime directories must be absolute")
+	if !filepath.IsAbs(config.StateDir) {
+		return nil, errors.New("environment state directory must be absolute")
 	}
 	if config.Launch.GetSandbox().GetNamespace() == "" || config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
 		return nil, errors.New("environment Runtime requires Sandbox namespace, name and UID")
@@ -199,10 +199,8 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if config.ExecutionBackend != nil && (config.HarnessEnvironment == nil) {
 		return nil, errors.New("execution service requires a resolved harness environment")
 	}
-	for _, dir := range []string{config.StateDir, config.RuntimeDir} {
-		if err := retained.EnsureDirectory(dir); err != nil {
-			return nil, err
-		}
+	if err := retained.EnsureDirectory(config.StateDir); err != nil {
+		return nil, err
 	}
 	security, err := controlSecurity.Open(context.Background())
 	if err != nil {

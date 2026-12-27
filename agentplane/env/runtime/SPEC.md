@@ -10,8 +10,8 @@ Sandbox lifecycle and process diagnostics; `HarnessHost` carries Session creatio
 
 The state volume (`StateDir`) holds Session journals, harness homes and the records a
 successor Environment needs to continue those Sessions. It can outlive the Environment
-and move to another one. The separate Runtime volume (`RuntimeDir`) belongs to one
-Environment and is deleted with it. Firecracker keeps its checkpoints there.
+and move to another one. The [workspace](docs/config.md#shared-layout) has its own mount
+at `/state/workspaces`.
 
 Before preparing native supervision, Runtime exclusively locks `StateDir/session-resources.db`
 or, when the launch sets `scope_runtime_state`, `StateDir/environments/<sandbox-uid>/session-resources.db`.
