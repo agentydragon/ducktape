@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
@@ -25,24 +24,14 @@ func Bind[C, M any, Req interface {
 	*M
 	proto.Message
 }, Resp proto.Message](title, description, schema string, read bool, call func(C, context.Context, Req, ...grpc.CallOption) (Resp, error)) Binding[C] {
-	decode := func(raw json.RawMessage) (Req, error) {
-		req := Req(new(M))
-		if protojson.Unmarshal(raw, req) != nil || protovalidate.Validate(req) != nil {
-			return nil, catalog.ErrInvalidArguments
-		}
-		return req, nil
-	}
 	return Binding[C]{
 		Definition: func(budget time.Duration) (catalog.ActionDefinition, error) {
-			return catalog.GeneratedInput(description, title, read, json.RawMessage(schema), budget, func(raw json.RawMessage) error {
-				_, err := decode(raw)
-				return err
-			})
+			return catalog.GeneratedInput(description, title, read, json.RawMessage(schema), budget)
 		},
 		Invoke: func(ctx context.Context, c C, raw json.RawMessage) (any, error) {
-			req, err := decode(raw)
-			if err != nil {
-				return nil, err
+			req := Req(new(M))
+			if protojson.Unmarshal(raw, req) != nil {
+				return nil, catalog.ErrInvalidArguments
 			}
 			var trailers metadata.MD
 			out, err := call(c, ctx, req, grpc.Trailer(&trailers))

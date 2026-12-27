@@ -67,8 +67,11 @@ func (backend) ReadThread(_ context.Context, r *pb.ReadThreadRequest) (*pb.ReadT
 	return &pb.ReadThreadResponse{Thread: &pb.Thread{ThreadId: r.ThreadId}}, nil
 }
 
-func (backend) PostThreadMessage(context.Context, *pb.PostThreadMessageRequest) (*pb.PostThreadMessageResponse, error) {
-	return nil, status.Error(codes.Unavailable, "sensitive backend details")
+func (backend) PostThreadMessage(_ context.Context, req *pb.PostThreadMessageRequest) (*pb.PostThreadMessageResponse, error) {
+	if len(req.Body) > 32768 {
+		return nil, status.Error(codes.InvalidArgument, "body exceeds 32768 bytes")
+	}
+	return nil, status.Error(codes.Unavailable, "try again later")
 }
 
 func TestGeneratedActions(t *testing.T) {
@@ -101,7 +104,6 @@ func TestGeneratedActions(t *testing.T) {
 	for _, args := range []map[string]any{
 		{"thread_id": id, "after_change": 0},
 		{"thread_id": id, "afterChange": "1"},
-		{"thread_id": id, "after_change": "9223372036854775808"},
 		{"thread_id": id, "after_change": "1", "before_position": "2"},
 	} {
 		if read.CheckArguments(t.Context(), args) == nil {
@@ -109,17 +111,21 @@ func TestGeneratedActions(t *testing.T) {
 		}
 	}
 	post := map[string]any{"thread_id": id, "idempotency_key": "k", "body": strings.Repeat("é", 16385)}
-	if defs["post_message"].CheckArguments(t.Context(), post) == nil {
-		t.Fatal("admitted oversized UTF-8 body")
+	if err := defs["post_message"].CheckArguments(t.Context(), post); err != nil {
+		t.Fatalf("byte limit belongs to the recipient: %v", err)
 	}
 	out, err := ex.Attempt(t.Context(), test.RequestForGroup("threads", "read_thread", map[string]any{"thread_id": id, "after_change": "0"}))
 	if err != nil || out.RPCResult == nil || !strings.Contains(string(out.Result), id) {
 		t.Fatalf("read: %+v, %v", out, err)
 	}
+	out, err = ex.Attempt(t.Context(), test.RequestForGroup("threads", "post_message", post))
+	if err != nil || out.State != store.ExecutionSucceeded || string(out.Result) != `{"rpc_error":{"code":"INVALID_ARGUMENT","message":"body exceeds 32768 bytes"}}` {
+		t.Fatalf("recipient validation: %s, %+v, %v", out.Result, out, err)
+	}
 	post["body"] = "test"
 	req := test.RequestForGroup("threads", "post_message", post)
 	out, err = ex.Attempt(t.Context(), req)
-	if err != nil || out.State != store.ExecutionSucceeded || string(out.Result) != `{"rpc_error":{"code":"UNAVAILABLE"}}` {
+	if err != nil || out.State != store.ExecutionSucceeded || string(out.Result) != `{"rpc_error":{"code":"UNAVAILABLE","message":"try again later"}}` {
 		t.Fatalf("reply: %s, %+v, %v", out.Result, out, err)
 	}
 }

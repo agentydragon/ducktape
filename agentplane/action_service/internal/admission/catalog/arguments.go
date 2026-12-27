@@ -42,21 +42,19 @@ type patternState struct {
 // exposes only a bool, so schemas with backtracking patterns serialize their validations while the adapter records any
 // match error. Schemas without patterns validate concurrently.
 type CompiledSchema struct {
-	nativeCheck func(json.RawMessage) error
-	schema      *jsonschema.Schema
-	state       *patternState
-	gate        chan struct{}
+	schema *jsonschema.Schema
+	state  *patternState
+	gate   chan struct{}
 	// patternBudget bounds one validation's regex matches. Waiting for the gate is not part of it.
 	patternBudget time.Duration
 }
 
-// GeneratedInput combines a closed tool schema and the RPC's native validation.
-func GeneratedInput(description, title string, read bool, document json.RawMessage, budget time.Duration, check func(json.RawMessage) error) (ActionDefinition, error) {
+// GeneratedInput compiles the tool schema emitted by protoc-gen-actions.
+func GeneratedInput(description, title string, read bool, document json.RawMessage, budget time.Duration) (ActionDefinition, error) {
 	validation, compiled := inspectSchema(document, budget)
 	if compiled == nil {
 		return ActionDefinition{}, errUncompiledSchema
 	}
-	compiled.nativeCheck = check
 	return ActionDefinition{Description: description, Title: &title, InputSchema: document, InputSchemaValidation: validation, Arguments: compiled, Annotations: &ToolAnnotations{ReadOnlyHint: &read, OpenWorldHint: new(false)}}, nil
 }
 
@@ -64,17 +62,6 @@ func GeneratedInput(description, title string, read bool, document json.RawMessa
 // patterns queue for its gate until ctx ends, which returns ctx's error; the pattern budget starts once the gate is
 // held, so queueing behind other validations never spends it.
 func (s *CompiledSchema) Validate(ctx context.Context, value any) error {
-	if err := s.validateSchema(ctx, value); err != nil || s.nativeCheck == nil {
-		return err
-	}
-	raw, err := json.Marshal(value)
-	if err != nil {
-		return ErrInvalidArguments
-	}
-	return s.nativeCheck(raw)
-}
-
-func (s *CompiledSchema) validateSchema(ctx context.Context, value any) error {
 	if s.gate == nil {
 		return s.schema.Validate(value)
 	}
@@ -213,7 +200,7 @@ func inspectSchema(raw json.RawMessage, patternBudget time.Duration) (*action_se
 func DecodeArguments(ctx context.Context, schema *CompiledSchema, arguments json.RawMessage, args any) error {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(arguments))
 	if err == nil {
-		err = schema.validateSchema(ctx, value)
+		err = schema.Validate(ctx, value)
 	}
 	if err == nil && args != nil {
 		err = json.Unmarshal(arguments, args)

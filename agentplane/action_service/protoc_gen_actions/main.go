@@ -81,8 +81,9 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 
 type object map[string]any
 
-// Project only the flat scalars needed for the spike. Protovalidate checks the
-// full rules (including UTF-8 byte limits) on the decoded message.
+// Project only the flat scalars needed for the spike. The service checks constraints
+// such as UTF-8 byte limits that JSON Schema cannot express.
+// TODO: expose the original Protovalidate annotations to Action callers for discovery.
 func inputSchema(input *protogen.Message) ([]byte, error) {
 	props := object{}
 	schema := object{"type": "object", "additionalProperties": false, "properties": props}
