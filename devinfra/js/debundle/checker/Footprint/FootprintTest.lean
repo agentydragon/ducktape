@@ -266,6 +266,18 @@ public def main : IO Unit := do
       .expr (.assign (.member (.var "box") (.str "-0")) (.num 4)), expect first (.num 3),
       expect (.get (.var "box") (.str "-0")) (.num 4)]]) matches some (some false) do
     throw (IO.userError "ordinary numeric keys must preserve spelling and numeric conversion")
+  let arrayBox := const "box" (.arr [.num 1])
+  let length := Expr.get (.var "box") (.str "length")
+  let grow := Stmt.expr (.assign (.member (.var "box") (.num 3)) (.num 7))
+  check "sparse write changes length" .keep [arrayBox, grow, const "size" length]
+  unless (← lastSummary [arrayBox, .block [numericWrite, expect first (.num 3), grow,
+      expect length (.num 4), expect (.get (.var "box") (.str "3")) (.num 7),
+      expect (.get (.var "box") (.str "1")) .undef,
+      .expr (.assign (.member (.var "box") (.num 1)) (.num 5)),
+      expect (.get (.var "box") (.str "1")) (.num 5), expect length (.num 4)]]) matches some (some false) do
+    throw (IO.userError "indexed writes must update elements, grow sparsely and preserve length when filling holes")
+  check "explicit array length remains unsupported" .opaque
+    [arrayBox, .expr (.assign (.member (.var "box") (.str "length")) (.num 0)), label]
   let prevent := Stmt.expr (.callMethod (.prim (.globalRef "Object") []) (.str "preventExtensions") [.var "box"])
   for (kind, receiver) in [("own", ownSetter), ("inherited", localSetter)] do
     check s!"non-extensible receiver: {kind} setter writes a captured cell" .keep

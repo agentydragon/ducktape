@@ -117,6 +117,8 @@ receiver can shadow an inherited writable data property. Assignment creates a wr
 configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss can also
 create a property. For canonical numeric strings, a bounded walk first rules out a typed array that
 would absorb the write. Numeric references use the runtime's number-to-string conversion.
+For arrays, the checker uses the runtime's index update: writing beyond the last element grows
+`length` without filling skipped indices. An explicit write to `length` still prevents a summary.
 For an ordinary receiver, an own or inherited local setter can also handle a numeric string key
 such as `"0"`, even when the receiver is non-extensible. The checker declines lookups through typed arrays.
 The setter receives the original receiver as `this` and the
