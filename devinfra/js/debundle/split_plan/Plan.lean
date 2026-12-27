@@ -53,6 +53,9 @@ structure PlannedModule where
   imports : List (ModName × List Name)
   /-- glue exports, `export { local as public }` each: (public name, local name) -/
   exports : List (Name × Name)
+  /-- Public bindings retained by a file's entry independently of statement ownership.
+  Unlike glue exports these may name imports from a moved declaration. -/
+  entryExports : List (Name × Name) := []
   deriving Repr
 
 structure ModulePlan where
@@ -79,9 +82,10 @@ def ModulePlan.execOrder (P : ModulePlan) : List Nat :=
 def PlannedModule.declares (B : UnitSummaries) (m : PlannedModule) (u : Name) : Bool :=
   m.stmts.any fun i => (B.stmt i).defs.contains u
 
-/-- What the `export` statements among a module's statements publish. -/
+/-- Original exports, whether represented by source statements or held at the file entry. -/
 def PlannedModule.publishedFrom (arr : Array UnitSummary) (m : PlannedModule) : List (Name × Option Name) :=
-  m.stmts.flatMap fun i => (arr.getD i default).exports
+  (m.stmts.flatMap fun i => (arr.getD i default).exports) ++
+    m.entryExports.map fun (pub, loc) => (pub, some loc)
 
 def PlannedModule.published (B : UnitSummaries) (m : PlannedModule) : List (Name × Option Name) :=
   m.publishedFrom B.toArray
@@ -174,10 +178,11 @@ def Linkable (B : UnitSummaries) (P : ModulePlan) : Prop :=
 def ExportsUnique (B : UnitSummaries) (P : ModulePlan) : Prop :=
   ∀ m ∈ P.mods, (m.publicNames B).Nodup
 
-/-- Every name a statement mentions means, in its new module, the same declaration as in the bundle. -/
+/-- Statements and the entry's public bindings still refer to the original declarations. -/
 def Hygienic (B : UnitSummaries) (P : ModulePlan) : Prop :=
   ∀ m ∈ P.mods,
-    ∀ i ∈ m.stmts, ∀ u ∈ (B.stmt i).eager ++ (B.stmt i).lazy, P.resolve B m u = P.declaredIn B u
+    (∀ i ∈ m.stmts, ∀ u ∈ (B.stmt i).eager ++ (B.stmt i).lazy, P.resolve B m u = P.declaredIn B u) ∧
+    (∀ e ∈ m.entryExports, P.resolve B m e.2 = P.declaredIn B e.2)
 
 /-- Code that assigns a name sits in the module that declares it. ES imports are read-only:
 assigning one throws a `TypeError`. (What a call to such code changes is `writes`, and is ordered by `conflict`.) -/

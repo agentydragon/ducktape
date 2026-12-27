@@ -40,6 +40,17 @@ lean_library(
     deps = [":plan"],
 )
 
+executable_test(
+    name = "file_plan_test",
+    src = "FilePlanTest.lean",
+    import_prefix = "SplitPlan",
+    module_system = True,
+    deps = [
+        ":file_plan",
+        ":planner",
+    ],
+)
+
 lean_library(
     name = "module_path",
     srcs = ["ModulePath.lean"],
