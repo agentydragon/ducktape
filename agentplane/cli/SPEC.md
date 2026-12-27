@@ -73,9 +73,14 @@ does not retry a resume mutation; an uncertain reply exits `14` (`execution_unkn
 can refresh the exact target and use only a fresh descriptor's token for another explicit request.
 It never replays earlier input or exec.
 
-Use `agentplane rpc sessions` to list unary methods or `agentplane rpc sessions GetDispatch`
-to see request fields. Add a ProtoJSON request (inline, `@FILE` or `-` for stdin) to call the RPC.
-Use `{}` for an empty request. Calls return the full ProtoJSON response, including in text mode.
+RPC discovery prints standard [protobuf descriptors](https://github.com/protocolbuffers/protobuf/blob/main/src/google/protobuf/descriptor.proto)
+in ProtoJSON. `agentplane rpc sessions | jq -r '.method[].name'` lists methods from the
+`ServiceDescriptorProto`. Add a method for its `method` (`MethodDescriptorProto`), `input`
+and `output` (both `DescriptorProto`). For example,
+`agentplane rpc sessions GetDispatch | jq '.input.field[].jsonName'` shows request keys.
+
+Supply a ProtoJSON request (inline, `@FILE` or `-` for stdin) to invoke a unary method.
+Use `{}` for an empty request. Calls return the full ProtoJSON response.
 For example, `agentplane rpc sessions GetDispatch '{"commandId":"ID"}'` returns a receipt
 under `.dispatch`. Use `CancelDispatch` with the same request to cancel a queued command.
 Reflection and invocation share a deadline and the configured endpoint credentials. The server
