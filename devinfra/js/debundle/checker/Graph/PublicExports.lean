@@ -1,6 +1,5 @@
 module
 
-public import Checker.Statement.Checkpoint
 public import CoreJS.Modules.CheckedLink
 public import CoreJS.Modules.EntryExports
 
@@ -18,16 +17,6 @@ original live cells, including when a generated module now owns a cell. -/
     original ∈ originals →
     ∀ cells, EntryExports.resolve original.name before.linked = .ok cells →
       ∃ published, EntryExports.resolve original.name after.linked = .ok published ∧ cells.Perm published
-
-/-- A client may use any public name, including aliases, and inspect the
-actual state just before draining jobs. Export list order is immaterial. -/
-@[expose]
-def CheckpointObservation {p : Program} {w : World} {d : Display}
-    (link : CheckedLink p w d) (owner : String) (fuel : Nat) (paused : State w)
-    (client : (Name → Option Addr) → State w → Prop) : Prop :=
-  beforeJobs w d fuel p = .ok () paused ∧
-    ∃ rows, EntryExports.resolve owner link.linked = .ok rows ∧ (rows.map Prod.fst).Nodup ∧
-      client (fun name => rows.lookup name) paused
 
 end Debundle.Checker
 end
