@@ -252,14 +252,12 @@ test("the Symbol prototype is stable through the global object", () => {
   `);
 });
 
-test("observing a Symbol prototype method does not justify invoking or replacing it", () => {
+test("a replacement Symbol prototype method runs even when the original call is unsupported", () => {
   check("Symbol.prototype.valueOf();", {
     error: "TypeError",
     refusal: "unimplemented host function %Symbol.prototype.valueOf%",
   });
-  check("Symbol.prototype.valueOf = () => 17;", {
-    refusal: "an object is written to a property of host value %Symbol.prototype%",
-  });
+  check("Symbol.prototype.valueOf = () => 17; if (Symbol.prototype.valueOf() !== 17) throw 1;");
 });
 
 test("the bare realm supplies neither arbitrary globals nor native function source", () => {
