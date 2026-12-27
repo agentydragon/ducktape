@@ -25,7 +25,7 @@ abbrev PageState := ReplayWindowState
 def pageConfig (replay : StartupReplay) : Startup.Config := {
   dom := domFeatures
   errorRealm := some .chromium
-  root := some ("root", "root")
+  root := some ({ domId := "root", hostIdentity := .embedder "root" } : Startup.RootElement)
   readOnlyRefs := [(.property (.embedder "window") "PAGE_EXPORT_SOURCE", .undef)]
   readOnlyValues := [(("window", "PAGE_ASSET_PATH"), .str "/")]
   undefinedGlobals := ["define", "exports", "module", "global", "setImmediate", "__REACT_DEVTOOLS_GLOBAL_HOOK__"]
