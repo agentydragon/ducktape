@@ -75,6 +75,19 @@ Once serving, every replica runs the database's [background migrations](../postg
 (`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
 reports them and the Goose schema version to the App only.
 
+Goose 77 enqueues `session_placement_uids`. Before upgrading, confirm all serving and rollback
+images read both placement formats and write UID-only placements on admission (#28425).
+A nested writer can insert behind the scan cursor. The job visits stopped and active Sessions
+and changes only `configuration.spec.placement` when the nested name and UID match the retained
+executor. The executor, incarnation and History protection binding stay intact. Busy rows get
+another pass. An invalid binding, unknown field or configuration that cannot round-trip exactly
+rolls back the batch and records `last_error` without advancing the cursor.
+
+After completion, repeat the [retained-data census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).
+Investigate any remaining nested rows before retiring a reader. A rollback to a nested writer
+requires a new pass after it drains. A namespace and owner on the retained executor are expected
+even after this migration finishes.
+
 Migration 0050 requires the original admission source ID and timestamp on every command.
 Before upgrading a restored database, check for missing values with the following query.
 

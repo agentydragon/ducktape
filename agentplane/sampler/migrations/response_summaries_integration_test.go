@@ -249,7 +249,7 @@ func journalPayloads(t *testing.T, db *sql.DB, session string) map[int]string {
 	return payloads
 }
 
-func runBatch(t *testing.T, db *sql.DB, batch func(context.Context, *sql.Tx) (background.Step[journalKey], error)) background.Step[journalKey] {
+func runBatch[C any](t *testing.T, db *sql.DB, batch func(context.Context, *sql.Tx) (background.Step[C], error)) background.Step[C] {
 	t.Helper()
 	step, err := postgresBatch(t.Context(), db, batch)
 	if err != nil {
@@ -259,14 +259,14 @@ func runBatch(t *testing.T, db *sql.DB, batch func(context.Context, *sql.Tx) (ba
 }
 
 // postgresBatch commits one batch with a short lock timeout, as the Runner sets one.
-func postgresBatch(ctx context.Context, db *sql.DB, batch func(context.Context, *sql.Tx) (background.Step[journalKey], error)) (background.Step[journalKey], error) {
+func postgresBatch[C any](ctx context.Context, db *sql.DB, batch func(context.Context, *sql.Tx) (background.Step[C], error)) (background.Step[C], error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return background.Step[journalKey]{}, err
+		return background.Step[C]{}, err
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '100ms'`); err != nil {
-		return background.Step[journalKey]{}, err
+		return background.Step[C]{}, err
 	}
 	step, err := batch(ctx, tx)
 	if err != nil {
