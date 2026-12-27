@@ -14,6 +14,27 @@ package_group(
 )
 
 lean_library(
+    name = "modules_host_module",
+    srcs = ["Modules/HostModule.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_module_input",
+        "//devinfra/js/debundle/estree:source_offsets",
+    ],
+)
+
+assert_no_deps(
+    name = "host_module_no_lowering_test",
+    forbidden = [
+        "//devinfra/js/debundle/corejs:lowering_from_estree$",
+        "//devinfra/js/debundle/corejs:opaque_input$",
+        "//devinfra/js/debundle/native_js:",
+    ],
+    targets = ["//devinfra/js/debundle/corejs:modules_host_module"],
+)
+
+lean_library(
     name = "modules_module_input",
     srcs = ["Modules/ModuleInput.lean"],
     import_prefix = "CoreJS",
@@ -393,6 +414,7 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     private_deps = [
+        ":modules_host_module",
         ":modules_module_location",
         ":modules_program_link",
         ":opaque_context",

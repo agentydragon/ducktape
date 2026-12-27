@@ -297,8 +297,10 @@ module is refused.
 **Premise.** The host resolves the specifier to the same module whichever file asks. Evaluating it runs no file of the
 graph, and it exports every name that the graph imports.
 
-The checker treats the module as one unknown statement, and its exports as cells that later unknown code can write. The
-default mode stops at it. An import list names `node:` and `bun:` modules by specifier and a bare one as
+The checker represents each [host module](../corejs/Modules/HostModule.lean) as one unknown statement.
+It gives each requested name one mutable cell, shared across aliases and importers, and reserves a
+separate namespace cell. Later unknown code can write those cells. The default mode stops at the
+host statement. No host file is emitted. An import list names `node:` and `bun:` modules by specifier and a bare one as
 `host:fs/promises`. Namespace imports work only for host modules. [Test](tests/publication/host_modules_test.mjs)
 
 ### Absolute import paths
