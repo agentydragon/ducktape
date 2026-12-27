@@ -113,6 +113,13 @@ private def checkIntegerViewWrites : IO Unit := do
     if (search.run' 100).isSome then throw (IO.userError "typed array index must not become a fresh write")
 
 public def main : IO Unit := do
+  -- Even an exact match for the old wire spelling is literal under every valuation.
+  let opaqueName := Val.host "\x00.5.2.3"
+  let symbol := Val.probe ⟨5, ⟨2, 3⟩⟩
+  let valuation : Footprint.Valuation := fun x => .obj x.binding
+  unless Footprint.closed opaqueName && !Footprint.closed symbol &&
+      Footprint.fill valuation [opaqueName, symbol] == [opaqueName, .obj ⟨2, 3⟩] do
+    throw (IO.userError "host and checker identities collided")
   checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource

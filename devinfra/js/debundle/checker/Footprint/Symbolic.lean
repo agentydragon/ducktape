@@ -51,13 +51,13 @@ namespace Symbolic
 variable {m : ∀ w, Valuation → M w α}
 
 theorem fits (a : Symbolic s m) : FitsAll a.edits s.state := by
-  have := (a.runs _ Val.host s.state s.state_region (.refl _ _)).1
+  have := (a.runs _ Val.probe s.state s.state_region (.refl _ _)).1
   rwa [fillAll_same] at this
 
 /-- Read as a literal step, where a symbol is the host identity it is written as. -/
 def run {m : ∀ w, M w α} (a : Symbolic s (fun w _ => m w)) : Run s m :=
   ⟨a.reads, a.edits, a.outcome, fun w t region alike => by
-    have := a.runs w Val.host t region alike.agree
+    have := a.runs w Val.probe t region alike.agree
     rw [fillAll_same] at this
     refine ⟨this.1, fun host => (this.2 host).trans ?_⟩
     cases a.outcome <;> simp only [Outcome.fill, Fill.same]⟩

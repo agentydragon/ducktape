@@ -22,6 +22,7 @@ def showVal : Val → String
   | .symbol (.registered key) => s!"Symbol.for({key.quote})"
   | .obj a => s!"@{a.region}.{a.index}"
   | .error kind msg => s!"error {reprStr kind} {msg}"
+  | .probe x => s!"probe {x.step} at {x.binding.region}:{x.binding.index}"
   | .host name => s!"host {name}"
 
 end CoreJS

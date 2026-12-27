@@ -455,7 +455,7 @@ private def ordinaryInstance? (n : Nat) (call : Invoke n) (v : Val) (ctor : Addr
         | exact pure (.ret _)
         | refine compose ?_ (fun _ {_} => ?_)
     | _ => exact failure
-  | .error .. | .host _ => failure
+  | .probe _ | .error .. | .host _ => failure
   | .undef | .null | .bool _ | .num _ | .str _ | .bigint _ | .symbol _ => return .ret _
 
 private def hookTruth? (v : Val) : Search (Run s (fun w => (lift (toBoolean v w.hostObject) : M w Bool))) :=

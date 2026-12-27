@@ -30,6 +30,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .symbol _ => pure TypeofTag.symbol.text
   | .obj a => pure (if isCallable s (.obj a) then TypeofTag.function.text else TypeofTag.object.text)
   | .error .. => pure TypeofTag.object.text
+  | .probe _ => .error (.unknown "a checker symbol is inspected")
   | .host name =>
     match (HostValue.identity name).typeof? W.hostTypeof with
     | some t => pure t
@@ -161,6 +162,7 @@ def Val.numberLike : Val → Bool
 def strictEq (a b : Val) (hostObject : String → Option HostObjectIdentity := fun _ => none) :
     Except Abort Bool :=
   match a, b with
+  | .probe _, _ | _, .probe _ => .error (.unknown "a checker symbol is inspected")
   | .host a, .host b =>
     if (intrinsicType? a).isSome && (intrinsicType? b).isSome then pure (a == b)
     else match hostObject a, hostObject b with
@@ -360,6 +362,7 @@ def shortCircuits (op : LogOp) (v : Val) (hostObject : String → Option HostObj
     Except Abort Bool :=
   match op, v with
   | .nullish, .undef | .nullish, .null => pure false
+  | .nullish, .probe _ => .error (.unknown "a checker symbol is inspected")
   | .nullish, .host name =>
     if (hostObject name).isSome then pure true else inspectsHost name
   | .nullish, _ => pure true

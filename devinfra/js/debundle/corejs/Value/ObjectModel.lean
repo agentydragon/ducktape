@@ -40,7 +40,15 @@ def SymbolId.keyable : SymbolId → Bool
   | .wellKnown sym => sym.honored
   | _ => true
 
+/-- An unknown binding value in a checker probe. No JavaScript or world value supplies
+one. The address identifies the binding; the step distinguishes successive values. -/
+structure ProbeSymbol where
+  step : Nat
+  binding : Addr
+  deriving DecidableEq, Hashable
+
 inductive Val where
+  | probe (symbol : ProbeSymbol)
   | undef
   | null
   | bool (b : Bool)
@@ -680,7 +688,7 @@ def Val.primitive? : Val → Option Primitive
   | .bigint n => some (.bigint n)
   | .num n => some (.num n)
   | .str s => some (.str s)
-  | .symbol _ | .obj _ | .error .. | .host _ => none
+  | .symbol _ | .obj _ | .error .. | .host _ | .probe _ => none
 
 /-- A writable, non-enumerable, configurable property initialized with this intrinsic identity,
 for example [Array.prototype.constructor](https://tc39.es/ecma262/#sec-array.prototype.constructor). -/

@@ -40,8 +40,8 @@ The [graph check](../checker/Graph/Module.lean) refuses to create a file that a 
 4. **Forget.** An unknown statement may change everything it can reach.
    [`Known`](../checker/Footprint/Known.lean) keeps memory that has not
    [escaped](../checker/Footprint/Visible.lean). A binding that may have changed gets a
-   [symbol](../checker/Footprint/Symbol.lean), such as "`x` after statement 4". It can be copied but not
-   inspected.
+   [symbol](../checker/Footprint/Symbol.lean), such as "`x` after statement 4". The checker stores the step and binding address
+   together. It can copy the symbol but cannot inspect it. Host replies cannot supply a checker symbol.
 5. **Repeat** until both orders end or throw.
 
 Statements between two synchronization points need not commute in pairs, because whole effects are compared. Nothing

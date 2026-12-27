@@ -15,6 +15,7 @@ variable {W : World}
 def requireObj (what : String) : Val → M W Addr
   | .obj a => pure a
   | .error .. => unknown "an engine error is inspected"
+  | .probe _ => unknown "a checker symbol is inspected"
   | .host name => unknown s!"host value {name} is inspected"
   | _ => throwErr .type s!"{what} is not an object"
 
@@ -751,6 +752,7 @@ def deleteProp (base key : Val) : M W Val := do
     unknown "a property of a primitive is deleted"
   | .error .. =>
     unknown "a property of an engine error"
+  | .probe _ => unknown "a checker symbol is inspected"
   | .host name =>
     unknown s!"a property of host value {name}"
 
@@ -872,6 +874,7 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .str s => do
     for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
       createData target (toString i) (.str (JSString.ofUnits [unit]))
+  | .probe _ => unknown "a checker symbol is inspected"
   | .host name => unknown s!"object spread inspects host value {name}"
   | .error .. => unknown "object spread inspects an engine error"
 

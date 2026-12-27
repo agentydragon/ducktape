@@ -235,6 +235,7 @@ variable {W : World}
 
 def integerViewBrand : Val → M W (Option IntegerView)
   | .obj a => (·.integerView) <$> getNonProxyObj a
+  | .probe _ => unknown "a checker symbol is inspected"
   | .host name => unknown s!"cannot determine the typed array brand of {name}"
   | _ => pure none
 
