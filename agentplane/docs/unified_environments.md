@@ -48,8 +48,8 @@ The legacy v1 service remains separate until its clients drain. Never retry a v2
 An old server returns UNIMPLEMENTED. The following compilable subset keeps shared field numbers
 for readability. Validate presence even for false flags, require a Workspace UID and
 exactly one native storage choice, and reject empty UIDs. Require explicit compute budgets, backend, digest, idle
-duration (zero disables idle suspend) and at least one capability. Empty harness and inbox
-lists mean none. Reject unspecified or unknown enum values.
+duration (zero disables idle suspend) and at least one capability. An empty inbox tag list means no tags.
+Reject unspecified or unknown enum values.
 
 ```proto
 syntax = "proto3";
@@ -100,7 +100,6 @@ message Compute {
   string image = 2;                  // repository@sha256:digest
   uint32 cpu_millis = 3;
   uint64 memory_bytes = 4;
-  repeated string native_harnesses = 6;  // subset of the reviewed image's capabilities
   optional bool executor = 7;
 }
 message CreateEnvironmentRequest {
@@ -119,6 +118,7 @@ message CreateEnvironmentRequest {
   Compute compute = 20;
   string request_id = 21;            // caller UUID for this intent
   optional string display_name = 22;
+  repeated string require_operations = 26;  // minimum support at admission
 }
 message CreateEnvironmentResponse { string name = 2; string uid = 3; }
 message GetEnvironmentRequest { string environment_uid = 3; }
@@ -189,11 +189,20 @@ inventories. Filter before paging. A watch opens with upserts and `caught_up`, t
 removes entries by UID. Rebuild the set on reconnect. A single-resource watch can coalesce changes.
 A removal may mean loss of access. It cannot establish that storage is free.
 
-Return the accepted compute, optional display label, Workspace UID and native storage choice, existing idle policy, desired running state, observed phase and readiness
-reason. Distinguish supported operations from live readiness and caller eligibility. For example,
-a VM can support Codex while it is starting, and a Ready Runtime can lack a healthy Executor.
-Define a closed operation vocabulary such as `exec`, `host_codex`, `host_claude` and
-`central_executor`. Unrecognized values grant nothing. Recheck each operation at use.
+Return the accepted compute, optional display label, Workspace UID, native storage
+choice, idle policy, desired running state, observed phase and readiness reason.
+Use the same vocabulary for `require_operations`, `supported_operations` and
+`ready_operations`: `exec`, `host_codex`, `host_claude` and `central_executor`.
+
+- Derive support from the backend, approved image, Runtime configuration, attached
+  storage and policy. A HarnessStore alone does not imply support for any harness.
+- At creation, reject unknown requirements and any operation the configuration
+  cannot support before reserving Volumes. An empty list adds no constraints.
+  Requiring `host_codex` still permits `host_claude` if supported. Requirements
+  do not enable operations or grant access.
+- Watch for live readiness. A starting VM can support Codex before it is ready
+  to accept a Session. Recheck readiness and caller authorization at use.
+  Each `CreateSession` selects its own harness through placement.
 
 ## Identity of the Environment and its workload
 
@@ -295,7 +304,7 @@ Split their jobs.
   ServiceAccount, init hook or caller-selected privilege. Keep template writer CRUD private
   during migration. A readable recipe must be safe to disclose in full.
 - Validate the expanded request at admission and before provisioning. Check backend and guest
-  compatibility, resource ranges and aggregate quota, supported harnesses, executor, inbox
+  compatibility, resource ranges and aggregate quota, required operations, executor, inbox
   tags and wake policy. Require a useful capability. Store the accepted values and pinned
   artifacts. Recheck current prohibitions on restart. If an image is revoked, block with a
   reason and offer a reviewed replacement. Editing a recipe cannot silently change a restart.
@@ -323,7 +332,7 @@ The v2 handler never consults the legacy defaults flag.
    need not watch Volumes or wait for Kubernetes. Accept provisioning Volumes, reject
    failed or deleting ones and check the
    [attachment matrix](../controlplane/environments/docs/sandbox_storage.md#roles-layouts-and-attachments).
-   Require a Workspace UID even if no harness is requested. A Pod mounts a directory
+   Require a Workspace UID even for standalone commands. A Pod mounts a directory
    tree. The current KubeVirt guest expects a disk layout. Reject incompatible layouts
    before launch. Both expose the Workspace at `/state/workspaces`. A HarnessStore,
    when requested, uses a directory tree at `/state`.
@@ -527,15 +536,16 @@ fields for the same choices. Only authentication and the need for an Action Deci
 ### An agent starts a coding Session
 
 1. Agent X selects an authorized acting Identity X. It asks for a Pod with a reviewed
-   digest, 2 CPUs, 8 GiB memory, Executor and Codex. It records launch
+   digest, 2 CPUs, 8 GiB memory and Executor enabled. It records launch
    key K and calls `CreateVolume` for a 20 GiB directory Workspace W and a 4 GiB directory
    HarnessStore H, each with an explicit supported class. If H is refused, report W and
    retry only the missing step after correction.
 2. Send `CreateEnvironment(request_id=K, acting_identity_uid=X, compute=…,
-workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs.
+workspace_volume_uid=W, harness_store_uid=H, require_operations=["host_codex"])`
+   as soon as W and H have UIDs.
    Recover UID E with K if the reply is lost. Watch E. If a requested launcher grant failed after creation, show E
    and repair the grant against that UID. Do not repeat the launch.
-3. Check the advertised configuration and call `CreateSession` with fresh Session UUID S,
+3. Wait for `host_codex` in `ready_operations` and call `CreateSession` with fresh Session UUID S,
    `identity.uid=X`, [SessionSpec](../proto/session.proto) placement
    `environment_hosted.environment_uid=E`, harness Codex, an
    offered model and cwd under `/state/workspaces`. Supply optional Session setup here.
@@ -551,8 +561,8 @@ workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs
    For a new checkout, first call `CreateVolume` with an explicit class, layout,
    capacity and data Identity, then populate the Workspace after launch.
 2. Submit an Action for `CreateEnvironment` with a fresh key, acting Identity X,
-   Pod compute, a reviewed tool image, resource limits, Executor enabled, no native
-   harnesses, `workspace_volume_uid = W` and `no_harness_store = {}`. Auto-approval
+   Pod compute, a reviewed tool image, resource limits, Executor enabled,
+   `require_operations=["exec"]`, `workspace_volume_uid = W` and `no_harness_store = {}`. Auto-approval
    or an operator Decision releases the exact request. Save E and wait for `exec`.
 3. Start C on E with the observed execution revision, `argv=["bash","-lc","make test"]`,
    cwd `file:///state/workspaces/project`, 120 seconds and 64 KiB per stream.
