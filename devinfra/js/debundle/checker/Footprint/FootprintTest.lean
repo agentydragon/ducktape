@@ -101,7 +101,19 @@ private def checkDescriptorBudget : IO Unit := do
     | throw (IO.userError "missing descriptor write")
   unless value == 7 do throw (IO.userError "wrong descriptor value")
 
+private def checkIntegerViewWrites : IO Unit := do
+  let initial := { initialState World.probe 1 [] with region := 1 }
+  let .ok view s := alloc { proto := none, props := [], kind := .integerView ⟨"bytes", 0, .uint8⟩ } initial
+    | throw (IO.userError "cannot allocate typed array")
+  let .ok child t := alloc { proto := some view, props := [] } s
+    | throw (IO.userError "cannot allocate receiver")
+  for receiver in [view, child] do
+    let search := Footprint.setProperty? (s := Footprint.Probe.of t) 10 (fun _ _ _ _ => failure)
+      (.obj receiver) (.str "0") (.num 2)
+    if (search.run' 100).isSome then throw (IO.userError "typed array index must not become a fresh write")
+
 public def main : IO Unit := do
+  checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource
   checkIteratorGuards
@@ -225,6 +237,16 @@ public def main : IO Unit := do
   check "own getter blocks inherited setter" .opaque
     [counter, const "box" (.obj [.proto (.obj [setV store]), getV]), put 2, label]
   check "own setter reaching the host" .opaque [const "box" (.obj [setV [.expr (host)]]), put 2, label]
+  let numeric := PropDef.setter (.str "0") (.mk (.fixed "set 0") .method false ["x"] store none)
+  let writeIndex := Expr.assign (.member (.var "box") (.str "0")) (.num 2)
+  for (kind, prop) in [("own", numeric), ("inherited", PropDef.proto (.obj [numeric]))] do
+    let receiver := const "box" (.obj [prop, .init (.str "own") (.num 0)])
+    check s!"{kind} numeric setter writes a captured cell" .keep [counter, receiver, .expr writeIndex, seen]
+    unless (← lastSummary [counter, receiver, .block [expect writeIndex (.num 2),
+        expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2)]])
+        matches some (some false) do
+      throw (IO.userError s!"{kind} numeric setter must receive the original receiver and RHS")
+  check "fresh numeric property remains unsupported" .opaque [box, .expr writeIndex, label]
   let prevent := Stmt.expr (.callMethod (.prim (.globalRef "Object") []) (.str "preventExtensions") [.var "box"])
   for (kind, receiver) in [("own", ownSetter), ("inherited", localSetter)] do
     check s!"non-extensible receiver: {kind} setter writes a captured cell" .keep
