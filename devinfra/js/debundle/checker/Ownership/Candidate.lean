@@ -433,9 +433,17 @@ private def firstMismatch? (settled : SettledChunk) : Option Json := do
       ("start", Lean.toJson span.start), ("end", Lean.toJson span.stop)]
     let bindingFields := binding?.toList.map fun mismatch => ("incompatible_binding", Json.mkObj [
       ("template", .str mismatch.template), ("source", .str mismatch.source)])
-    let gapFields := window.gap.toList.map fun index => ("gap", Json.mkObj [
-      ("template_index", Lean.toJson index), ("body_start", Lean.toJson (miss.start + index)),
-      ("body_end", Lean.toJson (miss.start + index + miss.gapWidth))])
+    let gaps := window.gaps.zipIdx.map fun (index, gapIndex) => Id.run do
+      let priorWidth := (miss.gapWidths.extract 0 gapIndex).foldl (· + ·) 0
+      let width := miss.gapWidths[gapIndex]!
+      return Json.mkObj [
+        ("template_index", Lean.toJson (index + gapIndex)),
+        ("body_start", Lean.toJson (miss.start + index + priorWidth)),
+        ("body_end", Lean.toJson (miss.start + index + priorWidth + width))]
+    let gapFields := match gaps.size with
+      | 0 => []
+      | 1 => [("gap", gaps[0]!)]
+      | _ => [("gaps", .arr gaps)]
     return Json.mkObj <| [
       ("chunk", .str candidate.identity.chunk), ("logical_module", .str candidate.identity.modulePath),
       ("selector_index", Lean.toJson candidate.identity.selectorIndex),

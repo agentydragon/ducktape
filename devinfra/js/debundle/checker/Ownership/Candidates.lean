@@ -90,8 +90,8 @@ structure DeferredReplay where
 The diagnostic reuses the matcher without parsing or resolving anchors again. -/
 structure UnmatchedWindow where
   items : Array Selector.Match.ResolvedPattern
-  /-- Number of fixed items before the gap. Spans still include the gap. -/
-  gap : Option Nat
+  /-- Fixed-item offsets of up to two gaps. Spans still include every gap. -/
+  gaps : Array Nat
   spans : Array (Option ESTree.Span)
   free : List String
   deriving Inhabited
@@ -270,12 +270,33 @@ structure WindowMismatch where
   templateIndex : Nat
   itemIndex : Nat
   bodyIndex : Nat
-  gapWidth : Nat
+  gapWidths : Array Nat
   state : Selector.Alpha.State
   deriving Inhabited
 
-private def UnmatchedWindow.shift (window : UnmatchedWindow) (offset width : Nat) : Nat :=
-  if window.gap.any (· ≤ offset) then offset + width else offset
+private def UnmatchedWindow.shift (window : UnmatchedWindow) (offset : Nat) (widths : Array Nat) : Nat :=
+  offset + (window.gaps.zip widths).foldl (fun total (gap, width) =>
+    if gap ≤ offset then total + width else total) 0
+
+private def UnmatchedWindow.templateIndex (window : UnmatchedWindow) (offset : Nat) : Nat :=
+  offset + window.gaps.foldl (fun count gap => if gap ≤ offset then count + 1 else count) 0
+
+private def UnmatchedWindow.gapWidthVectors (window : UnmatchedWindow) (room : Nat) : Array (Array Nat) :=
+  let vectors := window.gaps.foldl (fun accumulators gap => Id.run do
+    let mut next := #[]
+    for accumulator in accumulators do
+      let used := accumulator.foldl (· + ·) 0
+      let maximum := if gap == 0 || gap == window.items.size then 0 else min 7 (room - used)
+      for width in [0:maximum + 1] do
+        next := next.push (accumulator.push width)
+    return next) #[#[]]
+  let total := fun widths : Array Nat => widths.foldl (· + ·) 0
+  let lexicallyBefore := fun left right => Id.run do
+    for (a, b) in left.zip right do
+      if a != b then return a < b
+    return false
+  vectors.qsort fun left right =>
+    if total left != total right then total left < total right else lexicallyBefore left right
 
 /-- Probe starts from the first two fixed items. The second posting list lets
 us locate a bad first item even when its features occur nowhere. A leading or
@@ -288,21 +309,20 @@ def UnmatchedWindow.locate (window : UnmatchedWindow) (context : SourceContext) 
     for position in (candidatePositions context.subjectPositions item).take 16 do
       if position >= offset && position - offset + window.items.size <= context.subjects.size then
         starts := starts.push (position - offset)
-  let internal := window.gap.any fun g => 0 < g && g < window.items.size
   let mut best : Option WindowMismatch := none
   let mut probes := 0
   for start in (Selector.Resolution.unique starts).qsort (· < ·) do
     let room := context.subjects.size - start - window.items.size
-    for width in [:(if internal then min 7 room else 0) + 1] do
+    for widths in window.gapWidthVectors room do
       if probes == 32 then return best
       probes := probes + 1
-      -- Each width starts fresh, but the skipped statements leave the
-      -- prefix's bindings intact and every attempt spends the same budget.
+      -- Each width vector starts fresh, but skipped statements leave prefix
+      -- bindings intact. The total window and matcher budgets bound the search.
       let mut state : Selector.Alpha.State := { free := window.free }
       let mut failed : Option Nat := none
       for (item, offset) in window.items.zipIdx do
         Selector.Align.spend "window diagnostic budget exhausted"
-        let subject := context.subjects[start + window.shift offset width]!
+        let subject := context.subjects[start + window.shift offset widths]!
         match ← Selector.Match.matchTreeM item subject .alpha state with
         | some next => state := next
         | none =>
@@ -313,17 +333,17 @@ def UnmatchedWindow.locate (window : UnmatchedWindow) (context : SourceContext) 
       if offset == 0 then
         if best.isSome then break
         Selector.Align.spend "window diagnostic budget exhausted"
-        let second := context.subjects[start + window.shift 1 width]!
+        let second := context.subjects[start + window.shift 1 widths]!
         let some _ ← Selector.Match.matchTreeM window.items[1]! second .alpha state
           | continue
-      let templateIndex := window.shift offset 1
+      let templateIndex := window.templateIndex offset
       if best.all (·.templateIndex < templateIndex) then
         best := some {
-          start, templateIndex, itemIndex := offset, bodyIndex := start + window.shift offset width,
-          gapWidth := width, state
+          start, templateIndex, itemIndex := offset, bodyIndex := start + window.shift offset widths,
+          gapWidths := widths, state
         }
-      -- No gap width changes a mismatch strictly before the gap.
-      if window.gap.any (offset < ·) then break
+      -- If no gap precedes this mismatch, later widths cannot change it.
+      if !(window.gaps.any (· ≤ offset)) then break
   return best
 
 def ChunkCandidates.sourceIndex (c : ChunkCandidates) := c.context.index
@@ -600,16 +620,16 @@ private def unmatchedWindow? (template : Program) (parts : Array (Selector.Align
     (freeNames : Array String) (rows : Array Selector.Resolution.Row) : Option UnmatchedWindow := do
   guard (rows.isEmpty && parts.size >= 2 && parts.size <= 16)
   let mut items := #[]
-  let mut gap := none
+  let mut gaps := #[]
   for part in parts do
     match part with
     | .item item => items := items.push item
     | .gap =>
-      guard gap.isNone
-      gap := some items.size
+      guard (gaps.size < 2)
+      gaps := gaps.push items.size
     | .floating _ => none
   guard (items.size >= 2)
-  return { items, gap, spans := template.body.map (·.span), free := freeNames.toList }
+  return { items, gaps, spans := template.body.map (·.span), free := freeNames.toList }
 
 private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
     (selectorIndex claimOrdinal : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
