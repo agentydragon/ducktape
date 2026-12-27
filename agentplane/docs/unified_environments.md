@@ -3,7 +3,9 @@
 **Proposal for review.** Extend the existing [EnvironmentService](../controlplane/environments/api/environment_service.proto).
 Give an agent that needs a shell and a human launching a coding agent the same create request,
 inventory, Runtime, command API and stop protocol. A caller may spend the entire lifetime of an
-Environment running commands without opening a Session. Another may open a Session there later.
+Environment running commands without opening a Session. Another may run a build,
+start a coding Session and rerun the build on the same Environment. To keep that
+option, attach a HarnessStore at creation.
 
 **Every new Environment requires a Workspace Volume UID.** Create or select the
 Workspace before requesting a Pod or KubeVirt VM, even for a single command.
@@ -13,7 +15,8 @@ This develops the [Action box replacement direction](../action_service/docs/adr_
 and [command authority decision](../plans/service_and_storage_boundaries.md#who-can-run-commands-in-an-environment).
 The [wire contract](#proposed-wire-contract), grants and [migration](#migration-and-acceptance)
 below are recommendations. For the caller's view, follow [a coding Session](#an-agent-starts-a-coding-session),
-[a shell command](#an-agent-needs-a-shell) or [a browser launch](#a-human-uses-the-app).
+[a shell command](#an-agent-needs-a-shell), [a build and a fix on the same checkout](#a-build-fails-and-the-agent-starts-a-session-on-the-same-checkout)
+or [a browser launch](#a-human-uses-the-app).
 
 ## Where the two paths meet
 
@@ -221,14 +224,17 @@ boot ID and an Executor process handle each have shorter lifetimes.
 
 ### What can leave Runtime launch
 
-Today [Launch](../env/config.proto) requires all three Sandbox fields.
-[ValidateControlIdentity](../env/configuration/resolved.go) compares the local server certificate
-with the supplied namespace and name. The [workload SPIFFE URI](../identity/credentials/workloadid/workloadid.go)
-contains the credential record's namespace, name and **credential ID**. That last component is
-distinct from the Environment UID. Dropping two fields and accepting any valid certificate
-would lose a real security check.
+[Launch](../env/config.proto) already carries the Environment name and UID and
+pins the Runtime's exact workload SVID in `control_uri`. The namespace field is
+reserved. [ValidateControlURI](../env/configuration/resolved.go) compares the
+complete URI, including the credential ID. The current
+[workload URI](../identity/credentials/workloadid/workloadid.go)
+still encodes the credential record's namespace and name. These are coordinates
+of a credential, not the public address of an Environment. Keep the exact pin
+even if the issuer changes the URI format.
 
-Use the existing [registration UID](../identity/credentials/registration/registration.go)
+A separate issuer migration could use the existing
+[registration UID](../identity/credentials/registration/registration.go)
 for lookup and the credential ID for rotation. For example, issue
 `spiffe://agentplane/workload/<registration-uuid>/credential/<credential-id>`.
 This has a distinct path shape from current service and workload URIs. Key the Environment
@@ -247,7 +253,7 @@ accepted boot. Launch bytes alone prove none of these.
 
 Use the [placement UID](../proto/session.proto) directly. Decode older name and UID pairs only
 when reading historical data. Reject conflicting [executor bindings](../proto/identity.proto).
-Migrate those consumers, certificate checks and diagnostics before retiring the launch tuple.
+Keep the credential format migration independent of the public Environment API.
 Preserve old Session receipts with their original placement data.
 
 ### One resolved snapshot per start
@@ -530,7 +536,7 @@ retires the UUID after confirmed absence. A terminating claim is still pending.
 
 ## Life of an Environment
 
-The letters below abbreviate actual UIDs or request UUIDs. All three callers send the same
+The letters below abbreviate actual UIDs or request UUIDs. All callers send the same
 fields for the same choices. Only authentication and the need for an Action Decision vary.
 
 ### An agent starts a coding Session
@@ -572,6 +578,24 @@ workspace_volume_uid=W, harness_store_uid=H, require_operations=["host_codex"])`
    available. To start a native coding Session later, create a compatible Environment
    with W and a HarnessStore. No Session or History connection was needed for the build.
 
+### A build fails and the agent starts a Session on the same checkout
+
+1. Create E once with Workspace W, HarnessStore H, Executor enabled and
+   `require_operations=["exec", "host_codex"]`. The agent can use Actions for
+   this request. An authorized App user sees the same E in `ListEnvironments`.
+2. As soon as `exec` is ready, run the build on E as above. Read it to exit.
+   No Session exists yet. Keep E running after the build fails.
+3. When `host_codex` is ready, call `CreateSession` on E as in the coding example.
+   Ask the Session to fix the failing test in the same working directory on W.
+   Wait for the turn to finish before running another build.
+4. Wait for `exec` readiness, read E’s current execution revision and start a new
+   command with a fresh command ID. Verify the build sees the edit on W.
+   The first command's ID still refers to the failed attempt. No second
+   Environment, Volume attachment or file copy is needed.
+
+Each operation checks its own grants. Requiring both operations at creation checks
+support; it gives the caller neither command authority nor Session placement rights.
+
 ### A human uses the App
 
 1. The browser expands a recipe and previews concrete compute, acting Identity, grants,
@@ -594,6 +618,11 @@ operations and migrate clients and authorization rules before retiring old metho
 
 ## Migration and acceptance
 
+The first end-to-end test should create a Workspace-only Pod through Actions,
+run a command by Environment UID without a Session, and find that UID in the App.
+Then exercise the [mixed workflow](#a-build-fails-and-the-agent-starts-a-session-on-the-same-checkout)
+and verify the Session and both commands used the same Environment and checkout.
+
 Each phase can ship independently behind disabled admission for unsupported requests.
 Inventory real readers, stored data and in-flight work before each removal. Preserve
 [staging data](staging_data_preservation.md) and rehearse restore.
@@ -605,10 +634,11 @@ Inventory real readers, stored data and in-flight work before each removal. Pres
    An old replica must reject new shapes safely. In particular, existing methods may
    silently ignore new token or ownership fields. Gate clients and grants until every
    serving and restartable writer enforces them.
-2. **Change workload identity and launch in stages.** First teach issuers, resolvers,
-   proxies, Runtime and observers to accept the new URI shape and snapshot. Continue
-   writing old data. Test substituted leaves, stale credentials, wrong UID, boot,
-   launcher and mixed snapshot revisions on real Pods and VMs. Switch issuance and
+2. **Roll out launch readers before writers.** Keep the current URI pin while
+   deploying readers for the resolved snapshot. If changing the SPIFFE URI format,
+   first teach issuers, resolvers, proxies, Runtime and observers to accept both shapes.
+   Test substituted leaves, stale credentials, wrong UID, boot, launcher and mixed
+   snapshot revisions on real Pods and VMs. Switch issuance and
    delivery per supported image only after readers agree. Keep support for still-live
    credentials in the new verifiers. Never reinterpret existing certificates.
 3. **Enable explicit compute and storage.** Test two-Volume hosts, Workspace-only
@@ -618,8 +648,8 @@ Inventory real readers, stored data and in-flight work before each removal. Pres
    dependency on Codex and state for standalone execution. Split
    [Session store initialization](../env/runtime/internal/coordinator/runtime.go) from
    process supervision. Exercise delayed binding, stolen claim names, suspend under load,
-   blocked seals, restart and a subsequent turn with History caught up. Rehearse all
-   three traces, including agent launches with the App down.
+   blocked seals, restart and a subsequent turn with History caught up. Rehearse the
+   examples, including agent launches with the App down.
 4. **Cut over Actions.** Deploy the standalone Gateway and Runtime support before routing
    commands. Test lost replies on both sides of dispatch, reconnect through another
    replica, child cleanup after timeout, binary output caps and queued work across rebind.
