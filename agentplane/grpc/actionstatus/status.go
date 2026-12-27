@@ -3,6 +3,9 @@ package actionstatus
 
 import (
 	"context"
+	"encoding/json"
+
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc"
@@ -24,8 +27,9 @@ func Mark(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc
 
 type (
 	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+		Code    string            `json:"code"`
+		Message string            `json:"message"`
+		Details []json.RawMessage `json:"details,omitempty"`
 	}
 	Result struct {
 		RPCError Error `json:"rpc_error"`
@@ -38,5 +42,13 @@ func Reply(md metadata.MD, err error) (Result, bool) {
 	if err == nil || len(values) != 1 || values[0] != name {
 		return Result{}, false
 	}
-	return Result{RPCError: Error{Code: name, Message: status.Convert(err).Message()}}, true
+	s := status.Convert(err)
+	reply := Error{Code: name, Message: s.Message()}
+	for _, detail := range s.Proto().GetDetails() {
+		// Unknown detail types must not turn a confirmed reply into a lost write.
+		if raw, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(detail); err == nil {
+			reply.Details = append(reply.Details, raw)
+		}
+	}
+	return Result{RPCError: reply}, true
 }

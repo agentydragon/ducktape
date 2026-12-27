@@ -31,7 +31,7 @@ class TestActionPresentations(ActionPresentationCases):
         ActionExample(
             "environments",
             "get",
-            {"target": EXAMPLE_ENVIRONMENT},
+            {"environment_uid": EXAMPLE_ENVIRONMENT["uid"]},
             ENVIRONMENT_VIEW,
             "Template python",
             compact_card_expands=False,
@@ -39,7 +39,7 @@ class TestActionPresentations(ActionPresentationCases):
         ActionExample(
             "environments",
             "resume",
-            {"target": EXAMPLE_ENVIRONMENT, "resume_token": "recorded-token"},
+            {"environment_uid": EXAMPLE_ENVIRONMENT["uid"], "resume_token": "recorded-token"},
             {"environment_uid": EXAMPLE_ENVIRONMENT["uid"], "outcome": "RESUME_OUTCOME_REQUESTED"},
             "Resume requested",
         ),

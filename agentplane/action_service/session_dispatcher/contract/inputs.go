@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	environmentcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
@@ -62,13 +61,18 @@ type ExecutionIdentity struct {
 	UID  uuid.UUID `json:"uid"`
 }
 
+type TargetRef struct {
+	Name string `json:"name,omitempty" jsonschema:"minLength=1,maxLength=253"`
+	UID  string `json:"uid" jsonschema_description:"The exact Environment UID returned by environments__list or environments__get." jsonschema:"minLength=1"`
+}
+
 type CreateSessionArgs struct {
-	ExecutionIdentity      *ExecutionIdentity            `json:"execution_identity,omitempty"`
-	Target                 environmentcontract.TargetRef `json:"target"`
-	SessionID              uuid.UUID                     `json:"session_id" jsonschema_description:"Caller-minted UUID. Repeating this exact request recovers the original Session; conflicting reuse fails."`
-	Spec                   SessionSpec                   `json:"spec"`
-	AdditionalInstructions string                        `json:"additional_instructions,omitempty" jsonschema_description:"Standing instructions added to the Session. This field does not submit input or start a model turn. After creation, call sessions__submit_input with the task to start work."`
-	SetupScript            *string                       `json:"setup_script,omitempty" jsonschema:"maxLength=65536"`
+	ExecutionIdentity      *ExecutionIdentity `json:"execution_identity,omitempty"`
+	Target                 TargetRef          `json:"target"`
+	SessionID              uuid.UUID          `json:"session_id" jsonschema_description:"Caller-minted UUID. Repeating this exact request recovers the original Session; conflicting reuse fails."`
+	Spec                   SessionSpec        `json:"spec"`
+	AdditionalInstructions string             `json:"additional_instructions,omitempty" jsonschema_description:"Standing instructions added to the Session. This field does not submit input or start a model turn. After creation, call sessions__submit_input with the task to start work."`
+	SetupScript            *string            `json:"setup_script,omitempty" jsonschema:"maxLength=65536"`
 }
 
 type AttachSessionArgs struct {

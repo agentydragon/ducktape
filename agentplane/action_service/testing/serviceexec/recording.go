@@ -266,7 +266,7 @@ var (
 	executionID = uuid.MustParse("44444444-4444-4444-8444-444444444444")
 )
 
-func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor ExecutorConstructor, omitDispatcher bool) *serviceexec.Executor {
+func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor ExecutorConstructor, omitDispatcher bool, opts ...grpc.ServerOption) *serviceexec.Executor {
 	t.Helper()
 	if backend.T == nil {
 		backend.T = t
@@ -276,7 +276,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(serverTLS)))
+	server := grpc.NewServer(append(opts, grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	environmentpb.RegisterEnvironmentServiceServer(server, backend)
 	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
 	historypb.RegisterHistoryServiceServer(server, backend)

@@ -175,6 +175,13 @@ func inputSchema(input *protogen.Message, depth int) (object, error) {
 		case protoreflect.StringKind:
 			prop["type"] = "string"
 			r := rules.GetString()
+			if r.HasMaxLen() {
+				prop["maxLength"] = r.GetMaxLen()
+				r.ClearMaxLen()
+				if proto.Size(r) == 0 {
+					rules.ClearString()
+				}
+			}
 			if r.HasMinLen() {
 				prop["minLength"] = r.GetMinLen()
 				if r.GetMinLen() > 0 && !rules.HasIgnore() {

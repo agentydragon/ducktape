@@ -106,7 +106,12 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	}
 
 	target := map[string]string{"name": created.Name, "uid": created.Uid}
-	assertForeignEnvironmentHidden(t, delegationTool(t, ctx, session, "environments__get", map[string]any{"target": target}))
+	hidden := delegationTool(t, ctx, session, "environments__get", map[string]any{"environment_uid": created.Uid})
+	content, _ := hidden.StructuredContent.(map[string]any)
+	rpcError, _ := content["rpc_error"].(map[string]any)
+	if hidden.IsError || rpcError["code"] != "NOT_FOUND" {
+		t.Fatalf("foreign lookup = %v, want NOT_FOUND", content)
+	}
 	sessionID := uuid.NewString()
 	assertForeignEnvironmentHidden(t, delegationTool(t, ctx, session, "sessions__create", map[string]any{
 		"target": target, "session_id": sessionID,

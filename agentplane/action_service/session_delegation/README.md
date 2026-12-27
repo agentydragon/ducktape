@@ -67,10 +67,10 @@ direct tool as `<group>__<action>`:
 | `history/list_session_turns`       | `history__list_session_turns`       |
 | `history/wait_for_turn`            | `history__wait_for_turn`            |
 
-The input schemas are the typed Go records in the [Environment](../environments/contract/inputs.go),
-[Session Dispatcher](../session_dispatcher/contract/inputs.go) and
-[History](../history/executor.go) contracts. Unknown fields are rejected.
-Target references include namespace, name and immutable UID. Session and command IDs are
+Direct Actions use the request messages in the [Environment](../../controlplane/environments/api/environment_service.proto),
+[Session Dispatcher](../../controlplane/session_dispatcher/api/session_dispatcher.proto) and
+[History](../../history_service/api/history_service.proto) APIs. Unknown fields are rejected.
+Session creation uses a target with an immutable UID and optional name. Session and command IDs are
 caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
 `additional_instructions` is an additive standing brief and does not start a turn. Submit the first
 task separately with `sessions__submit_input`.
@@ -84,9 +84,9 @@ A deployment can pin a direct MCP tool to one allowed profile with `direct_tool_
 `environments__list` returns the owning Discovery page. Continue by passing its `next_page_token` as
 `page_token` with the same authority. At cutover from the previous input schema, resubmit in-flight
 reads with the same opaque cursor value under `page_token`. `environments__get` immediately refreshes
-one exact incarnation.
+one exact incarnation by `environment_uid`.
 It has no wait fields and never resumes a target. `environments__resume` sends
-one explicit request using the exact target and opaque token from a fresh get; its result is
+one explicit request using `environment_uid` and `resume_token` from a fresh get; its result is
 acceptance, not readiness. Environment Service enforces the selected authority and lifecycle policy.
 `sessions__get_session` returns the Dispatcher's retained Session projection, and
 `history__get_session_summary` returns History's summary of the same Session. Asking both is two

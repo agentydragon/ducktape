@@ -17,11 +17,10 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher",
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
-        "//agentplane/action_service/environments",
-        "//agentplane/action_service/environments/contract",
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/session_dispatcher/contract",
+        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/github_observer/api:reads_go_proto",
         "//agentplane/policy/api:policy_service_go_proto",
@@ -82,7 +81,6 @@ go_test(
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/executionprofile",
-        "//agentplane/action_service/environments/contract",
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",

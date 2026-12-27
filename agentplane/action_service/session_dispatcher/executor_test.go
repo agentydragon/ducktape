@@ -16,7 +16,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
-	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
@@ -262,7 +261,7 @@ func (p *liveIdentityReader) GetIdentity(_ context.Context, request *policypb.Ge
 
 func TestServiceProfileCreateUsesTheLiveTargetIdentity(t *testing.T) {
 	const executionName, executionUID = "target-identity", "target-identity-uid"
-	target := envcontract.TargetRef{Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}
+	target := contract.TargetRef{Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}
 	for _, test := range []struct {
 		name     string
 		identity *policypb.Identity

@@ -7,11 +7,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/environments"
-	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
@@ -93,7 +92,7 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return nil, err
 		}
 		if args.Name == "" {
-			destination, err := environments.Descriptor(ctx, peers, envcontract.TargetRef{UID: args.UID.String()})
+			destination, err := environmentDescriptor(ctx, peers, contract.TargetRef{UID: args.UID.String()})
 			if err != nil {
 				return nil, err
 			}
@@ -145,15 +144,31 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 	}
 }
 
+func environmentDescriptor(ctx context.Context, p serviceexec.SelectedPeers, target contract.TargetRef) (*environmentpb.EnvironmentDescriptor, error) {
+	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.UID})
+	if status.Code(err) == codes.NotFound {
+		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
+	}
+	if err != nil {
+		return nil, serviceexec.ReadFailure("Environment Service", err)
+	}
+	if p.Service || target.Name != "" {
+		if response.GetName() == "" || target.Name != "" && response.GetName() != target.Name || response.GetUid() != target.UID {
+			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
+		}
+	}
+	return response, nil
+}
+
 // environmentIdentity names the Identity the exact target Environment runs as. The Dispatcher rechecks
 // the binding and incarnation when committing a new Session.
-func environmentIdentity(ctx context.Context, p serviceexec.SelectedPeers, request store.ExecutionRequest, target envcontract.TargetRef, named *contract.ExecutionIdentity) (*identitypb.Identity, error) {
+func environmentIdentity(ctx context.Context, p serviceexec.SelectedPeers, request store.ExecutionRequest, target contract.TargetRef, named *contract.ExecutionIdentity) (*identitypb.Identity, error) {
 	// Dispatcher validates the exact placement and execution Identity at commit.
 	// No additional Environment read grant is needed for an explicit pair.
 	if named != nil && !p.Service {
 		return &identitypb.Identity{Name: named.Name, Uid: named.UID.String()}, nil
 	}
-	descriptor, err := environments.Descriptor(ctx, p, target)
+	descriptor, err := environmentDescriptor(ctx, p, target)
 	if err != nil {
 		return nil, err
 	}

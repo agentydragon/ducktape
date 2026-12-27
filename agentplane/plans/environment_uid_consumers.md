@@ -23,8 +23,8 @@ changes generated accessors.
 - **CLI and Actions.** [Session creation](../cli/internal/session_dispatcher/session_dispatcher.go)
   accepts `--sandbox` and `--sandbox-uid` and checks the spec's placement. Preserve
   those flags for scripts when adding alternatives. JSON output serializes the
-  Dispatcher Session, not the app create request. [Environment Actions](../action_service/environments/contract/inputs.go)
-  and Session creation use `target.uid` with optional `target.name`. [Session attachment](../action_service/session_dispatcher/contract/inputs.go)
+  Dispatcher Session, not the app create request. [Environment Actions](../controlplane/environments/api/environment_service.proto)
+  use `environment_uid`. Session creation uses `target.uid` with optional `target.name`. [Session attachment](../action_service/session_dispatcher/contract/inputs.go)
   uses `environment_uid`. [MCP](../mcp_edge/internal/mcpserver/direct.go) advertises
   Action schemas. Before changing target
   shapes, check retained arguments and replay old requests against new readers.

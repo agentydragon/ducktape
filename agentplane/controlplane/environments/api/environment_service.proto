@@ -43,6 +43,11 @@ service EnvironmentService {
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc GetEnvironment(GetEnvironmentRequest) returns (EnvironmentDescriptor) {
+    option (agentplane.proto.action) = {
+      effect: READ
+      legacy_name: "get"
+      description: "Refresh an Environment by UID. NOT_FOUND can mean absent, replaced, or outside your visibility."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Discovers a live, caller-visible Environment by name. Use the returned UID for exact requests.
@@ -83,6 +88,11 @@ service EnvironmentService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
+    option (agentplane.proto.action) = {
+      effect: WRITE
+      legacy_name: "resume"
+      description: "Request resume using the UID and resume_token from a fresh environments__get. Acceptance does not mean readiness. After an uncertain reply, refresh the descriptor before deciding whether to resume again."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Automatic wake for a delivery waiting on this Environment, called only by a configured wake
@@ -284,7 +294,7 @@ message EnvironmentRemoval {
 }
 
 message GetEnvironmentRequest {
-  string environment_uid = 3;
+  string environment_uid = 3 [(buf.validate.field).string.min_len = 1];
 }
 
 message WatchEnvironmentResourcesRequest {
@@ -598,8 +608,8 @@ message ResumeEnvironmentRequest {
   // Opaque precondition for the Environment UID and wake generation observed by Discovery. Required
   // for ordinary callers. A trusted direct Pod-bound operator broker may omit it to express a new
   // operator intent; delegated actor authority never enables that path.
-  string resume_token = 2;
-  string environment_uid = 4;
+  string resume_token = 2 [(buf.validate.field).string = { min_len: 1 max_len: 2048 }, (agentplane.proto.action_description) = "Copy the opaque token from a fresh environments__get for this UID."];
+  string environment_uid = 4 [(buf.validate.field).string.min_len = 1];
 }
 
 enum ResumeOutcome {
