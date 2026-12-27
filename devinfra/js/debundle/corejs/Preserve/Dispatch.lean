@@ -96,6 +96,7 @@ keeps_rule primitiveResult
 keeps_rule conversionFailure
 keeps_rule ordinaryPrimitiveStep
 keeps_rule defaultPrimitive
+keeps_rule liftBinaryResult
 keeps_rule applyBinary
 keeps_rule Flow.functionResult
 keeps_rule makeSuperRef

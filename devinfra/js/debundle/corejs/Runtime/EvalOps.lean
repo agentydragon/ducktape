@@ -52,14 +52,22 @@ def defaultPrimitive (call : Call W) (v : Val) : M W Val :=
 def objectAddition (op : BinOp) (x y : Val) : Bool :=
   ((x matches .obj _) || (y matches .obj _)) && op == .add
 
+/-- BigInt division by zero allocates the realm's RangeError at the operation
+site when that realm is known. Other operator outcomes keep the existing lift
+behavior, including the opaque fallback when no native Error realm is present. -/
+def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val) : M W Val :=
+  match op, left, right, result with
+  | .div, .bigint _, .bigint 0, .error (.error .range message) => Error.raiseNative .range message
+  | _, _, _, result => lift result
+
 /-- ApplyStringOrNumericBinaryOperator converts both values, left first,
 only after both operand expressions have run. -/
 def applyBinary (call : Call W) (op : BinOp) (x y : Val) : M W Val := do
   if objectAddition op x y then
     let left ← defaultPrimitive call x
     let right ← defaultPrimitive call y
-    lift (binop op left right W.hostObject)
-  else lift (binop op x y W.hostObject)
+    liftBinaryResult op left right (binop op left right W.hostObject)
+  else liftBinaryResult op x y (binop op x y W.hostObject)
 /-- The value of a completed ordinary function body. -/
 def Flow.functionResult : Flow → M W Val
   | .ret v => pure v

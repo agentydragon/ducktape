@@ -2279,6 +2279,17 @@ lean_library(
     deps = [":runtime_dispatch"],
 )
 
+executable_test(
+    name = "runtime_eval_ops_test",
+    src = "Runtime/EvalOpsTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_program_link",
+        ":runtime_eval_ops",
+    ],
+)
+
 lean_library(
     name = "runtime_function_ops",
     srcs = ["Runtime/FunctionOps.lean"],
