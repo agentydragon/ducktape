@@ -367,7 +367,8 @@ owner. Include recovery images and retained checkpoints when checking support fo
 and UID. The gateway checks the live assignment before returning a replacement incarnation.
 Runtime checks the destination and incarnation. Old destinations must carry both the namespace
 and a matching owner. Runtime derives the expected namespace from the launch URI. Neither
-field selects an Identity. Retain the old sampler setting while old binaries still need it.
+field selects an Identity. Roll back only to samplers that can start without
+`environment_namespace` (#28424 or later).
 Python `EnvironmentControlClient` callers must supply resolved proxy endpoints. Resolve any
 `{namespace}` template from deployment settings before constructing the client. Destinations
 never select the endpoint.

@@ -71,7 +71,9 @@ use the same lowering as function bodies. The head shadows the outer name while 
 source and supplies a fresh binding for each iteration. A simple `var` head instead writes the
 hoisted module binding once per key, so closures share that binding and an empty enumeration
 leaves its value alone. The same restrictions on body `var` declarations apply as for a `for` loop
-with a `var` initializer.
+with a `var` initializer. An identifier assignment head (`for (k in obj)`) can target an existing
+module declaration when the body has no hoisted variables. The source is evaluated once before
+any assignment, so an empty enumeration makes no write even if `k` is a constant.
 A modeled `for-in` loop snapshots ordered enumerable names along the prototype chain, including shadowing
 by non-enumerable keys. The checker tracks the runtime's revision watches on every visited object.
 A changed revision before the next key prevents a summary, even if the original keys were restored.
@@ -99,10 +101,11 @@ leave earlier writes in place; the checker declines the summary when the error d
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. Creating a property by
 assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.
-For the same receiver and key, an inherited local setter runs with the original receiver as `this` and
+For the same receiver and key, an own or inherited local setter runs with the original receiver as `this` and
 the assigned value as its argument. The checker tracks its effects, including writes before a throw.
-On success the assignment yields the assigned value and creates no property of its own. Own accessors,
-inherited getter-only properties and setter calls the checker cannot summarize still block a summary.
+On success the assignment yields the assigned value without replacing the accessor or creating a
+data property. A getter-only descriptor blocks assignment even if a setter exists farther up the
+chain. The checker declines these assignments and calls it cannot summarize.
 
 Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
 enumerability again before reading each key: a previous getter can have changed it. Array patterns and

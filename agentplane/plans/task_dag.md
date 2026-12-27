@@ -309,7 +309,10 @@ historical entries without metadata and replay after inbox expiry. Run [visual a
 ### `CI_WAKE_PACING` — reduce routine CI wakeups
 
 **Open design, independent of presentation.** Replay a busy PR and compare wakes and latency for
-failures, review requests and completion. Can a Session author a background poller and wake itself
+failures, review requests and completion. Try grouping routine GitHub check and status updates
+by PR and commit. Deliver failures, review requests and merge events immediately.
+
+Can a Session author a background poller and wake itself
 on a meaningful change? Evaluate process completion or an explicit signal (including Code Mode's
 `notify()` and its turn lifetime) across the central sampler and Codex and Claude running inside
 an Environment. Compare bounded coalescing or filtering without growing a subscription language.

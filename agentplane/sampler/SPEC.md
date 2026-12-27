@@ -30,8 +30,7 @@ reading Session rows, and slow sends are bounded by the RPC timeout.
 `HarnessHost.CreateSession` binds a canonical public Session UUID
 to a `SessionSpec` whose placement is `central_sampler_v1` with one `executor_environment_uid`.
 The authenticated caller’s exact service SPIFFE ID is its owner key. The sampler builds its fixed
-`SandboxDestination` from the placement's executor UID. Existing settings files can
-still supply `environment_namespace`. It has no role in admission or routing. Retained configurations
+`SandboxDestination` from the placement's executor UID. Retained configurations
 can carry an executor name, a legacy namespace and a matching owner. A retry compares the exact Environment and all
 other admission fields without rewriting that original destination or its History journal pin.
 The public creation request carries no executor destination or expected incarnation.

@@ -20,20 +20,27 @@ may run outside the workspace.
    order and check `after_change` from the saved `thread.last_change` for edits. This is
    where the operator's requests and the replies they actually saw live.
 2. Combine that with this Session's History for direct inputs, assistant updates and
-   turn outcomes. Start with `after=0` and page locally:
+   turn outcomes. Start with `after=0`. Run this page read locally inside your filter:
 
    ```bash
-   agentplane history read-session-events "$AGENTPLANE_SESSION_ID" --after "$after" --limit 1000 --json
+   jq -n --arg id "$AGENTPLANE_SESSION_ID" --arg after "$after" '{
+     sessionId: $id, afterCursor: $after, limit: 1000,
+     kinds: ["EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED", "EVENT_KIND_TURN_COMPLETED",
+             "EVENT_KIND_ITEM_STARTED", "EVENT_KIND_ITEM_COMPLETED"]
+   }' | agentplane rpc history ReadSessionEvents -
    ```
 
-   Capture the first page's `lastCursor` as the stopping point. Advance `after` to the
-   last **entry** cursor on each page. Keep cursor order across pages. Stop and report
-   gaps if progress stalls, access fails or ranges are missing.
+   Freeze the first page's `lastCursor` as the snapshot end. Ignore newer entries.
+   Advance `after` to the last **entry** cursor, not the page's `lastCursor`. Stop when
+   you reach or pass the snapshot end or get fewer than 1000 entries (including an
+   absent `entries` field). Filtered cursors can skip numbers. Report `removed` ranges,
+   stalled pagination or access failures as gaps.
 
 3. Filter **before** sending text to the model. Keep `event.harnessUserMessageConfirmed.text`
    (skip routine inbox notices), `turnCompleted` status and assistant text. Match
    `itemStarted.kind == ITEM_KIND_ASSISTANT_TEXT` to `itemCompleted.text` by `itemId`
-   across pages. Use `textDelta` only for incomplete assistant messages. Skip tool calls,
+   across pages. For an incomplete assistant message, request `EVENT_KIND_TEXT_DELTA`
+   after its start. Join only deltas for that item ID through the snapshot end. Skip tool calls,
    arguments, outputs and raw boundary records by default. Inspect individual calls only
    when needed to resolve a specific question.
 4. Read the combined conversation, distinguishing proposed work from decisions. Report
