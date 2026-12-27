@@ -59,11 +59,11 @@ need, what could not be proved, and what the alternative would still guarantee.
   CoreJS model, and [relies](cli/SPEC.md#trusted-and-tested) on the parser, the lowering and the model.
 - [Spec contract](SPEC.md): how selectors resolve and who owns what.
 - [Clients and deployment](docs/import_guarantees.md): what the checker does not prove.
-- [Input requirements](SUPPORT.md): the JavaScript that real bundles use.
+- [Input requirements](docs/input_requirements.md): the JavaScript that real bundles use.
 
 ## Layout
 
-[Architecture](ARCHITECTURE.md) follows a request from decoding through replay and publication, with module ownership and dependency checks.
+[Architecture](docs/architecture.md) follows a request from decoding through replay and publication, with module ownership and dependency checks.
 
 | Path                                                     | What                                                                                                                                                                               |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -79,8 +79,7 @@ need, what could not be proved, and what the alternative would still guarantee.
 | [`model/`](model/README.md)                              | Differential tests of CoreJS against Node                                                                                                                                          |
 | [`integration/`](integration/)                           | Kanban and public-library splits, page startup model, browser module checks                                                                                                        |
 | [`frontend/`](frontend/README.md)                        | Node tools for differential tests and standalone ESTree inspection                                                                                                                 |
-| [`module_system_test/`](module_system_test/)             | Tests of the Lean build rules                                                                                                                                                      |
-| [`test_support/`](test_support/)                         | JavaScript helpers that several test packages share                                                                                                                                |
+| [`test_support/`](test_support/)                         | Lean test macros and shared JavaScript helpers                                                                                                                                     |
 | [`docs/`](docs/), [`plans/`](plans/), [`debug/`](debug/) | Reference docs, open plans, and investigations with their tools                                                                                                                    |
 | [`x/`](x/)                                               | Experiments                                                                                                                                                                        |
 

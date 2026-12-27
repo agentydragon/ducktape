@@ -2,7 +2,7 @@
 
 What Debundle has to handle: the syntax, standard library and host features of the bundles in
 `gaffer-private`. This is a requirement, not a list of what works. What works today:
-[what can move](cli/README.md#what-can-move) and [model coverage](model/README.md).
+[what can move](../cli/README.md#what-can-move) and [model coverage](../model/README.md).
 
 A split changes only the order in which top-level code runs. So a precise model is needed for the
 top-level statements and what they call. Any other function body only has to be parsed, printed
@@ -23,7 +23,7 @@ as modules.
 
 ## Standard library and host
 
-[Features by name](HOST_FEATURES.md), from a scan of the same number of files (143.5 MB) on 2026-11-21:
+[Features by name](host_features.md), from a scan of the same number of files (143.5 MB) on 2026-11-21:
 
 - 63 ECMAScript globals and nearly all of their members, so the requirement is close to the whole
   standard library.
