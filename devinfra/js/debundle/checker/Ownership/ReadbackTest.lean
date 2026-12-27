@@ -99,7 +99,7 @@ private def omissions : IO Unit := do
   let source := "const a = 5; const b = 9; export const result = a + b;"
   let (input, chunk, hits) ← IO.ofExcept (resolve source modules)
   let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk hits)
-  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
   -- A valid one-owner program still fails coverage for the original two owners.
   for subset in [#[direct], #[structural]] do
     let (_, other, _) ← IO.ofExcept (resolve source subset)
@@ -134,7 +134,7 @@ private def refusedAfterImports : IO Unit := do
     #[member "loader" "load" "load"])
   let dep ← IO.ofExcept (NativeJS.resolveSource "export const x = 0;")
   let input ← IO.ofExcept (input.push (← IO.ofExcept (GraphModule.fromAST "dep.mjs" dep.program)))
-  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
   let steps := { moves := [], imports := ("dep.mjs", []) : ChunkPlan } :: steps
   let .error why := execute initial [] steps | throw (IO.userError "moved a dynamic import onto its own target")
@@ -155,7 +155,7 @@ private def controls : IO Unit := do
     | .error why => unless why.contains "member row count" do throw (IO.userError why)
     | .ok _ => throw (IO.userError "planner accepted a misaligned member table")
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
-  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
   let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
   let moves := (Resolved.ChunkPlan.layout steps).moves
   let _ ← IO.ofExcept (check [chunk] run.moves moves run.state)
@@ -181,7 +181,7 @@ answer to the original resolver rows before the directory is promoted. -/
 private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     (input : GraphInput) (label : String) (shouldPass : Bool) : IO Unit := do
   let steps ← IO.ofExcept (Resolved.steps input [chosen] [])
-  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
   let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
   let edits := renames run.moves
   let facts (file : GraphModule) := RenameFacts.ofNodes file.nodes
@@ -245,14 +245,14 @@ private def nested : IO Unit := do
   let parsed ← IO.ofExcept (NativeJS.resolveSource "7; 7; export const result = 7;")
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
   let group (ordinal : Nat) : MoveOperation := ⟨entry, "pair.mjs", [1 - ordinal], []⟩
   let takeOne (ordinal : Nat) : MoveOperation := ⟨entry, "single.mjs", [ordinal], []⟩
   let split (ordinal : Nat) := do
     -- Keep both schedules in original order, regardless of which file runs first.
     let targets := [(group ordinal).target, (takeOne ordinal).target]
     let order := if ordinal == 0 then targets.reverse else targets
-    IO.ofExcept ((GraphState.applyLayout initial
+    IO.ofExcept ((LinkedGraph.applyLayout initial
       { moves := [group ordinal, takeOne ordinal], imports := [(entry, order)] } []).mapError (·.reason))
   let left ← split 0
   let right ← split 1

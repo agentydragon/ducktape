@@ -28,11 +28,11 @@ private def replyWorld (answer : Option Bool) : World where
       (reply, state ++ [answer])
     | _, state => (.unknown "unexpected host conversation", state)
 
-private def parseGraph (source : String) : IO GraphState := do
+private def parseGraph (source : String) : IO LinkedGraph := do
   let parsed ← IO.ofExcept (NativeJS.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  IO.ofExcept (GraphState.init [] file.name input)
+  IO.ofExcept (LinkedGraph.init [] file.name input)
 
 private def changedFalseBranch (candidate : CoreJS.Program) : CoreJS.Program :=
   { candidate with modules := candidate.modules.map fun m =>
@@ -82,7 +82,7 @@ def test : IO Unit := do
   let graph ← parseGraph
     ("function unused() { return 0; } export const result = oracle(); " ++
       "if (result) throw 'normal reply'; else throw 'false reply';")
-  let moved ← IO.ofExcept ((GraphState.applyLayout graph
+  let moved ← IO.ofExcept ((LinkedGraph.applyLayout graph
     { moves := [⟨graph.entry, "worker.mjs", [0], []⟩], imports := [(graph.entry, ["worker.mjs"])] } []).mapError (·.reason))
   checkSite graph.originalLink
   checkSite moved.layout.link

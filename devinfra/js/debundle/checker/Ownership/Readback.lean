@@ -11,17 +11,17 @@ namespace Debundle.Checker.SelectorReadback
 
 open Resolved
 
-structure Selection (initial : GraphState) (existing : List String) where
+structure Selection (initial : LinkedGraph) (existing : List String) where
   steps : Array ChunkPlan
   state : GraphState
   ran : initial.applyLayout (ChunkPlan.layout steps.toList) existing = .ok state
 
-variable {initial : GraphState} {existing : List String}
+variable {initial : LinkedGraph} {existing : List String}
 
 def Selection.moves (run : Selection initial existing) : List Move :=
   run.steps.toList.flatMap (·.moves)
 
-@[expose] def execute (initial : GraphState) (existing : List String) (steps : List ChunkPlan) :
+@[expose] def execute (initial : LinkedGraph) (existing : List String) (steps : List ChunkPlan) :
     Except IndexedRefusal (Selection initial existing) :=
   match ran : initial.applyLayout (ChunkPlan.layout steps) existing with
   | .error why => .error ⟨1, why⟩
@@ -140,12 +140,12 @@ structure Published (input : GraphInput) (chunks : List ChunkPlacement)
   decoded : actual = .ok names.state.checked.program
   selected : PlacementIntent.Verified initial.before input.widths (run.moves.map (·.operation)) actual
 
-theorem published {ps entry input chunks actual} (initialized : GraphState.init ps entry input = .ok initial)
+theorem published {ps entry input chunks actual} (initialized : LinkedGraph.init ps entry input = .ok initial)
     (run : Selection initial existing) (names : Names run.state facts claims)
     (agree : Agrees chunks run.moves (ChunkPlan.layout run.steps.toList).moves names.state)
     (read : actual = .ok names.state.checked.program) :
     Published input chunks run names actual := by
-  have placed := GraphState.applyLayout_placement initialized run.ran
+  have placed := LinkedGraph.applyLayout_placement initialized run.ran
   rw [← names.unchanged] at placed
   exact ⟨agree, read, (placed.of_selections agree.selections).readback read⟩
 

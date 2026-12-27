@@ -12,7 +12,7 @@ namespace Debundle.Checker.SelectorRealization
 
 open CoreJS ModuleFiles Resolved SelectorReadback SelectorCoverage
 
-variable {initial : GraphState} {existing : List String} {input : GraphInput}
+variable {initial : LinkedGraph} {existing : List String} {input : GraphInput}
 
 /-- Read each static request from the staged syntax, resolving it relative
 to its physical importer. Do not use the graph planner's import table.
@@ -167,7 +167,7 @@ def Fresh (state : GraphState) : Prop :=
 /-- Each unit requested in a source file has a graph ID at its actual target.
 Check *every* member of the resolved row against the final source-scope table. -/
 def RoutedAs (scan : Facts) (spelling : Move → String × String → String)
-    (start final : GraphState) (m : Move) (unit : Nat) : Prop :=
+    (start : LinkedGraph) (final : GraphState) (m : Move) (unit : Nat) : Prop :=
   (∃ id, start.locateUnit (.ofNat id) = some (m.operation.source, .ofNat unit) ∧
     (id, m.operation.target) ∈ final.checked.program.fileUnitPlacements) ∧
   ∃ part, final.checked.parts.find? (·.file.name == m.operation.source) = some part ∧
@@ -192,14 +192,14 @@ recheck both the origin and target after lookup. -/
 private abbrev Sites (final : GraphState) := Std.HashMap (String × FileUnitOrdinal)
   { p : UnitPlacement // p ∈ final.checked.program.fileUnitPlacements }
 
-private def indexSites (start final : GraphState) : Sites final :=
+private def indexSites (start : LinkedGraph) (final : GraphState) : Sites final :=
   final.checked.program.fileUnitPlacements.attach.foldl (init := {}) fun sites item =>
     match start.locateUnit (.ofNat item.val.1) with
     | none => sites
     | some key => sites.insert key item
 
 private def route (scan : Facts) (spelling : Move → String × String → String)
-    (start final : GraphState) (sites : Sites final) (parts : { ps // ps = final.checked.parts }) (m : Move) (unit : Nat) :
+    (start : LinkedGraph) (final : GraphState) (sites : Sites final) (parts : { ps // ps = final.checked.parts }) (m : Move) (unit : Nat) :
     Except String (PLift (RoutedAs scan spelling start final m unit)) := do
   let key := (m.operation.source, FileUnitOrdinal.ofNat unit)
   match sites[key]? with
@@ -219,7 +219,7 @@ private def route (scan : Facts) (spelling : Move → String × String → Strin
       return ⟨⟨⟨id, hit.2, by rw [← hit.1]; exact placed⟩, part, parts.property ▸ scope, members⟩⟩
 
 private def checkRoutes (scan : Facts) (display : Move → String × String → String)
-    (start final : GraphState) (moves : List Move) :
+    (start : LinkedGraph) (final : GraphState) (moves : List Move) :
     Except String (PLift (∀ m ∈ moves, ∀ u ∈ m.operation.units, RoutedAs scan display start final m u)) :=
   let sites := indexSites start final
   let parts : { ps // ps = final.checked.parts } := ⟨final.checked.parts, rfl⟩
@@ -252,7 +252,7 @@ structure Evidence (sources : List (SelectorResolution.Checked input))
   exports : PreservesPublicExports initial.before.modules initial.installed edits.state.layout.installed
 
 private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
-    {edits : Names run.state scan claims} (initialized : GraphState.init ps entry input = .ok initial)
+    {edits : Names run.state scan claims} (initialized : LinkedGraph.init ps entry input = .ok initial)
     (covered : Covers sources run)
     (agree : Agrees (sources.map (·.chunk)) run.moves (ChunkPlan.layout run.steps.toList).moves edits.state)
     (kept : SelectorResolution.retained sources run.moves = true)
@@ -261,15 +261,15 @@ private theorem evidence {ps entry} {scan : Facts} {claims : RenameClaims}
     Evidence sources run edits tree := by
   have renamed := unguard edits.ran
   have installed := (GraphState.rename_sequence renamed).2
-  have context := GraphState.applyLayout_context run.ran
+  have context := LinkedGraph.applyLayout_context run.ran
   refine ⟨covered, SelectorResolution.published initialized run edits agree kept physical.decoded,
-    ⟨physical, ?_, ?_⟩, ?_, GraphState.init_installation initialized, ?_⟩
+    ⟨physical, ?_, ?_⟩, ?_, LinkedGraph.init_installation initialized, ?_⟩
   · rw [edits.unchanged]
-    exact GraphState.applyLayout_placement initialized run.ran
+    exact LinkedGraph.applyLayout_placement initialized run.ran
   · rw [physical.decoded, installed, registry renamed]
     change LinkedInput.installTemplates edits.state.checked.program _ = _
     rw [edits.unchanged]
-    exact GraphState.applyLayout_installation run.ran
+    exact LinkedGraph.applyLayout_installation run.ran
   · intro part mem
     have h : part ∈ edits.state.parts.toList := by rwa [← GraphState.checked_parts]
     obtain ⟨i, atIndex⟩ := List.mem_iff_getElem?.mp h
@@ -316,7 +316,7 @@ structure Staged (sources : List (SelectorResolution.Checked input))
     ∀ m ∈ run.moves, ∀ u ∈ m.operation.units,
       RoutedAs scan (spelling plan.names.kept.toList) initial plan.names.state m u
 
-def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial)
+def stage {ps entry} (initialized : LinkedGraph.init ps entry input = .ok initial)
     {scan : Facts} {enabled : Bool} (plan : Plan run scan enabled)
     (covered : Covers sources run)
     (agree : Agrees (sources.map (·.chunk)) run.moves (ChunkPlan.layout run.steps.toList).moves plan.names.state)

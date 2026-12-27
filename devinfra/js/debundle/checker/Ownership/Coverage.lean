@@ -8,7 +8,7 @@ namespace Debundle.Checker.SelectorCoverage
 
 open SelectorReadback Resolved
 
-variable {initial : GraphState} {existing : List String} {input : GraphInput}
+variable {initial : LinkedGraph} {existing : List String} {input : GraphInput}
 
 abbrev Owner := String × String
 

@@ -20,11 +20,11 @@ public def main : IO Unit := do
     "const a = missingA; const b = missingB; export const sum = a + b;")
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  let state ← IO.ofExcept (GraphState.init [] entry input)
+  let state ← IO.ofExcept (LinkedGraph.init [] entry input)
   -- Changing only the two requests changes which unbound read can throw first.
   for reversed in [false, true] do
     let names := if reversed then ["b.mjs", "a.mjs"] else ["a.mjs", "b.mjs"]
-    match reversed, GraphState.applyLayout state (layout names) [] with
+    match reversed, LinkedGraph.applyLayout state (layout names) [] with
     | false, .ok next =>
       let [part] := next.parts.toList | throw (IO.userError "expected one source file")
       unless part.file.name == entry && part.declared[entry]? == some names do
@@ -41,15 +41,15 @@ public def main : IO Unit := do
       unless why.scheduleFailure.any (·.units.map (·.id) |>.isPerm [0, 1]) do
         throw (IO.userError s!"unexpected refusal: {why.reason}")
     | _, _ => throw (IO.userError "wrong motion verdict")
-  let .error duplicate := GraphState.applyLayout state
+  let .error duplicate := LinkedGraph.applyLayout state
       { moves, imports := [(entry, ["a.mjs", "b.mjs"]), (entry, [])] } []
     | throw (IO.userError "accepted two rows for the entry")
   unless duplicate.reason == "entry.mjs: duplicate imports row" do throw (IO.userError duplicate.reason)
-  let .error absent := GraphState.applyLayout state { moves, imports := [] } []
+  let .error absent := LinkedGraph.applyLayout state { moves, imports := [] } []
     | throw (IO.userError "accepted an omitted entry row")
   unless absent.implicated == some [1] && absent.reason == "move 1: entry.mjs: missing declared imports" do
     throw (IO.userError absent.reason)
-  let .error why := GraphState.applyLayout state (layout []) []
+  let .error why := LinkedGraph.applyLayout state (layout []) []
     | throw (IO.userError "repaired an explicit empty request list")
   unless why.reason == "entry.mjs: imports: missing a.mjs (read by units [2]); imports: missing b.mjs (read by units [2])" do
     throw (IO.userError why.reason)
