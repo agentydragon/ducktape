@@ -1,0 +1,27 @@
+# gazelle:ignore
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+# Compile the same source against each provider's isolated Go dependency graph.
+[
+    go_library(
+        name = provider,
+        srcs = ["setup.go"],
+        importpath = "github.com/agentydragon/ducktape/cluster/providers/providerconfig",
+        visibility = ["//cluster/providers/%s:__subpackages__" % provider],
+        deps = [
+            "@%s_controller_runtime//:controller-runtime" % provider,
+            "@%s_controller_runtime//pkg/client" % provider,
+            "@%s_controller_runtime//pkg/client/apiutil" % provider,
+            "@%s_crossplane_runtime//pkg/controller" % provider,
+            "@%s_crossplane_runtime//pkg/event" % provider,
+            "@%s_crossplane_runtime//pkg/ratelimiter" % provider,
+            "@%s_crossplane_runtime//pkg/reconciler/providerconfig" % provider,
+            "@%s_crossplane_runtime//pkg/resource" % provider,
+        ],
+    )
+    for provider in [
+        "attic",
+        "buildbuddy",
+        "homeassistant",
+    ]
+]
