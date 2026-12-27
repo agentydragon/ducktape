@@ -447,7 +447,7 @@ func FenceContainer(ctx context.Context, socket, previous string) error {
 			return retry.RetryableError(err)
 		}
 		defer connection.Close()
-		client := controlpb.NewCompanionControlClient(connection)
+		client := controlpb.NewCompanionControlServiceClient(connection)
 		current, err := client.Inspect(attempt, &controlpb.InspectRequest{})
 		if err != nil {
 			return retry.RetryableError(err)
@@ -484,7 +484,7 @@ func claimContainer(ctx context.Context, socket string, env map[string]string, i
 	if shell != nil {
 		request.ShellName, request.ShellPath = shell.Name, shell.Path
 	}
-	stream, err := controlpb.NewCompanionControlClient(connection).Claim(leaseCtx, request)
+	stream, err := controlpb.NewCompanionControlServiceClient(connection).Claim(leaseCtx, request)
 	var claim *controlpb.ClaimResponse
 	if err == nil {
 		claim, err = stream.Recv()

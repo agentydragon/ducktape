@@ -58,7 +58,7 @@ func (r *placingRuntime) CreateSession(_ context.Context, _ EnvironmentSnapshot,
 // serveIdentitySVIDs serves a Dispatcher over inventory that admits workload SVIDs, resolving
 // Identity subjects through policy, and returns its store and a client presenting a certificate
 // for a workload URI.
-func serveIdentitySVIDs(t *testing.T, policy *policyservice.Fixture, inventory *authorityInventory) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
+func serveIdentitySVIDs(t *testing.T, policy *policyservice.Fixture, inventory *authorityInventory) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherServiceClient) {
 	return serveIdentitySVIDsWithPolicy(t, policy, inventory, access.NewIndex(), func() error { return nil })
 }
 
@@ -69,7 +69,7 @@ func serveIdentitySVIDsWithPolicy(
 	rules *reader.Index[access.Rule],
 	policyReady func() error,
 	configure ...func(*Service),
-) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
+) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherServiceClient) {
 	t.Helper()
 	svids, err := auth.NewSVIDResolverWithRecords(policy.WorkloadResolver(t, []string{caller.Namespace}, policy.View()))
 	if err != nil {
@@ -105,15 +105,15 @@ func serveIdentitySVIDsWithPolicy(
 	maps.Copy(methods, AdmissionMethods(appOnly, workload))
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second),
 		grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
-	dial := func(uri string) dispatcherpb.SessionDispatcherClient {
+	dial := func(uri string) dispatcherpb.SessionDispatcherServiceClient {
 		clientTLS, err := ca.Issue(t, uri).ClientTLSConfig(peertls.SessionDispatcherURI)
 		if err != nil {
 			t.Fatal(err)
 		}
 		connection := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-		return dispatcherpb.NewSessionDispatcherClient(connection)
+		return dispatcherpb.NewSessionDispatcherServiceClient(connection)
 	}
 	return queueStore, dial
 }

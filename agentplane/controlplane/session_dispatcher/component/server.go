@@ -194,7 +194,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 			return err
 		}
 		defer conn.Close()
-		history = ingress.NewNativeJournalPlacementClient(conn)
+		history = ingress.NewNativeJournalPlacementServiceClient(conn)
 	}
 	service := &dispatcher.Service{
 		Host: host, History: history,
@@ -232,14 +232,14 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		return err
 	}
 	methods := auth.HealthMethods()
-	methods[dispatcherpb.JournalAuthorization_CheckJournalExporter_FullMethodName] = historyOnly
+	methods[dispatcherpb.JournalAuthorizationService_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
 	if d := s.GetDispatcherServiceDelegation(); d != nil {
 		delegation := auth.ServiceDelegationFromConfig(d)
-		methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities)
+		methods, err = methods.WithServiceDelegation(delegatedMethods(delegation.Methods), delegation.Actors, identities)
 		if err != nil {
 			return fmt.Errorf("configure service delegation: %w", err)
 		}
@@ -264,8 +264,8 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 			PermitWithoutStream: false,
 		}),
 	)...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	dispatcherpb.RegisterJournalAuthorizationServer(server, dispatcher.JournalAuthorization{Store: queueStore})
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
+	dispatcherpb.RegisterJournalAuthorizationServiceServer(server, dispatcher.JournalAuthorization{Store: queueStore})
 	api.Register(server)
 	defer server.Stop()
 	healthpb.RegisterHealthServer(server, healthServer)
@@ -316,7 +316,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 // The inventory must complete its first snapshot before delivery can
 // start. Hold only Dispatcher methods closed through that bootstrap window.
 func startupOptions(ready <-chan struct{}) []grpc.ServerOption {
-	prefix := "/" + dispatcherpb.SessionDispatcher_ServiceDesc.ServiceName + "/"
+	prefix := "/" + dispatcherpb.SessionDispatcherService_ServiceDesc.ServiceName + "/"
 	check := func(method string) error {
 		if !strings.HasPrefix(method, prefix) {
 			return nil

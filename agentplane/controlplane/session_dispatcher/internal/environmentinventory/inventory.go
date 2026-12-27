@@ -54,7 +54,8 @@ type Remote struct {
 }
 
 func (r Remote) GetEnvironment(ctx context.Context, req *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
-	return r.EnvironmentServiceClient.GetEnvironment(ctx, req)
+	response, err := r.EnvironmentServiceClient.GetEnvironment(ctx, req)
+	return response.GetEnvironment(), err
 }
 
 func (r Remote) ListEnvironments(ctx context.Context, req *environmentpb.ListEnvironmentsRequest) (*environmentpb.ListEnvironmentsResponse, error) {

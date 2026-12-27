@@ -88,7 +88,7 @@ func runBulkReclaimJournal(ctx context.Context, args []string) error {
 		return err
 	}
 	defer conn.Close()
-	return reclaimJournals(ctx, store, ingresspb.NewSamplerJournalRetentionClient(conn), scope.Ranges, o)
+	return reclaimJournals(ctx, store, ingresspb.NewSamplerJournalRetentionServiceClient(conn), scope.Ranges, o)
 }
 
 func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *sql.DB, scope maintenance.Scope, o sessionstore.JournalBulkOptions) error {
@@ -141,7 +141,7 @@ func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *
 	}
 }
 
-func reclaimJournals(ctx context.Context, store *sessionstore.Store, client ingresspb.SamplerJournalRetentionClient, ranges []maintenance.Range, o sessionstore.JournalBulkOptions) error {
+func reclaimJournals(ctx context.Context, store *sessionstore.Store, client ingresspb.SamplerJournalRetentionServiceClient, ranges []maintenance.Range, o sessionstore.JournalBulkOptions) error {
 	total := uint64(len(ranges))
 	for _, r := range ranges {
 		total += r.Through - r.After

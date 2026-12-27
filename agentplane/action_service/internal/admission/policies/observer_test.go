@@ -28,7 +28,7 @@ func (f fakeObserver) GetRepositoryVisibility(_ context.Context, request *readsp
 func TestOnlyConfirmedVisibilityCanAutoApprove(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		client readspb.GitHubReadsClient
+		client readspb.GitHubReadsServiceClient
 		want   bool
 	}{
 		{"unconfigured", nil, false}, {"unavailable", fakeObserver{err: errors.New("unavailable")}, false}, {"private", fakeObserver{}, false}, {"public", fakeObserver{public: true}, true},

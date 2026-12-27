@@ -5,7 +5,7 @@ package agentplane.github_observer.v1;
 option go_package = "github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb";
 
 // Anonymous evidence only. Never use installation or linked-account access here.
-service GitHubReads {
+service GitHubReadsService {
   rpc GetRepositoryVisibility(GetRepositoryVisibilityRequest) returns (GetRepositoryVisibilityResponse) {}
 }
 
@@ -25,7 +25,7 @@ message GetRepositoryVisibilityResponse {
 
 // Internal Actions-only snapshots. A live subscription and a currently valid
 // installation grant are required. Never use these observations for admission.
-service GitHubObservations {
+service GitHubObservationsService {
   rpc GetPullRequest(GetPullRequestRequest) returns (GetPullRequestResponse) {}
   rpc GetBranch(GetBranchRequest) returns (GetBranchResponse) {}
 }
@@ -81,7 +81,7 @@ message Review {
 }
 // Best effort only. A hint carries no observation, credentials or authority to
 // create a watch. Success does not imply the target exists or was refreshed.
-service GitHubHints {
+service GitHubHintsService {
   rpc Nudge(NudgeRequest) returns (NudgeResponse) {}
 }
 

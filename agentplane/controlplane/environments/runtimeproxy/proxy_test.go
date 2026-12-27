@@ -28,12 +28,12 @@ import (
 )
 
 type testAuthority struct {
-	environmentruntimepb.LifecycleAuthorityClient
+	environmentruntimepb.LifecycleAuthorityServiceClient
 	err error
 }
 
-func (a *testAuthority) Check(context.Context, *environmentruntimepb.LifecycleAuthorityCheckRequest, ...grpc.CallOption) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
-	return &environmentruntimepb.LifecycleAuthorityCheckResponse{}, a.err
+func (a *testAuthority) Check(context.Context, *environmentruntimepb.LifecycleAuthorityServiceCheckRequest, ...grpc.CallOption) (*environmentruntimepb.LifecycleAuthorityServiceCheckResponse, error) {
+	return &environmentruntimepb.LifecycleAuthorityServiceCheckResponse{}, a.err
 }
 
 type quiesceRuntime struct {
@@ -66,7 +66,7 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 	authority := &testAuthority{}
 	gateway.Authority = authority
 	service := &gatewayLifecycle{gateway: gateway}
-	req := &environmentruntimepb.GatewayLifecycleQuiesceRequest{
+	req := &environmentruntimepb.GatewayLifecycleServiceQuiesceRequest{
 		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
 		Request: &sessionpb.QuiesceRequest{IfIdleSince: &timestamppb.Timestamp{Seconds: 42}},
 	}

@@ -46,7 +46,7 @@ func Append(ctx context.Context, appender Appender, event Event) error {
 // A terminal exclusion is a receipt too. Never checkpoint a pending or
 // unconfirmed observation.
 type Observations struct {
-	Client dispatcherpb.SessionDispatcherClient
+	Client dispatcherpb.SessionDispatcherServiceClient
 }
 
 func (o Observations) AppendMailboxEvent(ctx context.Context, r *dispatcherpb.AppendMailboxEventRequest, opts ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error) {

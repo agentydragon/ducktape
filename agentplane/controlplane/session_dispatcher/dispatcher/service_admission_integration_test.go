@@ -60,18 +60,18 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	methods := Methods(rule)
-	methods, err = methods.WithServiceDelegation([]string{dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName, dispatcherpb.SessionDispatcher_GetSession_FullMethodName, dispatcherpb.SessionDispatcher_CreateSession_FullMethodName}, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, serviceIdentityReader{owner.Name: owner.Uid, other.Name: other.Uid})
+	methods, err = methods.WithServiceDelegation([]string{dispatcherpb.SessionDispatcherService_SubmitInput_FullMethodName, dispatcherpb.SessionDispatcherService_GetSession_FullMethodName, dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName}, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, serviceIdentityReader{owner.Name: owner.Uid, other.Name: other.Uid})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rules := access.NewIndex()
 	rules.PutIdentity(auth.Identity{Name: owner.Name, UID: owner.Uid})
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, &Service{Store: queueStore, Environments: inventory, DispatcherServices: sets.New(peertls.AppURI), SessionRules: createRules(owner), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, &Service{Store: queueStore, Environments: inventory, DispatcherServices: sets.New(peertls.AppURI), SessionRules: createRules(owner), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
 	}, peertls.AppURI, peertls.ActionsURI, peertls.SessionDispatcherURI)
-	client := func(serviceID string) dispatcherpb.SessionDispatcherClient {
+	client := func(serviceID string) dispatcherpb.SessionDispatcherServiceClient {
 		t.Helper()
-		return dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, serviceID))
+		return dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connection, serviceID))
 	}
 	app, actions, denied := client(peertls.AppURI), client(peertls.ActionsURI), client(peertls.SessionDispatcherURI)
 	if _, err := app.GetSession(t.Context(), &dispatcherpb.GetSessionRequest{SessionId: foreign}); err != nil {

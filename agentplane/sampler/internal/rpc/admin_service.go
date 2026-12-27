@@ -10,7 +10,7 @@ import (
 
 // SamplerAdmin exposes compaction and session recovery under a separate service grant.
 type SamplerAdmin struct {
-	sampleradminpb.UnimplementedSamplerAdminServer
+	sampleradminpb.UnimplementedSamplerAdminServiceServer
 	Sampler
 }
 
@@ -42,4 +42,4 @@ func (s *SamplerAdmin) RecoverSession(ctx context.Context, r *sampleradminpb.Rec
 	return &sampleradminpb.RecoverSessionResponse{Session: description}, nil
 }
 
-var _ sampleradminpb.SamplerAdminServer = (*SamplerAdmin)(nil)
+var _ sampleradminpb.SamplerAdminServiceServer = (*SamplerAdmin)(nil)

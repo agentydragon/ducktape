@@ -27,7 +27,7 @@ var database *postgres.Database
 func TestMain(m *testing.M) { os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database)) }
 
 type receiver struct {
-	pb.SessionDispatcherClient
+	pb.SessionDispatcherServiceClient
 	requests   []*pb.DeliverProviderObservationRequest
 	loseSecond bool
 }

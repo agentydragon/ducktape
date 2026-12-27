@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
 
 import { Verdict } from "../../action_service/api/action_service_pb";
-import { EgressAdmin, WatchCredentialsResponseSchema } from "../../egress/api/egress_admin_pb";
+import { EgressAdminService, WatchCredentialsResponseSchema } from "../../egress/api/egress_admin_pb";
 import {
   ConnectionService,
   ConnectionSchema,
@@ -90,7 +90,7 @@ export const connectionRoutes: RpcRoute[] = [
 ];
 
 export const credentialRoutes: RpcRoute[] = [
-  rpcRoute(EgressAdmin.method.watchCredentials, (_input, signal) =>
+  rpcRoute(EgressAdminService.method.watchCredentials, (_input, signal) =>
     rpcWatch(
       [
         ...[

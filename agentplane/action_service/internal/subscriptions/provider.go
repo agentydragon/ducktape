@@ -30,7 +30,7 @@ type provider struct {
 	lag         metric.Float64Histogram
 }
 
-func newProvider(db *sql.DB, dispatcher pb.SessionDispatcherClient) (provider, error) {
+func newProvider(db *sql.DB, dispatcher pb.SessionDispatcherServiceClient) (provider, error) {
 	meter := otel.Meter("agentplane/action_service/subscriptions")
 	p := provider{db: db, requests: store.New(db), client: notificationprovider.Client{Dispatcher: dispatcher}}
 	var err error
@@ -42,7 +42,7 @@ func newProvider(db *sql.DB, dispatcher pb.SessionDispatcherClient) (provider, e
 	return p, err
 }
 
-func Run(ctx context.Context, db *sql.DB, dispatcher pb.SessionDispatcherClient, timeout time.Duration) error {
+func Run(ctx context.Context, db *sql.DB, dispatcher pb.SessionDispatcherServiceClient, timeout time.Duration) error {
 	p, err := newProvider(db, dispatcher)
 	if err != nil {
 		return err

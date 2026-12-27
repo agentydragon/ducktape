@@ -30,7 +30,7 @@ import (
 const workloadTestNamespace = "workload-test"
 
 type svidAdmissionProbe struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	t        *testing.T
 	identity auth.IdentityPrincipal
 	calls    int
@@ -113,7 +113,7 @@ func TestMethodsResolveEnvironmentSVIDAndRevalidateStream(t *testing.T) {
 	listener := listenertest.Loopback(t)
 	probe := &svidAdmissionProbe{t: t, identity: workload.Subject}
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, probe)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, probe)
 	httpServer := &http.Server{
 		Handler:   server,
 		TLSConfig: serverTLS, ConnState: connState,
@@ -129,7 +129,7 @@ func TestMethodsResolveEnvironmentSVIDAndRevalidateStream(t *testing.T) {
 		grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)),
 		grpc.WithNoProxy(),
 	)
-	client := dispatcherpb.NewSessionDispatcherClient(connection)
+	client := dispatcherpb.NewSessionDispatcherServiceClient(connection)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	mixed := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer forged-backend-token")
@@ -179,7 +179,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	}
 	probe := &svidAdmissionProbe{t: t, identity: workload.Subject}
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(serverCredentials))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, probe)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, probe)
 	serverAddr := grpcserver.Serve(t, server)
 
 	validClient := ca.Issue(t, workload.URI)
@@ -188,7 +188,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 		t.Fatal(err)
 	}
 	validClientConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(validClientTLS)), grpc.WithNoProxy())
-	client := dispatcherpb.NewSessionDispatcherClient(validClientConn)
+	client := dispatcherpb.NewSessionDispatcherServiceClient(validClientConn)
 	if _, err := client.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); err != nil {
 		t.Fatalf("Sandbox SVID call = %v", err)
 	}
@@ -198,7 +198,7 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 	noCertificateTLS.GetClientCertificate = nil
 	bearerConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(noCertificateTLS)), grpc.WithNoProxy())
 	bearerContext := metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+bearerToken))
-	if _, err := dispatcherpb.NewSessionDispatcherClient(bearerConn).ListSessions(bearerContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := dispatcherpb.NewSessionDispatcherServiceClient(bearerConn).ListSessions(bearerContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("bearer without certificate = %v, want Unauthenticated", err)
 	}
 
@@ -216,10 +216,10 @@ func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing
 		t.Fatal(err)
 	}
 	invalidClientConn := grpcserver.NewClient(t, serverAddr, grpc.WithTransportCredentials(credentials.NewTLS(invalidClientTLS)), grpc.WithNoProxy())
-	if _, err := dispatcherpb.NewSessionDispatcherClient(invalidClientConn).ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := dispatcherpb.NewSessionDispatcherServiceClient(invalidClientConn).ListSessions(ctx, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("invalid SVID without bearer = %v, want Unauthenticated", err)
 	}
-	if _, err := dispatcherpb.NewSessionDispatcherClient(invalidClientConn).ListSessions(bearerContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := dispatcherpb.NewSessionDispatcherServiceClient(invalidClientConn).ListSessions(bearerContext, &dispatcherpb.ListSessionsRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("invalid SVID with retired bearer = %v, want Unauthenticated", err)
 	}
 	if probe.calls != 1 {

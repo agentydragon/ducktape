@@ -68,7 +68,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			name: "Session Dispatcher", upstream: &streams.DispatcherHTTP, target: s.GetSessionDispatcherTarget(),
 			timeout:  c.SessionDispatcherRequestTimeout(),
 			tls:      peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls()),
-			services: []*grpc.ServiceDesc{&dispatcherpb.SessionDispatcher_ServiceDesc},
+			services: []*grpc.ServiceDesc{&dispatcherpb.SessionDispatcherService_ServiceDesc},
 		},
 		{
 			name: "Environment Service", upstream: &streams.EnvironmentHTTP, target: env.GetTarget(),
@@ -92,7 +92,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			name: "Egress", upstream: &streams.EgressHTTP, serviceURL: s.GetEgressAdminUrl(),
 			timeout:  c.EgressAdminRequestTimeout(),
 			tls:      peertls.ClientTLSFromConfig(s.GetEgressAdminTls()),
-			services: []*grpc.ServiceDesc{&egress_adminpb.EgressAdmin_ServiceDesc},
+			services: []*grpc.ServiceDesc{&egress_adminpb.EgressAdminService_ServiceDesc},
 		},
 	} {
 		target := service.target

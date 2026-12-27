@@ -134,7 +134,8 @@ func TestAJournalPushedToTheIngressIsFoldedAndReadFromTheAPI(t *testing.T) {
 	pushJournal(t, service, sessionID, journalEntry(1), journalEntry(2), journalEntry(3))
 
 	for {
-		summary, err := service.reads.GetSessionSummary(callContext(t), &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
+		summaryResponse, err := service.reads.GetSessionSummary(callContext(t), &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
+		summary := summaryResponse.GetSummary()
 		if err != nil {
 			t.Fatal(err)
 		}

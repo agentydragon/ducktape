@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 
-import { SessionDispatcher } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { stubRpcWatchFetch } from "../testing/rpc_watch";
 import { followMailboxEntries } from "./mailbox_watch";
 
@@ -12,7 +12,7 @@ afterEach(() => {
 
 it("retries a rejected entry from the last delivered mailbox cursor", async () => {
   vi.useFakeTimers();
-  const { served } = stubRpcWatchFetch(SessionDispatcher.method.followMailbox);
+  const { served } = stubRpcWatchFetch(SessionDispatcherService.method.followMailbox);
   const delivered: bigint[] = [];
   let reject = true;
   const stop = followMailboxEntries(

@@ -2,12 +2,12 @@
 import { Code } from "@connectrpc/connect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { SessionDispatcher } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type ServedRpcWatch, stubRpcWatchFetch } from "../testing/rpc_watch";
 import { followSessions, followHistoricalThreads } from "./session_dispatcher_client";
 
-type SessionsWatch = ServedRpcWatch<typeof SessionDispatcher.method.watchSessions>;
-type HistoricalThreadsWatch = ServedRpcWatch<typeof SessionDispatcher.method.watchHistoricalThreads>;
+type SessionsWatch = ServedRpcWatch<typeof SessionDispatcherService.method.watchSessions>;
+type HistoricalThreadsWatch = ServedRpcWatch<typeof SessionDispatcherService.method.watchHistoricalThreads>;
 let sessionsWatches: SessionsWatch[] = [];
 let historicalThreadsWatches: HistoricalThreadsWatch[] = [];
 let stop: () => void = () => undefined;
@@ -29,9 +29,9 @@ afterEach(() => {
 
 function follow(watch: "watchSessions" | "watchHistoricalThreads" = "watchSessions"): void {
   if (watch === "watchSessions") {
-    stubRpcWatchFetch(SessionDispatcher.method.watchSessions, (stream) => sessionsWatches.push(stream));
+    stubRpcWatchFetch(SessionDispatcherService.method.watchSessions, (stream) => sessionsWatches.push(stream));
   } else {
-    stubRpcWatchFetch(SessionDispatcher.method.watchHistoricalThreads, (stream) =>
+    stubRpcWatchFetch(SessionDispatcherService.method.watchHistoricalThreads, (stream) =>
       historicalThreadsWatches.push(stream)
     );
   }

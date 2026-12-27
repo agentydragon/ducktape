@@ -5,7 +5,7 @@ package agentplane.egress;
 
 import "agentplane/proto/identity.proto";
 
-service EgressRules {
+service EgressRulesService {
   // The egress rules of the authenticated caller, redacted.
   //
   // The answer holds no credential value and no Secret it is read from. The caller is the

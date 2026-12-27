@@ -45,7 +45,7 @@ SERVICE = "central-sampler"
 
 @dataclass(frozen=True)
 class CentralStack:
-    dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
+    dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherServiceAsyncStub
     sampler_host: harness_host_pb2_grpc.HarnessHostStub
     history: HistoryServiceClient
     sandbox: str
@@ -286,7 +286,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 )
             )
             deployed = CentralStack(
-                dispatcher=session_dispatcher_pb2_grpc.SessionDispatcherStub(dispatcher_channel),
+                dispatcher=session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(dispatcher_channel),
                 sampler_host=harness_host_pb2_grpc.HarnessHostStub(sampler_channel),
                 history=history,
                 sandbox=sandbox,

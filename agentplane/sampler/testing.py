@@ -49,7 +49,7 @@ class Request:
 @dataclass
 class SamplerTestClient:
     harness_host: harness_host_pb2_grpc.HarnessHostStub
-    admin: sampler_admin_pb2_grpc.SamplerAdminAsyncStub
+    admin: sampler_admin_pb2_grpc.SamplerAdminServiceAsyncStub
     store: Store
     target: str
     client_tls: peertls_config_pb2.ClientTLS
@@ -265,7 +265,7 @@ async def go_sampler(
             async with channel:
                 yield SamplerTestClient(
                     harness_host=harness_host_pb2_grpc.HarnessHostStub(channel),
-                    admin=sampler_admin_pb2_grpc.SamplerAdminStub(channel),
+                    admin=sampler_admin_pb2_grpc.SamplerAdminServiceStub(channel),
                     store=Store(engine),
                     target=target,
                     client_tls=peertls_config_pb2.ClientTLS(

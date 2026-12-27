@@ -20,13 +20,10 @@ import "google/protobuf/empty.proto";
 // none waits for delivery. `command_id` is the
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
-service SessionDispatcher {
+service SessionDispatcherService {
   // The destination Session determines ownership. Source authorization happens
   // asynchronously at the provider. A successful create can still be pending.
-  // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
+  rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {}
   // Operator-only launch helper for the authored Thread trial.
   rpc SetupThreadSubscription(SetupThreadSubscriptionRequest) returns (SetupThreadSubscriptionResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -35,18 +32,9 @@ service SessionDispatcher {
   rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc GetSubscription(GetSubscriptionRequest) returns (MailboxSubscription) {}
-  // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc RenewSubscription(RenewSubscriptionRequest) returns (MailboxSubscription) {}
-  // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
-  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
-  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
-  rpc CancelSubscription(CancelSubscriptionRequest) returns (MailboxSubscription) {}
+  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse) {}
+  rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {}
+  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {}
   // Start at zero for current state. Apply upserts by ID through caught_up,
   // then follow changes. Intermediate states can coalesce. Resume after the
   // last version received on lease expiry (EOF) or transport failure.
@@ -609,7 +597,7 @@ message CreateSessionResponse {
 }
 
 // History ingress only. This grants no read or control access to a Session.
-service JournalAuthorization {
+service JournalAuthorizationService {
   rpc CheckJournalExporter(CheckJournalExporterRequest) returns (CheckJournalExporterResponse) {}
 }
 
@@ -977,9 +965,17 @@ message SubscriptionRef {
   string subscription_id = 2;
 }
 
+message CreateSubscriptionResponse {
+  MailboxSubscription subscription = 1;
+}
+
 message GetSubscriptionRequest {
   string session_id = 1;
   string subscription_id = 2;
+}
+
+message GetSubscriptionResponse {
+  MailboxSubscription subscription = 1;
 }
 
 message CancelSubscriptionRequest {
@@ -987,11 +983,19 @@ message CancelSubscriptionRequest {
   string subscription_id = 2;
 }
 
+message CancelSubscriptionResponse {
+  MailboxSubscription subscription = 1;
+}
+
 message RenewSubscriptionRequest {
   SubscriptionRef subscription = 1;
   int64 version = 2;
   // From the time of renewal, 1 to 30 days. Defaults to 7.
   optional int32 lifetime_days = 3;
+}
+
+message RenewSubscriptionResponse {
+  MailboxSubscription subscription = 1;
 }
 
 message ListSubscriptionsRequest {

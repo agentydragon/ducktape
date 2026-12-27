@@ -146,9 +146,9 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	connection := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, dispatcher.Methods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, peertls.AppURI)
-	client := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
+	client := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connection, peertls.AppURI))
 	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 		Environment: &sessionpb.ExactEnvironment{Name: testSandbox, Uid: environmentUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}

@@ -34,7 +34,7 @@ import (
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
 	History          *storage.Store
-	Placement        dispatcherpb.JournalAuthorizationClient
+	Placement        dispatcherpb.JournalAuthorizationServiceClient
 	CommitEntryLimit int
 	CommitByteLimit  int
 	FrameQueueLimit  int

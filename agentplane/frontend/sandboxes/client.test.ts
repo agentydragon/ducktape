@@ -10,6 +10,7 @@ import {
   CreateEnvironmentRequestSchema,
   ResumeOutcome,
   CreateVolumeRequestSchema,
+  CreateVolumeResponseSchema,
   DeleteVolumeRequestSchema,
   VolumeSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
@@ -39,7 +40,11 @@ it("sends retained volume mutations once over binary Connect", async () => {
   const created = create(VolumeSchema, { request: volume, claimUid: "pinned" });
   const fetchMock = vi
     .fn<typeof fetch>()
-    .mockResolvedValueOnce(connectProtoResponse(toBinary(VolumeSchema, created)))
+    .mockResolvedValueOnce(
+      connectProtoResponse(
+        toBinary(CreateVolumeResponseSchema, create(CreateVolumeResponseSchema, { volume: created }))
+      )
+    )
     .mockResolvedValueOnce(connectProtoResponse(new Uint8Array()));
   vi.stubGlobal("fetch", fetchMock);
   expect(await createVolume(volume)).toEqual(created);

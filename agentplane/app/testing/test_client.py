@@ -108,7 +108,8 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
                 return httpx.Response(
                     200,
                     content=ParseDict(
-                        {"sessionId": str(session_id), "foldedThrough": "7"}, history_service_pb2.SessionSummary()
+                        {"summary": {"sessionId": str(session_id), "foldedThrough": "7"}},
+                        history_service_pb2.GetSessionSummaryResponse(),
                     ).SerializeToString(),
                     headers={"Content-Type": "application/proto"},
                 )
@@ -610,7 +611,8 @@ async def test_client_reads_raw_summary_cursors_without_collapsing_folded_and_co
             writer,
             "200 OK",
             ParseDict(
-                {"committedCursor": "22", "foldedThrough": "19"}, history_service_pb2.SessionSummary()
+                {"summary": {"committedCursor": "22", "foldedThrough": "19"}},
+                history_service_pb2.GetSessionSummaryResponse(),
             ).SerializeToString(),
             "application/proto",
         )
@@ -1111,14 +1113,16 @@ async def test_get_environment_uses_the_exact_generated_route_and_uid_query() ->
             "200 OK",
             ParseDict(
                 {
-                    "name": "box",
-                    "uid": "target-uid",
-                    "observedState": {
-                        "operatingMode": "OPERATING_MODE_RUNNING",
-                        "readiness": {"state": "READINESS_STATE_READY"},
-                    },
+                    "environment": {
+                        "name": "box",
+                        "uid": "target-uid",
+                        "observedState": {
+                            "operatingMode": "OPERATING_MODE_RUNNING",
+                            "readiness": {"state": "READINESS_STATE_READY"},
+                        },
+                    }
                 },
-                environment_service_pb2.EnvironmentDescriptor(),
+                environment_service_pb2.GetEnvironmentResponse(),
             ).SerializeToString(),
             "application/proto",
         )

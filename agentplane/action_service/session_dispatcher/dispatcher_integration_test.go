@@ -81,8 +81,8 @@ type namedEnvironment struct {
 	identity *identitypb.Identity
 }
 
-func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
-	return &environmentpb.EnvironmentDescriptor{Name: s.name, Uid: s.uid, IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}, nil
+func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.GetEnvironmentResponse, error) {
+	return &environmentpb.GetEnvironmentResponse{Environment: &environmentpb.EnvironmentDescriptor{Name: s.name, Uid: s.uid, IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}}, nil
 }
 
 func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
@@ -147,7 +147,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(append(served.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, recording)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, recording)
 	serverAddr := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
 	connection, err := workloadgrpc.DialDelegated(serverAddr, 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
@@ -161,10 +161,10 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = appConnection.Close() })
-	app := dispatcherpb.NewSessionDispatcherClient(appConnection)
+	app := dispatcherpb.NewSessionDispatcherServiceClient(appConnection)
 	environmentServer := grpc.NewServer()
 	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identity: ownerIdentity, name: inventory[owner.Environment.Name].environment.GetName(), uid: inventory[owner.Environment.Name].environment.GetUid()})
-	executor, err := NewExecutor(serviceexec.Peers{Environment: environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), Dispatcher: dispatcherpb.NewSessionDispatcherClient(connection)}, serviceexec.Peers{}, time.Second)
+	executor, err := NewExecutor(serviceexec.Peers{Environment: environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(connection)}, serviceexec.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

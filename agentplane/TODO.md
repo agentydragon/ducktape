@@ -122,6 +122,14 @@ protobuf results readable until we decide what agents should see on replay.
       Options: keep them failed, rebuild their projection from validated binary History (verify first
       that every input decodes and the projection is reconstructible), or retire them. A rebuild or
       retirement needs separate operator authorization.
+- [ ] Define one layout for [Environment Runtime state](env/runtime/SPEC.md#durable-state-and-recovery).
+      Make the owner and lifetime of each path clear: HarnessStore, Environment, Session or
+      harness. Decide what Codex must share across Sessions (`/state/codex/` today) and what
+      belongs beside a Session's journal, as Claude's `/state/sessions/<id>/claude/` does.
+      Use one path resolver for startup, recovery and cleanup.
+- [ ] Plan an upgrade from existing state directories before moving files. Test reopening both
+      Codex and Claude Sessions after an interrupted migration, a suspend/resume and a HarnessStore
+      handoff. Preserve journals and native continuations without sharing private state across Sessions.
 - [ ] Run the Claude harness in the exec server's container. The Codex app-server keeps its own
       container and executes commands through the exec server it is pointed at
       (`CODEX_EXEC_SERVER_URL`), in the executor container. A Claude harness in a Pod runs in its own

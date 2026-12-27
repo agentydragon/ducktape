@@ -4,15 +4,13 @@ INSERT INTO environment_spec (
     spec_generation, template_name, preset,
     claim_id, desired_running, wake_on_send,
     allow_service_account_resume, wake_generation, idle_suspend_after_ns,
-    scope_runtime_state, bootstrap_utf8
+    scope_runtime_state
 ) VALUES (
     $1, $2, $3,
     $4, $5, $6,
     $7, $8, $9,
     $10, $11, $12,
-    -- CLEANUP(added 2026-12-26): Drop bootstrap_utf8 in a new migration after
-    -- the last old reader retires. Historical backfills also require a non-null value.
-    $13, ''::bytea
+    $13
 );
 
 -- name: ProjectCreateReceipt :exec

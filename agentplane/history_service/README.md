@@ -121,7 +121,7 @@ incarnation UID, receives the existing seal. Runtime-generated seals carry the i
 
 ### Protect original Sampler journal entries
 
-[SamplerJournalRetention](api/session_ingress.proto) admits only the configured
+[SamplerJournalRetentionService](api/session_ingress.proto) admits only the configured
 Sampler service SVID directly. History matches the existing Session, writer, source ID,
 execution Identity name and UID, and the recorded executor binding, including legacy fields when present. A retired Identity
 still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
@@ -308,7 +308,7 @@ Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `his
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
 For new placement-aware Runtime streams, History calls Dispatcher's
-`JournalAuthorization.CheckJournalExporter` over service mTLS before binding and at each
+`JournalAuthorizationService.CheckJournalExporter` over service mTLS before binding and at each
 write boundary. The authenticated Sandbox, execution Identity, Session, HarnessStore and
 generation must match committed placement. The journal lock serializes a newer binding
 with writes from older streams. A legacy stream cannot reclaim a converted binding.

@@ -65,11 +65,11 @@ type testEnvironments map[types.UID]error
 
 func (e testEnvironments) GetEnvironment(
 	_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption,
-) (*environmentpb.EnvironmentDescriptor, error) {
+) (*environmentpb.GetEnvironmentResponse, error) {
 	if err := e[types.UID(request.GetEnvironmentUid())]; err != nil {
 		return nil, err
 	}
-	return &environmentpb.EnvironmentDescriptor{}, nil
+	return &environmentpb.GetEnvironmentResponse{Environment: &environmentpb.EnvironmentDescriptor{}}, nil
 }
 
 func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {

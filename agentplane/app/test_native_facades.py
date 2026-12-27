@@ -31,7 +31,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 # gazelle:include_dep @pypi//protobuf
 
 
-class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
+class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServiceServicer):
     def __init__(self) -> None:
         self.authorization: list[str] = []
         self.requests: list[session_dispatcher_pb2.ListDispatchesRequest] = []
@@ -125,7 +125,7 @@ class Peer:
 async def peer(tmp_path: Path) -> AsyncIterator[Peer]:
     service = Dispatcher()
     server = grpc.aio.server()
-    session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(service, server)
+    session_dispatcher_pb2_grpc.add_SessionDispatcherServiceServicer_to_server(service, server)
     tls = app_peer_tls(tmp_path / "dispatcher", SESSION_DISPATCHER_URI)
     port = server.add_secure_port("127.0.0.1:0", tls.server_credentials)
     await server.start()

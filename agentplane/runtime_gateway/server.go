@@ -103,7 +103,7 @@ func (s *Server) Start(ctx context.Context) error {
 		return err
 	}
 	defer conn.Close()
-	s.proxy.Authority = environmentruntimepb.NewLifecycleAuthorityClient(conn)
+	s.proxy.Authority = environmentruntimepb.NewLifecycleAuthorityServiceClient(conn)
 	rpcListener, err := netlistener.Open(s.config.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("Runtime gateway gRPC listen: %w", err)

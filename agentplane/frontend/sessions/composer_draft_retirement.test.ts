@@ -3,7 +3,10 @@
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import { create } from "@bufbuild/protobuf";
 import { AppService, type WriteThreadDraftRequest } from "../../app/api/app_service_pb";
-import { SessionDispatcher, DeliveryState } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import {
+  SessionDispatcherService,
+  DeliveryState,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Operation } from "../../proto/command_pb";
 import { rpcRoute, rpcFetch } from "../testing/connect_fetch";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -31,8 +34,8 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(SessionDispatcher.method.batchGetDispatches, ({ commandIds }) =>
-        create(SessionDispatcher.method.batchGetDispatches.output, {
+      rpcRoute(SessionDispatcherService.method.batchGetDispatches, ({ commandIds }) =>
+        create(SessionDispatcherService.method.batchGetDispatches.output, {
           results: commandIds.map((commandId) => {
             const text = receipts.get(commandId);
             if (text === undefined)

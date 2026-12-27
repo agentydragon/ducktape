@@ -45,7 +45,7 @@ func (c *SessionDispatcherClient) CreateSession(ctx context.Context, request *di
 		return nil, err
 	}
 	defer conn.Close()
-	return dispatcherpb.NewSessionDispatcherClient(conn).CreateSession(ctx, request)
+	return dispatcherpb.NewSessionDispatcherServiceClient(conn).CreateSession(ctx, request)
 }
 
 // GetSession checks the Session before accessing operator notices.
@@ -55,5 +55,5 @@ func (c *SessionDispatcherClient) GetSession(ctx context.Context, request *dispa
 		return nil, err
 	}
 	defer conn.Close()
-	return dispatcherpb.NewSessionDispatcherClient(conn).GetSession(ctx, request)
+	return dispatcherpb.NewSessionDispatcherServiceClient(conn).GetSession(ctx, request)
 }

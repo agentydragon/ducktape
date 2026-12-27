@@ -39,7 +39,7 @@ func newAdminServer(
 	index *policy.Index,
 ) (*adminServer, error) {
 	rulesMethods := auth.Methods{
-		egressrulespb.EgressRules_GetRules_FullMethodName: auth.AnySubject(authentication),
+		egressrulespb.EgressRulesService_GetRules_FullMethodName: auth.AnySubject(authentication),
 	}
 	methods := auth.HealthMethods()
 	maps.Copy(methods, rulesMethods)
@@ -68,9 +68,9 @@ func newAdminServer(
 	server := grpc.NewServer(serverOptions...)
 	// Readiness is live policy and acknowledged admission writes; liveness is the process answering.
 	healthpb.RegisterHealthServer(server, probes.NewReadiness(admin.Readiness(options.Index, options.HistoryHealth)))
-	egressrulespb.RegisterEgressRulesServer(server, rules.NewService(index))
+	egressrulespb.RegisterEgressRulesServiceServer(server, rules.NewService(index))
 	if service != nil {
-		egressadminpb.RegisterEgressAdminServer(server, service)
+		egressadminpb.RegisterEgressAdminServiceServer(server, service)
 	}
 	return &adminServer{server: server, service: service}, nil
 }

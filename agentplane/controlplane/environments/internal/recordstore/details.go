@@ -29,7 +29,10 @@ func ReplaceFields(ctx context.Context, tx *sql.Tx, s *environmentapi.Environmen
 }
 
 func projectCurrent(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
-	if err := projectEnvironment(ctx, q, s); err != nil {
+	if err := q.ProjectSpec(ctx, specFields(s)); err != nil {
+		return err
+	}
+	if err := projectChildren(ctx, q, s); err != nil {
 		return err
 	}
 	return projectDetails(ctx, q, s)

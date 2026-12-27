@@ -183,7 +183,7 @@ HTTP origins. Runtime opens its own authenticated History stream through CONNECT
   on this listener only after deploying a compatible reader.
 - [Runtime Gateway](../runtime_gateway/SPEC.md) at `runtime-gateway:8082`. Verify
   `spiffe://agentplane/runtime-proxy`. Sessions calls HarnessHost, Central Sampler calls
-  Executor and the controller uses GatewayLifecycle.
+  Executor and the controller uses GatewayLifecycleService.
 
 [Forwarding grants](../controlplane/environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
 require exact service peers and methods. Bearers, workload Identities and delegation

@@ -101,9 +101,10 @@ class HistoryServiceClient:
             call.cancel()
 
     async def get_session_summary(self, session_id: str) -> history_service_pb2.SessionSummary:
-        return await self.unary(
+        response: history_service_pb2.GetSessionSummaryResponse = await self.unary(
             self.stub.GetSessionSummary, history_service_pb2.GetSessionSummaryRequest(session_id=session_id)
         )
+        return response.summary
 
     async def read_thread_entities(
         self, request: history_service_pb2.ReadThreadEntitiesRequest

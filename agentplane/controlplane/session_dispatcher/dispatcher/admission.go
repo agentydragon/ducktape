@@ -15,15 +15,15 @@ import (
 // to the app, except that an Identity with control access can also close a Session.
 func AdmissionMethods(appOnly, closeRule auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_SetupThreadSubscription_FullMethodName:   appOnly,
-		dispatcherpb.SessionDispatcher_ArchiveHistoricalThread_FullMethodName:   appOnly,
-		dispatcherpb.SessionDispatcher_UnarchiveHistoricalThread_FullMethodName: appOnly,
-		dispatcherpb.SessionDispatcher_ListHistoricalThreads_FullMethodName:     appOnly,
-		dispatcherpb.SessionDispatcher_WatchHistoricalThreads_FullMethodName:    appOnly,
-		dispatcherpb.SessionDispatcher_CloseSession_FullMethodName:              closeRule,
-		dispatcherpb.SessionDispatcher_ReopenSession_FullMethodName:             appOnly,
-		dispatcherpb.SessionDispatcher_ArchiveSession_FullMethodName:            appOnly,
-		dispatcherpb.SessionDispatcher_UnarchiveSession_FullMethodName:          appOnly,
+		dispatcherpb.SessionDispatcherService_SetupThreadSubscription_FullMethodName:   appOnly,
+		dispatcherpb.SessionDispatcherService_ArchiveHistoricalThread_FullMethodName:   appOnly,
+		dispatcherpb.SessionDispatcherService_UnarchiveHistoricalThread_FullMethodName: appOnly,
+		dispatcherpb.SessionDispatcherService_ListHistoricalThreads_FullMethodName:     appOnly,
+		dispatcherpb.SessionDispatcherService_WatchHistoricalThreads_FullMethodName:    appOnly,
+		dispatcherpb.SessionDispatcherService_CloseSession_FullMethodName:              closeRule,
+		dispatcherpb.SessionDispatcherService_ReopenSession_FullMethodName:             appOnly,
+		dispatcherpb.SessionDispatcherService_ArchiveSession_FullMethodName:            appOnly,
+		dispatcherpb.SessionDispatcherService_UnarchiveSession_FullMethodName:          appOnly,
 	}
 }
 

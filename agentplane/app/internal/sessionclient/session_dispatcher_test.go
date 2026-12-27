@@ -20,7 +20,7 @@ import (
 )
 
 type dispatcherTestServer struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	call func(context.Context, string) error
 }
 
@@ -43,7 +43,7 @@ func (s dispatcherTestServer) GetSession(ctx context.Context, request *dispatche
 func dispatcherClient(t *testing.T, config SessionDispatcherConfig, call func(context.Context, string) error, options ...grpc.ServerOption) *SessionDispatcherClient {
 	t.Helper()
 	server := grpc.NewServer(options...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, dispatcherTestServer{call: call})
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, dispatcherTestServer{call: call})
 	config.Target = grpcserver.Serve(t, server)
 	client, err := NewSessionDispatcherClient(config)
 	if err != nil {

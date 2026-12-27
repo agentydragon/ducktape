@@ -47,7 +47,7 @@ const environmentUID = "00000000-0000-4000-8000-000000000001"
 var caller = auth.Account{Namespace: "test-callers", Name: "test-app"}
 
 type admissionContextCapture struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	captured chan context.Context
 	release  chan struct{}
 }
@@ -80,11 +80,11 @@ func captureAdmission(t *testing.T, rule auth.Rule, uri string) context.Context 
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods := auth.Methods{dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName: rule}
+	methods := auth.Methods{dispatcherpb.SessionDispatcherService_GetDispatch_FullMethodName: rule}
 	listener := listenertest.Loopback(t)
 	service := admissionContextCapture{captured: make(chan context.Context, 1), release: make(chan struct{})}
 	server := grpc.NewServer(append(methods.ServerOptions(0), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	go func() { _ = server.Serve(listener) }()
 	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)))
 	if err != nil {
@@ -93,7 +93,7 @@ func captureAdmission(t *testing.T, rule auth.Rule, uri string) context.Context 
 	}
 	callContext, cancel := context.WithCancel(context.Background())
 	go func() {
-		_, _ = dispatcherpb.NewSessionDispatcherClient(connection).GetDispatch(callContext, &dispatcherpb.GetDispatchRequest{})
+		_, _ = dispatcherpb.NewSessionDispatcherServiceClient(connection).GetDispatch(callContext, &dispatcherpb.GetDispatchRequest{})
 	}()
 	var captured context.Context
 	select {

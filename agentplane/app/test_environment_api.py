@@ -35,7 +35,7 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     target_request = {"environmentUid": target.uid}
     created_response = await rpc(http, "environments", "GetEnvironment", target_request)
     assert created_response.status_code == 200, created_response.text
-    created = ParseDict(created_response.json(), environment_service_pb2.EnvironmentDescriptor())
+    created = ParseDict(created_response.json(), environment_service_pb2.GetEnvironmentResponse()).environment
     assert (created.name, created.uid) == (target.name, target.uid)
     assert created.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert created.kubernetes_diagnostics.HasField("pod")
@@ -43,7 +43,7 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
 
     # The Environment names an Identity created separately, and the browser-facing ProtoJSON
     # descriptor carries that name through the existing GetEnvironment route.
-    assert created_response.json()["identityName"] == "route-identity"
+    assert created_response.json()["environment"]["identityName"] == "route-identity"
     assert created.HasField("identity_name")
     assert created.identity_name == "route-identity"
     assert created.identity_uid == record.identity.uid
@@ -56,8 +56,8 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     assert (
         ParseDict(
             (await rpc(http, "environments", "GetEnvironment", target_request)).json(),
-            environment_service_pb2.EnvironmentDescriptor(),
-        ).configuration.wake_on_send
+            environment_service_pb2.GetEnvironmentResponse(),
+        ).environment.configuration.wake_on_send
         is True
     )
     stale = await rpc(http, "environments", "DeleteEnvironment", {"environmentUid": str(uuid4())})

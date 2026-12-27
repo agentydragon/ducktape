@@ -62,7 +62,7 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
         refused = await request("SetEnvironmentIdentity", actingIdentityUid=identity.identity.uid)
         assert refused["status"] == 400
         assert cast(dict[str, object], refused["body"])["code"] == "failed_precondition"
-        assert (await sandbox.service.GetEnvironment(query, timeout=5)).identity_uid == initial.identity.uid
+        assert (await sandbox.service.GetEnvironment(query, timeout=5)).environment.identity_uid == initial.identity.uid
 
         suspended = await request("SuspendEnvironment")
         assert suspended["status"] == 200, suspended
@@ -83,7 +83,7 @@ async def test_environment_identity_change_obeys_real_gateway_and_the_stopped_st
             environment_uid=target.uid, acting_identity_uid=identity.identity.uid
         )
         await expect(panel.get_by_text("Current: browser-identity")).to_be_visible()
-        current = await sandbox.service.GetEnvironment(query, timeout=5)
+        current = (await sandbox.service.GetEnvironment(query, timeout=5)).environment
         assert current.identity_name == identity.identity.name
         assert current.identity_uid == identity.identity.uid
 

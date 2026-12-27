@@ -26,7 +26,7 @@ import { AttachedSchema, Harness, HarnessState, SessionSpecSchema, SetupState } 
 import {
   HistoricalThreadSchema,
   ListSessionsResponseSchema,
-  SessionDispatcher,
+  SessionDispatcherService,
   SessionActivitySchema,
   SessionActivity_EnvironmentDown_Cause,
   SessionActivity_Unknown_Reason,
@@ -179,8 +179,8 @@ function historicalInventoryFrames() {
 export function setHistoricalThread(threadId: string, archived: boolean): void {
   requiredThread(threadId);
   historicalThreads.set(threadId, create(HistoricalThreadSchema, { sessionId: threadId, archived }));
-  publishStreams(SessionDispatcher.method.watchHistoricalThreads);
-  publishStreams(SessionDispatcher.method.watchSessions);
+  publishStreams(SessionDispatcherService.method.watchHistoricalThreads);
+  publishStreams(SessionDispatcherService.method.watchSessions);
 }
 
 // Session creation has its own Dispatcher inventory until App and History publish the projected
@@ -192,12 +192,12 @@ let queuedSessionId: string | null = null;
 export function addDispatcherSession(value: JsonValue): void {
   const session = fromJson(SessionSchema, value);
   unrecordedSessions.set(session.sessionId, session);
-  publishStreams(SessionDispatcher.method.watchSessions);
+  publishStreams(SessionDispatcherService.method.watchSessions);
 }
 
 export function setDispatcherActivity(sessionId: string, activity: JsonValue): void {
   sessionActivityOverrides.set(sessionId, fromJson(SessionActivitySchema, activity));
-  publishStreams(SessionDispatcher.method.watchSessions);
+  publishStreams(SessionDispatcherService.method.watchSessions);
 }
 
 export function queueCreateResponse(): void {
@@ -237,7 +237,7 @@ export function projectQueuedSession(): void {
   THREADS_WITH_SANDBOXES.push(projected);
   publishStreams(AppService.method.watchThreadMetadata);
   unrecordedSessions.delete(sessionId);
-  publishStreams(SessionDispatcher.method.watchSessions);
+  publishStreams(SessionDispatcherService.method.watchSessions);
   publishStreams(HistoryService.method.watchSessionSummaries);
 }
 
@@ -300,24 +300,24 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
 
 export function dispatcherInventoryRoutes(threadState: SessionThreadState, flags: ReadonlySet<string>): Route[] {
   return [
-    rpcRoute(SessionDispatcher.method.watchHistoricalThreads, (_input, signal) =>
+    rpcRoute(SessionDispatcherService.method.watchHistoricalThreads, (_input, signal) =>
       liveRpcWatch(
-        SessionDispatcher.method.watchHistoricalThreads,
+        SessionDispatcherService.method.watchHistoricalThreads,
         historicalInventoryFrames(),
         historicalInventoryFrames,
         signal
       )
     ),
-    rpcRoute(SessionDispatcher.method.watchSessions, (_input, signal) =>
+    rpcRoute(SessionDispatcherService.method.watchSessions, (_input, signal) =>
       liveRpcWatch(
-        SessionDispatcher.method.watchSessions,
+        SessionDispatcherService.method.watchSessions,
         sessionInventoryFrames(threadState, flags),
         () => sessionInventoryFrames(threadState, flags),
         signal,
         flags.has("threadStreamDropped")
       )
     ),
-    rpcRoute(SessionDispatcher.method.listSessions, () =>
+    rpcRoute(SessionDispatcherService.method.listSessions, () =>
       create(ListSessionsResponseSchema, { sessions: [...unrecordedSessions.values()] })
     ),
     rpcRoute(AppService.method.createSession, (input) => {
@@ -345,5 +345,5 @@ export function setRequiredEnvironment(threadId: string, deleted: boolean): void
     threadId,
     deleted ? SessionStatus_RequiredEnvironment.DELETED : SessionStatus_RequiredEnvironment.AVAILABLE
   );
-  publishStreams(SessionDispatcher.method.watchSessions);
+  publishStreams(SessionDispatcherService.method.watchSessions);
 }
