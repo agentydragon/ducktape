@@ -77,7 +77,7 @@ def StatementFeatures.insert (features : StatementFeatures) (feature : Feature) 
   else { seen := features.seen.insert feature, ordered := features.ordered.push feature }
 
 def isAnythingName (name : String) : Bool :=
-  Selector.Project.isKeyword name "ANYTHING"
+  Selector.Project.holeKind? name == some .anything
 
 def topLevelKind : ESTree.ModuleItem → TopLevelKind
   | .import_ _ => .importDeclaration
