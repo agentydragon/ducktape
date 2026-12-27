@@ -69,7 +69,7 @@ direct tool as `<group>__<action>`:
 
 The input schemas are the typed Go records in the [Environment](../environments/contract/inputs.go),
 [Session Dispatcher](../session_dispatcher/contract/inputs.go) and
-[History](../history/contract/inputs.go) contracts. Unknown fields are rejected.
+[History](../history/executor.go) contracts. Unknown fields are rejected.
 Target references include namespace, name and immutable UID. Session and command IDs are
 caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
 `additional_instructions` is an additive standing brief and does not start a turn. Submit the first

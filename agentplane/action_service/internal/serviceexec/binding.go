@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"google.golang.org/grpc"
@@ -42,9 +44,38 @@ func Bind[C, M any, Req interface {
 				return result, nil
 			}
 			if read {
-				return nil, ReadFailure(title, err)
+				return RPCReadResult(title, out, err)
 			}
 			return nil, worker.ErrOutcomeUnknown
 		},
 	}
+}
+
+// NewBound compiles the group's schemas once. The selector receives only the
+// peers chosen for this request's admitted execution profile.
+func NewBound[C any](delegated, service Peers, budget time.Duration, requirements func(string) ServicePeerRequirements, bindings map[string]Binding[C], client func(SelectedPeers) C) (*Executor, error) {
+	defs := make(map[string]catalog.ActionDefinition, len(bindings))
+	for name, b := range bindings {
+		def, err := b.Definition(budget)
+		if err != nil {
+			return nil, err
+		}
+		defs[name] = def
+	}
+	dispatch := func(ctx context.Context, r store.ExecutionRequest, p SelectedPeers) (any, error) {
+		name := r.Action.Name
+		b, ok := bindings[name]
+		if !ok {
+			return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
+		}
+		c := client(p)
+		if any(c) == nil {
+			return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service unavailable")
+		}
+		if err := catalog.DecodeArguments(ctx, defs[name].Arguments, r.Arguments, nil); err != nil {
+			return nil, err
+		}
+		return b.Invoke(ctx, c, r.Arguments)
+	}
+	return New(delegated, service, requirements, defs, dispatch), nil
 }

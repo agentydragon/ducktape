@@ -5,6 +5,8 @@ syntax = "proto3";
 
 package agentplane.history_service;
 
+import "agentplane/proto/action.proto";
+import "buf/validate/validate.proto";
 import "agentplane/proto/command.proto";
 import "agentplane/proto/event.proto";
 import "agentplane/proto/event_log.proto";
@@ -14,8 +16,15 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
+option go_package = "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb";
+
 service HistoryService {
+  option (agentplane.proto.action_group) = "history";
+
+  // Read retained events for a Session. Choose at most one window. Keep cursors as decimal strings.
+  // On a full page continue after the last returned entry; a short page is complete through last_cursor.
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse) {
+    option (agentplane.proto.action) = { effect: READ };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Reads committed raw entries, optionally continuing as new entries commit.
@@ -24,6 +33,7 @@ service HistoryService {
   }
   // The Session's turns, newest first, with their cursors, status and entry counts by kind.
   rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse) {
+    option (agentplane.proto.action) = { effect: READ };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Whole or further text of bodies a view cut, from one snapshot.
@@ -33,8 +43,9 @@ service HistoryService {
   rpc ReadSessionObservations(ReadSessionObservationsRequest) returns (ReadSessionObservationsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Newest first by `first_event_at`, Sessions with nothing folded yet ahead of the rest.
+  // Get one Session summary. NOT_FOUND can mean the Session is absent or outside your visibility.
   rpc GetSessionSummary(GetSessionSummaryRequest) returns (SessionSummary) {
+    option (agentplane.proto.action) = { effect: READ };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // The named Sessions' summaries, in no particular order; a Session with no history is left out.
@@ -95,10 +106,10 @@ message ViewFilter {
   // CommandAdmitted text and HarnessUserMessageConfirmed text, and an item field's streamed deltas.
   // The first budget matching a body's field and item kind applies; a body none matches comes whole.
   // At most 16.
-  repeated BodyBudget bodies = 2;
+  repeated BodyBudget bodies = 2 [(buf.validate.field).repeated.max_items = 16];
   // Items whose bodies and deltas come whole whatever their budget: disclosures the reader has open.
   // At most 32.
-  repeated FollowedItem follow_items = 3;
+  repeated FollowedItem follow_items = 3 [(buf.validate.field).repeated.max_items = 32];
   // What a view needs from before its entries, under the kinds and budgets.
   //
   // The window state at a cursor is the latest ModelChanged, ReasoningEffortChanged and harness
@@ -120,14 +131,14 @@ message ViewFilter {
   // On ReadSessionEvents, the response's context holds the window state where the page's first window
   // starts and the dependencies through the page's last entry that the page does not hold. An item
   // continued into the window comes as its ItemStarted; an item read fetches its earlier entries.
-  bool window_context = 4;
+  bool window_context = 4 [(agentplane.proto.action_description) = "Include earlier context for the entries on this page."];
 }
 
 message FollowedItem {
-  string item_id = 1;
+  string item_id = 1 [(buf.validate.field).string.min_len = 1];
   // On FollowSession, the item's last entry the reader holds whole. The stream first sends, in
   // context frames, the item's later entries through its start, whole. Zero sends none.
-  uint64 held_through_cursor = 2;
+  uint64 held_through_cursor = 2 [(agentplane.proto.action_omit) = true];
 }
 
 enum BodyField {
@@ -148,12 +159,12 @@ message BodyBudget {
   // which have no item.
   repeated .agentplane.proto.ItemKind item_kinds = 2;
   // Bodies up to this many bytes come whole. At most 256 KiB.
-  uint32 max_bytes = 3;
+  uint32 max_bytes = 3 [(buf.validate.field).uint32.lte = 262144];
   // A longer body comes as its first prefix_bytes, cut back to a character boundary. Zero sends no
   // text. At most max_bytes. An item field's deltas stop at prefix_bytes, counted from the item's
   // start: the delta that passes it comes cut, and later deltas of the field are left out and count
   // as covered, like superseded ones.
-  uint32 prefix_bytes = 4;
+  uint32 prefix_bytes = 4 [(buf.validate.field).uint32.lte = 262144];
 }
 
 // A body a budget cut short. For a delta, the sizes are that delta's.
@@ -277,12 +288,12 @@ message FollowSessionResponse {
 }
 
 message ListSessionTurnsRequest {
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
   // 1 to 100.
-  uint32 limit = 2;
+  uint32 limit = 2 [(buf.validate.field).uint32 = { gte: 1 lte: 100 }];
   // Lists the turns that started before this one; NOT_FOUND if the Session has no such turn. Empty
   // lists from the newest turn.
-  string before_turn_id = 3;
+  string before_turn_id = 3 [(buf.validate.field).string.min_len = 1, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
 }
 
 message ListSessionTurnsResponse {
@@ -313,14 +324,14 @@ message KindCount {
 }
 
 message ReadSessionEventsRequest {
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
   // The window the page reads; none reads from the beginning.
   oneof select {
     // Exclusive. Zero reads from the beginning.
     uint64 after_cursor = 2;
     // The newest limit matching entries below this cursor, in ascending order. Zero or above the
     // committed tail plus one is INVALID_ARGUMENT, as an after_cursor above the tail is.
-    uint64 before_cursor = 6;
+    uint64 before_cursor = 6 [(buf.validate.field).uint64.gt = 0];
     // These turns, in cursor order: each turn's range as ListSessionTurns reports it, from the
     // earliest confirmed input naming the turn before its TurnStarted. At most 20; NOT_FOUND if
     // the Session has no such turn.
@@ -337,7 +348,7 @@ message ReadSessionEventsRequest {
     // queued, has no entries.
     CommandIds commands = 9;
   }
-  uint32 limit = 3;
+  uint32 limit = 3 [(buf.validate.field).uint32 = { gte: 1 lte: 1000 }];
   ViewFilter view = 5;
   // Empty reads the full journal. Otherwise limit counts matching entries only.
   // Filtered reads omit settlements and still report removed ranges across the
@@ -346,18 +357,18 @@ message ReadSessionEventsRequest {
 }
 
 message TurnIds {
-  repeated string turn_ids = 1;
+  repeated string turn_ids = 1 [(buf.validate.field).repeated = { min_items: 1 max_items: 20 }];
 }
 
 message ItemIds {
-  repeated string item_ids = 1;
+  repeated string item_ids = 1 [(buf.validate.field).repeated = { min_items: 1 max_items: 32 }];
   // Exclusive. Continues a page that stopped at its limit from its last entry; zero reads from
   // each item's start.
   uint64 after_cursor = 2;
 }
 
 message CommandIds {
-  repeated string command_ids = 1;
+  repeated string command_ids = 1 [(buf.validate.field).repeated = { min_items: 1 max_items: 32 }];
   // Exclusive. Continues a page that stopped at its limit from its last entry; zero reads from
   // each command's admission.
   uint64 after_cursor = 2;
@@ -440,7 +451,7 @@ message ReadSessionObservationsResponse {
 }
 
 message GetSessionSummaryRequest {
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.uuid = true];
 }
 
 message BatchGetSessionSummariesRequest {

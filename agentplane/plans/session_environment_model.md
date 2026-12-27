@@ -623,7 +623,7 @@ multi-target UI need not block initial zero-Environment support.
   coordinate writer authorization, optional and multiple target provenance,
   legacy records and [filters](../history_service/internal/reads/summaries.go).
   Keep [reads](../history_service/api/history_service.proto) available
-  by Session ID without live placement. Preserve [Action authority](../action_service/history/contract/inputs.go).
+  by Session ID without live placement. Preserve [Action authority](../action_service/history/executor.go).
 - [App listings](../app/TODO.md#session-and-environment-listings) —
   adapt [Thread views](../frontend/sessions/client.ts),
   [grouping](../frontend/sessions/thread_groups.ts), pagination and

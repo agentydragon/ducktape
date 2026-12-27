@@ -1,23 +1,29 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//agentplane/action_service/protoc_gen_actions:actions.bzl", "action_bindings")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
+
+action_bindings(
+    name = "bindings",
+    proto = "//agentplane/history_service/api:history_service_proto",
+)
 
 go_library(
     name = "history",
     srcs = [
         "executor.go",
         "wait_for_turn.go",
+        ":bindings",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/history",
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
-        "//agentplane/action_service/history/contract",
+        "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/serviceexec",
-        "//agentplane/action_service/internal/store",
         "//agentplane/history_service/api:history_service_go_proto",
+        "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
-        "@org_golang_google_protobuf//encoding/protojson",
     ],
 )
 
@@ -28,8 +34,8 @@ go_test(
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/executionprofile",
-        "//agentplane/action_service/history/contract",
         "//agentplane/action_service/internal/store",
+        "//agentplane/action_service/testing/executortest",
         "//agentplane/action_service/testing/serviceexec",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/proto:event_go_proto",

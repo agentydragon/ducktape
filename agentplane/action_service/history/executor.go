@@ -2,88 +2,47 @@ package history
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
+	"maps"
 	"strconv"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/history/contract"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
-	"google.golang.org/protobuf/encoding/protojson"
+	"github.com/google/uuid"
 )
 
-type executor struct{ inputs contract.Inputs }
-
-func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Duration) (*serviceexec.Executor, error) {
-	inputs, err := contract.NewInputs(patternBudget)
-	if err != nil {
-		return nil, err
-	}
-	e := executor{inputs: inputs}
-	return serviceexec.New(delegated, service, RequiredServicePeers, inputs.HistoryActions(), e.dispatch), nil
+// waitForTurnArgs follows the retained History events of one Session until the next turn
+// completion. AfterCursor is an ordinary History cursor, so any prior History read can start
+// a wait.
+type waitForTurnArgs struct {
+	SessionID   uuid.UUID `json:"session_id"`
+	AfterCursor *string   `json:"after_cursor,omitempty" jsonschema_description:"Exclusive History cursor as a decimal string, usually the through_cursor of a prior history__list_session_turns reply or the last_cursor of a history__read_session_events reply. Omitted means from the start of retained History, where an earlier turn can already satisfy the wait." jsonschema:"pattern=^(0|[1-9][0-9]*)$,minLength=1,maxLength=20"`
+	WaitSeconds float64   `json:"wait_seconds" jsonschema_description:"Maximum wait. The Action also stops within the execution budget this deployment grants the Action." jsonschema:"exclusiveMinimum=0,maximum=30"`
 }
+
+const waitAction = "wait_for_turn"
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
-	switch action {
-	case contract.ActionGetSessionSummary, contract.ActionReadSessionEvents, contract.ActionListSessionTurns, contract.ActionWaitForTurn:
-		return serviceexec.ServicePeerRequirements{History: true}
-	}
-	return serviceexec.ServicePeerRequirements{}
+	_, ok := bindings[action]
+	return serviceexec.ServicePeerRequirements{History: ok || action == waitAction}
 }
 
-func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
-	switch request.Action.Name {
-	case contract.ActionGetSessionSummary:
-		return e.getSessionSummary(ctx, request, peers)
-	case contract.ActionReadSessionEvents:
-		return e.readSessionEvents(ctx, request, peers)
-	case contract.ActionListSessionTurns:
-		return e.listSessionTurns(ctx, request, peers)
-	case contract.ActionWaitForTurn:
-		return e.waitForTurn(ctx, request, peers)
-	default:
-		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
-	}
-}
-
-// getSessionSummary forwards the caller's exact Session ID to History and returns its summary directly.
-func (e *executor) getSessionSummary(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
-	args, err := e.inputs.GetSessionSummary.Decode(ctx, request.Arguments)
+func NewExecutor(delegated, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error) {
+	wait, err := catalog.NewServiceInput[waitForTurnArgs](budget, waitAction,
+		"Wait for the first completed turn after `after_cursor` in one exact Session retained History, for at most `wait_seconds`. History Service authorizes that Session for the selected authority. A reply with `completed` false reports `resume_after_cursor`; repeat with that cursor. A completed turn is a model-turn fact, not proof that the requested task was correct. This wait neither cancels nor replays work.",
+		"Wait for session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)})
 	if err != nil {
 		return nil, err
 	}
-	response, err := peers.History.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: args.SessionID.String()})
-	return serviceexec.RPCReadResult("History Service", response, err)
-}
-
-// readSessionEvents passes the request to History as is and returns its page without projecting or aggregating it.
-func (e *executor) readSessionEvents(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
-	if _, err := e.inputs.ReadSessionEvents.Decode(ctx, request.Arguments); err != nil {
-		return nil, err
+	actions := maps.Clone(bindings)
+	actions[waitAction] = serviceexec.Binding[historypb.HistoryServiceClient]{
+		Definition: func(time.Duration) (catalog.ActionDefinition, error) { return wait.Definition(), nil },
+		Invoke:     waitForTurn,
 	}
-	var read historypb.ReadSessionEventsRequest
-	if err := protojson.Unmarshal(request.Arguments, &read); err != nil {
-		// The schema leaves two checks to the request's own decoding: at most one selection, and cursors within uint64.
-		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS,
-			"the arguments are not a History ReadSessionEvents request: %v", err)
-	}
-	response, err := peers.History.ReadSessionEvents(ctx, &read)
-	return serviceexec.RPCReadResult("History Service", response, err)
-}
-
-// listSessionTurns passes the request to History as is and returns its listing.
-func (e *executor) listSessionTurns(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
-	if _, err := e.inputs.ListSessionTurns.Decode(ctx, request.Arguments); err != nil {
-		return nil, err
-	}
-	var list historypb.ListSessionTurnsRequest
-	if err := protojson.Unmarshal(request.Arguments, &list); err != nil {
-		return nil, fmt.Errorf("decode validated arguments: %w", err)
-	}
-	response, err := peers.History.ListSessionTurns(ctx, &list)
-	return serviceexec.RPCReadResult("History Service", response, err)
+	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, actions, func(p serviceexec.SelectedPeers) historypb.HistoryServiceClient { return p.History })
 }
 
 // TurnWait is one bounded History follow: whether a turn completed, which one, and the cursor to
@@ -97,11 +56,12 @@ type TurnWait struct {
 // waitForTurn follows retained History events for the next turn completion. The follow stops at the
 // requested wait or at the budget remaining for this Action execution, whichever comes first, so a
 // caller never receives a failed read because a deployment-wide timeout fired mid-wait.
-func (e *executor) waitForTurn(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
-	args, err := e.inputs.WaitForTurn.Decode(ctx, request.Arguments)
-	if err != nil {
-		return nil, err
+func waitForTurn(ctx context.Context, client historypb.HistoryServiceClient, raw json.RawMessage) (any, error) {
+	var args waitForTurnArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, catalog.ErrInvalidArguments
 	}
+	var err error
 	var afterCursor uint64
 	if args.AfterCursor != nil {
 		afterCursor, err = strconv.ParseUint(*args.AfterCursor, 10, 64)
@@ -113,7 +73,7 @@ func (e *executor) waitForTurn(ctx context.Context, request store.ExecutionReque
 	if err != nil {
 		return nil, err
 	}
-	followed, err := WaitForTurn(ctx, peers.History, args.SessionID.String(), afterCursor, until)
+	followed, err := WaitForTurn(ctx, client, args.SessionID.String(), afterCursor, until)
 	if err != nil {
 		return nil, serviceexec.ReadFailure("History Service", err)
 	}

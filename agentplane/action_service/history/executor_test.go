@@ -12,8 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/history"
-	historycontract "github.com/agentydragon/ducktape/agentplane/action_service/history/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -46,8 +46,8 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 	// History reads have no dependency on the Session Dispatcher.
 	const maxCursor = "18446744073709551615"
 
-	summaryRequest := requestFor(historycontract.ActionGetSessionSummary, map[string]any{"session_id": serviceexectest.SessionID})
-	summaryRequest.Action.Group = historycontract.GroupHistory
+	summaryRequest := requestFor("get_session_summary", map[string]any{"session_id": serviceexectest.SessionID})
+
 	summary, err := executor.Attempt(t.Context(), summaryRequest)
 	if err != nil || summary.State != store.ExecutionSucceeded || !proto.Equal(backend.GotSummary,
 		&historypb.GetSessionSummaryRequest{SessionId: serviceexectest.SessionID}) {
@@ -58,10 +58,10 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 		t.Fatalf("summary result = %s, parsed = %v, err = %v", summary.Result, &gotSummary, err)
 	}
 
-	eventsRequest := requestFor(historycontract.ActionReadSessionEvents, map[string]any{
+	eventsRequest := requestFor("read_session_events", map[string]any{
 		"session_id": serviceexectest.SessionID, "after_cursor": maxCursor, "limit": 1000,
 	})
-	eventsRequest.Action.Group = historycontract.GroupHistory
+
 	events, err := executor.Attempt(t.Context(), eventsRequest)
 	wantRequest := &historypb.ReadSessionEventsRequest{SessionId: serviceexectest.SessionID, Select: &historypb.ReadSessionEventsRequest_AfterCursor{AfterCursor: ^uint64(0)}, Limit: 1000}
 	if err != nil || events.State != store.ExecutionSucceeded || !proto.Equal(backend.GotReadEvents, wantRequest) {
@@ -72,10 +72,10 @@ func TestHistoryReadsForwardTheCallerAndExactHistoryResultsWithoutDispatcher(t *
 		t.Fatalf("events result = %s, parsed = %v, err = %v", events.Result, &gotEvents, err)
 	}
 
-	turnsRequest := requestFor(historycontract.ActionListSessionTurns, map[string]any{
+	turnsRequest := requestFor("list_session_turns", map[string]any{
 		"session_id": serviceexectest.SessionID, "limit": 100, "before_turn_id": "newer-turn",
 	})
-	turnsRequest.Action.Group = historycontract.GroupHistory
+
 	turns, err := executor.Attempt(t.Context(), turnsRequest)
 	wantList := &historypb.ListSessionTurnsRequest{SessionId: serviceexectest.SessionID, Limit: 100, BeforeTurnId: "newer-turn"}
 	if err != nil || turns.State != store.ExecutionSucceeded || !proto.Equal(backend.GotListTurns, wantList) {
@@ -143,8 +143,8 @@ func TestReadSessionEventsPassesSelectionsKindsAndViewToHistory(t *testing.T) {
 			executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
 			test.arguments["session_id"] = serviceexectest.SessionID
 			test.arguments["limit"] = 5
-			request := requestFor(historycontract.ActionReadSessionEvents, test.arguments)
-			request.Action.Group = historycontract.GroupHistory
+			request := requestFor("read_session_events", test.arguments)
+
 			outcome, err := executor.Attempt(t.Context(), request)
 			test.want.SessionId = serviceexectest.SessionID
 			test.want.Limit = 5
@@ -172,10 +172,10 @@ func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
 				return nil, status.Error(test.code, "private History backend detail")
 			}}
 			executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
-			request := requestFor(historycontract.ActionReadSessionEvents, map[string]any{
+			request := requestFor("read_session_events", map[string]any{
 				"session_id": serviceexectest.SessionID, "after_cursor": "0", "limit": 1,
 			})
-			request.Action.Group = historycontract.GroupHistory
+
 			outcome, err := executor.Attempt(t.Context(), request)
 			if err != nil || outcome.State != store.ExecutionFailed || outcome.Error == nil || outcome.Error.GetKind() != test.kind ||
 				strings.Contains(outcome.Error.GetMessage(), "private History backend detail") {
@@ -188,8 +188,8 @@ func TestHistoryReadErrorsStaySafeAndNeverBecomeUnknownOutcomes(t *testing.T) {
 func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, Direct: true, Summary: &historypb.SessionSummary{SessionId: serviceexectest.SessionID, FoldedThrough: 3}}
 	executor := serviceexectest.NewServiceProfileExecutor(t, backend, history.NewExecutor, nil, true)
-	request := requestFor(historycontract.ActionGetSessionSummary, map[string]any{"session_id": serviceexectest.SessionID})
-	request.Action.Group = historycontract.GroupHistory
+	request := requestFor("get_session_summary", map[string]any{"session_id": serviceexectest.SessionID})
+
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 	outcome, err := executor.Attempt(t.Context(), request)
 	if err != nil || outcome.State != store.ExecutionSucceeded ||
@@ -212,8 +212,8 @@ func TestHistoryReadRefusesArgumentsThatAreNotOneHistoryRequest(t *testing.T) {
 			executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
 			arguments["session_id"] = serviceexectest.SessionID
 			arguments["limit"] = 1
-			request := requestFor(historycontract.ActionReadSessionEvents, arguments)
-			request.Action.Group = historycontract.GroupHistory
+			request := requestFor("read_session_events", arguments)
+
 			outcome, err := executor.Attempt(t.Context(), request)
 			if err != nil || outcome.State != store.ExecutionFailed ||
 				outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS || backend.GotReadEvents != nil {
@@ -239,8 +239,8 @@ func TestHistoryWaitStopsAtTheFirstCompletionAfterTheReadCursor(t *testing.T) {
 		}}}})
 	}}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
-	waitRequest := requestFor(historycontract.ActionWaitForTurn, map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 5})
-	waitRequest.Action.Group = historycontract.GroupHistory
+	waitRequest := requestFor("wait_for_turn", map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 5})
+
 	outcome, err := executor.Attempt(t.Context(), waitRequest)
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
@@ -274,8 +274,8 @@ func TestHistoryWaitReportsAnElapsedWaitWithTheCursorReached(t *testing.T) {
 	// receives coverage facts instead of a failed read.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	waitRequest := requestFor(historycontract.ActionWaitForTurn, map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 30})
-	waitRequest.Action.Group = historycontract.GroupHistory
+	waitRequest := requestFor("wait_for_turn", map[string]any{"session_id": serviceexectest.SessionID, "after_cursor": "1000", "wait_seconds": 30})
+
 	outcome, err := executor.Attempt(ctx, waitRequest)
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("an elapsed wait must answer with facts: outcome=%+v error=%v", outcome, err)
@@ -300,8 +300,8 @@ func TestHistoryWaitRefusesBeforeReadingWhenTheBudgetIsAlreadySpent(t *testing.T
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, history.NewExecutor, true)
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	waitRequest := requestFor(historycontract.ActionWaitForTurn, map[string]any{"session_id": serviceexectest.SessionID, "wait_seconds": 5})
-	waitRequest.Action.Group = historycontract.GroupHistory
+	waitRequest := requestFor("wait_for_turn", map[string]any{"session_id": serviceexectest.SessionID, "wait_seconds": 5})
+
 	outcome, err := executor.Attempt(ctx, waitRequest)
 	if err != nil || outcome.State != store.ExecutionFailed ||
 		outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_WAIT_UNAVAILABLE {
@@ -310,7 +310,7 @@ func TestHistoryWaitRefusesBeforeReadingWhenTheBudgetIsAlreadySpent(t *testing.T
 }
 
 func requestFor(action string, args any) store.ExecutionRequest {
-	return serviceexectest.RequestForGroup(historycontract.GroupHistory, action, args)
+	return serviceexectest.RequestForGroup("history", action, args)
 }
 
 func TestExecutorOffersOnlyHistoryActions(t *testing.T) {
@@ -329,6 +329,31 @@ func TestExecutorOffersOnlyHistoryActions(t *testing.T) {
 			if !executor.SupportsExecutionProfile(action, mode) {
 				t.Errorf("action %s does not support %s", action, mode)
 			}
+		}
+	}
+	actions := executor.Actions()
+	executortest.AssertProperties(t, actions["get_session_summary"].InputSchema, []string{"session_id"}, []string{"session_id"})
+	executortest.AssertProperties(t, actions["wait_for_turn"].InputSchema,
+		[]string{"after_cursor", "session_id", "wait_seconds"}, []string{"session_id", "wait_seconds"})
+	executortest.AssertProperties(t, actions["read_session_events"].InputSchema,
+		[]string{"after_cursor", "before_cursor", "commands", "items", "kinds", "limit", "session_id", "turns", "view"}, []string{"limit", "session_id"})
+	executortest.AssertProperties(t, actions["list_session_turns"].InputSchema,
+		[]string{"before_turn_id", "limit", "session_id"}, []string{"limit", "session_id"})
+	for _, invalid := range []string{
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":18446744073709551615,"limit":1}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"01","limit":1}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"0","limit":0}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"0","limit":1001}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","kinds":["EVENT_KIND_UNSPECIFIED"],"limit":1}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","view":{"bodies":[{"field":"BODY_FIELD_TEXT","item_kinds":["EVENT_KIND_TURN_STARTED"],"max_bytes":1,"prefix_bytes":0}]},"limit":1}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","view":{"follow_items":[{"item_id":"followed-item","held_through_cursor":"3"}]},"limit":1}`,
+	} {
+		var args any
+		if err := json.Unmarshal([]byte(invalid), &args); err != nil {
+			t.Fatal(err)
+		}
+		if actions["read_session_events"].CheckArguments(t.Context(), args) == nil {
+			t.Errorf("admitted invalid event read %s", invalid)
 		}
 	}
 }

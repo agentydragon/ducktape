@@ -16,12 +16,14 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/pluginpb"
 )
 
 func main() {
 	var flags flag.FlagSet
 	output := flags.String("output", "", "Go output filename")
 	protogen.Options{ParamFunc: flags.Set}.Run(func(p *protogen.Plugin) error {
+		p.SupportedFeatures = uint64(pluginpb.CodeGeneratorResponse_FEATURE_PROTO3_OPTIONAL)
 		for _, file := range p.Files {
 			if !file.Generate {
 				continue
@@ -71,11 +73,15 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 		if description == "" {
 			return fmt.Errorf("%s: missing description", name)
 		}
-		schema, err := inputSchema(m.Input)
+		schema, err := inputSchema(m.Input, 0)
 		if err != nil {
 			return err
 		}
-		g.P(strconv.Quote(name), ": serviceexec.Bind(", strconv.Quote(m.GoName), ",", strconv.Quote(description), ",", strconv.Quote(string(schema)), ",", a.GetEffect() == actionpb.Action_READ, ",pb.", svc.GoName, "Client.", m.GoName, "),")
+		document, err := json.Marshal(schema)
+		if err != nil {
+			return err
+		}
+		g.P(strconv.Quote(name), ": serviceexec.Bind(", strconv.Quote(m.GoName), ",", strconv.Quote(description), ",", strconv.Quote(string(document)), ",", a.GetEffect() == actionpb.Action_READ, ",pb.", svc.GoName, "Client.", m.GoName, "),")
 	}
 	g.P("}")
 	return nil
@@ -83,18 +89,24 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 
 type object map[string]any
 
-// Project only the flat scalars needed for the spike. The service checks constraints
+// Project supported request fields into JSON Schema. The service checks constraints
 // such as UTF-8 byte limits that JSON Schema cannot express.
-func inputSchema(input *protogen.Message) ([]byte, error) {
+func inputSchema(input *protogen.Message, depth int) (object, error) {
+	if depth > 8 {
+		return nil, fmt.Errorf("recursive or deeply nested action input: %s", input.Desc.FullName())
+	}
 	props := object{}
 	schema := object{"type": "object", "additionalProperties": false, "properties": props}
 	var required []string
 	for _, f := range input.Fields {
 		name := string(f.Desc.Name())
-		if f.Desc.IsList() || f.Desc.IsMap() {
-			return nil, fmt.Errorf("unsupported repeated field %s", f.Desc.FullName())
+		if f.Desc.IsMap() {
+			return nil, fmt.Errorf("unsupported map %s", f.Desc.FullName())
 		}
 		opts := f.Desc.Options()
+		if proto.GetExtension(opts, actionpb.E_ActionOmit).(bool) {
+			continue
+		}
 		// Remove translated rules from a copy, preserving all other constraints for reflection.
 		rules := proto.CloneOf(proto.GetExtension(opts, validate.E_Field).(*validate.FieldRules))
 		desc := proto.GetExtension(opts, actionpb.E_ActionDescription).(string)
@@ -102,11 +114,65 @@ func inputSchema(input *protogen.Message) ([]byte, error) {
 			desc = strings.TrimSpace(string(f.Comments.Leading))
 		}
 		prop := object{}
-		props[name] = prop
+
 		switch f.Desc.Kind() {
+		case protoreflect.MessageKind:
+			nested, err := inputSchema(f.Message, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			prop = nested
+		case protoreflect.BoolKind:
+			prop["type"] = "boolean"
+		case protoreflect.EnumKind:
+			var names []string
+			for _, v := range f.Enum.Values {
+				if v.Desc.Number() != 0 {
+					names = append(names, string(v.Desc.Name()))
+				}
+			}
+			prop["type"], prop["enum"] = "string", names
+			if !f.Desc.IsList() {
+				required = append(required, name)
+			}
+		case protoreflect.Uint64Kind:
+			prop["type"], prop["pattern"], prop["maxLength"] = "string", "^(0|[1-9][0-9]*)$", 20
+			if r := rules.GetUint64(); r.HasGt() && r.GetGt() == 0 {
+				prop["pattern"] = "^[1-9][0-9]*$"
+				r.ClearGt()
+				if proto.Size(r) == 0 {
+					rules.ClearUint64()
+				}
+			}
+		case protoreflect.Uint32Kind:
+			prop["type"], prop["minimum"] = "integer", 0
+			r := rules.GetUint32()
+			if r.HasGte() {
+				prop["minimum"] = r.GetGte()
+				r.ClearGte()
+			}
+			if r.HasLte() {
+				prop["maximum"] = r.GetLte()
+				r.ClearLte()
+			}
+			if r != nil && proto.Size(r) == 0 {
+				rules.ClearUint32()
+			}
+			required = append(required, name)
 		case protoreflect.StringKind:
 			prop["type"] = "string"
 			r := rules.GetString()
+			if r.HasMinLen() {
+				prop["minLength"] = r.GetMinLen()
+				if r.GetMinLen() > 0 && !rules.HasIgnore() {
+					required = append(required, name)
+				}
+				r.ClearMinLen()
+				rules.ClearIgnore()
+				if proto.Size(r) == 0 {
+					rules.ClearString()
+				}
+			}
 			if r.GetUuid() {
 				prop["pattern"] = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 			}
@@ -150,6 +216,25 @@ func inputSchema(input *protogen.Message) ([]byte, error) {
 		default:
 			return nil, fmt.Errorf("unsupported field %s", f.Desc.FullName())
 		}
+		if f.Desc.IsList() {
+			prop = object{"type": "array", "items": prop}
+			r := rules.GetRepeated()
+			if r.HasMinItems() {
+				prop["minItems"] = r.GetMinItems()
+				if r.GetMinItems() > 0 {
+					required = append(required, name)
+				}
+				r.ClearMinItems()
+			}
+			if r.HasMaxItems() {
+				prop["maxItems"] = r.GetMaxItems()
+				r.ClearMaxItems()
+			}
+			if r != nil && proto.Size(r) == 0 {
+				rules.ClearRepeated()
+			}
+		}
+		props[name] = prop
 		// MCP clients expose field descriptions to models even when they strip
 		// unknown JSON Schema keywords. Preserve the actual rules alongside the docs.
 		if proto.Size(rules) != 0 {
@@ -184,5 +269,5 @@ func inputSchema(input *protogen.Message) ([]byte, error) {
 	if len(exclusions) > 0 {
 		schema["allOf"] = exclusions
 	}
-	return json.Marshal(schema)
+	return schema, nil
 }
