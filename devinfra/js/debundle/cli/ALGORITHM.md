@@ -66,7 +66,7 @@ The checker follows the loop's test, body and update in execution order. It copi
 bindings into fresh cells before the first test and before each update. Closures can therefore keep a previous
 iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
-Top-level `for-in` loops with a simple `let` or `const` head and no hoisted body declarations can
+Top-level `for-in` loops with a simple `let` or `const` head can
 use the same lowering as function bodies. The head shadows the outer name while evaluating the
 source and supplies a fresh binding for each iteration. A simple `var` head instead writes the
 hoisted module binding once per key, so closures share that binding and an empty enumeration
@@ -77,7 +77,7 @@ For a member target (`for (obj[key] in src)`), each iteration evaluates the rece
 property expression before assigning the enumerated name and entering the body. Empty enumeration
 skips both expressions.
 
-With a `var` or assignment head, a direct `var` declaration in the body block can share a module
+Regardless of the head, a direct `var` declaration in the body block can share a module
 binding across iterations. The binding exists even when there are no keys. As in standalone
 blocks, nested `var` declarations, destructuring and initializers that infer a function or class
 name stay on the opaque path.
