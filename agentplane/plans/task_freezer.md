@@ -460,7 +460,7 @@ Only if the thin-adapter/central-authority design is selected, after its per-har
 
 ### `NEWTHREAD_DURABLE` — server-owned sandbox+thread provisioning
 
-When promising submit-and-close-browser provisioning. Review server-owned create/open/submit orchestration after idempotent creation and bootstrap receipts; reuse Dispatcher command admission rather than adding a second command queue.
+When promising submit-and-close-browser provisioning. Review server-owned create/open/submit orchestration after idempotent creation receipts; reuse Dispatcher command admission rather than adding a second command queue.
 
 ### `UISHELL_NEWTHREAD_SANDBOX` — pre-scoped "+ New thread" on a Sandbox's page
 

@@ -35,7 +35,8 @@ func (r *Runtime) runAdoption(ctx, engineCtx context.Context, uid string) error 
 		if err := transitionContextError(ctx, engineCtx); err != nil {
 			return err
 		}
-		return r.requestBootstrap(ctx)
+		r.changed()
+		return nil
 	}
 	if desired.Mode == lifecycle.Inactive {
 		if err := r.waitForNativeStopped(ctx, desired.Generation); err != nil {
@@ -103,5 +104,6 @@ func (r *Runtime) runAdoption(ctx, engineCtx context.Context, uid string) error 
 	if err := transitionContextError(ctx, engineCtx); err != nil {
 		return err
 	}
-	return r.requestBootstrap(ctx)
+	r.changed()
+	return nil
 }

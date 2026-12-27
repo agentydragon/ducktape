@@ -32,103 +32,74 @@ type Store struct {
 	Registrations []Registration
 }
 
-const (
-	// RuntimeStoreFile holds the Runtime's own records on the Runtime volume.
-	RuntimeStoreFile = "runtime-resources.db"
-	// SessionStoreFile holds the records that move with the state volume's Sessions.
-	SessionStoreFile = "session-resources.db"
-)
-
-type ownedType struct {
-	Registration
-	store *bolt.BackingStore
-}
+// SessionStoreFile holds the records that move with the state volume's Sessions.
+const SessionStoreFile = "session-resources.db"
 
 type selectiveBacking struct {
-	namespace resource.Namespace
-	stores    []*bolt.BackingStore
-	owners    map[resource.Type]ownedType
+	namespace     resource.Namespace
+	store         *bolt.BackingStore
+	registrations map[resource.Type]Registration
 }
 
 func (s selectiveBacking) Load(ctx context.Context, handler inmem.LoadHandler) error {
-	for _, backing := range s.stores {
-		if err := backing.Load(ctx, func(ns resource.Namespace, typ resource.Type, value resource.Resource) error {
-			if ns != s.namespace {
-				return nil
-			}
-			owner, ok := s.owners[typ]
-			if !ok || owner.store != backing || value.Metadata().Type() != typ {
-				return fmt.Errorf("unexpected persisted resource %s/%s", typ, value.Metadata().ID())
-			}
-			if err := owner.Validate(value); err != nil {
-				return fmt.Errorf("invalid persisted %s/%s: %w", typ, value.Metadata().ID(), err)
-			}
-			return handler(ns, typ, value)
-		}); err != nil {
-			return err
+	return s.store.Load(ctx, func(ns resource.Namespace, typ resource.Type, value resource.Resource) error {
+		if ns != s.namespace {
+			return nil
 		}
-	}
-	return nil
+		registration, ok := s.registrations[typ]
+		if !ok || value.Metadata().Type() != typ {
+			return fmt.Errorf("unexpected persisted resource %s/%s", typ, value.Metadata().ID())
+		}
+		if err := registration.Validate(value); err != nil {
+			return fmt.Errorf("invalid persisted %s/%s: %w", typ, value.Metadata().ID(), err)
+		}
+		return handler(ns, typ, value)
+	})
 }
 
 func (s selectiveBacking) Put(ctx context.Context, ns resource.Namespace, typ resource.Type, value resource.Resource) error {
-	owner, ok := s.owners[typ]
+	registration, ok := s.registrations[typ]
 	if !ok {
 		return nil
 	}
-	if err := owner.Validate(value); err != nil {
+	if err := registration.Validate(value); err != nil {
 		return err
 	}
-	return owner.store.Put(ctx, ns, typ, value)
+	return s.store.Put(ctx, ns, typ, value)
 }
 
 func (s selectiveBacking) Destroy(ctx context.Context, ns resource.Namespace, typ resource.Type, ptr resource.Pointer) error {
-	owner, ok := s.owners[typ]
-	if !ok {
+	if _, ok := s.registrations[typ]; !ok {
 		return nil
 	}
-	return owner.store.Destroy(ctx, ns, typ, ptr)
+	return s.store.Destroy(ctx, ns, typ, ptr)
 }
 
-type closers []*bolt.BackingStore
-
-func (c closers) Close() error {
-	var err error
-	for _, backing := range c {
-		err = errors.Join(err, backing.Close())
-	}
-	return err
-}
-
-// Open persists each store's registered types in namespace. Process and
-// admission state remains in memory and is never restored on startup.
-func Open(namespace resource.Namespace, stores ...Store) (state.State, io.Closer, error) {
-	selected := selectiveBacking{namespace: namespace, owners: map[resource.Type]ownedType{}}
-	opened := closers{}
-	for _, s := range stores {
-		backing, err := openStore(s.Path)
-		if err != nil {
-			return nil, nil, errors.Join(err, opened.Close())
+// Open persists the registered types in namespace. Process and admission
+// state remain in memory and are never restored on startup.
+func Open(namespace resource.Namespace, config Store) (state.State, io.Closer, error) {
+	registrations := make(map[resource.Type]Registration, len(config.Registrations))
+	for _, registration := range config.Registrations {
+		if registration.Type == "" || registration.Validate == nil {
+			return nil, nil, errors.New("invalid persistent resource registration")
 		}
-		opened = append(opened, backing)
-		selected.stores = append(selected.stores, backing)
-		for _, registration := range s.Registrations {
-			if registration.Type == "" || registration.Validate == nil {
-				return nil, nil, errors.Join(errors.New("invalid persistent resource registration"), opened.Close())
-			}
-			if _, ok := selected.owners[registration.Type]; ok {
-				return nil, nil, errors.Join(fmt.Errorf("duplicate persistent resource type %s", registration.Type), opened.Close())
-			}
-			selected.owners[registration.Type] = ownedType{Registration: registration, store: backing}
+		if _, ok := registrations[registration.Type]; ok {
+			return nil, nil, fmt.Errorf("duplicate persistent resource type %s", registration.Type)
 		}
+		registrations[registration.Type] = registration
 	}
+	backing, err := openStore(config.Path)
+	if err != nil {
+		return nil, nil, err
+	}
+	selected := selectiveBacking{namespace: namespace, store: backing, registrations: registrations}
 	build := func(ns resource.Namespace) state.CoreState {
 		if ns == namespace {
 			return inmem.NewStateWithOptions(inmem.WithBackingStore(selected))
 		}
 		return inmem.NewState()
 	}
-	return state.WrapCore(namespaced.NewState(build)), opened, nil
+	return state.WrapCore(namespaced.NewState(build)), backing, nil
 }
 
 func openStore(path string) (*bolt.BackingStore, error) {

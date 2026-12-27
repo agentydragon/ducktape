@@ -3,7 +3,6 @@
 import asyncio
 import shlex
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -23,7 +22,6 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing import events, launches
-from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2
@@ -43,17 +41,6 @@ pytest_plugins = ("agentplane.controlplane.session_dispatcher.runner_client_fixt
 
 
 policy_controllers = workload_policy_controllers(SESSIONS_URI, HISTORY_SERVICE_URI)
-
-
-@pytest.fixture
-def bootstrap(workspace: Path) -> str | None:
-    """The Sandbox's bootstrap, which the runner runs before its first Session."""
-    return f"printf B >> {shlex.quote(str(workspace / 'bootstrap-runs'))}"
-
-
-@pytest.fixture
-def config(config: RunnerTestConfig, bootstrap: str | None) -> RunnerTestConfig:
-    return replace(config, launch=replace(config.launch, bootstrap=bootstrap))
 
 
 @pytest.fixture
@@ -281,7 +268,6 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     workspace: Path,
     runner: RunningRunner,
 ) -> None:
-    bootstrap_marker = workspace / "bootstrap-runs"
     setup_marker = workspace / "setup-runs"
     spec.instructions = "Test task guidance."
     setup_started_marker = workspace / "setup-started"
@@ -347,7 +333,6 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
             setup_script=setup_script,
         )
     assert refused.value.code == grpc.StatusCode.ALREADY_EXISTS
-    assert bootstrap_marker.read_text() == "B"
     assert setup_marker.read_text() == "S"
     status = await destination.status()
     assert not status.processes
@@ -393,7 +378,6 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     invalid_spec.model = ""
     await rejected_opening(session_dispatcher, invalid_spec, identity=sandbox.execution_identity)
     assert [summary.session_id for summary in await destination.list_sessions()] == [session]
-    assert bootstrap_marker.read_text() == "B"
     assert setup_marker.read_text() == "S"
 
 
@@ -479,46 +463,6 @@ async def test_invalid_launch_never_creates(
             )
         assert refused.value.code == grpc.StatusCode.INVALID_ARGUMENT
     assert not await runner.list_sessions()
-
-
-@pytest.mark.parametrize("bootstrap", ["exit 42"])
-async def test_failed_bootstrap_reports_failure_when_input_arrives(
-    remote: SandboxControlClient,
-    sandbox: SandboxCluster,
-    runner: RunningRunner,
-    spec: session_pb2.SessionSpec,
-    session_dispatcher: SessionDispatcherClient,
-) -> None:
-    destination = remote.runner(sandbox.destination)
-    opened = await create_session(
-        session_dispatcher, destination, identity=sandbox.execution_identity, session_id=uuid4(), spec=spec
-    )
-    status = await destination.status()
-    assert not status.processes
-    host_session = await inspect(destination, opened.session_id)
-    assert host_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_DETACHED
-
-    admission = await submit_input(
-        session_dispatcher,
-        sandbox.destination,
-        opened.session_id,
-        command_pb2.Command(command_id="after-failed-bootstrap", submit_input=command_pb2.SubmitInput(text="not run")),
-    )
-    entries = await wait_for_entries(
-        runner,
-        opened.session_id,
-        admission.cursor,
-        lambda tail: (
-            any(events.kind(entry) == "harness_launch_failed" for entry in tail)
-            and any(events.kind(entry) == "command_failed" for entry in tail)
-        ),
-    )
-    (launch_failure,) = [entry for entry in entries if events.kind(entry) == "harness_launch_failed"]
-    (command_failure,) = [entry for entry in entries if events.kind(entry) == "command_failed"]
-    assert "bootstrap failed" in launch_failure.event.harness_launch_failed.reason
-    assert command_failure.event.command_failed.command_id == "after-failed-bootstrap"
-    assert not (await destination.status()).processes
-    assert {row.session_id for row in await destination.list_sessions()} == {opened.session_id}
 
 
 if __name__ == "__main__":

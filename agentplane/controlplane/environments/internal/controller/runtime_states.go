@@ -115,12 +115,6 @@ func (s *RuntimeStates) Track(target RuntimeTarget) {
 		return
 	}
 	observation := &runtimeObservation{target: target, cancel: func() {}}
-	// Address and credential changes reset connection/idle evidence, but cannot
-	// undo a terminal bootstrap result for the same Sandbox incarnation.
-	if current != nil && current.target.EnvironmentUID == target.EnvironmentUID && current.target.IncarnationUID == target.IncarnationUID &&
-		(current.snapshot.Facts.Bootstrap == BootstrapFailed || current.snapshot.Facts.Bootstrap == BootstrapInterrupted) {
-		observation.snapshot.Facts.Bootstrap = current.snapshot.Facts.Bootstrap
-	}
 	s.active[key] = observation
 	if s.ctx == nil {
 		return
@@ -184,10 +178,6 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 				return context.Canceled
 			}
 			previous := observation.snapshot
-			// Bootstrap failure is terminal for an incarnation, including across a Runtime restart.
-			if previous.Facts.Bootstrap == BootstrapFailed || previous.Facts.Bootstrap == BootstrapInterrupted {
-				facts.Bootstrap = previous.Facts.Bootstrap
-			}
 			observation.snapshot = RuntimeSnapshot{
 				Target:     observation.target,
 				SandboxUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,

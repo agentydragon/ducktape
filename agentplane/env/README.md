@@ -1,6 +1,6 @@
 # Agentplane environment services
 
-Environment Runtime owns Sandbox identity, bootstrap, external control, Session management,
+Environment Runtime owns Sandbox identity, external control, Session management,
 harnesses, journals, History delivery and coordinated shutdown. Execution owns typed process and
 filesystem operations and the native exec-server. The `sessions` and `environments` binaries stay outside
 `env/`, as does the [central sampler](../sampler/README.md), which may use the Executor protocol and
@@ -10,7 +10,7 @@ staging.
 
 `//agentplane/env/runtime/cmd:agentplane-environment-runtime` constructs those components in one
 process and one COSI engine. Session records and acknowledgements have Runtime-owned persistent
-COSI backing on the state volume, and bootstrap records on the Runtime volume; Session journals retain SQLite storage under `<state_dir>/sessions`, and the shared
+COSI backing on the state volume. Session journals retain SQLite storage under `<state_dir>/sessions`, and the shared
 Codex home stays under `<state_dir>/codex`. `CreateSession` acknowledges a durable reservation;
 harness startup follows admitted execution work.
 
@@ -19,7 +19,7 @@ companion. Production Pod Runtime is PID 1 and owns the shared native reaper. VM
 and executors use separate systemd containment domains bound to Runtime's service invocation.
 
 The sole environment desired lifecycle is `EnvironmentRuntimeDesiredStates`. Runtime closes its
-admission gate before changing the desired revision. Independent Session, bootstrap, Execution and
+admission gate before changing the desired revision. Independent Session, Execution and
 process controllers publish their own observations. Drain preserves native process fencing, journal
 sealing and exact durable History acknowledgements. Runtime joins delivery, controllers, workers and
 journals before releasing its environment owner. See the [Runtime contract](runtime/SPEC.md),

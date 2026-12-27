@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
 	codexadapter "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/harnesses/codex"
 	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
@@ -378,16 +377,6 @@ func frameTestSessionWithHarness(t *testing.T, command []string, withController 
 			t.Error(err)
 		}
 	})
-	bootstrapHost, err := bootstrap.NewHost(bootstrap.Config{}, bootstrap.Dependencies{Context: ctx, State: resources, Workers: &workers, Admission: func(ctx context.Context, _ lifecycle.EnvironmentDesired, work func(context.Context) error) error {
-		return work(ctx)
-	}, OnError: func(err error) {
-		if err != nil {
-			t.Error(err)
-		}
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
 	supervisor, err := supervision.NewPID1Supervisor()
 	if err != nil {
 		t.Fatal(err)
@@ -399,7 +388,7 @@ func frameTestSessionWithHarness(t *testing.T, command []string, withController 
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := NewManager(Config{Admission: testSessionAdmission(resources), Context: ctx, State: resources, Store: store, WorkspaceRoot: filepath.Dir(root), Scripts: scriptRunner, WaitBootstrap: bootstrapHost.Wait, Environment: func() Environment { return Environment{IncarnationUID: "test-incarnation"} }, EnsureWorkspace: func(_ context.Context, cwd string) (string, error) { return workspace.Resolve(cwd, filepath.Dir(root)) }, LaunchProcess: launch, ResolveModelConfig: func(context.Context, sessionpb.Harness, string) (*int, error) { return nil, nil }, OnChange: func() {}, OnError: func(err error) {
+	m, err := NewManager(Config{Admission: testSessionAdmission(resources), Context: ctx, State: resources, Store: store, WorkspaceRoot: filepath.Dir(root), Scripts: scriptRunner, Environment: func() Environment { return Environment{IncarnationUID: "test-incarnation"} }, EnsureWorkspace: func(_ context.Context, cwd string) (string, error) { return workspace.Resolve(cwd, filepath.Dir(root)) }, LaunchProcess: launch, ResolveModelConfig: func(context.Context, sessionpb.Harness, string) (*int, error) { return nil, nil }, OnChange: func() {}, OnError: func(err error) {
 		if err != nil && !errors.Is(err, context.Canceled) {
 			t.Error(err)
 		}

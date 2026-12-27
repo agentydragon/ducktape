@@ -31,9 +31,6 @@ flowchart LR
   EC(["execution-lifecycle"])
   EI["ExecutionLifecycleSignals"]
   ES["ExecutionStatuses"]
-  BC(["bootstrap-lifecycle"])
-  BI["BootstrapRequests / BootstrapOperationSignals"]
-  BS["BootstrapStatuses"]
   PC(["process-lifecycle"])
   PD["ProcessDesiredStates / ProcessObservations"]
   PS["ProcessStatuses"]
@@ -45,7 +42,7 @@ flowchart LR
   API --> ED & Count
   Op --> ED
   ED --> Guard
-  BI & BS & Aggregate --> Close
+  Aggregate --> Close
   API -.->|"typed transition request and completion"| Op
   API -.->|"shared Close result"| Close
   Guard -.->|"lifecycle cancellation"| Op
@@ -60,12 +57,10 @@ flowchart LR
   AC --> AS
   EI & ES --> EC
   EC --> ES
-  BI & BS --> BC
-  BC --> BS
   SD --> SDC --> SStatus --> PC
   PD --> PC
   PC --> PS
-  SC & AC & BC & EC -.->|"one-off work and native supervision"| PD
+  SC & AC & EC -.->|"one-off work and native supervision"| PD
 ```
 
 ## Writers and subscriptions
@@ -78,7 +73,6 @@ flowchart LR
 | `session-lifecycle`                   | Session snapshot (primary); owner status, ingress ACKs, desired state, admissions, aggregate status and app-server status (mapped)                  | Session lifecycle status with generation-qualified pre-fence settlement, admission cutoff, seal UID/cursor and retained ACKs; guarded per-Session operations |
 | `codex-app-server-lifecycle`          | App-server signal including operation revisions (primary); desired state, accepted admissions, aggregate status and Execution status (mapped)       | App-server status; guarded initialization, cleanup and a separate live Execution-owner readiness check                                                       |
 | `execution-lifecycle`                 | Execution signal (primary), Execution status (mapped)                                                                                               | Execution status; exact-attempt start/loss/fence observations, retaining an unfenced owner on failure                                                        |
-| `bootstrap-lifecycle`                 | Bootstrap request (primary), status and operation state (mapped)                                                                                    | Bootstrap status; selected bytes and durable event sequence govern one accepted attempt                                                                      |
 | `process-lifecycle`                   | Process desired state (primary), observation and systemd scope status (mapped)                                                                      | Process status; one attempt finalizer remains until its native domain is fenced                                                                              |
 
 The `systemd-scope` controller watches volatile `SystemdScopeDesiredStates` and exclusively writes
@@ -126,28 +120,25 @@ owns the shared result and reads the component statuses directly after publishin
 
 The process registry supplies one controller and globally unique attempt IDs. Runtime and harness
 scoped views share that registry but retain distinct domains, native supervisors and worker joins.
-The Session aggregate waits only for harness-domain attempts; bootstrap and Execution retain their
+The Session aggregate waits only for harness-domain attempts; Execution retains its
 Runtime-domain cleanup barriers. Observed exit or stopped systemd state does not replace a native
 process-domain fence.
 
 ## Durable backing
 
-| Resource              | Authority                                                      |
-| --------------------- | -------------------------------------------------------------- |
-| `BootstrapSelections` | Selected bootstrap bytes, committed before launch              |
-| `BootstrapEvents`     | Dense ordered output and terminal result/interruption sequence |
-| `SessionRecords`      | Durable Session reservation, setup source and native identity  |
-| `IngressAcks`         | Latest durably acknowledged cursor and seal bit                |
-| `EnvironmentSeals`    | Sealed incarnation UID                                         |
+| Resource           | Authority                                                     |
+| ------------------ | ------------------------------------------------------------- |
+| `SessionRecords`   | Durable Session reservation, setup source and native identity |
+| `IngressAcks`      | Latest durably acknowledged cursor and seal bit               |
+| `EnvironmentSeals` | Sealed incarnation UID                                        |
 
-These registered protobuf resources persist their metadata and spec. The bootstrap resources are in
-`runtime-resources.db` on the Runtime volume; the others are in `session-resources.db` on the state
+These registered protobuf resources persist their metadata and spec. They live in `session-resources.db` on the state
 volume ([durable state](../SPEC.md#durable-state-and-recovery)).
 The SQLite Session journals remain authoritative for admitted commands, frames, events,
 configuration checkpoints and final sealed cursors. Native continuation evidence remains in the
 harnesses' durable files. See [retained state](retained_state.md).
 
-Desired state, bootstrap requests, aggregate/component statuses, admission counts and operation
+Desired state, aggregate/component statuses, admission counts and operation
 states are live-only. Process restart therefore has different evidence from controller restart.
 Recovery reconstructs durable facts and does not replay uncertain native starts, dispatched
 commands or interrupted setup.
@@ -171,7 +162,7 @@ A successor generation cannot reuse an old status or Execution fence association
 
 ```mermaid
 flowchart LR
-  NativeStopping --> ExecutionFencing --> SealedHistoryAck --> SessionJoining --> BootstrapSettling --> EngineJoin
+  NativeStopping --> ExecutionFencing --> SealedHistoryAck --> SessionJoining --> EngineJoin
 ```
 
 Close waits for History acknowledgement when preserving a seal. After the component barriers,

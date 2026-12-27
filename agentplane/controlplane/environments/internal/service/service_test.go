@@ -860,7 +860,6 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	createdAt := metav1.NewTime(time.Date(2026, time.November, 2, 12, 0, 0, 0, time.UTC))
 	sandbox.CreationTimestamp = createdAt
-	sandbox.Spec.Bootstrap = "echo initialized"
 	sandbox.Spec.WakeOnSend = true
 	sandbox.Spec.IdleSuspendAfter = &metav1.Duration{Duration: 3 * time.Minute}
 	sandbox.Labels = map[string]string{"agentplane.allegedly.works/preset": "gpu-workbench"}
@@ -876,7 +875,7 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 	sessionID := "session-123"
 	sandbox.Status.IdleSuspendBlockers = []sandboxapi.AutosuspendBlocker{
 		{Reason: sandboxapi.AutosuspendBlockerActiveTurn, SessionID: &sessionID},
-		{Reason: sandboxapi.AutosuspendBlockerBootstrap},
+		{Reason: sandboxapi.AutosuspendBlockerAdmission},
 	}
 	controller := true
 	pod := &corev1.Pod{
@@ -896,8 +895,8 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetObservedState().GetCreatedAt().AsTime() != createdAt.Time || got.GetConfiguration().GetBinding().GetBootstrap() != sandbox.Spec.Bootstrap || got.GetConfiguration().GetPreset() != "gpu-workbench" {
-		t.Fatalf("creation/binding/preset projection = %v / %v / %q", got.GetObservedState().GetCreatedAt(), got.GetConfiguration().GetBinding(), got.GetConfiguration().GetPreset())
+	if got.GetObservedState().GetCreatedAt().AsTime() != createdAt.Time || got.GetConfiguration().GetPreset() != "gpu-workbench" {
+		t.Fatalf("creation/preset projection = %v / %q", got.GetObservedState().GetCreatedAt(), got.GetConfiguration().GetPreset())
 	}
 	if got.GetKubernetesDiagnostics().GetPod().GetUid() != "pod-uid-current" || got.GetKubernetesDiagnostics().GetPod().GetNodeName() != "worker-a" || got.GetKubernetesDiagnostics().GetPod().GetStatus().AsMap()["phase"] != "Running" ||
 		len(got.GetKubernetesDiagnostics().GetPod().GetOwnerReferences()) != 1 || !got.GetKubernetesDiagnostics().GetPod().GetOwnerReferences()[0].GetController() {

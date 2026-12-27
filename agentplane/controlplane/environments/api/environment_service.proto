@@ -119,7 +119,8 @@ service EnvironmentService {
 message CreateEnvironmentRequest {
   string name = 1;
   string template = 2;
-  string bootstrap = 7;
+  reserved 7;
+  reserved "bootstrap";
   string acting_identity_uid = 17;
   // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
   optional string preset = 9;
@@ -457,7 +458,8 @@ message EnvironmentConfiguration {
   TextFact instructions = 3;
   repeated RuntimeConfiguration configurations = 4;
   Availability configurations_availability = 5;
-  EnvironmentBinding binding = 6;
+  reserved 6;
+  reserved "binding";
   optional string preset = 7;
   bool wake_on_send = 8;
   google.protobuf.Duration idle_suspend_after = 9;
@@ -559,10 +561,6 @@ message WakeEnvironmentResponse {
   // REQUESTED with the new generation, or why no wake was written. NOT_EVALUATED with reason
   // TARGET_CHANGED reports the current generation when it no longer equals the expected one.
   agentplane.proto.WakeAssessment wake = 1;
-}
-
-message EnvironmentBinding {
-  string bootstrap = 2;
 }
 
 message EnvironmentPod {

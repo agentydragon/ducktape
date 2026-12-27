@@ -63,7 +63,7 @@ func TestCloseReportsExitedLifecycleEngine(t *testing.T) {
 	store := &failedLifecycleWatchState{
 		State: state.WrapCore(inmem.NewState()), err: failure,
 	}
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	r, err := newTestRuntime(t, config.Config, store, config.deps)
 	if err != nil {
 		t.Fatal(err)

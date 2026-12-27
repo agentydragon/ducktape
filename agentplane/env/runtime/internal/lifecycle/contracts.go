@@ -97,7 +97,6 @@ const (
 	SessionProcessPending
 	CodexAppServerPending
 	ExecutionBackendPending
-	BootstrapPending
 	ProcessCleanupPending
 	SessionInspectionPending
 	JournalSealPending

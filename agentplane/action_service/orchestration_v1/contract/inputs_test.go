@@ -26,6 +26,14 @@ func TestNumericInputBounds(t *testing.T) {
 	}
 }
 
+func TestLaunchRejectsRetiredScript(t *testing.T) {
+	inputs, err := NewInputs(time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkInputBoundary(t, inputFor(inputs.LaunchSandbox), `{"name":"test-worker","template":"test-template","bootstrap":":"}`, false)
+}
+
 func TestLaunchArraysKeepUniquenessItemBoundsAndGrantEnum(t *testing.T) {
 	inputs, err := NewInputs(time.Second)
 	if err != nil {

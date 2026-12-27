@@ -87,7 +87,7 @@ func internalMode(args []string) (bool, int) {
 func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) error {
 	flags := flag.NewFlagSet("agentplane-environment-runtime", flag.ContinueOnError)
 	configPath := flags.String("config", "", "Versioned environment configuration JSON")
-	launchPath := flags.String("launch-file", "", "Sandbox identity and bootstrap (binary Launch protobuf)")
+	launchPath := flags.String("launch-file", "", "Sandbox identity and storage scope (binary Launch protobuf)")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -114,8 +114,8 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 		HarnessStoreUID: settings.HarnessStoreUID, PlatformInstructions: settings.PlatformInstructions,
 		Supervision: settings.Supervision, SystemdLauncher: settings.SystemdLauncher,
 		ExecutionBackend:   settings.ExecutionBackend,
-		HarnessEnvironment: settings.HarnessEnvironment, InitializationCwd: settings.InitializationCwd,
-		HistoryIngress: ingress, SessionReconcileConcurrency: settings.SessionReconcileConcurrency,
+		HarnessEnvironment: settings.HarnessEnvironment,
+		HistoryIngress:     ingress, SessionReconcileConcurrency: settings.SessionReconcileConcurrency,
 		ModelConfigTarget: settings.ModelConfigTarget,
 		Claude:            settings.Claude, Codex: settings.Codex,
 		CodexAppServerReadiness:    settings.CodexAppServerReadiness,

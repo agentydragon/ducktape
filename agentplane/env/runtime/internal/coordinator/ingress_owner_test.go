@@ -67,7 +67,7 @@ func (s *pausedRecoveryState) List(ctx context.Context, kind resource.Kind, opts
 
 func ingressTestRuntime(t *testing.T, store state.State, deps runtimeDeps) *Runtime {
 	t.Helper()
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String("history.test:8081")}
 	r, err := newTestRuntime(t, config.Config, store, deps)
 	if err != nil {
@@ -294,7 +294,7 @@ func sealedHistoryConfig(t *testing.T) (runtimeTestConfig, heldHistorySeal) {
 	history := &acknowledgingHistory{
 		acks: map[string]*ingresspb.Acknowledgement{}, sealSeen: sealSeen, releaseSeal: releaseSeal,
 	}
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startHistoryService(t, history))}
 	return config, heldHistorySeal{received: sealSeen, release: sync.OnceFunc(func() { close(releaseSeal) })}
 }
@@ -342,7 +342,7 @@ func (s *closeHistoryReadProbe) Get(ctx context.Context, pointer resource.Pointe
 
 func newSealedHistoryCloseProbe(t *testing.T, config runtimeTestConfig) (*Runtime, <-chan struct{}) {
 	t.Helper()
-	store, backing, err := cosistate.Open(lifecycle.Namespace, runtimeStore(config.RuntimeDir), sessionStore(config.StateDir))
+	store, backing, err := cosistate.Open(lifecycle.Namespace, sessionStore(config.StateDir))
 	if err != nil {
 		t.Fatal(err)
 	}

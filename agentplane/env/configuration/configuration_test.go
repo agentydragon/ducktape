@@ -37,12 +37,11 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	directory := t.TempDir()
 	configPath, launchPath := filepath.Join(directory, "environment-runtime.json"), filepath.Join(directory, "launch.pb")
 	writeLaunchFixture(t, launchPath, &envconfig.Launch{
-		Sandbox:   &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")},
-		Bootstrap: proto.String("echo initialized"),
+		Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")},
 	})
 	value := map[string]any{
 		"environment": map[string]any{"supervision": "pid1"},
-		"version":     3, "state_dir": filepath.Join(directory, "state"), "runtime_dir": filepath.Join(directory, "runtime"), "initialization_cwd": directory,
+		"version":     3, "state_dir": filepath.Join(directory, "state"), "runtime_dir": filepath.Join(directory, "runtime"),
 		"control": map[string]any{"listen_address": "127.0.0.1:8090", "security": map[string]any{"mtls": map[string]string{
 			"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key", "ca_file": "/run/test/ca.crt",
 		}}},
@@ -420,7 +419,7 @@ func TestConfigurationComposesBothIsolationModesWithoutSessionState(t *testing.T
 			if environment["TOOL_ROUTE"] != "http://tools.test" || config.Codex.Token != "provider-secret" {
 				t.Fatal("environment/provider configuration was not composed")
 			}
-			if config.PlatformInstructions != "Test guidance." || config.Launch.GetBootstrap() != "echo initialized" {
+			if config.PlatformInstructions != "Test guidance." || config.Launch.GetSandbox().GetUid() != "sandbox-uid" {
 				t.Fatalf("launch = %+v", config.Launch)
 			}
 			if config.SessionReconcileConcurrency != DefaultSessionReconcileConcurrency {
@@ -450,7 +449,6 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"relative state", func(v map[string]any) { v["state_dir"] = "relative" }},
 		{"missing Runtime directory", func(v map[string]any) { delete(v, "runtime_dir") }},
 		{"Runtime directory on the state volume", func(v map[string]any) { v["runtime_dir"] = v["state_dir"] }},
-		{"missing initialization cwd", func(v map[string]any) { delete(v, "initialization_cwd") }},
 		{"empty workspace root", func(v map[string]any) { v["workspace_root"] = "" }},
 		{"missing listen address", func(v map[string]any) { delete(v["control"].(map[string]any), "listen_address") }},
 		{"bad listen address", func(v map[string]any) { v["control"].(map[string]any)["listen_address"] = "host:notaport" }},
@@ -721,18 +719,36 @@ func TestConfigurationRejectsInvalidCodexReadinessDurations(t *testing.T) {
 	}
 }
 
-func TestConfigurationRejectsLaunchFieldsOutsideControllerContract(t *testing.T) {
+func TestConfigurationRequiresSandboxUID(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
 	writeJSONFixture(t, path, value)
-	for _, launch := range []*envconfig.Launch{
-		{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox")}},
-		{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("uid")}, Bootstrap: proto.String("")},
-	} {
-		writeLaunchFixture(t, launchPath, launch)
-		if _, _, _, err := load(path, launchPath); err == nil {
-			t.Fatalf("accepted invalid launch %v", launch)
-		}
+	writeLaunchFixture(t, launchPath, &envconfig.Launch{
+		Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox")},
+	})
+	if _, _, _, err := load(path, launchPath); err == nil {
+		t.Fatal("accepted a launch without a Sandbox UID")
+	}
+}
+
+func TestConfigurationDiscardsRetiredLaunchScript(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launchPath := configurationFixture(t)
+	value["initialization_cwd"] = "/old"
+	writeJSONFixture(t, path, value)
+	var launch envconfig.Launch
+	if err := loadLaunch(launchPath, &launch); err != nil {
+		t.Fatal(err)
+	}
+	// A mounted launch.pb from an old controller can still carry field 3.
+	launch.ProtoReflect().SetUnknown([]byte{0x1a, 0x01, ':'})
+	writeLaunchFixture(t, launchPath, &launch)
+	config, _, _, err := load(path, launchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Launch.GetSandbox().GetUid() != "sandbox-uid" || len(config.Launch.ProtoReflect().GetUnknown()) != 0 {
+		t.Fatalf("loaded launch = %v", config.Launch)
 	}
 }
 
@@ -901,7 +917,7 @@ func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
 func TestLaunchRequiresBinaryPayload(t *testing.T) {
 	_, _, binary := configurationFixture(t)
 	launch := new(envconfig.Launch)
-	if err := loadLaunch(binary, launch); err != nil || launch.GetBootstrap() != "echo initialized" {
+	if err := loadLaunch(binary, launch); err != nil || launch.GetSandbox().GetUid() != "sandbox-uid" {
 		t.Fatalf("binary launch: %v %v", launch, err)
 	}
 	legacy := strings.TrimSuffix(binary, ".pb") + ".json"

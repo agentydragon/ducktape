@@ -116,7 +116,7 @@ func (s *heldSuccessorDemand) Modify(ctx context.Context, value resource.Resourc
 func TestRuntimeCloseWaitsForRunningPreparationAndExecutionFence(t *testing.T) {
 	store := &heldSuccessorDemand{State: state.WrapCore(inmem.NewState()), entered: make(chan struct{}), release: make(chan struct{})}
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
 	successor := &heldCloseExecution{started: make(chan struct{}), release: make(chan struct{})}
@@ -193,7 +193,7 @@ func startBlockedSuccessorClose(t *testing.T, failWatch <-chan struct{}) *blocke
 		failWatch: failWatch, holdAfterCancel: true,
 	}
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
 	config.expectCloseError = true

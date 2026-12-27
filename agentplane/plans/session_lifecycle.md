@@ -86,7 +86,7 @@ settlement by each owner. Keep the [managed deletion fence](../controlplane/envi
 1. **Unused.** Delete a [never-scheduled Pod](../debug/2026_12_12_staging_wedges.md#december-10--pod-never-scheduled)
    without waiting for it to start (operator, 2026-12-10). Also seek a safe path for a Runtime
    that ran but admitted nothing. Fence scheduler binding, admission and forwarding before
-   checking durable evidence for the exact Sandbox UID and each incarnation. Include bootstrap,
+   checking durable evidence for the exact Sandbox UID and each incarnation. Include Session
    setup, direct Execution calls, Session creation, queued commands and retained journals.
 2. **Uncertain.** Distinguish unsent commands from possible forwarding or admission across
    lost replies, takeover, replacement and reconnect. Admission proves neither effects nor

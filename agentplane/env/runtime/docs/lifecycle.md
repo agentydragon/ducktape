@@ -1,6 +1,6 @@
 # Environment lifecycle ownership
 
-`Runtime` owns one environment lifetime: admission, bootstrap, Session management, harness
+`Runtime` owns one environment lifetime: admission, Session management, harness
 controllers, retained records, journals, History delivery, Execution and final owner release. These
 are ordinary components in one COSI engine and the `environment-runtime` namespace. The
 [controller map](cosi.md) shows their independent observations and writers.
@@ -12,11 +12,9 @@ flowchart LR
     R["Runtime admission and lifecycle"]
     S["Session manager, retained store and journals"]
     C["Session and harness controllers"]
-    B["Bootstrap"]
     E["Execution lifecycle and typed proxy"]
     H["History delivery worker"]
-    R -->|"construct and own"| S & C & B & E & H
-    C -->|"direct bootstrap wait"| B
+    R -->|"construct and own"| S & C & E & H
     C -->|"live owner readiness"| E
     S -->|"inventory and journal sources"| H
   end
@@ -33,14 +31,13 @@ fences. See [supervision](../supervision/docs/supervision.md).
 
 ## State and identity
 
-| State                                        | Owner and storage                                                                            |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Environment ownership                        | Runtime; exclusive locks on `<runtime_dir>/runtime-resources.db` and `session-resources.db`  |
-| Incarnation seal                             | Runtime; `EnvironmentSeals` in `session-resources.db`                                        |
-| Bootstrap selection and events               | Runtime; `BootstrapSelections` and `BootstrapEvents` in `<runtime_dir>/runtime-resources.db` |
-| Session records and History acknowledgements | Runtime retained store; `SessionRecords` and `IngressAcks` in `session-resources.db`         |
-| Session journals and native continuations    | Runtime Session components; `<state_dir>/sessions/`                                          |
-| Shared Codex native home                     | Shared app-server component; `<state_dir>/codex/`                                            |
+| State                                        | Owner and storage                                                                    |
+| -------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Environment ownership                        | Runtime; exclusive lock on `session-resources.db`                                    |
+| Incarnation seal                             | Runtime; `EnvironmentSeals` in `session-resources.db`                                |
+| Session records and History acknowledgements | Runtime retained store; `SessionRecords` and `IngressAcks` in `session-resources.db` |
+| Session journals and native continuations    | Runtime Session components; `<state_dir>/sessions/`                                  |
+| Shared Codex native home                     | Shared app-server component; `<state_dir>/codex/`                                    |
 
 `session-resources.db` is in `<state_dir>`, or in `<state_dir>/environments/<sandbox-uid>/` when the
 launch scopes it.
@@ -78,7 +75,7 @@ History startup. Failure or Close wakes startup waiters even while recovery is u
 `CreateSession` acknowledges a durable reservation. Model lookup runs outside admission; the retained
 write rechecks the accepted revision and caller epoch. Native startup and setup complete separately.
 Accepted setup may settle after the gate closes, and its operation/process barriers remain visible
-until it does. Canceling a bootstrap waiter does not cancel the accepted bootstrap operation.
+until it does.
 
 ## Drain, fence, seal and acknowledgement
 
@@ -107,13 +104,9 @@ and inspection writes. Each Session reports `PreFenceSettled` for the observed s
 only after its process stop proof joins native exit callbacks and its inspection queue and operation
 settle. The aggregate requires that condition for every retained Session before `NativeStopped`;
 it cannot depend on journal sealing because sealing waits for the global Execution fence.
-Runtime-domain attempts keep their own bootstrap/Execution barriers. An old
+Runtime-domain attempts keep their own Execution barriers. An old
 component status cannot satisfy a successor revision. Execution fencing associates its own attempt
 generation with the lifecycle generation; a successor cannot start before its predecessor is fenced.
-Close observes the accepted bootstrap request and terminal status directly through COSI. A pending
-request holds the Close worker until a status change wakes it. A terminal
-failure or interruption is settled because the bootstrap owner has completed cleanup.
-
 Close observes the exact-generation aggregate Session status for `NativeStopped` directly through
 COSI. The fence deadline wakes the Close worker to make a final observation. Native-stop
 errors are saved while Close attempts the Execution fence and reported at the History barrier if
@@ -166,4 +159,4 @@ process controller does not merge those native containment domains or their work
 Each attempt receives its stop grace at launch. A process exit observation is separate from an empty
 native process-domain fence. Systemd start uncertainty, changed invocation, manager disconnect or a
 failed recursive cgroup-empty proof blocks a successor. Runtime holds state/workspace mounts until
-accepted bootstrap and native cleanup settle.
+native cleanup finishes.

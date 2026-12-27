@@ -9,8 +9,8 @@ from agentplane.proto import session_pb2
 
 SANDBOX_PRESET = "test-scripted-sandbox-preset"
 THREAD_PRESET = "test-scripted-thread-preset"
-# The file the preset's bootstrap writes, and what it writes there.
-READY_MARKER = "/state/workspaces/testing/bootstrap/scripted-preset-ready"
+# The file the Thread preset's setup script writes, and what it writes there.
+READY_MARKER = "scripted-preset-ready"
 READY_TEXT = "test scripted preset workspace initialized"
 
 
@@ -22,7 +22,7 @@ def thread_preset(*, model: str) -> public_config_pb2.ThreadPreset:
         cwd="/state/workspaces/{session_id}",
         reasoning_effort="medium",
         instructions="Test scripted thread preset instructions.",
-        setup_script="",
+        setup_script=f"printf '%s\\n' '{READY_TEXT}' > {READY_MARKER}\n",
     )
 
 
@@ -33,5 +33,4 @@ def sandbox_preset(*, template: str, policy_sets: list[str]) -> public_config_pb
         template=template,
         policy_sets=policy_sets,
         thread_preset=THREAD_PRESET,
-        bootstrap=f"mkdir -p /state/workspaces/testing/bootstrap\nprintf '%s\\n' '{READY_TEXT}' > {READY_MARKER}\n",
     )

@@ -32,7 +32,7 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	}
 	t.Logf("400 environments: %v", time.Since(start))
 	if got := postgres.Count(t, db, `SELECT count(*) FROM environment_spec e JOIN environment_lifecycle l USING(environment_uid)
- JOIN environment_create_receipt r USING(environment_uid) WHERE e.bootstrap_utf8=decode('6265666f7265006166746572','hex')`); got != 400 {
+ JOIN environment_create_receipt r USING(environment_uid) WHERE e.bootstrap_utf8=''::bytea`); got != 400 {
 		t.Fatalf("projected %d rows", got)
 	}
 	var data []byte
@@ -40,7 +40,7 @@ func TestEnvironmentFieldsUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	var req environmentpb.CreateEnvironmentRequest
-	if err := proto.Unmarshal(data, &req); err != nil || req.GetName() != first.Name || !req.GetWakeOnSend() {
+	if err := proto.Unmarshal(data, &req); err != nil || req.GetName() != first.Name || !req.GetWakeOnSend() || string(req.ProtoReflect().GetUnknown()) != "\x3a\x01:" {
 		t.Fatalf("receipt: %v %v", &req, err)
 	}
 	store, err := Open(ctx, url, 4)
@@ -155,9 +155,8 @@ func seedLegacyInventory(t *testing.T, db *sql.DB, count int) *sandboxapi.Sandbo
 	var first *sandboxapi.Sandbox
 	for i := range count {
 		s := testSandbox(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "template", "")
-		s.Spec.Bootstrap = "before\x00after"
 		s.Spec.InboxTags = []string{"one", "two"}
-		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"%s","identity":"old","wake_on_send":true}}`, secondUID, s.Name)}
+		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"%s","identity":"old","wake_on_send":true,"bootstrap":":"}}`, secondUID, s.Name)}
 		raw, err := json.Marshal(s)
 		if err != nil {
 			t.Fatal(err)
@@ -250,11 +249,12 @@ func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	s.Labels = map[string]string{"agentplane.allegedly.works/preset": "preset", "other": "keep"}
 	s.Spec.Identity = &sandboxapi.IdentityRef{Name: "agent", UID: uuid.NewString(), ClaimID: "claim"}
 	s.Spec.InboxTags = []string{"z", "a"}
-	s.Spec.Bootstrap = "start\x00end"
 	s.Spec.ResumePolicy = &sandboxapi.ResumePolicy{}
 	if err := store.Create(ctx, s); err != nil {
 		t.Fatal(err)
 	}
+	// An old controller may have stored arbitrary script bytes before this reader started.
+	postgres.Exec(t, store.db, "UPDATE environment_spec SET bootstrap_utf8=decode('610062','hex') WHERE environment_uid=$1", s.UID)
 	s.Status.Conditions = []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue, Reason: "Fixture", Message: "ok\x00", LastTransitionTime: metav1.Now().Rfc3339Copy()}}
 	s.Status.Incarnation = &sandboxapi.Incarnation{Name: "runtime", UID: "incarnation"}
 	if err := store.WriteStatus(ctx, s); err != nil {

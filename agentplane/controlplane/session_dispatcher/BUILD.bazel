@@ -86,7 +86,6 @@ runtime_integration_test(
         "//agentplane/controlplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/env/api:executor_pb2",
         "//agentplane/env/api:executor_pb2_grpc",
-        "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:events",
         "//agentplane/env/e2e/testing:launches",
         "//agentplane/env/e2e/testing:process",
