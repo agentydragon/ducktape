@@ -312,10 +312,10 @@ test("an alternate new target can change the returned function's prototype", () 
 });
 
 test("indirect mutations of the global constructor cannot use the original identity", () => {
-  for (const patch of [
-    "alias.Function = replacement;",
-    "Object.assign(alias, { Function: replacement });",
-    'Object.defineProperty(alias, "Function", { value: replacement });',
+  for (const [patch, refusal] of [
+    ["alias.Function = replacement;", undefined],
+    ["Object.assign(alias, { Function: replacement });", /host|opaque/],
+    ['Object.defineProperty(alias, "Function", { value: replacement });', /host|opaque/],
   ]) {
     check(
       `
@@ -326,9 +326,9 @@ test("indirect mutations of the global constructor cannot use the original ident
         ${patch}
       }
       change(root);
-      if (Function("return true")() !== false) throw 1;
+      if (Function("return true")() !== false || !compile("return true")()) throw 1;
     `,
-      { refusal: /host|opaque/ }
+      { refusal }
     );
   }
 });
