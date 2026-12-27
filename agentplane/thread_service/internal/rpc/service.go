@@ -105,8 +105,12 @@ func valid(s string) bool {
 	return err == nil && id != uuid.Nil && id.String() == s
 }
 
-func present(s string) bool                  { return strings.TrimSpace(s) != "" && !strings.ContainsRune(s, 0) }
-func validAgent(a *identitypb.Identity) bool { return present(a.GetName()) && present(a.GetUid()) }
+func present(s string) bool { return strings.TrimSpace(s) != "" && !strings.ContainsRune(s, 0) }
+
+func validAgent(a *identitypb.Identity) bool {
+	return present(a.GetUid()) && (a.GetName() == "" || present(a.GetName()))
+}
+
 func page(n int32) int32 {
 	if n == 0 {
 		return 20
@@ -117,7 +121,7 @@ func validLimit(n int32) bool { return n >= 0 && n <= 100 }
 
 func (s *Service) CreateThread(ctx context.Context, r *pb.CreateThreadRequest) (*pb.CreateThreadResponse, error) {
 	if !valid(r.ThreadId) || (r.Agent != nil && !validAgent(r.Agent)) {
-		return nil, status.Error(codes.InvalidArgument, "expected thread UUID and optional exact Identity")
+		return nil, status.Error(codes.InvalidArgument, "expected thread UUID and, for an agent, its Identity UID")
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
@@ -127,7 +131,7 @@ func (s *Service) CreateThread(ctx context.Context, r *pb.CreateThreadRequest) (
 
 func (s *Service) RevokeParticipant(ctx context.Context, r *pb.RevokeParticipantRequest) (*pb.RevokeParticipantResponse, error) {
 	if !valid(r.ThreadId) || !validAgent(r.Agent) {
-		return nil, status.Error(codes.InvalidArgument, "thread UUID and exact Identity required")
+		return nil, status.Error(codes.InvalidArgument, "thread UUID and Identity UID required")
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
