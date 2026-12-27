@@ -329,6 +329,34 @@ it("reads the commands it does not hold, however old", async () => {
   ]);
 });
 
+it("retries every failed command read and drops recovered reads from the next retry", async () => {
+  const { history, view } = open();
+  const failing = new Set(["first", "second"]);
+  history.page = ({ select }) => {
+    if (select?.case !== "commands") throw new Error("expected command read");
+    const id = select.value.commandIds?.[0];
+    if (id && failing.has(id)) throw new Error("failed " + id);
+    return {};
+  };
+  view.selectCommands(["first"]);
+  view.selectCommands(["second"]);
+  await vi.waitFor(() => expect(view.getState().error).toBe("failed second"));
+
+  failing.delete("second");
+  view.retry();
+  await vi.waitFor(() => expect(view.getState().error).toBe("failed first"));
+  failing.clear();
+  view.retry();
+  expect(history.reads.map(({ select }) => select?.case === "commands" && select.value.commandIds)).toEqual([
+    ["first"],
+    ["second"],
+    ["first"],
+    ["second"],
+    ["first"],
+  ]);
+  expect(view.getState().error).toBeNull();
+});
+
 it("drops what History removes", () => {
   const { history, view } = open();
   history.entries(2, [started(1, "test-answer"), observed(2, { case: "harnessStarted", value: {} })]);
