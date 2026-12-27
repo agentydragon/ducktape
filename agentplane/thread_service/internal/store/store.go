@@ -40,6 +40,10 @@ type Participant struct {
 
 func thread(row sqlcdb.Thread) *pb.Thread {
 	t := &pb.Thread{ThreadId: row.ThreadID, Revoked: row.Revoked, LastChange: row.LastChange, CreatedAt: timestamppb.New(row.CreatedAt)}
+	t.LifecycleVersion = row.LifecycleVersion
+	if row.ClosedAt != nil {
+		t.ClosedAt = timestamppb.New(*row.ClosedAt)
+	}
 	if row.AgentUID != nil {
 		t.Agent = &identitypb.Identity{Name: *row.AgentName, Uid: *row.AgentUID}
 	}
@@ -99,6 +103,34 @@ func (s Store) Create(ctx context.Context, r *pb.CreateThreadRequest) (*pb.Threa
 	return t, tx.Commit()
 }
 
+// SetClosed serializes with message writes and appends the transition atomically.
+// An old request cannot undo a subsequent transition after a lost response.
+func (s Store) SetClosed(ctx context.Context, r *pb.SetThreadClosedRequest) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q := s.queries.WithTx(tx)
+	row, err := q.LockThread(ctx, sqlcdb.LockThreadParams(Participant{Operator: true}.lookup(r.ThreadId)))
+	if err != nil {
+		return err
+	}
+	if (row.ClosedAt != nil) == r.GetClosed() {
+		return nil
+	}
+	if row.LifecycleVersion != r.ExpectedLifecycleVersion {
+		return status.Error(codes.Aborted, "Thread state changed")
+	}
+	if err := q.SetThreadClosed(ctx, r.GetClosed(), r.ThreadId); err != nil {
+		return err
+	}
+	if err := postgres.Notify(ctx, tx, ChangesChannel, r.ThreadId); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s Store) Revoke(ctx context.Context, r *pb.RevokeParticipantRequest) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -114,9 +146,9 @@ func (s Store) Revoke(ctx context.Context, r *pb.RevokeParticipantRequest) error
 	return tx.Commit()
 }
 
-func (s Store) List(ctx context.Context, p Participant, after string, limit int32) (*pb.ListThreadsResponse, error) {
+func (s Store) List(ctx context.Context, p Participant, after string, limit int32, includeClosed bool) (*pb.ListThreadsResponse, error) {
 	rows, err := s.queries.ListThreads(ctx, sqlcdb.ListThreadsParams{
-		IsOperator: p.Operator, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid(), AfterID: after, PageSize: limit,
+		IsOperator: p.Operator, AgentName: p.Agent.GetName(), AgentUID: p.Agent.GetUid(), AfterID: after, IncludeClosed: includeClosed, PageSize: limit,
 	})
 	if err != nil {
 		return nil, err
@@ -228,6 +260,9 @@ func (s Store) Write(ctx context.Context, p Participant, w Mutation) (*pb.Messag
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
+	}
+	if t.ClosedAt != nil {
+		return nil, status.Error(codes.FailedPrecondition, "Thread closed")
 	}
 	pos := t.LastChange + 1
 	if w.MessageID == "" {

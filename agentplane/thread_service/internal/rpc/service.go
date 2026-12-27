@@ -47,6 +47,7 @@ func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader) (
 	}
 	m := auth.HealthMethods()
 	m[pb.ThreadService_CreateThread_FullMethodName] = operator
+	m[pb.ThreadService_SetThreadClosed_FullMethodName] = operator
 	m[pb.ThreadService_RevokeParticipant_FullMethodName] = operator
 	m[pb.ThreadService_ListThreads_FullMethodName] = member
 	m[pb.ThreadService_WatchThreads_FullMethodName] = member
@@ -129,6 +130,15 @@ func (s *Service) CreateThread(ctx context.Context, r *pb.CreateThreadRequest) (
 	return &pb.CreateThreadResponse{Thread: t}, failure(err)
 }
 
+func (s *Service) SetThreadClosed(ctx context.Context, r *pb.SetThreadClosedRequest) (*pb.SetThreadClosedResponse, error) {
+	if !valid(r.ThreadId) || r.Closed == nil || r.ExpectedLifecycleVersion < 0 {
+		return nil, status.Error(codes.InvalidArgument, "thread UUID, desired state and valid lifecycle version required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+	defer cancel()
+	return &pb.SetThreadClosedResponse{}, failure(s.Store.SetClosed(ctx, r))
+}
+
 func (s *Service) RevokeParticipant(ctx context.Context, r *pb.RevokeParticipantRequest) (*pb.RevokeParticipantResponse, error) {
 	if !valid(r.ThreadId) || !validAgent(r.Agent) {
 		return nil, status.Error(codes.InvalidArgument, "thread UUID and Identity UID required")
@@ -148,7 +158,7 @@ func (s *Service) ListThreads(ctx context.Context, r *pb.ListThreadsRequest) (*p
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
-	out, err := s.Store.List(ctx, p, r.AfterThreadId, page(r.Limit))
+	out, err := s.Store.List(ctx, p, r.AfterThreadId, page(r.Limit), r.IncludeClosed)
 	return out, failure(err)
 }
 
@@ -241,7 +251,7 @@ func (s *Service) WatchThread(r *pb.WatchThreadRequest, stream grpc.ServerStream
 				continue
 			}
 		}
-		if r.IncludeThread && (checkpoint == nil || checkpoint.LastChange != page.Thread.LastChange || checkpoint.Revoked != page.Thread.Revoked) {
+		if r.IncludeThread && !proto.Equal(checkpoint, page.Thread) {
 			if err := streaming.SendWithin(ctx, s.Timeout, stream.Send, &pb.WatchThreadResponse{Thread: page.Thread}); err != nil {
 				return err
 			}
@@ -287,7 +297,7 @@ func (s *Service) WatchThreads(r *pb.WatchThreadsRequest, stream grpc.ServerStre
 			return status.Error(codes.Unavailable, "Thread listener disconnected")
 		}
 		read, cancel := context.WithTimeout(ctx, s.Timeout)
-		list, err := s.Store.List(read, p, "", page(r.Limit))
+		list, err := s.Store.List(read, p, "", page(r.Limit), r.IncludeClosed)
 		cancel()
 		if err != nil {
 			return failure(err)

@@ -25,6 +25,14 @@ the same name grants no access, and retrying creation never restores revoked mem
 Roll out these readers to every Thread server before clients omit names. Older clients can
 keep sending both fields. The stored binding and response still include both.
 
+Operators use `SetThreadClosed` with the observed lifecycle version. Close and Reopen apply to
+everyone, without checking or interrupting a Session. A closed Thread remains readable and
+rejects new messages and edits with `FAILED_PRECONDITION`. Exact retries of committed writes
+still return their original receipts. Lists and inventory watches omit closed Threads unless
+`include_closed` is set. Individual watches with `include_thread` report lifecycle changes even
+when no messages changed. Deploy the service, including all delivery workers, before enabling
+Close in the frontend: older writers do not enforce closure.
+
 Use a fresh UUID for creation and keep it on retry. Posts and edits require a stable key per
 participant and Thread (up to 200 bytes); bodies are nonblank Markdown up to 32 KiB. Exact retries
 return the original revision. Changed input with the same key fails. An edit requires the current revision and preserves position.
@@ -63,6 +71,10 @@ order, skipping the subscriber's own posts and edits. Each delivery carries the 
 message IDs, revision, change number and event kind. Markdown stays in Threads. [Delivery](internal/delivery/provider.go)
 rechecks membership before each send. A lost receipt replays the same
 `thread:<thread_id>:<change>` key and payload until Dispatcher confirms a settled outcome.
+Close and Reopen have their own ordered lifecycle versions. A transition is recorded with
+the message prefix it follows. Delivery reconciles both counters and publishes `thread_closed`
+and `thread_reopened` with stable keys `thread:<thread_id>:lifecycle:<version>`, even when
+both happened between refreshes. Their `change` is that prefix, not a new message or edit.
 An inbox acknowledgement cannot prove the agent read that revision.
 
 Threads can serve the messenger while Dispatcher is down. Closing the Session cancels the
