@@ -9,10 +9,8 @@ Match the [launcher](../../cli/launcher.sh.in) with `MIMALLOC_ALLOW_THP=0`.
 - Flat symbol shares — `perf record` without `-g`.
 - Stacks without frame pointers — [GDB sampler](pmp.py). It launches the
   inferior itself and captures all threads. Pauses distort wall time.
-- [`phase.py SAMPLES`](phase.py) assigns each snapshot to the first
-  matching phase in a historical symbol list. Check the names against
-  the build. [`sub.py SAMPLES KEY [DEPTH]`](sub.py) groups inner Lean
-  frames for snapshots containing `KEY`. Both consume GDB output.
+- [`python3 sub.py SAMPLES KEY [DEPTH]`](sub.py) groups inner Lean frames
+  for GDB snapshots containing `KEY`. Pick a symbol from the recorded stacks.
 
 ## Compare two builds
 
@@ -62,7 +60,8 @@ cp -L bazel-bin/devinfra/js/debundle/debundle_core "$profile_root/debundle_core"
 
 # Supply the same complete workload and CLI flags as in the timed run.
 MIMALLOC_ALLOW_THP=0 perf record -e cpu-clock:u -F 97 --call-graph fp \
-  -o "$profile_root/perf.data" -- "$profile_root/debundle_core" SOURCE.js OPS.json OUT
+  -o "$profile_root/perf.data" -- "$profile_root/debundle_core" --equivalence-only \
+  --spec-config spec/spec_config.yaml --modules-root spec/modules SOURCE.js OUT
 perf report --stdio -i "$profile_root/perf.data"
 perf script -i "$profile_root/perf.data" > "$profile_root/stacks.txt"
 ```

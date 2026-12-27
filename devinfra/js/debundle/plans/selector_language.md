@@ -5,8 +5,7 @@ require explicit references. Choose spellings (`ANYTHING` / `ANYTHING_RUN`
 or `ONE` / `MANY`). Decide separately whether `claim_statement` should
 ever target a non-final statement.
 
-[Current syntax](../docs/selectors.md#syntactic-holes) · [December census](../debug/2026_12_05_selector_templates.md)
-· [Matching contract](../SPEC.md#matching)
+[Current syntax](../docs/selectors.md#syntactic-holes) · [Matching contract](../SPEC.md#matching)
 
 ## Proposal
 
@@ -59,6 +58,11 @@ Leave strings, regexes, template text and comments intact. Check decorator
 conflicts on the actual inputs before reserving this syntax.
 
 ## Migration if approved
+
+The December 2026 survey found two cases to test during conversion. Repeated labels can match
+independent blocks, so turning them into equality constraints can lose matches. A short free name
+can refer to an export pinned by spelling. Consult the resolver before deciding whether to add
+`@`; spelling alone cannot tell a reference from a wildcard.
 
 1. Inventory Ducktape CLI fixtures and integrations. Check Gaffer specs
    with the engine pinned by `DUCKTAPE_COMMIT`, including Tana web and

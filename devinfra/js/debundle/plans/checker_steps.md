@@ -43,10 +43,25 @@ new assumption. It must prove that the call returns and does not throw, and give
 
 ### Remaining gaps in the interpreter
 
-The [public split trials](../debug/construct_refusals.md) identify statements rather than the operations
-that caused refusals. Trace those operations before extending coverage further. In particular, distinguish a
-missing property rule from a receiver lost after an unknown call. Prototype reads account for six of the
-ten distinct unsummarized statements.
+Before adding a rule, trace the operation that stopped the comparison. A missing property rule and a
+receiver lost after an unknown call need different fixes. Check whether the move changes observable
+behavior first. The [adjacent import trials](../integration/library_splits/refusals.mjs) illustrate why:
+
+- **Acorn.** Swapping assignments to `Parser.prototype` changed the order of its own keys in
+  [five cases](https://app.buildbuddy.io/invocation/a8bf6744-8bac-469b-9a9a-0080a0e25050).
+  Preserve insertion order even when both runs assign the same methods.
+- **Zod.** A read of `Error.captureStackTrace` and an `in` check agreed on the sampled Node host.
+  A [getter that deletes itself](../cli/tests/selectors/host_section_test.mjs) distinguishes the orders.
+  To allow the swap, establish a stable descriptor for every admitted host and prove that earlier code
+  preserves it.
+
+Rerun the trials and the [independent and aliased moves](../cli/tests/scheduling/construct_crossings_test.mjs):
+
+```bash
+p=//devinfra/js/debundle
+bbr test --test_output=all "$p/integration/library_splits:"{acorn,lodash,semver,zod}_refusals
+bbr test "$p/cli:construct_crossings_test"
+```
 
 The [footprint interpreter](../checker/Footprint/Interpreter.lean) follows synchronous `for…of`,
 array patterns and spread over native arrays, primitive strings and local iterators. It tracks the cached
