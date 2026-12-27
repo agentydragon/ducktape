@@ -174,6 +174,13 @@ func (a ActionDefinition) CheckArguments(ctx context.Context, arguments any) err
 		}
 		return ErrInvalidArguments
 	}
+	if a.ValidateRPC != nil {
+		raw, err := json.Marshal(arguments)
+		if err != nil {
+			return ErrInvalidArguments
+		}
+		return a.ValidateRPC(raw)
+	}
 	return nil
 }
 

@@ -458,6 +458,9 @@ func (t *tools) getActionRequest(ctx context.Context, input getActionRequestInpu
 	return receiptResult(request, input.IncludeFields)
 }
 
+// TODO: Reference a deduplicated result-format record from each stored result,
+// so rendering historical results doesn't depend on the group still existing or
+// having the same executor kind. Keep catalog lookup for legacy results.
 func (t *tools) getActionResult(ctx context.Context, input namedRequest) (*mcp.CallToolResult, error) {
 	request, err := t.namedReceipt(ctx, input)
 	if err != nil {

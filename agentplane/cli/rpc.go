@@ -16,22 +16,30 @@ import (
 )
 
 func (a *app) rpcCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "rpc SERVICE [METHOD [JSON|@FILE|-]]",
+	var typeName string
+	command := &cobra.Command{
+		Use:   "rpc SERVICE [METHOD [JSON|@FILE|-]] [--type FULL_NAME]",
 		Short: "Discover and call unary RPCs",
 		Long: `Choose actions, egress, environments, history, sessions or threads.
 SERVICE prints a ServiceDescriptorProto in ProtoJSON. Add METHOD for its method
 (MethodDescriptorProto), input and output (DescriptorProto) schemas.
+To inspect a referenced message or enum, use the typeName from a field:
+  agentplane rpc sessions --type .agentplane.proto.SessionSpec
 See google/protobuf/descriptor.proto. Supply a ProtoJSON request ({} for empty)
 to invoke a unary method and print its full response.`,
 		Args: cobra.RangeArgs(1, 3),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return a.runRPC(args)
+			if typeName != "" && len(args) != 1 {
+				return invocation.UsageFailure("--type takes a service without a method or request")
+			}
+			return a.runRPC(args, typeName)
 		},
 	}
+	command.Flags().StringVar(&typeName, "type", "", "print a reflected message or enum descriptor by fully qualified name")
+	return command
 }
 
-func (a *app) runRPC(args []string) error {
+func (a *app) runRPC(args []string, typeName string) error {
 	group := strings.ToUpper(args[0])
 	var name protoreflect.FullName
 	switch args[0] {
@@ -58,6 +66,28 @@ func (a *app) runRPC(args []string) error {
 	defer cc.Close()
 	ctx, cancel := a.Deadline()
 	defer cancel()
+	if typeName != "" {
+		set, err := discovery.Files(ctx, cc, name)
+		if err != nil {
+			return invocation.GRPCFailure(ctx, err)
+		}
+		files, err := protodesc.NewFiles(set)
+		if err != nil {
+			return invocation.InvalidResponse("resolve reflected descriptors: %v", err)
+		}
+		desc, err := files.FindDescriptorByName(protoreflect.FullName(strings.TrimPrefix(typeName, ".")))
+		if err != nil {
+			return invocation.UsageFailure("unknown type %q on %s", typeName, name)
+		}
+		switch d := desc.(type) {
+		case protoreflect.MessageDescriptor:
+			return a.showRPCProto(protodesc.ToDescriptorProto(d))
+		case protoreflect.EnumDescriptor:
+			return a.showRPCProto(protodesc.ToEnumDescriptorProto(d))
+		default:
+			return invocation.UsageFailure("%q is not a message or enum", typeName)
+		}
+	}
 	svc, err := discovery.Service(ctx, cc, name)
 	if err != nil {
 		return invocation.GRPCFailure(ctx, err)

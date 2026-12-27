@@ -79,6 +79,8 @@ in ProtoJSON. `agentplane rpc sessions | jq -r '.method[].name'` lists methods f
 and `output` (both `DescriptorProto`). For example,
 `agentplane rpc sessions GetDispatch | jq '.input.field[].jsonName'` shows request keys.
 
+Follow a field's `typeName` with `agentplane rpc SERVICE --type FULL_NAME` to print the referenced
+message or enum descriptor, e.g. `agentplane rpc sessions --type .agentplane.proto.SessionSpec`.
 Supply a ProtoJSON request (inline, `@FILE` or `-` for stdin) to invoke a unary method.
 Use `{}` for an empty request. Calls return the full ProtoJSON response.
 For example, `agentplane rpc sessions GetDispatch '{"commandId":"ID"}'` returns a receipt
@@ -173,7 +175,8 @@ Left out on purpose:
 - `rpc sessions ReadMailbox` returns `mailbox` and up to 100 `entries` after the exclusive `afterCursor`.
   Use `rpc sessions AcknowledgeMailbox` with `throughCursor` only after processing the entire prefix.
 - **`rpc actions ListActionGroups '{}'` is large:** the service returns every Action's full description and input
-  schema inline. `actions list` prints the same Actions one per line.
+  schema inline. `actions list` prints the same Actions one per line. With an explicit group,
+  an unavailable group exits 3, an unknown group exits 5 and an available empty group exits 0.
 - **Without `--json`** (except RPC calls) prints concise text, one line per item. Text is not a stable interface; a script
   uses `--json`.
 - **Never TTY-dependent.** An agent's shell may or may not allocate a terminal, so output mode, color,

@@ -3,11 +3,13 @@ package serviceexec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
+	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -50,6 +52,11 @@ func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Bind
 	if proto.GetExtension(svc.Options(), actionpb.E_ActionGroup).(string) != group {
 		return nil, fmt.Errorf("%s: expected action_group %q", svc.FullName(), group)
 	}
+	// Keep the validator's descriptor cache scoped to this service snapshot.
+	validator, err := protovalidate.New()
+	if err != nil {
+		return nil, err
+	}
 	bindings := map[string]Binding{}
 	for i := 0; i < svc.Methods().Len(); i++ {
 		m := svc.Methods().Get(i)
@@ -80,18 +87,34 @@ func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Bind
 		if err != nil {
 			return nil, err
 		}
-		bindings[name] = bind(m, a, document)
+		bindings[name] = bind(m, a, document, validator)
 	}
 	return bindings, nil
 }
 
-func bind(m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage) Binding {
+func bind(m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator) Binding {
 	title := string(m.Name())
 	read := a.GetEffect() == actionpb.Action_EFFECT_READ
 	method := "/" + string(m.Parent().FullName()) + "/" + title
 	return Binding{
 		Definition: func(budget time.Duration) (catalog.ActionDefinition, error) {
-			return catalog.GeneratedInput(a.GetDescription(), title, read, schema, budget)
+			def, err := catalog.GeneratedInput(a.GetDescription(), title, read, schema, budget)
+			if err != nil {
+				return def, err
+			}
+			def.ValidateRPC = func(raw json.RawMessage) error {
+				req := dynamicpb.NewMessage(m.Input())
+				if err := protojson.Unmarshal(raw, req); err != nil {
+					return catalog.ErrInvalidArguments
+				}
+				err := validator.Validate(req)
+				var invalid *protovalidate.ValidationError
+				if errors.As(err, &invalid) {
+					return catalog.ErrInvalidArguments
+				}
+				return err
+			}
+			return def, nil
 		},
 		Invoke: func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
 			req := dynamicpb.NewMessage(m.Input())
