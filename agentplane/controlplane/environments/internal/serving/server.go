@@ -336,16 +336,18 @@ type lifecycleAuthority struct {
 
 func (a *lifecycleAuthority) Check(ctx context.Context, request *environmentruntimepb.LifecycleAuthorityServiceCheckRequest) (*environmentruntimepb.LifecycleAuthorityServiceCheckResponse, error) {
 	f := request.GetFence()
-	if f.GetHolder() == "" || f.EnvironmentName == "" || f.ResourceVersion == "" || f.EnvironmentUid == "" || f.AssignmentGeneration == 0 {
+	if f.GetHolder() == "" || f.ResourceVersion == "" || f.EnvironmentUid == "" || f.AssignmentGeneration == 0 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle fence")
 	}
-	key := client.ObjectKey{Namespace: a.namespace, Name: f.EnvironmentName}
-	sb, err := a.records.Get(ctx, key)
+	sb, err := a.records.GetByUID(ctx, a.namespace, f.EnvironmentUid)
+	if errors.Is(err, recordstore.ErrNotFound) {
+		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
+	}
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot read lifecycle attempt", err)
 	}
 	route := sb.Status.RuntimeAssignment
-	if string(sb.UID) != f.EnvironmentUid || sb.Revision != f.ResourceVersion || route == nil ||
+	if (f.EnvironmentName != "" && f.EnvironmentName != sb.Name) || string(sb.UID) != f.EnvironmentUid || sb.Revision != f.ResourceVersion || route == nil ||
 		route.Admission != environmentapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
 		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
 	}

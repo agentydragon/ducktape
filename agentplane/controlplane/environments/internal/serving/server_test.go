@@ -938,6 +938,10 @@ func TestEnvironmentOwnerTakeover(t *testing.T) {
 	claim("second", false)
 	claim("first", true)
 	check(codes.OK)
+	f.EnvironmentName = "different"
+	check(codes.FailedPrecondition)
+	f.EnvironmentName = ""
+	check(codes.OK)
 	if _, err := db.ExecContext(ctx, "UPDATE sandbox_record SET controller_until=now() WHERE uid=$1", sb.UID); err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,12 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dis
 	if err != nil {
 		return nil, apiError(err)
 	}
-	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.EnvironmentUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity) || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
+	// Match the retained execution Identity, including after deletion or name reuse.
+	match := store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity)
+	if id := req.GetExecutionIdentity(); id != nil && id.GetName() == "" {
+		match = id.GetUid() != "" && id.GetUid() == row.ExecutionIdentity.GetUid()
+	}
+	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.EnvironmentUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !match || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
 		return nil, status.Error(codes.PermissionDenied, "native journal placement changed")
 	}
 	return &dispatcherpb.CheckJournalExporterResponse{}, nil
