@@ -80,9 +80,11 @@ still wins at lookup. The same lookup tracks property presence for `in` and meth
 A call of the built-in `Object.defineProperty` checks descriptor fields in order. For each field the
 checker uses one verified lookup for both presence and value. It runs inherited getters with the
 descriptor as receiver and looks up the next field after any getter effects.
-Accessor functions are checked for callability without calling them. The
-checker tracks successful writes to local objects with boolean flags and declines unsupported conversions
-and realm-dependent errors.
+The runtime checks each accessor for callability as it reads it. Only after both reads does it reject
+a mixture of data and accessor fields. The checker shares the runtime's classification into generic,
+data and accessor descriptors. A generic update preserves the existing property kind; an explicit
+`undefined` counts as a supplied field. The checker tracks successful writes to local objects with
+boolean flags and declines unsupported conversions and realm-dependent errors.
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. Creating a property by
 assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.

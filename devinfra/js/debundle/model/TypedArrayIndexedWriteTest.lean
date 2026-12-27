@@ -59,7 +59,7 @@ private def check : IO Unit := do
     | throw (IO.userError "could not read the noncanonical property")
   unless stored == symbol do throw (IO.userError "ordinary property lost its Symbol value")
 
-  let descriptor : Desc := { value := some (.num 7) }
+  let descriptor : Desc := { kind := .data (.value (.num 7) none) }
   let .unknown (.model "unsupported array or typed-array property definition") inBoundsDefine :=
       defineOwn view (.str "0") descriptor outOfBounds
     | throw (IO.userError "typed-array Define unexpectedly used Set semantics")
