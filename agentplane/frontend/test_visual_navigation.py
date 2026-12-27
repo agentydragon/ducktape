@@ -758,6 +758,7 @@ async def test_authored_read_retry(view: VisualPage, app: AgentplaneFixture) -> 
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.set_flag(Flag.READ_POSITION_OUTAGE)
     await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
+    await app.age_outage(500)  # Advance the shared progress clock past the spinner grace period.
     pending = view.page.get_by_role("status", name=re.compile("Mark Thread demo read"))
     await expect(pending.first).to_be_visible()
     await view.capture(name="thread-read-pending")
