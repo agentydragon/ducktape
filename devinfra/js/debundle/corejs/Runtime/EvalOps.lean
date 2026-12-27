@@ -52,14 +52,29 @@ def defaultPrimitive (call : Call W) (v : Val) : M W Val :=
 def objectAddition (op : BinOp) (x y : Val) : Bool :=
   ((x matches .obj _) || (y matches .obj _)) && op == .add
 
+/-- BigInt division or remainder by zero allocates the realm's RangeError at
+the operation site when that realm is known. Other operator outcomes keep the
+existing lift behavior, including the opaque fallback without realm evidence. -/
+def binaryUsesRealm (op : BinOp) (left right : Val) : Bool :=
+  match op, left, right with
+  | .div, .bigint _, .bigint 0 | .mod, .bigint _, .bigint 0 => true
+  | _, _, _ => false
+
+def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val) : M W Val :=
+  if binaryUsesRealm op left right then
+    match result with
+    | .error (.error .range message) => Error.raiseNative .range (.unobserved message)
+    | _ => lift result
+  else lift result
+
 /-- ApplyStringOrNumericBinaryOperator converts both values, left first,
 only after both operand expressions have run. -/
 def applyBinary (call : Call W) (op : BinOp) (x y : Val) : M W Val := do
   if objectAddition op x y then
     let left ← defaultPrimitive call x
     let right ← defaultPrimitive call y
-    lift (binop op left right W.hostObject)
-  else lift (binop op x y W.hostObject)
+    liftBinaryResult op left right (binop op left right W.hostObject)
+  else liftBinaryResult op x y (binop op x y W.hostObject)
 /-- The value of a completed ordinary function body. -/
 def Flow.functionResult : Flow → M W Val
   | .ret v => pure v
