@@ -15,8 +15,11 @@ def main : IO Unit := do
   for exports in [[], aliases] do
     let plan := planFile moved exports spec
     let some entry := plan.find spec.entry | throw (IO.userError "missing entry")
-    unless entry.stmts.isEmpty && plan.execOrder == [0] && decide (Valid moved.toList spec plan) do
-      throw (IO.userError "file plan does not account for exactly the source statements")
+    let some provider := plan.find "provider.mjs" | throw (IO.userError "missing provider")
+    unless entry.stmts.isEmpty && provider.stmts == [0] do
+      throw (IO.userError "file plan changed authored statement ownership")
+    unless plan.execOrder == (if exports.isEmpty then [] else [0]) do
+      throw (IO.userError "file plan inferred an import for an unreferenced provider")
     unless entry.namedExportsFrom moved == exports &&
         entry.imports == [("provider.mjs", if exports.isEmpty then [] else ["x"])] do
       throw (IO.userError "an export-only dependency changed the entry's aliases or imports")

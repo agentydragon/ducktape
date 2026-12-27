@@ -71,9 +71,11 @@ theorem attachExports_eq (B : UnitSummaries) (imported : Std.TreeMap ModName (Li
     attachExports B.toArray imported base = base.map fun md =>
       { md with exports := glueExports (md.published B) (dedup (imported.getD md.name []).reverse) } := rfl
 
-/-- Attach glue based on the actual named imports, then add import-only orphan
-edges. The returned map records the consumed local names used for glue. -/
-def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List PlannedModule) (rank : ModName → Nat) :
+/-- Attach glue based on the actual named imports, and optionally add import-only
+edges for otherwise unreachable modules. Declared file layouts supply their own
+imports and leave these edges out. The returned map records names consumed by glue. -/
+def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List PlannedModule)
+    (rank : ModName → Nat) (addOrphans : Bool) :
     ModulePlan × Std.TreeMap ModName (List Name) :=
   -- a module exports exactly the names other modules import from it
   let imported : Std.TreeMap ModName (List Name) :=
@@ -85,7 +87,7 @@ def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List Pla
   let p1 : ModulePlan := { entry := S.entry, mods := withExports }
   -- a module nobody imports still has to run: the entry imports it for its effects
   let evalOrder := p1.evalOrder
-  let orphans := withExports.filter fun md => !evalOrder.contains md.name
+  let orphans := if addOrphans then withExports.filter fun md => !evalOrder.contains md.name else []
   ({ p1 with
       mods :=
         withExports.map fun md =>
@@ -95,9 +97,11 @@ def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List Pla
           else md },
     imported)
 
-/-- The actual plan and the map of names consumed by its import edges, before
-adding import-only orphan edges. The latter have no names. -/
-def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name)) :
+/-- Derive name imports and export glue for a placement. `addOrphans` is for
+planner consumers without authored import lists; declared layouts decide their
+own reachability. -/
+def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name))
+    (addOrphans : Bool := true) :
     ModulePlan × Std.TreeMap ModName (List Name) :=
   let arr := B.toArray
   let decl := B.declIdx
@@ -140,7 +144,7 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports :
     S.modules.map fun (m, _) =>
       { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [],
         entryExports := publicBindings m }
-  finishPlan arr S base rank
+  finishPlan arr S base rank addOrphans
 
 /-- Places statements as the spec says, derives glue from the consumed names,
 and orders imports by where their source first appeared. -/
