@@ -498,7 +498,6 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/corejs:equivalence_ordered_rows",
-        "//devinfra/js/debundle/corejs:equivalence_unit_match",
         "//devinfra/js/debundle/corejs:machine",
         "//devinfra/js/debundle/corejs:modules_link_world",
     ],

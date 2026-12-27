@@ -1,7 +1,6 @@
 module
 
 public import CoreJS.Equivalence.OrderedRows
-public import CoreJS.Equivalence.UnitMatch
 public import CoreJS.Machine.Basic
 public import CoreJS.Modules.LinkWorld
 
