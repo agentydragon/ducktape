@@ -183,7 +183,7 @@ private partial def addSubjectFeatures (subject : Selector.Match.Subject)
     for child in children do result := addSubjectFeatures child result
   return result
 
-private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
+private partial def addPatternFeatures (pattern : Selector.Match.ResolvedPattern)
     (features : Std.HashSet Feature) : Std.HashSet Feature := Id.run do
   let mut result := features
   match pattern with
@@ -192,7 +192,6 @@ private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
   | .containsString _ => result := result.insert (.category .expression)
   | .containsBinding category .. => result := result.insert (.category category)
   | .listContainsBinding .. => result := result.insert (.category .other)
-  | .containsBindingPending .. | .listContainsBindingPending .. => pure ()
   | .stringRegex _ => result := result.insert .stringLiteral
   | .identifier role name =>
     result := result.insert (.role role)
@@ -220,7 +219,7 @@ private def pushPostings (postings : Std.HashMap Feature (Array Nat))
   return postings
 
 private def candidatePositions (index : SubjectPositionIndex)
-    (pattern : Selector.Match.Pattern) : Array Nat := Id.run do
+    (pattern : Selector.Match.ResolvedPattern) : Array Nat := Id.run do
   let features := addPatternFeatures pattern ({} : Std.HashSet Feature)
   let mut best : Option (Array Nat) := none
   for feature in features.toList do
@@ -315,10 +314,10 @@ private def sourceContext (program : Program) : Except String SourceContext := d
     unitSubjectPositions := { byFeature := unitPostings, allPositions := unitSubjects.mapIdx fun i _ => i }
   }
 
-private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
+private partial def patternRoles (pattern : Selector.Match.PendingPattern) : Array (Selector.Match.IdentifierRole × String) :=
   match pattern with
-  | .containsBindingPending _ anchor | .containsBinding _ anchor _ => #[(.reference, anchor)]
-  | .listContainsBindingPending anchor inner | .listContainsBinding anchor _ inner =>
+  | .containsBinding _ anchor => #[(.reference, anchor)]
+  | .listContainsBinding anchor inner =>
     #[(.reference, anchor)] ++ patternRoles inner
   | .identifier role name => #[(role, name)]
   | .node _ _ _ _ _ _ children => Id.run do
@@ -330,7 +329,7 @@ private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Sel
     return out
   | _ => #[]
 
-private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :=
+private def patternFreeNames (pattern : Selector.Match.PendingPattern) : Array String :=
   let roles := patternRoles pattern
   -- A reference may precede its binding in the pattern.
   let bound := roles.foldl (init := ({} : Std.HashSet String)) fun bound role =>
@@ -385,7 +384,7 @@ private def claimUnit (context : SourceContext) (positions : Array (Option Nat))
   unless Selector.Source.isAnonymousStatement node do throw invalid
   return unit
 
-private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.Pattern))
+private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.ResolvedPattern))
     (targets : Array Target) : Bool := Id.run do
   if template.body.size != 1 || parts.size != 1 || targets.isEmpty then return false
   let .item _ := parts[0]! | return false
@@ -422,27 +421,17 @@ private def appendMatch (context : SourceContext) (targets : Array Target) (expo
   if acc.seen.contains row then return acc
   return ⟨acc.rows.push row, acc.seen.insert row⟩
 
-private def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.Pattern)) :
-    Except String Unit := do
-  for part in parts do
-    match part with
-    | .gap => pure ()
-    | .item pattern | .floating pattern => Selector.Match.checkAnchors pattern
-
 private def positionsForParts (index : SubjectPositionIndex)
-    (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : Array (Array Nat) :=
+    (parts : Array (Selector.Align.Part Selector.Match.ResolvedPattern)) : Array (Array Nat) :=
   parts.map fun part => match part with
     | .gap => #[]
     | .item pattern | .floating pattern => candidatePositions index pattern
 
 private def makeRows (context : SourceContext) (template : Program) (targets : Array Target)
-    (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.Pattern))
+    (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.ResolvedPattern))
     (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool)
     (exports : ExportGuard) : Except String (Array Selector.Resolution.Row) := do
-  checkedPatterns patternParts
-  -- Both declarator paths reuse the checked item. Window normalization only
-  -- changes gaps, so alignment also receives exactly the checked patterns.
-  let matchItem := fun pattern subject state => Selector.Match.matchTreeUnchecked pattern subject mode state
+  let matchItem := fun pattern subject state => Selector.Match.matchTreeM pattern subject mode state
   let mut rows : Matches := {}
   let mut initial : Selector.Alpha.State := {}
   initial := { initial with free := freeNames.toList }
@@ -564,7 +553,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
       throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding}"
   let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == name)
   let mode := Selector.Alpha.Mode.alpha
-  let anchors := Selector.Project.bindingAnchors pattern
+  let anchors := Selector.Match.bindingAnchors pattern
   let deferred := if anchors.isEmpty then none else some {
     anchors
     exports
@@ -577,7 +566,8 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     useIndex
     claim := claimStatement
   }
-  let rows ← if anchors.isEmpty then
+  let rows ← if anchors.isEmpty then do
+    let parts ← Selector.Match.bindPartAnchors parts []
     makeRows context template targets freeNames parts mode budget claimStatement useIndex exports
   else pure #[]
   let identity : Identity := {

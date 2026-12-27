@@ -9,7 +9,7 @@ open Selector.Match Selector.Alpha Selector.Align
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
-private def pattern := Pattern.node .statement "call" [] none none false #[
+private def pattern : ResolvedPattern := .node .statement "call" [] none none false #[
   .item (.identifier .reference "fn"), .gap, .item (.identifier .reference "arg"),
   .item (.identifier .reference "arg")]
 
@@ -24,10 +24,10 @@ def main : IO Unit := do
   check (result.seen.lookup "arg" == some (some "y")) "backtracking binding not recorded"
   -- The x,y branch fails before y,y succeeds. The z,z alternative must
   -- not replace that first success. Roll back bindings but not work.
-  let repeated := Pattern.identifier .reference "arg"
-  let pairs := Pattern.node .expression "call" [] none none false #[
+  let repeated : ResolvedPattern := .identifier .reference "arg"
+  let pairs : ResolvedPattern := .node .expression "call" [] none none false #[
     .gap, .item repeated, .item repeated, .gap]
-  let findPair (names : Array String) := matchTreeUnchecked pairs
+  let findPair (names : Array String) := matchTreeM pairs
     (.node .expression "call" [] (names.map fun name => .identifier .reference name))
     .alpha { free := ["arg"] }
   let .ok (some _) := (findPair #["y", "y"]).run' 4 |
@@ -39,10 +39,10 @@ def main : IO Unit := do
   let some pair ← IO.ofExcept (search.run' 100) | throw (IO.userError "backtracking lost the pair")
   check (pair.seen.lookup "arg" == some (some "y")) "expected the first matching pair"
   check (((matchTree pattern subject .alpha {}).toOption.bind id).isSome) "alpha mode rejected renamed identifiers"
-  let hole := Pattern.any .expression
+  let hole : ResolvedPattern := .any .expression
   check ((matchTree hole (.node .statement "return" [] #[]) .alpha {}).toOption == some none)
     "expression hole matched a statement"
-  let literal := Pattern.identifier .literal "open"
+  let literal : ResolvedPattern := .identifier .literal "open"
   check ((matchTree literal (.identifier .literal "close") .alpha {}).toOption == some none)
     "property name alpha-renamed"
   let nested := Subject.node .expression "call" [] #[.literal (.string "needle")]
@@ -65,41 +65,45 @@ def main : IO Unit := do
   | _ => throw (IO.userError "selector did not propagate regex exhaustion")
   let actual := Subject.identifier .reference "actual" (anchorEligible := true)
   let reference := Subject.node .expression "call" [] #[actual]
-  let .ok (some referenced) := matchTree (.containsBinding .expression "Anchor" "actual") reference
+  let .ok (some referenced) := matchTree (.containsBinding .expression ⟨"Anchor", "actual"⟩) reference
       .alpha { free := ["Anchor"] } | throw (IO.userError "binding predicate missed the reference")
   check (referenced.seen.lookup "Anchor" == some (some "actual")) "anchor binding not recorded"
   let declaration := Subject.node .expression "function" [] #[.identifier .binding "actual"]
-  check ((matchTree (.containsBinding .expression "Anchor" "actual") declaration .alpha {}).toOption == some none)
+  check ((matchTree (.containsBinding .expression ⟨"Anchor", "actual"⟩) declaration .alpha {}).toOption == some none)
     "binding predicate counted a declaration as a reference"
   let list := Subject.node .other "statements" [] #[
     .node .statement "call" [] #[actual],
     .node .statement "empty" [] #[]]
-  let rest := Pattern.node .other "statements" [] none none false #[.gap]
-  check (((matchTree (.listContainsBinding "Anchor" "actual" rest) list .alpha {}).toOption.bind id).isSome)
+  let rest : ResolvedPattern := .node .other "statements" [] none none false #[.gap]
+  check (((matchTree (.listContainsBinding ⟨"Anchor", "actual"⟩ rest) list .alpha {}).toOption.bind id).isSome)
     "statement-list binding predicate did not inspect the complete list"
-  check ((matchTree (.listContainsBinding "Anchor" "missing" rest) list .alpha {}).toOption == some none)
+  check ((matchTree (.listContainsBinding ⟨"Anchor", "missing"⟩ rest) list .alpha {}).toOption == some none)
     "statement-list binding predicate accepted a missing reference"
-  let fixed := Pattern.node .statement "call" [] none none false #[.item (.identifier .reference "Anchor")]
-  let guarded := Pattern.node .other "statements" [] none none false #[.item fixed, .gap]
-  check (((matchTree (.listContainsBinding "Anchor" "actual" guarded) list .alpha {}).toOption.bind id).isSome)
+  let fixed : ResolvedPattern := .node .statement "call" [] none none false #[.item (.identifier .reference "Anchor")]
+  let guarded : ResolvedPattern := .node .other "statements" [] none none false #[.item fixed, .gap]
+  check (((matchTree (.listContainsBinding ⟨"Anchor", "actual"⟩ guarded) list .alpha {}).toOption.bind id).isSome)
     "statement-list predicate did not inspect the pinned part of the list"
   let template := Subject.node .expression "template" [] #[.literal (.templateQuasi "needle")]
   check (((matchTree (.containsString "needle") template .alpha {}).toOption.bind id).isSome)
     "string predicate missed a template quasi"
   check ((matchTree (.stringRegex regex) (.literal (.templateQuasi "name-42")) .alpha {}).toOption == some none)
     "regex literal predicate incorrectly matched a template quasi"
-  let refPattern := Pattern.identifier .reference "shared"
+  let refPattern : ResolvedPattern := .identifier .reference "shared"
   let window ← IO.ofExcept (matchWindow #[refPattern, refPattern]
     #[.identifier .reference "x", .identifier .reference "x"] .alpha { free := ["shared"] })
   check (window.isSome) "matching window lost its identifier state"
   let mismatched ← IO.ofExcept (matchWindow #[refPattern, refPattern]
     #[.identifier .reference "x", .identifier .reference "y"] .alpha { free := ["shared"] })
   check (mismatched.isNone) "matching window did not preserve shared identifier correspondence"
-  -- A mismatch on the first child must not hide a pending guard later in the tree.
-  let pending := Pattern.node .statement "call" [] none none false #[
-    .item (.literal (.number "1")), .floating (.containsBindingPending .expression "Late")]
-  let .error reason := matchWindow #[pending] #[subject] .alpha {} |
-    throw (IO.userError "window matching skipped an unresolved nested guard")
-  check (reason.contains "Late") "missing anchor name in window matcher error"
+  -- Binding visits even a floating guard after a potentially mismatching item.
+  let pending : PendingPattern := .node .statement "call" [] none none false #[
+    .item (.literal (.number "1")), .floating (.containsBinding .expression "Late")]
+  let .error reason := bindPartAnchors #[.gap, .item pending] [] |
+    throw (IO.userError "window binding skipped an unresolved nested guard")
+  check (reason.contains "Late") "missing anchor name in binding error"
+  let .ok #[.gap, .item (.node _ _ _ _ _ _ #[.item _, .floating (.containsBinding _ anchor)])] :=
+      bindPartAnchors #[.gap, .item pending] [("Late", "actual")] |
+    throw (IO.userError "binding changed a window gap or floating guard")
+  check (anchor.binding == "actual") "floating guard lost its binding"
 
 end
