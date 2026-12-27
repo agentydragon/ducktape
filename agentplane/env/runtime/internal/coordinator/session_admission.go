@@ -22,6 +22,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/session_instructions"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -58,8 +59,9 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	spec := proto.CloneOf(request.Spec)
 	spec.Instructions = sessioninstructions.Compose(r.config.PlatformInstructions, request.SessionId, spec.Instructions)
 	placement := spec.GetPlacement().GetEnvironmentHosted()
+	sandbox := r.config.Launch.GetSandbox()
 	if placement == nil || (placement.GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && placement.GetHarness() != sessionpb.Harness_HARNESS_CODEX) ||
-		placement.GetEnvironment().GetName() != r.config.Launch.GetSandbox().GetName() || placement.GetEnvironment().GetUid() != r.config.Launch.GetSandbox().GetUid() {
+		!matchesSandbox(placement.GetEnvironment(), placement.GetEnvironmentUid(), sandbox.GetName(), sandbox.GetUid()) {
 		return nil, status.Error(codes.InvalidArgument, "spec.environment_hosted must select this exact environment and a native harness")
 	}
 	if !filepath.IsAbs(spec.Cwd) || spec.Model == "" {
@@ -111,7 +113,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 			return nil, rpcError(err)
 		}
 		attached := s.Attached()
-		if !proto.Equal(attached.Spec, spec) {
+		if !sameReservation(attached.Spec, spec, sandbox.GetName(), sandbox.GetUid()) {
 			return nil, status.Errorf(codes.AlreadyExists, "session %s exists with a different spec", request.GetSessionId())
 		}
 		return attached, nil
@@ -162,6 +164,26 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	}
 	r.changed()
 	return s.Attached(), nil
+}
+
+func matchesSandbox(legacy *sessionpb.ExactEnvironment, uid, name, expectedUID string) bool {
+	return expectedUID != "" && sessionplacement.DestinationUID(legacy, uid) == expectedUID &&
+		(legacy == nil || (name != "" && legacy.GetName() == name))
+}
+
+// Check both legacy names against the launch before comparing private copies.
+// The caller already validated incoming and owns the copy passed here.
+func sameReservation(stored, incoming *sessionpb.SessionSpec, name, uid string) bool {
+	host := stored.GetPlacement().GetEnvironmentHosted()
+	if !matchesSandbox(host.GetEnvironment(), host.GetEnvironmentUid(), name, uid) {
+		return false
+	}
+	if proto.Equal(stored, incoming) {
+		return true
+	}
+	prior := proto.CloneOf(stored)
+	return sessionplacement.NormalizeForComparison(prior.GetPlacement()) &&
+		sessionplacement.NormalizeForComparison(incoming.GetPlacement()) && proto.Equal(prior, incoming)
 }
 
 func (r *Runtime) fenceSession(ctx context.Context, request *harnesshostpb.FenceSessionRequest) (resultErr error) {
@@ -236,7 +258,9 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 		if err != nil {
 			return nil, rpcError(err)
 		}
-		if record.AdmissionFenced || !proto.Equal(handoff, record.GetHandoff()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
+		sandbox := r.config.Launch.GetSandbox()
+		if record.AdmissionFenced || !sameHandoff(handoff, record.GetHandoff(), sandbox.GetName(), sandbox.GetUid()) ||
+			!proto.Equal(req.Seal, record.GetHandoffSeal()) {
 			return nil, status.Error(codes.AlreadyExists, "Session already has a different reservation")
 		}
 		if _, err := r.sessions.Wait(ctx, id); err != nil {
@@ -290,6 +314,23 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 	return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: next.PlacementGeneration}, nil
 }
 
+// A lost restore reply can be retried using either destination encoding.
+func sameHandoff(request, receipt *harnesshostpb.InspectHandoffRequest, name, uid string) bool {
+	normalize := func(handoff *harnesshostpb.InspectHandoffRequest) *harnesshostpb.InspectHandoffRequest {
+		if !matchesSandbox(handoff.GetDestination(), handoff.GetDestinationEnvironmentUid(), name, uid) {
+			return nil
+		}
+		if handoff.GetDestination() != nil {
+			return handoff
+		}
+		copy := proto.CloneOf(handoff)
+		copy.Destination, copy.DestinationEnvironmentUid = &sessionpb.ExactEnvironment{Name: name, Uid: uid}, ""
+		return copy
+	}
+	previous := normalize(receipt)
+	return previous != nil && proto.Equal(previous, normalize(request))
+}
+
 func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*retained.Record, *sessionpb.Sealed, *retained.Acknowledgement, error) {
 	if _, err := r.authorizeSession(ctx, true); err != nil {
 		return nil, nil, nil, err
@@ -298,9 +339,8 @@ func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.Inspect
 		return nil, nil, nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	launch := r.config.Launch
-	target := req.GetDestination()
 	if !launch.GetScopeRuntimeState() || r.config.HarnessStoreUID == "" || r.config.HarnessStoreUID != req.GetPrevious().GetContinuation().GetHarnessStoreUid() ||
-		target.GetName() != launch.GetSandbox().GetName() || target.GetUid() != launch.GetSandbox().GetUid() {
+		!matchesSandbox(req.GetDestination(), req.GetDestinationEnvironmentUid(), launch.GetSandbox().GetName(), launch.GetSandbox().GetUid()) {
 		return nil, nil, nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
 	}
 	uid, err := uuid.Parse(req.GetPrevious().GetEnvironmentUid())
@@ -332,7 +372,7 @@ func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.Inspect
 	if err != nil {
 		return nil, nil, nil, rpcError(err)
 	}
-	next, seal, err := prepareSuccessor(record, envSeal, ack, req.ExecutionIdentity, req.Previous, target)
+	next, seal, err := prepareSuccessor(record, envSeal, ack, req)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -362,7 +402,9 @@ func validExportProgress(end uint64, legacy *sessionpb.Sealed, ack *retained.Ack
 // prepareSuccessor verifies the source records while the destination holds
 // exclusive access to the retained store. Never synthesize a new conversation
 // or event source when the former host did not seal cleanly.
-func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal, ack *retained.Acknowledgement, owner *identitypb.Identity, previous *harnesshostpb.DeliveryGuard, destination *sessionpb.ExactEnvironment) (*retained.Record, *sessionpb.Sealed, error) {
+func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal, ack *retained.Acknowledgement, req *harnesshostpb.InspectHandoffRequest) (*retained.Record, *sessionpb.Sealed, error) {
+	owner, previous := req.GetExecutionIdentity(), req.GetPrevious()
+	destinationUID := sessionplacement.DestinationUID(req.GetDestination(), req.GetDestinationEnvironmentUid())
 	if record == nil || envSeal.IncarnationUID == "" || (!record.PlacementExport && (ack == nil || !ack.Sealed)) {
 		return nil, nil, status.Error(codes.FailedPrecondition, "previous Environment did not seal this Session")
 	}
@@ -370,15 +412,15 @@ func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal
 		return nil, nil, status.Error(codes.FailedPrecondition, "Session execution Identity changed")
 	}
 	if previous.GetContinuation().GetNativeSessionId() == "" || previous.GetEnvironmentUid() == "" ||
-		record.EventSourceId == "" || destination.GetName() == "" || destination.GetUid() == "" ||
-		destination.GetUid() == previous.GetEnvironmentUid() {
+		record.EventSourceId == "" || (req.GetDestination() != nil && req.GetDestination().GetName() == "") || destinationUID == "" || destinationUID == previous.GetEnvironmentUid() {
 		return nil, nil, status.Error(codes.FailedPrecondition, "incomplete native handoff")
 	}
 	if err := matchPlacement(previous, record); err != nil {
 		return nil, nil, err
 	}
 	next := proto.CloneOf(record)
-	next.Placement.Environment = proto.CloneOf(destination)
+	next.Placement.Environment = proto.CloneOf(req.GetDestination())
+	next.Placement.EnvironmentUid = req.GetDestinationEnvironmentUid()
 	next.PlacementGeneration = previous.PlacementGeneration + 1
 	if next.PlacementGeneration <= 1 {
 		return nil, nil, status.Error(codes.FailedPrecondition, "placement generation exhausted")
@@ -403,7 +445,8 @@ func matchPlacement(guard *harnesshostpb.DeliveryGuard, record *retained.Record)
 		generation = 1
 	}
 	if guard.GetPlacementGeneration() != generation ||
-		guard.GetEnvironmentUid() != record.GetPlacement().GetEnvironment().GetUid() {
+		guard.GetEnvironmentUid() == "" ||
+		guard.GetEnvironmentUid() != sessionplacement.DestinationUID(record.GetPlacement().GetEnvironment(), record.GetPlacement().GetEnvironmentUid()) {
 		return status.Error(codes.FailedPrecondition, "Session placement changed")
 	}
 	pin := guard.GetContinuation()

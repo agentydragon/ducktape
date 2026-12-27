@@ -7,7 +7,7 @@ import { historyServiceClient } from "../transport/history_service_client";
 import { required } from "../transport/response_fields";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import { TurnStatusSchema } from "../../proto/event_pb";
-import { type ExactEnvironment, Harness, HarnessSchema } from "../../proto/session_pb";
+import { Harness, HarnessSchema } from "../../proto/session_pb";
 import { ThreadMetadataSchema, type ThreadMetadata } from "../../app/api/app_service_pb";
 import {
   SessionSummarySchema,
@@ -352,7 +352,7 @@ export async function findThread(threadId: string, signal?: AbortSignal): Promis
       required((await historyServiceClient.getSessionSummary({ sessionId: threadId }, { signal })).summary, "summary")
     ),
   ]);
-  if (!metadata || !summary || !summary.environmentName) return null;
+  if (!metadata || !summary || (!summary.environmentUid && !summary.environmentName)) return null;
   validateThread(metadata, summary);
   return { metadata: { ...metadata, archived: false }, summary };
 }
@@ -472,12 +472,18 @@ export function summaryEnvironment(
     : { name: summary.environmentName, uid: summary.environmentUid };
 }
 
-export function sessionEnvironment(session: Session | undefined): ExactEnvironment | undefined {
+export function sessionEnvironment(session: Session | undefined): { name: string; uid: string } | undefined {
   const placement = session?.placement?.kind;
   switch (placement?.case) {
     case "environmentHosted":
+      if (placement.value.environmentUid)
+        return placement.value.environment ? undefined : { uid: placement.value.environmentUid, name: "" };
       return placement.value.environment;
     case "centralSamplerV1":
+      if (placement.value.executorEnvironmentUid)
+        return placement.value.executorEnvironment
+          ? undefined
+          : { uid: placement.value.executorEnvironmentUid, name: "" };
       return placement.value.executorEnvironment;
     default:
       return undefined;

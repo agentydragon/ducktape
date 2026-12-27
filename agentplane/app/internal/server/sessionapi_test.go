@@ -239,6 +239,19 @@ func TestSessionConnectAcceptsCentralPlacementWithoutPreset(t *testing.T) {
 	}
 }
 
+func TestSessionConnectDownconvertsUIDPlacementBeforeDispatch(t *testing.T) {
+	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
+	peer.environment.Configuration = nil
+	handler, fixture := sessionTestHandler(t, peer)
+	body := `{"environmentUid":"uid","session_id":"b351b316-fdc4-4f50-a642-758992ae3323","identity_uid":"identity-uid",
+ "spec":{"placement":{"environmentHosted":{"environmentUid":"uid","harness":"HARNESS_CODEX"}}}}`
+	response := sessionTestRequest(fixture, handler, sessionProcedure, body)
+	hosted := peer.opening.GetSpec().GetPlacement().GetEnvironmentHosted()
+	if response.Code != http.StatusOK || hosted.GetEnvironmentUid() != "" || hosted.GetEnvironment().GetName() != "demo" || hosted.GetEnvironment().GetUid() != "uid" || hosted.GetHarness() != sessionpb.Harness_HARNESS_CODEX {
+		t.Fatalf("HTTP %d, opening %v: %s", response.Code, peer.opening, response.Body.String())
+	}
+}
+
 func TestSessionConnectRejectsStaleIdentityUID(t *testing.T) {
 	peer := &sessionTestPeer{environment: sessionTestEnvironment()}
 	handler, fixture := sessionTestHandler(t, peer)
@@ -250,6 +263,7 @@ func TestSessionConnectRejectsStaleIdentityUID(t *testing.T) {
 
 func TestSessionConnectRejectsMismatchedPlacementBeforeEffects(t *testing.T) {
 	for _, placement := range []string{
+		`{"environmentHosted":{"environment":{"uid":"uid"},"environmentUid":"uid","harness":"HARNESS_CODEX"}}`,
 		`{"environment_hosted":{"environment":{"name":"demo"},"harness":"HARNESS_CODEX"}}`,
 		`{"environment_hosted":{"environment":{"name":"other","uid":"uid"},"harness":"HARNESS_CODEX"}}`,
 		`{"central_sampler_v1":{"executor_environment":{"name":"demo","uid":"stale"}}}`,

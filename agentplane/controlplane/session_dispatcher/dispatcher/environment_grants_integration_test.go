@@ -119,6 +119,12 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("missing bind_session grant on caller's own Sandbox = %v, want PermissionDenied", err)
 	}
+	uidOnly := request()
+	hosted := uidOnly.Spec.Placement.GetEnvironmentHosted()
+	hosted.Environment, hosted.EnvironmentUid = nil, snapshot.UID
+	if _, err := client.CreateSession(t.Context(), uidOnly); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("UID-only placement bypassed bind_session: %v", err)
+	}
 	addEnvironmentGrant(rules, "resume-only", owner.Identity, "resume", &resourcepb.EnvironmentSelector{
 		BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true},
 	}, nil)

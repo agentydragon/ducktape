@@ -76,7 +76,7 @@ private def scenario : M World.probe (List Bool) := do
   let first ← getNonProxyObj sparse
   setProp (Machine.call 30) (.obj sparse) (.str "1") .undef
   let filled ← getNonProxyObj sparse
-  defineOwn sparse (.str "length") { writable := some false }
+  defineOwn sparse (.str "length") { kind := .data (.writable false) }
   setProp (Machine.call 30) (.obj sparse) (.str "2") (.str "last")
   let frozenLength ← getNonProxyObj sparse
   let .obj denseOne ← Machine.call 30 ctor .undef [.undef] | throwErr .type "Array call failed"
@@ -89,7 +89,7 @@ private def scenario : M World.probe (List Bool) := do
       code := some (.closure (.mk (.fixed "set") .method false ["v"] [.ret .undef])
         ⟨[], .undef, none⟩ []) }
   defineOwn arrayProto (.str "0")
-    { get := some .undef, set := some (.obj setter), configurable := some true }
+    { kind := .accessor (.getter .undef (some (.obj setter))), configurable := some true }
   let .obj inherited ← Machine.construct 30 ctor ctor [.num 3] | throwErr .type "setter Array failed"
   setProp (Machine.call 30) (.obj inherited) (.str "0") (.num 7)
   let afterSetter ← getNonProxyObj inherited

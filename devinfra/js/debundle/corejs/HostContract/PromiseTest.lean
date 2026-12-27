@@ -157,7 +157,7 @@ private def checkHostTruthiness : IO Unit := do
 private def checkDescriptorComparisons : IO Unit := do
   let original := Val.host "original"
   let replacement := Val.str "replacement"
-  let descriptor : Desc := { value := some replacement }
+  let descriptor : Desc := { kind := .data (.value replacement none) }
   for configurable in [false, true] do
     match applyDesc (some (.data original true false configurable)) descriptor with
     | .ok (some (.data value true false flag)) =>
@@ -167,14 +167,14 @@ private def checkDescriptorComparisons : IO Unit := do
   | .ok (some (.data value false false true)) =>
     require (value == replacement) "configurable data property kept the old value"
   | _ => throw (IO.userError "a configurable data update inspected the old value")
-  match applyDesc (some (.accessor original .undef false true)) { get := some .undef } with
+  match applyDesc (some (.accessor original .undef false true)) { kind := .accessor (.getter .undef none) } with
   | .ok (some (.accessor .undef .undef false true)) => pure ()
   | _ => throw (IO.userError "a configurable accessor update inspected the old getter")
   let fixed := some (Property.data original false false false)
   match applyDesc fixed descriptor with
   | .error (.unknown _) => pure ()
   | _ => throw (IO.userError "updating a fixed value skipped the identity comparison")
-  match applyDesc fixed { descriptor with writable := some true } with
+  match applyDesc fixed { kind := .data (.value replacement (some true)) } with
   | .ok none => pure ()
   | _ => throw (IO.userError "a forbidden writable attribute inspected the old value")
 

@@ -208,19 +208,53 @@ def toKey (k : Val) : M W PropertyKey :=
       | some name => .ok (.str name)
       | none => .error (.unknown "a property key contains an isolated UTF-16 surrogate"))
 
-/-- The fields a property descriptor may have. -/
+/-- Each non-generic descriptor supplies at least one field of its kind.
+An explicit `undefined` is a value, not a missing field. -/
+inductive Desc.Data where
+  | value (v : Val) (writable : Option Bool)
+  | writable (flag : Bool)
+
+inductive Desc.Accessor where
+  | getter (get : Val) (set : Option Val)
+  | setter (set : Val)
+
+inductive Desc.Kind where
+  | generic
+  | data (fields : Desc.Data)
+  | accessor (fields : Desc.Accessor)
+
+/-- A validated property descriptor, before defaults are filled from the current property. -/
 structure Desc where
-  value : Option Val := none
-  writable : Option Bool := none
-  get : Option Val := none
-  set : Option Val := none
+  kind : Desc.Kind
   enumerable : Option Bool := none
   configurable : Option Bool := none
 
+def Desc.value (d : Desc) : Option Val :=
+  match d.kind with
+  | .data (.value v _) => some v
+  | _ => none
+
+def Desc.writable (d : Desc) : Option Bool :=
+  match d.kind with
+  | .data (.value _ w) => w
+  | .data (.writable w) => some w
+  | _ => none
+
+def Desc.get (d : Desc) : Option Val :=
+  match d.kind with
+  | .accessor (.getter g _) => some g
+  | _ => none
+
+def Desc.set (d : Desc) : Option Val :=
+  match d.kind with
+  | .accessor (.getter _ s) => s
+  | .accessor (.setter s) => some s
+  | _ => none
+
 /-- `ValidateAndApplyPropertyDescriptor` on an extensible object: the property after the definition, or `none` if it is refused. -/
 def applyDesc (current : Option Property) (d : Desc) : Except Abort (Option Property) := do
-  let isAccessor := d.get.isSome || d.set.isSome
-  let isData := d.value.isSome || d.writable.isSome
+  let isAccessor := d.kind matches .accessor _
+  let isData := d.kind matches .data _
   let differs (wanted : Option Val) (have_ : Val) : Except Abort Bool :=
     match wanted with
     | some v => (!·) <$> sameValue v have_
@@ -355,7 +389,7 @@ def defineOwn (a : Addr) (k : PropertyKey) (d : Desc) : M W Unit :=
 /-- `CreateDataPropertyOrThrow`. -/
 def createData (a : Addr) (k : PropertyKey) (v : Val) : M W Unit :=
   defineOwn a k
-    { value := some v, writable := some true, enumerable := some true, configurable := some true }
+    { kind := .data (.value v (some true)), enumerable := some true, configurable := some true }
 
 /-- What a call does: the callee, `this`, the arguments. The operations below take it as a parameter. -/
 abbrev Call (W : World) :=
@@ -544,9 +578,9 @@ def ordinarySetWithOwnDescriptorReceiver (existing : Option Property) (k : Prope
   | some (.data _ false ..) | some (.named _ false ..) =>
     pure (.rejected s!"cannot assign to read only property {k}")
   | some .unobserved => unknown "defining an unobserved own property"
-  | some _ => define { value := some v }
+  | some _ => define { kind := .data (.value v none) }
   | none =>
-    define { value := some v, writable := some true, enumerable := some true, configurable := some true }
+    define { kind := .data (.value v (some true)), enumerable := some true, configurable := some true }
 
 def setOnReceiverOutcome (receiver : Val) (k : PropertyKey) (v : Val) : M W SetOutcome := do
   match receiver with
@@ -889,7 +923,7 @@ def privateSlot (call : Call W) (op : PrivateOp) (table receiver value setter : 
   | .get, some (.accessor getter ..) =>
     call getter receiver []
   | .set, some (.data _ true ..) =>
-    defineOwn table key { value := some value }
+    defineOwn table key { kind := .data (.value value none) }
     pure value
   | .set, some (.data _ false ..) =>
     throwErr .type "cannot assign to a private method"
@@ -899,10 +933,10 @@ def privateSlot (call : Call W) (op : PrivateOp) (table receiver value setter : 
     let _ ← call set receiver [value]
     pure value
   | .addField, none | .addMethod, none =>
-    defineOwn table key { value := some value, writable := some (op == .addField) }
+    defineOwn table key { kind := .data (.value value (some (op == .addField))) }
     pure value
   | .addAccessor, none =>
-    defineOwn table key { get := some value, set := some setter }
+    defineOwn table key { kind := .accessor (.getter value (some setter)) }
     pure .undef
   | .addField, some _ | .addMethod, some _ | .addAccessor, some _ =>
     throwErr .type "duplicate private element"

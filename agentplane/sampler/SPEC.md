@@ -29,10 +29,13 @@ reading Session rows, and slow sends are bounded by the RPC timeout.
 ## Identity and admission
 
 `HarnessHost.CreateSession` binds a canonical public Session UUID
-to a `SessionSpec` whose placement is `central_sampler_v1` with one exact `executor_environment`.
-The authenticated caller’s exact service SPIFFE ID is its owner key. The sampler builds its fixed
-`SandboxDestination` from the placement's executor name and UID, with owner name equal to the
-executor name. Its namespace comes from the required `environment_namespace` setting.
+to a `SessionSpec` whose `central_sampler_v1` placement carries either `executor_environment`
+or `executor_environment_uid`. Supplying both is invalid even if the UIDs match.
+The authenticated caller’s exact service SPIFFE ID is its owner key. For the current named
+placement the sampler keeps the executor name and UID, owner name and configured
+`environment_namespace` in its fixed `SandboxDestination`. A UID-only placement yields a
+UID-only destination. Deploy compatible readers throughout the execution and History paths
+before enabling UID-only writers.
 The public creation request carries no executor destination or expected incarnation.
 Its first fresh Executor `OpenSession` through Environments omits that precondition. Environments resolves the exact
 Sandbox and verifies its current Runtime connection, binds the forwarded request to that
@@ -40,11 +43,10 @@ incarnation, and returns it in the first response. Before using the execution se
 atomically stores that verified incarnation and the execution-session ID under its owner lease.
 All later calls fence on that incarnation. Retained legacy Session configurations keep their
 existing executor and incarnation binding through a separate, wire-compatible stored configuration
-message. New rows retain that wire shape so rollback images can read them. Creation retries compare
-immutable configuration,
-independently of changes to the stored incarnation. History announcements carry the derived
-`SandboxDestination` and repeat the placement equality check. The
-Dispatcher requires and supplies the complete execution Identity named by the executor's Sandbox,
+message. Creation retries across encodings compare immutable configuration independently of
+changes to the stored incarnation and retain the first admission's bytes. History announcements
+carry the derived `SandboxDestination` and repeat the placement equality check. The Dispatcher
+requires and supplies the complete execution Identity named by the executor's Sandbox,
 retaining it in the immutable configuration across retries and restarts. The authenticated sampler
 actor remains the journal producer identity and is retained separately by History. Deployed History and
 Gateway connections verify the exact receiver service URI and present

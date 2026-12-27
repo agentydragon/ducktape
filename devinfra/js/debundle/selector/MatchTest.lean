@@ -22,6 +22,22 @@ def main : IO Unit := do
     throw (IO.userError "matching with gap failed")
   check (result.seen.lookup "fn" == some (some "f")) "callee not recorded"
   check (result.seen.lookup "arg" == some (some "y")) "backtracking binding not recorded"
+  -- The x,y branch fails before y,y succeeds. The z,z alternative must
+  -- not replace that first success. Roll back bindings but not work.
+  let repeated := Pattern.identifier .reference "arg"
+  let pairs := Pattern.node .expression "call" [] none none false #[
+    .gap, .item repeated, .item repeated, .gap]
+  let findPair (names : Array String) := matchTreeUnchecked pairs
+    (.node .expression "call" [] (names.map fun name => .identifier .reference name))
+    .alpha { free := ["arg"] }
+  let .ok (some _) := (findPair #["y", "y"]).run' 4 |
+    throw (IO.userError "first pair should fit the small budget")
+  let search := findPair #["x", "y", "y", "z", "z"]
+  match search.run' 4 with
+  | .error "selector nested alignment budget exhausted" => pure ()
+  | _ => throw (IO.userError "backtracking refunded alignment work")
+  let some pair ← IO.ofExcept (search.run' 100) | throw (IO.userError "backtracking lost the pair")
+  check (pair.seen.lookup "arg" == some (some "y")) "expected the first matching pair"
   check (((matchTree pattern subject .alpha {}).toOption.bind id).isSome) "alpha mode rejected renamed identifiers"
   let hole := Pattern.any .expression
   check ((matchTree hole (.node .statement "return" [] #[]) .alpha {}).toOption == some none)

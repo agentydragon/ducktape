@@ -60,6 +60,12 @@ func (i *authorityInventory) GetEnvironmentSnapshot(_ context.Context, name stri
 	return i.snapshot, name == i.snapshot.Name, nil
 }
 
+func (i *authorityInventory) GetEnvironmentByUID(_ context.Context, uid string) (EnvironmentSnapshot, bool, error) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return i.snapshot, i.snapshot.UID == uid && i.snapshotErr == nil, i.snapshotErr
+}
+
 func (i *authorityInventory) GetExecutionIdentity(_ context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()

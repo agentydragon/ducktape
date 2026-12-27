@@ -46,10 +46,10 @@ func (s *Store) samplerJournal(ctx context.Context, tx *sql.Tx, j SamplerJournal
 	if !s.isSamplerWriter(j.Writer) || s.readScope != nil {
 		return Protection{}, ErrWriterMismatch
 	}
-	if j.SessionID == uuid.Nil || j.Source == "" || !j.Identity.valid() || j.Executor.Name == "" || j.Executor.UID == "" {
+	if j.SessionID == uuid.Nil || j.Source == "" || !j.Identity.valid() || j.Executor.UID == "" {
 		return Protection{}, ErrInvalidArgument
 	}
-	args := sqlcdb.JournalParams{ID: j.SessionID, WriterServiceURI: &j.Writer.SPIFFEID, SourceID: &j.Source, ExecutionIdentityName: &j.Identity.Name, ExecutionIdentityUID: &j.Identity.UID, EnvironmentName: &j.Executor.Name, EnvironmentUID: &j.Executor.UID}
+	args := sqlcdb.JournalParams{ID: j.SessionID, WriterServiceURI: &j.Writer.SPIFFEID, SourceID: &j.Source, ExecutionIdentityName: &j.Identity.Name, ExecutionIdentityUID: &j.Identity.UID, EnvironmentName: optionalString(j.Executor.Name), EnvironmentUID: &j.Executor.UID}
 	var data sqlcdb.JournalRow
 	var err error
 	if tx == nil {

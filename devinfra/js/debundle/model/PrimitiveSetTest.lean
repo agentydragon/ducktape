@@ -75,7 +75,7 @@ private def scenario : M World.probe (List Bool) := do
       code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "unexpected add lookup")])
         ⟨[], .undef, none⟩ []) }
   let getter ← alloc throwing
-  defineOwn (collectionProto .set) (.str "add") { get := some (.obj getter) }
+  defineOwn (collectionProto .set) (.str "add") { kind := .accessor (.getter (.obj getter) none) }
   let nullSet ← newSet [.null]
   let undefinedSet ← newSet [.undef]
   pure [← size blank 0, ← size letters 4, ← has letters (.str "😀"), ← has letters (unit 0xd800),
@@ -244,7 +244,7 @@ def main : IO Unit := do
         { proto := some functionProto, props := [],
           code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "trap")])
             ⟨[], .undef, none⟩ []) }
-      defineOwn proto key { get := some (.obj trap) }
+      defineOwn proto key { kind := .accessor (.getter (.obj trap) none) }
       newSet [.str "a"]
     match changed state, getter state with
     | .unknown (.model _) _, .unknown (.model _) _ => pure ()

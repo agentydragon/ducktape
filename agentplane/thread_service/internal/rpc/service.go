@@ -20,12 +20,14 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type Service struct {
 	pb.UnimplementedThreadServiceServer
 	Store store.Store
-	// Changes wakes WatchThread when a commit names its Thread, and on LISTEN reconnects.
+	// Changes wakes the inventory and individual Thread watches on commits and LISTEN reconnects.
 	Changes        *wakeups.Hub
 	Timeout, Lease time.Duration
 }
@@ -47,6 +49,7 @@ func Methods(subjects auth.SubjectResolver, identities auth.IdentityUIDReader) (
 	m[pb.ThreadService_CreateThread_FullMethodName] = operator
 	m[pb.ThreadService_RevokeParticipant_FullMethodName] = operator
 	m[pb.ThreadService_ListThreads_FullMethodName] = member
+	m[pb.ThreadService_WatchThreads_FullMethodName] = member
 	m[pb.ThreadService_WatchThread_FullMethodName] = member
 	m[pb.ThreadService_ReadThread_FullMethodName] = participant
 	m[pb.ThreadService_ReadThreadMessage_FullMethodName] = participant
@@ -245,6 +248,78 @@ func (s *Service) WatchThread(r *pb.WatchThreadRequest, stream grpc.ServerStream
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
+// WatchThreads reselects the entire requested prefix: a change outside the
+// window can displace its oldest Thread, and revocation can pull one back in.
+func (s *Service) WatchThreads(r *pb.WatchThreadsRequest, stream grpc.ServerStreamingServer[pb.WatchThreadsResponse]) error {
+	ctx := stream.Context()
+	if r.Limit < 0 {
+		return status.Error(codes.InvalidArgument, "invalid Thread window")
+	}
+	p, err := caller(ctx)
+	if err != nil {
+		return err
+	}
+	changed, stop, err := s.Changes.Subscribe(store.ChangesChannel)
+	if err != nil {
+		return status.Errorf(codes.Internal, "subscribe to Threads: %v", err)
+	}
+	defer stop()
+	lease := time.NewTimer(s.Lease)
+	defer lease.Stop()
+	send := func(frame *pb.WatchThreadsResponse) error {
+		return streaming.SendWithin(ctx, s.Timeout, stream.Send, frame)
+	}
+	var shown map[string]*pb.Thread
+	for {
+		if err := auth.RevalidateStream(ctx); err != nil {
+			return err
+		}
+		if !s.Changes.Connected() {
+			return status.Error(codes.Unavailable, "Thread listener disconnected")
+		}
+		read, cancel := context.WithTimeout(ctx, s.Timeout)
+		list, err := s.Store.List(read, p, "", page(r.Limit))
+		cancel()
+		if err != nil {
+			return failure(err)
+		}
+		next := make(map[string]*pb.Thread, len(list.Threads))
+		dirty := shown == nil
+		for _, t := range list.Threads {
+			next[t.ThreadId] = t
+			if proto.Equal(shown[t.ThreadId], t) {
+				continue
+			}
+			dirty = true
+			if err := send(&pb.WatchThreadsResponse{Frame: &pb.WatchThreadsResponse_Upsert{Upsert: t}}); err != nil {
+				return err
+			}
+		}
+		for id := range shown {
+			if next[id] != nil {
+				continue
+			}
+			dirty = true
+			if err := send(&pb.WatchThreadsResponse{Frame: &pb.WatchThreadsResponse_Removed{Removed: id}}); err != nil {
+				return err
+			}
+		}
+		if dirty {
+			if err := send(&pb.WatchThreadsResponse{Frame: &pb.WatchThreadsResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
+				return err
+			}
+		}
+		shown = next
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-lease.C:
+			return send(&pb.WatchThreadsResponse{Frame: &pb.WatchThreadsResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
 		case <-changed:
 		}
 	}

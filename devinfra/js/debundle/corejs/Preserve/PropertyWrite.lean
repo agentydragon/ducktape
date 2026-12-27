@@ -16,9 +16,28 @@ instance : HasVisible Desc where
   visible V d := Visible V d.value ∧ Visible V d.get ∧ Visible V d.set
   all _ := ⟨.all _, .all _, .all _⟩
 
-@[simp, grind =] theorem visible_desc {value writable get set enumerable configurable} :
-    Visible V (⟨value, writable, get, set, enumerable, configurable⟩ : Desc) ↔
-      Visible V value ∧ Visible V get ∧ Visible V set := .rfl
+@[simp, grind ←] theorem visible_genericDesc {e c} :
+    Visible V (⟨.generic, e, c⟩ : Desc) := by
+  change Visible V (none : Option Val) ∧ Visible V (none : Option Val) ∧ Visible V (none : Option Val)
+  simp
+
+@[simp, grind =] theorem visible_dataDesc {v w e c} :
+    Visible V (⟨.data (.value v w), e, c⟩ : Desc) ↔ Visible V v := by
+  change Visible V (some v) ∧ Visible V (none : Option Val) ∧ Visible V (none : Option Val) ↔ _
+  simp
+
+@[simp, grind ←] theorem visible_writableDesc {w e c} :
+    Visible V (⟨.data (.writable w), e, c⟩ : Desc) := visible_genericDesc (e := e) (c := c)
+
+@[simp, grind =] theorem visible_getterDesc {g st e c} :
+    Visible V (⟨.accessor (.getter g st), e, c⟩ : Desc) ↔ Visible V g ∧ Visible V st := by
+  change Visible V (none : Option Val) ∧ Visible V (some g) ∧ Visible V st ↔ _
+  simp
+
+@[simp, grind =] theorem visible_setterDesc {st e c} :
+    Visible V (⟨.accessor (.setter st), e, c⟩ : Desc) ↔ Visible V st := by
+  change Visible V (none : Option Val) ∧ Visible V (none : Option Val) ∧ Visible V (some st) ↔ _
+  simp
 
 theorem Visible.descFields {d : Desc} (h : Visible V d) : Visible V d.value ∧ Visible V d.get ∧ Visible V d.set := h
 grind_pattern Visible.descFields => Visible V d, d.value

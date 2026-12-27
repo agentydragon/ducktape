@@ -166,13 +166,18 @@ The command prints the Session resource and materialization status reported by D
 
 func createPlacementTarget(placement *sessionpb.SessionPlacement) (*sessionpb.ExactEnvironment, error) {
 	if target := sessionplacement.Target(placement); target != nil {
+		if hosted := placement.GetEnvironmentHosted(); hosted.GetEnvironmentUid() != "" || placement.GetCentralSamplerV1().GetExecutorEnvironmentUid() != "" {
+			return nil, invocation.UsageFailure("mixed placement encodings")
+		}
 		return target, nil
 	}
-	target := &sessionpb.ExactEnvironment{}
+	target := &sessionpb.ExactEnvironment{Uid: sessionplacement.TargetUID(placement)}
 	switch {
 	case placement.GetEnvironmentHosted() != nil:
+		placement.GetEnvironmentHosted().EnvironmentUid = ""
 		placement.GetEnvironmentHosted().Environment = target
 	case placement.GetCentralSamplerV1() != nil:
+		placement.GetCentralSamplerV1().ExecutorEnvironmentUid = ""
 		placement.GetCentralSamplerV1().ExecutorEnvironment = target
 	default:
 		return nil, invocation.UsageFailure("--spec must select a placement kind")
@@ -385,14 +390,15 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 		return "", invocation.InvalidResponse("no materialization status in the Session")
 	}
 	target := sessionplacement.Target(session.GetPlacement())
-	if target.GetName() == "" || target.GetUid() == "" {
+	uid := sessionplacement.TargetUID(session.GetPlacement())
+	if uid == "" {
 		return "", invocation.InvalidResponse("no exact environment target in the Session")
 	}
 	line := invocation.Fields(
 		session.GetSessionId(),
 		invocation.EnumSuffix(session.GetStatus().GetMaterialization().String(), "MATERIALIZATION_"),
 		target.GetName(),
-		"Kubernetes Sandbox UID "+target.GetUid(),
+		"Kubernetes Sandbox UID "+uid,
 	)
 	if session.GetStatus().GetDetached() {
 		line += invocation.Fields("detached", "previous Environment")

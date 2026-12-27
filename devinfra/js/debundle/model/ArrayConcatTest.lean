@@ -86,7 +86,7 @@ private def throwingHookScenario : M concatWorld Bool := do
         ⟨[], .undef, none⟩ []) }
   let source ← alloc { proto := some objectProto, props := [] }
   defineOwn source (.symbol (.wellKnown .isConcatSpreadable))
-    { get := some (.obj getter), configurable := some true }
+    { kind := .accessor (.getter (.obj getter) none), configurable := some true }
   let eval := ModelTest.runValue 500 ⟨[], .undef, none⟩
   let call := Machine.call 500
   let receiver ← eval (.arr [])

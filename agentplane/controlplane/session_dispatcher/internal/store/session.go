@@ -104,8 +104,7 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	if o.Placement == "" {
 		return nil, errors.New("stored Session has no placement")
 	}
-	target := sessionplacement.Target(o.Spec.GetPlacement())
-	if target.GetName() != o.EnvironmentName || target.GetUid() != o.EnvironmentUID {
+	if !placement.Hydrate(o.Spec.GetPlacement(), o.EnvironmentName, o.EnvironmentUID) {
 		return nil, errors.New("stored Session placement disagrees with executor projection")
 	}
 	return o, nil
@@ -221,22 +220,32 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 	return ErrNotFound
 }
 
-func (o *Session) CreationEnvironmentName() (string, error) {
-	if o.creationSpec == nil {
-		return o.EnvironmentName, nil
-	}
-	var spec sessionpb.SessionSpec
-	if err := proto.Unmarshal(o.creationSpec, &spec); err != nil {
-		return "", err
-	}
-	return sessionplacement.Target(spec.GetPlacement()).GetName(), nil
-}
-
-func (o *Session) MatchRequest(environmentName, environmentUID string, placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
-	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) {
+// MatchRequest compares the original request even after a handoff. A retained
+// receipt never needs live inventory, which may now hold a different Sandbox.
+func (o *Session) MatchRequest(kind placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
+	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) || o.Placement != kind || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
-	oldBytes, err := Wire(o.Spec)
+	original := o.Spec
+	if o.creationSpec != nil {
+		original = &sessionpb.SessionSpec{}
+		if err := proto.Unmarshal(o.creationSpec, original); err != nil {
+			return err
+		}
+	}
+	expected := sessionplacement.Target(original.GetPlacement())
+	supplied := sessionplacement.Target(spec.GetPlacement())
+	if supplied.GetName() != "" && expected.GetName() != "" && supplied.GetName() != expected.GetName() {
+		return ErrSessionConflict
+	}
+	// Only normalize private copies. Neither receipt recovery nor a queued
+	// delivery may change the encoding of the retained request.
+	original = proto.CloneOf(original)
+	spec = proto.CloneOf(spec)
+	if !sessionplacement.NormalizeForComparison(original.GetPlacement()) || !sessionplacement.NormalizeForComparison(spec.GetPlacement()) {
+		return ErrSessionConflict
+	}
+	oldBytes, err := Wire(original)
 	if err != nil {
 		return err
 	}
@@ -244,11 +253,7 @@ func (o *Session) MatchRequest(environmentName, environmentUID string, placement
 	if err != nil {
 		return err
 	}
-	if o.creationSpec != nil {
-		oldBytes = o.creationSpec
-	}
-	target := sessionplacement.Target(spec.GetPlacement())
-	if target.GetName() != environmentName || target.GetUid() != environmentUID || o.Placement != placement || !bytes.Equal(oldBytes, data) || !ptr.Equal(o.SetupScript, setupScript) {
+	if !bytes.Equal(oldBytes, data) {
 		return ErrSessionConflict
 	}
 	return nil
@@ -267,8 +272,8 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 	if !sessionPlacement.MatchesSpec(spec) {
 		return nil, errors.New("Session placement does not match spec")
 	}
-	target := sessionplacement.Target(spec.GetPlacement())
-	if target.GetName() != environmentName || target.GetUid() != environmentUID {
+	spec = proto.CloneOf(spec)
+	if !placement.Hydrate(spec.GetPlacement(), environmentName, environmentUID) {
 		return nil, errors.New("Session placement does not match executor projection")
 	}
 	data, err := Wire(spec)
@@ -292,7 +297,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
 			}
-			if err := existing.MatchRequest(environmentName, environmentUID, sessionPlacement, execution.Identity, spec, setupScript); err != nil {
+			if err := existing.MatchRequest(sessionPlacement, execution.Identity, spec, setupScript); err != nil {
 				return err
 			}
 			result = existing

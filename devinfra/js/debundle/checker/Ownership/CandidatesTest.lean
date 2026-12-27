@@ -29,6 +29,35 @@ private def onlyChunk (input : ChunkProgram) (useIndex := true) : IO ChunkCandid
   | _ => throw (IO.userError s!"expected exactly one chunk, got {chunks.size}")
 
 public def main : IO Unit := do
+  -- The 2 is present for the feature index, but never follows the 1s.
+  -- Many choices of the earlier arguments fail only at the final literal.
+  let call := "f(2, 1, 1, 1, 1, 1, 1)"
+  let pattern := "f(ARGS, 1, ARGS, 1, ARGS, 1, ARGS, 2)"
+  for (js, selector) in [
+      ("const x = " ++ call ++ ";", bindingMatch ("const selected = " ++ pattern ++ ";") "selected"),
+      ("const y = 0, x = " ++ call ++ ";", bindingMatch ("const selected = " ++ pattern ++ ";") "selected"),
+      (call ++ ";", claimMatch (pattern ++ ";"))] do
+    let input ← mkInput "main" js #[moduleSpec "nested" { sourceMatches := #[selector] }]
+    for indexed in [true, false] do
+      match generate #[input] 50 indexed with
+      | .error "selector nested alignment budget exhausted" => pure ()
+      | _ => throw (IO.userError s!"nested work escaped the budget: {js}, indexed={indexed}")
+      let chunk ← onlyChunk input indexed
+      check chunk.entities[0]!.entity.rows.isEmpty "late mismatch unexpectedly produced a row"
+
+  -- A first match cannot be returned as unique when later candidates
+  -- exhaust the shared budget, including across a split declaration.
+  let bindings := #[moduleSpec "shared" { sourceMatches := #[bindingMatch "const v = f(1);" "v"] }]
+  let single ← mkInput "main" "const a = f(1);" bindings
+  let many ← mkInput "main" "const a = f(1); const b = f(1), c = f(1), d = f(1); const e = f(1);" bindings
+  for indexed in [true, false] do
+    let _ ← IO.ofExcept (generate #[single] 32 indexed)
+    match generate #[many] 32 indexed with
+    | .error why => check (why.endsWith "budget exhausted") why
+    | .ok _ => throw (IO.userError "reset the work budget between declarators")
+    check ((← onlyChunk many indexed).entities[0]!.entity.rows.size == 5)
+      "default budget lost a declarator"
+
   -- Const declaration run holes are valid in selector templates, but must not
   -- make an uninitialized const valid in ordinary source modules.
   check (!(NativeJS.parse "const DECLARATORS;").isOk)

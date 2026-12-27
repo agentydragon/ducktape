@@ -6,6 +6,7 @@ import "agentplane/proto/action.proto";
 import "agentplane/proto/browser_access.proto";
 import "agentplane/proto/identity.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb";
@@ -18,6 +19,10 @@ service ThreadService {
   }
   rpc RevokeParticipant(RevokeParticipantRequest) returns (RevokeParticipantResponse);
   rpc ListThreads(ListThreadsRequest) returns (ListThreadsResponse) {
+    option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
+  }
+  // Watch the most recently active caller-visible Threads in ListThreads order.
+  rpc WatchThreads(WatchThreadsRequest) returns (stream WatchThreadsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ReadThread(ReadThreadRequest) returns (ReadThreadResponse) {
@@ -63,6 +68,8 @@ message Thread {
   bool revoked = 3;
   int64 last_change = 4;
   google.protobuf.Timestamp created_at = 5;
+  // Timestamp of the latest post or edit, or creation for an empty Thread.
+  google.protobuf.Timestamp last_activity_at = 6;
 }
 
 message Message {
@@ -93,6 +100,23 @@ message ListThreadsRequest {
   int32 limit = 2;
 }
 message ListThreadsResponse { repeated Thread threads = 1; }
+
+message WatchThreadsRequest {
+  // Number of most recent Threads to follow. Zero selects 20.
+  int32 limit = 1;
+}
+
+// Each connection opens with upserts then caught_up, even for an empty window.
+// Apply changes through each caught_up, sorting by last_activity_at then UUID,
+// both descending. A removal means the Thread left the window or lost visibility.
+message WatchThreadsResponse {
+  oneof frame {
+    Thread upsert = 1;
+    google.protobuf.Empty caught_up = 2;
+    string removed = 3; // Thread ID
+    google.protobuf.Empty reconnect_required = 4;
+  }
+}
 
 message ReadThreadRequest {
   string thread_id = 1 [
