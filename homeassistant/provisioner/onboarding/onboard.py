@@ -10,25 +10,24 @@ from homeassistant.provisioner.client import HomeAssistantClient, OnboardingStep
 from homeassistant.provisioner.onboarding.settings import CoreConfig, HttpConfig, Settings
 
 
-def _config_without_metadata(config: object) -> dict[str, object]:
-    """Validate and remove runtime metadata from a stored HTTP config."""
+def _matches_http_config(config: object, wanted: dict[str, object]) -> bool:
+    """HA returns defaults and runtime metadata in addition to the settings we manage."""
     if not isinstance(config, dict):
-        raise TypeError(f"Home Assistant returned an invalid HTTP config: {config!r}")
-    return {key: value for key, value in config.items() if key not in {"created_at", "error", "error_message"}}
+        raise TypeError("Home Assistant returned an invalid HTTP config")
+    return all(config.get(key) == value for key, value in wanted.items())
 
 
 async def configure_http(client: HomeAssistantClient, http_config: HttpConfig, username: str, password: str) -> None:
     """Converge Home Assistant's UI-managed HTTP settings through its admin API."""
-    wanted = http_config.model_dump()
+    wanted = http_config.model_dump(exclude_none=True)
     current = await client.websocket_command({"type": "http/config"})
     if not isinstance(current, dict):
         raise TypeError(f"Home Assistant returned an invalid HTTP config response: {current!r}")
-    stable = _config_without_metadata(current.get("stable"))
+    stable_matches = _matches_http_config(current.get("stable"), wanted)
     pending = current.get("pending")
-    pending_config = _config_without_metadata(pending) if pending is not None else None
-    if stable == wanted and pending is None:
+    if stable_matches and pending is None:
         return
-    if pending_config == wanted and current.get("active_config_type") == "pending":
+    if pending is not None and _matches_http_config(pending, wanted) and current.get("active_config_type") == "pending":
         await client.websocket_command({"type": "http/config/promote"})
         return
 
