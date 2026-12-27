@@ -570,7 +570,7 @@ registerRoutes(
       backend
     )
   ),
-  // Sampler answers: its watch stays live with one running migration.
+  // Sampler answers: its selected executor batch has finished.
   rpcRoute(
     MigrationService.method.watchMigrations,
     (_input, signal) =>
@@ -578,8 +578,8 @@ registerRoutes(
         MigrationService.method.watchMigrations,
         [
           {
-            schemaVersion: 76n,
-            knownSchemaVersion: 76n,
+            schemaVersion: 80n,
+            knownSchemaVersion: 80n,
             backgroundMigrations: [
               {
                 name: "running_rewrite",
@@ -589,10 +589,10 @@ registerRoutes(
                 state: { case: "running", value: {} },
               },
               {
-                name: "waiting_rewrite",
+                name: "session_executor_uids",
                 pass: 1,
                 rowsDone: 0n,
-                state: { case: "waiting", value: {} },
+                state: { case: "finished", value: {} },
               },
             ],
           },

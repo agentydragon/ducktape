@@ -113,19 +113,20 @@ def _root_.Debundle.Request.MoveOperation.checkUnits (operation : MoveOperation)
   unless !operation.units.isEmpty do
     throw "the operation must select at least one unit"
   for unit in operation.units do
-    let stmt ← lookup unit
+    let ordinal := unit.toNat
+    let stmt ← lookup ordinal
     let row := match prepared with
-      | some rows => rows.atUnit unit
-      | none => (sourceNodes.bind fun nodes => nodes[unit]?).map (SelectionSyntax.ofRow origin shared)
+      | some rows => rows.atUnit ordinal
+      | none => (sourceNodes.bind fun nodes => nodes[ordinal]?).map (SelectionSyntax.ofRow origin shared)
     if row.any (·.defaultExpr) then
-      throw s!"default export expression at unit {unit} must stay in its original module"
+      throw s!"default export expression at unit {ordinal} must stay in its original module"
     if row.any (fun r => r.locationDependent && !(r.relocatable && !stmt matches .opaque ..)) then
-      let hint := (do let nodes ← sourceNodes; pinnedHint shared origin nodes (← nodes[unit]?)).getD ""
-      throw s!"unit {unit} uses import() or import.meta and must stay in its original module{hint}"
+      let hint := (do let nodes ← sourceNodes; pinnedHint shared origin nodes (← nodes[ordinal]?)).getD ""
+      throw s!"unit {ordinal} uses import() or import.meta and must stay in its original module{hint}"
     let movable : Bool := if sourceNodes.isSome then movableDeclaration stmt || row.any (·.expression)
       else primitiveConst stmt
     unless movable do
-      throw s!"unsupported unit {unit}: expected a supported declaration or top-level statement"
+      throw s!"unsupported unit {ordinal}: expected a supported declaration or top-level statement"
 
 end Debundle.Checker
 

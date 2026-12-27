@@ -53,7 +53,8 @@ def Move.toJson (move : Move) : Json :=
   let op := move.operation
   Json.mkObj [
     ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
-    ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder),
+    ("target", .str op.target), ("units", Lean.toJson (op.units.map (·.toNat))),
+    ("importOrder", Lean.toJson op.importOrder),
     ("members", Json.mkObj (move.members.map fun row =>
       (toString row.ordinal, Json.mkObj (row.claims.map fun claim => (claim.source, .str claim.readable)))))]
 
@@ -227,7 +228,8 @@ def planProposal (input : GraphInput) (lookup : String → Option SourceEntry)
         }
       moves := moves.push ({
         chunk, owner
-        operation := { source := file, target := moduleTarget file chunk owner, units := selected,
+        operation := { source := file, target := moduleTarget file chunk owner,
+                       units := selected.map FileUnitOrdinal.ofNat,
                        importOrder := row.requests }
         members := claims
       } : Move)

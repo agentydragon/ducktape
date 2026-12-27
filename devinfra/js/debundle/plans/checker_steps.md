@@ -119,14 +119,27 @@ Remaining precision limits:
 
 ## Later calls
 
+[`GraphState.Published.client`](../checker/Graph/Client.lean) transfers every successful startup
+in an admitted world, at the same display, to the reinstalled program and back. `Certified.runs`
+gives exactly the same state after draining startup jobs. The additional fact needed is name
+lookup: `EntryExports.resolve` checks unique public names, so `SameExports` gives the same cell
+for every name even when the entry reorders exports. Different names may share a cell.
+`clientsAfterStartup` uses certified publication's normal run to exhibit one common state.
+
+The client is a finite list of actions. It can read public bindings, retain references, pass
+numbers and previous results to bare calls, catch throws, enqueue a live read and drain jobs at
+explicit checkpoints. Equal machine results include identical memory, pending jobs and abrupt
+outcomes. This says neither that calls always succeed nor that arbitrary browser callbacks or
+direct imports of private files are covered.
+
 The [saved closure test](../cli/tests/corpus/corpus_saved_closure_test.mjs) compares alias writes,
 throws and queued reads in fresh Node processes. Its second client checks that a queued callback
 sees a replacement through a live export while a saved reference still names the original function.
 The [live alias test](../cli/examples/plain_trust/live_alias_test.mjs)
-checks that two initially equal exports still change independently. Use these clients to state
-[the proof obligation](design_review.md#d-proof). Define which imports clients may use, including
-whether they can import a new module of the split directly. Startup equality alone does not prove
-that arbitrary later calls, callbacks and queued jobs preserve behavior.
+checks that two initially equal exports still change independently. The
+[Lean control](../checker/Graph/ClientTest.lean) checks that after `replace(3)`, the saved
+function returns 10 and the queued read's function returns 13 on input 10. Retargeting
+`transform` to `original` would yield 10 twice and is rejected.
 
 ## Open decision
 

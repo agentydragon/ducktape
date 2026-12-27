@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -258,13 +260,27 @@ func TestRunnerPausesWhileSlotRetainsWAL(t *testing.T) {
 	}
 	var calls []*itemCursor
 	set := testSet(New("upper", upperItems(1, &calls)))
+	checkStatus := func(wantPaused bool) {
+		t.Helper()
+		got, err := set.Status(t.Context(), db, runner.options.MaxRetainedWAL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.Pause != nil) != wantPaused {
+			t.Fatalf("status %+v under WAL pressure, want paused=%t", got, wantPaused)
+		}
+	}
+	checkStatus(false)
 	enqueue(t, admin, set, "upper")
+	checkStatus(true)
 	if err := set.RequireFinished("upper", runner.options)(t.Context(), db); !errors.Is(err, errPaused) {
 		t.Fatalf("startup under WAL pressure: %v, want a replication pause", err)
 	}
 	if got := readProgress(t, db, "upper"); len(calls) != 0 || got.finished || got.converted != 0 {
 		t.Fatalf("startup ran %d batches under WAL pressure: %+v", len(calls), got)
 	}
+	testpostgres.Exec(t, admin, "UPDATE "+testTable+" SET finished_at=now() WHERE name='upper'")
+	checkStatus(false)
 }
 
 func TestRunnerPausesWhileSlotLosesWAL(t *testing.T) {
@@ -425,6 +441,30 @@ func TestRepeatedCursorRollsBackAndRecordsError(t *testing.T) {
 	}
 }
 
+func TestEmptyRunnerWaitsForCancellationWithoutDatabase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner, err := testSet().Runner(nil, testOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runner.Run(ctx)
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("empty runner exited before shutdown")
+		default:
+		}
+		cancel()
+		<-done
+	})
+}
+
 func TestRetire(t *testing.T) {
 	admin, _ := clone(t)
 	retire := func() error {
@@ -440,12 +480,12 @@ func TestRetire(t *testing.T) {
 		t.Fatal("accepted retained data without completion records")
 	}
 	testpostgres.Exec(t, admin, "INSERT INTO "+testTable+" (name, finished_at) VALUES ('first',now()),('other',now())")
-	if err := retire(); err == nil {
-		t.Fatal("accepted a missing migration")
+	if err := retire(); err == nil || !strings.Contains(err.Error(), "missing completion records: [second]") {
+		t.Fatalf("want only second missing, got %v", err)
 	}
 	testpostgres.Exec(t, admin, "INSERT INTO "+testTable+" (name) VALUES ('second')")
-	if err := retire(); err == nil {
-		t.Fatal("accepted an unfinished migration")
+	if err := retire(); err == nil || !strings.Contains(err.Error(), "unfinished migrations: [second]") {
+		t.Fatalf("want only second unfinished, got %v", err)
 	}
 	testpostgres.Exec(t, admin, "UPDATE "+testTable+" SET finished_at=now() WHERE name='second'")
 	if err := retire(); err != nil {

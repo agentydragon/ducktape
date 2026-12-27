@@ -1,4 +1,4 @@
-"""Observe Home Assistant and its owner token, and provision a dedicated reader."""
+"""Observe Home Assistant and manage the reader account and both service tokens."""
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from homeassistant_installation_crds.works.allegedly.m.homeassistant import (
@@ -81,8 +81,7 @@ def chart(app: App) -> Chart:
             ),
         ),
     )
-    username = ha.MANAGED_READER_TOKEN.read_only_user
-    assert username is not None
+    username = "agentplane-reader"
     password = SecretRef(namespace=NAMESPACE, name=f"{username}-login")
     mint_bearer_secret(chart, password.name, target=password)
     reader = User(
@@ -98,21 +97,26 @@ def chart(app: App) -> Chart:
             ),
         ),
     )
-    for token in (ha.HA_MCP_TOKEN, ha.MANAGED_READER_TOKEN):
+    for client_name, secret, user_ref in (
+        ("ha-mcp-cluster", ha.HA_MCP_TOKEN, None),
+        (
+            "agentplane-egress-reader",
+            ha.AGENTPLANE_READER_TOKEN,
+            LongLivedAccessTokenSpecForProviderUserRef(name=reader.name),
+        ),
+    ):
         LongLivedAccessToken(
             chart,
-            f"token-{token.client_name}",
-            metadata=ApiObjectMetadata(name=token.client_name, namespace=NAMESPACE),
+            f"token-{client_name}",
+            metadata=ApiObjectMetadata(name=client_name, namespace=NAMESPACE),
             spec=LongLivedAccessTokenSpec(
                 provider_config_ref=LongLivedAccessTokenSpecProviderConfigRef(kind="ProviderConfig", name=config.name),
-                management_policies=["Observe", "Create", "Update"] if token.read_only_user else ["Observe"],
+                management_policies=["Observe", "Create", "Update"],
                 for_provider=LongLivedAccessTokenSpecForProvider(
-                    client_name=token.client_name,
-                    secret_name=token.secret_name,
-                    owner=True if token.read_only_user is None else None,
-                    user_ref=LongLivedAccessTokenSpecForProviderUserRef(name=reader.name)
-                    if token.read_only_user
-                    else None,
+                    client_name=client_name,
+                    secret_name=secret.name,
+                    owner=True if user_ref is None else None,
+                    user_ref=user_ref,
                 ),
             ),
         )

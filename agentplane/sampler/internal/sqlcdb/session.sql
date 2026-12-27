@@ -48,7 +48,9 @@ SELECT s.id, s.conversation_id, s.active_turn, s.setup_state, s.blocked, s.block
     (SELECT count(*) FROM sampler_command q
         WHERE q.session_id = s.id AND q.outcome = sqlc.arg(accepted_outcome)::integer AND q.id IS DISTINCT FROM s.active_command)::integer AS pending_commands
 FROM sampler_session s JOIN sampler_conversation c ON c.id = s.conversation_id
-WHERE COALESCE(s.service_spiffe_id, s.account_uid) = sqlc.arg(owner_key)::text ORDER BY s.id;
+WHERE COALESCE(s.service_spiffe_id, s.account_uid) = sqlc.arg(owner_key)::text
+    AND (sqlc.arg(ids)::text[] IS NULL OR s.id = ANY(sqlc.arg(ids)::text[]))
+ORDER BY s.id;
 
 -- name: CountSessions :one
 SELECT count(*) FROM sampler_session;

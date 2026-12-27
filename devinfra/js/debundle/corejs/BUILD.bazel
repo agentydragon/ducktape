@@ -958,11 +958,15 @@ executable_test(
 lean_proof_test(
     name = "checked_links_axioms_test",
     modules = [
+        "CoreJS.Modules.EntryExports",
         "CoreJS.Modules.CheckedLink",
         "CoreJS.Modules.LinkWorld",
         "CoreJS.Equivalence.UnitMatch",
     ],
     required_theorems = [
+        "CoreJS.EntryExports.resolve_unique",
+        "CoreJS.LinkedBehavior.exports_unique",
+        "CoreJS.LinkedBehavior.SameExports.entryCell_eq",
         "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
         "CoreJS.LinkedBehavior.exportsMatch_from_checked",
         "CoreJS.LinkedBehavior.link_from_probe",
@@ -972,6 +976,7 @@ lean_proof_test(
     deps = [
         ":equivalence_unit_match",
         ":modules_checked_link",
+        ":modules_entry_exports",
         ":modules_link_world",
     ],
 )

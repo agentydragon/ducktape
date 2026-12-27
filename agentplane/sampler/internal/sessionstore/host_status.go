@@ -14,6 +14,11 @@ import (
 // It does not take ownership leases or infer executor/Sandbox liveness. The active
 // command has already been applied to the loop even while its run outcome remains accepted.
 func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnesshostpb.Session, error) {
+	return s.HostSessionsByID(ctx, ownerKey, nil)
+}
+
+// HostSessionsByID restricts the snapshot to the given Session IDs. A nil slice selects all.
+func (s *Store) HostSessionsByID(ctx context.Context, ownerKey string, ids []string) ([]*harnesshostpb.Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	options := postgres.SnapshotOptions()
@@ -22,7 +27,7 @@ func (s *Store) HostSessions(ctx context.Context, ownerKey string) ([]*harnessho
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := sqlcdb.New(tx).HostSessions(ctx, acceptedOutcome, ownerKey)
+	rows, err := sqlcdb.New(tx).HostSessions(ctx, acceptedOutcome, ownerKey, ids)
 	if err != nil {
 		return nil, err
 	}
