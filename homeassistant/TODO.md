@@ -25,10 +25,9 @@
 
 ## Provisioning
 
-- Evaluate retrying reconciliation for onboarding, HTTP and core settings
-  alongside token provisioning. Include Crossplane if APIs suffice. Test
-  transient outages, first-owner bootstrap, token recovery, drift and
-  ownership of existing settings and users.
+- Give ha-mcp a dedicated HA identity. Inventory which calls require admin
+  privileges, test them with a non-owner account and document any exceptions
+  before moving the ESO source off the owner's token.
 - [#6492](https://github.com/agentydragon/ducktape/issues/6492). Compare a derived
   image for OIDC and Dreo, controller-mounted or unpacked OCI artifacts and
   operator-managed components. Preserve pins, rollback and persistent `.storage`.
