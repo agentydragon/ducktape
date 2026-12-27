@@ -854,6 +854,7 @@ ts_library(
         "//:node_modules/react",
         "//agentplane/frontend/transport:stream_reader",
         "//agentplane/history_service/api:history_service_pb",
+        "//util/frontend/transcript:history_viewport",
     ],
 )
 

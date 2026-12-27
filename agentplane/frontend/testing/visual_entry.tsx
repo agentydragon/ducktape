@@ -1480,7 +1480,10 @@ const visualHarness = {
     threadState.threadEntityRows = shellCallRows;
   },
   pagedHistory(earlier: string[], latest: string[]): void {
-    currentPagedHistory = pagedHistory(earlier, latest);
+    const updated = pagedHistory(earlier, latest);
+    // A mounted app holds this reads object across route changes.
+    if (currentPagedHistory) Object.assign(currentPagedHistory.reads, updated.reads);
+    currentPagedHistory = updated;
     sessionActivityOverrides.set(
       RUNNING_THREAD,
       observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: PAGED_TURN })

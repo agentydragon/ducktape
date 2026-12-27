@@ -3,7 +3,12 @@
  * visit: binary `EventEntry` messages and the `BodyCut`s of their bodies, with the cursors they
  * cover. Folded rows live in memory only.
  */
-export interface SavedEvents {
+export interface SavedEvents extends SavedRange {
+  /** Earlier, disjoint ranges, nearest first. Absent on single-range records. */
+  earlier?: SavedRange[];
+}
+
+export interface SavedRange {
   entries: Uint8Array[];
   cuts: Uint8Array[];
   /** Every entry from this cursor through `through` is held; held entries below it are context. */
@@ -190,9 +195,14 @@ export class ThreadCache {
    * since this one read or wrote them: then this one stops saving. */
   async save(saved: SavedEvents): Promise<void> {
     if (!this.writable) return;
-    const bytes =
-      saved.entries.reduce((total, entry) => total + entry.byteLength, 0) +
-      saved.cuts.reduce((total, cut) => total + cut.byteLength, 0);
+    const bytes = [saved, ...(saved.earlier ?? [])].reduce(
+      (sum, range) =>
+        range.cuts.reduce(
+          (n, cut) => n + cut.byteLength,
+          range.entries.reduce((n, entry) => n + entry.byteLength, sum)
+        ),
+      0
+    );
     const version = crypto.randomUUID();
     const commit = async () => {
       const tx = this.db.transaction(["entries", "usage", "totals"], "readwrite");

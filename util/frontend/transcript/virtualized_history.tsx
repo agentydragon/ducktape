@@ -15,7 +15,7 @@ import { flushSync } from "react-dom";
 import IconArrowDown from "@tabler/icons-react/dist/esm/icons/IconArrowDown.mjs";
 import { DISCLOSURE_STICKY_Z_INDEX } from "../disclosure";
 import { HistoryGeometry, type RowDescriptor } from "./history_geometry";
-import { HistoryViewport } from "./history_viewport";
+import { HistoryViewport, type ReadingPosition } from "./history_viewport";
 import type { HistoryDiagnostics } from "./history_diagnostics";
 
 export interface HistoryItem<T> extends RowDescriptor {
@@ -33,6 +33,7 @@ export interface VirtualizedHistoryProps<T> {
   renderRow: (value: T) => ReactNode;
   label: string;
   showJumpToLatest: boolean;
+  position?: ReadingPosition;
   /** `load` runs whenever the reader nears the oldest row, possibly again before `loading` renders,
    * so it must ignore calls while a page is in flight. While earlier rows exist or load, `placeholder`
    * is the first row: it stands in for them, shaped like them, and shows the wait while `loading`.
@@ -65,6 +66,7 @@ function HistoryViewportView<T>({
   renderRow,
   label,
   showJumpToLatest,
+  position,
   earlier,
   tail,
   onClick,
@@ -91,7 +93,8 @@ function HistoryViewportView<T>({
           else redraw();
         },
         () => loadOlder.current(),
-        diagnostics
+        diagnostics,
+        position
       )
   );
   const placeholder = earlier && (earlier.available || earlier.loading) ? earlier.placeholder : null;

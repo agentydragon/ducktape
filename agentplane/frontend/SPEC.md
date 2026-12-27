@@ -583,7 +583,7 @@ browser on desktop and phone.
 
 ### Guarantees
 
-- **Opening a thread** — including switching from another thread — scrolls to the thread's tail;
+- **Opening a thread for the first time** scrolls to the thread's tail;
   the most recent message is what the reader sees first.
 - **Recent history is immediately readable** — opening a thread shows enough preceding conversation
   to scroll naturally without a page-by-page wait. A short thread shows its full history.
@@ -593,11 +593,18 @@ browser on desktop and phone.
 - **Returning to a retained thread** shows its saved messages immediately. Until the window catches
   up they are last seen: past the topbar's grace they dim under “Last seen”, as content from any
   stream still connecting does, with no time on the label, since the window has not confirmed them.
+  Returning to a retained reading position keeps the reader on that message. When following the
+  bottom, a gap of over 300 raw events prompts a read of the newest page. If the page is separated
+  from the cached messages, it replaces them once ready unless the reader scrolled up meanwhile.
+  Otherwise the view follows on incrementally. “Jump to where I left off” shows the preceding
+  cached snapshot, with “Jump to latest” to return to live history.
 - **Reloading or opening a second tab in the same login** resumes a saved window once History has
   listed the thread's newest turns. The browser stores a window's History Events, the cuts its
   budgets made in their bodies, where it starts and the cursor it reaches in one IndexedDB record,
   folds them into rows and follows on from that cursor. A body a budget cut is read whole when a
-  view shows it whole.
+  view shows it whole. Up to seven older ranges share the record and its storage accounting.
+  Coverage excludes context entries. Paging back from the latest range joins ranges when the
+  intervening messages have been read.
 - **Local storage is disposable.** Saved history is plain IndexedDB data, scoped to the operator's
   account and thread. Opening a thread requires History's turn listing. Explicit sign-out removes
   the profile’s thread-history bucket, including copies held on disk by other tabs. Browsers without

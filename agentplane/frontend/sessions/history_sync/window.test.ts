@@ -61,7 +61,7 @@ class FakeHistory implements HistoryReads {
   bodies: (request: MessageInitShape<typeof ReadEventBodiesRequestSchema>) => Promise<ReadEventBodiesResponse> = () =>
     Promise.resolve(create(ReadEventBodiesResponseSchema));
 
-  listSessionTurns(): Promise<never> {
+  listSessionTurns(): ReturnType<HistoryReads["listSessionTurns"]> {
     throw new Error("a window does not list turns");
   }
 
@@ -186,13 +186,13 @@ describe("opening", () => {
       name: "saved Events a few turns behind follow on",
       turns: [turn(150, [[EventKind.ITEM_STARTED, 10]]), turn(50, [])],
       saved: SAVED,
-      expected: { case: "resume", saved: SAVED },
+      expected: { case: "resume", saved: SAVED, tail: 2000n },
     },
     {
-      name: "saved Events older than every listed turn are left",
+      name: "saved Events older than every listed turn show while checking the tail",
       turns: [turn(150, [[EventKind.ITEM_STARTED, 10]])],
       saved: SAVED,
-      expected: { case: "follow", afterCursor: 0n },
+      expected: { case: "resume", saved: SAVED, tail: 2000n },
     },
   ])("$name", ({ turns, saved, expected }) => {
     expect(opening(create(ListSessionTurnsResponseSchema, { turns, throughCursor: 2000n }), saved)).toEqual(expected);
@@ -524,4 +524,70 @@ it("stands as connecting until it catches up, from when it opened or last resume
   } finally {
     vi.useRealTimers();
   }
+});
+
+function returning(gap: number) {
+  const { history, view } = open();
+  history.entries(2, [started(1, "original"), completed(2, "original", "Before leaving")]);
+  history.caughtUp(2);
+  view.suspend();
+  vi.spyOn(history, "listSessionTurns").mockResolvedValue({
+    listing: create(ListSessionTurnsResponseSchema, { throughCursor: BigInt(2 + gap) }),
+    cacheAccount: null,
+  });
+  history.page = () => ({ entries: Array.from({ length: 300 }, (_, i) => started(gap - 297 + i, "recent-" + i)) });
+  view.resume(true);
+  return { view, history };
+}
+
+it("keeps a short absence incremental", async () => {
+  const { history, view } = returning(300);
+  await vi.waitFor(() => expect(history.streams).toHaveLength(2));
+  expect(history.reads).toEqual([]);
+  expect(history.stream.request().start).toEqual({ case: "afterCursor", value: 2n });
+  expect(shown(view)).toContain("item/original");
+});
+
+it("returns to a bounded tail, previews the old range, and joins only after reading the gap", async () => {
+  const { history, view } = returning(500);
+  expect(shown(view)).toContain("item/original");
+  await vi.waitFor(() => expect(history.streams).toHaveLength(2));
+  expect(history.stream.request().start).toEqual({ case: "afterCursor", value: 502n });
+  expect(shown(view)).not.toContain("item/original");
+  view.togglePrevious();
+  expect(view.previousRows?.some((r) => r.entityId === "original")).toBe(true);
+  view.togglePrevious();
+  history.page = () => ({ entries: [started(3, "middle")] });
+  view.loadOlder();
+  await vi.waitFor(() => expect(shown(view)).toContain("item/middle"));
+  expect(shown(view)).toContain("item/original");
+  expect(view.hasPrevious).toBe(false);
+});
+
+it("keeps a reader who scrolls during the return on the original range", async () => {
+  const { history, view } = returning(50000);
+  await Promise.resolve();
+  view.position.anchor = { box: { kind: "row", entity: "original" }, offset: 0, inset: 0, targetKey: null };
+  await vi.waitFor(() => expect(history.streams).toHaveLength(2));
+  expect(history.stream.request().start).toEqual({ case: "afterCursor", value: 2n });
+  expect(shown(view)).toContain("item/original");
+});
+
+it("keeps disjoint ranges across a reload and forgets cleaned-up snapshots", () => {
+  const range = (n: number, id: string) => ({
+    start: String(n),
+    through: String(n + 1),
+    olderAvailable: n > 1,
+    cuts: [],
+    entries: [started(n, id), completed(n + 1, id, id)].map((e) => toBinary(EventEntrySchema, e)),
+  });
+  const { view, history } = open({ case: "resume", saved: { ...range(501, "latest"), earlier: [range(1, "before")] } });
+  expect(history.stream.request().start).toEqual({ case: "afterCursor", value: 502n });
+  expect(shown(view)).not.toContain("item/before");
+  view.togglePrevious();
+  expect(view.previousRows?.some((r) => r.entityId === "before")).toBe(true);
+  history.send({ frame: { case: "removed", value: { first: 1n, last: 2n } }, throughCursor: 502n });
+  expect(view.hasPrevious).toBe(false);
+  expect(view.previousRows).toBeNull();
+  expect(shown(view)).toContain("item/latest");
 });
