@@ -91,6 +91,8 @@ leads a program to one of them, and it promises that content too. An unknown sta
 forgets them there. If a promise was given, the verdict [warns](README.md#host-promises) which statement that is.
 
 For a declared `root_url`, literal `import()` requests using a local `file:` URL also reserve their physical path.
+This includes percent-escaped spellings of the localhost authority. Node resolves a slashless path such as
+`file:lazy.mjs` from the filesystem root.
 Query strings and fragments distinguish module instances but cannot make a file available as a split target.
 
 ## Refusals

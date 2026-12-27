@@ -94,6 +94,10 @@ for (const [request, status] of [
   ["file:///$app/root/lazy.mjs", 1],
   ["FILE://localhost/$app/root/%6Cazy.mjs?q#f", 1],
   ["file:/$app/root/lazy.mjs", 1],
+  ["file://%6Cocalhost/$app/root/lazy.mjs", 1],
+  ["file:$app/root/lazy.mjs", 1],
+  ["file:lazy.mjs", 0],
+  ["file:./lazy.mjs", 0],
   ["file:///$app/other/lazy.mjs", 0],
 ]) {
   test('reserve the path of import("' + request + '") under the served root', () => {

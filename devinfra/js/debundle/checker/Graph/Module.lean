@@ -52,19 +52,6 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     | _ => pure ()
   return deps.toList
 
-/-- A local file URL can load an output file just like an absolute path.
-Extract only the path for reservation; leave the actual specifier and the
-module cache key alone. A nonlocal authority is not a local path. -/
-private def localFilePath? (request : String) : Option String := do
-  let text := String.ofList (((request.toList.dropWhile (·.toNat ≤ 32)).filter
-    fun c => c != '\t' && c != '\n' && c != '\r').map fun c => if c == '\\' then '/' else c)
-  guard ((text.take 6).toString.toLower == "file:/")
-  let path := (text.drop 5).toString
-  let some rest := path.dropPrefix? "//" | return path
-  let host := (rest.takeWhile (· != '/')).toString.toLower
-  guard (host.isEmpty || host == "localhost")
-  return "/" ++ ((rest.drop host.length).dropWhile (· == '/')).toString
-
 private def hexDigit (b : UInt8) : Except String UInt8 :=
   if 48 ≤ b && b ≤ 57 then .ok (b - 48)
   else if 65 ≤ b && b ≤ 70 then .ok (b - 55)
@@ -84,6 +71,23 @@ private def decodePath : List UInt8 → ByteArray → Except String String
   | 37 :: _, _ => .error "incomplete percent escape in local import() path"
   | 0 :: _, _ => .error "NUL in local import() path"
   | b :: rest, bytes => decodePath rest (bytes.push b)
+
+/-- A local file URL can load an output file just like an absolute path.
+Extract only the path for reservation; leave the actual specifier and the
+module cache key alone. A nonlocal authority is not a local path. -/
+private def localFilePath? (request : String) : Option String := do
+  let text := String.ofList (((request.toList.dropWhile (·.toNat ≤ 32)).filter
+    fun c => c != '\t' && c != '\n' && c != '\r').map fun c => if c == '\\' then '/' else c)
+  guard ((text.take 5).toString.toLower == "file:")
+  let path := (text.drop 5).toString
+  -- Node parses an explicit scheme as a URL without an importer:
+  -- file:lazy.mjs and file:./lazy.mjs both resolve to file:///lazy.mjs.
+  unless path.startsWith "/" do return "/" ++ path
+  let some rest := path.dropPrefix? "//" | return path
+  let authority := (rest.takeWhile (· != '/')).toString
+  let host ← (decodePath authority.toUTF8.data.toList ByteArray.empty).toOption
+  guard (host.isEmpty || host.toLower == "localhost")
+  return "/" ++ ((rest.drop authority.length).dropWhile (· == '/')).toString
 
 /-- Physical reservation only, never a module cache key or a replacement
 specifier. For relative file URLs, discard raw trailing URL whitespace
