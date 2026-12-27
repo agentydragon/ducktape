@@ -21,7 +21,7 @@ class HttpConfig(BaseModel):
     trusted_proxies: list[str]
     login_attempts_threshold: int
     ip_ban_enabled: bool
-    ssl_profile: str
+    ssl_profile: str | None = None
     use_x_frame_options: bool
 
 

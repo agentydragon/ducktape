@@ -28,7 +28,7 @@ configMapGenerator:
             - 127.0.0.1/32
           login_attempts_threshold: -1
           ip_ban_enabled: true
-          ssl_profile: modern
+          ssl_profile: intermediate_v6
           use_x_frame_options: true
         core_config:
           time_zone: America/Los_Angeles
