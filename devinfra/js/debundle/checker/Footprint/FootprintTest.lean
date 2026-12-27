@@ -187,9 +187,11 @@ public def main : IO Unit := do
     [counter, box, saved, .tryCatch late none (.block []), seen] (ps := [.ecmascript])
   check "late conversion reaches host" .opaque [box, saved, defineMany [data,
     .getter (.str "later") (.mk (.fixed "") .method false [] [.ret (host)] none)], label] (ps := [.ecmascript])
-  check "redefinition needs realm error" .opaque [const "box" (.obj []), saved, defineMany [data],
-    defineMany [.init (.str "first") (.obj []), .init (.str "v") (.obj [.init (.str "value") (.num 4)])], label]
-    (ps := [.ecmascript])
+  let twoWrites := defineMany [.init (.str "first") (.obj []),
+    .init (.str "v") (.obj [.init (.str "value") (.num 4)])]
+  check "two definitions on a configurable target" .swap [box, saved, twoWrites, label] (ps := [.ecmascript])
+  check "second definition rejects after the first write" .opaque
+    [const "box" (.obj []), saved, defineMany [data], twoWrites, label] (ps := [.ecmascript])
   let makeInstance (name : Name) := const "instance" (.new (.var name) [])
   check "static block" .swap [counter, base [block [assign 1]], label]
   check "static block writes a captured binding" .keep [counter, base [block [assign 1]], seen]
