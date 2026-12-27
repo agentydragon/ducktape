@@ -265,7 +265,7 @@ public def main : IO Unit := do
         bindingMatch "const selected = 1;" "selected",
         bindingMatch "const result = consume(AST_CONTAINS_BINDING(selected));" "result",
         bindingMatch "const piece = consume(0, AST_CONTAINS_BINDING(selected));" "piece",
-        bindingMatch "function reader() { return AST_CONTAINS_BINDING(selected); }" "reader"
+        bindingMatch "const start = 2; STMT_LIST; function reader() { return AST_CONTAINS_BINDING(selected); }" "reader"
       ]
     }]
   let guardedChunk ← onlyChunk guardedInput
