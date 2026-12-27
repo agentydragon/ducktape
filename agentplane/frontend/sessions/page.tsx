@@ -103,7 +103,10 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   // The top bar and the composer read the one Sandbox row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
     (candidate) =>
-      thread !== null && Boolean(target?.uid) && candidate.name === target?.name && candidate.uid === target?.uid
+      thread !== null &&
+      Boolean(target?.uid) &&
+      (!target?.name || candidate.name === target.name) &&
+      candidate.uid === target?.uid
   );
   const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(threadsLive));
   // A failed read of the Thread; changes report at their own controls.

@@ -123,8 +123,9 @@ incarnation UID, receives the existing seal. Runtime-generated seals carry the i
 
 [SamplerJournalRetentionService](api/session_ingress.proto) admits only the configured
 Sampler service SVID directly. History matches the existing Session, writer, source ID,
-execution Identity name and UID, and executor namespace, name and UID. A retired Identity
-still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
+execution Identity name and UID, and executor UID. When the journal and request both
+include an executor name, the names must also match. A retired Identity still qualifies.
+These calls cannot bind a writer, authorize a push or reopen a seal.
 
 1. `GetProtection` returns this History database's UUID, the binding, committed data and
    announcement cursors, seal status and durable `protected_through` cursor. A new database
@@ -321,7 +322,9 @@ and repeat the filter with `after_session_id` set to the previous `next_after_se
 Pages use UUID order and current visibility, not a snapshot. Without a limit, more than 200
 matches return ResourceExhausted instead of silently truncating the response. Older ServiceAccount
 writers derived the UID from the account's Sandbox controller ownerReference. A matching writer
-may fill a missing UID on a legacy record.
+may fill a missing UID on a legacy record. A UID-only sealed transfer clears the prior
+environment name until the successor authenticates and binds its name. UID-only Sampler
+executors can remain unnamed. Use the UID to find those Sessions.
 
 The retained execution Identity (`Attached.execution_identity`) is the exact incarnation recorded
 by Dispatcher. A Runtime announcement that supplies it must match the authenticated Identity. A

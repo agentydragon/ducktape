@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -552,6 +553,10 @@ func (testCatalog) GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*
 
 func (c testCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
 	return c.environment, name == c.environment.Name, nil
+}
+
+func (c testCatalog) GetEnvironmentByUID(_ context.Context, uid string) (EnvironmentSnapshot, bool, error) {
+	return c.environment, uid == c.environment.UID, nil
 }
 
 func (c testCatalog) ListEnvironments(context.Context) ([]EnvironmentSnapshot, error) {
@@ -1760,5 +1765,103 @@ func TestWakeAssessmentRoundTripsForDispatchAndSession(t *testing.T) {
 	wireSession, err := DescribeSession(gotSession)
 	if err != nil || !proto.Equal(wireSession.GetStatus().GetWakeAssessment(), assessment) || !proto.Equal(wireSession.GetStatus().GetDeliveryBlocker(), blocker) {
 		t.Fatalf("opening projection: %+v %v", wireSession, err)
+	}
+}
+
+type placementRecorder struct {
+	acceptingRuntime
+	spec *sessionpb.SessionSpec
+}
+
+func (r *placementRecorder) CreateSession(_ context.Context, _ EnvironmentSnapshot, _ string, spec *sessionpb.SessionSpec, _ *string, _ store.SessionExecution) error {
+	r.spec = proto.CloneOf(spec)
+	return nil
+}
+
+func TestDualPlacementReadersKeepLegacyQueueAndDelivery(t *testing.T) {
+	ctx := admitted(t)
+	queue := testStore(t, 3)
+	environment := EnvironmentSnapshot{Name: "executor", Namespace: caller.Namespace, UID: uuid.NewString(), Incarnation: uuid.NewString()}
+	catalog := testCatalog{environment: environment}
+	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
+		t.Run(harness.String(), func(t *testing.T) {
+			legacy := sessionSpecFor(harness, environment.Name, environment.UID)
+			legacy.Instructions = "immutable"
+			legacyBytes, err := store.Wire(legacy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			future := proto.CloneOf(legacy)
+			if !sessionplacement.NormalizeForComparison(future.Placement) {
+				t.Fatal("invalid fixture")
+			}
+			futureBytes, err := store.Wire(future)
+			if err != nil || bytes.Equal(futureBytes, legacyBytes) {
+				t.Fatalf("UID-only fixture: %v", err)
+			}
+			for _, scenario := range []string{"legacy queue", "UID-only admission", "UID-only record"} {
+				t.Run(scenario, func(t *testing.T) {
+					service := &Service{Store: queue, DispatcherServices: sets.New(peertls.AppURI), Environments: catalog, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
+					id := uuid.NewString()
+					request := &dispatcherpb.CreateSessionRequest{SessionId: id, Identity: testExecutionIdentity(), Spec: legacy}
+					if scenario == "UID-only admission" {
+						request.Spec = future
+					}
+					before := proto.CloneOf(request)
+					created, err := service.CreateSession(ctx, request)
+					if err != nil || !proto.Equal(created.GetSession().GetPlacement(), legacy.Placement) || !proto.Equal(request, before) {
+						t.Fatalf("admission: %v, %v", created, err)
+					}
+					readBytes := func() []byte {
+						t.Helper()
+						var data []byte
+						if err := queue.DB.QueryRowContext(ctx, "SELECT spec FROM session WHERE session_id=$1", id).Scan(&data); err != nil {
+							t.Fatal(err)
+						}
+						return data
+					}
+					if !bytes.Equal(readBytes(), legacyBytes) {
+						t.Fatal("admission switched the stored encoding")
+					}
+					wantBytes := legacyBytes
+					if scenario == "UID-only record" {
+						wantBytes = futureBytes
+						if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", futureBytes, id); err != nil {
+							t.Fatal(err)
+						}
+					}
+					// No live lookup is possible on a retained receipt, in either encoding.
+					service.Environments = nil
+					for _, spec := range []*sessionpb.SessionSpec{legacy, future} {
+						retry := proto.CloneOf(request)
+						retry.Spec = spec
+						got, err := service.CreateSession(ctx, retry)
+						if err != nil || !proto.Equal(got, created) {
+							t.Fatalf("receipt retry: %v, %v", got, err)
+						}
+					}
+					wrong := proto.CloneOf(request)
+					wrong.Spec = proto.CloneOf(future)
+					wrong.Spec.Instructions = "changed"
+					if _, err := service.CreateSession(ctx, wrong); status.Code(err) != codes.AlreadyExists {
+						t.Fatalf("changed instructions: %v", err)
+					}
+					runtime := &placementRecorder{}
+					worker := &DeliveryWorker{Store: queue, Catalog: catalog, Delivery: runtime}
+					worker.init()
+					defer worker.queue.ShutDown()
+					if err := worker.processSession(ctx, id); err != nil {
+						t.Fatal(err)
+					}
+					sent, err := store.Wire(runtime.spec)
+					if err != nil || !bytes.Equal(sent, legacyBytes) {
+						t.Fatalf("queued delivery changed legacy spec: %v, %v", runtime.spec, err)
+					}
+					if !bytes.Equal(readBytes(), wantBytes) {
+						t.Fatal("receipt or delivery rewrote the stored spec")
+					}
+				})
+			}
+		})
 	}
 }

@@ -9,6 +9,7 @@ import (
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -29,7 +30,11 @@ func (s *NativeJournalPlacement) TransferSealed(ctx context.Context, req *ingres
 		return nil, status.Error(codes.PermissionDenied, "placement requires a direct service call")
 	}
 	identity, target := req.GetExecutionIdentity(), req.GetDestination()
-	for _, value := range []string{req.GetPreviousEnvironmentUid(), target.GetUid(), identity.GetUid(), req.GetSeal().GetIncarnationUid()} {
+	uid := sessionplacement.DestinationUID(target, req.GetDestinationEnvironmentUid())
+	if target != nil && target.GetName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "named destination requires a name")
+	}
+	for _, value := range []string{req.GetPreviousEnvironmentUid(), uid, identity.GetUid(), req.GetSeal().GetIncarnationUid()} {
 		if id, err := uuid.Parse(value); err != nil || id == uuid.Nil || id.String() != value {
 			return nil, status.Error(codes.InvalidArgument, "placement requires canonical UUIDs")
 		}
@@ -41,7 +46,7 @@ func (s *NativeJournalPlacement) TransferSealed(ctx context.Context, req *ingres
 	ctx, cancel := context.WithTimeout(ctx, s.RequestTimeout)
 	defer cancel()
 	err = s.History.TransferSealedNative(ctx, id, storage.Identity{Name: identity.GetName(), UID: identity.GetUid()},
-		req.GetPreviousEnvironmentUid(), storage.Environment{Name: target.GetName(), UID: target.GetUid()}, req.GetSeal())
+		req.GetPreviousEnvironmentUid(), storage.Environment{Name: target.GetName(), UID: uid}, req.GetSeal())
 	switch {
 	case err == nil:
 		return &ingresspb.TransferSealedResponse{}, nil

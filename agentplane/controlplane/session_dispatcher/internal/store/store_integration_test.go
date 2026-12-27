@@ -816,6 +816,21 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	uidOnly := proto.CloneOf(first.Spec)
+	if !sessionplacement.NormalizeForComparison(uidOnly.Placement) {
+		t.Fatal("invalid UID-only fixture")
+	}
+	if !legacy {
+		// A future writer may have stored only the original UID. Handoff must
+		// retain that receipt even when the current projection names a new host.
+		data, err := Wire(uidOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.DB.ExecContext(ctx, "UPDATE session SET spec=$2 WHERE session_id=$1", id, data); err != nil {
+			t.Fatal(err)
+		}
+	}
 	storeUID := uuid.New()
 	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: storeUID.String(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
 	if err != nil {
@@ -868,8 +883,16 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 	if err != nil || row.PlacementGeneration != 2 || row.EnvironmentUID != h.Destination.Uid || row.EnvironmentDeletedAt != nil {
 		t.Fatalf("placement: %+v %v", row, err)
 	}
-	if err := row.MatchRequest("host", environmentUID, first.Placement, first.ExecutionIdentity, first.Spec, nil); err != nil {
-		t.Fatal(err)
+	for _, retry := range []*sessionpb.SessionSpec{first.Spec, uidOnly} {
+		if err := row.MatchRequest(first.Placement, first.ExecutionIdentity, retry, nil); err != nil {
+			t.Fatalf("retry after handoff: %v", err)
+		}
+	}
+	if err := row.MatchRequest(first.Placement, first.ExecutionIdentity, row.Spec, nil); !errors.Is(err, ErrSessionConflict) {
+		t.Fatalf("retry targeting new host: %v", err)
+	}
+	if !proto.Equal(row.Spec.Placement, sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, h.Destination)) {
+		t.Fatalf("handoff switched placement encoding: %v", row.Spec.Placement)
 	}
 	receipt, err := store.GetDispatchForCaller(ctx, old.CommandID, caller)
 	if err != nil || receipt.EnvironmentUID != environmentUID || receipt.State != CancelledState {

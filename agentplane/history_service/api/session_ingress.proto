@@ -28,6 +28,8 @@ message TransferSealedRequest {
   agentplane.proto.Identity execution_identity = 2;
   string previous_environment_uid = 3;
   agentplane.proto.ExactEnvironment destination = 4;
+  // Reader rollout: accept either encoding. Writers still use the message above.
+  string destination_environment_uid = 6;
   agentplane.proto.Sealed seal = 5;
 }
 

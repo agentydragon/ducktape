@@ -50,6 +50,7 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 		EnvironmentUid: old.Uid, PlacementGeneration: 1,
 		Continuation: &harnesshostpb.NativeContinuation{Harness: sessionpb.Harness_HARNESS_CODEX, HarnessStoreUid: "store", NativeSessionId: "conversation"},
 	}
+	handoff := &harnesshostpb.InspectHandoffRequest{ExecutionIdentity: owner, Previous: guard, Destination: next}
 	record := &retained.Record{
 		ExecutionIdentity: owner, EventSourceId: "source", NativeSessionId: proto.String("conversation"),
 		HarnessStoreUid: "store", Placement: &sessionpb.EnvironmentHostedPlacement{Environment: old, Harness: sessionpb.Harness_HARNESS_CODEX},
@@ -64,17 +65,39 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	} {
 		source := proto.CloneOf(record)
 		mutate(source)
-		if _, _, err := prepareSuccessor(source, seal, ack, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+		if _, _, err := prepareSuccessor(source, seal, ack, handoff); status.Code(err) != codes.FailedPrecondition {
 			t.Fatalf("accepted incompatible source: %v", err)
 		}
 	}
-	if _, _, err := prepareSuccessor(record, seal, nil, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+	if _, _, err := prepareSuccessor(record, seal, nil, handoff); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("missing journal acknowledgement: %v", err)
+	}
+	uidOnly := proto.CloneOf(handoff)
+	uidOnly.Destination, uidOnly.DestinationEnvironmentUid = nil, next.Uid
+	if !sameHandoff(uidOnly, handoff, next.Name, next.Uid) || !sameHandoff(handoff, uidOnly, next.Name, next.Uid) {
+		t.Fatal("restore retry changed only its destination encoding")
+	}
+	moved, _, err := prepareSuccessor(record, seal, ack, uidOnly)
+	if err != nil || moved.Placement.Environment != nil || moved.Placement.EnvironmentUid != next.Uid || moved.PlacementGeneration != 2 ||
+		matchPlacement(&harnesshostpb.DeliveryGuard{EnvironmentUid: next.Uid, PlacementGeneration: 2}, moved) != nil {
+		t.Fatalf("UID-only handoff: %v, %v", moved, err)
+	}
+	uidOnly.Previous.PlacementGeneration++
+	if sameHandoff(uidOnly, handoff, next.Name, next.Uid) {
+		t.Fatal("accepted a changed previous generation")
+	}
+	uidOnly.Previous.PlacementGeneration--
+	uidOnly.Destination = next
+	if sameHandoff(uidOnly, handoff, next.Name, next.Uid) {
+		t.Fatal("accepted both handoff encodings")
+	}
+	if _, _, err := prepareSuccessor(record, seal, ack, uidOnly); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("mixed handoff: %v", err)
 	}
 	placed := proto.CloneOf(record)
 	placed.PlacementExport = true
 	for _, progress := range []*retained.Acknowledgement{nil, {Cursor: 480}} {
-		successor, proof, err := prepareSuccessor(placed, seal, progress, owner, guard, next)
+		successor, proof, err := prepareSuccessor(placed, seal, progress, handoff)
 		if err != nil || proof != nil || successor.PlacementGeneration != 2 || !validExportProgress(500, proof, progress) {
 			t.Fatalf("local handoff: %v, %v, %v", successor, proof, err)
 		}
@@ -84,7 +107,7 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 			t.Fatalf("accepted inconsistent export state: %+v", bad)
 		}
 	}
-	successor, proof, err := prepareSuccessor(record, seal, ack, owner, guard, next)
+	successor, proof, err := prepareSuccessor(record, seal, ack, handoff)
 	if err != nil || proof.GetCursor() != 77 || proof.GetIncarnationUid() != "sealer" ||
 		successor.EventSourceId != "source" || successor.GetNativeSessionId() != "conversation" ||
 		successor.PlacementGeneration != 2 || successor.Placement.Environment.Uid != "new" || record.Placement.Environment.Uid != "old" {
@@ -174,6 +197,37 @@ func TestOpenSessionReservesLazilyAndIsIdempotent(t *testing.T) {
 	}
 	if got := lookups.Load(); got != 1 {
 		t.Fatalf("conflicting reservation queried model config; lookups=%d", got)
+	}
+}
+
+func TestNativePlacementEncodings(t *testing.T) {
+	workspace := t.TempDir()
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
+	host := &harnessHost{runtime: r}
+	ctx := sessionCallContext(r, t.Context())
+	for _, firstUID := range []bool{false, true} {
+		legacy := openLifecycleSession(fmt.Sprintf("session-%t", firstUID), filepath.Join(workspace, "project"))
+		plain := proto.CloneOf(legacy)
+		p := plain.Spec.Placement.GetEnvironmentHosted()
+		p.EnvironmentUid, p.Environment = p.Environment.Uid, nil
+		first, retry := legacy, plain
+		if firstUID {
+			first, retry = plain, legacy
+		}
+		for _, request := range []*harnesshostpb.CreateSessionRequest{first, retry} {
+			got, err := host.CreateSession(ctx, request)
+			if err != nil || !proto.Equal(got.GetAttached().GetSpec().GetPlacement(), first.Spec.Placement) {
+				t.Fatalf("reservation changed on retry: %v, %v", got, err)
+			}
+		}
+		p.Environment = legacy.Spec.Placement.GetEnvironmentHosted().Environment
+		if _, err := host.CreateSession(ctx, plain); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("mixed placement = %v", err)
+		}
+		p.Environment.Name = "wrong"
+		if _, err := host.CreateSession(ctx, legacy); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("legacy name mismatch = %v", err)
+		}
 	}
 }
 

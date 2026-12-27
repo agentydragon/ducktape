@@ -612,6 +612,15 @@ func TestExactExecutionDestination(t *testing.T) {
 	if err := config.admit(t.Context(), scope); err != nil {
 		t.Fatal(err)
 	}
+	scope.Destination.Target.Name = ""
+	if err := config.admit(t.Context(), scope); err != nil {
+		t.Fatalf("UID-only destination: %v", err)
+	}
+	scope.Destination.Target.Name = "other"
+	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("wrong supplied name = %v", err)
+	}
+	scope.Destination.Target.Name = "runner"
 	scope.Destination.Owner = &identitypb.ServiceAccount{Name: "runner", Namespace: "foreign"}
 	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("partial legacy = %v", err)

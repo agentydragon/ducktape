@@ -199,7 +199,7 @@ export function ConfirmDelete({
       const environment = sessionEnvironment(session);
       return (
         environment?.uid === target.uid &&
-        environment.name === target.name &&
+        (!environment.name || environment.name === target.name) &&
         session.status?.admission !== Admission.CLOSED
       );
     });
