@@ -100,6 +100,17 @@ structure Flags where
   /-- `--reference-budget-ms N`: the reference run's wall-clock budget (`ReferenceRun.bounded`). -/
   referenceBudgetMs : UInt32 := 20000
 
+/-- A host file can supply assumptions for an operation log. Only reference
+execution settings and partial publication conflict with exact equivalence. -/
+def Flags.equivalenceConflict? (flags : Flags) : Option String :=
+  if flags.keepGoing then some "--keep-going"
+  else if flags.deployment.isSome then some "--deployment"
+  else if flags.errorRealm.isSome then some "--reference-error-realm"
+  else if flags.allowCompilation then some "--reference-string-compilation"
+  else if !flags.freshGlobals.isEmpty then some "--reference-fresh-global"
+  else if !flags.absentGlobals.isEmpty then some "--reference-absent-global"
+  else none
+
 /-- Leading `--lower-all`, `--keep-going`, `--renames=on|off`,
 `--host FILE.yaml`, `--graph-root DIR`, `--deployment FILE.json`, `--max-import-depth N` and
 `--reference-budget-ms N`, in any order. -/

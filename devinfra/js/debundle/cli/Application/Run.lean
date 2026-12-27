@@ -80,22 +80,19 @@ private def runOne (flagged : Flags) (request : RunInput) (mode : AuthoredMode t
       proposalIndex.toList.map fun index => ("index", Lean.toJson index)
     IO.eprintln event.compress
     (← IO.getStderr).flush
+  let refuse (reason : String) : IO (RunResult trial) := do
+    emitFinding "refusal" (Json.mkObj [("reason", .str reason)])
+    return .reject reason
   if trial && (!authored || flagged.goal != .equivalence || flagged.frameMap ||
       flagged.maxImportDepth.isSome) then
-    emitFinding "refusal" (Json.mkObj [("reason", .str
-      "trials require --equivalence-only and an authored spec without publication or report flags")])
-    return .reject "trials require --equivalence-only and an authored spec without publication or report flags"
-  -- Use the non-startup checker, but require full physical readback and
-  -- exact machine evidence before the staging directory can be promoted.
-  if (flagged.goal == .equivalence) && (flagged.keepGoing ||
-      flagged.deployment.isSome ||
-      flagged.errorRealm.isSome || flagged.allowCompilation || !flagged.freshGlobals.isEmpty ||
-      !flagged.absentGlobals.isEmpty || (!authored && args.length != 3)) then
-    emitFinding "refusal" (Json.mkObj [("reason", .str
-      "--equivalence-only requires atomic file output without --placement-only or host configuration")])
-    return .reject "--equivalence-only requires atomic file output without --placement-only, a deployment or reference settings"
+    return ← refuse "trials require --equivalence-only and an authored spec without publication or report flags"
+  if flagged.goal == .equivalence then
+    if let some flag := flagged.equivalenceConflict? then
+      return ← refuse s!"--equivalence-only conflicts with {flag}"
+    if !authored && args.length != 3 then
+      return ← refuse "--equivalence-only requires atomic file output: SOURCE.js OPERATIONS.json OUT"
   if flagged.errorRealm.isSome && flagged.deployment.isSome then
-    return .reject "--reference-error-realm conflicts with --deployment"
+    return ← refuse "--reference-error-realm conflicts with --deployment"
   let input ← match request with
     | .authored spec => some <$> (readAuthored spec).toBaseIO
     | .operations _ => pure none
