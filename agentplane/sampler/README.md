@@ -95,8 +95,9 @@ equivalent) in serving, restart and rollback copies of the sampler, History ingr
 and Runtime, including suspended Environments and restore images. Check retained names and
 namespaces against the authoritative Environment and credential for each UID, and compare
 existing History journal pins by Session and source. Hold the upgrade on discrepancies or
-unverifiable addresses. The sampler database alone cannot verify external labels. Never
-resolve an old name to a new UID.
+unverifiable addresses. For a missing Environment, follow the
+[deleted executor checks](../plans/migration_census.md#deleted-executor-checks).
+Never resolve an old name to a new UID.
 
 The job checks each executor against the placement and any local History protection
 binding without taking row locks. Only legacy addresses need a second read under
