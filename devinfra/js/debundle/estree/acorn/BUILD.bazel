@@ -1,9 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
-load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
-load("//devinfra/js/debundle/testing:executable_test.bzl", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
-
-npm_link_all_packages(name = "node_modules")
 
 js_library(
     name = "scope_metadata",
@@ -22,29 +18,6 @@ js_library(
         "//devinfra/js/debundle/model:__pkg__",
     ],
     deps = [":scope_metadata"],
-)
-
-test_runner(
-    name = "binding_readback",
-    src = "BindingReadback.lean",
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/estree:output_check",
-        "//devinfra/js/debundle/native_js:input",
-    ],
-)
-
-js_test(
-    name = "import_binding_readback_test",
-    data = [
-        ":binding_readback",
-        "//devinfra/js/debundle",
-    ],
-    entry_point = "import_binding_readback_test.mjs",
-    env = {
-        "BINDING_READBACK": "$(rootpath :binding_readback)",
-        "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
-    },
 )
 
 js_test(
@@ -91,10 +64,10 @@ js_library(
     ],
     deps = [
         ":annotated_estree",
-        ":node_modules/acorn",
-        ":node_modules/astring",
-        ":node_modules/eslint-scope",
         ":scope_metadata",
+        "//devinfra/js/debundle:node_modules/acorn",
+        "//devinfra/js/debundle:node_modules/astring",
+        "//devinfra/js/debundle:node_modules/eslint-scope",
     ],
 )
 
@@ -106,46 +79,6 @@ js_test(
         ":scope_metadata",
     ],
     entry_point = "parser_dump_test.mjs",
-)
-
-js_library(
-    name = "survey_source",
-    srcs = ["survey_source.mjs"],
-    deps = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-    ],
-)
-
-js_library(
-    name = "host_inventory",
-    srcs = ["host_inventory.mjs"],
-    deps = [
-        ":node_modules/globals",
-        ":survey_source",
-    ],
-)
-
-# The host inventory: which standard and host features a set of JavaScript files uses.
-js_test(
-    name = "host_inventory_test",
-    data = [":host_inventory"],
-    entry_point = "host_inventory_test.mjs",
-)
-
-js_library(
-    name = "syntax_inventory",
-    srcs = ["syntax_inventory.mjs"],
-    visibility = [
-        "//devinfra/js/debundle/model:__pkg__",
-    ],
-    deps = [":node_modules/acorn"],
-)
-
-js_test(
-    name = "syntax_inventory_test",
-    data = [":syntax_inventory"],
-    entry_point = "syntax_inventory_test.mjs",
 )
 
 js_test(

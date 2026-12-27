@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
-import { dump } from "../frontend/parser.mjs";
+import { dump } from "../estree/acorn/parser.mjs";
 
 const source = `"use strict";
   const inherited = Object.create({ get self() { return this; } });

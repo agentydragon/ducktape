@@ -8,7 +8,7 @@ public import Std.Data.TreeMap
 /-!
 # The annotated ESTree, as Lean data
 
-`frontend/scope_metadata.mjs` (`annotateProgram`) writes acorn's ESTree for one module with scope annotations;
+`estree/acorn/scope_metadata.mjs` (`annotateProgram`) writes acorn's ESTree for one module with scope annotations;
 `Decode.lean` reads it into these types once, at the input boundary, and `Encode.lean` writes them back. The types
 cover every node acorn emits for a module. A node type outside them decodes to `Expr.unknown` or `Stmt.unknown`, which
 keeps its type name, its span and the identifiers below it, so a consumer can refuse it or treat every name in it as a
