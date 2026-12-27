@@ -145,6 +145,18 @@ public def main : IO Unit := do
   check "read after a caught getter throw" .keep
     [counter, getter (.throw (.num 2)), .tryCatch getV none (.block []), seen]
   check "getter reaching the host" .opaque [counter, getter (.ret (host)), getV, seen]
+  let spread (excluded : List Name) := const "copy" (.obj [.spread (.var "source") excluded])
+  let unsafeGetter := getter (.ret (host))
+  check "excluded getter is skipped" .swap [counter, unsafeGetter, spread ["v"], label]
+  check "included getter reaches the host" .opaque [counter, unsafeGetter, spread [], label]
+  check "spread getter writes a captured cell" .keep [counter, getter (.ret .undef), spread [], seen]
+  let changing := const "source" (.obj [
+    .getter (.str "first") (.mk (.fixed "") .method false []
+      [.expr (.assign (.member .this (.str "v")) (.num 7)), .ret .undef] none),
+    .init (.str "v") (.num 1)])
+  unless (← lastSummary [changing, spread [], .ite (.binary .strictEq (read "copy") (.num 7))
+      (.block []) (.throw .undef)]) matches some (some false) do
+    throw (IO.userError "spread must read the later value after the first getter")
   let define (body : List Stmt) := Expr.prim .defineProperty [.var "box", .str "v",
     .obj [.proto (.obj [.getter (.str "enumerable") (.mk (.fixed "get enumerable") .method false [] body none)]),
       .init (.str "value") (.num 0)]]

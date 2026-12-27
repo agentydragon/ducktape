@@ -126,11 +126,15 @@ private def copySpreadKeys? (n : Nat) (call : Invoke n) (target source : Addr) (
   | [], _ => return .ret ()
   | k :: keys, _ => do
     tick
-    (← readOwnProperty? source k).bind fun _ => do
-      Run.branch (fun _ => do
-        (← getFrom? n call source k).bind fun v => do
-          (← createData? target k v own).bind fun _ => copySpreadKeys? n call target source own keys)
-        fun _ => copySpreadKeys? n call target source own keys
+    -- Read the next own property from the state left by this getter and write.
+    by
+      refine compose (readOwnProperty? source k) (fun _ {_} => ?_)
+      repeat' first
+        | exact copySpreadKeys? n call target source own keys
+        | exact getFrom? n call source k
+        | exact createData? target k _ own
+        | refine Run.branch (fun _ => ?_) (fun _ => ?_)
+        | refine compose ?_ (fun _ {_} => ?_)
 
 private def keyOrder? (source : Addr) (loop : Bool) :
     Search (Run s (fun w => (getForKeyOrder source loop : M w Obj))) := do
@@ -170,10 +174,14 @@ def copySpread? (n : Nat) (call : Invoke n) (target : Addr) (excluded : List Nam
   match v with
   | .obj source => do
     if own : target.region ≠ 0 then
-      let order ← keyOrder? source false
-      let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
-        order.bind fun o => return .ret (Obj.orderedOwnKeys o)
-      keys.bind fun ks => copySpreadKeys? n call target source own (ks.filter fun k => !k.string?.any excluded.contains)
+      -- Let CoreJS filter the snapshot before any property reads.
+      by
+        simp only [copySpread, ownKeys]
+        repeat' first
+          | exact keyOrder? source false
+          | exact copySpreadKeys? n call target source own _
+          | exact pure (.ret _)
+          | refine compose ?_ (fun _ {_} => ?_)
     else failure
   | .undef | .null | .bigint _ | .num _ | .bool _ | .symbol _ => return .ret ()
   | _ => failure
