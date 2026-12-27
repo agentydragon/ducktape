@@ -32,13 +32,11 @@ return opaque continuation tokens that must be used with the same authority. Exa
 not found for an absent resource or one outside the selected authority's visibility.
 
 For `sessions/create`, caller Identity needs `session_access.create` on the execution Identity
-and `bind_session` on the Environment. Supply `execution_identity` with its exact name and UID
-for cross-Identity creation. Omit it to create as the caller.
-Service authority confirms the exact Environment and reads its named, live execution Identity from
-PolicyService. Dispatcher rechecks the Environment and Identity at Session admission in both cases.
+and `bind_session` on the Environment. Always supply `identity.uid`, even for self.
+Dispatcher checks the Environment and execution Identity at admission. Attachment takes only
+`environment_uid`, `session_id` and a decimal-string `expected_generation`.
 Input, interrupt, model and reasoning-effort commands go directly to Dispatcher by Session ID.
-Caller Identity requires control of the Session's execution Identity. Cancellation
-checks the command's Session and kind with Dispatcher before requesting cancellation.
+Caller Identity requires control of the Session's execution Identity. Dispatcher checks the command's Session and kind before cancelling input.
 
 Environment discovery lists native runtime choices. Obtain a central model name from the operator
 when selecting `HARNESS_CENTRAL_SAMPLER`.
@@ -67,12 +65,12 @@ direct tool as `<group>__<action>`:
 | `history/list_session_turns`       | `history__list_session_turns`       |
 | `history/wait_for_turn`            | `history__wait_for_turn`            |
 
-The input schemas are the typed Go records in the [Environment](../environments/contract/inputs.go),
-[Session Dispatcher](../session_dispatcher/contract/inputs.go) and
-[History](../history/contract/inputs.go) contracts. Unknown fields are rejected.
-Target references include namespace, name and immutable UID. Session and command IDs are
+Direct Actions use the request messages in the [Environment](../../controlplane/environments/api/environment_service.proto),
+[Session Dispatcher](../../controlplane/session_dispatcher/api/session_dispatcher.proto) and
+[History](../../history_service/api/history_service.proto) APIs. Unknown fields are rejected.
+Session creation uses a target with an immutable UID and optional name. Session and command IDs are
 caller-minted UUIDs. Creation accepts one offered runtime configuration and optional setup script;
-`additional_instructions` is an additive standing brief and does not start a turn. Submit the first
+`spec.instructions` is an additive standing brief and does not start a turn. Submit the first
 task separately with `sessions__submit_input`.
 
 Every listed Action supports both execution modes where the deployment offers the corresponding
@@ -84,9 +82,9 @@ A deployment can pin a direct MCP tool to one allowed profile with `direct_tool_
 `environments__list` returns the owning Discovery page. Continue by passing its `next_page_token` as
 `page_token` with the same authority. At cutover from the previous input schema, resubmit in-flight
 reads with the same opaque cursor value under `page_token`. `environments__get` immediately refreshes
-one exact incarnation.
+one exact incarnation by `environment_uid`.
 It has no wait fields and never resumes a target. `environments__resume` sends
-one explicit request using the exact target and opaque token from a fresh get; its result is
+one explicit request using `environment_uid` and `resume_token` from a fresh get; its result is
 acceptance, not readiness. Environment Service enforces the selected authority and lifecycle policy.
 `sessions__get_session` returns the Dispatcher's retained Session projection, and
 `history__get_session_summary` returns History's summary of the same Session. Asking both is two

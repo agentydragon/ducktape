@@ -2,7 +2,7 @@ import { Badge, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import * as z from "zod";
 
-import { name, target, presentation, compactSessionRead } from "../session_action_presentation";
+import { name, presentation, compactSessionRead } from "../session_action_presentation";
 import { environmentGetArgs, environmentListArgs } from "../../schemas/environment_reads";
 import { EnvironmentName, sentence } from "../session_widgets";
 import { definePreview } from "../entry";
@@ -64,10 +64,7 @@ const environmentList = defineResultPreview(
   )
 );
 const environmentInspect = definePreview(environmentGetArgs, ({ args }) => (
-  <Stack gap={2}>
-    <EnvironmentName value={args.target} />
-    <Text size="sm">UID {args.target.uid}</Text>
-  </Stack>
+  <Text size="sm">UID {args.environment_uid}</Text>
 ));
 
 const resumeLabels: Readonly<Record<string, string>> = {
@@ -94,15 +91,15 @@ const environmentRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     compactSessionRead(
       "Inspect environment",
       environmentInspect,
-      defineResultPreview(environment, ({ result }) => <Environment value={result} />)
+      defineResultPreview(z.object({ environment }), ({ result }) => <Environment value={result.environment} />)
     ),
   ],
   [
     "resume",
     presentation(
       "Resume environment",
-      definePreview(z.strictObject({ target: target.strict(), resume_token: name }), ({ args }) => (
-        <EnvironmentName value={args.target} />
+      definePreview(z.strictObject({ environment_uid: name, resume_token: name }), ({ args }) => (
+        <EnvironmentName value={{ uid: args.environment_uid }} />
       )),
       defineResultPreview(z.object({ environment_uid: name, outcome: name }), ({ result }) => (
         <Stack gap={4}>

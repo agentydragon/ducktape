@@ -214,7 +214,7 @@ func (c *config) delegatedPeerRequirements() (needs serviceexec.ServicePeerRequi
 			case catalog.History:
 				needs.History = true
 			case catalog.SessionDispatcher:
-				needs.Dispatcher, needs.Environment = true, true
+				needs.Dispatcher = true
 			case catalog.Environments:
 				needs.Environment = true
 			}

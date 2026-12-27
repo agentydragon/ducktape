@@ -20,10 +20,16 @@ class TestActionPresentations(ActionPresentationCases):
             "sessions",
             "create",
             {
-                "target": EXAMPLE_ENVIRONMENT,
+                "identity": {"uid": "example-identity"},
                 "session_id": EXAMPLE_SESSION,
-                "spec": {"harness": "HARNESS_CODEX", "model": "gpt-5.4", "cwd": "/workspace"},
-                "additional_instructions": "Use the project changelog for context.",
+                "spec": {
+                    "placement": {
+                        "environment_hosted": {"environment": EXAMPLE_ENVIRONMENT, "harness": "HARNESS_CODEX"}
+                    },
+                    "model": "gpt-5.4",
+                    "cwd": "/workspace",
+                    "instructions": "Use the project changelog for context.",
+                },
                 "setup_script": "git status --short",
             },
             {"session": {"session_id": EXAMPLE_SESSION, "status": {"materialization": "MATERIALIZATION_WAITING"}}},

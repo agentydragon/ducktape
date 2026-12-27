@@ -17,17 +17,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/google/uuid"
-	"google.golang.org/grpc"
 )
-
-type IdentityReader interface {
-	GetIdentity(context.Context, *policypb.GetIdentityRequest, ...grpc.CallOption) (*policypb.GetIdentityResponse, error)
-}
 
 // Peers is a set of backend clients configured to use the same authority.
 type Peers struct {
@@ -35,7 +29,6 @@ type Peers struct {
 	Dispatcher  dispatcherpb.SessionDispatcherServiceClient
 	Threads     threadspb.ThreadServiceClient
 	History     historypb.HistoryServiceClient
-	Identities  IdentityReader
 
 	// Observations uses the Actions SVID only after a delegated Dispatcher ownership check.
 	Observations readspb.GitHubObservationsServiceClient
@@ -48,7 +41,6 @@ type ServicePeerRequirements struct {
 	Dispatcher  bool
 	Threads     bool
 	History     bool
-	Identities  bool
 }
 
 type Executor struct {
@@ -86,8 +78,7 @@ func (e *Executor) SupportsExecutionProfile(action string, mode executionprofile
 	case executionprofile.ActionService:
 		return !needs.CallerOnly && !needs.Threads && (!needs.Environment || e.service.Environment != nil) &&
 			(!needs.Dispatcher || e.service.Dispatcher != nil) &&
-			(!needs.History || e.service.History != nil) &&
-			(!needs.Identities || e.service.Identities != nil)
+			(!needs.History || e.service.History != nil)
 	default:
 		return false
 	}

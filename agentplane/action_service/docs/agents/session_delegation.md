@@ -120,7 +120,7 @@ Use the actual Session UUID and describe the purpose of the read for the operato
 returned Action request ID; a pending receipt contains no turns. Read the turns you need with
 `history/read_session_events` under the same profile.
 
-Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
+Pass a returned `uid` as `environment_uid` to refresh it with `environments__get` (CLI: `agentplane environments get`).
 Keep the UID; a replacement with the same name has a different UID and is a different target.
 Check the returned Identity, readiness, workspace, and
 `configurations`. Proceed only with a configured workspace root and an offered native harness/model
@@ -137,7 +137,7 @@ guessed runtime settings or another target's UID.
 
 If the exact environment is suspended or otherwise not Ready, inspect `resume_eligibility`. Continue
 only when its `state` is `RESUME_ELIGIBILITY_STATE_AVAILABLE`; copy its fresh `resume_token` and
-call `environments__resume` with the same full target. The service rechecks the effective caller's
+call `environments__resume` with the same `environment_uid`. The service rechecks the effective caller's
 current policy and the complete target. `RESUME_OUTCOME_REQUESTED` means the desired running state
 was accepted, not that the environment is ready. Refresh the same target with `environments__get`
 and continue only when `readiness.state` is `READINESS_STATE_READY`. `environments__get` returns the
@@ -147,7 +147,7 @@ the target remains unready, stop and ask the operator.
 ## MCP call recipe
 
 Replace every `<...>` placeholder with a returned value: copy `name` and `uid` from an
-`environments__list` item into `target`, and use `configurations` and `workspace.root` from `environments__get`.
+`environments__list` item into `target` for Session creation, and use `configurations` and `workspace.root` from `environments__get`.
 Placeholders are not literal inputs. The UUIDs below are explicit caller-minted examples; mint unique
 IDs for each real Session and input. Omit `reasoning_effort` if the selected configuration offers none.
 
@@ -155,10 +155,7 @@ Refresh the exact target from discovery with `environments__get`:
 
 ```json
 {
-  "target": {
-    "name": "<name from discovery>",
-    "uid": "<uid from discovery>"
-  }
+  "environment_uid": "<uid from discovery>"
 }
 ```
 
@@ -169,7 +166,7 @@ using the same service profile to obtain its current eligibility and token:
 
 ```json
 {
-  "target": { "name": "<name>", "uid": "<uid>" },
+  "environment_uid": "<uid from discovery>",
   "resume_token": "<resume_token from the fresh environments__get>"
 }
 ```
@@ -180,7 +177,7 @@ snapshot again before creating a Session or submitting input:
 
 ```json
 {
-  "target": { "name": "<name>", "uid": "<uid>" }
+  "environment_uid": "<uid from discovery>"
 }
 ```
 
@@ -189,21 +186,28 @@ the operator before creating or submitting new work. An uncertain resume reply i
 refresh the same target and use only a fresh descriptor's token for another explicit request. Never
 replay an earlier input or execution request.
 
-For `sessions__create` under caller authority, supply `execution_identity` (name and UID) when
-creating as another Identity. It defaults to your own. Require an explicit Session `create` grant
-even for self, and `bind_session` for placement. Discovery grants neither. To submit work to another
-Identity's Session you also need `control`.
-For a native Session, call `sessions__create` with `harness` and `model` from one returned `configurations` entry.
-For a central Session, use `HARNESS_CENTRAL_SAMPLER` and a configured central model name supplied by the
-operator. In either case, put a
+Always supply `identity.uid` to `sessions__create`, including your own UID when creating as
+yourself. Caller authority requires an explicit Session `create` grant even for self, and
+`bind_session` for placement. Discovery grants neither. To submit work to another Identity's
+Session you also need `control`.
+
+For native placement, use `harness` and `model` from one returned `configurations` entry.
+For central placement, replace the entire `placement` value with
+`{"central_sampler_v1":{"executor_environment":{"uid":"<environment UID>"}}}` and use a configured
+central model name supplied by the operator. In either case, put a
 unique directory below the returned `workspace.root` in `cwd`:
 
 ```json
 {
-  "target": { "name": "<name>", "uid": "<uid>" },
+  "identity": { "uid": "<identity UID>" },
   "session_id": "11111111-1111-4111-8111-111111111111",
   "spec": {
-    "harness": "<configurations[0].harness>",
+    "placement": {
+      "environment_hosted": {
+        "environment": { "uid": "<environment UID>" },
+        "harness": "<configurations[0].harness>"
+      }
+    },
     "model": "<configurations[0].model>",
     "cwd": "<workspace.root>/<unique-session-directory>",
     "reasoning_effort": "<configurations[0].reasoning_efforts[0]>"
@@ -212,7 +216,7 @@ unique directory below the returned `workspace.root` in `cwd`:
 ```
 
 `sessions__create` returns `{session: Session}`, the minimal Dispatcher projection. Its materialization status reports owner progress; `MATERIALIZATION_ACCEPTED` means durable owner admission, not harness readiness or a completed model turn.
-`additional_instructions` can add standing context without replacing the harness/provider prompt or
+`spec.instructions` can add standing context without replacing the harness/provider prompt or
 configured platform guidance; it does not start a model turn. An optional `setup_script` may run during owner materialization but is not model input.
 
 Call `sessions__submit_input` to start the task explicitly with a separate input:

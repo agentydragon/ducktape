@@ -132,8 +132,8 @@ describe("action notification formatting", () => {
 
   it.each([
     ["environments", "list", "List environments"],
-    ["environments", "get", "Inspect environment review-box"],
-    ["environments", "resume", "Resume environment review-box"],
+    ["environments", "get", "Inspect environment target-1"],
+    ["environments", "resume", "Resume environment target-1"],
     ["sessions", "create", "Create Session"],
     ["sessions", "get_session", "Read Dispatcher Session"],
     ["sessions", "list_sessions", "List Sessions"],
@@ -152,7 +152,11 @@ describe("action notification formatting", () => {
       formatActionNotification(
         actionRequest({
           action: { group, name },
-          arguments: { target: { name: "review-box", uid: "target-1" }, text: "Private draft text" },
+          arguments: {
+            environment_uid: "target-1",
+            target: { name: "review-box", uid: "target-1" },
+            text: "Private draft text",
+          },
           title: "",
           description: "Requested from a Session.",
         })

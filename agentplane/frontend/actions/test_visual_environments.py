@@ -31,15 +31,15 @@ class TestActionPresentations(ActionPresentationCases):
         ActionExample(
             "environments",
             "get",
-            {"target": EXAMPLE_ENVIRONMENT},
-            ENVIRONMENT_VIEW,
+            {"environment_uid": EXAMPLE_ENVIRONMENT["uid"]},
+            {"environment": ENVIRONMENT_VIEW},
             "Template python",
             compact_card_expands=False,
         ),
         ActionExample(
             "environments",
             "resume",
-            {"target": EXAMPLE_ENVIRONMENT, "resume_token": "recorded-token"},
+            {"environment_uid": EXAMPLE_ENVIRONMENT["uid"], "resume_token": "recorded-token"},
             {"environment_uid": EXAMPLE_ENVIRONMENT["uid"], "outcome": "RESUME_OUTCOME_REQUESTED"},
             "Resume requested",
         ),

@@ -11,17 +11,21 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/environments"
-	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/protoadapt"
+	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -29,7 +33,6 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
 	list := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-1"})
-	list.Action.Group = envcontract.GroupEnvironments
 	list.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
 	listOutcome, err := executor.Attempt(t.Context(), list)
 	if err != nil || listOutcome.State != store.ExecutionSucceeded {
@@ -50,7 +53,6 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	}
 
 	pageTokenList := requestFor("list", map[string]any{"limit": 7, "page_token": "cursor-2"})
-	pageTokenList.Action.Group = envcontract.GroupEnvironments
 	pageTokenList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
 	pageTokenOutcome, err := executor.Attempt(t.Context(), pageTokenList)
 	if err != nil || pageTokenOutcome.State != store.ExecutionSucceeded {
@@ -61,7 +63,6 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 	}
 
 	legacyList := requestFor("list", map[string]any{"limit": 7, "after": "legacy-cursor"})
-	legacyList.Action.Group = envcontract.GroupEnvironments
 	legacyList.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.CallerIdentity}
 	legacyOutcome, err := executor.Attempt(t.Context(), legacyList)
 	if err != nil || legacyOutcome.State != store.ExecutionFailed || legacyOutcome.Error == nil ||
@@ -72,7 +73,7 @@ func TestEnvironmentReadsForwardRecordedCallerAndExactTarget(t *testing.T) {
 		t.Fatalf("legacy after request reached Environment Service with cursor %v", backend.GotList.GetPageToken())
 	}
 	getOutcome, err := executor.Attempt(t.Context(), requestFor("get", map[string]any{
-		"target": map[string]string{"name": "sandbox-one", "uid": "sandbox-uid-1"},
+		"environment_uid": "sandbox-uid-1",
 	}))
 	if err != nil || getOutcome.State != store.ExecutionSucceeded {
 		t.Fatalf("get outcome=%+v error=%v", getOutcome, err)
@@ -89,13 +90,13 @@ func TestResumeForwardsRecordedCallerExactTargetAndOpaquePrecondition(t *testing
 	}}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
 	outcome, err := executor.Attempt(t.Context(), requestFor("resume", map[string]any{
-		"target":       map[string]string{"name": "sandbox-one", "uid": "sandbox-uid-1"},
-		"resume_token": "opaque-generation-bound-token",
+		"environment_uid": "sandbox-uid-1",
+		"resume_token":    "opaque-generation-bound-token",
 	}))
 	if err != nil || outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
-	if backend.ResumeCalls != 1 || backend.GotResume == nil || backend.GotResume.GetResumeToken() != "opaque-generation-bound-token" ||
+	if backend.GotGet != nil || backend.ResumeCalls != 1 || backend.GotResume == nil || backend.GotResume.GetResumeToken() != "opaque-generation-bound-token" ||
 		backend.GotResume.GetEnvironmentUid() != "sandbox-uid-1" {
 		t.Fatalf("resume request=%v calls=%d", backend.GotResume, backend.ResumeCalls)
 	}
@@ -110,7 +111,7 @@ func TestResumeForwardsRecordedCallerExactTargetAndOpaquePrecondition(t *testing
 	}
 }
 
-func TestResumeFailureKeepsTheBackendsLifecycleDetailsAndMapsToAnErrorKind(t *testing.T) {
+func TestResumePreservesRPCStatusAndLifecycleDetails(t *testing.T) {
 	unknown := &environmentlifecyclepb.WakeAssessment{
 		State:  environmentlifecyclepb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN,
 		Reason: environmentlifecyclepb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN,
@@ -129,43 +130,32 @@ func TestResumeFailureKeepsTheBackendsLifecycleDetailsAndMapsToAnErrorKind(t *te
 		name   string
 		code   codes.Code
 		detail protoadapt.MessageV1
-		state  store.ExecutionState
-		kind   action_servicepb.ExecutionErrorKind
-		want   *action_servicepb.ResumeFailure
 	}{
-		{
-			name: "an unknown reply is not replayed", code: codes.Unavailable, detail: unknown, state: store.ExecutionUnknown,
-			kind: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN,
-			want: &action_servicepb.ResumeFailure{GrpcCode: code.Code_UNAVAILABLE, WakeAssessment: unknown},
-		},
-		{
-			name: "a policy denial is a backend refusal", code: codes.PermissionDenied, detail: denial, state: store.ExecutionFailed,
-			kind: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED,
-			want: &action_servicepb.ResumeFailure{GrpcCode: code.Code_PERMISSION_DENIED, ResumeEligibility: denial},
-		},
-		{
-			name: "a rate limit keeps the wake assessment's retry time", code: codes.ResourceExhausted, detail: rateLimit, state: store.ExecutionFailed,
-			kind: action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CAPACITY_EXHAUSTED,
-			want: &action_servicepb.ResumeFailure{GrpcCode: code.Code_RESOURCE_EXHAUSTED, WakeAssessment: rateLimit},
-		},
+		{"uncertain", codes.Unavailable, unknown},
+		{"denied", codes.PermissionDenied, denial},
+		{"rate limited", codes.ResourceExhausted, rateLimit},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			resumeStatus, err := status.New(test.code, "private backend detail").WithDetails(test.detail)
+			resumeStatus, err := status.New(test.code, "resume refused").WithDetails(test.detail)
 			if err != nil {
 				t.Fatal(err)
 			}
 			backend := &serviceexectest.RecordingBackend{T: t, ResumeErr: resumeStatus.Err()}
-			executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
+			executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false, grpc.ChainUnaryInterceptor(actionstatus.Mark))
 			outcome, err := executor.Attempt(t.Context(), requestFor("resume", map[string]any{
-				"target":       map[string]string{"name": "sandbox-one", "uid": "sandbox-uid-1"},
-				"resume_token": "opaque-generation-bound-token",
+				"environment_uid": "sandbox-uid-1",
+				"resume_token":    "opaque-generation-bound-token",
 			}))
-			if err != nil || outcome.State != test.state || backend.ResumeCalls != 1 {
-				t.Fatalf("resume outcome=%+v error=%v calls=%d; want state %s after one attempt", outcome, err, backend.ResumeCalls, test.state)
+			if err != nil || outcome.State != store.ExecutionSucceeded || backend.ResumeCalls != 1 {
+				t.Fatalf("resume outcome=%+v error=%v calls=%d", outcome, err, backend.ResumeCalls)
 			}
-			if failure := outcome.Error; failure.GetKind() != test.kind || !proto.Equal(failure.GetResume(), test.want) ||
-				strings.Contains(failure.String(), "private backend detail") {
-				t.Fatalf("resume error = %v, want kind %v with %v and none of the backend's message", failure, test.kind, test.want)
+			var reply actionstatus.Result
+			if err := json.Unmarshal(outcome.Result, &reply); err != nil || reply.RPCError.Code != code.Code(test.code).String() || len(reply.RPCError.Details) != 1 {
+				t.Fatalf("resume reply %s: %v", outcome.Result, err)
+			}
+			var detail anypb.Any
+			if err := protojson.Unmarshal(reply.RPCError.Details[0], &detail); err != nil || !proto.Equal(&detail, resumeStatus.Proto().Details[0]) {
+				t.Fatalf("detail %v: %v", &detail, err)
 			}
 		})
 	}
@@ -173,11 +163,10 @@ func TestResumeFailureKeepsTheBackendsLifecycleDetailsAndMapsToAnErrorKind(t *te
 
 func TestServiceProfileResumesTheExactEnvironmentWithTheAdmittedToken(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
-	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, nil, false)
-	request := requestFor(envcontract.ActionResumeEnvironment, map[string]any{
-		"target": envcontract.TargetRef{Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}, "resume_token": "persisted-token",
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)
+	request := requestFor("resume", map[string]any{
+		"environment_uid": "sandbox-uid-1", "resume_token": "persisted-token",
 	})
-	request.Action.Group = envcontract.GroupEnvironments
 	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
 	outcome, err := executor.Attempt(t.Context(), request)
 	want := &environmentpb.ResumeEnvironmentRequest{
@@ -189,7 +178,7 @@ func TestServiceProfileResumesTheExactEnvironmentWithTheAdmittedToken(t *testing
 }
 
 func requestFor(action string, args any) store.ExecutionRequest {
-	return serviceexectest.RequestForGroup(envcontract.GroupEnvironments, action, args)
+	return serviceexectest.RequestForGroup("environments", action, args)
 }
 
 func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
@@ -199,7 +188,26 @@ func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := slices.Sorted(maps.Keys(executor.Actions()))
+	actions := executor.Actions()
+	executortest.AssertProperties(t, actions["get"].InputSchema, []string{"environment_uid"}, []string{"environment_uid"})
+	fields := []string{"environment_uid", "resume_token"}
+	executortest.AssertProperties(t, actions["resume"].InputSchema, fields, fields)
+	if actions["resume"].CheckArguments(t.Context(), map[string]any{"environment_uid": "uid", "resume_token": strings.Repeat("x", 2049)}) == nil {
+		t.Fatal("oversized resume token accepted")
+	}
+	list := actions["list"]
+	executortest.AssertProperties(t, list.InputSchema, []string{"limit", "page_token"}, []string{"limit"})
+	for _, args := range []map[string]any{{"limit": 1}, {"limit": 100, "page_token": "cursor-1"}, {"limit": 1, "page_token": ""}} {
+		if err := list.CheckArguments(t.Context(), args); err != nil {
+			t.Errorf("list rejected %v: %v", args, err)
+		}
+	}
+	for _, args := range []map[string]any{{"limit": 0}, {"limit": 101}, {"limit": 1, "after": "old"}, {"limit": 1, "page_token": "cursor-1", "after": "old"}} {
+		if list.CheckArguments(t.Context(), args) == nil {
+			t.Errorf("list admitted %v", args)
+		}
+	}
+	got := slices.Sorted(maps.Keys(actions))
 	if want := []string{"get", "list", "resume"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}

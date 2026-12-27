@@ -443,23 +443,28 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             assert f"{group}/{expected_action}" in await run_cli("actions", "list", group)
 
         def creation(session_id: str, harness: str) -> dict:
+            placement = (
+                {"central_sampler_v1": {"executor_environment": target}}
+                if harness == "HARNESS_CENTRAL_SAMPLER"
+                else {"environment_hosted": {"environment": target, "harness": harness}}
+            )
             return {
-                "target": target,
+                "identity": {"uid": sandbox.execution_identity.uid},
                 "session_id": session_id,
-                "spec": {"harness": harness, "model": "test-model", "cwd": str(tmp_path / session_id)},
-                "additional_instructions": instructions,
+                "spec": {
+                    "placement": placement,
+                    "model": "test-model",
+                    "cwd": str(tmp_path / session_id),
+                    "instructions": instructions,
+                },
             }
 
         for session_id, harness in ((native, "HARNESS_CODEX"), (central, "HARNESS_CENTRAL_SAMPLER")):
-            denied = await submit(
-                "sessions", "create", creation(session_id, harness), state=action_service_pb2.ACTION_STATE_FAILED
-            )
-            assert denied.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_BACKEND_REFUSED
+            denied = await succeeded("sessions", "create", **creation(session_id, harness))
+            assert denied["rpc_error"]["code"] == "PERMISSION_DENIED"
             for group, name in (("sessions", "get_session"), ("history", "get_session_summary")):
-                absent = await submit(
-                    group, name, {"session_id": session_id}, state=action_service_pb2.ACTION_STATE_FAILED
-                )
-                assert absent.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND
+                absent = await succeeded(group, name, session_id=session_id)
+                assert absent["rpc_error"]["code"] == "NOT_FOUND"
 
         await open_native(native, instructions=instructions)
         existing = await succeeded("sessions", "get_session", session_id=native)
@@ -533,7 +538,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
                 dispatch = await succeeded("sessions", "get_dispatch", command_id=command_id)
                 assert dispatch["dispatch"]["session_id"] == child
                 summary = await succeeded("history", "get_session_summary", session_id=child)
-                assert summary["session_id"] == child
+                assert summary["summary"]["session_id"] == child
                 expected.append(answer)
                 inputs.append((child_input, command_id))
                 listed = await list_turns(child)
