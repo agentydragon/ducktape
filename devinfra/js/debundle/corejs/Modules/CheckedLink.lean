@@ -25,6 +25,29 @@ def exports (W : World) (p : Program) : Option (List (Name × Addr)) :=
 def SameExports (source candidate : Program) : Prop :=
   ∀ W, ∃ a b, exports W source = some a ∧ exports W candidate = some b ∧ a.Perm b
 
+def entryCell (W : World) (p : Program) (name : Name) : Option Addr :=
+  (exports W p).bind (·.lookup name)
+
+theorem exports_unique {W p cells} (ok : exports W p = some cells) :
+    (cells.map Prod.fst).Nodup := by
+  unfold exports readExports at ok
+  split at ok
+  · rename_i linked _ _
+    cases h : EntryExports.resolve p.entry linked with
+    | error => simp [h, Except.toOption] at ok
+    | ok xs =>
+      simp [h, Except.toOption] at ok
+      exact ok ▸ EntryExports.resolve_unique h
+  · contradiction
+
+theorem SameExports.entryCell_eq {source candidate} (same : SameExports source candidate)
+    (W : World) : entryCell W source = entryCell W candidate := by
+  obtain ⟨a, b, ha, hb, perm⟩ := same W
+  funext name
+  unfold entryCell
+  rw [ha, hb]
+  exact EntryExports.lookup_eq_of_perm perm (exports_unique ha) name
+
 def compareExports : Option (List (Name × Addr)) → Option (List (Name × Addr)) → Bool
   | some a, some b => decide (a.Perm b)
   | _, _ => false

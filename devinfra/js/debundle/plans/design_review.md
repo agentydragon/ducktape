@@ -22,7 +22,7 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 
 ## D. Proof
 
-- [ ] **D1. Later calls (research).** Prove that accepted CoreJS moves and renames also preserve what [clients do after startup](checker_steps.md#later-calls). Start with the saved closure and live alias clients. Neither startup equality nor the reference run proves it.
+- [x] **D1. Finite public clients.** [After startup](checker_steps.md#later-calls), the reinstalled output preserves live reads, saved calls, throws and explicit job checkpoints. Arbitrary browser clients and private imports remain outside this result.
 - [ ] **D3. Frames.** Factor one repeated frame argument out of two consumers, e.g. iterator and constructor proofs. Measure the savings before generalizing.
 - [ ] **D4. Evaluator changes.** Give bind, abrupt completion and requests stable interface lemmas. Migrate a proof that currently splits on every [`Res`](../corejs/State/Basic.lean) constructor.
 

@@ -58,7 +58,7 @@ test("an accepted saved closure split preserves alias writes, throws, and queued
   assert.deepEqual(emitted, original);
 });
 
-test("a queued callback sees the replacement while the saved function keeps its identity", () => {
+test("a queued callback reads the live export when its turn arrives", () => {
   const { entry, out, verdict } = runSpec("captures_replacement", { equivalence: "all_outcomes" });
   assert.equal(verdict.status, "accepted");
   assert.ok(verdict.moves.length > 0);
@@ -67,12 +67,16 @@ test("a queued callback sees the replacement while the saved function keeps its 
     const saved = api.transform;
     const pending = new Promise((resolve) => queueMicrotask(() => resolve(api.transform)));
     const replacement = api.replace(3);
+    // The read runs first. Resolving pending puts the await continuation
+    // behind this second write, so it can see three distinct closures.
+    queueMicrotask(() => api.replace(5));
     const observed = await pending;
     return {
       observedIsReplacement: observed === replacement,
       savedIsOriginal: saved === api.original,
       observedValue: observed(10),
       savedValue: saved(10),
+      liveValue: api.transform(10),
     };
   }
 
@@ -83,6 +87,7 @@ test("a queued callback sees the replacement while the saved function keeps its 
     savedIsOriginal: true,
     observedValue: 13,
     savedValue: 10,
+    liveValue: 15,
   });
   assert.deepEqual(emitted, original);
 });

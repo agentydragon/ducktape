@@ -292,5 +292,11 @@ comparison needs no change.
 
 - **The whole memory is compared,** including objects that nothing can reach any more. A temporary object therefore
   cannot cross an unknown call, although no code could tell.
-- **Startup only.** The guarantee covers module evaluation and the jobs it queued. It says nothing about calls that a
-  client makes later. [Later calls](../plans/checker_steps.md#later-calls)
+- **Finite public clients.** After normal startup and its job drain, the
+  [client theorem](../checker/Graph/Client.lean) applies to the reinstalled output.
+  Checked resolution rejects repeated public names. Permuting the remaining name–cell
+  pairs preserves every lookup, including misses and aliases. From exactly the same
+  state, the same sequence of live reads, saved references, calls, catches, queued
+  reads and explicit job drains therefore gives exactly the same CoreJS result.
+  This does not cover arbitrary browser clients or private module imports.
+  [Later calls](../plans/checker_steps.md#later-calls)
