@@ -24,19 +24,19 @@ func TestSystemdOwnerValidate(t *testing.T) {
 }
 
 func TestSystemdScopeIdentity(t *testing.T) {
-	const stateDir, sandboxUID = "/state/sandbox", "sandbox-uid"
+	const stateDir, environmentUID = "/state/sandbox", "sandbox-uid"
 	identities := make(map[string]SystemdScopeID)
 	for _, scope := range []SystemdScopeID{SystemdEnvironmentRuntimeScopeID, "harness", "execution-service"} {
 		owner := RuntimeOwner(scope)
-		identity := systemdScopeIdentity(stateDir, sandboxUID, owner)
-		if want := stateDir + "\x00" + sandboxUID + "\x00" + string(scope); identity != want {
+		identity := systemdScopeIdentity(stateDir, environmentUID, owner)
+		if want := stateDir + "\x00" + environmentUID + "\x00" + string(scope); identity != want {
 			t.Fatalf("scope %q identity = %q, want %q", scope, identity, want)
 		}
 		if previous, exists := identities[identity]; exists {
 			t.Fatalf("scopes %q and %q shared a native process scope", previous, scope)
 		}
 		identities[identity] = scope
-		if identity == systemdScopeIdentity(stateDir+"-other", sandboxUID, owner) || identity == systemdScopeIdentity(stateDir, sandboxUID+"-other", owner) {
+		if identity == systemdScopeIdentity(stateDir+"-other", environmentUID, owner) || identity == systemdScopeIdentity(stateDir, environmentUID+"-other", owner) {
 			t.Fatalf("scope %q did not distinguish Sandbox state owners", scope)
 		}
 	}

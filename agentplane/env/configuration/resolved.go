@@ -41,7 +41,7 @@ type Resolved struct {
 	DebugCheckpoint            *session.DebugCheckpointConfig
 }
 
-func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, sandbox *envconfig.Sandbox) error {
+func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, environment *envconfig.Sandbox) error {
 	security := environmentruntimetransport.SecurityFromConfig(control.GetSecurity())
 	if err := security.Validate(); err != nil {
 		return fmt.Errorf("Environment Runtime control security: %w", err)
@@ -63,7 +63,7 @@ func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, sandb
 		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
 	// The Sandbox's WorkloadCredential takes its name; the credential ID tells incarnations apart.
-	if workload.Namespace != sandbox.GetNamespace() || workload.Name != sandbox.GetName() {
+	if workload.Namespace != environment.GetNamespace() || workload.Name != environment.GetName() {
 		return errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
 	}
 	return nil

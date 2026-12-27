@@ -65,24 +65,24 @@ func (b *storeBindings) BindSession(ctx context.Context, sessionID string, shell
 	return b.store.SetExecutorSession(ctx, b.owner, sessionID, shell)
 }
 
-func (b *storeBindings) BindInitialSession(ctx context.Context, sandboxUID, incarnationUID, sessionID string, shell *string) error {
-	return b.store.BindInitialExecutorSession(ctx, b.owner, sandboxUID, incarnationUID, sessionID, shell)
+func (b *storeBindings) BindInitialSession(ctx context.Context, environmentUID, incarnationUID, sessionID string, shell *string) error {
+	return b.store.BindInitialExecutorSession(ctx, b.owner, environmentUID, incarnationUID, sessionID, shell)
 }
 
 func (b *storeBindings) RetireLostSession(ctx context.Context, sessionID, notDispatchedProcessID string) error {
 	return b.store.RetireLostExecutorSession(ctx, b.owner, sessionID, notDispatchedProcessID)
 }
 
-func (b *storeBindings) RebindIncarnation(ctx context.Context, sandboxUID, previousUID, replacementUID, notDispatchedProcessID string) error {
-	if err := b.store.RebindExecutorIncarnation(ctx, b.owner, sandboxUID, previousUID, replacementUID, notDispatchedProcessID); err != nil {
+func (b *storeBindings) RebindIncarnation(ctx context.Context, environmentUID, previousUID, replacementUID, notDispatchedProcessID string) error {
+	if err := b.store.RebindExecutorIncarnation(ctx, b.owner, environmentUID, previousUID, replacementUID, notDispatchedProcessID); err != nil {
 		return err
 	}
 	b.workspacePrepared.Store(false)
 	return nil
 }
 
-func (b *storeBindings) RebindIncarnationWithSession(ctx context.Context, sandboxUID, previousUID, replacementUID, sessionID string, shell *string) error {
-	if err := b.store.RebindExecutorIncarnationWithSession(ctx, b.owner, sandboxUID, previousUID, replacementUID, sessionID, shell); err != nil {
+func (b *storeBindings) RebindIncarnationWithSession(ctx context.Context, environmentUID, previousUID, replacementUID, sessionID string, shell *string) error {
+	if err := b.store.RebindExecutorIncarnationWithSession(ctx, b.owner, environmentUID, previousUID, replacementUID, sessionID, shell); err != nil {
 		return err
 	}
 	b.workspacePrepared.Store(false)

@@ -30,7 +30,7 @@ import (
 
 // Launched is the result of launch_sandbox.
 type Launched struct {
-	Sandbox contract.SandboxRef `json:"sandbox"`
+	Environment contract.EnvironmentRef `json:"sandbox"`
 	// LauncherGrants are what its launcher may do to it without asking again.
 	LauncherGrants []string `json:"launcher_grants"`
 }
@@ -95,7 +95,7 @@ func (e *Executor) launch(ctx context.Context, caller store.Caller, args contrac
 		}
 		return Launched{}, err
 	}
-	return Launched{Sandbox: contract.SandboxRef{Name: target.GetName(), UID: types.UID(target.GetUid())}, LauncherGrants: append([]string{}, args.LauncherGrants...)}, nil
+	return Launched{Environment: contract.EnvironmentRef{Name: target.GetName(), UID: types.UID(target.GetUid())}, LauncherGrants: append([]string{}, args.LauncherGrants...)}, nil
 }
 
 // deleting is whether environment is in a deletion phase. A suspend's quiescing stage also reads as QUIESCING, so an

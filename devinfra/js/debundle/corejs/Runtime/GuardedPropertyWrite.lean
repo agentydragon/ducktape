@@ -15,7 +15,7 @@ theorem lookupProp_ownData {s : State W} {a : Addr} {w e c : Bool} {o : Obj} {ol
   cases count : s.objectCount with
   | zero => simp [count] at enough
   | succ n => simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep,
-      count, findOnPrototype, proxyLookupStep, plain, findProp, record, propertyAt, field]
+      count, findOnPrototype_succ, proxyLookupStep, plain, findProp, record, propertyAt, field]
 
 def Obj.replaceData (key : String) (v : Val) (e c : Bool) (o : Obj) : Obj :=
   {o with props := setOwn o.props (.str key) (.data v true e c)}

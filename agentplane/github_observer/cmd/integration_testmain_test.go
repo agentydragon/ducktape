@@ -17,11 +17,11 @@ import (
 var (
 	integrationDatabase *postgres.Database
 	kube                *kubeapiserver.Server
-	// sandboxToken proves the ServiceAccount of the Sandbox sandboxName, which a Sandbox runs as by its own
+	// environmentToken proves the ServiceAccount of the Sandbox sandboxName, which a Sandbox runs as by its own
 	// name.
-	sandboxToken string
-	// sandboxUID is the UID of the acceptance workloads' Sandbox sandboxName.
-	sandboxUID string
+	environmentToken string
+	// environmentUID is the UID of the acceptance workloads' Sandbox sandboxName.
+	environmentUID string
 )
 
 func TestMain(m *testing.M) {
@@ -38,6 +38,6 @@ func useAPIServer(server *kubeapiserver.Server) (err error) {
 	if _, err := server.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}, metav1.CreateOptions{}); err != nil {
 		return err
 	}
-	sandboxToken, err = server.WorkloadToken(ctx, auth.Account{Namespace: testNamespace, Name: sandboxName}, testAudience)
+	environmentToken, err = server.WorkloadToken(ctx, auth.Account{Namespace: testNamespace, Name: sandboxName}, testAudience)
 	return err
 }

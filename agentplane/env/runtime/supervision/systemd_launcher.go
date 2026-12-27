@@ -134,14 +134,14 @@ func openSystemdConnection() (*systemd.Conn, context.CancelFunc, error) {
 	return conn, cancel, nil
 }
 
-func (p *SystemdLauncher) configureScope(stateDir, sandboxUID string, owner SystemdOwner) error {
+func (p *SystemdLauncher) configureScope(stateDir, environmentUID string, owner SystemdOwner) error {
 	if p == nil {
 		return errors.New("VM process launcher is required")
 	}
 	if err := owner.validate(); err != nil {
 		return err
 	}
-	if sandboxUID == "" {
+	if environmentUID == "" {
 		return errors.New("VM supervision requires a Sandbox owner UID")
 	}
 	if p.Slice != WorkloadSlice && p.Slice != ExecutorSlice && p.Slice != CommandSlice {
@@ -159,7 +159,7 @@ func (p *SystemdLauncher) configureScope(stateDir, sandboxUID string, owner Syst
 		}
 	}
 
-	sum := sha256.Sum256([]byte(systemdScopeIdentity(stateDir, sandboxUID, owner)))
+	sum := sha256.Sum256([]byte(systemdScopeIdentity(stateDir, environmentUID, owner)))
 	p.scope = fmt.Sprintf("agentplane-native-%x-", sum[:8])
 	marker, err := systemdLifetimeMarker(owner.LifetimeDirectory)
 	if err != nil {
@@ -210,8 +210,8 @@ func (p *SystemdLauncher) reconcileScope(ctx context.Context, owner SystemdOwner
 	return nil
 }
 
-func systemdScopeIdentity(stateDir, sandboxUID string, owner SystemdOwner) string {
-	return stateDir + "\x00" + sandboxUID + "\x00" + string(owner.ScopeID)
+func systemdScopeIdentity(stateDir, environmentUID string, owner SystemdOwner) string {
+	return stateDir + "\x00" + environmentUID + "\x00" + string(owner.ScopeID)
 }
 
 func (owner SystemdOwner) validate() error {

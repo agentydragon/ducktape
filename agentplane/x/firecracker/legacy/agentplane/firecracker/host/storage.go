@@ -53,9 +53,9 @@ type FileRecord struct {
 }
 
 type Manifest struct {
-	PodUID     string `json:"pod_uid"`
-	SandboxUID string `json:"sandbox_uid"`
-	BootID     string `json:"boot_id"`
+	PodUID         string `json:"pod_uid"`
+	EnvironmentUID string `json:"sandbox_uid"`
+	BootID         string `json:"boot_id"`
 	// Config is the launcher settings the checkpoint was taken under (binary protobuf); a resume needs equal settings.
 	Config            []byte                `json:"config_proto"`
 	FirecrackerSHA256 string                `json:"firecracker_sha256"`
@@ -274,7 +274,7 @@ func (storage *Storage) ReadManifest() (*Manifest, error) {
 		}
 		return nil, fmt.Errorf("decode checkpoint manifest trailer: %w", err)
 	}
-	if manifest.PodUID != storage.config.GetPodUid() || manifest.SandboxUID != storage.config.GetSandboxUid() {
+	if manifest.PodUID != storage.config.GetPodUid() || manifest.EnvironmentUID != storage.config.GetSandboxUid() {
 		return nil, fmt.Errorf("checkpoint belongs to a different Pod or Sandbox")
 	}
 	if manifest.BootID == "" {
@@ -428,7 +428,7 @@ func (storage *Storage) Checkpoint(ctx context.Context, memory, vmstate, bootID 
 	}
 	manifest := &Manifest{
 		PodUID:            storage.config.GetPodUid(),
-		SandboxUID:        storage.config.GetSandboxUid(),
+		EnvironmentUID:    storage.config.GetSandboxUid(),
 		BootID:            bootID,
 		Config:            encoded,
 		FirecrackerSHA256: binaryDigest,

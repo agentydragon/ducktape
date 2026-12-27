@@ -127,7 +127,7 @@ func TestCreateSessionSendsTheNamedIdentity(t *testing.T) {
 	}
 }
 
-func TestCreateSessionFromSandboxNamePinsExactSandboxAndIdentity(t *testing.T) {
+func TestCreateSessionFromEnvironmentNamePinsExactEnvironmentAndIdentity(t *testing.T) {
 	environments := &environmentFixture{actingIdentity: &identitypb.Identity{Name: "workspace-agent", Uid: "acting-uid"}}
 	sessions := &createSessionFixture{}
 	env := environmentVars(environmentEndpoint(t, environments))

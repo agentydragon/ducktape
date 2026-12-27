@@ -85,17 +85,17 @@ func (p controlPeers) dial(t *testing.T, identity string, options ...grpc.DialOp
 }
 
 // bind has the Sandbox Controller bind the Runtime to incarnation, as production does before a Gateway can watch.
-func (p controlPeers) bind(t *testing.T, sandboxUID, incarnation string) {
+func (p controlPeers) bind(t *testing.T, environmentUID, incarnation string) {
 	t.Helper()
 	controller := environmentruntimepb.NewEnvironmentRuntimeClient(p.dial(t, environmentruntimetransport.SandboxControllerURI))
-	bindTestIncarnation(t, controller, sandboxUID, incarnation)
+	bindTestIncarnation(t, controller, environmentUID, incarnation)
 }
 
 // fencedContext attaches the Sandbox, incarnation and boot identifiers that direct calls must present.
-func fencedContext(ctx context.Context, sandboxUID, incarnation, bootID string) context.Context {
+func fencedContext(ctx context.Context, environmentUID, incarnation, bootID string) context.Context {
 	return metadata.AppendToOutgoingContext(
 		ctx,
-		control.SandboxMetadata, sandboxUID,
+		control.SandboxMetadata, environmentUID,
 		control.IncarnationMetadata, incarnation,
 		control.BootMetadata, bootID,
 	)

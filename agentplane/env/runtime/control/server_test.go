@@ -128,7 +128,7 @@ func TestControllerWatchLossDoesNotRevokeCalls(t *testing.T) {
 		// server must let its first observer adopt the replacement Pod's UID.
 		incarnation := "restored-incarnation"
 		server := New(Config{
-			Security: security, SandboxUID: "sandbox", BootID: "boot", IsClosing: func() bool { return false },
+			Security: security, EnvironmentUID: "sandbox", BootID: "boot", IsClosing: func() bool { return false },
 			AdoptIncarnation: func(_ context.Context, uid string) error { incarnation = uid; return nil },
 			Facts: func() (*environmentruntimestatepb.EnvironmentRuntimeFacts, error) {
 				return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil
@@ -190,7 +190,7 @@ func TestControllerBindingSurvivesUncertainAdoption(t *testing.T) {
 	backendIncarnation := ""
 	attempts := 0
 	server := New(Config{
-		SandboxUID: "sandbox",
+		EnvironmentUID: "sandbox",
 		AdoptIncarnation: func(_ context.Context, uid string) error {
 			backendIncarnation = uid
 			attempts++
@@ -241,7 +241,7 @@ func TestCallsRemainBoundToIncarnationAcrossIndependentGatewayWatches(t *testing
 		t.Cleanup(func() { _ = security.Close() })
 		changed := make(chan struct{})
 		server := New(Config{
-			Security: security, SandboxUID: "sandbox", BootID: "boot", IsClosing: func() bool { return false },
+			Security: security, EnvironmentUID: "sandbox", BootID: "boot", IsClosing: func() bool { return false },
 			AdoptIncarnation: func(context.Context, string) error { return nil },
 			Facts: func() (*environmentruntimestatepb.EnvironmentRuntimeFacts, error) {
 				return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil

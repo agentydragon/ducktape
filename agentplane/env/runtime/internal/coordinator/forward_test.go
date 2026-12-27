@@ -128,7 +128,7 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 	}
 }
 
-func TestRuntimeRejectsControlCertificateForAnotherSandbox(t *testing.T) {
+func TestRuntimeRejectsControlCertificateForAnotherEnvironment(t *testing.T) {
 	ca := environmentruntimetransporttesting.NewCA(t)
 	wrongURI, err := workloadid.ID{Namespace: "another-namespace", Name: "another-sandbox", CredentialID: "credential-id"}.URI()
 	if err != nil {
@@ -582,11 +582,11 @@ func TestPassiveWatchAdoptsReplacementAfterRestoringSealedState(t *testing.T) {
 
 // Bind through the same distinct Controller operation used by production. The
 // binding outlives this observation; Gateway tests cannot install it themselves.
-func bindTestIncarnation(t *testing.T, client environmentruntimepb.EnvironmentRuntimeClient, sandboxUID, incarnation string) {
+func bindTestIncarnation(t *testing.T, client environmentruntimepb.EnvironmentRuntimeClient, environmentUID, incarnation string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 	defer cancel()
-	stream, err := client.WatchState(ctx, &environmentruntimepb.WatchStateRequest{EnvironmentUid: sandboxUID, IncarnationUid: incarnation, ObserveOnly: true})
+	stream, err := client.WatchState(ctx, &environmentruntimepb.WatchStateRequest{EnvironmentUid: environmentUID, IncarnationUid: incarnation, ObserveOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}

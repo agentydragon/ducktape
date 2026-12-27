@@ -21,7 +21,7 @@ const (
 // a successor must inventory and fence again before admitting any native launch.
 type SystemdScopeDesired struct {
 	StateDir                       string
-	SandboxUID                     string
+	EnvironmentUID                 string
 	Owner                          SystemdOwner
 	Slice                          string
 	AgentUID, AgentGID             uint32
@@ -52,19 +52,19 @@ type systemdScopeEntry struct {
 
 // DeclareSystemdScope publishes intent without touching systemd or creating the
 // invocation marker. The returned factory cannot launch before reconciliation.
-func (h *Host) DeclareSystemdScope(ctx context.Context, launcher *SystemdLauncher, stateDir, sandboxUID string, owner SystemdOwner) (*Supervisor, error) {
+func (h *Host) DeclareSystemdScope(ctx context.Context, launcher *SystemdLauncher, stateDir, environmentUID string, owner SystemdOwner) (*Supervisor, error) {
 	if launcher == nil {
 		return nil, errors.New("VM process launcher is required")
 	}
 	configured := *launcher
 	configured.BlockDevices = append([]string(nil), launcher.BlockDevices...)
-	if err := configured.configureScope(stateDir, sandboxUID, owner); err != nil {
+	if err := configured.configureScope(stateDir, environmentUID, owner); err != nil {
 		return nil, err
 	}
 	ready := make(chan struct{})
 	configured.launchReady = ready
 	desired := SystemdScopeDesired{
-		StateDir: stateDir, SandboxUID: sandboxUID, Owner: owner, Slice: configured.Slice,
+		StateDir: stateDir, EnvironmentUID: environmentUID, Owner: owner, Slice: configured.Slice,
 		AgentUID: configured.AgentUID, AgentGID: configured.AgentGID,
 		BlockDevices: configured.BlockDevices, AggregateLimits: configured.AggregateLimits, ProcessLimits: configured.ProcessLimits,
 	}
@@ -150,7 +150,7 @@ func reconcileSystemdScope(ctx context.Context, desired SystemdScopeDesired) err
 		Slice: desired.Slice, AgentUID: desired.AgentUID, AgentGID: desired.AgentGID,
 		BlockDevices: desired.BlockDevices, AggregateLimits: desired.AggregateLimits, ProcessLimits: desired.ProcessLimits,
 	}
-	if err := launcher.configureScope(desired.StateDir, desired.SandboxUID, desired.Owner); err != nil {
+	if err := launcher.configureScope(desired.StateDir, desired.EnvironmentUID, desired.Owner); err != nil {
 		return err
 	}
 	return launcher.reconcileScope(ctx, desired.Owner)

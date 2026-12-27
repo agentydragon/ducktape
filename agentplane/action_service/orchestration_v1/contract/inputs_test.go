@@ -15,7 +15,7 @@ func TestNumericInputBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launch := inputFor(inputs.LaunchSandbox)
+	launch := inputFor(inputs.LaunchEnvironment)
 	for _, number := range []string{"60", "31536000"} {
 		raw := `{"name":"test-worker","template":"test-template","idle_suspend_after_seconds":` + number + `}`
 		checkInputBoundary(t, launch, raw, true)
@@ -31,7 +31,7 @@ func TestLaunchRejectsRetiredScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkInputBoundary(t, inputFor(inputs.LaunchSandbox), `{"name":"test-worker","template":"test-template","bootstrap":":"}`, false)
+	checkInputBoundary(t, inputFor(inputs.LaunchEnvironment), `{"name":"test-worker","template":"test-template","bootstrap":":"}`, false)
 }
 
 func TestLaunchArraysKeepUniquenessItemBoundsAndGrantEnum(t *testing.T) {
@@ -39,7 +39,7 @@ func TestLaunchArraysKeepUniquenessItemBoundsAndGrantEnum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := inputFor(inputs.LaunchSandbox)
+	input := inputFor(inputs.LaunchEnvironment)
 	base := `{"name":"test-worker","template":"test-template"`
 	checkInputBoundary(t, input, base+`}`, true)
 	for _, invalid := range []string{

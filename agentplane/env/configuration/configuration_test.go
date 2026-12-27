@@ -719,7 +719,7 @@ func TestConfigurationRejectsInvalidCodexReadinessDurations(t *testing.T) {
 	}
 }
 
-func TestConfigurationRequiresSandboxUID(t *testing.T) {
+func TestConfigurationRequiresEnvironmentUID(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
 	writeJSONFixture(t, path, value)

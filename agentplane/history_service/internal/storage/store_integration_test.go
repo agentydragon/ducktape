@@ -265,7 +265,7 @@ func TestASessionBindsToItsFirstWriter(t *testing.T) {
 	assertError(t, err, ErrWriterMismatch)
 }
 
-func TestASessionBindsToItsFirstSandboxUID(t *testing.T) {
+func TestASessionBindsToItsFirstEnvironmentUID(t *testing.T) {
 	db := testDB(t)
 	store := NewStore(db, Options{})
 	sessionID := uuid.New()
@@ -287,7 +287,7 @@ func TestASessionBindsToItsFirstSandboxUID(t *testing.T) {
 	}
 }
 
-func TestAReconnectedWriterFillsAnUnknownSandboxUIDOnce(t *testing.T) {
+func TestAReconnectedWriterFillsAnUnknownEnvironmentUIDOnce(t *testing.T) {
 	store := testStore(t)
 	sessionID := uuid.New()
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); err != nil {
@@ -809,8 +809,8 @@ func TestReadSequencesRequiresAPositiveBatchAndNonzeroSequences(t *testing.T) {
 }
 
 var (
-	testIdentityWriter  = IdentityWriter{Identity{Name: "test-agent", UID: "test-agent-uid"}}
-	testIdentitySandbox = Environment{Name: "test-sandbox", UID: "test-sandbox-uid"}
+	testIdentityWriter      = IdentityWriter{Identity{Name: "test-agent", UID: "test-agent-uid"}}
+	testIdentityEnvironment = Environment{Name: "test-sandbox", UID: "test-sandbox-uid"}
 )
 
 func TestPlacedSuccessorReplaysBacklogAndFencesOpenStream(t *testing.T) {
@@ -818,7 +818,7 @@ func TestPlacedSuccessorReplaysBacklogAndFencesOpenStream(t *testing.T) {
 	ctx := t.Context()
 	id := uuid.New()
 	owner := testIdentityWriter.Identity
-	old := testIdentitySandbox
+	old := testIdentityEnvironment
 	next := Environment{Name: old.Name, UID: uuid.NewString()}
 	a := store.ForPlacedStream(id, testIdentityWriter, old, 7)
 	if _, err := a.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner); err != nil {
@@ -856,7 +856,7 @@ func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
 	ctx := t.Context()
 	id := uuid.New()
 	owner := testIdentityWriter.Identity
-	old := testIdentitySandbox
+	old := testIdentityEnvironment
 	next := Environment{Name: old.Name, UID: uuid.NewString()}
 	if _, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner); err != nil {
 		t.Fatal(err)
@@ -895,10 +895,10 @@ func TestNativeStreamCannotWriteAfterHostChange(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()
 	id := uuid.New()
-	if _, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, testIdentitySandbox, nil); err != nil {
+	if _, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, testIdentityEnvironment, nil); err != nil {
 		t.Fatal(err)
 	}
-	old := store.ForNativeStream(id, testIdentityWriter, testIdentitySandbox)
+	old := store.ForNativeStream(id, testIdentityWriter, testIdentityEnvironment)
 	if _, err := store.db.ExecContext(ctx, "UPDATE session_history SET environment_uid=$2 WHERE id=$1", id, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
@@ -909,28 +909,28 @@ func TestNativeStreamCannotWriteAfterHostChange(t *testing.T) {
 	assertError(t, old.RecordFeedState(ctx, id, nil), ErrEnvironmentMismatch)
 }
 
-func TestAnIdentityWriterBindsByIncarnationAndSandbox(t *testing.T) {
+func TestAnIdentityWriterBindsByIncarnationAndEnvironment(t *testing.T) {
 	store := testStore(t)
 	sessionID := uuid.New()
 	for range 2 {
-		if _, err := store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentitySandbox, nil); err != nil {
+		if _, err := store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	successor := testIdentityWriter
 	successor.UID = "test-successor-uid"
-	_, err := store.BindIdentityWriter(t.Context(), sessionID, successor, testIdentitySandbox, nil)
+	_, err := store.BindIdentityWriter(t.Context(), sessionID, successor, testIdentityEnvironment, nil)
 	assertError(t, err, ErrWriterMismatch)
 	// One Identity may run several Sandboxes; a Session stays with the one it began in.
-	otherSandbox := testIdentitySandbox
-	otherSandbox.Name, otherSandbox.UID = "test-other-sandbox", "test-other-sandbox-uid"
-	_, err = store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, otherSandbox, nil)
+	otherEnvironment := testIdentityEnvironment
+	otherEnvironment.Name, otherEnvironment.UID = "test-other-sandbox", "test-other-sandbox-uid"
+	_, err = store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, otherEnvironment, nil)
 	assertError(t, err, ErrEnvironmentMismatch)
 	_, err = store.BindWriter(t.Context(), sessionID, testWriter, "")
 	assertError(t, err, ErrWriterMismatch)
 
 	accountSession := opened(t, store)
-	_, err = store.BindIdentityWriter(t.Context(), accountSession, testIdentityWriter, testIdentitySandbox, nil)
+	_, err = store.BindIdentityWriter(t.Context(), accountSession, testIdentityWriter, testIdentityEnvironment, nil)
 	assertError(t, err, ErrWriterMismatch)
 }
 
@@ -941,16 +941,16 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 	identity := Identity{Name: "test-central-agent", UID: "test-central-agent-uid"}
 	sessionID := uuid.New()
 	for range 2 {
-		if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, testIdentitySandbox, &identity); err != nil {
+		if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, testIdentityEnvironment, &identity); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Environment{}, &identity); err != nil {
 		t.Fatalf("reconnect without Sandbox provenance: %v", err)
 	}
-	replacementSandbox := testIdentitySandbox
-	replacementSandbox.UID = "replacement-sandbox-uid"
-	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, replacementSandbox, &identity); !errors.Is(err, ErrEnvironmentMismatch) {
+	replacementEnvironment := testIdentityEnvironment
+	replacementEnvironment.UID = "replacement-sandbox-uid"
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, replacementEnvironment, &identity); !errors.Is(err, ErrEnvironmentMismatch) {
 		t.Fatalf("replacement Sandbox UID: %v, want ErrEnvironmentMismatch", err)
 	}
 	var serviceURI, identityName, identityUID string
@@ -962,8 +962,8 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 		t.Fatal(err)
 	}
 	if serviceURI != serviceWriter.SPIFFEID || accountUID.Valid || identityName != identity.Name || identityUID != identity.UID ||
-		!environmentName.Valid || environmentName.String != testIdentitySandbox.Name ||
-		!environmentUID.Valid || environmentUID.String != testIdentitySandbox.UID {
+		!environmentName.Valid || environmentName.String != testIdentityEnvironment.Name ||
+		!environmentUID.Valid || environmentUID.String != testIdentityEnvironment.UID {
 		t.Fatalf("writer=%q account=%v execution identity=%s/%s environment=%v/%v", serviceURI, accountUID,
 			identityName, identityUID, environmentName, environmentUID)
 	}
@@ -981,7 +981,7 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 	}
 
 	otherService := ServiceWriter{SPIFFEID: "spiffe://agentplane/actions"}
-	if _, err := store.BindServiceWriter(t.Context(), sessionID, otherService, testIdentitySandbox, &identity); !errors.Is(err, ErrWriterMismatch) {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, otherService, testIdentityEnvironment, &identity); !errors.Is(err, ErrWriterMismatch) {
 		t.Fatalf("different service writer: %v", err)
 	}
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, ""); !errors.Is(err, ErrWriterMismatch) {
@@ -989,7 +989,7 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 	}
 }
 
-func TestAServiceWriterMayBindWithoutSandboxProvenance(t *testing.T) {
+func TestAServiceWriterMayBindWithoutEnvironmentProvenance(t *testing.T) {
 	store := testStore(t)
 	serviceWriter := ServiceWriter{SPIFFEID: "spiffe://agentplane/central-sampler"}
 	sessionID := uuid.New()
@@ -1017,7 +1017,7 @@ func TestAServiceWriterMayBindWithoutSandboxProvenance(t *testing.T) {
 func TestAnIdentityBoundRowRefusesAnOlderReplicasServiceAccountBind(t *testing.T) {
 	db := testDB(t)
 	sessionID := uuid.New()
-	if _, err := NewStore(db, Options{}).BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentitySandbox, nil); err != nil {
+	if _, err := NewStore(db, Options{}).BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, nil); err != nil {
 		t.Fatal(err)
 	}
 	postgres.RejectWrite(t, db, `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4
@@ -1028,7 +1028,7 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	store := testStore(t)
 	sessionID := uuid.New()
 	identity := testIdentityWriter.Identity
-	if _, err := store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentitySandbox, &identity); err != nil {
+	if _, err := store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, &identity); err != nil {
 		t.Fatal(err)
 	}
 	listed := func(scope ReadScope) bool {
@@ -1047,7 +1047,7 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	if listed(ReadScope{}) {
 		t.Fatal("an empty scope read an Identity-run Session")
 	}
-	_, err := store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentitySandbox, &successor)
+	_, err := store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, testIdentityEnvironment, &successor)
 	assertError(t, err, ErrExecutionIdentityMismatch)
 
 	// The execution Identity is fixed by the first push; a snapshot may omit it but not change it.
@@ -1082,7 +1082,7 @@ func TestLegacyHistoryCannotAcquireAnIdentityFromALaterWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity := Identity{Name: testWriter.Name, UID: "new-identity-uid"}
-	_, err := store.BindSamplerWriter(t.Context(), sessionID, testWriter, testIdentitySandbox, &identity)
+	_, err := store.BindSamplerWriter(t.Context(), sessionID, testWriter, testIdentityEnvironment, &identity)
 	assertError(t, err, ErrExecutionIdentityMismatch)
 	err = store.RecordFeedState(t.Context(), sessionID, &historypb.SessionFeedState{Attached: &sessionpb.Attached{
 		SessionId: sessionID.String(), LastCursor: 1,

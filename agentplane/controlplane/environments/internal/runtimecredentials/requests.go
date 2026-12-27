@@ -58,7 +58,7 @@ type Requests struct {
 // Owner is the Sandbox as its WorkloadCredential's holder: the record takes the Sandbox's name,
 // and teardown revokes it.
 func Owner(sandbox *sandboxapi.Sandbox) requester.Owner {
-	return requester.ForSandbox(sandbox.Namespace, sandbox.Name, sandbox.UID)
+	return requester.ForEnvironment(sandbox.Namespace, sandbox.Name, sandbox.UID)
 }
 
 func (r Requests) observedOwner(sandbox *sandboxapi.Sandbox) requester.Owner {
