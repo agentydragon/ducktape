@@ -47,18 +47,13 @@ The byte count is the size of the uncompressed codec input, including framing.
 Both triggers use the APB v1 header. Both reject other headers on write.
 These fields describe the encoding; replay still verifies its contents.
 
-Historical rows can have NULL metadata. History classifies them with its `event_block_metadata`
-[background migration](../../postgres/background/README.md). For Sampler, run [the metadata backfill](backfill_metadata.sql)
-on the primary with psql autocommit enabled. It updates at most 128 blocks per
-transaction and skips locked rows. Rerun until there are no NULL formats.
-The backfill neither re-encodes payloads nor requires an idle writer.
-
 Run this in the History database, substituting `sampler_event_block` for Sampler:
 
 ```sql
-SELECT block_format, count(*) AS blocks, sum(uncompressed_bytes) AS uncompressed_bytes
+SELECT block_format, count(*) AS blocks, count(*) FILTER (WHERE uncompressed_bytes IS NULL) AS missing_sizes,
+       sum(uncompressed_bytes) AS uncompressed_bytes
 FROM session_event_block
 GROUP BY block_format;
 ```
 
-Require only `apb_v1` with sizes in both inventories before upgrading.
+Require only `apb_v1` with zero `missing_sizes` in both inventories before upgrading.
