@@ -99,7 +99,7 @@ assert.deepEqual(original, { ids: ["updated", "second"], attachment: "second", b
 
 const [frame] = parse(after.sample);
 assert.equal(frame.function, "capture");
-assert.equal(frame.filename, pathToFileURL(path.join(out, "capture.mjs")).href);
+assert.equal(frame.filename, pathToFileURL(path.join(out, "main", "capture.mjs")).href);
 assert.notEqual(after.first, before.first);
 const originalLine = parse(before.sample)[0].lineno;
 const lineBranch = (stack) => parse(stack)[0].lineno === originalLine;
