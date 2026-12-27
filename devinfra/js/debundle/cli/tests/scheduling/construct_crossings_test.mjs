@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { observeModule } from "../../../test_support/observe_module.mjs";
+import { observeModule } from "../../../testing/observe_module.mjs";
 import { movedLeaf, runDebundle, stageMove, standardBuiltins } from "../../check_move.mjs";
 
 // Move the prefix and the array together. Only the array crosses the statement.

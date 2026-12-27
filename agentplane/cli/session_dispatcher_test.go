@@ -19,7 +19,7 @@ import (
 
 func TestCreateSessionRequiresCanonicalUUIDBeforeConnecting(t *testing.T) {
 	for _, sessionID := range []string{"not-a-uuid", "ABCDEFAB-CDEF-4ABC-8DEF-ABCDEFABCDEF", "abcdefabcdef4abcdefabcdefabcdef"} {
-		code, stdout, stderr := invoke(nil, "session-dispatcher", "create", sessionID, "--sandbox", "sandbox", "--sandbox-uid", "uid", "--identity", "agent", "--identity-uid", "identity-uid", "--spec", "{}")
+		code, stdout, stderr := invoke(nil, "session-dispatcher", "create", sessionID, "--sandbox-uid", "uid", "--identity-uid", "identity-uid", "--spec", "{}")
 		if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, "SESSION_ID must be a canonical UUID") {
 			t.Errorf("session-dispatcher create %q: exit %d, stdout %q, stderr %q; want canonical UUID usage error", sessionID, code, stdout, stderr)
 		}
@@ -27,9 +27,9 @@ func TestCreateSessionRequiresCanonicalUUIDBeforeConnecting(t *testing.T) {
 }
 
 func TestCreateSessionRefusesExplicitEmptyPins(t *testing.T) {
-	for _, flag := range []string{"--sandbox-uid", "--identity", "--identity-uid"} {
+	for _, flag := range []string{"--sandbox", "--sandbox-uid", "--identity-uid"} {
 		code, stdout, stderr := invoke(nil, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-			"--sandbox", "sandbox-one", "--spec", `{"placement":{"centralSamplerV1":{}}}`, flag, "")
+			"--spec", `{"placement":{"centralSamplerV1":{}}}`, flag, "")
 		if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, flag+" must not be empty") {
 			t.Errorf("create with empty %s: exit %d, stdout %q, stderr %q; want usage error", flag, code, stdout, stderr)
 		}
@@ -75,18 +75,55 @@ func sessionCreateEndpoint(t *testing.T, fixture *createSessionFixture) string {
 	return "http://" + grpcserver.Serve(t, server)
 }
 
-func TestCreateSessionSendsTheNamedIdentity(t *testing.T) {
+func TestCreateSessionByUIDNeedsOnlyDispatcher(t *testing.T) {
 	fixture := &createSessionFixture{}
 	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, fixture)}
-	spec := `{"placement":{"environmentHosted":{"environment":{"name":"test-sandbox","uid":"test-sandbox-uid"}}}}`
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-		"--sandbox", "test-sandbox", "--sandbox-uid", "test-sandbox-uid",
-		"--identity", "test-agent", "--identity-uid", "test-identity-uid", "--spec", spec)
-	if code != 0 {
+		"--sandbox-uid", "box-uid", "--identity-uid", "actor-uid", "--spec", `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`)
+	if code != 0 || !strings.Contains(stdout, "box-uid") {
 		t.Fatalf("create: exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if got := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &fixture.unaryLog).GetIdentity(); got.GetName() != "test-agent" || got.GetUid() != "test-identity-uid" {
-		t.Fatalf("CreateSession identity = %v; want test-agent/test-identity-uid", got)
+	request := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &fixture.unaryLog)
+	if got := request.GetIdentity(); got.GetName() != "" || got.GetUid() != "actor-uid" {
+		t.Fatalf("CreateSession identity = %v; want only actor-uid", got)
+	}
+	if got := request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment(); got.GetName() != "" || got.GetUid() != "box-uid" {
+		t.Fatalf("CreateSession placement = %v; want only box-uid", got)
+	}
+}
+
+func TestCreateSessionRejectsAmbiguousSelectorsBeforeWriting(t *testing.T) {
+	sessions := &createSessionFixture{}
+	environments := &environmentFixture{}
+	env := environmentVars(environmentEndpoint(t, environments))
+	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
+	const spec = `{"placement":{"centralSamplerV1":{"executorEnvironment":{"uid":"original"}}}}`
+	for _, flags := range [][]string{
+		{"--identity", "actor", "--spec", spec},
+		{"--sandbox", "box", "--sandbox-uid", "original", "--spec", `{"placement":{"centralSamplerV1":{}}}`},
+		{"--sandbox", "box", "--spec", spec},
+		{"--sandbox-uid", "replacement", "--spec", spec},
+		{"--sandbox", "box", "--spec", `{"placement":{"environmentHosted":{"environment":{"name":"other"}}}}`},
+	} {
+		args := []string{"session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077", "--identity-uid", "actor-uid"}
+		code, out, stderr := invoke(env, append(args, flags...)...)
+		if code != invocation.ExitUsage || out != "" {
+			t.Errorf("create %q: exit %d, stdout %q, stderr %q", flags, code, out, stderr)
+		}
+	}
+	if len(received[*dispatcherpb.CreateSessionRequest](&sessions.unaryLog)) != 0 || len(received[*environmentpb.GetEnvironmentByNameRequest](&environments.unaryLog)) != 0 {
+		t.Fatal("ambiguous selectors reached the backend")
+	}
+}
+
+func TestCreateSessionRejectsDiscoveredIdentityMismatch(t *testing.T) {
+	env := environmentVars(environmentEndpoint(t, &environmentFixture{actingIdentity: &identitypb.Identity{Uid: "other"}}))
+	sessions := &createSessionFixture{}
+	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
+	code, out, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
+		"--sandbox", "sandbox-one", "--identity-uid", "actor-uid", "--spec", `{"placement":{"centralSamplerV1":{}}}`)
+	if code != invocation.ExitRefused || out != "" || !strings.Contains(stderr, "other") || len(received[*dispatcherpb.CreateSessionRequest](&sessions.unaryLog)) != 0 {
+		t.Fatalf("mismatched Identity: exit %d, stdout %q, stderr %q", code, out, stderr)
 	}
 }
 
@@ -104,10 +141,10 @@ func TestCreateSessionFromEnvironmentNamePinsExactEnvironmentAndIdentity(t *test
 		t.Fatalf("lookup = %v; want sandbox-one", lookup)
 	}
 	request := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog)
-	if target := request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment(); target.GetName() != "sandbox-one" || target.GetUid() != "sandbox-uid-1" {
+	if target := request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment(); target.GetName() != "" || target.GetUid() != "sandbox-uid-1" {
 		t.Fatalf("Session placement target = %v; want the resolved Sandbox", target)
 	}
-	if identity := request.GetIdentity(); identity.GetName() != "workspace-agent" || identity.GetUid() != "acting-uid" {
+	if identity := request.GetIdentity(); identity.GetName() != "" || identity.GetUid() != "acting-uid" {
 		t.Fatalf("Session acting Identity = %v; want the bound Identity", identity)
 	}
 }
@@ -116,13 +153,13 @@ func TestCreateSessionNeverFollowsNameForAPinnedPlacement(t *testing.T) {
 	sessions := &createSessionFixture{createErr: status.Error(codes.NotFound, "environment not found")}
 	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, sessions)}
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-		"--sandbox", "sandbox-one", "--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironment":{"name":"sandbox-one","uid":"old-uid"}}}}`)
+		"--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironment":{"name":"sandbox-one","uid":"old-uid"}}}}`)
 	if code != invocation.ExitNotFound || stdout != "" {
 		t.Fatalf("create with stale placement: exit %d, stdout %q, stderr %q; want NotFound", code, stdout, stderr)
 	}
 	target := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog).GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
-	if target.GetUid() != "old-uid" {
-		t.Fatalf("pinned placement = %v; want old-uid", target)
+	if target.GetUid() != "old-uid" || target.GetName() != "sandbox-one" {
+		t.Fatalf("pinned placement = %v; want old-uid and its legacy name check", target)
 	}
 }
 
@@ -153,7 +190,7 @@ func TestCreateSessionReportsOriginalPinsWhenDispatcherRefuses(t *testing.T) {
 	}
 	onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &environments.unaryLog)
 	request := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog)
-	if target := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment(); target.GetUid() != "sandbox-uid-1" {
+	if target := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment(); target.GetUid() != "sandbox-uid-1" || target.GetName() != "" {
 		t.Fatalf("central Session target = %v; want the original UID", target)
 	}
 }

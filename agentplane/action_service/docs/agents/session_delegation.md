@@ -69,8 +69,10 @@ caller-scoped operation. To select another allowed authority, use generic `reque
 the profile ID. For Session provisioning, inspect `orchestration_v1/launch_sandbox`: creating an
 Identity and assigning grants requires the broker. `list_launch_presets` reads static configuration.
 
-For shell clients, use `agentplane --json rpc environments ListEnvironments '{"limit":50}'`, `agentplane environments get` with the
-returned namespace/name/UID, and `agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"list"}'`. Use
+For shell clients, run `agentplane --json rpc environments ListEnvironments '{"limit":50}'` or discover a Sandbox by name with
+`agentplane environments get NAME`. Refresh the selected Sandbox with
+`agentplane --json environments get --uid UID`. Inspect the Action with
+`agentplane rpc actions GetAction '{"groupKey":"environments","actionKey":"list"}'`. Use
 `agentplane session-dispatcher --help` for direct Dispatcher commands when its credentials are
 configured. Use Action-backed Session reads as described below.
 
@@ -83,7 +85,8 @@ Start with `environments__list` (or `agentplane rpc environments ListEnvironment
 Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
 bound to your exact Identity or covered by an Environment `read` grant. Follow each returned continuation with the same caller and profile.
 An empty final page means you have exhausted that view. A known Sandbox may belong to another
-Identity. The descriptor identifies the binding with `identity_name` and `identity_uid`.
+Identity. Use the descriptor's `identity_uid` for the acting Identity. If present, `identity_name`
+is a display label. If the binding has no UID, stop and resolve it before creating a Session.
 
 For `environments__list`, pass the response's `next_page_token` as `page_token` on the next call.
 At cutover from the previous input schema, resubmit in-flight reads with the same opaque cursor value
@@ -120,8 +123,12 @@ Use the actual Session UUID and describe the purpose of the read for the operato
 returned Action request ID; a pending receipt contains no turns. Read the turns you need with
 `history/read_session_events` under the same profile.
 
-Pass a returned `uid` as `environment_uid` to refresh it with `environments__get` (CLI: `agentplane environments get`).
-Keep the UID; a replacement with the same name has a different UID and is a different target.
+Pass a returned `uid` as `environment_uid` to refresh it with `environments__get`
+or run `agentplane environments get --uid UID`.
+Keep the UID. A replacement with the same name has a different UID and is a different target.
+The Action returns the descriptor under `environment`. The CLI prints the descriptor directly.
+Look under `configuration` for workspace and runtime choices, `observed_state` for readiness,
+and `actions` for resume eligibility and the token.
 Check the returned Identity, readiness, workspace, and
 `configurations`. Proceed only with a configured workspace root and an offered native harness/model
 or an operator-supplied central model; choose a
@@ -137,7 +144,8 @@ guessed runtime settings or another target's UID.
 
 If the exact environment is suspended or otherwise not Ready, inspect `resume_eligibility`. Continue
 only when its `state` is `RESUME_ELIGIBILITY_STATE_AVAILABLE`; copy its fresh `resume_token` and
-call `environments__resume` with the same `environment_uid`. The service rechecks the effective caller's
+call `environments__resume` with the same `environment_uid` or run
+`agentplane environments resume UID --resume-token TOKEN`. The service rechecks the effective caller's
 current policy and the complete target. `RESUME_OUTCOME_REQUESTED` means the desired running state
 was accepted, not that the environment is ready. Refresh the same target with `environments__get`
 and continue only when `readiness.state` is `READINESS_STATE_READY`. `environments__get` returns the
@@ -146,8 +154,9 @@ the target remains unready, stop and ask the operator.
 
 ## MCP call recipe
 
-Replace every `<...>` placeholder with a returned value: copy `name` and `uid` from an
-`environments__list` item into `target` for Session creation, and use `configurations` and `workspace.root` from `environments__get`.
+Replace every `<...>` placeholder with a returned value. Use the selected Environment's `uid`
+in the Session placement and its `identity_uid` in `identity.uid`. Take `configurations` and
+`workspace.root` from `environments__get`.
 Placeholders are not literal inputs. The UUIDs below are explicit caller-minted examples; mint unique
 IDs for each real Session and input. Omit `reasoning_effort` if the selected configuration offers none.
 

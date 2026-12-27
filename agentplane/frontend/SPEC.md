@@ -32,20 +32,10 @@ tab for 400 ms advances that position. Older tabs cannot move it backwards. The 
 `WatchOperatorThreadStates` stream. A reconnect retains the last complete snapshot until the next
 `caught_up`, including for an empty set.
 
-TODO: When an operator returns to a Thread, mark where they left off and highlight messages
-posted or edited since then, including edits above the marker. Keep those cues visible even
-if opening the Thread advances the read position.
-
-TODO: Consider letting the agent see how far an operator has read. Would this require moving
-read positions into Thread Service and treating each operator’s OIDC identity as a separate
-participant? Keep read positions distinct from notification delivery cursors.
-
 The app stores each operator’s title and title history privately, keyed by verified OIDC issuer,
 subject and Thread ID. Lists and search use that operator’s title.
 The topbar uses the same inline editor as a Session: Enter or blur saves, Escape cancels, and blank
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
-
-TODO: Consider generated titles and archiving Threads.
 
 The Thread list, messenger and composer use the full pane width, like Sessions.
 The messenger at `/threads/:id` reads authored messages directly. The topbar links to `/threads` and shows

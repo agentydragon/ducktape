@@ -101,19 +101,11 @@ func (s *Service) SyncIdentityClaims(stream grpc.ClientStreamingServer[policypb.
 }
 
 func (s *Service) registerClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error) {
-	name := request.GetIdentityName()
-	if name == "" {
-		identity, err := s.mutationIdentity(ctx, name, request.GetIdentityUid())
-		if err != nil {
-			return nil, err
-		}
-		name = identity.Name
-	}
-	uid, err := claimTarget(name, request.GetIdentityUid(), request.GetClaimKey())
+	uid, err := claimTarget(request.GetIdentityUid(), request.GetClaimKey())
 	if err != nil {
 		return nil, err
 	}
-	revision, err := s.policies.RegisterClaim(ctx, string(owner), name, uid, request.GetClaimKey())
+	revision, err := s.policies.RegisterClaim(ctx, string(owner), request.GetIdentityName(), uid, request.GetClaimKey())
 	switch {
 	case errors.Is(err, identitystore.ErrNotFound):
 		return nil, status.Error(codes.NotFound, "no live Identity has that name and UID")
@@ -149,9 +141,9 @@ func (s *Service) releaseClaim(ctx context.Context, owner ClaimOwnerKind, reques
 }
 
 // claimTarget validates the fields that name an incarnation and a claim, and returns the UID.
-func claimTarget(name, uid, key string) (uuid.UUID, error) {
-	if name == "" || key == "" {
-		return uuid.Nil, status.Error(codes.InvalidArgument, "identity_name and claim_key are required")
+func claimTarget(uid, key string) (uuid.UUID, error) {
+	if key == "" {
+		return uuid.Nil, status.Error(codes.InvalidArgument, "claim_key is required")
 	}
 	parsed, err := canonicaluuid.Parse(uid)
 	if err != nil {
@@ -177,7 +169,7 @@ func (s *Service) syncClaims(owner ClaimOwnerKind, stream grpc.ClientStreamingSe
 			return err
 		}
 		for _, claim := range chunk.GetClaims() {
-			uid, err := claimTarget(claim.GetIdentityName(), claim.GetIdentityUid(), claim.GetClaimKey())
+			uid, err := claimTarget(claim.GetIdentityUid(), claim.GetClaimKey())
 			if err != nil {
 				return err
 			}

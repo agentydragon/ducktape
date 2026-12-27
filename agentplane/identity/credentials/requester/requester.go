@@ -45,9 +45,20 @@ type Lifecycle interface {
 	Inspector
 }
 
+// An Action box can be inspected or revoked by caller UID alone. Check
+// the stored holder on the same snapshot as the Pod and credential pins.
+func (owner Owner) matchesHolder(stored registration.Holder) bool {
+	box, ok := owner.Holder.(registration.ActionBox)
+	if !ok || box.Caller.Name != "" {
+		return stored == owner.Holder
+	}
+	actual, ok := stored.(registration.ActionBox)
+	return ok && box.Caller.UID != "" && actual.Caller.UID == box.Caller.UID
+}
+
 // InspectRecord projects a record only for its exact owner.
 func InspectRecord(record *registration.Registration, owner Owner) *Snapshot {
-	if record == nil || (owner.ExpectedUID != "" && uidOf(*record) != owner.ExpectedUID) || record.Holder != owner.Holder {
+	if record == nil || (owner.ExpectedUID != "" && uidOf(*record) != owner.ExpectedUID) || !owner.matchesHolder(record.Holder) {
 		return nil
 	}
 	result := &Snapshot{ResourceVersion: versionOf(*record), UID: uidOf(*record), CredentialID: record.Status.CredentialID, Subject: record.Subject}
@@ -220,7 +231,7 @@ func (r *requester) Revoke(ctx context.Context, owner Owner) error {
 	if owner.ExpectedVersion != "" && (versionOf(record) != owner.ExpectedVersion || uidOf(record) != owner.ExpectedUID) {
 		return ErrRecordChanged
 	}
-	if (owner.ExpectedUID != "" && uidOf(record) != owner.ExpectedUID) || record.Holder != owner.Holder {
+	if (owner.ExpectedUID != "" && uidOf(record) != owner.ExpectedUID) || !owner.matchesHolder(record.Holder) {
 		if owner.ExpectedPodUID != "" {
 			return ErrRecordChanged
 		}
@@ -261,6 +272,9 @@ func checkRequest(request Request) error {
 	if err := checkOwner(request.Owner); err != nil {
 		return err
 	}
+	if box, ok := request.Owner.Holder.(registration.ActionBox); ok && box.Caller.Name == "" {
+		return errors.New("an Action box needs a resolved caller name to register")
+	}
 	if request.Subject.Name == "" || request.Subject.UID == "" {
 		return errors.New("a workload registration needs a pinned Identity subject")
 	}
@@ -290,8 +304,8 @@ func checkOwner(owner Owner) error {
 			return errors.New("a Sandbox holder needs the Sandbox's name and UID")
 		}
 	case registration.ActionBox:
-		if holder.Caller.Name == "" || holder.Caller.UID == "" {
-			return errors.New("an Action box holder needs its caller's name and UID")
+		if holder.Caller.UID == "" {
+			return errors.New("an Action box holder needs its caller UID")
 		}
 	case registration.Standing:
 		if holder.DeclarationUID == "" {

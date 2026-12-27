@@ -2,6 +2,23 @@
 
 Gaps to close if a workflow needs them; none is committed.
 
+## Authored Threads
+
+Let each operator **Archive** a Thread and **Restore** it from an **Archived** view.
+Keep Threads in the main list until that operator archives them. Archiving preserves drafts and
+leaves attached Sessions and other operators’ lists unchanged. A new reply returns the Thread to
+the operator’s main list as unread.
+
+When an operator returns to a Thread, mark where they left off and highlight messages
+posted or edited since then, including edits above the marker. Keep those cues visible even
+if opening the Thread advances the read position.
+
+Consider letting the agent see how far an operator has read. Would this require moving
+read positions into Thread Service and treating each operator’s OIDC identity as a separate
+participant? Keep read positions distinct from notification delivery cursors.
+
+Consider generated titles.
+
 ## Which operator owns a pending browser command?
 
 [LocalCommands](sessions/local_commands.ts) keys unsent commands, retained input echoes and watch

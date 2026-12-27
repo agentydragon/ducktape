@@ -298,6 +298,10 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	wantCode(t, "Action Service no longer reports PolicyBinding conditions", err, codes.PermissionDenied)
 	report.Condition.Type = "EnvironmentReady"
 	report.Condition.Message = "controller\x00message"
+	report.Name = "another"
+	_, err = f.environmentController.ReportPolicyBindingCondition(ctx, report)
+	wantCode(t, "wrong binding name", err, codes.Aborted)
+	report.Name = ""
 	if _, err = f.environmentController.ReportPolicyBindingCondition(ctx, report); err != nil {
 		t.Fatal(err)
 	}
@@ -423,6 +427,18 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	legacy.IdentityUid = ""
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, legacy)
 	wantCode(t, "ServiceAccount launcher", err, codes.InvalidArgument)
+	plain := proto.CloneOf(request)
+	plain.Subject = nil
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, plain); err != nil {
+		t.Fatalf("UID-only grant: %v", err)
+	}
+	wrong := proto.CloneOf(request)
+	wrong.Subject.Identity.Name = "foreign"
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, wrong)
+	wantCode(t, "mismatched launcher name", err, codes.NotFound)
+	wrong.Subject.Identity.Uid = uuid.NewString()
+	_, err = f.actions.PutSandboxLauncherGrant(ctx, wrong)
+	wantCode(t, "conflicting launcher UIDs", err, codes.InvalidArgument)
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
 		t.Fatal(err)
 	}
@@ -701,6 +717,7 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 		t.Fatalf("expected UID-only launcher targets: %v", rules)
 	}
 
+	req.Subject = nil
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
 		t.Fatalf("retry UID-only grant: %v", err)
 	}

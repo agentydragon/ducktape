@@ -51,22 +51,16 @@ def Subject.category : Subject → Category
   | .identifier .. => .expression
   | .node category .. => category
 
-inductive Pattern where
+/-- The payload changes once, when all authored anchors have settled.
+Every child, including a list guard's inner pattern, shares that phase. -/
+inductive Pattern (α : Type) where
   | any (category : Category)
   | literal (value : Literal)
   /-- An expression subtree containing this decoded string literal. -/
   | containsString (value : String)
-  /-- A resolved anchor and the source binding it must reference. -/
-  | containsBinding (category : Category) (anchor binding : String)
-  /-- A statement-list hole checks the entire list for its resolved anchor,
-  then aligns `inner` with that same list. -/
-  | listContainsBinding (anchor binding : String) (inner : Pattern)
-  /-- An authored binding predicate waiting for its anchor to settle. The
-  resolver must bind this before calling `matchTree`; it never searches the
-  subject for an arbitrary identifier to use as the anchor. -/
-  | containsBindingPending (category : Category) (anchor : String)
-  /-- The deferred statement-list form of `containsBindingPending`. -/
-  | listContainsBindingPending (anchor : String) (inner : Pattern)
+  | containsBinding (category : Category) (anchor : α)
+  /-- Test the entire list for the anchor, then align the same list with `inner`. -/
+  | listContainsBinding (anchor : α) (inner : Pattern α)
   /-- A compiled `STR_LITERAL_MATCHING_RE` predicate. -/
   | stringRegex (pattern : Debundle.SelectorRegex.Compiled)
   | identifier (role : IdentifierRole) (name : String)
@@ -74,8 +68,16 @@ inductive Pattern where
   its children are matched. `resetVar` applies to nested function/class nodes. -/
   | node (category : Category) (kind : String) (labels : List String)
       (frame : Option Alpha.FrameKind) (varDeclaration : Option Bool) (resetVar : Bool)
-      (children : Array (Align.Part Pattern))
+      (children : Array (Align.Part (Pattern α)))
   deriving Inhabited
+
+structure ResolvedAnchor where
+  name : String
+  binding : String
+  deriving Inhabited
+
+abbrev PendingPattern := Pattern String
+abbrev ResolvedPattern := Pattern ResolvedAnchor
 
 partial def containsString (subject : Subject) (expected : String) : Bool :=
   match subject with
@@ -97,11 +99,10 @@ def addAnchor (anchors : Array String) (anchor : String) : Array String :=
 
 /-- The unresolved authored anchors a candidate collector must settle before
 matching this pattern. The result preserves first occurrence order. -/
-partial def bindingAnchors (pattern : Pattern) : Array String := Id.run do
+partial def bindingAnchors (pattern : PendingPattern) : Array String := Id.run do
   let anchors := match pattern with
-    | .containsBindingPending _ anchor => #[anchor]
-    | .listContainsBindingPending anchor inner => #[anchor] ++ bindingAnchors inner
-    | .listContainsBinding _ _ inner => bindingAnchors inner
+    | .containsBinding _ anchor => #[anchor]
+    | .listContainsBinding anchor inner => #[anchor] ++ bindingAnchors inner
     | .node _ _ _ _ _ _ children => children.foldl (fun found part =>
         match part with
         | Align.Part.gap => found
@@ -109,9 +110,9 @@ partial def bindingAnchors (pattern : Pattern) : Array String := Id.run do
     | _ => #[]
   return anchors.foldl addAnchor #[]
 
-def settledBinding (bindings : List (String × String)) (anchor : String) : Except String String := do
+def settledBinding (bindings : List (String × String)) (anchor : String) : Except String ResolvedAnchor := do
   match bindings.filter (fun (name, _) => name == anchor) with
-  | [(_, binding)] => return binding
+  | [(_, binding)] => return ⟨anchor, binding⟩
   | [] => throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
   | _ => throw s!"multiple settled bindings for AST_CONTAINS_BINDING anchor `{anchor}`"
 
@@ -119,23 +120,25 @@ mutual
 /-- Replace each authored one-argument binding predicate with the resolved
 predicate the structural matcher understands. Duplicate or missing anchor
 bindings fail closed instead of selecting a candidate subject identifier. -/
-partial def bindAnchors (pattern : Pattern) (bindings : List (String × String)) :
-    Except String Pattern := do
+partial def bindAnchors (pattern : PendingPattern) (bindings : List (String × String)) :
+    Except String ResolvedPattern := do
   match pattern with
-  | .containsBindingPending category anchor =>
-    return .containsBinding category anchor (← settledBinding bindings anchor)
-  | .listContainsBindingPending anchor inner =>
-    return .listContainsBinding anchor (← settledBinding bindings anchor) (← bindAnchors inner bindings)
-  | .listContainsBinding anchor binding inner =>
-    return .listContainsBinding anchor binding (← bindAnchors inner bindings)
+  | .containsBinding category anchor =>
+    return .containsBinding category (← settledBinding bindings anchor)
+  | .listContainsBinding anchor inner =>
+    return .listContainsBinding (← settledBinding bindings anchor) (← bindAnchors inner bindings)
   | .node category kind labels frame varDeclaration resetVar children =>
     let children ← bindPartAnchors children bindings
     return .node category kind labels frame varDeclaration resetVar children
-  | other => return other
+  | .any category => return .any category
+  | .literal value => return .literal value
+  | .containsString value => return .containsString value
+  | .stringRegex regex => return .stringRegex regex
+  | .identifier role name => return .identifier role name
 
 /-- Bind a window or nested child list without changing alignment positions. -/
-partial def bindPartAnchors (parts : Array (Align.Part Pattern)) (bindings : List (String × String)) :
-    Except String (Array (Align.Part Pattern)) :=
+partial def bindPartAnchors (parts : Array (Align.Part PendingPattern)) (bindings : List (String × String)) :
+    Except String (Array (Align.Part ResolvedPattern)) :=
   parts.mapM fun part => do
     match part with
     | .gap => return .gap
@@ -143,32 +146,21 @@ partial def bindPartAnchors (parts : Array (Align.Part Pattern)) (bindings : Lis
     | .floating child => return .floating (← bindAnchors child bindings)
 end
 
-/-- Check the whole pattern before matching. An early mismatch can otherwise
-hide an unresolved guard in a later child. -/
-def checkAnchors (pattern : Pattern) : Except String Unit := do
-  if let some anchor := (bindingAnchors pattern)[0]? then
-    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
-
-/-- Match a pattern already validated by `checkAnchors`. A match returns
-the identifier correspondence that survived alignment. -/
-partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
+/-- Match a resolved tree using the enclosing alignment's remaining work. -/
+partial def matchTreeM (pattern : ResolvedPattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Align.WorkM String (Option Alpha.State) := do
   match pattern, subject with
   | .any expected, _ => return if subject.category == expected then some state else none
   | .literal expected, .literal actual => return if expected == actual then some state else none
   | .containsString expected, _ =>
     return if subject.category == .expression && containsString subject expected then some state else none
-  | .containsBindingPending _ anchor, _ =>
-    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
-  | .listContainsBindingPending anchor _, _ =>
-    throw s!"unresolved AST_CONTAINS_BINDING anchor `{anchor}`"
-  | .containsBinding category anchor binding, _ =>
+  | .containsBinding category ⟨anchor, binding⟩, _ =>
     if subject.category != category || !containsReference subject binding then return none
     return Alpha.reference state anchor binding .alpha
-  | .listContainsBinding anchor binding inner, .node .other _ _ subjects =>
+  | .listContainsBinding ⟨anchor, binding⟩ inner, .node .other _ _ subjects =>
     if !subjects.any (containsReference · binding) then return none
     let some state := Alpha.reference state anchor binding .alpha | return none
-    matchTreeUnchecked inner subject mode state
+    matchTreeM inner subject mode state
   | .stringRegex regex, .literal (.string value) =>
     return if ← liftM (Debundle.SelectorRegex.matchesCompiled regex value) then some state else none
   | .identifier role name, .identifier actual value _ =>
@@ -191,7 +183,7 @@ partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
       | none => state
     else state
     let some result ← Align.alignM "selector nested alignment budget exhausted"
-        (fun child target current => matchTreeUnchecked child target mode current)
+        (fun child target current => matchTreeM child target mode current)
         children subjects state | return none
     let result := if mode == .alpha && frame.isSome then Alpha.pop result.state else result.state
     return some { result with inVar := oldVar }
@@ -199,23 +191,21 @@ partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
 
 def defaultBudget := 100000
 
-/-- Validate the pattern before entering recursive alignment. -/
-def matchTree (pattern : Pattern) (subject : Subject)
+/-- Match a single resolved pattern with its own work budget. -/
+def matchTree (pattern : ResolvedPattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
-  checkAnchors pattern
-  (matchTreeUnchecked pattern subject mode state).run' defaultBudget
+  (matchTreeM pattern subject mode state).run' defaultBudget
 
 /-- Match a fixed contiguous top-level window, keeping free-name and lexical
 correspondence across all statements in the window. -/
-def matchWindow (patterns : Array Pattern) (subjects : Array Subject)
+def matchWindow (patterns : Array ResolvedPattern) (subjects : Array Subject)
     (mode : Alpha.Mode) (initial : Alpha.State) : Except String (Option Alpha.State) :=
   (do
     if patterns.size != subjects.size then return none
     let mut state := initial
     for (pattern, subject) in patterns.zip subjects do
-      liftM (checkAnchors pattern)
       Align.spend "selector window match budget exhausted"
-      let some next ← matchTreeUnchecked pattern subject mode state | return none
+      let some next ← matchTreeM pattern subject mode state | return none
       state := next
     return some state : Align.WorkM String (Option Alpha.State)).run' defaultBudget
 

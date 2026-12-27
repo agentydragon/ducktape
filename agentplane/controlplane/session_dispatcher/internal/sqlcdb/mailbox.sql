@@ -41,15 +41,17 @@ INSERT INTO mailbox_entry (session_id, cursor, kind, provider, source_event_key,
 VALUES (sqlc.arg(session_id), sqlc.arg(cursor), sqlc.arg(kind), sqlc.arg(provider)::text, sqlc.arg(source_event_key)::text,
     sqlc.arg(subscription_ids)::text[], sqlc.arg(payload)::bytea);
 
--- name: MailboxMessageByKey :one
+-- Old keys included the name. Detect ambiguous historical receipts instead of choosing one.
+-- name: MailboxMessageByKey :many
 SELECT * FROM mailbox_entry
-WHERE session_id = sqlc.arg(session_id) AND kind = sqlc.arg(kind) AND sender_identity_name = sqlc.arg(sender_identity_name)::text
-    AND sender_identity_uid = sqlc.arg(sender_identity_uid)::text AND idempotency_key = sqlc.arg(idempotency_key)::text;
+WHERE session_id = sqlc.arg(session_id) AND kind = sqlc.arg(kind)
+    AND sender_identity_uid = sqlc.arg(sender_identity_uid)::text AND idempotency_key = sqlc.arg(idempotency_key)::text
+LIMIT 2;
 
 -- name: CountPendingSenderMessages :one
 SELECT count(*) FROM mailbox_entry
 WHERE session_id = sqlc.arg(session_id) AND kind = sqlc.arg(kind) AND cursor > sqlc.arg(acknowledged)
-    AND sender_identity_name = sqlc.arg(sender_identity_name)::text AND sender_identity_uid = sqlc.arg(sender_identity_uid)::text;
+    AND sender_identity_uid = sqlc.arg(sender_identity_uid)::text;
 
 -- name: InsertMailboxMessage :exec
 INSERT INTO mailbox_entry (session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid,

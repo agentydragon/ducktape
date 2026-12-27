@@ -203,8 +203,10 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	service := &dispatcher.Service{
 		Host: host, History: history,
 		Store: queueStore, DispatcherServices: sets.New(s.GetDispatcherServiceCallers()...),
-		Environments: catalog,
-		SessionRules: sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
+		Environments:            catalog,
+		LookupSenderIdentity:    identities.LookupUID,
+		LookupSenderEnvironment: catalog.LookupEnvironmentName,
+		SessionRules:            sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.dispatcherWatchLease,
 		SubscriptionLimits: s.GetSubscriptionLimits(),
 		MailboxLimits: store.MailboxLimits{
