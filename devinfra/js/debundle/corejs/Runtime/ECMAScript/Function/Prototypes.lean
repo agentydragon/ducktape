@@ -31,32 +31,32 @@ def Func.intrinsicProto (f : Func) : Addr :=
 
 def functionPrototype : Obj :=
   { proto := some objectProto, code := some (.host Function.prototypeHandle),
-    props := nativeFunctionProperties "" 0 ++ SpecRealm.properties (toString Function.prototypeHandle) }
+    props := nativeFunctionProperties "" 0 ++ SpecRealm.propertiesFixed .«%Function.prototype%» }
 
 def functionToStringObject : Obj :=
   { proto := some functionProto, code := some (.host IntrinsicName.functionPrototypeToString),
     props := nativeFunctionProperties "toString" 0 }
 
 def asyncFunctionPrototype : Obj :=
-  { proto := some functionProto, props := SpecRealm.properties "%AsyncFunction.prototype%" }
+  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%AsyncFunction.prototype%» }
 
 def iteratorPrototype : Obj :=
-  { proto := some objectProto, props := SpecRealm.properties "%Iterator.prototype%" }
+  { proto := some objectProto, props := SpecRealm.propertiesFixed .«%Iterator.prototype%» }
 
 def generatorPrototype : Obj :=
-  { proto := some iteratorProto, props := SpecRealm.properties "%GeneratorFunction.prototype.prototype%" }
+  { proto := some iteratorProto, props := SpecRealm.propertiesFixed .«%GeneratorFunction.prototype.prototype%» }
 
 def generatorFunctionPrototype : Obj :=
-  { proto := some functionProto, props := SpecRealm.properties "%GeneratorFunction.prototype%" }
+  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%GeneratorFunction.prototype%» }
 
 def asyncIteratorPrototype : Obj :=
-  { proto := some objectProto, props := SpecRealm.properties "%AsyncIteratorPrototype%" }
+  { proto := some objectProto, props := SpecRealm.propertiesFixed .«%AsyncIteratorPrototype%» }
 
 def asyncGeneratorPrototype : Obj :=
-  { proto := some asyncIteratorProto, props := SpecRealm.properties "%AsyncGeneratorFunction.prototype.prototype%" }
+  { proto := some asyncIteratorProto, props := SpecRealm.propertiesFixed .«%AsyncGeneratorFunction.prototype.prototype%» }
 
 def asyncGeneratorFunctionPrototype : Obj :=
-  { proto := some functionProto, props := SpecRealm.properties "%AsyncGeneratorFunction.prototype%" }
+  { proto := some functionProto, props := SpecRealm.propertiesFixed .«%AsyncGeneratorFunction.prototype%» }
 
 end CoreJS
 

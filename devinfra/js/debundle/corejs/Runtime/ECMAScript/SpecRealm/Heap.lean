@@ -68,6 +68,19 @@ def addrPathChecked (path : String) : Except String Addr := do
     | throw s!"intrinsic path {handle} has no initial heap address"
   return address
 
+/-- Find a generated spec row without panicking on a missing intrinsic. -/
+def objectRowChecked (id : Id) : Except String Object := do
+  match objects.find? (·.id == id) with
+  | some row => return row
+  | none => throw s!"no spec object {id}"
+
+/-- Resolve a computed intrinsic path to its generated row. -/
+def objectRowPathChecked (path : String) : Except String Object := do
+  let handle := "%" ++ path ++ "%"
+  let some id := IntrinsicId.ofHandle? handle
+    | throw s!"unknown intrinsic path {handle} in the generated catalog"
+  objectRowChecked id.handle
+
 /-- Primitive strings inherit from this realm slot even if the global String
 binding changes. Make region zero explicit for the reachability frame.
 `HeapMap.stringPrototype_addr` checks the link to the generated address. -/
@@ -144,24 +157,63 @@ def Object.toObj (o : Object) : Obj :=
   | .number bits => { base with kind := .primitiveWrapper (.num (Float.ofBits bits)) }
   | .array | .immutablePrototype => panic! s!"{o.id} needs its hand-written object (`aliases`)"
 
+/-- Resolve the own-property descriptors stored in a generated row. -/
+def Object.propertiesToEntries (row : Object) : List (PropertyKey × CoreJS.Property) :=
+  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host (.intrinsic (.ofHandle id))
+  row.properties.map fun
+    | .data key (.intrinsic f) w e c => (key.toPropertyKey, .data (ref f) w e c)
+    | .accessor key get set e c => (key.toPropertyKey, .accessor (get.elim .undef ref) (set.elim .undef ref) e c)
+    | other => other.toEntry
+
 /-- Materialize an aliased object from its spec row. Its address is still the
 reserved alias address, and references in the row resolve through `addr`. -/
+def materializeRowChecked (row : Object) : Except String Obj := do
+  match row.kind with
+  | .array | .immutablePrototype => throw s!"spec object {row.id} needs its hand-written object (`aliases`)"
+  | _ => return row.toObj
+
+def materializeChecked (id : Id) : Except String Obj := do
+  materializeRowChecked (← objectRowChecked id)
+
+/-- Materialize a computed intrinsic path when it is present in the generated catalog. -/
+def materializePathChecked (path : String) : Except String Obj := do
+  materializeRowChecked (← objectRowPathChecked path)
+
+/-- Materialize a closed generated intrinsic ID. -/
+def materializeFixed (id : IntrinsicId) : Obj :=
+  match materializeChecked id.handle with
+  | .ok object => object
+  | .error message => panic! message
+
+/-- Compatibility entry point for callers that still hold a generated handle. -/
 def materialize (id : Id) : Obj :=
-  match objects.find? (·.id == id) with
-  | some row => row.toObj
-  | none => panic! s!"no spec object {id}"
+  match materializeChecked id with
+  | .ok object => object
+  | .error message => panic! message
 
 /-- The own properties in the row of an aliased object, for its hand-written object. An intrinsic that has a
 hand-written object too is a reference to it. Any other function or constructor is its opaque host identity, which
 calls dispatch on. -/
+def propertiesChecked (id : Id) : Except String (List (PropertyKey × CoreJS.Property)) := do
+  let row ← objectRowChecked id
+  return row.propertiesToEntries
+
+/-- Resolve own properties for a computed intrinsic path with an explicit error on a missing row. -/
+def propertiesPathChecked (path : String) : Except String (List (PropertyKey × CoreJS.Property)) := do
+  let row ← objectRowPathChecked path
+  return row.propertiesToEntries
+
+/-- Resolve own properties for a closed generated intrinsic ID. -/
+def propertiesFixed (id : IntrinsicId) : List (PropertyKey × CoreJS.Property) :=
+  match propertiesChecked id.handle with
+  | .ok props => props
+  | .error message => panic! message
+
+/-- Compatibility entry point for callers that still hold a generated handle. -/
 def properties (id : Id) : List (PropertyKey × CoreJS.Property) :=
-  let ref := fun id => match aliases.lookup id with | some a => Val.obj a | none => .host (.intrinsic (.ofHandle id))
-  match objects.find? (·.id == id) with
-  | none => panic! s!"no spec object {id}"
-  | some row => row.properties.map fun
-    | .data key (.intrinsic f) w e c => (key.toPropertyKey, .data (ref f) w e c)
-    | .accessor key get set e c => (key.toPropertyKey, .accessor (get.elim .undef ref) (set.elim .undef ref) e c)
-    | other => other.toEntry
+  match propertiesChecked id with
+  | .ok props => props
+  | .error message => panic! message
 
 /-- The string keys in the row of `id`. -/
 def memberNames (id : Id) : List String :=

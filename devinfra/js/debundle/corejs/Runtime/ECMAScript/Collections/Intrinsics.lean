@@ -27,6 +27,13 @@ def identity : CollectionKind → HostIdentity
   | .weakMap => .intrinsic .«%WeakMap%»
   | .weakSet => .intrinsic .«%WeakSet%»
 
+/-- Closed generated ID for each collection prototype row. -/
+def prototypeIntrinsicId : CollectionKind → IntrinsicId
+  | .map => .«%Map.prototype%»
+  | .set => .«%Set.prototype%»
+  | .weakMap => .«%WeakMap.prototype%»
+  | .weakSet => .«%WeakSet.prototype%»
+
 /-- Decode the constructor handle returned by a host observation. -/
 def ofHostHandle? (handle : HostIdentity) : Option CollectionKind :=
   all.find? (·.identity == handle)
@@ -38,11 +45,11 @@ end CollectionKind
 
 /-- An intrinsic collection prototype (ECMA-262 § 24.1.3, 24.2.4, 24.3.3, 24.4.3). -/
 def collectionPrototype (k : CollectionKind) : Obj :=
-  { proto := some objectProto, props := SpecRealm.properties (IntrinsicIdentity.pathHandle s!"{k.global}.prototype") }
+  { proto := some objectProto, props := SpecRealm.propertiesFixed k.prototypeIntrinsicId }
 
 def mapIteratorPrototype : Obj :=
   { proto := some iteratorProto,
-    props := SpecRealm.properties "%MapIteratorPrototype%" }
+    props := SpecRealm.propertiesFixed .«%MapIteratorPrototype%» }
 
 end CoreJS
 
