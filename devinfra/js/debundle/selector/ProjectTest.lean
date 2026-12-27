@@ -45,6 +45,40 @@ private partial def hasReference (subject : Subject) (name : String) : Bool :=
   | _ => false
 
 def main : IO Unit := do
+  check (Selector.Project.holeKind? "STMT_LIST_rows" == some .stmtList)
+    "STMT_LIST suffix was classified as STMT instead of STMT_LIST"
+  check (Selector.Project.holeKind? "STMT_rows" == some .stmt)
+    "suffixed STMT hole was not recognized"
+  let some _ ← projectMatch "const selected = EXPR_value;" "const selected = 1;" |
+    throw (IO.userError "suffixed EXPR hole did not match")
+  let some _ ← projectMatch "function selected() { STMT_LIST_rows; }" "function target() { log(); return 1; }" |
+    throw (IO.userError "suffixed STMT_LIST hole did not match a statement run")
+  for (pattern, target) in [
+      ("const selected = fn(ARGS_calls);", "const target = fn(a, b);"),
+      ("const selected = [head, ARRAY_ELEMENTS_tail];", "const target = [a, b, c];"),
+      ("let first = 1, DECLARATORS_tail;", "let a = 1, b = 2;"),
+      ("const selected = (head, SEQ_EXPRS_tail);", "const target = (a, b, c);"),
+      ("switch (x) { case CASE_REST_tail: }", "switch (x) { case 0: break; case 1: break; }"),
+      ("function selected() { STMT_tail; }", "function target() { log(); }")] do
+    let some _ ← projectMatch pattern target |
+      throw (IO.userError s!"allowed selector hole did not match: {pattern}")
+  for hole in ["STMT_LIST", "ARRAY_ELEMENTS", "CASE_REST", "DECLARATORS", "SEQ_EXPRS", "ARGS", "STMT"] do
+    let invalid ← parseProgram s!"const selected = {hole}_suffix;"
+    check (failed (Selector.Project.pattern (← firstTop invalid)))
+      s!"{hole} was accepted in an expression position"
+  let invalidExpr ← parseProgram "const selected = STMT_LIST_suffix;"
+  let exprError ← match Selector.Project.pattern (← firstTop invalidExpr) with
+    | .error message => pure message
+    | .ok _ => throw (IO.userError "STMT_LIST suffix was accepted in an expression position")
+  check (exprError == "selector hole STMT_LIST is not supported in expression position")
+    s!"expression hole diagnostic lost its canonical keyword: {exprError}"
+  let invalidList ← parseProgram "const selected = fn(ARRAY_ELEMENTS_tail);"
+  let listError ← match Selector.Project.pattern (← firstTop invalidList) with
+    | .error message => pure message
+    | .ok _ => throw (IO.userError "ARRAY_ELEMENTS suffix was accepted in an argument list")
+  check (listError == "selector hole ARRAY_ELEMENTS is invalid in this list")
+    s!"list hole diagnostic lost its canonical keyword: {listError}"
+
   for (pattern, target) in [
       ("obj?.open();", "obj.open?.();"),
       ("class C { static get size() {} }", "class C { get size() {} }"),
