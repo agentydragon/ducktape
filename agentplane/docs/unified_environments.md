@@ -5,11 +5,9 @@ Give an agent that needs a shell and a human launching a coding agent the same c
 inventory, Runtime, command API and stop protocol. A caller may spend the entire lifetime of an
 Environment running commands without opening a Session. Another may open a Session there later.
 
-The choice with the largest operational consequence is **where durable state lives**. The caller
-creates or selects each retained Volume before requesting compute. An Environment without Volumes
-is cheap to dispose of, but replacing its Pod loses every local file. Show that fact before creation
-and before stopping it. Deleting compute never asks the storage provider to destroy an independent
-Volume.
+**Every new Environment requires a Workspace Volume UID.** Create or select the
+Workspace before requesting a Pod or KubeVirt VM, even for a single command.
+Native Sessions also need a HarnessStore. Both Volumes outlive the Environment.
 
 This develops the [Action box replacement direction](../action_service/docs/adr_action_sandboxes.md#replacement-direction)
 and [command authority decision](../plans/service_and_storage_boundaries.md#who-can-run-commands-in-an-environment).
@@ -48,8 +46,8 @@ Use a separate v2 service. Its CreateEnvironment **always requires a fully resol
 The handler has no template client, template field, defaults path or Volume provisioning path.
 The legacy v1 service remains separate until its clients drain. Never retry a v2 call against v1.
 An old server returns UNIMPLEMENTED. The following compilable subset keeps shared field numbers
-for readability. Validate presence even for false flags, require exactly one alternative per
-storage slot and reject empty UIDs. Require explicit compute budgets, backend, digest, idle
+for readability. Validate presence even for false flags, require a Workspace UID and
+exactly one native storage choice, and reject empty UIDs. Require explicit compute budgets, backend, digest, idle
 duration (zero disables idle suspend) and at least one capability. Empty harness and inbox
 lists mean none. Reject unspecified or unknown enum values.
 
@@ -102,7 +100,6 @@ message Compute {
   string image = 2;                  // repository@sha256:digest
   uint32 cpu_millis = 3;
   uint64 memory_bytes = 4;
-  uint64 temporary_disk_bytes = 5;
   repeated string native_harnesses = 6;  // subset of the reviewed image's capabilities
   optional bool executor = 7;
 }
@@ -112,12 +109,8 @@ message CreateEnvironmentRequest {
   optional bool wake_on_send = 10;
   repeated string inbox_tags = 12;
   string acting_identity_uid = 17;
-  message EphemeralWorkspace {}
   message NoHarnessStore {}
-  oneof workspace {
-    string workspace_volume_uid = 18;
-    EphemeralWorkspace ephemeral_workspace = 23;
-  }
+  string workspace_volume_uid = 18;
   oneof native_storage {
     string harness_store_uid = 19;
     NoHarnessStore no_harness_store = 24;
@@ -135,10 +128,7 @@ message EnvironmentDescriptor {
   string uid = 34;
   string name = 35;                  // legacy discovery
   Compute compute = 36;
-  oneof workspace {
-    string workspace_volume_uid = 37;
-    CreateEnvironmentRequest.EphemeralWorkspace ephemeral_workspace = 41;
-  }
+  string workspace_volume_uid = 37;
   oneof native_storage {
     string harness_store_uid = 42;
     CreateEnvironmentRequest.NoHarnessStore no_harness_store = 43;
@@ -199,7 +189,7 @@ inventories. Filter before paging. A watch opens with upserts and `caught_up`, t
 removes entries by UID. Rebuild the set on reconnect. A single-resource watch can coalesce changes.
 A removal may mean loss of access. It cannot establish that storage is free.
 
-Return the accepted compute, optional display label, both storage choices and any attached Volume UIDs, existing idle policy, desired running state, observed phase and readiness
+Return the accepted compute, optional display label, Workspace UID and native storage choice, existing idle policy, desired running state, observed phase and readiness
 reason. Distinguish supported operations from live readiness and caller eligibility. For example,
 a VM can support Codex while it is starting, and a Ready Runtime can lack a healthy Executor.
 Define a closed operation vocabulary such as `exec`, `host_codex`, `host_claude` and
@@ -271,7 +261,7 @@ Reuse the [launch delivery mechanisms](../controlplane/environments/internal/con
 Mount a per-start read-only ConfigMap for the Pod Runtime. Deliver the same file on the VM
 guest's config disk identified by serial. A command-only Pod uses the Pod path with an explicit
 configuration that needs neither Session storage nor providers. Keep volatile supervisor state
-on scratch. Project private keys and rotating secrets separately. Allowlist inherited variables
+private to the Runtime. Project private keys and rotating secrets separately. Allowlist inherited variables
 and credential placeholders. A launch record in environment variables would leak into children
 and lose typed presence checks. Session choices still arrive at Session creation.
 
@@ -323,7 +313,7 @@ A repository grant for building tools cannot replace Runtime, a sidecar or the V
 Build on [independent Volumes](../controlplane/environments/internal/service/SPEC.md#independent-volumes).
 The v2 handler never consults the legacy defaults flag.
 
-1. For each retained slot, submit `CreateVolume` with a fresh retry key, purpose, layout, class,
+1. For each new Volume, submit `CreateVolume` with a fresh retry key, purpose, layout, class,
    byte count and intended data Identity. Persist the key before sending. The server assigns the Volume UID. Admission charges
    pending and retained bytes against quota. Record provisioning intent before creating the
    PVC. Return the durable Volume UID without waiting for the PVC UID.
@@ -333,8 +323,10 @@ The v2 handler never consults the legacy defaults flag.
    need not watch Volumes or wait for Kubernetes. Accept provisioning Volumes, reject
    failed or deleting ones and check the
    [attachment matrix](../controlplane/environments/docs/sandbox_storage.md#roles-layouts-and-attachments).
-   HarnessStore uses a directory tree at `/state`. Pod workspaces use a directory tree.
-   A VM disk workspace needs a supported disk layout and guest.
+   Require a Workspace UID even if no harness is requested. A Pod mounts a directory
+   tree. The current KubeVirt guest expects a disk layout. Reject incompatible layouts
+   before launch. Both expose the Workspace at `/state/workspaces`. A HarnessStore,
+   when requested, uses a directory tree at `/state`.
 3. In one Environments transaction insert the create receipt and record, charge compute
    quota and [reserve](../controlplane/environments/internal/recordstore/volumes.go) the
    requested Volume UIDs exclusively. Unlike v1, v2 reserves the Volume records even
@@ -354,15 +346,13 @@ The v2 handler never consults the legacy defaults flag.
    Repair the dependency or explicitly stop and delete the Environment. Report unused
    Volumes after partial creation. Never compensate by automatically deleting their data.
 
-`compute.temporary_disk_bytes` limits storage by location. With an 8 GiB limit,
-`/tmp` and an `ephemeral_workspace = {}` share 8 GiB and lose their contents on
-suspension. Choose `workspace_volume_uid = W` instead and build outputs written to
-a 20 GiB W use its capacity and survive suspension. Files in `/tmp` still count
-against the 8 GiB limit.
+The Workspace Volume spec sets its capacity and storage class. Files under
+`/state/workspaces` survive suspension and deletion of compute. Other writable
+paths such as `/tmp` depend on the backend and image. The API promises no portable
+capacity or persistence for those paths and never substitutes them for a Workspace.
 
-Selecting no HarnessStore means no native Session persistence,
-journal or seal. Require a HarnessStore for requested native harnesses. Preserve the option
-of a retained Workspace alone for builds. Keep attachments immutable for the first release.
+Use `no_harness_store = {}` for a command host with only a Workspace. Require a
+HarnessStore for native harnesses. Keep attachments immutable for the first release.
 There is no Runtime PVC, Firecracker backend or [run-once launch script](adr_environment_bootstrap.md).
 
 ### Authority and approval
@@ -505,12 +495,11 @@ requesting another change.
    Loss of observation cannot prove an empty host. Keep the store reserved and show the
    blocker while History or the runner is unavailable. A Runtime that provably never
    supported durable Sessions needs only the process fence. It can stop with History down.
-4. **Suspended.** Release compute and revoke the old credential. Keep both reservations,
-   settings and UID. Scratch, processes and handles are gone. Resume uses the existing
+4. **Suspended.** Release compute and revoke the old credential. Keep the Volume reservations,
+   settings and UID. Processes and handles are gone. Resume uses the existing
    `resume_token` and wake generation. On `STATE_CHANGED`, refresh and decide again.
    Explicit resume and Dispatcher-only `WakeEnvironment` remain separate. A shell call
-   never wakes a stopped target. For a scratch-only Environment prefer disposal unless
-   the caller wants the address and configuration to survive.
+   never wakes a stopped target.
 5. **Deleting.** Require reported suspension as [today](../controlplane/environments/internal/service/SPEC.md#caller-and-object-authorization).
    A dispose workflow requests stop, waits and sends `DeleteEnvironment` with a fresh token.
    Serialize against resume and placement, reject new admissions and finish any outstanding
@@ -535,7 +524,7 @@ fields for the same choices. Only authentication and the need for an Action Deci
 ### An agent starts a coding Session
 
 1. Agent X selects an authorized acting Identity X. It asks for a Pod with a reviewed
-   digest, 2 CPUs, 8 GiB memory, a temporary disk limit, Executor and Codex. It records launch
+   digest, 2 CPUs, 8 GiB memory, Executor and Codex. It records launch
    key K and calls `CreateVolume` for a 20 GiB directory Workspace W and a 4 GiB directory
    HarnessStore H, each with an explicit supported class. If H is refused, report W and
    retry only the missing step after correction.
@@ -555,21 +544,20 @@ workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs
 
 ### An agent needs a shell
 
-1. An external MCP agent acting as X submits an Action for the same create with a fresh
-   key, Executor enabled, a reviewed tool image, no native harnesses,
-   `ephemeral_workspace = {}` and `no_harness_store = {}`.
-   It sees the resource cost and ephemeral workspace warning. Auto-approval or an operator Decision
-   releases the exact request. Save E and wait for `exec`.
-2. Start C on E with the observed execution revision, `argv=["bash","-lc","make test"]`, a directory
-   supplied by the selected image such as `file:///work`, 120 seconds and 64 KiB per stream. Read C
-   to exit. If the MCP wait expires, retrieve the Action result. Reconnect using C and
-   the output cursor. Never repeat the build to recover its output.
-3. Request authorized disposal. No Session, journal, Volume, History connection or human
-   script review was needed. If the agent instead wants a Session, evaluate placement
-   against current capabilities. A compatible central executor can be used immediately.
-   A host with Codex and H could admit a native Session even if every prior operation was
-   a command. For this ephemeral workspace, copy out needed files before stopping and request
-   a host with durable storage. The blocker is a missing capability, never creation origin.
+1. An external MCP agent acting as X selects a Workspace W containing a checkout.
+   For a new checkout, first call `CreateVolume` with an explicit class, layout,
+   capacity and data Identity, then populate the Workspace after launch.
+2. Submit an Action for `CreateEnvironment` with a fresh key, acting Identity X,
+   Pod compute, a reviewed tool image, resource limits, Executor enabled, no native
+   harnesses, `workspace_volume_uid = W` and `no_harness_store = {}`. Auto-approval
+   or an operator Decision releases the exact request. Save E and wait for `exec`.
+3. Start C on E with the observed execution revision, `argv=["bash","-lc","make test"]`,
+   cwd `file:///state/workspaces/project`, 120 seconds and 64 KiB per stream.
+   Read C to exit. If the MCP wait expires, retrieve the Action result. Reconnect
+   using C and the output cursor. Never repeat the build to recover its output.
+4. Suspend and delete E to release W. The checkout and build outputs on W remain
+   available. To start a native coding Session later, create a compatible Environment
+   with W and a HarnessStore. No Session or History connection was needed for the build.
 
 ### A human uses the App
 
@@ -583,8 +571,8 @@ workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs
    status from backend inventories. A conflict on W leaves H available for review.
    Never undo an uncertain create by deleting the Identity or its storage.
 3. The UI can show a ready Environment without a Session. “Start Session” calls Dispatcher
-   with the chosen placement and model. “Delete” previews affected Sessions, ephemeral
-   loss and retained W and H, then follows stop and deletion. Volume deletion has a
+   with the chosen placement and model. “Delete” previews affected Sessions, the retained
+   Workspace and any HarnessStore, then follows stop and deletion. Volume deletion has a
    separate confirmation and authorization check.
 
 TODO: Review verbose RPC names across Agentplane. For example, consider
@@ -611,7 +599,7 @@ Inventory real readers, stored data and in-flight work before each removal. Pres
    delivery per supported image only after readers agree. Keep support for still-live
    credentials in the new verifiers. Never reinterpret existing certificates.
 3. **Enable explicit compute and storage.** Test existing two-Volume hosts, Workspace-only
-   builds and zero-Volume Pods. Relax the [Runtime configuration](../env/config.proto)
+   builds and rejection of absent Workspace UIDs on both backends. Relax the [Runtime configuration](../env/config.proto)
    dependency on Codex and state for standalone execution. Split
    [Session store initialization](../env/runtime/internal/coordinator/runtime.go) from
    process supervision. Exercise delayed binding, stolen claim names, suspend under load,
@@ -649,8 +637,11 @@ them. Never recreate storage or replay a command to simulate rollback.
   makes orphaned storage recoverable by UID. Immutable reservations avoid a live writer
   handoff. Revisit offline attachment if retaining the same address through an upgrade
   becomes important.
+- **Environment-owned Workspace.** Defer automatic deletion. A future design would
+  need explicit ownership, behavior on failed creation and protection against deleting
+  a Volume that has since been reused. Today only `DeleteVolume` destroys a Workspace.
 - **Open for review.** Decide initial image publication rules, numeric quotas and output
-  retention, whether stopped scratch configurations expire, and which interactive Executor
+  retention and which interactive Executor
   operations merit first-class Actions. Compare explicit per-UID disposal grants with
   broader self-bound disposal after measuring how often agents leave compute behind.
   Keep automatic deletion of user storage out of either choice.
