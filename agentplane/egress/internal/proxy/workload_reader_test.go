@@ -68,7 +68,7 @@ func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
 	if _, err := policyFixture.Policy().ResolveWorkloadCredential(t.Context(), &policypb.ResolveWorkloadCredentialRequest{Uri: l.workload.URI}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted service lookup = %v, want PermissionDenied", err)
 	}
-	records, err := policyservice.Records(policypb.NewPolicyServiceClient(connection), namespaces)
+	records, err := policyservice.RecordsWithLabels(policypb.NewPolicyServiceClient(connection), namespaces, policyFixture.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
 	probe(http.StatusNoContent)
 	decisions := l.records.all()
 	last := decisions[len(decisions)-1]
-	if last.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) || valueOf(last.SourcePodUID) != l.workload.Principal.PodUID {
+	if last.Subject != (decision.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}) || last.SourcePodUID != nil {
 		t.Fatalf("PolicyService admission lost workload provenance: %+v", last)
 	}
 

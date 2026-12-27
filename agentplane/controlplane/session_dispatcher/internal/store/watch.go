@@ -88,7 +88,7 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 		if filter.GetEnvironmentUid() != "" {
 			environmentRows, err := q.DispatchChangesForEnvironment(ctx, sqlcdb.DispatchChangesForEnvironmentParams{
 				After: after, Through: through, EnvironmentUID: filter.GetEnvironmentUid(), CommandIds: filter.GetCommandIds(),
-				Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+				Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 			})
 			if err != nil {
 				return err
@@ -99,7 +99,7 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 		} else {
 			sessionRows, err := q.DispatchChangesForSession(ctx, sqlcdb.DispatchChangesForSessionParams{
 				After: after, Through: through, SessionID: filter.GetSessionId(), CommandIds: filter.GetCommandIds(),
-				Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+				Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 			})
 			if err != nil {
 				return err

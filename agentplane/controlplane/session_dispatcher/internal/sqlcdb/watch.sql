@@ -21,8 +21,7 @@ FROM dispatch d JOIN session o ON o.session_id = d.session_id
 WHERE d.version > sqlc.arg(after)::bigint AND d.version <= sqlc.arg(through)::bigint
     AND d.session_id = sqlc.arg(session_id)::text
     AND (COALESCE(cardinality(sqlc.arg(command_ids)::text[]), 0) = 0 OR d.command_id = ANY(sqlc.arg(command_ids)::text[]))
-    AND (sqlc.arg(privileged)::bool OR (o.execution_identity_name, o.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+    AND (sqlc.arg(privileged)::bool OR o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ORDER BY d.version;
 
 -- name: DispatchChangesForEnvironment :many
@@ -35,6 +34,5 @@ FROM dispatch d JOIN session o ON o.session_id = d.session_id
 WHERE d.version > sqlc.arg(after)::bigint AND d.version <= sqlc.arg(through)::bigint
     AND COALESCE(d.receipt_uid, o.sandbox_uid) = sqlc.arg(environment_uid)::uuid
     AND (COALESCE(cardinality(sqlc.arg(command_ids)::text[]), 0) = 0 OR d.command_id = ANY(sqlc.arg(command_ids)::text[]))
-    AND (sqlc.arg(privileged)::bool OR (o.execution_identity_name, o.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+    AND (sqlc.arg(privileged)::bool OR o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ORDER BY d.version;

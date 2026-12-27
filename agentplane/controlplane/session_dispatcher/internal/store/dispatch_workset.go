@@ -33,7 +33,7 @@ func (s *Store) ReadDispatchWorkset(ctx context.Context, sessionID string, calle
 			return err
 		}
 		rows, err := q.DispatchWorkset(ctx, sqlcdb.DispatchWorksetParams{
-			SessionID: sessionID, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+			SessionID: sessionID, Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 			ActiveLimit: maxActiveWorkset + 1, RecentLimit: maxRecentWorkset + 1,
 		})
 		if err != nil {

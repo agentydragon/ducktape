@@ -84,6 +84,17 @@ func (c *testIdentities) GetIdentityUID(_ context.Context, name string) (string,
 	return "", false, nil
 }
 
+func (c *testIdentities) GetIdentityName(_ context.Context, uid string) (string, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, identity := range c.identities {
+		if identity.UID == uid {
+			return identity.Name, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // label makes the supplied Identity incarnations live.
 func (c *testIdentities) label(identities ...workloadauth.Identity) {
 	c.mu.Lock()

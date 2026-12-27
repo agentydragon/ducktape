@@ -47,7 +47,6 @@ func TestCreateSessionRejectsAnIdentityTheEnvironmentDoesNotRunAs(t *testing.T) 
 	ctx := admitted(t)
 	service, queueStore, environment, runsAs := createSessionIdentityFixture(t)
 	for name, identity := range map[string]*identitypb.Identity{
-		"different name":           {Name: "another-identity", Uid: runsAs.GetUid()},
 		"same name, different UID": {Name: runsAs.GetName(), Uid: uuid.NewString()},
 		"different name and UID":   {Name: "another-identity", Uid: uuid.NewString()},
 	} {
@@ -71,12 +70,13 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 	if err != nil || !proto.Equal(first.GetSession().GetIdentity(), runsAs) {
 		t.Fatalf("CreateSession = %v, %v; want a Session executing as %v", first, err, runsAs)
 	}
-	again, err := service.CreateSession(ctx, proto.CloneOf(request))
+	retryWithLabel := proto.CloneOf(request)
+	retryWithLabel.Identity.Name = "stale-label"
+	again, err := service.CreateSession(ctx, retryWithLabel)
 	if err != nil || !proto.Equal(first, again) {
-		t.Fatalf("retry naming the same Identity = %v, %v; want the same Session %v", again, err, first)
+		t.Fatalf("retry with a stale label and the same Identity UID = %v, %v; want the same Session %v", again, err, first)
 	}
 	for name, identity := range map[string]*identitypb.Identity{
-		"different name":           {Name: "another-identity", Uid: runsAs.GetUid()},
 		"same name, different UID": {Name: runsAs.GetName(), Uid: uuid.NewString()},
 	} {
 		retry := proto.CloneOf(request)

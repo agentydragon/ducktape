@@ -36,8 +36,8 @@ func ValidateActionActor(principal *action_servicepb.Principal) error {
 			return fmt.Errorf("invalid caller actor: %w: %v", errInvalidActionActor, err)
 		}
 	case *action_servicepb.Principal_CallerIdentity:
-		if principal.CallerUid != nil || identity.CallerIdentity.GetName() == "" || identity.CallerIdentity.GetUid() == "" {
-			return fmt.Errorf("%w: an Identity actor needs name and UID and no ServiceAccount UID", errInvalidActionActor)
+		if principal.CallerUid != nil || identity.CallerIdentity.GetUid() == "" {
+			return fmt.Errorf("%w: an Identity actor needs a UID and no ServiceAccount UID", errInvalidActionActor)
 		}
 	case *action_servicepb.Principal_Operator:
 		if identity.Operator == nil || identity.Operator.GetIssuer() == "" || identity.Operator.GetSubject() == "" {

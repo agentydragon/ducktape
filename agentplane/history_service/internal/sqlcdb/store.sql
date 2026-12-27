@@ -88,21 +88,18 @@ SELECT id, recorded_position FROM session_history WHERE recorded_position > $1 O
 WITH owned AS (
     SELECT h.id, row_number() OVER (ORDER BY h.recorded_position)::bigint AS recorded_position
     FROM session_history h WHERE
-    (h.execution_identity_name, h.execution_identity_uid) IN
-    (SELECT unnest(sqlc.arg(names)::text[]), unnest(sqlc.arg(uids)::text[]))
+    h.execution_identity_uid = ANY(sqlc.arg(uids)::text[])
 )
 SELECT owned.id, owned.recorded_position FROM owned WHERE owned.recorded_position > sqlc.arg(after_position)::bigint
 ORDER BY owned.recorded_position LIMIT sqlc.arg(page_size)::int;
 
 -- name: VisibleFeed :one
 SELECT h.last_cursor,h.feed_state FROM session_history h WHERE h.id = sqlc.arg(id) AND (sqlc.arg(unrestricted)::boolean OR
-    (h.execution_identity_name, h.execution_identity_uid) IN
-    (SELECT unnest(sqlc.arg(names)::text[]), unnest(sqlc.arg(uids)::text[])));
+    h.execution_identity_uid = ANY(sqlc.arg(uids)::text[]));
 
 -- name: VisibleCursor :one
 SELECT h.last_cursor FROM session_history h WHERE h.id = sqlc.arg(id) AND (sqlc.arg(unrestricted)::boolean OR
-    (h.execution_identity_name, h.execution_identity_uid) IN
-    (SELECT unnest(sqlc.arg(names)::text[]), unnest(sqlc.arg(uids)::text[])));
+    h.execution_identity_uid = ANY(sqlc.arg(uids)::text[]));
 
 -- name: RemovedRanges :many
 SELECT first_cursor, last_cursor FROM session_event_removed_range WHERE session_event_removed_range.session_id = sqlc.arg(id) AND session_event_removed_range.first_cursor <= sqlc.arg(through_cursor) AND session_event_removed_range.last_cursor > sqlc.arg(after_cursor) ORDER BY first_cursor;
@@ -121,8 +118,7 @@ WHERE (h.environment_name = sqlc.narg(exact_name)::text
     OR h.environment_uid = sqlc.narg(exact_uid)::text)
 AND (sqlc.narg(after_id)::uuid IS NULL OR h.id > sqlc.narg(after_id)::uuid)
 AND (sqlc.arg(unrestricted)::boolean OR
-    (h.execution_identity_name, h.execution_identity_uid) IN
-    (SELECT unnest(sqlc.arg(names)::text[]), unnest(sqlc.arg(uids)::text[]))) ORDER BY h.id LIMIT sqlc.arg(page_size)::int;
+    h.execution_identity_uid = ANY(sqlc.arg(uids)::text[])) ORDER BY h.id LIMIT sqlc.arg(page_size)::int;
 
 -- name: SessionSummaries :many
 SELECT h.id, h.last_cursor, h.environment_name, h.environment_uid,
@@ -132,5 +128,4 @@ SELECT h.id, h.last_cursor, h.environment_name, h.environment_uid,
         LEFT JOIN thread_history_summary s ON s.thread_id = h.id
         LEFT JOIN thread_checkpoint c ON c.thread_id = h.id
         WHERE h.id = ANY(sqlc.arg(session_ids)::uuid[]) AND (sqlc.arg(unrestricted)::boolean OR
-    (h.execution_identity_name, h.execution_identity_uid) IN
-    (SELECT unnest(sqlc.arg(names)::text[]), unnest(sqlc.arg(uids)::text[]))) ORDER BY h.id;
+    h.execution_identity_uid = ANY(sqlc.arg(uids)::text[])) ORDER BY h.id;

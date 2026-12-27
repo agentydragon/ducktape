@@ -381,13 +381,15 @@ func TestTwoWorkloadsShareBackendKeyAndKeepVerifiedMetadataDistinct(t *testing.T
 		t.Fatal(err)
 	}
 	wantFirst := map[string]string{
-		"agentplane.identity":     caller.Subject.Identity.Name,
-		"agentplane.identity_uid": caller.Subject.Identity.UID,
-		"agentplane.pod_name":     caller.Subject.PodName,
-		"agentplane.pod_uid":      caller.Subject.PodUID,
+		"agentplane.identity":        caller.Subject.Identity.Name,
+		"agentplane.identity_uid":    caller.Subject.Identity.UID,
+		"agentplane.environment_uid": string(caller.Environment.UID),
+		"agentplane.pod_name":        caller.Subject.PodName,
+		"agentplane.pod_uid":         caller.Subject.PodUID,
 	}
 	if !maps.Equal(firstMetadata, wantFirst) || secondMetadata["agentplane.pod_name"] != other.Subject.PodName ||
-		secondMetadata["agentplane.pod_uid"] != other.Subject.PodUID {
+		secondMetadata["agentplane.pod_uid"] != other.Subject.PodUID ||
+		secondMetadata["agentplane.environment_uid"] != string(other.Environment.UID) {
 		t.Fatalf("verified metadata: first=%v second=%v", firstMetadata, secondMetadata)
 	}
 	for _, transcript := range [][]byte{firstBody, secondBody} {
@@ -594,13 +596,13 @@ func TestCredentialAndIdentityHeadersAreReplacedByVerifiedOnes(t *testing.T) {
 func TestIdentityCallerIsAttributedByIdentityWithoutAccountClaims(t *testing.T) {
 	subject := auth.IdentityPrincipal{
 		Identity: auth.Identity{Name: "agent-a", UID: "identity-a-uid"},
-		PodName:  "sandbox-a", PodUID: "pod-a-uid",
+		Workload: auth.Workload{Environment: auth.Environment{UID: "env-a-uid"}},
 	}
 	attribution := defaultAttribution()
 	attribution.Baggage = []*llmingressconfig.Field{
 		claimField("agentplane.namespace", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_NAMESPACE),
 		claimField("agentplane.identity", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY),
-		claimField("agentplane.pod_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID),
+		claimField("agentplane.environment_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ENVIRONMENT_UID),
 	}
 	forwarded, err := forwardedHeaders(http.Header{}, subject, attribution)
 	if err != nil {
@@ -611,10 +613,9 @@ func TestIdentityCallerIsAttributedByIdentityWithoutAccountClaims(t *testing.T) 
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"agentplane.identity":     "agent-a",
-		"agentplane.identity_uid": "identity-a-uid",
-		"agentplane.pod_name":     "sandbox-a",
-		"agentplane.pod_uid":      "pod-a-uid",
+		"agentplane.identity":        "agent-a",
+		"agentplane.identity_uid":    "identity-a-uid",
+		"agentplane.environment_uid": "env-a-uid",
 	}
 	if !maps.Equal(metadata, want) {
 		t.Fatalf("Identity caller metadata = %v, want %v without namespace or service_account", metadata, want)
@@ -628,8 +629,8 @@ func TestIdentityCallerIsAttributedByIdentityWithoutAccountClaims(t *testing.T) 
 	for _, member := range parsed.Members() {
 		members[member.Key()] = member.Value()
 	}
-	if !maps.Equal(members, map[string]string{"agentplane.identity": "agent-a", "agentplane.pod_uid": "pod-a-uid"}) {
-		t.Fatalf("Identity caller baggage = %v, want its identity and Pod alone", members)
+	if !maps.Equal(members, map[string]string{"agentplane.identity": "agent-a", "agentplane.environment_uid": "env-a-uid"}) {
+		t.Fatalf("Identity caller baggage = %v, want its identity and Environment alone", members)
 	}
 }
 

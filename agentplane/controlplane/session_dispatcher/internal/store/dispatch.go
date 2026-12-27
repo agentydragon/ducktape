@@ -244,9 +244,7 @@ func (s *Store) GetDispatch(ctx context.Context, id string) (*Dispatch, error) {
 
 func (s *Store) GetDispatchForCaller(ctx context.Context, id string, caller Caller) (*Dispatch, error) {
 	scope := ScopeOf(caller)
-	row, err := s.q.GetDispatchForCaller(ctx, sqlcdb.GetDispatchForCallerParams{
-		CommandID: id, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	row, err := s.q.GetDispatchForCaller(ctx, id, scope.Privileged, scope.UIDs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -263,7 +261,7 @@ func (s *Store) ListDispatchesForCaller(ctx context.Context, filter *dispatcherp
 	if filter.GetEnvironmentUid() != "" {
 		environmentRows, err := s.q.ListEnvironmentDispatches(ctx, sqlcdb.ListEnvironmentDispatchesParams{
 			EnvironmentUID: filter.GetEnvironmentUid(), CommandIds: filter.GetCommandIds(),
-			Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+			Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 		})
 		if err != nil {
 			return nil, err
@@ -275,7 +273,7 @@ func (s *Store) ListDispatchesForCaller(ctx context.Context, filter *dispatcherp
 		var err error
 		rows, err = s.q.ListSessionDispatches(ctx, sqlcdb.ListSessionDispatchesParams{
 			SessionID: filter.GetSessionId(), CommandIds: filter.GetCommandIds(),
-			Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+			Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 		})
 		if err != nil {
 			return nil, err
@@ -298,7 +296,7 @@ func (s *Store) CancelForCaller(ctx context.Context, id string, caller Caller) (
 		scope := ScopeOf(caller)
 		row, err := q.CancelDispatchForCaller(ctx, sqlcdb.CancelDispatchForCallerParams{
 			CancelledState: int32(CancelledState), CommandID: id, QueuedState: int32(QueueState),
-			Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+			Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

@@ -41,6 +41,15 @@ func (i identities) GetIdentityUID(_ context.Context, name string) (string, bool
 	return v, ok, nil
 }
 
+func (i identities) GetIdentityName(_ context.Context, uid string) (string, bool, error) {
+	for name, current := range i {
+		if current == uid {
+			return name, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 func (i identities) lookupUID(uid string) (auth.Identity, bool, error) {
 	for name, current := range i {
 		if current == uid {

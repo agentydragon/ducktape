@@ -184,3 +184,24 @@ func TestExactProof(t *testing.T) {
 		})
 	}
 }
+
+func TestUIDProofDoesNotCombineWithProvisioningDetails(t *testing.T) {
+	id, err := workloadid.Parse(testURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := &policypb.ResolveWorkloadCredentialResponse{IdentityUid: "caller", EnvironmentUid: new("env")}
+	peer, err := resolvedPeer(id, proof)
+	if err != nil || peer.Subject.UID != "caller" || peer.Environment == nil || peer.Environment.UID != "env" || peer.Binding != nil || peer.Pod != nil {
+		t.Fatalf("UID proof: %+v, %v", peer, err)
+	}
+	proof.AcceptedBinding = &policypb.ResolveWorkloadCredentialResponse_PodUid{PodUid: "pod"}
+	if _, err := resolvedPeer(id, proof); !errors.Is(err, resolver.ErrUnavailable) {
+		t.Fatalf("mixed proofs: %v", err)
+	}
+	proof.AcceptedBinding = nil
+	proof.IdentityUid = ""
+	if _, err := resolvedPeer(id, proof); !errors.Is(err, resolver.ErrUnavailable) {
+		t.Fatalf("Environment without Identity: %v", err)
+	}
+}

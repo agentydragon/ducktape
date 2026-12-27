@@ -7,7 +7,7 @@ SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session WHERE session.session_id = $1;
 
 -- name: GetSessionForCaller :one
@@ -15,20 +15,18 @@ SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session WHERE session.session_id = sqlc.arg(session_id)
-    AND (sqlc.arg(privileged)::bool OR (session.execution_identity_name, session.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])));
+    AND (sqlc.arg(privileged)::bool OR session.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 
 -- name: GetSessionForCallerForShare :one
 SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session WHERE session.session_id = sqlc.arg(session_id)
-    AND (sqlc.arg(privileged)::bool OR (session.execution_identity_name, session.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+    AND (sqlc.arg(privileged)::bool OR session.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 FOR SHARE OF session;
 
 -- name: GetSessionForCallerForUpdate :one
@@ -36,10 +34,9 @@ SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session WHERE session.session_id = sqlc.arg(session_id)
-    AND (sqlc.arg(privileged)::bool OR (session.execution_identity_name, session.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+    AND (sqlc.arg(privileged)::bool OR session.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 FOR UPDATE OF session;
 
 -- name: ListSessionsForCaller :many
@@ -47,10 +44,9 @@ SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session WHERE session.session_id > sqlc.arg(after)
-    AND (sqlc.arg(privileged)::bool OR (session.execution_identity_name, session.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+    AND (sqlc.arg(privileged)::bool OR session.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ORDER BY session.session_id LIMIT sqlc.arg(row_limit);
 
 -- name: SessionsAfterVersion :many
@@ -58,10 +54,9 @@ SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session WHERE session.version > sqlc.arg(after_version)
-    AND (sqlc.arg(privileged)::bool OR (session.execution_identity_name, session.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+    AND (sqlc.arg(privileged)::bool OR session.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ORDER BY session.version LIMIT 100;
 
 -- name: SessionHead :one
@@ -69,7 +64,7 @@ SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session WHERE session.session_id = sqlc.arg(session_id) AND session.state_value = sqlc.arg(waiting_state)
     AND session.closed_at IS NULL AND session.environment_deleted_at IS NULL;
 
@@ -79,7 +74,7 @@ SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session
 WHERE session.environment_deleted_at IS NULL AND (session.state_value = ANY(sqlc.arg(session_states)::integer[]) OR EXISTS (
     SELECT 1 FROM dispatch d WHERE d.session_id = session.session_id AND d.state_value = ANY(sqlc.arg(dispatch_states)::integer[])));
@@ -89,7 +84,7 @@ SELECT sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation
 FROM session WHERE session.sandbox_uid = sqlc.arg(sandbox_uid) AND session.environment_deleted_at IS NULL
     AND session.state_value = sqlc.arg(accepted_state) AND session.closed_at IS NULL
 ORDER BY session.session_id FOR UPDATE OF session;

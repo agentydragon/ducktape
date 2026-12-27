@@ -70,10 +70,20 @@ func (ServiceAccountWriter) isWriter() {}
 func (ServiceWriter) isWriter()        {}
 func (IdentityWriter) isWriter()       {}
 
+// Identity writers are pinned by UID. Account and service writers retain
+// their original authentication contracts.
+func sameWriter(a, b Writer) bool {
+	if x, ok := a.(IdentityWriter); ok {
+		y, ok := b.(IdentityWriter)
+		return ok && x.UID != "" && x.UID == y.UID
+	}
+	return a == b
+}
+
 // Identity is an Identity incarnation in the policy namespace.
 type Identity struct{ Name, UID string }
 
-func (i Identity) valid() bool { return i.Name != "" && i.UID != "" }
+func (i Identity) valid() bool { return i.UID != "" }
 
 // Environment is optional attribution to an execution environment. A UID is recorded with a Name;
 // legacy rows may hold only a Name, and a central Session may have no environment attribution.
@@ -83,8 +93,8 @@ type Environment struct{ Name, UID string }
 // explicitly to all Sessions for an existing Pod-bound backend reader. The zero value denies every
 // Session.
 type ReadScope struct {
-	identities []Identity
-	all        bool
+	uids []string
+	all  bool
 }
 
 // OwnedByIdentity returns a scope for the Sessions recorded as executing as exactly one Identity
@@ -93,33 +103,30 @@ func OwnedByIdentity(identity Identity) ReadScope {
 	if !identity.valid() {
 		return ReadScope{}
 	}
-	return ReadScope{identities: []Identity{identity}}
+	return ReadScope{uids: []string{identity.UID}}
 }
 
-// OwnedByIdentities matches exact pairs, never the cross product of names and UIDs.
+// OwnedByIdentities selects the recorded Identity UIDs. Labels are not authority.
 func OwnedByIdentities(owners []Identity) ReadScope {
+	var uids []string
 	for _, owner := range owners {
 		if !owner.valid() {
 			return ReadScope{}
 		}
+		uids = append(uids, owner.UID)
 	}
-	return ReadScope{identities: owners}
+	return ReadScope{uids: uids}
 }
 
 // AllSessions returns the explicit unfiltered scope used only by configured Pod-bound backend readers.
 func AllSessions() ReadScope { return ReadScope{all: true} }
 
-// Bind keeps each identity name paired with its UID. A nil scope allows all sessions;
-// an empty, non-nil scope matches none.
-func (scope *ReadScope) Bind() (all bool, names, uids []string) {
+// Bind treats a nil scope as unrestricted and an empty scope as no access.
+func (scope *ReadScope) Bind() (bool, []string) {
 	if scope == nil || scope.all {
-		return true, nil, nil
+		return true, nil
 	}
-	for _, owner := range scope.identities {
-		names = append(names, owner.Name)
-		uids = append(uids, owner.UID)
-	}
-	return false, names, uids
+	return false, scope.uids
 }
 
 type Checkpoint struct {
@@ -230,7 +237,7 @@ func (s *Store) lockJournal(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID
 		return row, err
 	}
 	binding := s.nativeWriter
-	if sessionID != binding.sessionID || row.writer != binding.writer {
+	if sessionID != binding.sessionID || !sameWriter(row.writer, binding.writer) {
 		return nil, ErrWriterMismatch
 	}
 	if row.exporterGeneration != binding.generation || row.environmentUID == nil || *row.environmentUID != binding.environmentUID {
@@ -296,7 +303,7 @@ func (s *Store) BindWriter(ctx context.Context, sessionID uuid.UUID, writer Serv
 // environment that owns its workload credential. identity, the Identity the Dispatcher recorded the Session as
 // executing as, is retained independently of writer provenance.
 func (s *Store) BindIdentityWriter(ctx context.Context, sessionID uuid.UUID, writer IdentityWriter, environment Environment, identity *Identity) (Checkpoint, error) {
-	if !writer.valid() || environment.Name == "" || environment.UID == "" {
+	if !writer.valid() || environment.UID == "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
 	return s.bindWriter(ctx, sessionID, writer, environment, identity)
@@ -388,7 +395,7 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		if err != nil {
 			return err
 		}
-		if identity != nil && (row.executionIdentity == nil || *row.executionIdentity != *identity) {
+		if identity != nil && (row.executionIdentity == nil || row.executionIdentity.UID != identity.UID) {
 			// A later announcement cannot assign an owner to an existing unassociated row.
 			return fmt.Errorf("%w: %s", ErrExecutionIdentityMismatch, sessionID)
 		}
@@ -409,12 +416,12 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			}
 			row.environmentUID = optionalString(environmentUID)
 			changed = true
-		case row.writer != writer:
+		case !sameWriter(row.writer, writer):
 			return fmt.Errorf("%w: %s", ErrWriterMismatch, sessionID)
 		}
 		var generation int64
 		if binding := s.nativeWriter; binding != nil {
-			if binding.sessionID != sessionID || binding.writer != writer || binding.environmentUID != environmentUID {
+			if binding.sessionID != sessionID || !sameWriter(binding.writer, writer) || binding.environmentUID != environmentUID {
 				return ErrWriterMismatch
 			}
 			generation = binding.generation
@@ -432,9 +439,9 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 			row.environmentName = environmentNameValue
 			changed = true
 		}
-		if row.writer != nil && row.writer == writer {
+		if row.writer != nil && sameWriter(row.writer, writer) {
 			switch {
-			case row.environmentName != nil && name != "" && *row.environmentName != name:
+			case row.environmentUID == nil && row.environmentName != nil && name != "" && *row.environmentName != name:
 				return fmt.Errorf("%w: %s", ErrEnvironmentMismatch, sessionID)
 			case environmentUID != "" && (row.environmentUID == nil ||
 				(*row.environmentUID == environmentUID && row.environmentName == nil && name != "")):
@@ -483,7 +490,7 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 	if afterPosition > math.MaxInt64 || limit < 1 || limit > 1000 {
 		return nil, invalid("recorded Session page")
 	}
-	all, names, uids := s.readScope.Bind()
+	all, uids := s.readScope.Bind()
 	q := sqlcdb.New(s.db)
 	var opened []RecordedSession
 	if all {
@@ -496,7 +503,7 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 		}
 	} else {
 		// Use a per-scope ordinal so watch cursors never reveal gaps from other sessions.
-		rows, err := q.OwnedSessions(ctx, sqlcdb.OwnedSessionsParams{AfterPosition: int64(afterPosition), PageSize: int32(limit), Names: names, Uids: uids})
+		rows, err := q.OwnedSessions(ctx, int64(afterPosition), int32(limit), uids)
 		if err != nil {
 			return nil, err
 		}
@@ -712,7 +719,7 @@ func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Id
 		if row.exporterGeneration != 0 {
 			return ErrEnvironmentMismatch
 		}
-		if row.executionIdentity == nil || *row.executionIdentity != owner || row.writer != (IdentityWriter{owner}) {
+		if row.executionIdentity == nil || row.executionIdentity.UID != owner.UID || !sameWriter(row.writer, IdentityWriter{owner}) {
 			return ErrWriterMismatch
 		}
 		if row.environmentUID == nil || (*row.environmentUID != previousUID && *row.environmentUID != destinationUID) {
@@ -814,7 +821,7 @@ func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *
 		case row.executionIdentity != nil && executionIdentity == nil:
 			next.GetAttached().ExecutionIdentity = &identitypb.Identity{Name: row.executionIdentity.Name, Uid: row.executionIdentity.UID}
 		case row.executionIdentity != nil && executionIdentity != nil &&
-			(executionIdentity.GetName() != row.executionIdentity.Name || executionIdentity.GetUid() != row.executionIdentity.UID):
+			executionIdentity.GetUid() != row.executionIdentity.UID:
 			return fmt.Errorf("%w: %s", ErrExecutionIdentityMismatch, sessionID)
 		}
 		if next.GetSealed() != nil && next.GetSealed().GetCursor() != row.lastCursor {
@@ -1115,8 +1122,8 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 	var page *historypb.ReadSessionEventsResponse
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		q := sqlcdb.New(tx)
-		all, names, uids := s.readScope.Bind()
-		v, err := q.VisibleFeed(ctx, sqlcdb.VisibleFeedParams{ID: sessionID, Unrestricted: all, Names: names, Uids: uids})
+		all, uids := s.readScope.Bind()
+		v, err := q.VisibleFeed(ctx, sessionID, all, uids)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 		}
@@ -1219,8 +1226,8 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 // An inaccessible Session is indistinguishable from an absent one.
 func (s *Store) visibleLastCursor(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (uint64, error) {
 	var last uint64
-	all, names, uids := s.readScope.Bind()
-	v, err := sqlcdb.New(tx).VisibleCursor(ctx, sqlcdb.VisibleCursorParams{ID: sessionID, Unrestricted: all, Names: names, Uids: uids})
+	all, uids := s.readScope.Bind()
+	v, err := sqlcdb.New(tx).VisibleCursor(ctx, sessionID, all, uids)
 	last = uint64(v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("%w: %s", ErrNotFound, sessionID)

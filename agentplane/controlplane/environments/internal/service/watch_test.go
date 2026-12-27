@@ -145,6 +145,14 @@ func (r *switchableIdentities) GetIdentityUID(ctx context.Context, name string) 
 	return r.inner.GetIdentityUID(ctx, name)
 }
 
+func (r *switchableIdentities) GetIdentityName(ctx context.Context, uid string) (string, bool, error) {
+	r.calls.Add(1)
+	if r.revoked.Load() {
+		return "", false, nil
+	}
+	return r.inner.GetIdentityName(ctx, uid)
+}
+
 func newWatchFixture(t *testing.T) watchFixture {
 	t.Helper()
 	return newWatchFixtureWith(t, watchFixtureOptions{authInterval: 50 * time.Millisecond})
@@ -171,6 +179,15 @@ func (r *observedIdentities) GetIdentityUID(ctx context.Context, name string) (s
 		r.afterLookup(name)
 	}
 	return uid, found, err
+}
+
+func (r *observedIdentities) GetIdentityName(ctx context.Context, uid string) (string, bool, error) {
+	name, found, err := r.inner.GetIdentityName(ctx, uid)
+	r.lookups.Add(1)
+	if r.afterLookup != nil {
+		r.afterLookup(name)
+	}
+	return name, found, err
 }
 
 func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {

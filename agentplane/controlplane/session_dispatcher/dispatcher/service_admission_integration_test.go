@@ -31,6 +31,15 @@ func (r serviceIdentityReader) GetIdentityUID(_ context.Context, name string) (s
 	return uid, ok, nil
 }
 
+func (r serviceIdentityReader) GetIdentityName(_ context.Context, uid string) (string, bool, error) {
+	for name, current := range r {
+		if current == uid {
+			return name, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	owner := &identitypb.Identity{Name: "owner", Uid: uuid.NewString()}
 	other := &identitypb.Identity{Name: "other", Uid: uuid.NewString()}

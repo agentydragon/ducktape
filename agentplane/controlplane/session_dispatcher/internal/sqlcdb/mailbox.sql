@@ -1,8 +1,7 @@
 -- name: SessionClosedForCaller :one
 SELECT (session.closed_at IS NOT NULL)::bool AS closed FROM session
 WHERE session.session_id = sqlc.arg(session_id)
-    AND (sqlc.arg(privileged)::bool OR (session.execution_identity_name, session.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])));
+    AND (sqlc.arg(privileged)::bool OR session.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 
 -- name: LockSessionMailbox :one
 SELECT mailbox_id, last_cursor, acknowledged, covered, notice_command_id FROM session_mailbox WHERE session_id = $1 FOR UPDATE;
@@ -11,8 +10,7 @@ SELECT mailbox_id, last_cursor, acknowledged, covered, notice_command_id FROM se
 SELECT m.mailbox_id, m.last_cursor, m.acknowledged, m.covered, (s.closed_at IS NOT NULL)::bool AS closed
 FROM session s JOIN session_mailbox m ON m.session_id = s.session_id
 WHERE s.session_id = sqlc.arg(session_id)
-    AND (sqlc.arg(privileged)::bool OR (s.execution_identity_name, s.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])));
+    AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 
 -- name: MailboxEntriesAfter :many
 SELECT * FROM mailbox_entry WHERE session_id = sqlc.arg(session_id) AND cursor > sqlc.arg(after)
@@ -71,4 +69,4 @@ SELECT e.session_id, e.idempotency_key, e.created_at, (e.cursor <= m.covered)::b
     (e.cursor <= m.acknowledged)::bool AS acknowledged
 FROM mailbox_entry e JOIN session_mailbox m ON m.session_id = e.session_id
 WHERE e.kind = sqlc.arg(kind) AND e.message_id = sqlc.arg(message_id)::uuid
-    AND e.sender_identity_name = sqlc.arg(sender_identity_name) AND e.sender_identity_uid = sqlc.arg(sender_identity_uid);
+    AND e.sender_identity_uid = sqlc.arg(sender_identity_uid);

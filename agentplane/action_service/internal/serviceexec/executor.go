@@ -164,7 +164,7 @@ func (e *Executor) delegatedContext(ctx context.Context, request store.Execution
 	case store.ServiceAccountCaller:
 		return nil, errors.New("the recorded ServiceAccount caller cannot be delegated; reattribute or replay is not allowed")
 	case store.IdentityCaller:
-		if caller.Identity.Name == "" || caller.Identity.UID == "" {
+		if caller.Identity.UID == "" {
 			return nil, errors.New("the admitted caller Identity is incomplete")
 		}
 		envelope.EffectiveCaller = &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{

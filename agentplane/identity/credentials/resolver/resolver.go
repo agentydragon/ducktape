@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 var (
@@ -44,11 +43,9 @@ type PeerResolver interface {
 	Resolve(context.Context, *x509.Certificate) (Peer, error)
 }
 
-// IdentityUIDReader returns the UID of the live Identity of that name in the policy namespace; a
-// missing or deleting Identity is found=false. auth.IdentityUIDReader has the same method set and is
-// declared there for delegation; this one exists because auth imports this package.
+// IdentityUIDReader resolves the UID pinned at registration, excluding deleting Identities.
 type IdentityUIDReader interface {
-	GetIdentityUID(ctx context.Context, name string) (uid string, found bool, err error)
+	GetIdentityName(ctx context.Context, uid string) (name string, found bool, err error)
 }
 
 // Records reads live registrations. Get fails with registration.ErrNotFound when no live
@@ -144,19 +141,16 @@ func (r *Resolver) ResolveID(ctx context.Context, workload workloadid.ID) (Peer,
 		}
 		peer.Binding, peer.Pod = bound, registration.CallerPod(record.Binding)
 	}
-	if record.Subject.Name == "" || record.Subject.UID == "" {
+	if record.Subject.UID == "" {
 		return Peer{}, fmt.Errorf("%w: workload registration %s has no pinned Identity subject", ErrRefused, key)
 	}
-	uid, found, err := r.identities.GetIdentityUID(ctx, record.Subject.Name)
+	name, found, err := r.identities.GetIdentityName(ctx, string(record.Subject.UID))
 	if err != nil {
 		return Peer{}, fmt.Errorf("%w: read Identity %q: %w", ErrUnavailable, record.Subject.Name, err)
 	}
 	if !found {
 		return Peer{}, fmt.Errorf("%w: subject Identity %q is gone or being deleted", ErrRefused, record.Subject.Name)
 	}
-	if types.UID(uid) != record.Subject.UID {
-		return Peer{}, fmt.Errorf("%w: subject Identity %q is not the incarnation the record names", ErrRefused, record.Subject.Name)
-	}
-	peer.Subject = record.Subject
+	peer.Subject = registration.Identity{Name: name, UID: record.Subject.UID}
 	return peer, nil
 }

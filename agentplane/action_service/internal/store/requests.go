@@ -135,8 +135,12 @@ func decodeRequest(row sqlcdb.ActionRequest) (requestRow, error) {
 	switch {
 	case row.CallerNamespace != nil && row.CallerName != nil:
 		r.Caller = ServiceAccountCaller{Account: ServiceAccount{Namespace: *row.CallerNamespace, Name: *row.CallerName}, UID: row.CallerUID}
-	case row.CallerIdentityName != nil && row.CallerIdentityUID != nil:
-		r.Caller = IdentityCaller{Identity: Identity{Name: *row.CallerIdentityName, UID: *row.CallerIdentityUID}}
+	case row.CallerIdentityUID != nil:
+		caller := IdentityCaller{Identity: Identity{UID: *row.CallerIdentityUID}}
+		if row.CallerIdentityName != nil {
+			caller.Identity.Name = *row.CallerIdentityName
+		}
+		r.Caller = caller
 	default:
 		r.Caller = UnknownCaller{}
 	}
@@ -425,7 +429,10 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 		if err := owner.Identity.validate(); err != nil {
 			return ActionRequest{}, invalid("%s", err)
 		}
-		identityName, identityUID = &owner.Identity.Name, &owner.Identity.UID
+		identityUID = &owner.Identity.UID
+		if owner.Identity.Name != "" {
+			identityName = &owner.Identity.Name
+		}
 
 	default:
 		panic(fmt.Sprintf("unknown owner %T", owner))
@@ -460,7 +467,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 		q := sqlcdb.New(tx)
 		var saved sqlcdb.ActionRequest
 		var err error
-		if identityName != nil {
+		if identityUID != nil {
 			saved, err = q.SubmitIdentity(ctx, sqlcdb.SubmitIdentityParams(params))
 		} else {
 			saved, err = q.SubmitAccount(ctx, params)
@@ -532,7 +539,7 @@ func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFi
 			after = &pagePosition{At: anchor.CreatedAt, ID: anchor.ID}
 		}
 		params := sqlcdb.ListRequestsParams{
-			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityName: scope.IdentityName, IdentityUID: scope.IdentityUID,
+			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityUID: scope.IdentityUID,
 			States: scope.States, KeyFilter: filter.IdempotencyKey, PageSize: int64(filter.Limit) + 1,
 		}
 		if after != nil {
@@ -569,9 +576,9 @@ func (s *Store) Find(ctx context.Context, principal ReadPrincipal, ids []uuid.UU
 			Unrestricted: scope.Unrestricted,
 			Namespace:    scope.Namespace,
 			Account:      scope.Account,
-			IdentityName: scope.IdentityName,
-			IdentityUID:  scope.IdentityUID,
-			Ids:          ids,
+
+			IdentityUID: scope.IdentityUID,
+			Ids:         ids,
 		}))
 		if err != nil {
 			return err
@@ -602,7 +609,9 @@ func readScope(principal ReadPrincipal) sqlcdb.VersionsParams {
 	case CallerPrincipal:
 		p.Namespace, p.Account = &principal.Account.Namespace, &principal.Account.Name
 	case IdentityPrincipal:
-		p.IdentityName, p.IdentityUID = &principal.Identity.Name, &principal.Identity.UID
+		if principal.Identity.UID != "" {
+			p.IdentityUID = &principal.Identity.UID
+		}
 	case OperatorPrincipal, ServiceReaderPrincipal, ServiceSVIDReaderPrincipal:
 		p.Unrestricted = true
 	}
@@ -638,7 +647,7 @@ func (s *Store) History(ctx context.Context, principal ReadPrincipal, page Histo
 	scope := readScope(principal)
 	return s.requestPage(ctx, page.Limit, page.Cursor, func(tx *sql.Tx, after *pagePosition) ([]sqlcdb.ActionRequest, error) {
 		params := sqlcdb.HistoryParams{
-			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityName: scope.IdentityName, IdentityUID: scope.IdentityUID,
+			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityUID: scope.IdentityUID,
 			ExcludeAutoAllowed: page.ExcludeAutoAllowed, PageSize: int64(page.Limit) + 1,
 		}
 		if after != nil {

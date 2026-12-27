@@ -156,7 +156,5 @@ func (s *Store) ReportProviderStatus(ctx context.Context, id uuid.UUID, caller S
 
 func (s *Store) ProviderStatuses(ctx context.Context, session string, caller Caller) ([][]byte, error) {
 	scope := ScopeOf(caller)
-	return s.q.ProviderStatusesForCaller(ctx, sqlcdb.ProviderStatusesForCallerParams{
-		SessionID: session, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	return s.q.ProviderStatusesForCaller(ctx, session, scope.Privileged, scope.UIDs)
 }

@@ -324,7 +324,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 log = await cluster.kubectl("logs", pod_name, "-c", ENVIRONMENT_RUNTIME_CONTAINER)
                 (artifact / "runtime.log").write_text(log)
 
-        model = scripted.model(pod_name, session_pb2.HARNESS_CODEX)
+        model = scripted.model(uid, session_pb2.HARNESS_CODEX)
         try:
             async with asyncio.timeout(120):
                 await model.hold(await model.request())
@@ -583,7 +583,7 @@ async def deployed_session_command_cannot_cross_deletion(
         successor = (await environment.get_environment(destination)).observed_state
         assert successor.runtime_incarnation_name
         assert successor.runtime_incarnation_uid
-        resumed_model = scripted.model(successor.runtime_incarnation_name, session_pb2.HARNESS_CODEX)
+        resumed_model = scripted.model(destination.uid, session_pb2.HARNESS_CODEX)
         async with asyncio.timeout(90):
             request = await resumed_model.request()
             await resumed_model.reply(request, Text("Resumed the retained conversation."))

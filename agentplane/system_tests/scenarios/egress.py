@@ -161,7 +161,7 @@ async def the_model_call_itself_goes_through_the_proxy(
     independently verifies the leaf before forwarding.
     """
     assert view.kubernetes_diagnostics.HasField("pod")
-    model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
+    model = scripted.model(view.uid, harness)
     agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
     async with asyncio.TaskGroup() as turns:
         answered = turns.create_task(agent.run("Reply with the single word: ok."))
@@ -215,7 +215,7 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
     """
     host, port, path = await _granted_request(cluster)
     assert view.kubernetes_diagnostics.HasField("pod")
-    model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
+    model = scripted.model(view.uid, harness)
     agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
     command = f"curl -sS -o /dev/null -w '%{{http_code}}\\n' http://{host}:{port}{path}"
 

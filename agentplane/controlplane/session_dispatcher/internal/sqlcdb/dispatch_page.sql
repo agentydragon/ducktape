@@ -1,8 +1,7 @@
 -- name: SessionAddressForCaller :one
 SELECT session.sandbox_name, session.sandbox_uid::text AS sandbox_uid FROM session
 WHERE session.session_id = sqlc.arg(session_id)
-    AND (sqlc.arg(privileged)::bool OR (session.execution_identity_name, session.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])));
+    AND (sqlc.arg(privileged)::bool OR session.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 
 -- name: DispatchPage :many
 SELECT position, command_id, COALESCE(operation_value, 0)::integer AS operation_value,

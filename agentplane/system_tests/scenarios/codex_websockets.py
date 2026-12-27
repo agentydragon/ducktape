@@ -33,10 +33,9 @@ async def codex_continues_both_turns_on_one_attributed_socket(
 ) -> None:
     view = await sandbox(f"systest-codex-ws-{uuid4().hex[:8]}", template=CODEX_WEBSOCKETS_TEMPLATE)
     assert view.kubernetes_diagnostics.HasField("pod")
-    pod = view.kubernetes_diagnostics.pod.name
     harness = session_pb2.HARNESS_CODEX
     model_name = (await models_offered_for(client, [harness]))[harness]
-    endpoint = scripted.responses(pod)
+    endpoint = scripted.responses(view.uid)
     agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model_name)
 
     async with asyncio.TaskGroup() as turns:
@@ -65,4 +64,4 @@ async def codex_continues_both_turns_on_one_attributed_socket(
     (handshake,) = endpoint.socket_handshakes
     # LLM ingress replaces caller headers with verified attribution (agentplane/llm_ingress/README.md).
     claims = json.loads({name.lower(): value for name, value in handshake.items()}["x-litellm-spend-logs-metadata"])
-    assert claims["agentplane.pod_name"] == pod, claims
+    assert claims["agentplane.environment_uid"] == view.uid, claims

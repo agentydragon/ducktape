@@ -30,7 +30,23 @@ func identityMessage(record identitystore.Record, namespace string) *policypb.Id
 	}
 }
 
-// GetIdentityUID resolves a live Identity for workload credentials.
+// GetIdentityName looks up the exact live subject pinned by a credential.
+func (s *Service) GetIdentityName(ctx context.Context, raw string) (string, bool, error) {
+	uid, err := parseRecordUID(raw)
+	if err != nil {
+		return "", false, nil
+	}
+	record, err := s.policies.GetByUID(ctx, uid)
+	if errors.Is(err, identitystore.ErrNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return record.Name, true, nil
+}
+
+// GetIdentityUID resolves an Identity name in the policy namespace.
 func (s *Service) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
 	record, err := s.policies.Get(ctx, name)
 	if errors.Is(err, identitystore.ErrNotFound) {
@@ -55,10 +71,10 @@ func (s *Service) GetIdentity(ctx context.Context, request *policypb.GetIdentity
 	if err := s.requireReader(ctx); err != nil {
 		return nil, err
 	}
-	if request.GetName() == "" {
-		return nil, status.Error(codes.InvalidArgument, "Identity name is required")
+	if (request.GetName() == "") == (request.GetUid() == "") {
+		return nil, status.Error(codes.InvalidArgument, "exactly one Identity name or UID is required")
 	}
-	identity, err := s.getIdentity(ctx, request.GetName(), errIdentityNotFound)
+	identity, err := s.selectedIdentity(ctx, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +88,7 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	if request.GetNamespace() != "" && request.GetNamespace() != s.namespace {
 		return nil, status.Error(codes.NotFound, "Identity not found")
 	}
-	identity, err := s.mutationIdentity(ctx, request.GetName(), request.GetUid())
+	identity, err := s.selectedIdentity(ctx, request.GetName(), request.GetUid())
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +198,7 @@ func (s *Service) getIdentity(ctx context.Context, name string, missing error) (
 
 // Named requests retain their existing stale-name errors. Each mutation still
 // checks the requested UID at the write, including after a name is reused.
-func (s *Service) mutationIdentity(ctx context.Context, name, raw string) (identitystore.Record, error) {
+func (s *Service) selectedIdentity(ctx context.Context, name, raw string) (identitystore.Record, error) {
 	if name != "" {
 		return s.getIdentity(ctx, name, errIdentityNotFound)
 	}
@@ -201,7 +217,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	if len(request.GetPolicySets()) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "at least one PolicySet is required")
 	}
-	identity, err := s.mutationIdentity(ctx, request.GetIdentityName(), request.GetIdentityUid())
+	identity, err := s.selectedIdentity(ctx, request.GetIdentityName(), request.GetIdentityUid())
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +279,7 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 	if request.GetIdentityUid() == "" || request.GetBindingUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "Identity and PolicyBinding UIDs are required")
 	}
-	identity, err := s.mutationIdentity(ctx, request.GetIdentityName(), request.GetIdentityUid())
+	identity, err := s.selectedIdentity(ctx, request.GetIdentityName(), request.GetIdentityUid())
 	if err != nil {
 		return nil, err
 	}

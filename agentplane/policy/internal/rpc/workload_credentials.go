@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -94,6 +95,19 @@ func (s *Service) ResolveWorkloadCredential(ctx context.Context, request *policy
 	}
 	out := &policypb.ResolveWorkloadCredentialResponse{}
 	env := resolved.Environment
+	if request.GetUidOnly() {
+		// Egress must not admit a bound workload before its Pod is known.
+		// A standing registration has neither a binding nor a Pod.
+		if service.Caller.SPIFFEID == peertls.EgressProxyURI && resolved.Binding != nil && resolved.Pod == nil {
+			return nil, status.Error(codes.NotFound, "current workload credential not found")
+		}
+		out.IdentityUid = string(resolved.Subject.UID)
+		if env != nil {
+			uid := string(env.UID)
+			out.EnvironmentUid = &uid
+		}
+		return out, nil
+	}
 	if request.GetExactProof() {
 		out.Subject = &identitypb.Identity{Name: resolved.Subject.Name, Uid: string(resolved.Subject.UID)}
 		if env != nil {

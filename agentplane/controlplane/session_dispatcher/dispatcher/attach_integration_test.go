@@ -81,7 +81,7 @@ func TestJournalExporterIdentityPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.ExecutionIdentity.Name = "stale"
-	if _, err := auth.CheckJournalExporter(ctx, req); status.Code(err) != codes.PermissionDenied {
+	if _, err := auth.CheckJournalExporter(ctx, req); err != nil {
 		t.Fatalf("stale name: %v", err)
 	}
 	req.ExecutionIdentity.Name = ""

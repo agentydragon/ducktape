@@ -262,7 +262,7 @@ func admittedCaller(ctx context.Context) (verifiedCaller, error) {
 func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Request, caller verifiedCaller) {
 	requestID := rand.Text()
 	// A socket is attributed like its caller's HTTP calls: a central Session for a delegating sampler,
-	// else the workload's Identity and Pod. A native Codex app-server serves every Session of its
+	// else the workload's Identity and Environment. A native Codex app-server serves every Session of its
 	// Environment over one provider URL and token, so its sockets name no narrower caller.
 	// TODO: attribute native Codex per instance by giving each its own local proxy port (or per-thread
 	// provider URL) that the proxy maps to a Session. That is caller-asserted, as is anything the
@@ -508,12 +508,18 @@ func subjectClaims(subject auth.Subject) map[verifiedClaim]string {
 			verifiedPodUID:         subject.PodUID,
 		}
 	case auth.IdentityPrincipal:
-		return map[verifiedClaim]string{
+		claims := map[verifiedClaim]string{
 			verifiedIdentity:    subject.Identity.Name,
 			verifiedIdentityUID: subject.Identity.UID,
-			verifiedPodName:     subject.PodName,
-			verifiedPodUID:      subject.PodUID,
 		}
+		if uid := subject.Workload.Environment.UID; uid != "" {
+			claims[verifiedEnvironmentUID] = uid
+		}
+		if subject.PodUID != "" {
+			claims[verifiedPodName] = subject.PodName
+			claims[verifiedPodUID] = subject.PodUID
+		}
+		return claims
 	default:
 		panic(fmt.Sprintf("unknown subject %T", subject))
 	}

@@ -69,8 +69,8 @@ func (a ServiceAccount) Proto() *identitypb.ServiceAccount {
 }
 
 func (i Identity) validate() error {
-	if i.Name == "" || i.UID == "" {
-		return errors.New("an Identity needs a name and a UID")
+	if i.UID == "" {
+		return errors.New("an Identity needs a UID")
 	}
 	return nil
 }

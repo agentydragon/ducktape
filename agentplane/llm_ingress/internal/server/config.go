@@ -29,8 +29,9 @@ const (
 	verifiedPodName        verifiedClaim = "pod_name"
 	verifiedPodUID         verifiedClaim = "pod_uid"
 	// An Identity caller has these instead of namespace and service_account.
-	verifiedIdentity    verifiedClaim = "identity"
-	verifiedIdentityUID verifiedClaim = "identity_uid"
+	verifiedIdentity       verifiedClaim = "identity"
+	verifiedIdentityUID    verifiedClaim = "identity_uid"
+	verifiedEnvironmentUID verifiedClaim = "environment_uid"
 	// Only a delegated central-sampler call has these.
 	verifiedSessionID verifiedClaim = "session_id"
 	// The provider call the sampler is making, named by headers it sets (see delegatedClaims).
@@ -47,6 +48,7 @@ var settingsClaims = map[llmingressconfig.VerifiedClaim]verifiedClaim{
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID:         verifiedPodUID,
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY:        verifiedIdentity,
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID:    verifiedIdentityUID,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ENVIRONMENT_UID: verifiedEnvironmentUID,
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID:      verifiedSessionID,
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID:         verifiedStepID,
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID:      verifiedAttemptID,
@@ -72,6 +74,7 @@ func defaultAttribution() *llmingressconfig.Attribution {
 			claimField("agentplane.pod_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID),
 			claimField("agentplane.identity", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY),
 			claimField("agentplane.identity_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID),
+			claimField("agentplane.environment_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ENVIRONMENT_UID),
 			claimField("agentplane.session_id", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID),
 		},
 	}}}

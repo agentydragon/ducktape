@@ -46,7 +46,7 @@ func testServiceCertificateAdmissionAndDelegation(t *testing.T, serviceOnly bool
 	fallback := new(unusedSubjectResolver)
 	identity := auth.Identity{Name: "owner", UID: "owner-uid"}
 	identities := identityUIDReaderFunc(func(_ context.Context, name string) (string, bool, error) {
-		return identity.UID, name == identity.Name, nil
+		return identity.Name, name == identity.UID, nil
 	})
 	rule, err := auth.AnySubject(fallback).AllowServiceCallers([]string{peertls.ActionsURI})
 	directCode := codes.OK
@@ -271,7 +271,7 @@ func TestServicesDelegationKeepsItsOwnGrantsAndLiveIdentity(t *testing.T) {
 	identity := auth.Identity{Name: "owner", UID: "owner-uid"}
 	liveUID := identity.UID
 	identities := identityUIDReaderFunc(func(_ context.Context, name string) (string, bool, error) {
-		return liveUID, name == identity.Name, nil
+		return identity.Name, name == liveUID, nil
 	})
 	rule, err := auth.Services(nil)
 	if err != nil {
@@ -363,7 +363,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 		t.Fatal(err)
 	}
 	envelope := &delegationpb.Delegation{
-		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}},
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Uid: identity.UID}},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: "a57a540c-ed82-4b85-b914-73746dba4bad"}},
 	}
 	contextFor := func(actor string, envelope *delegationpb.Delegation) context.Context {

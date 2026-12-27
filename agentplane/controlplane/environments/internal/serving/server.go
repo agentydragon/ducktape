@@ -141,7 +141,7 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	svids, err := policyworkload.SVIDResolver(policy, []string{namespace})
+	svids, err := policyworkload.SVIDResolver(policy, []string{namespace}, identities)
 	if err != nil {
 		return nil, err
 	}

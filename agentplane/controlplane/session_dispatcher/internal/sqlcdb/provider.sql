@@ -43,6 +43,5 @@ SELECT p.diagnostics FROM subscription_provider_status p
 JOIN mailbox_subscription w ON w.subscription_id = p.subscription_id AND w.provider_spiffe_id = p.provider_spiffe_id
 JOIN session s ON s.session_id = w.session_id
 WHERE w.session_id = sqlc.arg(session_id) AND w.accepted AND w.cancelled_at IS NULL AND w.expires_at > statement_timestamp()
-    AND (sqlc.arg(privileged)::bool OR (s.execution_identity_name, s.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+    AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ORDER BY p.subscription_id;

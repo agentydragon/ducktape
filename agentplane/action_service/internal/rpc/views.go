@@ -224,7 +224,7 @@ func validateActionActor(actor *action_servicepb.Principal) error {
 			return nil
 		}
 	}
-	if identity := actor.GetCallerIdentity(); identity != nil && identity.GetName() != "" && identity.GetUid() != "" && actor.CallerUid == nil {
+	if identity := actor.GetCallerIdentity(); identity != nil && identity.GetUid() != "" && actor.CallerUid == nil {
 		return nil
 	}
 	if operator := actor.GetOperator(); operator != nil && operator.GetIssuer() != "" && operator.GetSubject() != "" && actor.CallerUid == nil {

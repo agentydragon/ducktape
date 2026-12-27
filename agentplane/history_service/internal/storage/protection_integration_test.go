@@ -51,9 +51,11 @@ func TestJournalProtectionPinsUIDWithOptionalName(t *testing.T) {
 	events := repackTestEntries(4)
 	store, journal, storeID := protectionFixture(t, events)
 	ctx := t.Context()
-	journal.Executor.Name = "wrong"
+	journal.Executor.Name = "old-label"
 	_, err := store.SamplerJournalStatus(ctx, journal)
-	assertError(t, err, ErrNotFound)
+	if err != nil {
+		t.Fatalf("an old label changed journal access: %v", err)
+	}
 	journal.Executor.Name = ""
 	if _, _, err := store.ProtectPrefix(ctx, journal, storeID, 0, entryDigests(t, events)); err != nil {
 		t.Fatalf("UID-only prefix protection: %v", err)

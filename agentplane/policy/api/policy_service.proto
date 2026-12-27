@@ -240,9 +240,14 @@ message ResolveWorkloadCredentialRequest {
   string uri = 1;
   // Older servers ignore this and return the legacy identity and owner pair.
   bool exact_proof = 2;
+  // Ask for just the verified subjects. Older servers still return exact_proof.
+  bool uid_only = 3;
 }
 
 message ResolveWorkloadCredentialResponse {
+  // Mutually exclusive with all legacy proof fields. Only runners have an Environment.
+  string identity_uid = 8;
+  optional string environment_uid = 9;
   // The live Identity in the policy namespace, including its exact UID.
   PolicyResourceIdentity identity = 1;
   // The registration's controller reference, if present. It is provenance from the live
@@ -408,7 +413,11 @@ message Identity {
   optional int64 revision = 7;
 }
 message WatchIdentitiesRequest {}
-message GetIdentityRequest { string name = 1; }
+message GetIdentityRequest {
+  // Exactly one selector. Service-to-service lookups of pinned subjects use uid.
+  string name = 1;
+  string uid = 2;
+}
 message GetIdentityResponse { Identity identity = 1; }
 // The stream opens with one `upsert` per Identity, then `caught_up`. Afterwards, an Identity whose name has a new UID
 // since the previous read is sent as one `upsert` of the new incarnation, with no `removed` for the old one; a client

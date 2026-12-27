@@ -31,10 +31,11 @@ const (
 
 var ErrInvalidDelegation = errors.New("invalid delegation envelope")
 
-// IdentityUIDReader returns the UID of the live Identity of that name in the receiver's policy
+// IdentityUIDReader resolves live Identities in either direction in the receiver's policy
 // namespace. A missing or deleting Identity is not an infrastructure failure; it means the delegated
 // Identity cannot be admitted.
 type IdentityUIDReader interface {
+	GetIdentityName(ctx context.Context, uid string) (name string, found bool, err error)
 	GetIdentityUID(ctx context.Context, name string) (uid string, found bool, err error)
 }
 
@@ -69,7 +70,7 @@ func validDelegation(envelope *delegationpb.Delegation) bool {
 	switch caller := envelope.GetEffectiveCaller().(type) {
 	case *delegationpb.Delegation_Identity:
 		identity := caller.Identity
-		if identity == nil || len(validation.IsDNS1123Subdomain(identity.GetName())) != 0 ||
+		if identity == nil || (identity.GetName() != "" && len(validation.IsDNS1123Subdomain(identity.GetName())) != 0) ||
 			identity.GetUid() == "" || len(identity.GetUid()) > maxIdentityUID {
 			return false
 		}
@@ -182,15 +183,15 @@ func resolveDelegatedIdentity(ctx context.Context, identities IdentityUIDReader,
 	if identities == nil {
 		return Identity{}, status.Error(codes.PermissionDenied, "delegated Identity callers are not admitted on this method")
 	}
-	uid, found, err := identities.GetIdentityUID(ctx, identity.GetName())
+	name, found, err := identities.GetIdentityName(ctx, identity.GetUid())
 	if err != nil {
 		if ctx.Err() != nil {
 			return Identity{}, status.FromContextError(ctx.Err()).Err()
 		}
 		return Identity{}, status.Error(codes.Unavailable, "delegated caller identity unavailable")
 	}
-	if !found || uid != identity.GetUid() {
+	if !found {
 		return Identity{}, status.Error(codes.PermissionDenied, "delegated caller identity is not current")
 	}
-	return Identity{Name: identity.GetName(), UID: identity.GetUid()}, nil
+	return Identity{Name: name, UID: identity.GetUid()}, nil
 }

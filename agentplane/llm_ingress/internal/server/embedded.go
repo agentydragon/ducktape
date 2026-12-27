@@ -67,7 +67,7 @@ func (s *EmbeddedService) NewHTTPServer(
 	if s == nil {
 		return nil, nil, nil, errors.New("LLM ingress is not configured")
 	}
-	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces())
+	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces(), identities)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -120,7 +120,7 @@ func (s *EmbeddedService) Serve(
 	waitForIdentity func(context.Context) error,
 	shutdownTimeout time.Duration,
 ) error {
-	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces())
+	callers, err := policyservice.SVIDResolver(policy, s.config.settings.GetAllowedServiceAccountNamespaces(), identities)
 	if err != nil {
 		return err
 	}

@@ -20,14 +20,12 @@ RETURNING *;
 -- name: GetSubscriptionForCaller :one
 SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
 WHERE w.session_id = sqlc.arg(session_id) AND w.subscription_id = sqlc.arg(subscription_id)::uuid
-    AND (sqlc.arg(privileged)::bool OR (s.execution_identity_name, s.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])));
+    AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]));
 
 -- name: ListSubscriptionsForCaller :many
 SELECT sqlc.embed(w) FROM mailbox_subscription w JOIN session s ON s.session_id = w.session_id
 WHERE w.session_id = sqlc.arg(session_id) AND w.revision > sqlc.arg(after)
-    AND (sqlc.arg(privileged)::bool OR (s.execution_identity_name, s.execution_identity_uid::text) IN
-        (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+    AND (sqlc.arg(privileged)::bool OR s.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ORDER BY w.revision LIMIT 128;
 
 -- name: LockSubscription :one

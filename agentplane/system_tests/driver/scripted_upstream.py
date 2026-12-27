@@ -1,7 +1,7 @@
 """The model behind LLM ingress in scripted scenarios: the scenario answers each request itself.
 
 A target whose LLM ingress forwards to this process in place of LiteLLM supplies a held listening
-socket. Requests queue per Sandbox Pod or central Session, named by the verified attribution the ingress
+socket. Requests queue per Environment or central Session, named by the verified attribution the ingress
 stamps, and per dialect, so a scenario scripts only its own model. Every request body is kept in the
 test's undeclared outputs, so a failure shows what the harness actually sent.
 """
@@ -43,17 +43,17 @@ class ScriptedUpstream:
         self._received = itertools.count(1)
         self._case_routes: ContextVar[set[str] | None] = ContextVar("scripted_case_routes", default=None)
 
-    def model(self, pod: str, harness: session_pb2.Harness) -> ScriptedModel[Any]:
-        """The model `harness` in Sandbox Pod `pod` talks to."""
-        return self._model(f"pod-{pod}", harness)
+    def model(self, environment_uid: str, harness: session_pb2.Harness) -> ScriptedModel[Any]:
+        """The model `harness` in Environment `environment_uid` talks to."""
+        return self._model(f"environment-{environment_uid}", harness)
 
     def session_model(self, session_id: str, harness: session_pb2.Harness) -> ScriptedModel[Any]:
         """The model for a central Session, independent of its sampler Pod or environments."""
         return self._model(f"session-{session_id}", harness)
 
-    def responses(self, pod: str) -> OpenAIResponses:
-        """The Responses endpoint Codex in Sandbox Pod `pod` talks to, for exchanges `CodexModel` does not script."""
-        route = f"pod-{pod}"
+    def responses(self, environment_uid: str) -> OpenAIResponses:
+        """The Environment's Responses endpoint for exchanges `CodexModel` does not script."""
+        route = f"environment-{environment_uid}"
         self._track(route)
         return self._responses[route]
 
@@ -123,7 +123,7 @@ class ScriptedUpstream:
         if "agentplane.session_id" in claims:
             route = f"session-{claims['agentplane.session_id']}"
         else:
-            route = f"pod-{claims['agentplane.pod_name']}"
+            route = f"environment-{claims['agentplane.environment_uid']}"
         kept = undeclared_outputs_dir() / "scripted_upstream" / f"{next(self._received):03}-{route}.json"
         kept.parent.mkdir(exist_ok=True)
         # aiohttp caches the body, so the endpoint parses the same bytes.

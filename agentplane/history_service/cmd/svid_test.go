@@ -398,15 +398,18 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 			Binding: r, StoreId: initial.StoreId, EntrySha256V1: [][]byte{digest},
 		})
 	}
+	req.ExecutionIdentity.Name = "old-identity-label"
+	req.Executor.Name = "old-environment-label"
+	if _, err := retention.GetProtection(ctx, &session_ingresspb.GetProtectionRequest{Binding: req}); err != nil {
+		t.Fatalf("changed labels with the same UIDs: %v", err)
+	}
 	otherWriter, missing := seed(peertls.AppURI), uuid.NewString()
 	for name, change := range map[string]func(*session_ingresspb.SamplerJournalBinding){
 		"missing":      func(r *session_ingresspb.SamplerJournalBinding) { r.SessionId = missing },
 		"other writer": func(r *session_ingresspb.SamplerJournalBinding) { r.SessionId = otherWriter },
 		"source":       func(r *session_ingresspb.SamplerJournalBinding) { r.SourceId = "other" },
 		"Identity UID": func(r *session_ingresspb.SamplerJournalBinding) { r.ExecutionIdentity.Uid = uuid.NewString() },
-		"Identity":     func(r *session_ingresspb.SamplerJournalBinding) { r.ExecutionIdentity.Name = "other" },
 		"executor":     func(r *session_ingresspb.SamplerJournalBinding) { r.Executor.Uid = uuid.NewString() },
-		"name":         func(r *session_ingresspb.SamplerJournalBinding) { r.Executor.Name = "other" },
 	} {
 		wrong := proto.CloneOf(req)
 		change(wrong)
