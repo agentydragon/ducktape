@@ -1,6 +1,6 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
-load("//third_party/rules_lean:module_inputs_test.bzl", "module_inputs_test")
+load(":module_inputs_test.bzl", "module_inputs_test")
 
 package(default_testonly = True)
 

@@ -79,6 +79,10 @@ Run the dependency checks in `//devinfra/js/debundle/checker`:
 - `graph_no_application_test`: graph transitions must stay independent of CLI
   flags, output construction and guarantee reporting.
 
-These checks cover imports. The runtime guard examines executable calls and
+In `//devinfra/js/debundle/corejs`, `host_promise_and_value_no_evaluation_test`
+keeps the host promise and object model independent of the evaluator, checked
+linking and equivalence proofs.
+
+These checks cover Bazel dependencies. The runtime guard examines executable calls and
 the axiom audits check theorem dependencies; neither substitutes for a CLI
 fixture that verifies publication or refusal.
