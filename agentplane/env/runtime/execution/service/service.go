@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -238,10 +239,10 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 // Runtime authenticates the environment owner; Gateway authorizes remote callers. This service
 // checks one immutable incarnation; it cannot adopt or replace a Runtime epoch.
 func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) error {
-	if scope == nil || scope.Destination == nil || scope.Destination.Owner == nil || scope.SessionId == "" || len(scope.SessionId) > 128 {
+	if scope == nil || scope.Destination == nil || scope.SessionId == "" || len(scope.SessionId) > 128 {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
-	if err := ValidateScopeBinding(scope, c.Namespace, c.EnvironmentName, c.EnvironmentUID, c.IncarnationUID); err != nil {
+	if err := ValidateScopeBinding(scope, c.LegacyNamespace, c.EnvironmentName, c.EnvironmentUID, c.IncarnationUID); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -253,12 +254,11 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 // ValidateScopeBinding checks the request destination and expected incarnation
 // against one Sandbox. FailedPrecondition means the destination matched but
 // the incarnation differed. Each caller validates shape and proves its authority.
-func ValidateScopeBinding(scope *executorpb.ExecutionScope, namespace, name, environmentUID, incarnationUID string) error {
+func ValidateScopeBinding(scope *executorpb.ExecutionScope, legacyNamespace, name, environmentUID, incarnationUID string) error {
 	destination := scope.GetDestination()
-	target, owner := destination.GetTarget(), destination.GetOwner()
-	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" ||
-		target.GetNamespace() != namespace || target.GetName() != name || target.GetUid() != environmentUID ||
-		owner.GetNamespace() != namespace || owner.GetName() != name {
+	target := destination.GetTarget()
+	if !sessionplacement.ValidExecutor(destination) || target.GetName() != name || target.GetUid() != environmentUID ||
+		(target.GetNamespace() != "" && target.GetNamespace() != legacyNamespace) {
 		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
 	}
 	if scope.GetExpectedIncarnationUid() != incarnationUID {

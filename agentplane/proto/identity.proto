@@ -1,4 +1,4 @@
-// Canonical Kubernetes identities shared across Agentplane services.
+// Identities shared across Agentplane services.
 syntax = "proto3";
 
 package agentplane.proto;
@@ -29,7 +29,9 @@ message EnvironmentTarget {
   string uid = 3;
 }
 
-// Identifies one exact environment target together with the ServiceAccount relation used by its caller.
+// Execution addresses an Environment by target.name and target.uid.
+// Legacy senders also supply target.namespace and a matching owner. These
+// fields must appear together and never select a principal or routing scope.
 message SandboxDestination {
   ServiceAccount owner = 1;
   reserved 2, 3;

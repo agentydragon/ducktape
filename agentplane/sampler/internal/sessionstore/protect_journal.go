@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/journal/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sqlcdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -183,7 +184,7 @@ func readJournalProtectionState(ctx context.Context, db sqlcdb.DBTX, sessionID, 
 		return state, err
 	}
 	executor := config.GetExecutor().GetTarget()
-	if session.SourceID == "" || executor.GetNamespace() == "" || executor.GetName() == "" || executor.GetUid() == "" {
+	if session.SourceID == "" || !sessionplacement.ValidExecutor(config.GetExecutor()) {
 		return state, errors.New("incomplete Sampler journal binding")
 	}
 	state.binding = &ingresspb.SamplerJournalBinding{

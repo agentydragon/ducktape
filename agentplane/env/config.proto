@@ -471,10 +471,11 @@ message Launch {
 }
 
 message Sandbox {
-  string namespace = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1
-  ];
+  // Read only for launch files from controllers predating control_uri.
+  string namespace = 1 [(buf.validate.field).string.min_len = 1];
+  // Exact SVID expected on this Runtime. Required for authenticated launches
+  // once the controller stops writing the legacy namespace.
+  string control_uri = 4 [(buf.validate.field).string.min_len = 1];
   string name = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1

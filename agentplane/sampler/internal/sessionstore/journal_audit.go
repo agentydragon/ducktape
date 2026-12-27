@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	historyaudit "github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/historyaudit"
@@ -511,7 +512,7 @@ type auditHistoryMetadata struct {
 func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through uint64) (auditHistoryMetadata, string, error) {
 	identity, executor := h.configuration.GetExecutionIdentity(), h.configuration.GetExecutor().GetTarget()
 	if h.sourceID == "" || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
-		executor == nil || executor.GetNamespace() == "" || executor.GetName() == "" || executor.GetUid() == "" {
+		!sessionplacement.ValidExecutor(h.configuration.GetExecutor()) {
 		return auditHistoryMetadata{}, "history_sampler_identity_incomplete", nil
 	}
 	binding, err := historyaudit.New(tx).SessionBinding(ctx, h.id)

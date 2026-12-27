@@ -12,9 +12,6 @@ import (
 	"testing"
 	"time"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
-
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/adapter"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
@@ -23,6 +20,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedproxy"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/coder/websocket"
 	"golang.org/x/net/http2"
@@ -37,7 +36,7 @@ import (
 
 func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 	config := Config{
-		Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
+		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		Binary: "/bin/codex", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
@@ -48,7 +47,7 @@ func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 
 func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWindows(t *testing.T) {
 	config := Config{
-		Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
+		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 	}
@@ -94,7 +93,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 			endpoint := testExecutorEndpoint(t, readyShim(t))
 			stateDir := t.TempDir()
 			config := Config{
-				Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
+				EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 				IncarnationUID: "test-incarnation", StateDir: stateDir,
 				ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"), ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 			}
@@ -149,7 +148,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
 	endpoint := testExecutorEndpoint(t, readyShim(t))
 	config := Config{
-		Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
+		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: t.TempDir(),
 		ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"),
 	}
@@ -527,11 +526,11 @@ func stalledProbe() (http.Handler, <-chan struct{}) {
 }
 
 func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
-	config := Config{Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation"}
+	config := Config{LegacyNamespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation"}
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: config.Namespace, Name: config.EnvironmentName},
-			Target: &identitypb.EnvironmentTarget{Namespace: config.Namespace, Name: config.EnvironmentName, Uid: config.EnvironmentUID},
+			Owner:  &identitypb.ServiceAccount{Namespace: config.LegacyNamespace, Name: config.EnvironmentName},
+			Target: &identitypb.EnvironmentTarget{Namespace: config.LegacyNamespace, Name: config.EnvironmentName, Uid: config.EnvironmentUID},
 		}, ExpectedIncarnationUid: config.IncarnationUID, SessionId: "test-session",
 	}
 	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {
@@ -601,5 +600,31 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestExactExecutionDestination(t *testing.T) {
+	config := Config{EnvironmentName: "runner", EnvironmentUID: "uid", IncarnationUID: "pod"}
+	scope := &executorpb.ExecutionScope{
+		SessionId: "session", ExpectedIncarnationUid: "pod",
+		Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "runner", Uid: "uid"}},
+	}
+	if err := config.admit(t.Context(), scope); err != nil {
+		t.Fatal(err)
+	}
+	scope.Destination.Owner = &identitypb.ServiceAccount{Name: "runner", Namespace: "foreign"}
+	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("partial legacy = %v", err)
+	}
+	scope.Destination.Target.Namespace = "foreign"
+	config.LegacyNamespace = "expected"
+	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("foreign legacy = %v", err)
+	}
+	scope.Destination.Owner = nil
+	scope.Destination.Target.Namespace = ""
+	scope.Destination.Target.Uid = "recreated"
+	if err := config.admit(t.Context(), scope); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("recreated = %v", err)
 	}
 }

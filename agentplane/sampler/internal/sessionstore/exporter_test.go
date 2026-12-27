@@ -11,23 +11,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	workloadauth "github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
-
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -168,7 +166,7 @@ func exportFixtureSession(t *testing.T, store *Store) *Session {
 	t.Helper()
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "test-model"},
-		Executor: &identitypb.SandboxDestination{Owner: &identitypb.ServiceAccount{Namespace: "test", Name: "executor"}, Target: &identitypb.EnvironmentTarget{Namespace: "test", Name: "test-executor", Uid: uuid.NewString()}}, ExpectedIncarnationUid: uuid.NewString(),
+		Executor: &identitypb.SandboxDestination{Owner: &identitypb.ServiceAccount{Namespace: "test", Name: "test-executor"}, Target: &identitypb.EnvironmentTarget{Namespace: "test", Name: "test-executor", Uid: uuid.NewString()}}, ExpectedIncarnationUid: uuid.NewString(),
 	}, "test-account-uid", protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)

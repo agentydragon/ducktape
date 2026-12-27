@@ -13,6 +13,7 @@ import (
 	"time"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
@@ -173,10 +174,9 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		announce = sampler.GetSession()
 		executor := sampler.GetExecutor()
 		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil ||
-			executor.GetTarget().GetNamespace() == "" || executor.GetTarget().GetName() == "" ||
+			!sessionplacement.ValidExecutor(executor) ||
 			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetName() != executor.GetTarget().GetName() ||
-			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != executor.GetTarget().GetUid() ||
-			executor.GetOwner().GetNamespace() == "" || executor.GetOwner().GetName() == "" || executor.GetTarget().GetNamespace() != executor.GetOwner().GetNamespace() {
+			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != executor.GetTarget().GetUid() {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}
 		if _, err := uuid.Parse(executor.GetTarget().GetUid()); err != nil {

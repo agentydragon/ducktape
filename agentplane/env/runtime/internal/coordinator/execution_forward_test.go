@@ -11,13 +11,12 @@ import (
 
 	"google.golang.org/grpc"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/cosi-project/runtime/pkg/resource"
@@ -79,7 +78,7 @@ func (h *directExecutionTestClient) open(ctx context.Context, sessionID, request
 func (h *directExecutionTestClient) scope(sessionID string) *executorpb.ExecutionScope {
 	return &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
-			Target: &identitypb.EnvironmentTarget{Namespace: h.identity.GetNamespace(), Name: h.identity.GetName(), Uid: h.identity.GetUid()}, Owner: &identitypb.ServiceAccount{Namespace: h.identity.GetNamespace(), Name: h.identity.GetName()},
+			Target: &identitypb.EnvironmentTarget{Name: h.identity.GetName(), Uid: h.identity.GetUid()},
 		},
 		ExpectedIncarnationUid: h.incarnation,
 		SessionId:              sessionID,
