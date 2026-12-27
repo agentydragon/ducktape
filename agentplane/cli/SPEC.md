@@ -56,6 +56,7 @@ group, so another service joins as one more group under them.
 | `environments list [--limit N] [--after TOKEN]`                                                                                                                                                           | `EnvironmentService.ListEnvironments`                                |
 | `environments get {NAME \| --uid UID \| NAME UID}`                                                                                                                                                        | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`        |
 | `environments resume [NAME] UID --resume-token TOKEN`                                                                                                                                                     | `EnvironmentService.ResumeEnvironment`                               |
+| `notifications subscribe session SESSION_ID [--lifetime-days N] [--key KEY] [--session INBOX_SESSION_ID]`                                                                                                 | `SessionDispatcher.CreateSubscription`                               |
 | `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`              | `SessionDispatcher.CreateSubscription`                               |
 | `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                            | `SessionDispatcher.CreateSubscription`                               |
 | `notifications subscribe github commit OWNER/REPO SHA [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                                      | `SessionDispatcher.CreateSubscription`                               |
@@ -329,6 +330,11 @@ response is cancelled and says to pass a new `--key`. A changed `--lifetime-days
 `409` (exit `4`); `renew` changes the lifetime. `--event` replaces the subject's default events rather
 than adding to them when used alone. When an interest flag is also selected, `--event` adds its filter to
 that selected group.
+
+`notifications subscribe session` follows one exact Session. The positional ID is the target.
+`--session` chooses the receiving inbox and defaults to `AGENTPLANE_SESSION_ID`. The key defaults
+to `session:SESSION_ID`. See [Session status subscriptions](../controlplane/session_dispatcher/README.md#session-status-subscriptions)
+for permissions and the coalesced snapshot contract.
 
 The GitHub `pr` command keeps the service defaults when no interest flag is given. `--feedback`,
 `--conflicts`, `--lifecycle` and `--checks` select composable event groups. `--checks` selects an

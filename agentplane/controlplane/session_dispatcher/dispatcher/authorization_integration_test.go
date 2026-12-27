@@ -106,6 +106,7 @@ func (i *authorityInventory) failSandboxRead(err error) {
 }
 
 type authorityPeers struct {
+	service           *Service
 	owner             *identitypb.Identity
 	component         dispatcherpb.SessionDispatcherClient
 	sameNamedIdentity dispatcherpb.SessionDispatcherClient
@@ -149,7 +150,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 		t.Helper()
 		return authoritySVIDClient(t, serverAddr, uri, ca, ca.Issue(t, uri))
 	}
-	return authorityPeers{owner: &identitypb.Identity{Name: sameNamed.Identity.Name, Uid: sameNamed.Identity.UID}, component: dial(peertls.AppURI), sameNamedIdentity: dial(sameNamed.URI), otherIdentity: dial(other.URI)}
+	return authorityPeers{service: service, owner: &identitypb.Identity{Name: sameNamed.Identity.Name, Uid: sameNamed.Identity.UID}, component: dial(peertls.AppURI), sameNamedIdentity: dial(sameNamed.URI), otherIdentity: dial(other.URI)}
 }
 
 func authoritySVIDContext(t *testing.T) context.Context {

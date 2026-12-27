@@ -153,6 +153,31 @@ Closing admission cancels live watches and appends one summary of the cancelled 
 in the same transaction. Archive uses the same transition. Reopening makes that entry
 eligible for an inbox notice and leaves the watches cancelled.
 
+### Session status subscriptions
+
+The internal `sessions` provider watches one exact Session UUID. It uses the committed versions,
+PostgreSQL invalidations and authorized `DescribeSession` projection of `WatchSessions`. A watch
+cannot target its own receiving Session, since an inbox notice can start a turn.
+
+The owner of the receiving inbox needs read access to the target at creation and renewal.
+Before each append, Dispatcher checks the receiving Session's recorded execution Identity against
+the target's. Equal nonempty UIDs suffice. Otherwise a current `session_access.read` grant is
+required. Policy unavailability or revocation withholds cross-Identity delivery. Restoring the
+grant lets the next pass observe current state. Existing entries remain in the inbox.
+
+Acceptance and the first snapshot commit together. Subsequent snapshots compare the full
+`SessionStatus` except `activity.recorded_at`, `wake_assessment.observed_at` and
+`wake_assessment.retry_at`. Thus changes to materialization, reason, admission, archive, readiness,
+attachment, command counts, setup, harness failure cursor and `activity.observed.active_turn_id`
+can wake the recipient. Session timestamps and placement metadata alone cannot. The payload retains
+the original timestamps and uses the existing Session protobuf JSON projection.
+
+Migration 62 stores the last compared binary status and Session version for each subscription.
+The provider reads current rows after acquiring the receiving mailbox lock and commits progress
+with the snapshot. Concurrent replicas, restarts and listener reconnects can retry without another
+wake for the same state. Intermediate states can coalesce, including entire turns. This source
+does not read History or deliver conversation content.
+
 ## Mailbox storage
 
 Migration 46 splits each entry into immutable bytes or text in `mailbox_content` and a

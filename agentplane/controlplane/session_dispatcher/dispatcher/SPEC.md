@@ -158,6 +158,9 @@ Session creation creates one mailbox record in the Dispatcher transaction. Dispa
 admission, entry cursors, acknowledgements, entry idempotency, quotas, retention, and watches.
 Dispatcher also owns subscription records ([subscription management](../README.md#subscription-management)).
 The GitHub observation service owns source-specific authorization and retry state.
+Dispatcher reserves the `sessions` provider for [Session status subscriptions](../README.md#session-status-subscriptions).
+It rechecks the recipient's read access before appending the current `WatchSessions` snapshot.
+The same transaction records provider progress, including on a timestamp-only change that skips the append.
 
 [`AppendMailboxEvent`](../api/session_dispatcher.proto) accepts a provider, event key,
 matched subscription identifiers, and immutable payload. Within a Session, the provider and event key

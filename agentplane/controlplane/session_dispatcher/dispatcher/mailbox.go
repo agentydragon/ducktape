@@ -111,6 +111,9 @@ func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.
 	if err != nil {
 		return nil, err
 	}
+	if event.GetProvider() == "sessions" {
+		return nil, status.Error(codes.PermissionDenied, "only the Dispatcher can publish Session snapshots")
+	}
 	entry, err := s.Store.AppendMailboxEvent(ctx, request.GetSessionId(), store.MailboxEvent{
 		Provider: event.GetProvider(), SourceEventKey: event.GetSourceEventKey(),
 		SubscriptionIDs: event.GetSubscriptionIds(), Payload: event.GetPayload(),

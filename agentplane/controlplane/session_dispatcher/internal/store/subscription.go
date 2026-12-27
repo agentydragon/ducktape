@@ -22,6 +22,7 @@ var ErrSubscriptionInactive = errors.New("subscription cancelled or expired")
 // SubscriptionSpec is assembled by Dispatcher. The provider principal comes from
 // trusted routing configuration. Source is the serialized provider-specific proto.
 type SubscriptionSpec struct {
+	WatchedSessionID string
 	Provider         string
 	ProviderSPIFFEID string
 	Source           []byte
@@ -130,6 +131,9 @@ func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec S
 			SessionID: sessionID, Provider: spec.Provider, ProviderSpiffeID: spec.ProviderSPIFFEID, SourceSpec: spec.Source,
 			LifetimeDays: spec.Days, CreationKey: spec.Key,
 		}))
+		if err == nil && spec.WatchedSessionID != "" {
+			err = q.InsertSessionSubscription(ctx, sub.ID.String(), spec.WatchedSessionID)
+		}
 		return err
 	})
 	if err != nil {
@@ -262,25 +266,31 @@ func (s *Store) DecideSubscription(ctx context.Context, id uuid.UUID, decision S
 		if !decision.Accepted && strings.TrimSpace(decision.Detail) == "" {
 			return errors.New("rejection requires an explanation")
 		}
-		payload, err := json.Marshal(decision)
-		if err != nil {
-			return err
-		}
-		entry, err = insertMailboxEntry(ctx, tx, q, mailbox, func(cursor int64) error {
-			return q.InsertMailboxEvent(ctx, sqlcdb.InsertMailboxEventParams{
-				SessionID: sessionID, Cursor: cursor, Kind: mailboxEventKind, Provider: provider,
-				SourceEventKey: "subscription-decision:" + id.String(), SubscriptionIds: []string{id.String()}, Payload: payload,
-			})
-		})
-		if err != nil {
-			return err
-		}
-		return q.RecordSubscriptionDecision(ctx, decision.Accepted, entry.Cursor, id.String())
+		entry, err = recordSubscriptionDecision(ctx, tx, q, mailbox, provider, id.String(), decision)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return entry, nil
+}
+
+// The caller holds the open mailbox and a still-pending, active assignment.
+func recordSubscriptionDecision(ctx context.Context, tx *sql.Tx, q *sqlcdb.Queries, mailbox *Mailbox, provider, id string, decision SubscriptionDecision) (*MailboxEntry, error) {
+	payload, err := json.Marshal(decision)
+	if err != nil {
+		return nil, err
+	}
+	entry, err := insertMailboxEntry(ctx, tx, q, mailbox, func(cursor int64) error {
+		return q.InsertMailboxEvent(ctx, sqlcdb.InsertMailboxEventParams{
+			SessionID: mailbox.SessionID, Cursor: cursor, Kind: mailboxEventKind, Provider: provider,
+			SourceEventKey: "subscription-decision:" + id, SubscriptionIds: []string{id}, Payload: payload,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return entry, q.RecordSubscriptionDecision(ctx, decision.Accepted, entry.Cursor, id)
 }
 
 // cancelWatches runs under the admission lock. Only the closing transition

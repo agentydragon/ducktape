@@ -132,6 +132,10 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     ):
         await expect(row).to_be_visible()
     await expect(dispatcher_cancelled).to_have_count(0)
+    session_watch = page.get_by_text("Session 9e6262ed-2325-4574-9789-1218250775c1 · accepted")
+    await expect(session_watch).to_be_visible()
+    await session_watch.scroll_into_view_if_needed()
+    await view.capture(name="notification_session_subscription")
     # Provider status joins onto the accepted watch; the provider has not picked up the pending one.
     provider_access = page.get_by_text(
         "Shared GitHub access · repository 201 · installation 12: GitHub App access unavailable (HTTP 403)", exact=False

@@ -1,0 +1,262 @@
+package dispatcher
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
+	"github.com/agentydragon/ducktape/agentplane/policy/client/sessionaccess"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func sessionSubscriptionRequest(inbox, target string) *notificationspb.CreateSubscriptionRequest {
+	return &notificationspb.CreateSubscriptionRequest{
+		SessionId: inbox, IdempotencyKey: "watch",
+		Source: &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: target}}},
+	}
+}
+
+func TestSessionSubscriptionDelivery(t *testing.T) {
+	db, url := testStoreWithURL(t, 5)
+	applicationName := "sessions-inbox-" + uuid.NewString()
+	dsn := postgres.URLWithApplicationName(t, url, applicationName)
+	hub := testwakeups.NewHub(t, dsn.String(), store.SessionNotifyChannel, store.ProviderNotifyChannel, store.MailboxNotifyChannel)
+	peers := authorityClients(t, db, &authorityInventory{}, hub)
+	ctx := t.Context()
+	inbox, target := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{inbox, target} {
+		if _, err := createSessionForCaller(db, ctx, id, "sandbox", sandboxUID, &sessionpb.SessionSpec{}, proto.String("private setup script"), peers.owner, testStoreCaller()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := peers.sameNamedIdentity
+	for _, bad := range []string{inbox, "", "bad", uuid.Nil.String(), "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"} {
+		if _, err := client.CreateSubscription(ctx, sessionSubscriptionRequest(inbox, bad)); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("target %q: %v", bad, err)
+		}
+	}
+	req := sessionSubscriptionRequest(inbox, target)
+	if _, err := peers.otherIdentity.CreateSubscription(ctx, req); status.Code(err) != codes.NotFound {
+		t.Fatalf("foreign inbox: %v", err)
+	}
+	sub, err := client.CreateSubscription(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, stop, err := hub.SubscribeKey(store.MailboxNotifyChannel, inbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	start := func() func() {
+		run, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- peers.service.RunSessionSubscriptions(run) }()
+		return func() {
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Errorf("provider stopped: %v", err)
+			}
+		}
+	}
+	// Every delivered snapshot must equal the current authorized read, including
+	// timestamps. Only the comparison drops observation times.
+	check := func(want int64) {
+		t.Helper()
+		deadline := time.After(5 * time.Second)
+		for {
+			box, entries, err := db.MailboxEntriesAfter(ctx, inbox, 0, 20, testStoreCaller())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if box.LastCursor >= want {
+				if box.LastCursor != want || !strings.HasPrefix(entries[0].Content.(store.MailboxEvent).SourceEventKey, "subscription-decision:") {
+					t.Fatalf("mailbox: %+v", entries)
+				}
+				event := entries[want-1].Content.(store.MailboxEvent)
+				if event.Provider != "sessions" || len(event.SubscriptionIDs) != 1 || event.SubscriptionIDs[0] != sub.SubscriptionId || strings.Contains(string(event.Payload), "private setup script") {
+					t.Fatalf("event: %+v", event)
+				}
+				got := new(dispatcherpb.Session)
+				if err := protojson.Unmarshal(event.Payload, got); err != nil {
+					t.Fatal(err)
+				}
+				current, err := client.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: target})
+				if err != nil || !proto.Equal(got, current.GetSession()) {
+					t.Fatalf("snapshot %v, read %v: %v", got, current, err)
+				}
+				return
+			}
+			select {
+			case <-changed:
+			case <-deadline:
+				t.Fatalf("cursor %d, want %d", box.LastCursor, want)
+			}
+		}
+	}
+	stopWorker := start()
+	check(2)
+	reconnectSessionListener(t, db, hub, applicationName)
+	if _, err := peers.component.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{
+		SessionId: inbox, Event: &dispatcherpb.MailboxEvent{Provider: "sessions", SourceEventKey: "forged"},
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("external sessions provider: %v", err)
+	}
+	stopWorker()
+	// A restart after a gap uses current state. Repeated observations and
+	// timestamp-only writes must not wake the recipient.
+	owner, err := db.AcquireActivity(ctx, sandboxUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err = db.BeginActivityEpoch(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observed := &harnesshostpb.Session{
+		SessionId: target, ActiveTurnId: "turn-1",
+		Host: &harnesshostpb.Session_EnvironmentHosted{EnvironmentHosted: &harnesshostpb.EnvironmentHostedSession{Setup: sessionpb.SetupState_SETUP_STATE_RUNNING}},
+	}
+	record := func() {
+		t.Helper()
+		if err := db.RecordHostActivity(ctx, owner, map[string]*harnesshostpb.Session{target: observed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record()
+	observed.ActiveTurnId = "turn-2"
+	record()
+	stopWorker = start()
+	check(3)
+	stopWorker()
+	row, err := db.GetSession(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := DescribeSession(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Status.Activity.RecordedAt = timestamppb.New(time.Now().Add(-time.Minute))
+	data, err := proto.Marshal(current.Status.Activity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB.ExecContext(ctx, "UPDATE session SET activity=$2,updated_at=clock_timestamp() WHERE session_id=$1", target, data); err != nil {
+		t.Fatal(err)
+	}
+	if err := peers.service.reconcileSessionSubscriptions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if box, err := db.GetMailbox(ctx, inbox, testStoreCaller()); err != nil || box.LastCursor != 3 {
+		t.Fatalf("timestamp replay: %v %v", box, err)
+	}
+	stopWorker = start()
+	defer stopWorker()
+	observed.ActiveTurnId = ""
+	record()
+	check(4)
+	observed.GetEnvironmentHosted().Setup = sessionpb.SetupState_SETUP_STATE_FAILED
+	record()
+	check(5)
+	if _, err := db.CloseSession(ctx, target, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	check(6)
+	if _, err := db.ReopenSession(ctx, target, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	check(7)
+	if _, err := client.CancelSubscription(ctx, &dispatcherpb.CancelSubscriptionRequest{SessionId: inbox, SubscriptionId: sub.SubscriptionId}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CloseSession(ctx, target, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if err := peers.service.reconcileSessionSubscriptions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if box, err := db.GetMailbox(ctx, inbox, testStoreCaller()); err != nil || box.LastCursor != 7 {
+		t.Fatalf("after cancel: %v %v", box, err)
+	}
+}
+
+func TestSessionSubscriptionRechecksReadGrant(t *testing.T) {
+	db, _ := testStoreWithURL(t, 5)
+	peers := authorityClients(t, db, &authorityInventory{}, nil)
+	ctx := t.Context()
+	inbox, target := uuid.NewString(), uuid.NewString()
+	other := &identitypb.Identity{Name: "target-owner", Uid: uuid.NewString()}
+	for id, identity := range map[string]*identitypb.Identity{inbox: peers.owner, target: other} {
+		if _, err := createSessionForCaller(db, ctx, id, "sandbox", uuid.NewString(), &sessionpb.SessionSpec{}, nil, identity, testStoreCaller()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules := sessionaccess.NewIndex()
+	peers.service.SessionRules = rules
+	rules.PutIdentity(auth.Identity{Name: other.Name, UID: other.Uid})
+	rules.PutIdentity(auth.Identity{Name: peers.owner.Name, UID: peers.owner.Uid})
+	set := uuid.NewString()
+	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "read", Uid: set}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
+		Type: sessionaccess.RuleType, Operations: []string{"read"}, TargetIdentity: &resourcepb.SessionIdentity{Uid: other.Uid},
+	}}}})
+	grant := func() {
+		rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "read"}, Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: peers.owner.Uid}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: set}},
+		}})
+	}
+	client := peers.sameNamedIdentity
+	req := sessionSubscriptionRequest(inbox, target)
+	if _, err := client.CreateSubscription(ctx, req); status.Code(err) != codes.NotFound {
+		t.Fatalf("ungranted: %v", err)
+	}
+	grant()
+	if _, err := client.CreateSubscription(ctx, sessionSubscriptionRequest(target, inbox)); status.Code(err) != codes.NotFound {
+		t.Fatalf("read granted inbox management: %v", err)
+	}
+	sub, err := client.CreateSubscription(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int64) {
+		t.Helper()
+		if err := peers.service.reconcileSessionSubscriptions(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if box, err := db.GetMailbox(ctx, inbox, testStoreCaller()); err != nil || box.LastCursor != want {
+			t.Fatalf("mailbox %v %v, want cursor %d", box, err, want)
+		}
+	}
+	rules.DeleteBinding("read")
+	check(0)
+	grant()
+	check(2)
+	rules.DeleteBinding("read")
+	if _, err := db.CloseSession(ctx, target, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	check(2)
+	if _, err := client.RenewSubscription(ctx, &dispatcherpb.RenewSubscriptionRequest{Subscription: &dispatcherpb.SubscriptionRef{SessionId: inbox, SubscriptionId: sub.SubscriptionId}, Version: sub.Version}); status.Code(err) != codes.NotFound {
+		t.Fatalf("revoked renewal: %v", err)
+	}
+	grant()
+	check(3)
+}
