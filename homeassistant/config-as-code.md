@@ -7,10 +7,15 @@
   from a ConfigMap via `subPath`. Verify the pod restarted after file changes.
   The [init container](provisioner/components/install.py) installs pinned
   components including OIDC and Dreo and preserves mutable configuration.
-- [Onboarding](provisioner/onboarding) applies initial settings.
-  [Crossplane](../cluster/cdk8s/home_assistant/installation.py) manages
-  the read-only Agentplane user and its token, and the owner's token for ha-mcp.
+- [Crossplane](../cluster/cdk8s/home_assistant/installation.py) handles
+  onboarding, HTTP and core settings. It manages the read-only Agentplane
+  user and its token, and the owner's token for ha-mcp.
   ESO supplies the reader's password and copies each token to its consumer.
+  On a fresh volume, HA rejects forwarded requests until the provider
+  configures proxy trust. [Caddy](../cluster/k8s/home-assistant/app/Caddyfile)
+  omits forwarding headers for the bootstrap API paths on the full Service
+  DNS name from the pod subnet. HA sees these calls as loopback, including
+  after setup. The public hostname and short Service name retain forwarding.
   Keep `.storage/` on the persistent volume and out of Git. It includes
   credentials, integration entries, registries and UI-created helpers.
 - [VolSync](../cluster/cdk8s/home_assistant/backup.py) copies the config PVC

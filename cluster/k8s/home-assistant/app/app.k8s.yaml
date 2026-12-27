@@ -128,6 +128,19 @@ data:
     		not header Authorization "Bearer {$METRICS_TOKEN}"
     	}
     	respond @unauthorizedMetrics 401
+    	# Before onboarding, HA rejects forwarded requests. Only use the
+    	# loopback peer for local API calls on the provider's Service FQDN.
+    	# Match the actual pod peer, never a caller-supplied forwarded header.
+    	@provider {
+    		host home-assistant.home-assistant.svc.cluster.local
+    		remote_ip 10.244.0.0/16
+    		path /api/ /api/websocket /api/onboarding /api/onboarding/* /auth/login_flow /auth/login_flow/* /auth/token
+    	}
+    	reverse_proxy @provider 127.0.0.1:8124 {
+    		header_up -X-Forwarded-For
+    		header_up -X-Forwarded-Proto
+    		header_up -X-Forwarded-Host
+    	}
     	reverse_proxy 127.0.0.1:8124
     }
 immutable: false
@@ -239,10 +252,9 @@ spec:
               name: http
               protocol: TCP
           readinessProbe:
-            httpGet:
-              path: /
-              port: http
             periodSeconds: 10
+            tcpSocket:
+              port: http
           resources:
             limits:
               memory: 128Mi
@@ -325,70 +337,6 @@ spec:
       targetPort: 8123
   selector:
     app.kubernetes.io/name: home-assistant
----
-apiVersion: batch/v1
-kind: Job
-metadata:
-  annotations:
-    kustomize.toolkit.fluxcd.io/force: enabled
-  name: onboarding
-  namespace: home-assistant
-spec:
-  backoffLimit: 3
-  template:
-    metadata:
-      annotations:
-        home-assistant.allegedly.works/bootstrap-revision: "5"
-      labels:
-        app.kubernetes.io/name: home-assistant-onboarding
-    spec:
-      automountServiceAccountToken: false
-      containers:
-        - command:
-            - /homeassistant/provisioner/onboarding/onboard_bin
-          env:
-            - name: HOME_ASSISTANT_ONBOARDING_CONFIG_FILE
-              value: /etc/provisioner/settings.yaml
-            - name: HOME_ASSISTANT_ONBOARDING_OWNER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: home-assistant-break-glass
-            - name: HOME_ASSISTANT_ONBOARDING_CORE_CONFIG__LOCATION__LATITUDE
-              valueFrom:
-                secretKeyRef:
-                  key: latitude
-                  name: home-assistant-location
-                  optional: true
-            - name: HOME_ASSISTANT_ONBOARDING_CORE_CONFIG__LOCATION__LONGITUDE
-              valueFrom:
-                secretKeyRef:
-                  key: longitude
-                  name: home-assistant-location
-                  optional: true
-          image: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-onboarding:unset
-          imagePullPolicy: Always
-          name: onboarding
-          resources:
-            limits:
-              memory: 256Mi
-            requests:
-              cpu: 20m
-              memory: 64Mi
-          volumeMounts:
-            - mountPath: /etc/provisioner
-              name: settings
-              readOnly: true
-      imagePullSecrets:
-        - name: ducktape-images-gitlab
-      restartPolicy: OnFailure
-      securityContext:
-        seccompProfile:
-          type: RuntimeDefault
-      volumes:
-        - configMap:
-            name: home-assistant-onboarding
-          name: settings
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

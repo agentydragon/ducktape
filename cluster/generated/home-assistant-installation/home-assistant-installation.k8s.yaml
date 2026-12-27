@@ -12,7 +12,7 @@ spec:
       namespace: home-assistant
     source: Secret
   ownerUsername: ha-local-admin
-  serverURL: http://home-assistant.home-assistant.svc:8123
+  serverURL: http://home-assistant.home-assistant.svc.cluster.local:8123
 ---
 apiVersion: homeassistant.m.allegedly.works/v1alpha1
 kind: Installation
@@ -38,6 +38,8 @@ spec:
     timeZone: America/Los_Angeles
   managementPolicies:
     - Observe
+    - Create
+    - Update
   providerConfigRef:
     kind: ProviderConfig
     name: default
