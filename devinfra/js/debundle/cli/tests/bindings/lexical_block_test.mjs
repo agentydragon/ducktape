@@ -199,6 +199,31 @@ for (const kind of ["const", "let"]) {
   });
 }
 
+test("for-in binds each string key after evaluating the source", () => {
+  check(
+    `const trace = [];
+     const readers = [];
+     for (const { [(trace.push("key"), "length")]: size, 0: first } in (trace.push("source"), {a: 1, bc: 2})) {
+       readers.push(() => [first, size]);
+     }
+     export const result = [trace, readers[0](), readers[1]()];`,
+    ["trace"],
+    {
+      result: [
+        ["source", "key", "key"],
+        ["a", 1],
+        ["b", 2],
+      ],
+    }
+  );
+});
+
+test("all names in a for-in pattern shadow the source before the first key", () => {
+  const staged = stage("const src = {}; for (let {0: x, length: src} in src) {} export {src};", ["src"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
+});
+
 test("a moved for-in shares one hoisted var with earlier and later readers", () => {
   check(
     `const trace = [key === undefined];
