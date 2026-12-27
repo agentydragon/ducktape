@@ -60,8 +60,8 @@ func LostOwnership(err error) bool {
 	return errors.As(err, &lost)
 }
 
-func (s *Source) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest, namespace string, api protocol.APIStyle, platformInstructions *string) (string, error) {
-	configuration, err := sessionstore.NewConfiguration(request, namespace)
+func (s *Source) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest, api protocol.APIStyle, platformInstructions *string) (string, error) {
+	configuration, err := sessionstore.NewConfiguration(request)
 	if err != nil {
 		return "", err
 	}

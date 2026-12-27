@@ -83,9 +83,8 @@ message Settings {
     expression: "(has(this.shutdown_budget) ? this.shutdown_budget : duration('55s')) - (has(this.shutdown_drain) ? this.shutdown_drain : duration('40s')) >= duration('15s')"
   };
 
-  // Namespace of executor environments.
+  // Accepted for existing settings files only. Placement supplies the exact executor.
   string environment_namespace = 1 [
-    (buf.validate.field).required = true,
     (buf.validate.field).string = {
       max_len: 63
       pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"

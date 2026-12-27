@@ -168,7 +168,7 @@ func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 }
 
 func (s *HarnessHost) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
-	configuration, err := sessionstore.NewConfiguration(request, s.Settings.GetEnvironmentNamespace())
+	configuration, err := sessionstore.NewConfiguration(request)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment name and UID are required")
 	}

@@ -80,7 +80,7 @@ func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
 
 // NewConfiguration derives the durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
-func NewConfiguration(request *harnesshostpb.CreateSessionRequest, namespace string) (*sessionconfig.Configuration, error) {
+func NewConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
 	environment := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
 	if environment.GetName() == "" || environment.GetUid() == "" {
 		return nil, protocol.ErrInvalid
@@ -89,8 +89,7 @@ func NewConfiguration(request *harnesshostpb.CreateSessionRequest, namespace str
 		SessionId: request.GetSessionId(), Spec: proto.CloneOf(request.GetSpec()),
 		SetupScript: request.SetupScript, ExecutionIdentity: request.GetExecutionIdentity(),
 		Executor: &identitypb.SandboxDestination{
-			Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: environment.GetName(), Uid: environment.GetUid()},
-			Owner:  &identitypb.ServiceAccount{Namespace: namespace, Name: environment.GetName()},
+			Target: &identitypb.EnvironmentTarget{Name: environment.GetName(), Uid: environment.GetUid()},
 		},
 	}, nil
 }

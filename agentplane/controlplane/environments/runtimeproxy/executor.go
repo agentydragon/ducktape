@@ -7,6 +7,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,9 +28,9 @@ func (s *executorServer) executionConnection(
 	newSession bool,
 ) (context.Context, *runtimeConnection, context.CancelFunc, error) {
 	g := s.server
-	if scope.GetDestination().GetTarget().GetUid() == "" || !newSession && scope.GetExpectedIncarnationUid() == "" ||
+	if !sessionplacement.ValidExecutor(scope.GetDestination()) || !newSession && scope.GetExpectedIncarnationUid() == "" ||
 		scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
-		return nil, nil, nil, status.Error(codes.InvalidArgument, "destination UID, expected incarnation and Session ID are required")
+		return nil, nil, nil, status.Error(codes.InvalidArgument, "exact executor, expected incarnation and Session ID are required")
 	}
 	connection, err := g.executionRoute(scope, newSession)
 	if err != nil {
@@ -164,10 +166,24 @@ func (s *executorServer) CloseFile(ctx context.Context, request *executorpb.Clos
 var _ executorpb.ExecutorServer = (*executorServer)(nil)
 
 func (g *Gateway) executionRoute(scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
-	uid := scope.GetDestination().GetTarget().GetUid()
+	target := scope.GetDestination().GetTarget()
+	uid := target.GetUid()
 	c, err := g.observer.admit(uid, "", !newSession)
-	if err == nil && scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != c.podUID {
+	if err != nil {
+		return nil, err
+	}
+	// Check the assignment before revealing a replacement incarnation.
+	if c.identity.GetName() != target.GetName() || c.identity.GetUid() != uid {
+		return nil, status.Error(codes.InvalidArgument, "executor does not match the Runtime assignment")
+	}
+	if legacy := target.GetNamespace(); legacy != "" {
+		peer, err := workloadid.Parse(c.destination.peerURI)
+		if err != nil || peer.Namespace != legacy || peer.Name != target.GetName() {
+			return nil, status.Error(codes.InvalidArgument, "legacy executor does not match the Runtime credential")
+		}
+	}
+	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != c.podUID {
 		return nil, incarnationChanged(uid, c.podUID)
 	}
-	return c, err
+	return c, nil
 }

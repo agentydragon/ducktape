@@ -4,8 +4,7 @@
 
 The authenticated sampler listener serves `agentplane.harness_host.HarnessHost` and
 `SamplerAdmin`. Creation and the four commands use the same admission, immutable configuration,
-service owner, command idempotency and turn fencing. HarnessHost creation requires the configured
-`environment_namespace`; its four request fields are `session_id`, `spec`, `setup_script`, and
+service owner, command idempotency and turn fencing. HarnessHost creation takes `session_id`, `spec`, `setup_script`, and
 `execution_identity`.
 
 `ListSessions` and `WatchSessions` send the shared Session status version in initial metadata and
@@ -31,8 +30,10 @@ reading Session rows, and slow sends are bounded by the RPC timeout.
 `HarnessHost.CreateSession` binds a canonical public Session UUID
 to a `SessionSpec` whose placement is `central_sampler_v1` with one exact `executor_environment`.
 The authenticated caller’s exact service SPIFFE ID is its owner key. The sampler builds its fixed
-`SandboxDestination` from the placement's executor name and UID, with owner name equal to the
-executor name. Its namespace comes from the required `environment_namespace` setting.
+`SandboxDestination` from the placement's executor name and UID. Existing settings files can
+still supply `environment_namespace`. It has no role in admission or routing. Retained configurations
+can carry a legacy namespace and matching owner. A retry compares the exact Environment and all
+other admission fields without rewriting that original destination or its History journal pin.
 The public creation request carries no executor destination or expected incarnation.
 Its first fresh Executor `OpenSession` through Environments omits that precondition. Environments resolves the exact
 Sandbox and verifies its current Runtime connection, binds the forwarded request to that
