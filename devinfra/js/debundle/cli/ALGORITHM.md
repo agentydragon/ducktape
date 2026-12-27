@@ -66,9 +66,9 @@ The checker follows the loop's test, body and update in execution order. It copi
 bindings into fresh cells before the first test and before each update. Closures can therefore keep a previous
 iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
-Top-level `for-in` loops with a simple `let` or `const` head can
-use the same lowering as function bodies. The head shadows the outer name while evaluating the
-source and supplies a fresh binding for each iteration. A simple `var` head instead writes the
+Top-level `for-in` loops with a `let` or `const` head shadow all names in the binding pattern while
+evaluating the source. Each iteration binds the enumerated string in fresh cells, evaluating
+computed keys and defaults at that point. A `var` head instead writes the
 hoisted module binding once per key, so closures share that binding and an empty enumeration
 leaves its value alone. An identifier assignment head (`for (k in obj)`) can target an existing
 module declaration. The source is evaluated once before

@@ -1864,12 +1864,17 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
           let #[d] := declaration.declarations | throw "expected one for-in binding"
           unless d.init.isNone do
             throw "expected an uninitialized for-in declarator"
-          let name ← liftStringError (patternIdentifier d.id >>= scope.varBinder declaration.kind)
-          -- The lexical binding shadows an outer name while evaluating the RHS.
+          let pattern ← linkedBindingPattern (linkedExpr cx true) (scope.varBinder declaration.kind) cx.bindingName d.id
+          -- Shadow every lexical name while evaluating the source, without
+          -- running computed keys or defaults until a key is actually bound.
           let head := if kind == .var then [.decl .const source value]
             else [.decl .let_ source .undef,
-              .breakScope (.block [.expr (.assign (.var source) value), .brk, .decl .let_ name .undef])]
-          pure (head, .decl kind name key)
+              .breakScope (.block ([.expr (.assign (.var source) value), .brk] ++
+                pattern.names.map fun name => .decl .let_ name .undef))]
+          let bindKey := match pattern with
+            | .name name => Stmt.decl kind name key
+            | _ => .bind kind pattern key
+          pure (head, bindKey)
         | .pattern (.identifier id) =>
           let target ← linkedIdentifierTarget cx ⟨true, false⟩ id
           pure ([.decl .const source value], .expr (.assign target key))
