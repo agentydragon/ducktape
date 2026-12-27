@@ -28,18 +28,34 @@ namespace Debundle.Checker
 
 open CoreJS CoreJS.LinkedBehavior
 
+private def checkInitialProgram (program : Program) (widths : List Nat) : Except String Unit := do
+  unless program.modules.all (fun module => SplitPlan.graphModuleName module.name) do
+    throw "placement: expected only file and host modules before template installation"
+  unless program.modules.length == widths.length do
+    throw "placement: missing source module widths"
+  let mut seenUnits : Std.HashSet Nat := {}
+  let mut base := 0
+  for (module, width) in program.modules.zip widths do
+    for (id, _) in module.body do
+      unless base ≤ id && id < base + width && !seenUnits.contains id do
+        throw s!"placement: invalid original unit {id} in {module.name}"
+      seenUnits := seenUnits.insert id
+    base := base + width
+  return ()
+
 /-- Require all modules to participate in the loader's evaluation schedule.
 Import cycles are admitted: the linked model evaluates them in ECMA-262 order
 ("Programs" in `corejs/Modules/ProgramLink.lean`), and the checker compares the actual linked
 schedules, so a read that a cycle would run before its binding's
 initialization is refused there. -/
-def checkGraph (program : Program) : Except String Unit := do
+def checkGraph (program : Program) (sourceWidths : Option (List Nat) := none) : Except String Unit := do
   let names := program.modules.map (·.name)
   unless names.Nodup && decide (program.evalOrder.Perm names) do
     throw "static graph has missing or unreachable modules"
   for m in program.modules do
     for req in m.imports do
       unless names.contains req.source do throw s!"{m.name}: missing static provider {req.source}"
+  if let some widths := sourceWidths then checkInitialProgram program widths
 
 structure CheckedGraph where
   program : Program
@@ -175,43 +191,53 @@ theorem GraphState.noStandIns_iff (state : GraphState) :
 def GraphInput.widths (input : GraphInput) : List Nat :=
   input.files.toList.map fun (file, _, _) => file.nodes.size
 
+private abbrev InitialRows := Array ESTree.TopLevel × Array GraphPart × Array LinkedInput.TemplateSite
+
+private def initialRow (input : GraphInput)
+    (row : GraphModule × CoreJS.Module × List LinkedInput.TemplateSite) (acc : InitialRows) : InitialRows :=
+  let (file, original, sites) := row
+  let (nodes, parts, templates) := acc
+  let (location, shared) := ModuleLocation.ofModule input.sharedMeta file.name input.staticResolve file.nodes
+  let part : GraphPart :=
+    { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
+      standIn := input.standIns.contains file.name
+      shared
+      staticResolve := location.staticResolve
+      selectionRows := if input.repeatSelections then
+        some (SelectionRows.prepare file.nodes ⟨file.name, location.staticResolve⟩ shared) else none }
+  (nodes ++ file.nodes, parts.push part, templates ++ sites.toArray)
+
 def LinkedGraph.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
     Except String LinkedGraph := do
   -- The modules decoded with `input.sharedMeta`; the move checks assume exactly those promises.
   unless input.sharedMeta.filter (·.key?.isSome) == HostPromise.sharedMeta promises do
     throw "the graph was decoded under other import.meta promises than the checks assume"
-  let mut nodes := #[]
-  let mut parts : Array GraphPart := #[]
-  let mut templates := #[]
   let scanned ← LocationUses.scan input.baseUrl (input.files.toList.filterMap fun (file, _, _) =>
     if input.standIns.contains file.name then none else some (file.name, file.nodes))
   let uses : LocationUses :=
     { dependent := scanned.dependent || input.standInUses.dependent
       targets := scanned.targets ++ input.standInUses.targets }
-  for (file, original, sites) in input.files do
-    templates := templates ++ sites.toArray
-    let (location, shared) := ModuleLocation.ofModule input.sharedMeta file.name input.staticResolve file.nodes
-    let part : GraphPart :=
-      { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
-        standIn := input.standIns.contains file.name
-        shared
-        staticResolve := location.staticResolve
-        selectionRows := if input.repeatSelections then
-          some (SelectionRows.prepare file.nodes ⟨file.name, location.staticResolve⟩ shared) else none }
-    parts := parts.push part
-    nodes := nodes ++ file.nodes
-  let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
-  checkGraph before
-  let ⟨_⟩ ← PlacementIntent.check before input.widths [] before
+  let before : Program := ⟨entry, input.files.toList.map fun (_, original, _) => original⟩
+  checkGraph before (some input.widths)
+  let (nodes, parts, templates) ← forIn input.files
+      ((#[] : Array ESTree.TopLevel), (#[] : Array GraphPart), (#[] : Array LinkedInput.TemplateSite))
+      fun row acc => pure (.yield (initialRow input row acc))
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
   let link ← (checkLink installed).mapError ("original linker: " ++ ·)
-  let ⟨_⟩ ← Relational.Certified.unchanged (worlds := fun _ => True) link
-  return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, widths := input.widths
-           usedBaseUrl := input.usedBaseUrl || uses.targets.any (·.usedBaseUrl)
-           originalLink := link
-           bindings := Thunk.mk fun _ => BindingCache.ofProgram before }
+  match resolved : EntryExports.resolve installed.entry link.linked with
+  | .error _ => throw "unresolved entry exports"
+  | .ok exports =>
+    have same : exportsMatchFrom link link = true := by
+      unfold exportsMatchFrom
+      simp only [resolved, Except.toOption, compareExports]
+      exact decide_eq_true_eq.mpr (List.Perm.refl exports)
+    let certified := Relational.Certified.unchanged (worlds := fun _ => True) link same
+    have _selfCertified := certified
+    return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed,
+             widths := input.widths, usedBaseUrl := input.usedBaseUrl || uses.targets.any (·.usedBaseUrl),
+             originalLink := link, bindings := Thunk.mk fun _ => BindingCache.ofProgram before }
 
 theorem LinkedGraph.init_installed {ps entry input state}
     (initialized : LinkedGraph.init ps entry input = .ok state) :
@@ -256,11 +282,12 @@ theorem LinkedGraph.init_sources {ps entry input state}
   simp only [LinkedGraph.init, bind, Except.bind, pure, Except.pure] at initialized
   repeat' first | contradiction | split at initialized
   cases initialized
-  rename_i loop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-  exact collectRows (done := loop)
+  exact collectRows (files := input.files) (initial :=
+      ((#[] : Array ESTree.TopLevel), (#[] : Array GraphPart), (#[] : Array LinkedInput.TemplateSite)))
+    (done := by assumption)
     (fun s => s.2.1.toList.map (fun p => (p.file.name, p.original, p.standIn)))
     (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name))
-    (fun x s => ⟨_, rfl, by simp⟩)
+    (fun x s => ⟨initialRow input x s, rfl, by simp [initialRow]⟩)
 
 /-- Full decoding appends a file and keeps the set of summarized providers. -/
 theorem GraphInput.push_sources {input next : GraphInput} {file}
