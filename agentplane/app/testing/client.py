@@ -20,7 +20,7 @@ from google.protobuf import field_mask_pb2
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
-from tenacity import AsyncRetrying, retry_if_exception, stop_after_delay, wait_fixed
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, stop_after_delay, wait_fixed
 
 from agentplane.app.api import app_service_pb2
 from agentplane.app.testing.connect import procedure
@@ -148,12 +148,24 @@ class Client:
 
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
         """Read one authorized Sandbox target, fenced by its UID."""
-        response = await self._rpc(
-            "environments",
-            "GetEnvironment",
-            environment_service_pb2.GetEnvironmentRequest(environment_uid=self._environment_uid(target)),
+        # The Dispatcher and EnvironmentService roll together. Only retry this read,
+        # with the original UID, even if a proxy lost the response after forwarding it.
+        request = environment_service_pb2.GetEnvironmentRequest(environment_uid=self._environment_uid(target))
+        read = AsyncRetrying(
+            retry=retry_if_exception(
+                lambda e: (
+                    isinstance(e, httpx.HTTPStatusError) and e.response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+                )
+            ),
+            stop=stop_after_attempt(3),
+            wait=wait_fixed(1),
+            reraise=True,
         )
-        return environment_service_pb2.GetEnvironmentResponse.FromString(response).environment
+        response = await read(self._rpc, "environments", "GetEnvironment", request)
+        environment = environment_service_pb2.GetEnvironmentResponse.FromString(response).environment
+        if environment.uid != request.environment_uid:
+            raise RuntimeError("EnvironmentService returned a different Environment UID")
+        return environment
 
     async def runtime_diagnostics(self, target: EnvironmentRef) -> session_pb2.GetStatusResponse:
         response = environment_service_pb2.GetRuntimeDiagnosticsResponse.FromString(
