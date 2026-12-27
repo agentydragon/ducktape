@@ -219,9 +219,10 @@ private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (
   | true => pure .provisional
   | false => AuthoredResult.published <$> publish
 
-/-- Retain the last completed check if a later operation fails. -/
+/-- Retain the layout outcome even if a later stage refuses the proposal. -/
 structure RunProgress where
-  history : Receipt.History := {}
+  layoutDecisions : Option Json := none
+  outcome : Receipt.Outcome := .notChecked
   refusal : Option IndexedRefusal := none
   selectorFailure : Option SelectorOutput.SelectorRefusal := none
 
@@ -247,10 +248,8 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     (progress : IO.Ref RunProgress)
     (guarantees : ReportSink) (trial : Bool) : IO (AuthoredResult guarantees.toCheckContext trial) := do
   let files := input.files
-  let decisions := layoutDecisions sources
-  let record (history : Receipt.History) :=
-    progress.modify fun p => { p with history := { history with layoutDecisions := some decisions } }
-  record {}
+  progress.modify fun p => { p with layoutDecisions := some (layoutDecisions sources) }
+  let record (outcome : Receipt.Outcome) := progress.modify fun p => { p with outcome }
   let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
@@ -303,13 +302,13 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
       return .error { r with refusal := why }
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLayout (SelectorReadback.execute init existing steps))
   if let .error _ := result then
-    record { moves := batch.moves, rejected := some batch.check }
+    record (.refused batch)
   let run ← ofCheck (RunProgress.refuse progress) guarantees.finding result
-  record batch.history
+  record (.accepted batch [])
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofCheck (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
-  record (batch.history plan.names.kept.toList)
+  record (.accepted batch plan.names.kept.toList)
   finishLayout trial (publish run plan)
 
 /-- Prepare the input graph independently of any one layout. A REPL can load
