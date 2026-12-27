@@ -133,6 +133,11 @@ func TestMailboxSenderQuotaCountsOnlyUnacknowledgedMessages(t *testing.T) {
 	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("over", "x"), testMailboxLimits, service); !errors.Is(err, ErrMailboxQuota) {
 		t.Fatalf("over quota: %v", err)
 	}
+	renamed := testMailboxMessage("other-label", "x")
+	renamed.SenderIdentityName = "different-label"
+	if _, err := store.AppendMailboxMessage(ctx, "session-quota", renamed, testMailboxLimits, service); !errors.Is(err, ErrMailboxQuota) {
+		t.Fatalf("a new label bypassed the UID quota: %v", err)
+	}
 	// A retry of an accepted message is not new work, even at quota.
 	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("0", "x"), testMailboxLimits, service); err != nil {
 		t.Fatalf("retry at quota: %v", err)

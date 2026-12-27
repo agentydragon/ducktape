@@ -13,11 +13,12 @@ import {
   VisuallyHidden,
 } from "@mantine/core";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { type JSX, useState, useEffect, useRef } from "react";
+import { type JSX, useCallback, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
 import { VirtualizedHistory } from "../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../thread_service/api/threads_pb";
+import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
 import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
@@ -26,7 +27,7 @@ import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { TopbarTitle } from "../shell/topbar";
-import { interruptTurn } from "./client";
+import { interruptTurn, sessionThreadView } from "./client";
 import { UserMessage } from "../../../util/frontend/transcript/message";
 import "./authored.css";
 import "./thread_title.css";
@@ -34,16 +35,17 @@ import { appServiceClient } from "../transport/app_service_client";
 import { InlineName } from "../ui/inline_name";
 import { PendingMark } from "../ui/pending_mark";
 import { ChangeFailure } from "../ui/change_failure";
-import { IconArchive, IconPencil } from "../ui/icons";
+import { IconWithBadges } from "../ui/icon_with_badges";
+import { IconMessageCircle, IconPencil } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
 import { useThreadInventory } from "./thread_inventory";
 import { useOperatorThreadStates } from "./operator_thread_states";
-import { useRequiredThreadsLive } from "./live";
+import { useRequiredThreadsLive, useSessionInventory } from "./live";
 import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
-import { ThreadStatusIndicator } from "./thread_status_indicator";
+import { AuthoredDraftBadge, ThreadStatusIndicator } from "./thread_status_indicator";
 import {
   attachedID,
   attachments,
@@ -96,6 +98,50 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
   );
 }
 
+// One watch per candidate Session, independent of how many loaded Threads share its Identity.
+function SessionLinks({
+  session,
+  report,
+}: {
+  session: string;
+  report: (session: string, items: MailboxSubscription[] | null) => void;
+}): null {
+  const [connection, setConnection] = useState<StreamConnection | null>(null);
+  useEffect(() => {
+    const subscriptions = new Map<string, MailboxSubscription>();
+    let timer: number | undefined;
+    function publishLinks() {
+      window.clearTimeout(timer);
+      let next = Infinity;
+      for (const sub of subscriptions.values()) {
+        if (sub.expiresAt && !deliveryStopped(sub)) next = Math.min(next, Number(sub.expiresAt.seconds) * 1000);
+      }
+      report(session, [...subscriptions.values()]);
+      if (Number.isFinite(next)) timer = window.setTimeout(publishLinks, Math.min(2147483647, next - Date.now()));
+    }
+    const stop = followDispatcherSubscriptions(
+      session,
+      (sub) => {
+        if (!attachedID(sub)) return;
+        subscriptions.set(sub.subscriptionId, sub);
+        publishLinks();
+      },
+      () => {
+        subscriptions.clear();
+        publishLinks();
+      },
+      setConnection
+    );
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+      report(session, null);
+    };
+  }, [session, report]);
+  useOptionalStreamStatus("Thread attachments", connection);
+  return null;
+}
+
 export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
   const [search, setSearch] = useState("");
   const location = useLocation();
@@ -139,31 +185,79 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
 
   const live = useRequiredThreadsLive();
   const identities = new Set(items.map(({ thread }) => thread.agent?.uid).filter(Boolean));
-  const candidates = (live.snapshot?.threads ?? []).filter((t) => identities.has(t.session?.identity?.uid));
-  const links = useQueries({
-    queries: candidates.map(({ metadata }) => ({
-      queryKey: ["authored-links", metadata.threadId],
-      enabled: active,
-      queryFn: ({ signal }: { signal: AbortSignal }) => attachments(metadata.threadId, signal),
-      staleTime: 30000,
-      gcTime: 60000,
-    })),
-  });
-  function indicators(id: string) {
-    return candidates.map((candidate, index) => {
-      if (!links[index]?.data?.some((sub) => attachedID(sub) === id && !deliveryStopped(sub) && sub.accepted !== false))
-        return null;
-      const { threadId, archived } = candidate.metadata;
+  const sessions = useSessionInventory();
+  const candidates = (sessions?.sessions ?? []).filter((s) => identities.has(s.identity?.uid));
+  const [subscriptions, setSubscriptions] = useState(new Map<string, MailboxSubscription[]>());
+  const report = useCallback((session: string, items: MailboxSubscription[] | null) => {
+    setSubscriptions((old) => {
+      const next = new Map(old);
+      if (items) next.set(session, items);
+      else next.delete(session);
+      return next;
+    });
+  }, []);
+  function indicators(thread: Thread) {
+    const matching = (past: boolean) =>
+      candidates.filter(({ sessionId }) =>
+        subscriptions
+          .get(sessionId)
+          ?.some(
+            (sub) =>
+              attachedID(sub) === thread.threadId &&
+              (past ? sub.accepted && deliveryStopped(sub) : sub.accepted !== false && !deliveryStopped(sub))
+          )
+      );
+    const current = matching(false);
+    const badge = unread(thread);
+    if (!current.length) {
+      const past = matching(true);
+      if (past.length && past.every((s) => s.status?.archived)) {
+        return [
+          <ThreadStatusIndicator
+            key="archived"
+            authoredId={thread.threadId}
+            kind="archived"
+            label="Previous session archived"
+            unreadBadge={badge}
+          />,
+        ];
+      }
+      const label = past.length ? "Session link inactive" : "No confirmed session link";
+      return [
+        <IconWithBadges key="unlinked" upperStart={badge} upperEnd={<AuthoredDraftBadge id={thread.threadId} />}>
+          <span
+            role="img"
+            aria-label={label}
+            title={label}
+            style={{ display: "inline-flex", color: "var(--mantine-color-dimmed)" }}
+          >
+            <IconMessageCircle aria-hidden="true" />
+          </span>
+        </IconWithBadges>,
+      ];
+    }
+    return current.map((session, index) => {
+      const view =
+        live.snapshot?.threads.find((t) => t.metadata.threadId === session.sessionId) ?? sessionThreadView(session);
       return (
-        <span key={threadId} title={candidate.metadata.name || threadId}>
-          <ThreadStatusIndicator threadId={threadId} {...threadDisplayStatus(candidate, sessionActivityFresh(live))} />
-          {archived && <IconArchive role="img" aria-label="Archived session" size={14} />}
+        <span
+          key={session.sessionId}
+          title={view.metadata.name || session.sessionId}
+          style={{ display: "inline-flex" }}
+        >
+          <ThreadStatusIndicator
+            authoredId={index === 0 ? thread.threadId : undefined}
+            unreadBadge={index === 0 ? badge : null}
+            {...threadDisplayStatus(view, sessionActivityFresh(live))}
+          />
         </span>
       );
     });
   }
   const rows = (
     <>
+      {active &&
+        candidates.map(({ sessionId }) => <SessionLinks key={sessionId} session={sessionId} report={report} />)}
       {items
         .filter(({ thread, preview }) =>
           [thread.threadId, threadStates?.get(thread.threadId)?.title, thread.agent?.name, preview]
@@ -171,8 +265,9 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
             .toLowerCase()
             .includes(search.toLowerCase().trim())
         )
-        .map(({ thread, preview }) =>
-          compact ? (
+        .map(({ thread, preview }) => {
+          const [leading, ...more] = indicators(thread);
+          return compact ? (
             <Anchor
               key={thread.threadId}
               component={Link}
@@ -184,8 +279,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
               size="xs"
               underline="never"
             >
-              {unread(thread)}
-              {indicators(thread.threadId)}
+              {leading}
               <div className="agentplane-thread-list-row-text">
                 <span className="agentplane-thread-list-row-name">
                   {threadStates?.get(thread.threadId)?.title ||
@@ -195,21 +289,22 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                   <Markdown singleLine size="xs" source={preview} />
                 </Text>
               </div>
+              {more}
             </Anchor>
           ) : (
             <Paper key={thread.threadId} p="md" withBorder>
               <Group gap="xs">
-                {unread(thread)}
-                {indicators(thread.threadId)}
+                {leading}
                 <Anchor component={Link} to={"/threads/" + thread.threadId}>
                   {threadStates?.get(thread.threadId)?.title ||
                     `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
                 </Anchor>
+                {more}
               </Group>
               <Markdown singleLine source={preview} />
             </Paper>
-          )
-        )}
+          );
+        })}
       {!inventory?.items ? (
         <Placeholder
           waitingFor="Authored Threads"
@@ -489,7 +584,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     <Stack flex={1} mih={0} pt="md" w="100%" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" miw={0}>
-          {linked && <ThreadStatusIndicator threadId={session} {...status} />}
+          {linked && <ThreadStatusIndicator authoredId={id} {...status} />}
           {/* The status mark waits for the subscription that links this Thread to its Session. */}
           {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
           <Anchor size="sm" component={Link} to="/threads" aria-label="Authored Threads">

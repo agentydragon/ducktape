@@ -339,6 +339,19 @@ func TestExecutorOffersOnlyHistoryActions(t *testing.T) {
 		[]string{"after_cursor", "before_cursor", "commands", "items", "kinds", "limit", "session_id", "turns", "view"}, []string{"limit", "session_id"})
 	executortest.AssertProperties(t, actions["list_session_turns"].InputSchema,
 		[]string{"before_turn_id", "limit", "session_id"}, []string{"limit", "session_id"})
+	// The limit has a source comment but no agent description.
+	var turns struct {
+		Properties map[string]struct {
+			Description      string
+			Minimum, Maximum int
+		}
+	}
+	if err := json.Unmarshal(actions["list_session_turns"].InputSchema, &turns); err != nil {
+		t.Fatal(err)
+	}
+	if limit := turns.Properties["limit"]; limit.Description != "" || limit.Minimum != 1 || limit.Maximum != 100 {
+		t.Fatalf("expected only schema bounds for limit: %+v", limit)
+	}
 	for _, invalid := range []string{
 		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":18446744073709551615,"limit":1}`,
 		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"01","limit":1}`,

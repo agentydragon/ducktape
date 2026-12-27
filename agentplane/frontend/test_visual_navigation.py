@@ -713,6 +713,13 @@ async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixtur
     sidebar = page.get_by_role("navigation")
     unread = sidebar.get_by_role("img", name="Unread changes")
     await expect(unread).to_be_visible()
+    await expect(sidebar.get_by_role("img", name="Previous session archived")).to_be_visible()
+    await expect(sidebar.get_by_role("img", name="No confirmed session link")).to_have_count(1)
+    starts = await sidebar.locator(".agentplane-thread-list-row-name:visible").evaluate_all(
+        "rows => rows.map(row => row.getBoundingClientRect().left)"
+    )
+    assert len(starts) == 3
+    assert len(set(starts)) == 1
     await view.capture(name="unread-thread", target=sidebar)
     await sidebar.get_by_role("link", name=re.compile("public-coder")).click()
     await expect(unread).to_have_count(0)
@@ -869,9 +876,12 @@ async def test_authored_drafts(view: VisualPage, app: AgentplaneFixture) -> None
     await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
     editor = page.get_by_role("textbox", name="Message", exact=True)
     drafts = page.get_by_role("button", name=re.compile("^Drafts"))
+    pencil = page.get_by_role("img", name="Unsent draft").first
     await editor.fill("Which writers were active during the restart?")
+    await expect(pencil).to_have_count(0)
     await drafts.click()
     await page.get_by_role("menuitem", name="+ New draft").click()
+    await expect(pencil).to_be_visible()
     await editor.fill("Check the checkpoint times too.")
     await expect(drafts).to_have_accessible_name("Drafts (1)")
     await drafts.click()
@@ -881,6 +891,8 @@ async def test_authored_drafts(view: VisualPage, app: AgentplaneFixture) -> None
     await saved.click()
     await app.mount_app(f"/threads/another?session={IDLE_THREAD}")
     await expect(editor).to_have_value("")
+    if await page.get_by_role("navigation").is_visible():
+        await expect(page.get_by_role("navigation").get_by_role("img", name="Unsent draft")).to_be_visible()
     await editor.fill("A separate investigation")
     await app.mount_app(f"/threads/demo?session={RUNNING_THREAD}")
     await expect(editor).to_have_value("Which writers were active during the restart?")

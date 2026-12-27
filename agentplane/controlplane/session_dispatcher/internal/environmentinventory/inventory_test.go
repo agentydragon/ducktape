@@ -87,6 +87,12 @@ func TestFollowOpensFromUpsertsAndKeepsChangesThroughACheckpoint(t *testing.T) {
 	if synced, err := inventory.follow(t.Context()); !synced || !errors.Is(err, io.EOF) {
 		t.Fatalf("follow = %v, %v; want a synced stream that ended", synced, err)
 	}
+	if name, ok, err := inventory.LookupEnvironmentName("uid-a"); err != nil || !ok || name != "test-a" {
+		t.Fatalf("lookup by UID: %q %v %v", name, ok, err)
+	}
+	if _, ok, err := inventory.LookupEnvironmentName("uid-gone"); err != nil || ok {
+		t.Fatalf("removed UID: %v %v", ok, err)
+	}
 	if got := slices.Sorted(maps.Keys(inventory.current)); !slices.Equal(got, []string{"uid-a", "uid-b"}) {
 		t.Fatalf("inventory holds %v, want uid-a and uid-b", got)
 	}

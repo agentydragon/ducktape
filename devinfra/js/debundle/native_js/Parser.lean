@@ -181,7 +181,7 @@ private partial def withSpecifierSpan (e : Expr) (start : Cursor) : Except Strin
 
 private def booleanLiteral (value : Bool) : Expr :=
   let spelling := if value then "true" else "false"
-  .literal { key := some s!"b:{spelling}", raw := some spelling, value := some (.bool value) }
+  .literal { key := some (.bool value), raw := some spelling, value := some (.bool value) }
 
 private def unaryOp : String → Option UnaryOperator
   | "-" => some .minus | "+" => some .plus | "!" => some .not | "~" => some .bitNot
@@ -304,7 +304,7 @@ private def keyWord (key : PropertyKey) (s : String) : Bool :=
   | .literal l => l.string? == some s
   | _ => false
 
-private def newLiteral (raw : String) (value : LiteralValue) (key : String) : Expr :=
+private def newLiteral (raw : String) (value : LiteralValue) (key : LiteralKey) : Expr :=
   .literal { raw := some raw, value := some value, key := some key }
 
 mutual
@@ -487,7 +487,7 @@ private partial def primary (calls : Bool) : P Expr := do
     if t.escaped then return .identifier (← identifier)
     match w with
     | "true" | "false" => discard take; return booleanLiteral (w == "true")
-    | "null" => discard take; return newLiteral "null" .null "null"
+    | "null" => discard take; return newLiteral "null" .null .null
     | "this" => discard take; return .this_
     | "super" =>
       discard take

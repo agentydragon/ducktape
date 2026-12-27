@@ -16,7 +16,7 @@ def cli_test(name, src, fixtures = [], data = [], env = {}, **kwargs):
     js_test(
         name = name,
         data = data + [
-            ":test_support",
+            ":testing",
             "//devinfra/js/debundle",
             "//devinfra/js/debundle/native_js",
         ] + [

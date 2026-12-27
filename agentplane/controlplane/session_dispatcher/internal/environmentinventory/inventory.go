@@ -250,6 +250,18 @@ func (i *Inventory) isSynced() bool {
 	}
 }
 
+// LookupEnvironmentName returns the immutable label for attribution only.
+// The watched view does not establish liveness or grant access.
+func (i *Inventory) LookupEnvironmentName(uid string) (string, bool, error) {
+	if !i.isSynced() {
+		return "", false, errors.New("Sandbox inventory is not synchronized")
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	environment, found := i.current[uid]
+	return environment.GetName(), found, nil
+}
+
 // GetEnvironmentSnapshot resolves a placement directly even if the watch is behind.
 func (i *Inventory) GetEnvironmentSnapshot(ctx context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
 	environment, found, err := i.byUID(ctx, uid)

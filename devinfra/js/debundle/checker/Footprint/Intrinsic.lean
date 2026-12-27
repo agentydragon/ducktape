@@ -26,19 +26,18 @@ private theorem call_answered {w : World} {n : Nat} {name : String} {this : Val}
     (hasOwn : (name == Object.hasOwnHandle) = false)
     (collection : CollectionCall.local? name this args = none)
     (generator : IntrinsicName.resumesGenerator name = false)
-    (replacement : ∀ t : State w, regexpWordReplacement? t name this args = none)
-    (answers : ∀ t : State w, hostAnswers t name this args none = true)
-    (operation : hostCallWith name this args none = m) :
+    (operation : ∀ (t : State w) (fallback : M w Val),
+      dispatchHost t name this args (fun op => op) fallback = m) :
     Machine.call (n+1) (.host name) this args = m := by
   rw [dispatch]
   funext t
   simp only [hostInvoke, descriptors, hasOwn, collection, M.bind_apply, getState, generator, Bool.and_false,
-    replacement, answers, Bool.false_eq_true, ↓reduceIte, operation]
+    Bool.false_eq_true, ↓reduceIte, operation]
 
 /-- The conditions of `call_answered` that a literal name decides. -/
 local macro "answered" receiver:ident : tactic => `(tactic|
   exact call_answered rfl (by decide) (by decide) (by cases $receiver:ident <;> rfl) (by decide)
-    (fun _ => by unfold regexpWordReplacement?; split <;> rfl) (fun _ => rfl) rfl)
+    (fun _ _ => rfl))
 
 /-- For an operation that inspects its first argument, which must not belong to the host. -/
 private def inspectable : Val → Bool
@@ -47,12 +46,11 @@ private def inspectable : Val → Bool
 
 local macro "answered" receiver:ident "inspecting" known:ident : tactic => `(tactic|
   exact call_answered rfl (by decide) (by decide) (by cases $receiver:ident <;> rfl) (by decide)
-    (fun _ => by unfold regexpWordReplacement?; split <;> rfl)
-    (fun _ => by
-      unfold hostAnswers
+    (fun _ _ => by
+      unfold dispatchHost
       revert $known:ident
       generalize List.headD _ _ = v
-      cases v <;> first | (intro h; cases h; done) | (intro _; rfl)) rfl)
+      cases v <;> first | (intro h; cases h; done) | (intro _; rfl)))
 
 /-! ## Operations -/
 
@@ -199,12 +197,14 @@ def callIntrinsic? (n : Nat) (name : String) (receiver : Val) (args : List Val) 
   | Array.isArrayHandle =>
     if known : inspectable (args.headD .undef) = true then do
       return (← arrayIsArray? (args.headD .undef)).cast fun _ _ _ _ => by
-        rw [show Machine.call (n+1) _ receiver args = _ by answered receiver inspecting known]; rfl
+        rw [show Machine.call (n+1) _ receiver args = arrayIsArray (args.headD .undef) by
+          answered receiver inspecting known]
     else failure
   | Object.freezeHandle =>
     if known : inspectable (args.headD .undef) = true then do
       return (← objectFreeze? (args.headD .undef)).cast fun _ _ _ _ => by
-        rw [show Machine.call (n+1) _ receiver args = _ by answered receiver inspecting known]; rfl
+        rw [show Machine.call (n+1) _ receiver args = objectFreeze (args.headD .undef) by
+          answered receiver inspecting known]
     else failure
   | name =>
     match op : IntegrityCall.ofIntrinsic? name with

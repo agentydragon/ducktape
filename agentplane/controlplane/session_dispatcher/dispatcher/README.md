@@ -108,6 +108,11 @@ Pod replacement, and wake with deployed services.
   needs a `session_inbox_access` rule allowing `send_message` to the Session's Sandbox, which the Dispatcher
   watches and reports as `SessionMailboxAccessReady` on each binding. Revoking a grant never withdraws an
   accepted message.
+  A configured Dispatcher service supplies the verified sender Identity UID and, when available,
+  the Environment UID. New entries resolve labels from the local Identity and Environment views
+  and check supplied names. A legacy Environment name without a UID stays a label only.
+  Under the mailbox lock, a retry by sender UID and key returns the original attribution even
+  from another Environment. No live lookup is needed to recover the receipt.
 - **Inbox notices**: after `mailbox_notice_quiet` without a new entry, or at most
   `mailbox_notice_max_wait` after the oldest, the Dispatcher queues one `SubmitInput` naming the
   unacknowledged entries (`covered` advances in the same transaction). It is an ordinary command from the

@@ -308,7 +308,7 @@ message ThreadDraft {
 }
 
 message WatchDraftChangesRequest {
-  DraftAttachment attachment = 1; // Omit for the Session draft presence index.
+  DraftAttachment attachment = 1; // Omit for the operator’s Session and authored Thread draft presence index.
 }
 message WatchDraftChangesResponse {}
 message ListDraftThreadsRequest {}
@@ -316,6 +316,7 @@ message ListDraftThreadsRequest {}
 message ListDraftThreadsResponse {
   repeated string thread_ids = 1;
   string account_key = 2;
+  repeated string authored_thread_ids = 3;
 }
 
 message DraftAttachment {

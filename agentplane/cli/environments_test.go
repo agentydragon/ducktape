@@ -25,6 +25,7 @@ type environmentFixture struct {
 	unaryLog
 	actingIdentity *identitypb.Identity
 	getErr         error
+	descriptor     *environmentpb.EnvironmentDescriptor
 	resumeErr      error
 }
 
@@ -47,6 +48,9 @@ func (f *environmentFixture) GetEnvironment(
 ) (*environmentpb.GetEnvironmentResponse, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
+	}
+	if f.descriptor != nil {
+		return &environmentpb.GetEnvironmentResponse{Environment: f.descriptor}, nil
 	}
 	descriptor := &environmentpb.EnvironmentDescriptor{
 		Name: "sandbox-one",
@@ -116,7 +120,7 @@ func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 		{name: "empty", flags: []string{"--resume-token="}, diagnostic: "--resume-token must not be empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{"environments", "resume", "sandbox-one", "sandbox-uid-1"}, tc.flags...)
+			args := append([]string{"environments", "resume", "sandbox-uid-1"}, tc.flags...)
 			code, stdout, stderr := invoke(nil, args...)
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.diagnostic) {
 				t.Fatalf("resume with %s token: exit %d stdout %q stderr %q", tc.name, code, stdout, stderr)
@@ -125,20 +129,15 @@ func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 	}
 }
 
-func TestResumeRejectsWrongNameBeforeWriting(t *testing.T) {
-	fixture := &environmentFixture{}
-	code, _, _ := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "resume", "wrong-name", "sandbox-uid-1", "--resume-token", "observed")
-	if code == 0 || len(received[*environmentpb.ResumeEnvironmentRequest](&fixture.unaryLog)) != 0 {
-		t.Fatal("mismatched name allowed resume")
-	}
-}
-
 func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "resume", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
 	if code != 0 || stderr != "" {
 		t.Fatalf("resume: exit %d stdout %q stderr %q", code, stdout, stderr)
+	}
+	if len(received[*environmentpb.GetEnvironmentRequest](&fixture.unaryLog)) != 0 || len(received[*environmentpb.GetEnvironmentByNameRequest](&fixture.unaryLog)) != 0 {
+		t.Fatal("resume looked up the target before submitting the token")
 	}
 	request := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
 	if request.GetResumeToken() != "opaque-generation-bound-token" ||
@@ -158,25 +157,26 @@ func TestEnvironmentReadByUID(t *testing.T) {
 	}
 }
 
-func TestEnvironmentExactCommandsAcceptNameAndUID(t *testing.T) {
+func TestEnvironmentCommandsRejectRedundantOrEmptySelectors(t *testing.T) {
 	fixture := &environmentFixture{}
 	env := environmentVars(environmentEndpoint(t, fixture))
-	code, _, stderr := invoke(env, "environments", "get", "sandbox-one", "sandbox-uid-1")
-	if code != 0 || stderr != "" {
-		t.Fatalf("get by name and UID: exit %d stderr %q", code, stderr)
+	for _, args := range [][]string{
+		{"get", "sandbox-one", "sandbox-uid-1"},
+		{"get", "--uid", "sandbox-one", "sandbox-uid-1"},
+		{"get", "--uid", ""},
+		{"get", ""},
+		{"resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "observed"},
+		{"resume", "", "--resume-token", "observed"},
+	} {
+		code, out, stderr := invoke(env, append([]string{"environments"}, args...)...)
+		if code != invocation.ExitUsage || out != "" {
+			t.Errorf("environments %q: exit %d, stdout %q, stderr %q", args, code, out, stderr)
+		}
 	}
-	get := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog).GetEnvironmentUid()
-	if get != "sandbox-uid-1" {
-		t.Fatalf("get target = %v; want name and UID", get)
-	}
-
-	code, _, stderr = invoke(env, "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "observed")
-	if code != 0 || stderr != "" {
-		t.Fatalf("resume by name and UID: exit %d stderr %q", code, stderr)
-	}
-	resume := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
-	if resume.GetEnvironmentUid() != "sandbox-uid-1" || resume.GetResumeToken() != "observed" {
-		t.Fatalf("resume request = %v; want name, UID and token", resume)
+	if len(received[*environmentpb.ResumeEnvironmentRequest](&fixture.unaryLog)) != 0 ||
+		len(received[*environmentpb.GetEnvironmentRequest](&fixture.unaryLog)) != 0 ||
+		len(received[*environmentpb.GetEnvironmentByNameRequest](&fixture.unaryLog)) != 0 {
+		t.Fatal("invalid selectors reached EnvironmentService")
 	}
 }
 
@@ -239,7 +239,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 				t.Fatal(err)
 			}
 			fixture := &environmentFixture{resumeErr: resumeStatus.Err()}
-			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "--json", "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
+			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "--json", "environments", "resume", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
 			onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
 			if code != tc.wantExit || stdout != "" {
 				t.Fatalf("exit %d stdout %q stderr %q, want exit %d", code, stdout, stderr, tc.wantExit)
@@ -270,7 +270,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 func TestEnvironmentGetReturnsCurrentFacts(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "get", "--uid", "sandbox-uid-1")
 	onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
 	if code != 0 || stderr != "" {
 		t.Fatalf("get: exit %d stdout %q stderr %q", code, stdout, stderr)
@@ -293,7 +293,7 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 			env := environmentVars(environmentEndpoint(t, fixture))
 			env["AGENTPLANE_ENVIRONMENTS_CREDENTIAL"] = tc.credential
 
-			code, _, stderr := invoke(env, "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
+			code, _, stderr := invoke(env, "--json", "environments", "get", "--uid", "sandbox-uid-1")
 			if code != 0 || stderr != "" {
 				t.Fatalf("get: exit %d stderr %q", code, stderr)
 			}
@@ -317,7 +317,7 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 				"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential,
 				"AGENTPLANE_ENVIRONMENTS_URL":    tc.endpoint,
 			}
-			code, stdout, stderr := invoke(env, "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
+			code, stdout, stderr := invoke(env, "--json", "environments", "get", "--uid", "sandbox-uid-1")
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.wantStderr) {
 				t.Fatalf("exit %d stdout %q stderr %q, want a usage error naming %q", code, stdout, stderr, tc.wantStderr)
 			}
@@ -346,4 +346,30 @@ func TestVolumeRejectsMixedCredentials(t *testing.T) {
 	if code == 0 || !strings.Contains(stderr, "no bearer credential") {
 		t.Fatalf("%d %s", code, stderr)
 	}
+}
+
+func TestExactEnvironmentReadUsesUIDWithoutNeedingLabels(t *testing.T) {
+	actor := "acting-uid"
+	for _, uid := range []string{"original", "replacement", ""} {
+		fixture := &environmentFixture{descriptor: &environmentpb.EnvironmentDescriptor{Uid: uid, IdentityUid: &actor}}
+		env := environmentVars(environmentEndpoint(t, fixture))
+		code, out, stderr := invoke(env, "environments", "get", "--uid", "original")
+		if uid == "original" {
+			if code != 0 || !strings.HasPrefix(out, "uid=original ") || !strings.Contains(out, "identity_uid=acting-uid") {
+				t.Fatalf("UID-only descriptor: %d, %q, %q", code, out, stderr)
+			}
+		} else if code == 0 || out != "" {
+			t.Fatalf("accepted descriptor with UID %q: %d, %q", uid, code, out)
+		}
+		onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
+	}
+}
+
+func TestDiscoveryChecksTheReturnedName(t *testing.T) {
+	fixture := &environmentFixture{}
+	code, out, _ := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "another-name")
+	if code == 0 || out != "" {
+		t.Fatalf("accepted different Sandbox: %d, %q", code, out)
+	}
+	onlyRequest[*environmentpb.GetEnvironmentByNameRequest](t, &fixture.unaryLog)
 }

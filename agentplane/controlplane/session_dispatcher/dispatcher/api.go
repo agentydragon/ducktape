@@ -100,6 +100,9 @@ type Service struct {
 	CentralTarget      *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
+	// Process-local views used only for attribution of new service messages.
+	LookupSenderIdentity    func(string) (auth.Identity, bool, error)
+	LookupSenderEnvironment func(string) (string, bool, error)
 	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
 	SendRules *reader.Index[inboxaccess.Rule]
 	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.

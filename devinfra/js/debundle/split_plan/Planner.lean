@@ -224,23 +224,24 @@ def ModulePlan.hygienicB (arr : Array UnitSummary) (P : ModulePlan) : Bool :=
   let ts := P.tabs arr
   let byName := tabsByName ts
   ts.all fun e =>
-    e.1.stmts.all fun i =>
+    let same := fun u => resolveT byName e.1 e.2 u == declaredInT ts u
+    (e.1.stmts.all fun i =>
       let s := arr.getD i default
-      (s.eager ++ s.lazy).all fun u => resolveT byName e.1 e.2 u == declaredInT ts u
+      (s.eager ++ s.lazy).all same) &&
+      e.1.entryExports.all fun exportPair => same exportPair.2
 
 theorem ModulePlan.hygienicB_iff (B : UnitSummaries) (P : ModulePlan) :
     P.hygienicB B.toArray = true ↔ Hygienic B P := by
   simp only [ModulePlan.hygienicB, Hygienic, List.all_eq_true, beq_iff_eq, UnitSummaries.toArray_getD,
-    declaredInT_eq]
+    declaredInT_eq, Bool.and_eq_true]
   constructor
-  · intro h m hm i hi u hu
-    have := h (m, m.tab B.toArray) (List.mem_map.2 ⟨m, hm, rfl⟩) i hi u hu
-    rwa [resolveT_eq] at this
-  · rintro h ⟨m, t⟩ he i hi u hu
+  · intro h m hm
+    have := h (m, m.tab B.toArray) (List.mem_map.2 ⟨m, hm, rfl⟩)
+    simpa only [resolveT_eq] using this
+  · rintro h ⟨m, t⟩ he
     obtain ⟨m', hm', hmm⟩ := List.mem_map.1 he
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hmm
-    show resolveT _ m' (m'.tab B.toArray) u = _
-    rw [resolveT_eq]; exact h m' hm' i hi u hu
+    simpa only [resolveT_eq] using h m' hm'
 
 /-- `Linkable` for one module, with the tables. -/
 def linkModB (byName : Std.TreeMap ModName ModTab) (m : PlannedModule) (t : ModTab) : Bool :=

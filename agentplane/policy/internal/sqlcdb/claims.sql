@@ -3,7 +3,7 @@ SELECT owner_kind, claim_key FROM identity_claim WHERE identity_uid = $1
 ORDER BY owner_kind, claim_key LIMIT $2;
 
 -- name: LockClaimOwner :one
-SELECT uid FROM identity WHERE uid = $1 AND name = $2 AND deleted_at IS NULL FOR SHARE;
+SELECT name FROM identity WHERE uid = $1 AND deleted_at IS NULL FOR SHARE;
 
 -- name: InsertClaim :exec
 INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at)

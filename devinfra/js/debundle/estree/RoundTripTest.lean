@@ -34,7 +34,18 @@ private def expectDecodeError (expected : String) (result : Except String α) : 
       throw (IO.userError s!"expected decoder error {expected}, got {actual}")
   | .ok _ => throw (IO.userError s!"expected decoder error {expected}, got success")
 
+private def checkLiteralKeys : IO Unit := do
+  let node (key : String) := Json.mkObj [("type", .str "Literal"), ("lit", .str key)]
+  for key in ["b:1", "n:01", "n:NaN", "bi:-1", "r:abc", "r:x/gg", "s16:fffd", "s16:d800,110000",
+      "s16:d800,dc00", "s16:d800,", "other:1"] do
+    if ESTree.Decode.literal (node key) matches .ok _ then
+      throw (IO.userError s!"accepted malformed literal key {key}")
+  for key in ["s16:d800,1f600", "s:s16:d800", "r:[/]/gi", "bi:9007199254740993", "n:Infinity"] do
+    let .ok lit := ESTree.Decode.literal (node key) | throw (IO.userError s!"rejected literal key {key}")
+    unless ESTree.Encode.literal lit == node key do throw (IO.userError s!"lost literal key {key}")
+
 def main (args : List String) : IO Unit := do
+  checkLiteralKeys
   let identifier := Json.mkObj [("type", .str "Identifier")]
   let expression := Json.mkObj [("type", .str "ExpressionStatement"), ("expression", identifier)]
   let malformedProgram := Json.mkObj [

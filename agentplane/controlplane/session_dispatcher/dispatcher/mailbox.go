@@ -171,18 +171,52 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 // appendServiceMessage appends for a Dispatcher service that names its already verified sender.
 func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
-	if err := required(message.GetSender().GetName(), message.GetSender().GetUid(), message.GetSenderEnvironmentName()); err != nil {
-		return nil, err
+	if message.GetSender().GetUid() == "" || (message.GetSenderEnvironmentUid() == "" && message.GetSenderEnvironmentName() == "") {
+		return nil, status.Error(codes.InvalidArgument, "sender Identity UID and Environment required")
 	}
 	caller, err := s.caller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
+	return s.Store.AppendMailboxMessageWithLookup(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
 		SenderEnvironmentName: message.GetSenderEnvironmentName(), SenderEnvironmentUID: message.GetSenderEnvironmentUid(), IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
-	}, s.MailboxLimits, caller)
+	}, s.MailboxLimits, caller, func() (string, string, error) {
+		return s.senderLabels(message)
+	})
+}
+
+// senderLabels runs under the mailbox lock, after receipt lookup. Use only
+// local UID indexes. The admitted service vouches for the sender, not the labels.
+func (s *Service) senderLabels(message *dispatcherpb.MailboxMessage) (string, string, error) {
+	sender := message.GetSender()
+	if s.LookupSenderIdentity == nil {
+		return "", "", status.Error(codes.Unavailable, "sender Identity view unavailable")
+	}
+	id, found, err := s.LookupSenderIdentity(sender.GetUid())
+	if err != nil {
+		return "", "", status.Error(codes.Unavailable, "sender Identity view unavailable")
+	}
+	if !found || id.UID != sender.GetUid() || id.Name == "" || (sender.GetName() != "" && sender.GetName() != id.Name) {
+		return "", "", status.Error(codes.FailedPrecondition, "sender Identity does not match")
+	}
+	uid, name := message.GetSenderEnvironmentUid(), message.GetSenderEnvironmentName()
+	if uid == "" {
+		// Older services supplied only this historical label. Never turn it into a UID.
+		return id.Name, name, nil
+	}
+	if s.LookupSenderEnvironment == nil {
+		return "", "", status.Error(codes.Unavailable, "sender Environment view unavailable")
+	}
+	label, found, err := s.LookupSenderEnvironment(uid)
+	if err != nil {
+		return "", "", status.Error(codes.Unavailable, "sender Environment view unavailable")
+	}
+	if !found || label == "" || (name != "" && label != name) {
+		return "", "", status.Error(codes.FailedPrecondition, "sender Environment does not match")
+	}
+	return id.Name, label, nil
 }
 
 // appendIdentityMessage appends a message its Identity workload sends as itself. The sender and its Sandbox

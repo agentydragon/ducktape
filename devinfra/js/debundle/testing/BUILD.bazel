@@ -1,6 +1,11 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
+exports_files(
+    ["run_lean_test.sh"],
+    visibility = ["//devinfra/js/debundle:__subpackages__"],
+)
+
 js_library(
     name = "observe_module",
     testonly = True,

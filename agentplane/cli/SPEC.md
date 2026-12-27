@@ -45,7 +45,7 @@ group, so another service joins as one more group under them.
 | `actions requests [--state STATE]...`                                                                                                                                                                     | `ListActionRequests`, paged                                                 |
 | `actions events ID [--after SEQUENCE]`                                                                                                                                                                    | `ListActionRequestEvents`, paged                                            |
 | `actions cancel ID`                                                                                                                                                                                       | `CancelActionRequest`                                                       |
-| `session-dispatcher create SESSION_ID [--sandbox NAME] --spec JSON\|@FILE\|- [--sandbox-uid UID] [--identity NAME] [--identity-uid UID] [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcherService.CreateSession` and optional Environment discovery |
+| `session-dispatcher create SESSION_UUID [--sandbox NAME \| --sandbox-uid SANDBOX_UID] --spec JSON\|@FILE\|- --identity-uid IDENTITY_UID [--setup-script TEXT\|@FILE\|-] [--additional-instructions TEXT]` | `SessionDispatcherService.CreateSession` and optional Environment discovery |
 | `session-dispatcher submit-input SESSION_ID --command-id ID --text TEXT`                                                                                                                                  | `SessionDispatcherService.SubmitInput`                                      |
 | `session-dispatcher list [--limit N] [--after TOKEN]`                                                                                                                                                     | `SessionDispatcherService.ListSessions`                                     |
 | `session-dispatcher get-dispatch COMMAND_ID`                                                                                                                                                              | `SessionDispatcherService.GetDispatch`                                      |
@@ -54,8 +54,8 @@ group, so another service joins as one more group under them.
 | `history get-session-summary SESSION_ID`                                                                                                                                                                  | `HistoryService.GetSessionSummary`                                          |
 | `history read-session-events SESSION_ID [--after CURSOR] [--limit N]`                                                                                                                                     | `HistoryService.ReadSessionEvents`                                          |
 | `environments list [--limit N] [--after TOKEN]`                                                                                                                                                           | `EnvironmentService.ListEnvironments`                                       |
-| `environments get {NAME \| --uid UID \| NAME UID}`                                                                                                                                                        | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`               |
-| `environments resume [NAME] UID --resume-token TOKEN`                                                                                                                                                     | `EnvironmentService.ResumeEnvironment`                                      |
+| `environments get {NAME \| --uid UID}`                                                                                                                                                                    | `EnvironmentService.GetEnvironmentByName` or `GetEnvironment`               |
+| `environments resume UID --resume-token TOKEN`                                                                                                                                                            | `EnvironmentService.ResumeEnvironment`                                      |
 | `notifications subscribe session SESSION_ID [--lifetime-days N] [--key KEY] [--session INBOX_SESSION_ID]`                                                                                                 | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github pr OWNER/REPO#NUMBER [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`              | `SessionDispatcherService.CreateSubscription`                               |
 | `notifications subscribe github branch OWNER/REPO NAME [--head] [--checks] [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                                            | `SessionDispatcherService.CreateSubscription`                               |
@@ -79,7 +79,7 @@ Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--
 `get NAME` discovers a Sandbox visible to the caller and shows its UID. Use `get --uid UID`
 to refresh that exact Sandbox. Both forms report current readiness and resume eligibility. Use the fresh descriptor's
 `resume_eligibility`, `wake_generation`, and opaque `resume_token` when calling
-`resume UID --resume-token TOKEN`. Both commands also accept `NAME UID` to check the name. The token
+`resume UID --resume-token TOKEN`. The token
 checks the observed generation, and the backend independently checks current caller policy.
 `REQUESTED` means desired running state was accepted, not
 readiness. Follow with another `get` to refresh observed readiness before issuing new work. The CLI
@@ -93,13 +93,19 @@ are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is 
 with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
 command ID.
 
-`create --sandbox NAME --spec SPEC` uses EnvironmentService to discover the target and its pinned
-acting Identity. Include a placement kind in the spec, such as
+`create` requires `--identity-uid UID` and a placement kind in `--spec`, such as
 `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`. Supply the rest of the spec for
-the selected harness and model. An existing UID in the spec or `--sandbox-uid` pins the exact
-Sandbox. `--identity-uid UID` pins the Identity. Omit `--sandbox` when supplying a Sandbox UID. If you provide both exact UIDs, the CLI only calls the Dispatcher. The Dispatcher checks
-placement and Identity under current caller authority. The CLI shows the UIDs it resolved. If you
-retry a create after reconciling an uncertain reply, reuse the original UIDs and Session ID.
+the selected harness and model. Pin the Sandbox with `--sandbox-uid UID` or its UID in the spec.
+With both UIDs the CLI calls only the Dispatcher. For discovery, use `--sandbox NAME` without a
+Sandbox UID. The CLI checks the returned name and any reported acting Identity UID before
+submitting just the UIDs. It reports the discovered UID even on a Dispatcher refusal.
+
+Use a Dispatcher that accepts scalar placement UIDs before rolling out this CLI. The CLI writes
+`environmentUid` for hosted Sessions and `executorEnvironmentUid` for central Sessions. The
+Dispatcher checks both UIDs under the caller's authority. JSON output preserves the returned
+placement and Identity labels.
+After reconciling an uncertain reply, retry with the original UIDs and Session ID. Repeating
+discovery by name could select a replacement Sandbox.
 Send model input separately. For Session reads and turn waits, use
 `agentplane guide /actions/session_delegation.md`.
 

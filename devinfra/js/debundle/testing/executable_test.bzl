@@ -36,7 +36,7 @@ def executable_test(name, src, deps, module_system = False, meta_deps = [], impo
     )
     sh_test(
         name = name,
-        srcs = [Label("//devinfra/js/debundle:checked_split_test.sh")],
+        srcs = [Label("//devinfra/js/debundle/testing:run_lean_test.sh")],
         args = ["$(rlocationpath :%s)" % runner],
         data = [":" + runner],
         use_bash_launcher = True,

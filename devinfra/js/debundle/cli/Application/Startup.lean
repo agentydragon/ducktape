@@ -25,11 +25,11 @@ open Lean (Json)
 namespace Debundle.Cli
 
 /-- Record a refused operation in `refusal` before failing. -/
-def ofLog (refusal : IO.Ref (Option LogRefusal)) (finding : String → Json → IO Unit := fun _ _ => pure ()) :
+def ofLog (refusal : LogRefusal → IO Unit) (finding : String → Json → IO Unit := fun _ _ => pure ()) :
     Except LogRefusal α → IO α
   | .ok value => pure value
   | .error refused => do
-    refusal.set (some refused)
+    refusal refused
     finding "refusal" (Json.mkObj [("reason", .str refused.refusal.reason)])
     throw (IO.userError (toString refused))
 

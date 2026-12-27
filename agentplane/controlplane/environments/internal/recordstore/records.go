@@ -97,5 +97,15 @@ func (r Records) MatchesCreation(ctx context.Context, uid, caller string, reques
 		return false, nil
 	}
 	original.ActingIdentityUid = row.InitialIdentityUID
+	// Only a missing label can be supplied from the immutable receipt. Compare
+	// the full request below, including caller UID, grants and unknown fields.
+	if recorded := original.GetLaunchOrigin().GetCallerIdentity(); recorded != nil {
+		if recorded.GetName() == "" || recorded.GetUid() == "" {
+			return false, nil
+		}
+		if requested := request.GetLaunchOrigin().GetCallerIdentity(); requested != nil && requested.GetName() == "" {
+			recorded.Name = ""
+		}
+	}
 	return proto.Equal(&original, request), nil
 }

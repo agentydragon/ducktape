@@ -68,9 +68,7 @@ async def test_workload_session_binding(
     identity = sandbox.execution_identity
     spec = session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
-            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment_uid=sandbox.uid, harness=session_pb2.HARNESS_CODEX
-            )
+            environment_hosted=session_pb2.EnvironmentHostedPlacement(harness=session_pb2.HARNESS_CODEX)
         ),
         model="test-model",
         cwd=str(tmp_path),
@@ -82,8 +80,6 @@ async def test_workload_session_binding(
         session_id,
         "--sandbox-uid",
         sandbox.uid,
-        "--identity",
-        identity.name,
         "--identity-uid",
         identity.uid,
         "--spec",
@@ -115,7 +111,9 @@ async def test_workload_session_binding(
         assert created["sessionId"] == session_id
         retained = await dispatcher.get_session(session_id)
         assert retained.identity == identity
+        spec.placement.environment_hosted.environment_uid = sandbox.uid
         assert retained.placement == spec.placement
+        assert created["placement"] == MessageToDict(spec.placement)
         assert created["identity"] == MessageToDict(identity)
         await manager.delete_policy_binding("bind")
 
@@ -124,8 +122,14 @@ async def test_workload_session_binding(
     denied = await cli("create", other_id, *create[2:], denied=True)
     assert denied["error"]["code"] == "PERMISSION_DENIED", denied
     recovered = await cli(*create)
-    for field in ("sessionId", "identity", "createdAt"):
-        assert recovered[field] == created[field]
+    # Pinning the same UID in the spec recovers the receipt without discovery.
+    pinned = ("create", session_id, "--identity-uid", identity.uid, "--spec")
+    by_spec = await cli(*pinned, MessageToJson(spec))
+    for field in ("sessionId", "identity", "placement", "createdAt"):
+        assert recovered[field] == by_spec[field] == created[field]
+    spec.placement.environment_hosted.environment_uid = str(uuid4())
+    conflict = await cli(*pinned, MessageToJson(spec), denied=True)
+    assert conflict["error"]["code"] == "ALREADY_EXISTS", conflict
     listed = await cli("list")
     assert not any(row["sessionId"] == other_id for row in listed["sessions"])
     (existing,) = [row for row in listed["sessions"] if row["sessionId"] == session_id]

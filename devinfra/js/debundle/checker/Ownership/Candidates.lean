@@ -28,17 +28,21 @@ namespace Debundle.Checker.SelectorCandidates
 open ESTree
 open Debundle.Checker.AuthoredSpec
 
-inductive SelectorKind where
-  | memberBinding
-  | sourceMatch
-  | claimStatement
-  deriving Repr, BEq, Inhabited
-
 structure Target where
   exportName : String
-  /-- Template-local name for source-match targets; absent for anonymous claims. -/
-  binding : Option String := none
+  binding : String
   deriving Repr, BEq, Inhabited
+
+/-- An authored selector either names bindings or claims one statement.
+The ordinal counts only claims in this module. -/
+inductive Selection where
+  | bindings (targets : Array Target)
+  | anonymous (ordinal : Nat)
+  deriving Repr, Inhabited
+
+def Selection.named : Selection → Array Target
+  | .bindings targets => targets
+  | .anonymous _ => #[]
 
 structure Identity where
   chunk : String
@@ -46,16 +50,18 @@ structure Identity where
   modulePath : String
   /-- Canonical identity used to classify references and construct placement. -/
   canonicalModulePath : String
-  kind : SelectorKind
+  selection : Selection
   selectorIndex : Nat
-  /-- Index among this module's anonymous claims. -/
-  anonymousStatementIndex : Option Nat := none
   groupIndex : Nat
   selectorPreview : String
-  targets : Array Target
   note : Option String := none
   comment : Option String := none
   deriving Repr, Inhabited
+
+def Identity.columns (id : Identity) : Array Selector.Resolution.Column :=
+  match id.selection with
+  | .bindings targets => targets.map fun target => .named target.exportName
+  | .anonymous ordinal => #[.anonymous id.chunk id.canonicalModulePath id.selectorIndex ordinal]
 
 /-- Explicit local template declarations paired with their source identities. -/
 structure ExportGuard where
@@ -64,13 +70,13 @@ structure ExportGuard where
   deriving Inhabited
 
 /-- Replay context for a source-match whose AST_CONTAINS_BINDING anchor has not
-settled yet. Keeping the projected pattern and template here lets resolution
+settled yet. Keeping the projected window and template here lets resolution
 re-run the original matcher after the named binding becomes concrete. -/
 structure DeferredReplay where
   anchors : Array String
   exports : ExportGuard := {}
   template : Program
-  pattern : Selector.Match.Pattern
+  window : Selector.Project.PatternWindow
   targets : Array Target
   freeNames : Array String
   mode : Selector.Alpha.Mode
@@ -177,7 +183,7 @@ private partial def addSubjectFeatures (subject : Selector.Match.Subject)
     for child in children do result := addSubjectFeatures child result
   return result
 
-private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
+private partial def addPatternFeatures (pattern : Selector.Match.ResolvedPattern)
     (features : Std.HashSet Feature) : Std.HashSet Feature := Id.run do
   let mut result := features
   match pattern with
@@ -186,7 +192,6 @@ private partial def addPatternFeatures (pattern : Selector.Match.Pattern)
   | .containsString _ => result := result.insert (.category .expression)
   | .containsBinding category .. => result := result.insert (.category category)
   | .listContainsBinding .. => result := result.insert (.category .other)
-  | .containsBindingPending .. | .listContainsBindingPending .. => pure ()
   | .stringRegex _ => result := result.insert .stringLiteral
   | .identifier role name =>
     result := result.insert (.role role)
@@ -214,7 +219,7 @@ private def pushPostings (postings : Std.HashMap Feature (Array Nat))
   return postings
 
 private def candidatePositions (index : SubjectPositionIndex)
-    (pattern : Selector.Match.Pattern) : Array Nat := Id.run do
+    (pattern : Selector.Match.ResolvedPattern) : Array Nat := Id.run do
   let features := addPatternFeatures pattern ({} : Std.HashSet Feature)
   let mut best : Option (Array Nat) := none
   for feature in features.toList do
@@ -309,10 +314,10 @@ private def sourceContext (program : Program) : Except String SourceContext := d
     unitSubjectPositions := { byFeature := unitPostings, allPositions := unitSubjects.mapIdx fun i _ => i }
   }
 
-private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Selector.Match.IdentifierRole × String) :=
+private partial def patternRoles (pattern : Selector.Match.PendingPattern) : Array (Selector.Match.IdentifierRole × String) :=
   match pattern with
-  | .containsBindingPending _ anchor | .containsBinding _ anchor _ => #[(.reference, anchor)]
-  | .listContainsBindingPending anchor inner | .listContainsBinding anchor _ inner =>
+  | .containsBinding _ anchor => #[(.reference, anchor)]
+  | .listContainsBinding anchor inner =>
     #[(.reference, anchor)] ++ patternRoles inner
   | .identifier role name => #[(role, name)]
   | .node _ _ _ _ _ _ children => Id.run do
@@ -324,7 +329,7 @@ private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Sel
     return out
   | _ => #[]
 
-private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :=
+private def patternFreeNames (pattern : Selector.Match.PendingPattern) : Array String :=
   let roles := patternRoles pattern
   -- A reference may precede its binding in the pattern.
   let bound := roles.foldl (init := ({} : Std.HashSet String)) fun bound role =>
@@ -334,12 +339,6 @@ private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :
   Selector.Resolution.unique (roles.filterMap fun
     | (.reference, name) => if bound.contains name then none else some name
     | _ => none)
-
-private def patternParts (pattern : Selector.Match.Pattern) : Except String (Array (Selector.Align.Part Selector.Match.Pattern)) := do
-  match pattern with
-  | .node .other "StatementWindow" [] none none false #[.item (.node .other "List" ["body"] none none false parts)] =>
-    pure parts
-  | _ => throw "projected selector window has an unexpected shape"
 
 private def isGap : Selector.Align.Part α → Bool
   | .gap => true
@@ -369,7 +368,7 @@ private def freeTargetBinding (state : Selector.Alpha.State) (name : String) : O
 
 private def targetPlace (context : SourceContext) (state : Selector.Alpha.State)
     (target : Target) : Option Selector.Resolution.Place := do
-  let localName ← target.binding
+  let localName := target.binding
   let binding ← bindingInRoot state localName <|> freeTargetBinding state localName
   let unit ← firstDeclaration context.index binding
   return { unit, binding := some binding }
@@ -385,7 +384,7 @@ private def claimUnit (context : SourceContext) (positions : Array (Option Nat))
   unless Selector.Source.isAnonymousStatement node do throw invalid
   return unit
 
-private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.Pattern))
+private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.ResolvedPattern))
     (targets : Array Target) : Bool := Id.run do
   if template.body.size != 1 || parts.size != 1 || targets.isEmpty then return false
   let .item _ := parts[0]! | return false
@@ -417,32 +416,22 @@ private def appendMatch (context : SourceContext) (targets : Array Target) (expo
         if exports.publicNames.contains binding then
           throw s!"projected binding {binding} is public; select it by export"
   let free := (Selector.Alpha.freeBindings state).filter fun (name, _) =>
-    !(targets.any fun target => target.binding == some name)
+    !(targets.any fun target => target.binding == name)
   let row : Selector.Resolution.Row := { places, free }
   if acc.seen.contains row then return acc
   return ⟨acc.rows.push row, acc.seen.insert row⟩
 
-private def checkedPatterns (parts : Array (Selector.Align.Part Selector.Match.Pattern)) :
-    Except String Unit := do
-  for part in parts do
-    match part with
-    | .gap => pure ()
-    | .item pattern | .floating pattern => Selector.Match.checkAnchors pattern
-
 private def positionsForParts (index : SubjectPositionIndex)
-    (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : Array (Array Nat) :=
+    (parts : Array (Selector.Align.Part Selector.Match.ResolvedPattern)) : Array (Array Nat) :=
   parts.map fun part => match part with
     | .gap => #[]
     | .item pattern | .floating pattern => candidatePositions index pattern
 
 private def makeRows (context : SourceContext) (template : Program) (targets : Array Target)
-    (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.Pattern))
+    (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.ResolvedPattern))
     (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool)
     (exports : ExportGuard) : Except String (Array Selector.Resolution.Row) := do
-  checkedPatterns patternParts
-  -- Both declarator paths reuse the checked item. Window normalization only
-  -- changes gaps, so alignment also receives exactly the checked patterns.
-  let matchItem := fun pattern subject state => Selector.Match.matchTreeUnchecked pattern subject mode state
+  let matchItem := fun pattern subject state => Selector.Match.matchTreeM pattern subject mode state
   let mut rows : Matches := {}
   let mut initial : Selector.Alpha.State := {}
   initial := { initial with free := freeNames.toList }
@@ -531,7 +520,7 @@ private def exportGuard (template : Program) (source : List (String × String)) 
   return (template, {})
 
 private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
-    (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
+    (selectorIndex claimOrdinal : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
   let claimStatement := match sourceMatch.kind with
     | .bindings _ => false
     | .claimStatement .. => true
@@ -540,9 +529,9 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
   let (template, exports) ← (exportGuard template module.sourceExports claimStatement).mapError fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] {why}"
-  let pattern ← (Selector.Project.patternWindow template.body).mapError (fun why =>
+  let window ← (Selector.Project.patternWindow template.body).mapError (fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] projection: {why}")
-  let parts ← patternParts pattern
+  let parts := window.parts
   if parts.isEmpty then throw s!"{module.path}: source_matches[{selectorIndex}] has an empty match window"
   if claimStatement then
     -- Only normalization may add the trailing search gap that claimUnit skips.
@@ -550,26 +539,26 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
       throw s!"{module.path}: source_matches[{selectorIndex}] claim_statement requires a fixed final statement"
     if template.body.size > 1 && !(ESTree.Scan.topDefs template.body[template.body.size - 1]!.item).isEmpty then
       throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
+  let pattern := window.toPattern
   -- Sorted, so that diagnostics and reference classification have a stable order.
   let freeNames := (patternFreeNames pattern).toList.mergeSort (· ≤ ·) |>.toArray
-  let targets ← match sourceMatch.kind with
-    | .claimStatement .. => pure #[]
-    | .bindings bindings => bindings.toArray.mapM fun binding => do
-      let (localName, exportName) := match binding with
-        | .local name => (name, name)
-        | .detailed localName name => (localName, name.getD localName)
-      pure ({ exportName, binding := some localName } : Target)
+  let selection : Selection := match sourceMatch.kind with
+    | .claimStatement .. => .anonymous claimOrdinal
+    | .bindings bindings => .bindings (bindings.toArray.map fun
+      | .local name => ⟨name, name⟩
+      | .detailed localName name => ⟨name.getD localName, localName⟩)
+  let targets := selection.named
   for target in targets do
     if (targets.filter (·.binding == target.binding)).size > 1 then
-      throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding.getD ""}"
-  let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == some name)
+      throw s!"{module.path}: source_matches[{selectorIndex}] repeats target {target.binding}"
+  let referenceNames := freeNames.filter fun name => !(targets.any fun target => target.binding == name)
   let mode := Selector.Alpha.Mode.alpha
-  let anchors := Selector.Project.bindingAnchors pattern
+  let anchors := Selector.Match.bindingAnchors pattern
   let deferred := if anchors.isEmpty then none else some {
     anchors
     exports
     template
-    pattern
+    window
     targets
     freeNames
     mode
@@ -577,36 +566,25 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     useIndex
     claim := claimStatement
   }
-  let rows ← if anchors.isEmpty then
+  let rows ← if anchors.isEmpty then do
+    let parts ← Selector.Match.bindPartAnchors parts []
     makeRows context template targets freeNames parts mode budget claimStatement useIndex exports
   else pure #[]
-  let targets := if claimStatement then
-    #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
-  else targets
-  let anonymousStatementIndex := if claimStatement then
-    some (((module.spec.sourceMatches.take selectorIndex).filter fun sourceMatch =>
-      match sourceMatch.kind with
-      | .bindings .. => false
-      | .claimStatement .. => true).size)
-  else none
-  let kind := if claimStatement then .claimStatement else .sourceMatch
   let identity : Identity := {
     chunk
     modulePath := module.path
     canonicalModulePath := module.canonicalPath.getD module.path
-    kind
+    selection
     selectorIndex
-    anonymousStatementIndex
     groupIndex := selectorIndex
     selectorPreview := sourceMatch.matchSource
-    targets
     note := sourceMatch.note
     comment := match sourceMatch.kind with
       | .bindings _ => none
       | .claimStatement comment => comment
   }
   let entity : Selector.Resolution.Entity := {
-    exports := targets.map (·.exportName)
+    columns := identity.columns
     rows
   }
   return some { identity, entity, freeNames := referenceNames, deferred }
@@ -651,13 +629,12 @@ private def pinCandidates (chunk : String) (context : SourceContext)
 private def generatedExports (drafts : Array Draft) (pins : Array PinnedMember) : Array Selector.Resolution.Export := Id.run do
   let mut result := #[]
   for (draft, entityIndex) in drafts.zipIdx do
-    for (target, position) in draft.identity.targets.zipIdx do
-      if target.binding.isSome then
-        result := result.push {
-          name := target.exportName
-          module := draft.identity.canonicalModulePath
-          referent := .projected entityIndex position
-        }
+    for (target, position) in draft.identity.selection.named.zipIdx do
+      result := result.push {
+        name := target.exportName
+        module := draft.identity.canonicalModulePath
+        referent := .projected entityIndex position
+      }
   for pin in pins do
     result := result.push {
       name := pin.exportName
@@ -733,10 +710,12 @@ def prepareChunk (input : ChunkProgram) (budget := Selector.Match.defaultBudget)
   let context ← sourceContext input.program
   let mut drafts := #[]
   for module in input.modules do
+    let mut claimOrdinal := 0
     for (sourceMatch, selectorIndex) in module.spec.sourceMatches.zipIdx do
-      match ← makeDraft input.chunk context module selectorIndex sourceMatch budget useIndex with
+      match ← makeDraft input.chunk context module selectorIndex claimOrdinal sourceMatch budget useIndex with
       | some draft => drafts := drafts.push draft
       | none => pure ()
+      if sourceMatch.kind matches .claimStatement .. then claimOrdinal := claimOrdinal + 1
   return ⟨input, context, drafts⟩
 
 def PreparedChunk.classify (prepared : PreparedChunk) (extra : ExtraPins := {}) :
@@ -809,8 +788,7 @@ def settleWithEntities (chunk : ChunkCandidates) :
     let data ← match candidate.deferred with
       | some data => pure data
       | none => throw s!"selector entity {entityIndex} was replayed without deferred context"
-    let boundPattern ← Selector.Project.bindAnchors data.pattern bindings
-    let parts ← patternParts boundPattern
+    let parts ← Selector.Match.bindPartAnchors data.window.parts bindings
     makeRows context data.template data.targets data.freeNames parts data.mode data.budget
       data.claim data.useIndex data.exports
   Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay

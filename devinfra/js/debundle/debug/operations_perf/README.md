@@ -4,7 +4,7 @@
 
 For timings, use the default build and a fixed workload. Copy `debundle_core`
 out of the output base before a concurrent rebuild can replace it.
-Match the [launcher](../../launcher.sh) with `MIMALLOC_ALLOW_THP=0`.
+Match the [launcher](../../cli/launcher.sh.in) with `MIMALLOC_ALLOW_THP=0`.
 
 - Flat symbol shares — `perf record` without `-g`.
 - Stacks without frame pointers — [GDB sampler](pmp.py). It launches the

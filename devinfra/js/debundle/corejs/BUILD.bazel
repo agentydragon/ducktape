@@ -1,6 +1,7 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
-load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+load("//devinfra/deps:check.bzl", "assert_no_deps")
+load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test")
 
 package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 
@@ -727,6 +728,21 @@ lean_library(
     ],
 )
 
+assert_no_deps(
+    name = "host_promise_and_value_no_evaluation_test",
+    forbidden = [
+        "//devinfra/js/debundle/corejs:equivalence_",
+        "//devinfra/js/debundle/corejs:machine",
+        "//devinfra/js/debundle/corejs:modules_checked_link$",
+        "//devinfra/js/debundle/corejs:modules_link_world$",
+        "//devinfra/js/debundle/corejs:runtime_eval",
+    ],
+    targets = [
+        "//devinfra/js/debundle/corejs:host_contract_promise",
+        "//devinfra/js/debundle/corejs:value_object_model",
+    ],
+)
+
 lean_library(
     name = "host_contract_admission",
     srcs = ["HostContract/Admission.lean"],
@@ -1020,6 +1036,7 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/estree:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
     ],
 )

@@ -13,7 +13,6 @@ go_library(
         "//agentplane/cli/internal/invocation",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
-        "//agentplane/proto:session_go_proto",
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//encoding/protojson",
@@ -28,6 +27,5 @@ go_test(
     embed = [":environments"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
-        "//agentplane/proto:identity_go_proto",
     ],
 )

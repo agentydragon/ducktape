@@ -16,9 +16,9 @@ namespace ESTree.OutputCheck
 
 private def comparableLiteral (literal : Literal) : Literal :=
   let key := match literal.key, literal.value with
-    | none, some (.string s) => some ("s:" ++ s)
+    | none, some (.string s) => some (.string s)
     | key, _ => key
-  let value := if key.any (·.startsWith "s16:") then none else literal.value
+  let value := if key matches some (.illFormed _) then none else literal.value
   { literal with raw := none, span := none, key, value }
 
 private def comparableItem (item : ModuleItem) : ModuleItem :=

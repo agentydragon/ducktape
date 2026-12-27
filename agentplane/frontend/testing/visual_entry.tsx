@@ -943,7 +943,15 @@ registerRoutes(
     const frames = () => [
       { frame: { case: "upsert" as const, value: authoredMetadata("demo") } },
       ...(otherReply === undefined
-        ? []
+        ? [
+            {
+              frame: {
+                case: "upsert" as const,
+                value: { threadId: "past", agent: { name: "previous", uid: "demo-coder" } },
+              },
+            },
+            { frame: { case: "upsert" as const, value: { threadId: "standalone" } } },
+          ]
         : [
             {
               frame: {
@@ -957,7 +965,7 @@ registerRoutes(
               },
             },
           ]),
-      { frame: { case: "caughtUp" as const, value: {} } },
+      create(ThreadService.method.watchThreads.output, { frame: { case: "caughtUp", value: {} } }),
     ];
     return liveRpcWatch(ThreadService.method.watchThreads, frames(), frames, signal);
   }),

@@ -37,7 +37,7 @@ private def liftStringError {α : Type} (result : Except String α) : Except Low
   result.mapError LoweringError.unclassified
 
 /-- The dumper's `lit` key of a literal. Lean-built glue literals have none. -/
-private def literalKey (l : ESTree.Literal) : Except String String := do
+private def literalKey (l : ESTree.Literal) : Except String ESTree.LiteralKey := do
   let some key := l.key | throw "literal has no lit annotation"
   return key
 
@@ -59,47 +59,38 @@ private def patternType (p : ESTree.Pattern) : String :=
 private partial def anyNode (p : Node → Bool) (n : Node) : Bool :=
   p n || n.children.any (anyNode p)
 
-/-- The `s16:` literal key and ill-formed cooked template text list a string's code points in hexadecimal. An
-isolated surrogate is its own code point. -/
-private def illFormedString (codes : String) : Except String JSString := do
-  let units ← (codes.splitOn ",").mapM fun hex => do
-    let some code := Num.natOf 16 hex.toList | throw s!"invalid code point {hex} in a string literal"
+private def stringFromPoints (points : List Nat) : Except String JSString := do
+  let units ← points.mapM fun code => do
     if code ≤ 0xffff then
       pure [code.toUInt16]
     else if code ≤ 0x10ffff then
       let offset := code - 0x10000
       pure [(0xd800 + offset / 0x400).toUInt16, (0xdc00 + offset % 0x400).toUInt16]
     else
-      throw s!"invalid code point {hex} in a string literal"
+      throw s!"invalid code point {code} in a string literal"
   return JSString.ofUnits units.flatten
+
+private def illFormedString (codes : String) : Except String JSString := do
+  let points ← (codes.splitOn ",").mapM fun hex => do
+    let some code := Num.natOf 16 hex.toList | throw s!"invalid code point {hex} in a string literal"
+    return code
+  stringFromPoints points
 
 /-- The cooked text of a template segment; `none` for a malformed escape. -/
 def cookedText (q : ESTree.TemplateElement) : Except String (Option JSString) :=
   q.cooked.mapM fun (text : String) => if q.cookedWellFormed then pure ↑text else illFormedString text
 
-private def literal (key : String) : Except String Expr := do
-  match key with
-  | "null" =>
-    return .null
-  | "b:true" =>
-    return .bool true
-  | "b:false" =>
-    return .bool false
-  | _ =>
-    if key.startsWith "s16:" then
-      return .str (← illFormedString (key.drop 4).toString)
-    if key.startsWith "s:" then
-      return .str (key.drop 2).toString
-    if key.startsWith "bi:" then
-      let some n := ((key.drop 3).toString.toNat?) | throw s!"invalid BigInt literal {key}"
-      return .prim (.bigint n) []
-    if key.startsWith "n:" then
-      let s := (key.drop 2).toString
-      let n := Num.ofString s
-      unless !n.isNaN && Num.toString n == s do
-        throw s!"invalid numeric literal {key}"
-      return .num n
-    throw "unsupported literal"
+private def literal : ESTree.LiteralKey → Except String Expr
+  | .null => pure .null
+  | .bool b => pure (.bool b)
+  | .string text => pure (.str text)
+  | .illFormed points => .str <$> stringFromPoints points
+  | .bigint n => pure (.prim (.bigint n) [])
+  | .number text => do
+    let n := Num.ofString text
+    unless !n.isNaN && Num.toString n == text do throw s!"invalid numeric literal {text}"
+    return .num n
+  | .regex _ => throw "unsupported literal"
 
 /-- Read a scope-annotated reference. The linked fragment also accepts local references
 inside function bodies. -/
@@ -226,7 +217,7 @@ private def staticPropertyName : ESTree.PropertyKey → Except String Name
   | .identifier id => ESTreeName.identifier id
   | .literal l => do
     if let some annotation := l.key then
-      if annotation.startsWith "n:" then
+      if let .number decimal := annotation then
         let name ←
           match l.value with
           | some (.number value) =>
@@ -236,7 +227,7 @@ private def staticPropertyName : ESTree.PropertyKey → Except String Name
             pure "Infinity"
           | _ =>
             throw "expected a numeric property key"
-        unless annotation == "n:" ++ name do
+        unless decimal == name do
           throw "numeric property key differs from its annotation"
         return name
     ESTreeName.stringLiteral l
@@ -684,7 +675,7 @@ private def sparseConstant : Option ESTree.Element → Bool
   | some (.expr (.literal l)) => (l.key.bind fun key => (literal key).toOption).isSome
   | some (.expr (.identifier id)) =>
     id.binding == some .global && ["undefined", "NaN", "Infinity"].contains id.name
-  | some (.expr (.unary .minus (.literal l))) => l.key.any (·.startsWith "n:")
+  | some (.expr (.unary .minus (.literal l))) => (l.key matches some (.number _))
   | _ => false
 
 /-- A structural opaque unit cannot replace the linked lowering's refusal for
@@ -754,10 +745,10 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
   | .literal l =>
     let key ← liftStringError (literalKey l)
     if let some rx := l.regex then
-      unless key == "r:" ++ rx.pattern ++ "/" ++ rx.flags do
+      unless key == .regex rx do
         throw "regexp literal differs from its annotation"
       return .regexp ⟨rx.pattern, rx.flags⟩
-    if key.startsWith "s:" then
+    if let .string _ := key then
       return .str (← liftStringError (ESTreeName.stringLiteral l))
     liftStringError (literal key)
   | .identifier id =>
@@ -924,7 +915,8 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
       -- when CoreJS cannot represent the value or perform BigInt operations.
       if let .literal l := argument then
         if let some digits := l.bigint then
-          unless l.regex.isNone && l.key == some ("bi:" ++ digits) do
+          let some (.bigint n) := l.key | throw "BigInt literal differs from its annotation"
+          unless l.regex.isNone && toString n == digits do
             throw "BigInt literal differs from its annotation"
           return .str "bigint"
       if let .identifier id := argument then
