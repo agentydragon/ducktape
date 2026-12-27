@@ -190,6 +190,7 @@ private def checkBinaryRealmGuards : IO Unit := do
     ("BigInt division by zero", BinOp.div, Val.bigint 42, Val.bigint 0, true),
     ("BigInt remainder by zero", BinOp.mod, Val.bigint 42, Val.bigint 0, true),
     ("BigInt negative exponent", BinOp.exp, Val.bigint 2, Val.bigint (-1), true),
+    ("BigInt unsigned right shift", BinOp.ushr, Val.bigint 42, Val.bigint 0, true),
     ("BigInt positive exponent", BinOp.exp, Val.bigint 2, Val.bigint 3, false),
     ("BigInt division by nonzero", BinOp.div, Val.bigint 42, Val.bigint 2, false),
   ]

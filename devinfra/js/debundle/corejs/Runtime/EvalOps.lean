@@ -52,13 +52,14 @@ def defaultPrimitive (call : Call W) (v : Val) : M W Val :=
 def objectAddition (op : BinOp) (x y : Val) : Bool :=
   ((x matches .obj _) || (y matches .obj _)) && op == .add
 
-/-- BigInt division or remainder by zero, and a negative exponent, allocate
-the realm's RangeError at the operation site. Only the Node snapshot carries
+/-- BigInt division or remainder by zero and negative exponents allocate
+RangeError; unsigned right shift allocates TypeError. Only the Node snapshot carries
 verified message text; other snapshots keep it unobserved. -/
 def binaryUsesRealm (op : BinOp) (left right : Val) : Bool :=
   match op, left, right with
   | .div, .bigint _, .bigint 0 | .mod, .bigint _, .bigint 0 => true
   | .exp, .bigint _, .bigint exponent => exponent < 0
+  | .ushr, .bigint _, .bigint _ => true
   | _, _, _ => false
 
 def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val) : M W Val :=
@@ -71,6 +72,10 @@ def liftBinaryResult (op : BinOp) (left right : Val) (result : Except Abort Val)
         if op == .exp then Error.raiseNative .range "undefined must be positive"
         else Error.raiseNative .range "Division by zero"
       | _ => Error.raiseNative .range (.unobserved message)
+    | .error (.error .type message) =>
+      match W.errorRealm with
+      | some .node => Error.raiseNative .type "BigInts have no unsigned right shift, use >> instead"
+      | _ => Error.raiseNative .type (.unobserved message)
     | _ => lift result
   else lift result
 
