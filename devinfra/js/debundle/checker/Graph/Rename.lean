@@ -5,6 +5,7 @@ public import CoreJS.Modules.ModuleInput
 public import ESTree.ClassSelf
 public import ESTree.Map
 public import ESTree.Node
+public import ESTree.StandInSummary
 public import SplitPlan.Emit
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -113,6 +114,8 @@ structure RenameFacts where
   /-- Module-scope bindings that code inside a function or class body assigns an anonymous function or class to.
   That body may be opaque, and opaque code names the function itself. -/
   namedInBody : Std.HashSet String := {}
+  /-- A module `var` whose declaration also writes a simple catch parameter. -/
+  catchWrites : Std.HashSet String := {}
   /-- Spellings that are also a property key in a shorthand property or pattern. -/
   shorthand : Std.HashSet String := {}
   /-- Spellings under syntax the model and printer do not represent. -/
@@ -249,9 +252,30 @@ theorem scan_module_use (self : Option ClassSelf.Binding) (unit : Nat) (exported
   · cases h : facts.occurrences.getD id.name [] <;> simp_all
   · simp
 
+/-- A `var` declares in the variable environment but ResolveBinding for its
+write starts in the lexical environment. ForIn/OfBodyEvaluation writes even
+without an initializer. Only module declarations survive `bindingNames`, so a
+function or static block inside the catch cannot contribute its own `var`. -/
+def RenameFacts.recordCatchWrites (facts : RenameFacts) (params : List String)
+    (d : VariableDeclaration) (iteration : Bool) : RenameFacts :=
+  if params.isEmpty || d.kind != .var then facts else
+  d.declarations.foldl (init := facts) fun facts v =>
+    if !iteration && v.init.isNone then facts else
+    (StandInSummary.bindingNames v.id).foldl (init := facts) fun facts x =>
+      if params.contains x then { facts with catchWrites := facts.catchWrites.insert x } else facts
+
 partial def scan (self : Option ClassSelf.Binding) (outer : Option String) (unit : Nat) (exported inBody : Bool)
+    (catchParams : List String)
     (facts : RenameFacts) (node : Node) : RenameFacts :=
-  node.children.foldl (scan self outer unit exported (inBody || opensBody node))
+  let catchParams := match node with
+    | .catchClause { param := some (.identifier id), .. } => id.name :: catchParams
+    | _ => catchParams
+  let facts := match node with
+    | .stmt (.declaration (.variable d)) => facts.recordCatchWrites catchParams d false
+    | .stmt (.forIn (.variable d) ..) | .stmt (.forOf _ (.variable d) ..) =>
+      facts.recordCatchWrites catchParams d true
+    | _ => facts
+  node.children.foldl (scan self outer unit exported (inBody || opensBody node) catchParams)
     (scanNode self unit exported inBody facts node outer)
 
 def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
@@ -262,7 +286,7 @@ def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
     let outer := match node.item with
       | .statement (.declaration (.function_ f)) => f.id.map (·.name)
       | _ => none
-    scan (ClassSelf.ofItem node.item) outer i exported false facts (Node.ofModuleItem node.item)
+    scan (ClassSelf.ofItem node.item) outer i exported false [] facts (Node.ofModuleItem node.item)
 
 /-- Once renamed, a binding no longer answers to its original name.
 No other identity may already own that spelling in the incoming table. -/
@@ -285,6 +309,7 @@ inductive RenameRefusal.Category where
   | unchanged
   /-- Opaque code may give a function or class the binding's spelling as its `name`. -/
   | opaqueName
+  | catchWrite
   | inlineExport
   | shorthandProperty
   | unknownSyntax
@@ -300,6 +325,7 @@ def RenameRefusal.Category.toString : RenameRefusal.Category → String
   | .invalidName => "invalid_name"
   | .unchanged => "unchanged"
   | .opaqueName => "opaque_name"
+  | .catchWrite => "catch_write"
   | .inlineExport => "inline_export"
   | .shorthandProperty => "shorthand_property"
   | .unknownSyntax => "unknown_syntax"
@@ -354,6 +380,8 @@ def _root_.Debundle.Request.RenameOperation.check (op : RenameOperation) (facts 
     refuse .shorthandProperty s!"`{op.binding}` appears in a shorthand property, whose key would change"
   if facts.unknown.contains x || facts.unknown.contains op.to then
     refuse .unknownSyntax s!"`{op.binding}` or `{op.to}` appears in syntax the printer cannot rename"
+  if facts.catchWrites.contains x then
+    refuse .catchWrite s!"renaming `{op.binding}` would redirect a `var` write from a catch parameter to the module binding"
   if facts.collision renames x op.to then
     refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
   return x
