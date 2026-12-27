@@ -421,12 +421,14 @@ test("equivalence preserves a thrown startup value", async () => {
 });
 
 test("equivalence refusals name the conflicting option in both reports", () => {
-  const source = initializerSource("17");
-  const move = operationsFile(1, valueLeaf);
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "equivalence-flags-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(source, "const value = 17; export const answer = value;");
+  const move = operationsFile(0, valueLeaf);
   const flags = ["--equivalence-only", ...standardBuiltins];
   run(flags, move, 0, source);
   for (const conflict of ["--keep-going", "--reference-string-compilation"]) {
-    const out = path.join(path.dirname(source), "refused");
+    const out = path.join(dir, "refused");
     const result = runDebundle([...flags, conflict, source, move, out]);
     assert.equal(result.status, 1);
     assert.equal(existsSync(out), false);
