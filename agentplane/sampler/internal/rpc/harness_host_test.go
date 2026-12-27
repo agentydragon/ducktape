@@ -46,7 +46,7 @@ func TestMain(m *testing.M) {
 func newHostFixture(t *testing.T) (*HarnessHost, string) {
 	t.Helper()
 	store, dsn := storetest.NewWithDSN(t, rpcIntegrationDatabase)
-	hub := testwakeups.NewHub(t, dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel)
+	hub := testwakeups.NewHub(t, dsn, sessionstore.ActivityChannel)
 	settings := fixtureSettings()
 	settings.ServiceCallers = append(settings.ServiceCallers, peertls.ActionsURI)
 	return &HarnessHost{Sampler: Sampler{Store: store, Runtime: &residentruntime.Runtime{}, Settings: settings, Wakeups: hub}}, dsn
