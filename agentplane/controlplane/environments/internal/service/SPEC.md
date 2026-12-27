@@ -37,7 +37,7 @@ binding, not proof that a current or prior runtime used that Identity.
   covered by an explicit [`read` grant](../../lifecycle/policy.go). Self-read remains
   available during policy outages. Inventory confers no Dispatcher write, Runtime
   proxy or resume authority. [Grant tests](environment_grants_test.go)
-- A [bound Identity](../sandboxreader/reader.go) must still match its stored name and UID.
+- A [bound Identity](../environmentreader/reader.go) must still match its stored name and UID.
   Recreating the name cannot restore access through the old binding.
 - Exact configured service readers may read the entire namespace, including creation and deletion
   regardless of workload placement. This grant never crosses Identity delegation.

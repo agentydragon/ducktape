@@ -6,8 +6,8 @@ import (
 	"context"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
@@ -178,7 +178,7 @@ func resumeResponse(
 
 func stateChangedResponse(
 	target *lifecycle.Target,
-	view *sandboxapi.Sandbox,
+	view *environmentapi.Environment,
 	eligibility *environmentlifecyclepb.ResumeEligibility,
 	reason environmentlifecyclepb.WakeReason,
 ) *environmentpb.ResumeEnvironmentResponse {

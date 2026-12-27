@@ -77,7 +77,7 @@ Crossplane provider applying template declarations. They keep templates in the r
 unique names; the store assigns each template a UID. A create may carry an idempotency key: a retry
 with the same spec returns the template it made, and a key whose template is gone stays spent.
 Update and delete name the UID and fail `FAILED_PRECONDITION` once the name holds another template.
-Specs decode strictly into `SandboxTemplateSpec` and must pass the controller's own template checks.
+Specs decode strictly into `EnvironmentTemplateSpec` and must pass the controller's own template checks.
 Sandboxes start from these rows, and `ListEnvironmentTemplates`, for Environment launchers and managers,
 lists their names. The template-writer RPCs have no HTTP facade.
 

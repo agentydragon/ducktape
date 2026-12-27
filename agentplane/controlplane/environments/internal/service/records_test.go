@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -16,11 +16,11 @@ import (
 // watches hourly, so every frame after the opening comes from a change notice or a listener reconnect.
 func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 	f := newWatchFixtureWith(t, watchFixtureOptions{authInterval: time.Hour})
-	changed := func(change func(*sandboxapi.Sandbox)) *sandboxapi.Sandbox {
+	changed := func(change func(*environmentapi.Environment)) *environmentapi.Environment {
 		t.Helper()
-		sandbox := f.sandbox(t)
-		change(sandbox)
-		return sandbox
+		environment := f.environment(t)
+		change(environment)
+		return environment
 	}
 
 	one, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
@@ -49,14 +49,14 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 		}
 	}
 
-	f.record(t, changed(func(sandbox *sandboxapi.Sandbox) { sandbox.Spec.WakeOnSend = true }))
+	f.record(t, changed(func(environment *environmentapi.Environment) { environment.Spec.WakeOnSend = true }))
 	expectWakeOnSend(true, "a row change")
 
 	// Only the listener's connection change can surface a change whose notice it lost.
-	recordstoretesting.ChangeWithLostNotice(t, f.db, changed(func(sandbox *sandboxapi.Sandbox) { sandbox.Spec.WakeOnSend = false }))
+	recordstoretesting.ChangeWithLostNotice(t, f.db, changed(func(environment *environmentapi.Environment) { environment.Spec.WakeOnSend = false }))
 	expectWakeOnSend(false, "a change whose notice was lost")
 
-	f.forget(t, f.sandbox(t))
+	f.forget(t, f.environment(t))
 	if _, err := one.Recv(); status.Code(err) != codes.NotFound {
 		t.Fatalf("Environment watch after the row was dropped = %v, want NotFound", err)
 	}

@@ -36,8 +36,8 @@ func (f service) DeleteEnvironmentTemplate(_ context.Context, in *environmentpb.
 	return &environmentpb.DeleteEnvironmentTemplateResponse{}, f.Delete(records.Key{Name: in.GetName(), UID: in.GetUid()})
 }
 
-func templateSpec(image string) templatespec.SandboxTemplateSpec {
-	return templatespec.SandboxTemplateSpec{
+func templateSpec(image string) templatespec.EnvironmentTemplateSpec {
+	return templatespec.EnvironmentTemplateSpec{
 		Pod:         &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "test-runtime", Image: image}}}},
 		StateVolume: templatespec.StateVolume{Name: "test-state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 	}

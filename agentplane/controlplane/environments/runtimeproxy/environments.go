@@ -8,9 +8,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -26,45 +26,45 @@ import (
 )
 
 const (
-	sandboxVMIAPIVer = "kubevirt.io/v1"
-	sandboxVMIKind   = "VirtualMachineInstance"
-	phaseRunning     = "Running"
-	phaseQuiescing   = "Quiescing"
-	modeSuspended    = "Suspended"
-	phaseCreate      = "Creating"
-	phaseSuspend     = "Suspending"
-	phaseTearDown    = "TearingDown"
+	environmentVMIAPIVer = "kubevirt.io/v1"
+	environmentVMIKind   = "VirtualMachineInstance"
+	phaseRunning         = "Running"
+	phaseQuiescing       = "Quiescing"
+	modeSuspended        = "Suspended"
+	phaseCreate          = "Creating"
+	phaseSuspend         = "Suspending"
+	phaseTearDown        = "TearingDown"
 )
 
-type sandboxView struct {
-	identity    *sandboxreader.Identity
+type environmentView struct {
+	identity    *environmentreader.Identity
 	phase       string
-	incarnation *sandboxapi.Incarnation
+	incarnation *environmentapi.Incarnation
 }
 
-// sandboxResolver reads current Sandbox records and checks the corresponding
+// environmentResolver reads current Sandbox records and checks the corresponding
 // workloads only while the Kubernetes informer cache is healthy.
-type sandboxResolver struct {
-	namespace string
-	rows      *recordstore.Store
-	sandboxes *sandboxreader.Reader
-	objects   client.Reader
-	health    *watchhealth.Health
+type environmentResolver struct {
+	namespace    string
+	rows         *recordstore.Store
+	environments *environmentreader.Reader
+	objects      client.Reader
+	health       *watchhealth.Health
 }
 
-func newSandboxResolver(namespace string, objects client.Reader, rows *recordstore.Store, health *watchhealth.Health, identities auth.IdentityUIDReader) (*sandboxResolver, error) {
+func newEnvironmentResolver(namespace string, objects client.Reader, rows *recordstore.Store, health *watchhealth.Health, identities auth.IdentityUIDReader) (*environmentResolver, error) {
 	if health == nil || rows == nil || objects == nil {
 		return nil, fmt.Errorf("Kubernetes cache, health and Sandbox records are required")
 	}
-	sandboxes, err := sandboxreader.New(namespace, rows, identities)
+	environments, err := environmentreader.New(namespace, rows, identities)
 	if err != nil {
 		return nil, err
 	}
-	return &sandboxResolver{namespace: namespace, rows: rows, sandboxes: sandboxes, objects: objects, health: health}, nil
+	return &environmentResolver{namespace: namespace, rows: rows, environments: environments, objects: objects, health: health}, nil
 }
 
-func routingView(view sandboxreader.View) sandboxView {
-	return sandboxView{identity: view.Identity, phase: sandboxPhase(view.Resource), incarnation: view.Resource.Status.Incarnation}
+func routingView(view environmentreader.View) environmentView {
+	return environmentView{identity: view.Identity, phase: environmentPhase(view.Resource), incarnation: view.Resource.Status.Incarnation}
 }
 
 func unavailable(err error) error {
@@ -110,11 +110,11 @@ func environmentUnavailable(state executorpb.ExecutionEnvironmentFailure_State) 
 	}
 }
 
-func sandboxPhase(resource *sandboxapi.Sandbox) string {
+func environmentPhase(resource *environmentapi.Environment) string {
 	stage := resource.Status.StopStage
 	incarnated := resource.Status.Incarnation != nil
 	if resource.DeletionTimestamp != nil && !resource.DeletionTimestamp.IsZero() {
-		if meta.IsStatusConditionTrue(resource.Status.Conditions, sandboxapi.ConditionQuiesced) || stage == observedstate.StopStageDeleting {
+		if meta.IsStatusConditionTrue(resource.Status.Conditions, environmentapi.ConditionQuiesced) || stage == observedstate.StopStageDeleting {
 			return phaseTearDown
 		}
 		return phaseQuiescing
@@ -122,13 +122,13 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 	if resource.Status.OperatingMode == "" {
 		return ""
 	}
-	if resource.Status.OperatingMode == sandboxapi.OperatingModeRunning {
+	if resource.Status.OperatingMode == environmentapi.OperatingModeRunning {
 		if incarnated {
 			return phaseRunning
 		}
 		return phaseCreate
 	}
-	if resource.Status.OperatingMode != sandboxapi.OperatingModeSuspended {
+	if resource.Status.OperatingMode != environmentapi.OperatingModeSuspended {
 		return ""
 	}
 	if !incarnated || stage == observedstate.StopStageStopped {
@@ -143,21 +143,21 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 // allowSuspending admits the controller's Quiesce through a held suspend: the controller calls it
 // right after publishing `Quiescing`, while this replica can still read the prior `Suspending`
 // snapshot, which otherwise returned UNAVAILABLE until the controller's one-minute retry.
-func (r *sandboxResolver) destination(ctx context.Context, environmentUID string, writes, allowSuspending bool) (sandboxView, error) {
+func (r *environmentResolver) destination(ctx context.Context, environmentUID string, writes, allowSuspending bool) (environmentView, error) {
 	if environmentUID == "" {
-		return sandboxView{}, status.Error(codes.InvalidArgument, "environment UID is required")
+		return environmentView{}, status.Error(codes.InvalidArgument, "environment UID is required")
 	}
 	if !r.health.Available() {
-		return sandboxView{}, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
+		return environmentView{}, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
 	}
 	record, err := r.rows.GetByUID(ctx, r.namespace, environmentUID)
 	if errors.Is(err, recordstore.ErrNotFound) {
-		return sandboxView{}, status.Error(codes.NotFound, "environment not found")
+		return environmentView{}, status.Error(codes.NotFound, "environment not found")
 	}
 	if err != nil {
-		return sandboxView{}, fmt.Errorf("resolve environment UID: %w", err)
+		return environmentView{}, fmt.Errorf("resolve environment UID: %w", err)
 	}
-	view := routingView(sandboxreader.View{Identity: &sandboxreader.Identity{Namespace: record.Namespace, Name: record.Name, Uid: string(record.UID)}, Resource: record})
+	view := routingView(environmentreader.View{Identity: &environmentreader.Identity{Namespace: record.Namespace, Name: record.Name, Uid: string(record.UID)}, Resource: record})
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
 		attribute.String("sandbox.phase", view.phase),
@@ -167,38 +167,38 @@ func (r *sandboxResolver) destination(ctx context.Context, environmentUID string
 		span.SetAttributes(attribute.String("sandbox.incarnation_uid", view.incarnation.UID))
 	}
 	if view.phase == modeSuspended || view.phase == phaseSuspend && !allowSuspending {
-		return sandboxView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED)
+		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED)
 	}
 	if view.phase == phaseCreate {
-		return sandboxView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
+		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
 	}
 	if view.phase == phaseTearDown || writes && view.phase == phaseQuiescing {
-		return sandboxView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING)
+		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING)
 	}
 	if view.phase != phaseRunning && view.phase != phaseQuiescing && !(allowSuspending && view.phase == phaseSuspend) {
-		return sandboxView{}, status.Error(codes.Unavailable, "destination unavailable; no offline admission")
+		return environmentView{}, status.Error(codes.Unavailable, "destination unavailable; no offline admission")
 	}
 	if view.incarnation == nil {
-		return sandboxView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
+		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_STARTING)
 	}
 	var pod corev1.Pod
 	err = r.objects.Get(ctx, client.ObjectKey{Namespace: r.namespace, Name: view.incarnation.Name}, &pod)
 	if apierrors.IsNotFound(err) {
-		return sandboxView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
+		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
 	}
 	if err != nil {
-		return sandboxView{}, fmt.Errorf("read Sandbox Environment Runtime Pod: %w", err)
+		return environmentView{}, fmt.Errorf("read Sandbox Environment Runtime Pod: %w", err)
 	}
-	podReady := podIsReadyForSandbox(&pod, view)
+	podReady := podIsReadyForEnvironment(&pod, view)
 	span.SetAttributes(attribute.Bool("runtime.proxy.pod_ready", podReady))
 	if !podReady {
-		return sandboxView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
+		return environmentView{}, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY)
 	}
 	return view, nil
 }
 
-func podIsReadyForSandbox(pod *corev1.Pod, sandbox sandboxView) bool {
-	if pod == nil || pod.UID == "" || string(pod.UID) != sandbox.incarnation.UID || pod.Namespace != sandbox.identity.Namespace ||
+func podIsReadyForEnvironment(pod *corev1.Pod, environment environmentView) bool {
+	if pod == nil || pod.UID == "" || string(pod.UID) != environment.incarnation.UID || pod.Namespace != environment.identity.Namespace ||
 		pod.DeletionTimestamp != nil && !pod.DeletionTimestamp.IsZero() || pod.Status.Phase != corev1.PodRunning {
 		return false
 	}
@@ -213,8 +213,8 @@ func podIsReadyForSandbox(pod *corev1.Pod, sandbox sandboxView) bool {
 	}
 	// A virt-launcher Pod is its VMI's, which runtimeDestination follows to the Sandbox's VM; any other Pod of the
 	// Sandbox carries its UID label.
-	if owner := metav1.GetControllerOf(pod); owner != nil && owner.APIVersion == sandboxVMIAPIVer && owner.Kind == sandboxVMIKind {
-		return pod.Labels[reference.SandboxLabel] == sandbox.identity.Name
+	if owner := metav1.GetControllerOf(pod); owner != nil && owner.APIVersion == environmentVMIAPIVer && owner.Kind == environmentVMIKind {
+		return pod.Labels[reference.SandboxLabel] == environment.identity.Name
 	}
-	return pod.Labels[reference.SandboxLabel] == sandbox.identity.Name && pod.Labels[reference.SandboxUIDLabel] == sandbox.identity.Uid
+	return pod.Labels[reference.SandboxLabel] == environment.identity.Name && pod.Labels[reference.SandboxUIDLabel] == environment.identity.Uid
 }

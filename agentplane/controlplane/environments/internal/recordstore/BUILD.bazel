@@ -22,12 +22,12 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/createintent",
         "//agentplane/controlplane/environments/internal/recordstore/details:details_go_proto",
         "//agentplane/controlplane/environments/internal/recordstore/legacy",
         "//agentplane/controlplane/environments/internal/sqlcdb",
         "//agentplane/controlplane/environments/migrations",
-        "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/controlplane/environments/templatespec",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
@@ -60,8 +60,8 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/sqlcdb",
-        "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/controlplane/environments/templatespec",
         "//agentplane/controlplane/session_dispatcher/migrations",
         "//agentplane/harness_host:harness_host_go_proto",

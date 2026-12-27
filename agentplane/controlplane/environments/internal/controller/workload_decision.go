@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	corev1 "k8s.io/api/core/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 )
@@ -31,12 +31,12 @@ type workloadDecision struct {
 
 // decideWorkload requests a template only when the current incarnation needs
 // replacement or storage validation.
-func decideWorkload(sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready, template *recordstore.Template, kubeVirt bool) workloadDecision {
+func decideWorkload(environment *environmentapi.Environment, w workload, running bool, gate *unready, template *recordstore.Template, kubeVirt bool) workloadDecision {
 	if !running {
 		return workloadDecision{action: stopWorkload}
 	}
 	pod := w.incarnation()
-	sealed := pod != nil && sandboxQuiescedIncarnation(sandbox, string(pod.UID))
+	sealed := pod != nil && environmentQuiescedIncarnation(environment, string(pod.UID))
 	ended := w.pod != nil && (w.pod.Status.Phase == corev1.PodSucceeded || w.pod.Status.Phase == corev1.PodFailed)
 	if gate != nil && (sealed || ended) {
 		return workloadDecision{status: gate}

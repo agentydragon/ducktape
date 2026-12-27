@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -81,14 +81,14 @@ type idleCheck struct {
 // the following write, using the wake generation read before the call. A concurrent wake makes
 // that write fail on the stale resource version; the next reconcile finds the Runtime in lameduck
 // and replaces it rather than leaving the wake unanswered.
-func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (idleCheck, error) {
-	key := sandbox.Key()
+func (r *Reconciler) suspendIfIdle(ctx context.Context, environment *environmentapi.Environment, w workload) (idleCheck, error) {
+	key := environment.Key()
 	pod := w.incarnation()
 	if pod == nil {
 		r.idle.forget(key)
 		return idleCheck{}, nil
 	}
-	snapshot := r.States.Snapshot(sandbox, string(pod.UID))
+	snapshot := r.States.Snapshot(environment, string(pod.UID))
 	if !snapshot.fresh(r.Now()) {
 		r.idle.forget(key)
 		return idleCheck{}, nil
@@ -104,28 +104,28 @@ func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sand
 	}
 	now := r.Now()
 	sighting := r.idle.observe(key, fmt.Sprintf("%s/%s/%d", snapshot.PodUID, snapshot.BootID, snapshot.Generation), *facts.IdleSince, now)
-	if sandbox.Spec.IdleSuspendAfter == nil {
+	if environment.Spec.IdleSuspendAfter == nil {
 		return idleCheck{}, nil
 	}
-	after := sandbox.Spec.IdleSuspendAfter.Duration
+	after := environment.Spec.IdleSuspendAfter.Duration
 	due := idleSuspendDeadline(sighting, after)
 	if remaining := due.Sub(now); remaining > 0 {
 		deadline := idleSuspendStatusTime(due)
 		return idleCheck{recheck: remaining, suspendAt: &deadline}, nil
 	}
 	logger := ctrl.LoggerFrom(ctx)
-	if attempt := sandbox.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == string(pod.UID) {
+	if attempt := environment.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == string(pod.UID) {
 		if remaining := attempt.AttemptedAt.Add(quiesceDeadline).Sub(now); remaining > 0 {
 			return idleCheck{recheck: remaining}, nil
 		}
 	}
-	if err := r.recordQuiesce(ctx, sandbox, w, string(pod.UID), snapshot); err != nil {
+	if err := r.recordQuiesce(ctx, environment, w, string(pod.UID), snapshot); err != nil {
 		return idleCheck{}, err
 	}
-	result, err := r.sendQuiesce(ctx, sandbox, facts.IdleSince)
+	result, err := r.sendQuiesce(ctx, environment, facts.IdleSince)
 	switch {
 	case status.Code(err) == codes.Aborted:
-		sandbox.Status.QuiesceAttempt = nil
+		environment.Status.QuiesceAttempt = nil
 		// The Environment Runtime is busy again, or idle since another instant: its next fact, which enqueues the
 		// Sandbox, says which. Otherwise the timer starts over.
 		notBefore := now.Add(after)
@@ -140,13 +140,13 @@ func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sand
 		return idleCheck{recheck: quiesceDeadline, suspendAt: &deadline}, nil
 	}
 	logger.Info("suspending an idle Sandbox", "sandbox", key.String(), "idleSince", facts.IdleSince, "idleSuspendAfter", after.String())
-	idle, generation := observedstate.SuspendedByIdle, sandbox.Spec.WakeGeneration
-	sandbox.Status.SuspendedBy, sandbox.Status.SuspendedAtWakeGeneration = &idle, &generation
+	idle, generation := observedstate.SuspendedByIdle, environment.Spec.WakeGeneration
+	environment.Status.SuspendedBy, environment.Status.SuspendedAtWakeGeneration = &idle, &generation
 	// The accepted request is the quiesce's first attempt, so the stop path does not repeat it at once.
 	runtimeUID := string(pod.UID)
 	if !result.Quiescing {
-		sandbox.Status.QuiesceAttempt = nil
-		sandbox.Status.QuiescedIncarnation = &runtimeUID
+		environment.Status.QuiesceAttempt = nil
+		environment.Status.QuiescedIncarnation = &runtimeUID
 	}
 	return idleCheck{}, nil
 }

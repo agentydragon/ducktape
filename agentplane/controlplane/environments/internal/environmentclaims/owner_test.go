@@ -1,4 +1,4 @@
-package sandboxclaims
+package environmentclaims
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims/testing"
@@ -39,14 +39,14 @@ func newOwner(t *testing.T) (*Owner, *counting) {
 	return owner, claims
 }
 
-func sandbox(name, uid string) *sandboxapi.Sandbox {
-	return &sandboxapi.Sandbox{Namespace: "ns", Name: name, UID: types.UID(uid)}
+func environment(name, uid string) *environmentapi.Environment {
+	return &environmentapi.Environment{Namespace: "ns", Name: name, UID: types.UID(uid)}
 }
 
 func TestHoldRegistersOnceAndMovesTheClaimWhenTheIdentityChanges(t *testing.T) {
 	owner, claims := newOwner(t)
 	first, second := claims.CreateIdentity("first"), claims.CreateIdentity("second")
-	s := sandbox("s", "uid-1")
+	s := environment("s", "uid-1")
 	for range 3 {
 		if err := owner.Hold(t.Context(), s, first); err != nil {
 			t.Fatal(err)
@@ -76,10 +76,10 @@ func TestHoldRegistersOnceAndMovesTheClaimWhenTheIdentityChanges(t *testing.T) {
 func TestAnIncarnationOfTheSameNameIsAnotherClaim(t *testing.T) {
 	owner, claims := newOwner(t)
 	identity := claims.CreateIdentity("agent")
-	if err := owner.Hold(t.Context(), sandbox("s", "uid-1"), identity); err != nil {
+	if err := owner.Hold(t.Context(), environment("s", "uid-1"), identity); err != nil {
 		t.Fatal(err)
 	}
-	if err := owner.Hold(t.Context(), sandbox("s", "uid-2"), identity); err != nil {
+	if err := owner.Hold(t.Context(), environment("s", "uid-2"), identity); err != nil {
 		t.Fatal(err)
 	}
 	got := claims.Claims()
@@ -102,7 +102,7 @@ func TestRegisterOnADeadIncarnationIsRefusedAndUnavailableFailsClosed(t *testing
 	if err := owner.Register(t.Context(), live, "ns/s/uid-1"); !errors.Is(err, identityclaims.ErrUnavailable) {
 		t.Fatalf("register while unavailable = %v, want ErrUnavailable", err)
 	}
-	if err := owner.Hold(t.Context(), sandbox("s", "uid-1"), live); err == nil {
+	if err := owner.Hold(t.Context(), environment("s", "uid-1"), live); err == nil {
 		t.Fatal("a Sandbox was held while PolicyService was unavailable")
 	}
 	claims.SetUnavailable(false)
@@ -118,7 +118,7 @@ func TestSyncRepairsACrashBetweenRegisterAndCommit(t *testing.T) {
 	if err := owner.Register(t.Context(), identity, "ns/lost/uid-lost"); err != nil {
 		t.Fatal(err)
 	}
-	kept := Binding{Sandbox: types.NamespacedName{Namespace: "ns", Name: "kept"}, Key: "ns/kept/uid-kept", Identity: identity}
+	kept := Binding{Environment: types.NamespacedName{Namespace: "ns", Name: "kept"}, Key: "ns/kept/uid-kept", Identity: identity}
 	if err := owner.Sync(t.Context(), func(context.Context) ([]Binding, error) { return []Binding{kept}, nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestSyncRepairsACrashBetweenRegisterAndCommit(t *testing.T) {
 		t.Fatalf("claims after sync = %+v, want only the existing object's", got)
 	}
 	registers := claims.registers
-	if err := owner.Hold(t.Context(), sandbox("kept", "uid-kept"), identity); err != nil {
+	if err := owner.Hold(t.Context(), environment("kept", "uid-kept"), identity); err != nil {
 		t.Fatal(err)
 	}
 	if claims.registers != registers {
@@ -172,7 +172,7 @@ func TestADisabledOwnerSucceedsWithoutAnyClaim(t *testing.T) {
 	for _, err := range []error{
 		owner.Register(t.Context(), identity, "k"),
 		owner.Release(t.Context(), identity.UID, "k"),
-		owner.Hold(t.Context(), sandbox("s", "uid-1"), identity),
+		owner.Hold(t.Context(), environment("s", "uid-1"), identity),
 		owner.Drop(t.Context(), name),
 		owner.Sync(t.Context(), func(context.Context) ([]Binding, error) {
 			t.Fatal("a disabled owner listed Sandboxes")

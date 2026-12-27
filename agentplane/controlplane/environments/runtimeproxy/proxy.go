@@ -109,7 +109,7 @@ func (g *Server) connection(ctx context.Context, allowSuspending bool) (*runtime
 	if err != nil {
 		return nil, err
 	}
-	view, err := g.sandboxes.destination(ctx, uid, false, allowSuspending)
+	view, err := g.environments.destination(ctx, uid, false, allowSuspending)
 	if err != nil {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "destination_unavailable"))
 		return nil, unavailable(err)
