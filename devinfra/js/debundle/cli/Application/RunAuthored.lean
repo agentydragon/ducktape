@@ -175,17 +175,36 @@ private def indexSources (files : GraphInput) : Std.HashMap String IndexedSource
       digest := Thunk.mk fun _ => Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 file.source.toUTF8)
       facts := Thunk.mk fun _ => RenameFacts.ofNodes file.nodes }
 
-/-- One invocation fixes the entry and parsing options. Equivalence trials
-fully lower dependencies, so discovery and the original link are independent
-of selector ownership. Selector-only rows never force the link. -/
-structure TrialInput where
+/-- Selector batches share discovery and the source index without starting a link. -/
+structure SelectionInput where
   parsed : ParsedModule
   files : GraphInput
   byFile : Std.HashMap String IndexedSource
   host : AuthoredSpec.HostSpec
   promises : List CoreJS.HostPromise
   name : String
-  initial : Thunk (Except String { s // GraphState.init promises name files = .ok s })
+
+/-- Full trials also share the original link. Its proof is tied to this graph. -/
+structure TrialInput extends SelectionInput where
+  initial : Task (Except String { s // GraphState.init promises name files = .ok s })
+
+inductive AuthoredMode where
+  | publish
+  | trial (cache : IO.Ref (Option TrialInput))
+  | selectors (cache : IO.Ref (Option SelectionInput))
+
+def AuthoredMode.isTrial : AuthoredMode → Bool
+  | .publish => false
+  | .trial _ | .selectors _ => true
+
+/-- Start the link before resolving any selectors. The link stage in
+`applyResolved` measures only the wait for this task on each layout. -/
+def SelectionInput.startLink (input : SelectionInput) : IO TrialInput :=
+  timedStage "schedule_link" fun _ => do
+    return { toSelectionInput := input
+             initial := Task.spawn fun _ => match GraphState.init input.promises input.name input.files with
+               | .error why => Except.error why
+               | .ok init => .ok ⟨init, rfl⟩ }
 
 /-- Apply each placement to the same original graph, retaining the initialization
 equation for publication. Candidate links and proofs belong to this row. -/
@@ -269,7 +288,7 @@ def prepareAuthoredInput (source : EntryFile)
     (host : AuthoredSpec.HostSpec) (profile : CoreJS.HostProfile)
     (renameMembers : Bool)
     (standIns := false) (collectConstructorOffsets := false) :
-    IO (List String → IO TrialInput) := do
+    IO (List String → IO SelectionInput) := do
   let { path, name, root } := source
   let promises := host.promises.given
   let staticResolve := host.resolveByPath
@@ -285,62 +304,11 @@ def prepareAuthoredInput (source : EntryFile)
       (CoreJS.HostPromise.sharedMeta promises) host.modules host.rootUrl staticResolve collectConstructorOffsets
       profile
     let files := { files with repeatSelections := true }
-    -- Linking doesn't depend on the selectors, so it runs while the caller resolves them.
-    let linking := Task.spawn fun _ => match GraphState.init promises name files with
-      | .error why => Except.error why
-      | .ok init => .ok ⟨init, rfl⟩
-    let input : TrialInput := {
-      parsed, files, byFile := indexSources files, host, promises, name
-      initial := Thunk.mk fun _ => linking.get
-    }
-    pure input
+    return { parsed, files, byFile := indexSources files, host, promises, name }
 
-/-- Resolve authored selectors against the very same ASTs used by Operations.
-The resulting placements stay in memory throughout the matching and move path. -/
-def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
-    (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
-    (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
-    (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (selectorFailure : IO.Ref (Option Json)) (selectorSelection : IO.Ref (Option Json))
-    (guarantees : ReportSink)
-    (trial : Option (IO.Ref (Option TrialInput))) (selectorsOnly : Bool := false) :
-    IO (Option (Completion guarantees.toCheckContext true)) := do
-  let { name, root, .. } := source
-  let cached ← match trial with
-    | some cache => cache.get
-    | none => pure none
-  let prepare ← show IO (List String → IO TrialInput) from do
-    if let some input := cached then
-      return fun _ => do
-        unless input.name == name do
-          throw (IO.userError s!"the graph was loaded with entry {input.name}, not {name}")
-        unless input.host == host do
-          throw (IO.userError "the graph was loaded under another `host` section; all trials on one graph must have the same")
-        pure input
-    let load ← prepareAuthoredInput source host guarantees.deployment.profile
-      renameMembers standIns guarantees.frameMap.isSome
-    return fun boundSources => do
-      let input ← load boundSources
-      if let some cache := trial then cache.set (some input)
-      pure input
-  -- Resolution filters import priority to owners with claims. Check the
-  -- roster first, including chunks missing from the loaded tree entirely.
-  let loaded := Std.HashSet.ofList (tree.modules.toList.map fun m => (m.chunk, m.canonicalPath))
-  for chunk in tree.config.chunks do
-    for owner in chunk.importOrder.getD #[] do
-      unless loaded.contains (chunk.id, owner) || chunk.mode.catchall == some owner do
-        throw (IO.userError s!"{chunk.id}::{owner}: import_order names a missing selector module (.yaml)")
-  let sources := declaredChunks tree
-  -- First binding wins, as in ChunkModule.lookup.
-  let bindings := chunkModules.foldr (fun c index => index.insert c.chunk c.module)
-    ({} : Std.HashMap String String)
-  unless bindings[tree.config.mainChunkId]? == some name do
-    throw (IO.userError s!"main chunk {tree.config.mainChunkId} must bind the entry {name}")
-  let boundSources ← sources.mapM fun chunk => do
-    let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no file; add `chunks.{chunk}.file` or pass --chunk")
-    pure file
-  unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
-  let input ← prepare boundSources
+private def selectChunks (input : SelectionInput) (tree : AuthoredSpec.Tree) (sources : List String)
+    (bindings : Std.HashMap String String) (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) :
+    IO (List (CertifiedChunk tree input.files)) := do
   let files := input.files
   let fromSelector {α : Type} (chunk : String) (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with
@@ -378,42 +346,99 @@ def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : 
       throw (IO.userError s!"missing chunks.{chunk}.imports; write [] for no requests")
     let origin ← timedStage "select" fun _ => fromSelector chunk (SelectorResolution.certifyWithOriginsDetailed files file input)
     certified := ⟨file, input, rfl, rfl, rfl, rfl, origin⟩ :: certified
-  if selectorsOnly && trial.isSome then
-    let rows := certified.reverse.flatMap fun chunk => Id.run do
-      let checked := chunk.origin.checked
-      let mut rows := checked.modules.toList.flatMap fun module =>
-        module.spec.members.toList.zipIdx.filterMap fun (member, index) => do
-          let [unit] := checked.index.getD member.binding.name [] | none
-          guard (chunk.origin.taken.contains unit)
-          some (Json.mkObj [
-            ("chunk", .str chunk.spec.chunk),
-            ("file", .str chunk.file),
-            ("owner", .str (module.canonicalPath.getD module.path)),
-            ("kind", .str "member"),
-            ("selectorIndex", Lean.toJson index),
-            ("unit", Lean.toJson unit),
-            ("binding", .str member.binding.name),
-            ("name", Lean.toJson (member.name.getD member.binding.name)),
-          ])
-      rows := rows ++ checked.receipt.hits.filterMap fun hit => do
-        guard (chunk.origin.taken.contains hit.ordinal)
+  return certified.reverse
+
+private def selectionJson {tree files} (certified : List (CertifiedChunk tree files)) : Json :=
+  let rows := certified.flatMap fun chunk => Id.run do
+    let checked := chunk.origin.checked
+    let mut rows := checked.modules.toList.flatMap fun module =>
+      module.spec.members.toList.zipIdx.filterMap fun (member, index) => do
+        let [unit] := checked.index.getD member.binding.name [] | none
+        guard (chunk.origin.taken.contains unit)
         some (Json.mkObj [
           ("chunk", .str chunk.spec.chunk),
           ("file", .str chunk.file),
-          ("owner", .str hit.target.owner),
-          ("kind", .str "source_match"),
-          ("selectorIndex", Lean.toJson hit.target.selectorIndex),
-          ("unit", Lean.toJson hit.ordinal),
-          ("binding", Lean.toJson hit.binding),
-          ("name", Lean.toJson (hit.target.names.map Prod.snd)),
+          ("owner", .str (module.canonicalPath.getD module.path)),
+          ("kind", .str "member"),
+          ("selectorIndex", Lean.toJson index),
+          ("unit", Lean.toJson unit),
+          ("binding", .str member.binding.name),
+          ("name", Lean.toJson (member.name.getD member.binding.name)),
         ])
-      return rows
-    selectorSelection.set (some (.arr rows.toArray))
+    rows := rows ++ checked.receipt.hits.filterMap fun hit => do
+      guard (chunk.origin.taken.contains hit.ordinal)
+      some (Json.mkObj [
+        ("chunk", .str chunk.spec.chunk),
+        ("file", .str chunk.file),
+        ("owner", .str hit.target.owner),
+        ("kind", .str "source_match"),
+        ("selectorIndex", Lean.toJson hit.target.selectorIndex),
+        ("unit", Lean.toJson hit.ordinal),
+        ("binding", Lean.toJson hit.binding),
+        ("name", Lean.toJson (hit.target.names.map Prod.snd)),
+      ])
+    return rows
+  .arr rows.toArray
+
+/-- Resolve authored selectors against the very same ASTs used by Operations.
+The resulting placements stay in memory throughout the matching and move path. -/
+def runAuthored (host : AuthoredSpec.HostSpec) (source : EntryFile) (out work : System.FilePath)
+    (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule)
+    (standIns : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
+    (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
+    (selectorFailure : IO.Ref (Option Json)) (selectorSelection : IO.Ref (Option Json))
+    (guarantees : ReportSink)
+    (mode : AuthoredMode) : IO (Option (Completion guarantees.toCheckContext true)) := do
+  let { name, root, .. } := source
+  let sources := declaredChunks tree
+  -- First binding wins, as in ChunkModule.lookup.
+  let bindings := chunkModules.foldr (fun c index => index.insert c.chunk c.module)
+    ({} : Std.HashMap String String)
+  let validate : IO (List String) := do
+    -- Check the roster before resolution filters import priority to owners with claims.
+    let loaded := Std.HashSet.ofList (tree.modules.toList.map fun m => (m.chunk, m.canonicalPath))
+    for chunk in tree.config.chunks do
+      for owner in chunk.importOrder.getD #[] do
+        unless loaded.contains (chunk.id, owner) || chunk.mode.catchall == some owner do
+          throw (IO.userError s!"{chunk.id}::{owner}: import_order names a missing selector module (.yaml)")
+    unless bindings[tree.config.mainChunkId]? == some name do
+      throw (IO.userError s!"main chunk {tree.config.mainChunkId} must bind the entry {name}")
+    let boundSources ← sources.mapM fun chunk => do
+      let some file := bindings[chunk]? | throw (IO.userError s!"chunk {chunk} has no file; add `chunks.{chunk}.file` or pass --chunk")
+      pure file
+    unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
+    return boundSources
+  let load := do
+    let prepare ← prepareAuthoredInput source host guarantees.deployment.profile
+      renameMembers standIns guarantees.frameMap.isSome
+    prepare (← validate)
+  let cached {α : Type} (cache : IO.Ref (Option α)) (graph : α → SelectionInput)
+      (start : SelectionInput → IO α) : IO α := do
+    if let some input ← cache.get then
+      let saved := graph input
+      unless saved.name == name do
+        throw (IO.userError s!"the graph was loaded with entry {saved.name}, not {name}")
+      unless saved.host == host do
+        throw (IO.userError "the graph was loaded under another `host` section; all trials on one graph must have the same")
+      let _ ← validate
+      return input
+    let input ← start (← load)
+    cache.set (some input)
+    return input
+  let select (input : SelectionInput) := selectChunks input tree sources bindings selectorFailure guarantees
+  let layout (input : TrialInput) := do
+    let certified ← select input.toSelectionInput
+    -- The process ends soon after publication, so freeing the original graph is wasted time.
+    unless mode.isTrial do Runtime.forget input
+    applyResolved input root out work tree certified chunkModules
+      maxImportDepth renameMembers report refusal guarantees mode.isTrial
+  match mode with
+  | .publish => layout (← (← load).startLink)
+  | .trial cache => layout (← cached cache TrialInput.toSelectionInput SelectionInput.startLink)
+  | .selectors cache =>
+    let input ← cached cache id pure
+    selectorSelection.set (some (selectionJson (← select input)))
     return none
-  -- The process ends soon after a publication, so freeing the original graph is wasted time.
-  if trial.isNone then Runtime.forget input
-  applyResolved input root out work tree certified.reverse chunkModules
-    maxImportDepth renameMembers report refusal guarantees trial.isSome
 
 end Debundle.Cli
 

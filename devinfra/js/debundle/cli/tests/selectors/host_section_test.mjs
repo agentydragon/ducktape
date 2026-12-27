@@ -92,17 +92,19 @@ test("trials on one graph need the same section", () => {
   const batch = path.join(root, "batch.json");
   const rows = [spec("a.yaml", section), spec("b.yaml", { modules: ["node:path"] }), spec("c.yaml", section)];
   writeFileSync(batch, JSON.stringify(rows));
-  const run = runDebundle(["--equivalence-only", "--trial-batch", batch, source]);
-  assert.equal(run.status, 1, run.stderr);
-  const verdicts = run.stdout
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line));
-  assert.deepEqual(
-    verdicts.map(({ status }) => status),
-    ["provisional", "rejected", "provisional"]
-  );
-  assert.match(verdicts[1].reason, /another `host` section/);
+  for (const mode of ["--trial-batch", "--selector-batch"]) {
+    const run = runDebundle(["--equivalence-only", mode, batch, source]);
+    assert.equal(run.status, 1, run.stderr);
+    const verdicts = run.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      verdicts.map(({ status }) => status),
+      ["provisional", "rejected", "provisional"]
+    );
+    assert.match(verdicts[1].reason, /another `host` section/);
+  }
 });
 
 test("a check for an absent global can pass a statement that writes elsewhere", () => {
