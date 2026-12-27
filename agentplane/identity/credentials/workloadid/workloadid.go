@@ -11,8 +11,8 @@ import (
 
 var trustDomain = spiffeid.RequireTrustDomainFromString("agentplane")
 
-// ID is the identity a WorkloadCredential's certificate carries: the record's namespace and
-// name, which pick the record, and the credential ID its status must still hold.
+// ID is the identity a WorkloadCredential's certificate carries: the namespace and name at
+// issuance, and the credential ID the issuing registration must still hold.
 type ID struct {
 	Namespace, Name, CredentialID string
 }

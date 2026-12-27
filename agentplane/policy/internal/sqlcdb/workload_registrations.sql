@@ -2,6 +2,18 @@
 SELECT * FROM workload_registration
 WHERE namespace=$1 AND name=$2 AND NOT revoked;
 
+-- name: RegistrationByUID :one
+SELECT * FROM workload_registration WHERE uid=$1 AND NOT revoked;
+
+-- name: RegistrationByEnvironment :one
+SELECT * FROM workload_registration
+WHERE namespace=$1 AND environment_uid=$2 AND NOT revoked;
+
+-- name: RegistrationByIssuedURI :one
+SELECT * FROM workload_registration
+WHERE uid=(SELECT registration_uid FROM workload_registration_issued_uri WHERE uri=$1)
+  AND NOT revoked;
+
 -- name: InsertIssue :execrows
 INSERT INTO workload_registration_issued_uri (uri, registration_uid)
 VALUES ($1,$2) ON CONFLICT DO NOTHING;
@@ -33,7 +45,7 @@ WHERE uid=$1 AND revision=$2 AND NOT revoked;
 
 -- name: RegistrationNames :many
 SELECT (namespace || '/' || name)::text AS qualified_name FROM workload_registration
-WHERE NOT revoked AND subject_identity_name = $1 AND subject_identity_uid = $2
+WHERE NOT revoked AND subject_identity_uid = $1
 ORDER BY namespace, name;
 
 -- name: Registrations :many

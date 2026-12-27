@@ -165,7 +165,7 @@ func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID, validate
 		if err := refuseWhileClaimed(ctx, tx, uid); err != nil {
 			return err
 		}
-		if err := refuseRegistrationReferences(ctx, tx, name, uid); err != nil {
+		if err := refuseRegistrationReferences(ctx, tx, uid); err != nil {
 			return err
 		}
 		policies := newPolicyTx(ctx, tx)

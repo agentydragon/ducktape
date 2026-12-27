@@ -23,8 +23,18 @@ func (s *Store) WorkloadRegistration(ctx context.Context, namespace, name string
 	return decodeRegistration(sqlcdb.New(s.db).ReadRegistration(ctx, namespace, name))
 }
 
-func readRegistration(ctx context.Context, tx *sql.Tx, namespace, name string) (registration.Registration, error) {
-	return decodeRegistration(sqlcdb.New(tx).ReadRegistration(ctx, namespace, name))
+func (s *Store) WorkloadRegistrationByUID(ctx context.Context, uid uuid.UUID) (registration.Registration, error) {
+	return decodeRegistration(sqlcdb.New(s.db).RegistrationByUID(ctx, uid))
+}
+
+func (s *Store) WorkloadRegistrationByEnvironment(ctx context.Context, namespace, uid string) (registration.Registration, error) {
+	return decodeRegistration(sqlcdb.New(s.db).RegistrationByEnvironment(ctx, namespace, &uid))
+}
+
+// WorkloadRegistrationByIssuedURI follows the immutable issuance record. Rotation
+// leaves the old URI reserved; the resolver must still check the current credential ID.
+func (s *Store) WorkloadRegistrationByIssuedURI(ctx context.Context, uri string) (registration.Registration, error) {
+	return decodeRegistration(sqlcdb.New(s.db).RegistrationByIssuedURI(ctx, uri))
 }
 
 func decodeRegistration(row sqlcdb.WorkloadRegistration, err error) (registration.Registration, error) {
@@ -76,7 +86,7 @@ func (s *Store) CreateWorkloadRegistration(ctx context.Context, record registrat
 		if result == 0 {
 			return registration.ErrExists
 		}
-		return postgres.Notify(ctx, tx, RegistrationsChannel, registrationKey(record.Namespace, record.Name))
+		return notifyRegistration(ctx, tx, record)
 	})
 	if err != nil {
 		return registration.Registration{}, err
@@ -141,11 +151,11 @@ func (s *Store) withRegistrationWriter(ctx context.Context, fn func(*sql.Tx) err
 // revision. Neither change touches the holder.
 func (s *Store) changeRegistration(ctx context.Context, expected registration.Registration, change func(*sql.Tx, *registration.Registration) error) error {
 	return s.withRegistrationWriter(ctx, func(tx *sql.Tx) error {
-		current, err := readRegistration(ctx, tx, expected.Namespace, expected.Name)
+		current, err := decodeRegistration(sqlcdb.New(tx).RegistrationByUID(ctx, expected.UID))
 		if err != nil {
 			return err
 		}
-		if current.UID != expected.UID || current.Revision != expected.Revision {
+		if current.Revision != expected.Revision {
 			return registration.ErrChanged
 		}
 		old := current
@@ -168,7 +178,7 @@ func (s *Store) changeRegistration(ctx context.Context, expected registration.Re
 				return err
 			}
 		}
-		return postgres.Notify(ctx, tx, RegistrationsChannel, registrationKey(current.Namespace, current.Name))
+		return notifyRegistration(ctx, tx, current)
 	})
 }
 
@@ -178,11 +188,20 @@ func (s *Store) RevokeWorkloadRegistration(ctx context.Context, record registrat
 		if err := checkRegistrationWrite(result, err); err != nil {
 			return err
 		}
-		return postgres.Notify(ctx, tx, RegistrationsChannel, registrationKey(record.Namespace, record.Name))
+		return notifyRegistration(ctx, tx, record)
 	})
 }
 
-func registrationKey(namespace, name string) string { return namespace + "/" + name }
+func notifyRegistration(ctx context.Context, tx *sql.Tx, record registration.Registration) error {
+	// Keep waking name-keyed readers through a mixed-version rollout.
+	if err := postgres.Notify(ctx, tx, RegistrationsChannel, record.Namespace+"/"+record.Name); err != nil {
+		return err
+	}
+	if env, ok := record.Holder.(registration.Environment); ok {
+		return postgres.Notify(ctx, tx, RegistrationsChannel, "environment:"+string(env.UID))
+	}
+	return nil
+}
 
 // SubscribeRegistrations wakes after a registration row changed in any replica, or the LISTEN
 // connection was re-established.
@@ -193,13 +212,13 @@ func (s *Store) SubscribeRegistrations() (<-chan struct{}, func(), error) {
 	return s.changes.Subscribe(RegistrationsChannel)
 }
 
-// SubscribeRegistration follows one name across recreation. The empty key covers
-// notifications from older writers during a roll. Readers always verify the holder.
-func (s *Store) SubscribeRegistration(namespace, name string) (<-chan struct{}, func(), error) {
+// SubscribeRegistration follows the Environment across registration replacement.
+// Legacy writers send only the name key or an empty notification.
+func (s *Store) SubscribeRegistration(environmentUID, namespace, name string) (<-chan struct{}, func(), error) {
 	if s.changes == nil {
 		return nil, nil, errors.New("registration store is not listening")
 	}
-	return s.changes.SubscribeKey(RegistrationsChannel, registrationKey(namespace, name), "")
+	return s.changes.SubscribeKey(RegistrationsChannel, "environment:"+environmentUID, namespace+"/"+name, "")
 }
 
 func checkRegistrationWrite(result int64, err error) error {
@@ -220,11 +239,14 @@ func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject registr
 	if err != nil {
 		return errors.New("invalid workload registration subject UID")
 	}
-	row, err := lock(ctx, tx, subject.Name)
+	row, err := sqlcdb.New(tx).LockIdentityByUID(ctx, uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	if row.UID != uid {
+	if row.Name != subject.Name {
 		return ErrChanged
 	}
 	return nil
@@ -237,8 +259,8 @@ func (e *WorkloadRegistrationReferencesError) Error() string {
 	return fmt.Sprintf("Identity is named by workload registrations %v", e.Names)
 }
 
-func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
-	names, err := sqlcdb.New(tx).RegistrationNames(ctx, name, &uid)
+func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, uid uuid.UUID) error {
+	names, err := sqlcdb.New(tx).RegistrationNames(ctx, &uid)
 	if err != nil {
 		return err
 	}

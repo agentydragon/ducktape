@@ -48,11 +48,11 @@ type rulesReader struct {
 	unavailable atomic.Bool
 }
 
-func (r *rulesReader) Get(ctx context.Context, namespace, name string) (registration.Registration, error) {
+func (r *rulesReader) GetByIssuedURI(ctx context.Context, uri string) (registration.Registration, error) {
 	if r.unavailable.Load() {
 		return registration.Registration{}, errors.New("test registration store unavailable")
 	}
-	return r.Records.Get(ctx, namespace, name)
+	return r.Records.GetByIssuedURI(ctx, uri)
 }
 
 // rulesCaller is a Workload running as an Identity that policy created, in the Workload's namespace.

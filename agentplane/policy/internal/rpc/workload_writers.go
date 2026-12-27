@@ -132,7 +132,7 @@ func (s *Service) inspectWorkloadRegistration(ctx context.Context, request *poli
 	if err != nil {
 		return nil, false, err
 	}
-	record, err := s.policies.WorkloadRegistration(ctx, resolved.Namespace, resolved.Name)
+	record, err := s.registrationsFor(resolved).Get(ctx, resolved.Namespace, resolved.Name)
 	if errors.Is(err, registration.ErrNotFound) {
 		return nil, false, status.Error(codes.NotFound, "owned workload registration not found")
 	} else if err != nil {
@@ -205,7 +205,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	records := postgresRegistrations{s.policies}
+	records := s.registrationsFor(resolved)
 	resolved.ExpectedVersion = request.GetExpectedResourceVersion()
 	credential, err := requester.ForRecords(records).Ensure(ctx, requester.Request{
 		RequireAbsent: request.GetRequireAbsent(),
@@ -280,7 +280,7 @@ func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	records := postgresRegistrations{s.policies}
+	records := s.registrationsFor(resolved)
 	resolved.ExpectedVersion = request.GetExpectedResourceVersion()
 	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
 		if errors.Is(err, requester.ErrRecordChanged) {
@@ -311,7 +311,7 @@ func (s *Service) RevokeActionBoxWorkloadRegistration(
 	}
 	resolved.ExpectedPodUID = types.UID(request.GetPodUid())
 	resolved.ExpectedCredentialID = request.GetCredentialId()
-	records := postgresRegistrations{s.policies}
+	records := s.registrationsFor(resolved)
 	if err := requester.ForRecords(records).Revoke(ctx, resolved); err != nil {
 		if errors.Is(err, requester.ErrRecordChanged) {
 			return nil, status.Error(codes.Aborted, "workload registration changed before box revocation")
@@ -327,7 +327,7 @@ func (s *Service) WatchSandboxWorkloadIdentity(request *policypb.WatchSandboxWor
 	ctx := stream.Context()
 	owner := request.GetOwner()
 	inspect := &policypb.InspectWorkloadRegistrationRequest{Owner: owner}
-	changes, stop, err := s.policies.SubscribeRegistration(owner.GetNamespace(), owner.GetName())
+	changes, stop, err := s.policies.SubscribeRegistration(owner.GetEnvironmentUid(), owner.GetNamespace(), owner.GetName())
 	if err != nil {
 		return unavailable(ctx, err)
 	}

@@ -29,6 +29,17 @@ func (m *Records) Get(_ context.Context, namespace, name string) (registration.R
 	return record, nil
 }
 
+func (m *Records) GetByIssuedURI(_ context.Context, uri string) (registration.Registration, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, record := range m.records {
+		if issued, err := record.URI(); err == nil && issued == uri {
+			return record, nil
+		}
+	}
+	return registration.Registration{}, registration.ErrNotFound
+}
+
 func (m *Records) List(_ context.Context, namespace string) ([]registration.Registration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

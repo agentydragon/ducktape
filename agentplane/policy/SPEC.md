@@ -248,7 +248,10 @@ Sandbox controller watches while issuance is pending and rechecks the binding th
 older PolicyService replicas that omit the readiness field.
 
 Workload registrations live in the controller's PostgreSQL database and are served through
-PolicyService as typed rows. With `kubernetes.workload_issuance` set, the
+PolicyService as typed rows. A verified certificate's full URI selects the registration UID
+through the issuance ledger. PolicyService reads the live registration and its acting Identity
+by UID. Environment watches use the Environment UID across registration changes; legacy name
+notifications also wake readers during a rolling update. With `kubernetes.workload_issuance` set, the
 controller hosts the
 [workload-identity issuer](../identity/credentials/README.md) for the registrations of those
 namespaces. It is their status's only writer, and the only creator of Certificates for

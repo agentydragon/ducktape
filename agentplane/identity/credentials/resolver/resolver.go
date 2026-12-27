@@ -48,10 +48,10 @@ type IdentityUIDReader interface {
 	GetIdentityName(ctx context.Context, uid string) (name string, found bool, err error)
 }
 
-// Records reads live registrations. Get fails with registration.ErrNotFound when no live
-// registration has the name.
+// Records follows the issued URI to the registration UID. Missing and revoked
+// records return registration.ErrNotFound.
 type Records interface {
-	Get(ctx context.Context, namespace, name string) (registration.Registration, error)
+	GetByIssuedURI(ctx context.Context, uri string) (registration.Registration, error)
 }
 
 // Resolver reads the registrations of its allowed namespaces.
@@ -107,20 +107,21 @@ func WorkloadIDFromCertificate(leaf *x509.Certificate) (workloadid.ID, error) {
 // ResolveID checks a verified workload ID against the live registration and Identity.
 // Its caller must obtain the ID from the locally verified TLS peer.
 func (r *Resolver) ResolveID(ctx context.Context, workload workloadid.ID) (Peer, error) {
-	if _, err := workload.URI(); err != nil {
+	uri, err := workload.URI()
+	if err != nil {
 		return Peer{}, fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 	if !slices.Contains(r.namespaces, workload.Namespace) {
 		return Peer{}, fmt.Errorf("%w: namespace %q is not served", ErrRefused, workload.Namespace)
 	}
 	key := workload.Namespace + "/" + workload.Name
-	record, err := r.records.Get(ctx, workload.Namespace, workload.Name)
+	record, err := r.records.GetByIssuedURI(ctx, uri)
 	if errors.Is(err, registration.ErrNotFound) {
 		return Peer{}, fmt.Errorf("%w: no workload registration %s", ErrRefused, key)
 	} else if err != nil {
 		return Peer{}, fmt.Errorf("%w: read workload registration %s: %w", ErrUnavailable, key, err)
 	}
-	if record.Status.CredentialID != workload.CredentialID {
+	if record.Namespace != workload.Namespace || record.Status.CredentialID != workload.CredentialID {
 		return Peer{}, fmt.Errorf("%w: workload registration %s no longer issues credential %s", ErrRefused, key, workload.CredentialID)
 	}
 	peer := Peer{Workload: workload}
@@ -146,10 +147,10 @@ func (r *Resolver) ResolveID(ctx context.Context, workload workloadid.ID) (Peer,
 	}
 	name, found, err := r.identities.GetIdentityName(ctx, string(record.Subject.UID))
 	if err != nil {
-		return Peer{}, fmt.Errorf("%w: read Identity %q: %w", ErrUnavailable, record.Subject.Name, err)
+		return Peer{}, fmt.Errorf("%w: read Identity %q: %w", ErrUnavailable, record.Subject.UID, err)
 	}
-	if !found {
-		return Peer{}, fmt.Errorf("%w: subject Identity %q is gone or being deleted", ErrRefused, record.Subject.Name)
+	if !found || name == "" {
+		return Peer{}, fmt.Errorf("%w: subject Identity %q is gone or being deleted", ErrRefused, record.Subject.UID)
 	}
 	peer.Subject = registration.Identity{Name: name, UID: record.Subject.UID}
 	return peer, nil
