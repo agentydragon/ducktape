@@ -62,9 +62,21 @@ private def checkNames : IO Unit := do
     | _ => true
   require wrong.isEmpty s!"intrinsic names that are not ids of the generated table: {wrong}"
 
+private def checkFixedIds : IO Unit := do
+  let ids := IntrinsicId.all
+  require (ids.map IntrinsicId.handle == IntrinsicIdentity.names.toList)
+    "the closed intrinsic IDs do not enumerate the generated catalog in order"
+  require (ids.eraseDups == ids) "the closed intrinsic ID table contains duplicates"
+  for id in ids do
+    require (IntrinsicId.ofHandle? id.handle == some id)
+      s!"the fixed intrinsic lookup did not round-trip {id.handle}"
+    require (SpecRealm.addresses.get? id.handle).isSome
+      s!"the fixed intrinsic ID has no heap address: {id.handle}"
+
 def main : IO Unit := do
   checkAddresses
   checkNames
+  checkFixedIds
   let read := fun (writable configurable : Bool) =>
     let prop := SpecRealm.Property.data (.str "x") (.number 0) writable true configurable
     SpecRealm.fixedNumber? [⟨"obj", none, true, .ordinary, [prop]⟩] "obj" "x"

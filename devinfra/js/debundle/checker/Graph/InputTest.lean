@@ -35,8 +35,8 @@ public def main : IO Unit := do
   let [(4, .opaque 4 decls [] [] .world)] := host.body | throw (IO.userError "expected one host world operation")
   let [(6, .opaque 6 [(_, .var)] [] [] .world)] := side.body
     | throw (IO.userError "missing side-effect-only world operation")
-  unless decls.map Prod.fst == host.exports.map Prod.snd && decls.all (·.2 == .var) &&
-      host.exports.map Prod.fst == ["a-b", "default", "*"] do
+  unless decls.map Prod.fst == host.exports.map (·.localName) && decls.all (·.2 == .var) &&
+      host.exports.map (·.publicName) == ["a-b", "default", "*"] do
     throw (IO.userError "wrong order or mutability of the world's cells")
   let again ← IO.ofExcept (GraphInput.decode { profile := .standaloneECMAScript } (.ofNat 4) file)
   unless again.templateSites.isEmpty && again.original.exports == host.exports &&
@@ -59,7 +59,9 @@ public def main : IO Unit := do
   unless decoded.exports == host.exports && (decoded.body matches [(4, .opaque 4 _ [] [] .world)]) do
     throw (IO.userError "readback did not recover the host world operation")
   let changed := (HostModule.descriptor file.name
-    [("a-b", "export1"), ("default", "export0"), ("*", "namespace")]).body
+    [{ publicName := "a-b", localName := "export1" },
+      { publicName := "default", localName := "export0" },
+      { publicName := "*", localName := "namespace" }]).body
   if (HostModule.decode file.name 4 changed).isOk then
     throw (IO.userError "accepted a noncanonical host export table")
   if (read file.name changed [4]).isOk || (read file.name file.nodes [6]).isOk ||

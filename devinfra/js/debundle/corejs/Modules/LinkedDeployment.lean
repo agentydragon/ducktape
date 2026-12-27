@@ -52,7 +52,7 @@ def checkSites (inputs : Input) (name : String) (linked : List String)
     for ((source, exported), index) in requests.zipIdx do
       let localName := s!":module-loader:{id}:{index}"
       names := localName :: names
-      access := { access with imports := ⟨source, [(exported, localName)]⟩ :: access.imports }
+      access := { access with imports := ⟨source, [{ imported := exported, localName }]⟩ :: access.imports }
     access := { access with unitNames := access.unitNames.insert id names.reverse }
   for (id, use) in sites do
     if use == .metadata then
@@ -135,7 +135,7 @@ def Access.attach (access : Access) (program : Program) : Except String Program 
       let id := result.regions + idx
       (id, Stmt.decl .const (exported name) (NativeRecord.initial url id))
   let helper : Module :=
-    ⟨helperName, [], body, owners.map fun (name, _) => (exported name, exported name)⟩
+    ⟨helperName, [], body, owners.map fun (name, _) => { publicName := exported name, localName := exported name }⟩
   let bound :=
     { result with
       modules :=
@@ -143,7 +143,7 @@ def Access.attach (access : Access) (program : Program) : Except String Program 
           result.modules.map fun md =>
             if ((records[md.name]?).bind (·.nativeUrl)).isSome then
               { md with
-                imports := ⟨helperName, [(exported md.name, NativeRecord.slot)]⟩ :: md.imports }
+                imports := ⟨helperName, [{ imported := exported md.name, localName := NativeRecord.slot }]⟩ :: md.imports }
             else
               if md.name == program.entry then { md with imports := ⟨helperName, []⟩ :: md.imports }
               else md }

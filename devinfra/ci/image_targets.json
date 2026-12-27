@@ -153,16 +153,6 @@
       "test": "//homeassistant/provisioner/components/...",
       "registries": ["gitlab"]
     },
-    "homeassistant-onboarding": {
-      "target": "//homeassistant/provisioner/onboarding:image",
-      "test": "//homeassistant/provisioner/onboarding/...",
-      "registries": ["gitlab"]
-    },
-    "homeassistant-token-provisioner": {
-      "target": "//homeassistant/provisioner/tokens:image",
-      "test": "//homeassistant/provisioner/tokens/...",
-      "registries": ["gitlab"]
-    },
     "grocy-user-perms-provisioner": {
       "target": "//cluster/provisioners/grocy_user_perms:image",
       "test": "//cluster/provisioners/grocy_user_perms/...",

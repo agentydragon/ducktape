@@ -181,14 +181,15 @@ private def exportPins (files : GraphInput) (file : String) (input : SelectorCan
   let found := files.files.find? (·.source.name == file)
   unless input.modules.any (·.spec.members.any (·.binding.byExport)) do
     -- Without export pins, let ordinary selectors reach the source identity check.
-    let exports := (found.map (·.original.exports)).getD []
+    let exports := ((found.map (·.original.exports)).getD []).map fun binding =>
+      (binding.publicName, binding.localName)
     return input.modules.map fun m => { m with sourceExports := exports }
   let some lowered := found | throw { reason := s!"missing source chunk {file}" }
   let source := lowered.original
   let mut bindings : Std.HashMap String String := {}
-  for (pub, binding) in source.exports do
-    if bindings.contains pub then throw { reason := s!"{file}: duplicate public export {repr pub}" }
-    bindings := bindings.insert pub binding
+  for binding in source.exports do
+    if bindings.contains binding.publicName then throw { reason := s!"{file}: duplicate public export {repr binding.publicName}" }
+    bindings := bindings.insert binding.publicName binding.localName
   input.modules.mapM fun m => do
     let members ← m.spec.members.mapM fun member => do
       unless member.binding.byExport do return member
@@ -196,7 +197,8 @@ private def exportPins (files : GraphInput) (file : String) (input : SelectorCan
       let some binding := bindings[pub]? |
         throw { reason := s!"{input.chunk}::{m.path}: missing public export {repr pub}" }
       return { name := some (member.name.getD pub), binding := { name := binding } }
-    return { m with spec := { m.spec with members }, sourceExports := source.exports }
+    let sourceExports := source.exports.map fun binding => (binding.publicName, binding.localName)
+    return { m with spec := { m.spec with members }, sourceExports := sourceExports }
 
 abbrev Stage := Array SelectorCandidates.ModuleSpec × Placement × Receipt
 
@@ -507,7 +509,7 @@ def carries (source : Checked input) (pin : Pin) (move : Move) : Bool :=
     match source.index.getD pin.binding [] with
     | [i] => move.operation.source == source.chunk.file &&
         move.operation.target == moduleTarget source.chunk.file source.chunk.chunk pin.owner &&
-        move.operation.units.contains i &&
+        move.operation.units.contains (FileUnitOrdinal.ofNat i) &&
         move.hasClaim i pin.binding pin.readable
     | _ => false
   else true
@@ -546,7 +548,7 @@ theorem Published.selected {sources : List (Checked input)} {run : Selection ini
       (pin.binding, pin.readable) ∈ names source.chunk i ∧
       move.operation.source = source.chunk.file ∧
       move.operation.target = moduleTarget source.chunk.file source.chunk.chunk pin.owner ∧
-      i ∈ move.operation.units ∧
+      FileUnitOrdinal.ofNat i ∈ move.operation.units ∧
       (⟨pin.binding, pin.readable⟩ : Resolved.MemberClaim) ∈ move.claimsFor i ∧
       requested (sources.map (·.chunk)) run.moves =
         .ok ((run.moves.map (·.operation)).map PlacementIntent.selection) ∧
@@ -561,7 +563,8 @@ theorem Published.selected {sources : List (Checked input)} {run : Selection ini
     simp only [Bool.and_eq_true, beq_iff_eq] at same
     cases claim with
     | mk source readable => simp_all
-  exact ⟨i, unique, placed, named, carriesMove.1.1.1, carriesMove.1.1.2, carriesMove.1.2,
+  have selectedUnit : FileUnitOrdinal.ofNat i ∈ move.operation.units := carriesMove.1.2
+  exact ⟨i, unique, placed, named, carriesMove.1.1.1, carriesMove.1.1.2, selectedUnit,
     hasClaim, proof.graph.exactSelections.rows, proof.graph.selected⟩
 
 end Debundle.Checker.SelectorResolution

@@ -18,7 +18,6 @@ UPDATE action_execution SET state = $2, started_at = $3 WHERE request_id = $1;
 UPDATE action_execution
 SET state = sqlc.arg(state)::text,
     result = sqlc.narg(result_json)::text::json,
-    result_proto = sqlc.narg(result_proto)::bytea, result_field = sqlc.narg(result_field)::text,
     error = sqlc.narg(failure)::bytea,
     completed_at = COALESCE(sqlc.narg(completed_at)::timestamptz, completed_at),
     reconciled_at = COALESCE(sqlc.narg(reconciled_at)::timestamptz, reconciled_at)

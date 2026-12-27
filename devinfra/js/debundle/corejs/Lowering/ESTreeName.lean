@@ -23,9 +23,9 @@ def moduleExportName : ESTree.ModuleExportName → Except String Name
   | .string l => stringLiteral l
 
 /-- The public and local names of `export { local as public }`. -/
-def exportSpecifier (sp : ESTree.ExportSpecifier) : Except String (Name × Name) := do
+def exportSpecifier (sp : ESTree.ExportSpecifier) : Except String ESTree.ExportBinding := do
   let .identifier l := sp.local_ | throw "expected an identifier"
-  return (← moduleExportName sp.exported, ← identifier l)
+  return { publicName := ← moduleExportName sp.exported, localName := ← identifier l }
 
 end CoreJS.ESTreeName
 

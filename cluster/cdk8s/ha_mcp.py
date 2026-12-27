@@ -1,5 +1,5 @@
 """Everything ha-mcp needs, generated into one Kustomization: its Namespace, the ESO copy of
-the Home Assistant token the Home Assistant provisioner keeps valid (cluster/cdk8s/home_assistant),
+the Home Assistant token Crossplane keeps valid (cluster/cdk8s/home_assistant),
 and the ConfigMap/Deployment/Service/CiliumNetworkPolicy/ServiceMonitor for the MCP server itself.
 cdk8s generates all of it, so the Namespace, credentials and app share one directory
 (cluster/docs/cdk8s.md).
@@ -58,7 +58,7 @@ _BACKEND_MEMORY_LIMIT_MIB = 1024
 _NAMESPACE = "ha-mcp"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/ha-mcp/app"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/ha-mcp/app-image-pins"
-# The ESO copy of the token the Home Assistant provisioner keeps valid.
+# The ESO copy of the token Crossplane keeps valid.
 _HOME_ASSISTANT_TOKEN = SecretRef(namespace=_NAMESPACE, name="ha-mcp-home-assistant-token").key("token")
 # The facade's static client bearer; agentplane-staging copies it.
 BEARER = SecretRef(namespace=_NAMESPACE, name="ha-mcp-bearer").key("bearer-token")
@@ -76,7 +76,7 @@ _APP_DATA_DIR = "/data"
 
 
 def _home_assistant_token(scope: Construct) -> None:
-    """ESO copy of the token the Home Assistant provisioner keeps valid in its own namespace, read
+    """ESO copy of the token Crossplane keeps valid in its own namespace, read
     through a store that can get that one Secret."""
     reader = ServiceAccount(
         scope,
@@ -95,11 +95,11 @@ def _home_assistant_token(scope: Construct) -> None:
                 scope,
                 "ha-mcp-home-assistant-token",
                 reader=reader,
-                source_namespace=home_assistant.HA_MCP_TOKEN.secret_namespace,
-                source_secret=home_assistant.HA_MCP_TOKEN.secret_name,
+                source_namespace=home_assistant.HA_MCP_TOKEN.namespace,
+                source_secret=home_assistant.HA_MCP_TOKEN.name,
             )
         ),
-        data=[remote_data(home_assistant.HA_MCP_TOKEN.secret_name, "token", secret_key=_HOME_ASSISTANT_TOKEN.key)],
+        data=[remote_data(home_assistant.HA_MCP_TOKEN.name, "token", secret_key=_HOME_ASSISTANT_TOKEN.key)],
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
     )
 

@@ -2,6 +2,7 @@ module
 
 public import CoreJS.Modules.ModuleInput
 public import CoreJS.Syntax.Basic
+public import Checker.Graph.UnitIdentity
 public import ESTree.Scan
 import ESTree.Map
 import SplitPlan.Emit
@@ -12,6 +13,12 @@ public section
 open ESTree SplitPlan SplitPlan.Emit
 
 namespace Debundle.Checker.GraphEmit
+
+/-- A source unit's location after the printer has inserted module headers. -/
+structure PrintedUnit where
+  unit : GraphUnitId
+  bodyIndex : Nat
+  deriving Repr, BEq, DecidableEq
 
 private def coreIdentifier (name : String) : Except String Identifier := do
   unless SplitPlan.Emit.printableBinding name do
@@ -66,44 +73,45 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
 others follow `display`; other modules keep their public names. -/
 private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Option String)
     (hashbang : Option String) (display : String → String) (worker : String → Bool) (staticResolve : Bool) :
-    Except String (Program × List (Nat × Nat)) := do
+    Except String (Program × List PrintedUnit) := do
   let imports ←
     m.imports.mapM fun req => do
         let specs ←
-          req.names.mapM fun (published, localName) => do
-              if published == CoreJS.ModuleInput.namespaceExport && hostModuleName req.source then
-                return ImportSpecifier.namespace (← coreIdentifier (display localName))
-              let published := if worker req.source then display published else published
-              return ImportSpecifier.named (moduleName published) (← coreIdentifier (display localName))
+          req.names.mapM fun binding => do
+              if binding.imported == CoreJS.ModuleInput.namespaceExport && hostModuleName req.source then
+                return ImportSpecifier.namespace (← coreIdentifier (display binding.localName))
+              let published := if worker req.source then display binding.imported else binding.imported
+              return ImportSpecifier.named (moduleName published) (← coreIdentifier (display binding.localName))
         return ModuleItem.import_
           { specifiers := specs.toArray, source := literal (CoreJS.ModuleInput.requestSpecifier m.name req.source), attributes := #[] }
   let body ← m.body.mapM fun (id, _) => do
     let statement ← sourceStatement nodes origin m.name staticResolve id
     return { statement with item := SplitPlan.Emit.displayItem display statement.item }
-  let exportList (pairs : List (String × String)) : Except String (List ModuleItem) := do
+  let exportList (pairs : List ESTree.ExportBinding) : Except String (List ModuleItem) := do
     if pairs.isEmpty then return []
-    let specs ← pairs.mapM fun (published, localName) => do
-      let published := if worker m.name then display published else published
-      return ({ local_ := .identifier (← coreIdentifier (display localName)), exported := moduleName published } :
+    let specs ← pairs.mapM fun binding => do
+      let published := if worker m.name then display binding.publicName else binding.publicName
+      return ({ local_ := .identifier (← coreIdentifier (display binding.localName)), exported := moduleName published } :
         ExportSpecifier)
     return [.exportNamed { declaration := none, source := none, specifiers := specs.toArray, attributes := #[] }]
   -- The expression publishes its own default binding. Keep the constructed
   -- export-table order when named exports appear on either side of it.
   let (before, after) ← if body.any (ESTree.Scan.isDefaultExpression ·.item) then do
-    let (before, rest) := m.exports.span (· != ("default", "default"))
+    let (before, rest) := m.exports.span (· != { publicName := "default", localName := "default" })
     let _ :: after := rest | throw s!"{m.name}: default expression has no default export"
     pure (before, after)
   else pure ([], m.exports)
   let header := (imports ++ (← exportList before)).map unit
-  let placed := m.body.zipIdx.map fun ((id, _), k) => (id, header.length + k)
+  let placed := m.body.zipIdx.map fun ((id, _), k) =>
+    { unit := GraphUnitId.ofNat id, bodyIndex := header.length + k }
   return ({
     body := (header ++ body ++ (← exportList after).map unit).toArray,
     sourceType := .module, hashbang }, placed)
 
-/-- `corePrograms`, with the body index each module prints each source unit at, as `(unit, index)`. -/
+/-- `corePrograms`, with the body index each module prints each source unit at. -/
 def coreProgramsPlaced (program : CoreJS.Program) (nodes : Array TopLevel) (source : String)
     (origin : Option String) (display : String → String := id) (staticResolve := false) :
-    Except String (Files × Std.TreeMap String (List (Nat × Nat))) := do
+    Except String (Files × Std.TreeMap String (List PrintedUnit)) := do
   let names := program.modules.map (·.name)
   validateModulePaths names
   unless names.Nodup && names.contains program.entry do

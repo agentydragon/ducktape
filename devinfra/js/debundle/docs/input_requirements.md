@@ -23,7 +23,8 @@ as modules.
 
 ## Standard library and host
 
-[Features by name](host_features.md), from a scan of the same number of files (143.5 MB) on 2026-11-21:
+The [host feature scanner](../estree/inventory/README.md) found the following in 3,363 files (143.5 MB)
+on 2026-11-21:
 
 - 63 ECMAScript globals and nearly all of their members, so the requirement is close to the whole
   standard library.

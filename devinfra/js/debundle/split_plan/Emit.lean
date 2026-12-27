@@ -36,24 +36,26 @@ private def request (source : Literal) (fromFile file : String) : Except String 
   let target ← rebaseRelativeRequest fromFile file original
   return if target == original then source else literal target
 
-private def importDecl (source : String) (names : List (String × String)) : ModuleItem :=
+private def importDecl (source : String) (names : List ESTree.ImportBinding) : ModuleItem :=
   .import_ {
-    specifiers := names.toArray.map fun (publicName, localName) => .named (moduleName publicName) (identifier localName),
+    specifiers := names.toArray.map fun binding =>
+      .named (moduleName binding.imported) (identifier binding.localName),
     source := literal source, attributes := #[] }
 
-private def exportList (pairs : List (String × String)) : List ModuleItem :=
+private def exportList (pairs : List ESTree.ExportBinding) : List ModuleItem :=
   if pairs.isEmpty then []
   else
     [.exportNamed {
       declaration := none, source := none, attributes := #[],
-      specifiers := pairs.toArray.map fun (published, localName) =>
-        { local_ := .identifier (identifier localName), exported := moduleName published } }]
+      specifiers := pairs.toArray.map fun binding =>
+        { local_ := .identifier (identifier binding.localName), exported := moduleName binding.publicName } }]
 
-private def glueImports (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : PlannedModule) :=
+private def glueImports (exportsByModule : Std.HashMap ModName (List ESTree.ExportBinding)) (m : PlannedModule) :=
   m.imports.map fun (src, names) =>
     let exports := exportsByModule.getD src []
     importDecl (relativeUrlSpecifier m.name src)
-      (names.map fun localName => (exportNameFor exports localName, localName))
+      (names.map fun localName =>
+        { imported := exportNameFor exports localName, localName := localName })
 
 /-- A unit that requests another module: an import or a re-export. -/
 private def requestOf? : ModuleItem → Option Literal
@@ -68,7 +70,7 @@ private def rebase (fromFile file : String) (item : ModuleItem) : Except String 
   | _ => pure item
 
 private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option Span × ImportDeclaration))
-    (B : UnitSummaries) (P : ModulePlan) (exportsByModule : Std.HashMap ModName (List (Name × Name)))
+    (B : UnitSummaries) (P : ModulePlan) (exportsByModule : Std.HashMap ModName (List ESTree.ExportBinding))
     (m : PlannedModule)
     (hashbang : Option String) (fromFile : String) : Except String Program := do
   let held := Std.HashSet.ofList m.stmts
@@ -76,7 +78,7 @@ private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option
   let mut duplicated := #[]
   unless elsewhere.isEmpty do
     let bodyUses := m.stmts.flatMap fun i => (B.stmt i).eager ++ (B.stmt i).lazy
-    let uses := Std.HashSet.ofList (bodyUses ++ m.entryExports.map Prod.snd)
+    let uses := Std.HashSet.ofList (bodyUses ++ m.entryExports.map (·.localName))
     for (_, span, decl) in elsewhere do
       let used :=
         decl.specifiers.filter fun
@@ -112,7 +114,7 @@ def programs (asts : Array TopLevel) (B : UnitSummaries) (P : ModulePlan) (sourc
       | _ => none
   validateModulePaths (P.mods.map (·.name))
   let arr := B.toArray
-  let exportsByModule : Std.HashMap ModName (List (Name × Name)) :=
+  let exportsByModule : Std.HashMap ModName (List ESTree.ExportBinding) :=
     P.mods.foldr (fun m exports => exports.insert m.name (m.namedExportsFrom arr)) ∅
   P.mods.foldlM (init := {}) fun files m => do
     return files.insert m.name (← moduleProgram asts imports B P exportsByModule m (hashbangOf source) fromFile)

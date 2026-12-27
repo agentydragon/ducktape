@@ -12,8 +12,9 @@ Inspect a module from the repository root:
 bb run //devinfra/js/debundle/estree/acorn:dump_ast -- /path/to/bundle.mjs
 ```
 
-For direct Node invocation, run the following from `devinfra/js/debundle/`.
-The [inventory tools](../../debug/inventory/) share these dependencies.
+## Run directly with Node
+
+Install the dependencies shared with the [inventory tools](../inventory/) from `devinfra/js/debundle/`:
 
 ```sh
 cp package.json.in package.json

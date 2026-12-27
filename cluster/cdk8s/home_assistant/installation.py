@@ -1,4 +1,4 @@
-"""Observe Home Assistant and its owner token, and provision a dedicated reader."""
+"""Manage Home Assistant, the reader account and both service tokens."""
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from homeassistant_installation_crds.works.allegedly.m.homeassistant import (
@@ -47,8 +47,8 @@ def chart(app: App) -> Chart:
         metadata=ApiObjectMetadata(name="default", namespace=NAMESPACE),
         spec=ProviderConfigSpec(
             owner_username=ha.OWNER_USERNAME,
-            server_url=ha.ENDPOINT.url,
-            client_id=ha.ENDPOINT.client_id,
+            server_url=f"http://{ha.SERVICE.authority}",
+            client_id=ha.CLIENT_ID,
             credentials=ProviderConfigSpecCredentials(
                 source="Secret",
                 secret_ref=ProviderConfigSpecCredentialsSecretRef(
@@ -63,26 +63,25 @@ def chart(app: App) -> Chart:
         metadata=ApiObjectMetadata(name="home-assistant", namespace=NAMESPACE),
         spec=InstallationSpec(
             provider_config_ref=InstallationSpecProviderConfigRef(kind="ProviderConfig", name=config.name),
-            management_policies=["Observe"],
+            management_policies=["Observe", "Create", "Update"],
             for_provider=InstallationSpecForProvider(
                 owner_display_name=ha.OWNER_DISPLAY_NAME,
                 time_zone=ha.TIME_ZONE,
                 location_secret=ha.LOCATION.name,
                 http=InstallationSpecForProviderHttp(
-                    server_host=ha.HTTP_CONFIG.server_host,
-                    server_port=ha.HTTP_CONFIG.server_port,
-                    trusted_proxies=ha.HTTP_CONFIG.trusted_proxies,
-                    cors_allowed_origins=ha.HTTP_CONFIG.cors_allowed_origins,
-                    use_x_forwarded_for=ha.HTTP_CONFIG.use_x_forwarded_for,
-                    login_attempts_threshold=ha.HTTP_CONFIG.login_attempts_threshold,
-                    ip_ban_enabled=ha.HTTP_CONFIG.ip_ban_enabled,
-                    use_x_frame_options=ha.HTTP_CONFIG.use_x_frame_options,
+                    server_host=["127.0.0.1"],
+                    server_port=ha.BACKEND.number,
+                    trusted_proxies=["127.0.0.1/32"],
+                    cors_allowed_origins=["https://cast.home-assistant.io"],
+                    use_x_forwarded_for=True,
+                    login_attempts_threshold=-1,
+                    ip_ban_enabled=True,
+                    use_x_frame_options=True,
                 ),
             ),
         ),
     )
-    username = ha.AGENTPLANE_READER_TOKEN.read_only_user
-    assert username is not None
+    username = "agentplane-reader"
     password = SecretRef(namespace=NAMESPACE, name=f"{username}-login")
     mint_bearer_secret(chart, password.name, target=password)
     reader = User(
@@ -98,21 +97,26 @@ def chart(app: App) -> Chart:
             ),
         ),
     )
-    for token in (ha.HA_MCP_TOKEN, ha.AGENTPLANE_READER_TOKEN):
+    for client_name, secret, user_ref in (
+        ("ha-mcp-cluster", ha.HA_MCP_TOKEN, None),
+        (
+            "agentplane-egress-reader",
+            ha.AGENTPLANE_READER_TOKEN,
+            LongLivedAccessTokenSpecForProviderUserRef(name=reader.name),
+        ),
+    ):
         LongLivedAccessToken(
             chart,
-            f"token-{token.client_name}",
-            metadata=ApiObjectMetadata(name=token.client_name, namespace=NAMESPACE),
+            f"token-{client_name}",
+            metadata=ApiObjectMetadata(name=client_name, namespace=NAMESPACE),
             spec=LongLivedAccessTokenSpec(
                 provider_config_ref=LongLivedAccessTokenSpecProviderConfigRef(kind="ProviderConfig", name=config.name),
-                management_policies=["Observe", "Create", "Update"] if token.read_only_user else ["Observe"],
+                management_policies=["Observe", "Create", "Update"],
                 for_provider=LongLivedAccessTokenSpecForProvider(
-                    client_name=token.client_name,
-                    secret_name=token.secret_name,
-                    owner=True if token.read_only_user is None else None,
-                    user_ref=LongLivedAccessTokenSpecForProviderUserRef(name=reader.name)
-                    if token.read_only_user
-                    else None,
+                    client_name=client_name,
+                    secret_name=secret.name,
+                    owner=True if user_ref is None else None,
+                    user_ref=user_ref,
                 ),
             ),
         )

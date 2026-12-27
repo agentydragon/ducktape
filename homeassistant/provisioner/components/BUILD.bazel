@@ -36,7 +36,6 @@ py_test(
         ":install",
         ":settings",
         "//:conftest",
-        "//homeassistant/provisioner:conftest",
         "@pypi//httpx2",
         "@pypi//pytest",
         "@pypi//pytest_bazel",

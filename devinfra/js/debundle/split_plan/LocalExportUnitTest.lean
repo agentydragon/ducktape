@@ -8,7 +8,7 @@ public section
 open SplitPlan
 
 private def exportUnit : LocalExportUnit :=
-  ⟨2, [("data0", "reader0")]⟩
+  ⟨2, [{ publicName := "data0", localName := "reader0" }]⟩
 
 private def bundle : UnitSummaries :=
   [{ src := "", defs := ["data0"], effect := true },
@@ -20,7 +20,7 @@ private def request : ModuleAssignment :=
     order := ["provider.mjs", "consumer.mjs"] }
 
 private def sharedLocal : LocalExportUnit :=
-  ⟨0, [("first", "x"), ("second", "x")]⟩
+  ⟨0, [{ publicName := "first", localName := "x" }, { publicName := "second", localName := "x" }]⟩
 
 private def deduplicated : UnitSummary :=
   { src := "", eager := ["x"], exports := [("first", some "x"), ("second", some "x")] }
@@ -52,7 +52,7 @@ def main : IO Unit := do
     throw (IO.userError "export local did not induce the consumer import")
   unless !entry.imports.any (fun e => e.2.contains "data0") do
     throw (IO.userError "public alias was treated as the local binding")
-  unless (entry.namedExports bundle).contains ("data0", "reader0") do
+  unless (entry.namedExports bundle).contains { publicName := "data0", localName := "reader0" } do
     throw (IO.userError "public/local export pair changed")
   unless
     decide

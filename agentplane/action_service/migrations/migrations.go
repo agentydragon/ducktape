@@ -13,10 +13,7 @@ import (
 )
 
 // Background tracks resumable migrations for this database.
-var Background = background.Set{
-	Table:      "action_service_background_migration",
-	Migrations: []background.Migration{background.New(resultJob, convertResults)},
-}
+var Background = background.Set{Table: "action_service_background_migration"}
 
 //go:embed *.sql
 var scripts embed.FS
@@ -29,7 +26,10 @@ var schema = migrate.Schema{
 			[]string{"action_execution"},
 			"thread_results",
 		)}, nil),
-		goose.NewGoMigration(31, &goose.GoFunc{RunTx: Background.Enqueue(resultJob)}, nil),
+		goose.NewGoMigration(35, &goose.GoFunc{RunTx: Background.Retire(
+			[]string{"action_execution"},
+			"action_result_json",
+		)}, nil),
 	},
 	Files: scripts, Table: "action_service_goose_version",
 	// Retain the advisory lock key shared with the retired Alembic migration path.

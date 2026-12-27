@@ -54,7 +54,7 @@ private def nativeMethod? (proto : Addr) (key : PropertyKey) (expected : Addr) (
 private def stringIterator? (n : Nat) (text : JSString) :
     Search (Run s (fun w => (getIterator (Machine.call n) (.str text) : M w IteratorCursor))) := by
   unfold getIterator
-  let builtin := Val.obj (SpecRealm.addr "%String.prototype[%Symbol.iterator%]%")
+  let builtin := Val.obj (SpecRealm.addrFixed IntrinsicId.«%String.prototype[%Symbol.iterator%]%»)
   refine compose ?_ (fun method {_} => ?_)
   · exact do
       let path ← lookup? s SpecRealm.stringPrototype (.symbol (.wellKnown .iterator))

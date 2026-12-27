@@ -11,8 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
@@ -312,16 +310,6 @@ func loadExecutions(ctx context.Context, q *sql.Tx, ids []uuid.UUID) (map[uuid.U
 			return nil, fmt.Errorf("execution %s has unknown state %q", execution.ID, state)
 		}
 		execution.Result = jsonValue(result)
-		if row.ResultProto != nil {
-			var field string
-			if row.ResultField != nil {
-				field = *row.ResultField
-			}
-			execution.Result, err = actionresult.RenderRPCResult(row.ResultProto, field)
-			if err != nil {
-				return nil, fmt.Errorf("execution %s result: %w", execution.ID, err)
-			}
-		}
 		if execution.Error, err = decodeExecutionError(failure); err != nil {
 			return nil, fmt.Errorf("execution %s: %w", execution.ID, err)
 		}

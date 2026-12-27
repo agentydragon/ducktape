@@ -88,7 +88,7 @@ private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignmen
         m.body.foldl (fun used (_, stmt) => used.insertMany stmt.free) {}
       external := ImportProviders.usedBy providers used
     let imports := external ++ m.imports
-    let imported := imports.flatMap fun req => req.names.map Prod.snd
+    let imported := imports.flatMap fun req => req.names.map (·.localName)
     for (id, _) in m.body do
       if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"
@@ -126,7 +126,7 @@ def DeclaredPart.select (draft : DeclaredPart) (part : GraphPart) (k : Nat) (r :
       throw s!"source unit {id} belongs to `{owner}`, not `{r.source}`"
     let some stmt := rows.statements[FileUnitOrdinal.ofNat id]? | throw s!"unknown source unit {id}"
     return stmt) part.location (some part.file.nodes) part.shared part.selectionRows
-  let claimed := r.units.foldl (fun owners id => owners.insert id r.target) draft.claimed
+  let claimed := r.units.foldl (fun owners id => owners.insert id.toNat r.target) draft.claimed
   return ⟨claimed, draft.requests.push (k, r)⟩
 
 /-- Generate each module once from its final ownership, preserving file order
@@ -139,7 +139,7 @@ def GraphPart.finishDeclared (part : GraphPart) (draft : DeclaredPart) :
   let requests := draft.requests.toList.map Prod.snd
   let spec : SplitPlan.ModuleAssignment := {
     entry := part.file.name
-    modules := (part.file.name, kept) :: requests.map fun r => (r.target, r.units) }
+    modules := (part.file.name, kept) :: requests.map fun r => (r.target, r.units.map (·.toNat)) }
   let declared := requests.foldl (fun d r => d.insert r.target r.importOrder) part.declared
   let modules ← part.build spec
   return { part with modules, declared }

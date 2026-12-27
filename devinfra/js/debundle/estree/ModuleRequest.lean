@@ -6,6 +6,18 @@ public import ESTree.Syntax
 
 namespace ESTree
 
+/-- An imported module binding, with distinct names for its source export and local binding. -/
+structure ImportBinding where
+  imported : String
+  localName : String
+  deriving DecidableEq, Repr
+
+/-- An exported module binding, with distinct public and local names. -/
+structure ExportBinding where
+  publicName : String
+  localName : String
+  deriving DecidableEq, Repr
+
 /-- Module requests and quoted export names carry their strings in ESTree's value field.
 Synthesized glue supplies this syntax directly. -/
 def Literal.moduleString (l : Literal) : Except String String := do

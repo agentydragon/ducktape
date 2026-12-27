@@ -157,8 +157,37 @@ private def checkSymbolIdentity : IO Unit := do
   unless Footprint.closedVal (.host (.embedder hostName)) && !Footprint.closedVal (.checkerSymbol id.step id.binding) do
     throw (IO.userError "host and checker symbol closedness was conflated")
 
+private def checkCallableKinds : IO Unit := do
+  let initial := { initialState World.probe 1 [] with region := 1 }
+  let .ok target s := alloc { proto := none, props := [] } initial
+    | throw (IO.userError "cannot allocate proxy target")
+  let .ok handler s := alloc { proto := none, props := [] } s
+    | throw (IO.userError "cannot allocate proxy handler")
+  let proxy (callable : Bool) : Obj := { proto := none, props := [], kind := .proxy ⟨target, handler, callable⟩ }
+  let .ok callableProxy s := alloc (proxy true) s
+    | throw (IO.userError "cannot allocate callable proxy")
+  let .ok ordinaryProxy s := alloc (proxy false) s
+    | throw (IO.userError "cannot allocate noncallable proxy")
+  let .ok ordinaryFunction s := alloc
+      { proto := none, props := [], code := some (.host (.embedder "callable test function")) } s
+    | throw (IO.userError "cannot allocate ordinary function")
+  let probe := Footprint.Probe.of s
+  for (address, expected) in [(callableProxy, true), (ordinaryProxy, false), (ordinaryFunction, true)] do
+    unless isCallable s (.obj address) == expected do
+      throw (IO.userError "incorrect shared callable decision")
+    match CoreJS.typeOf s (.obj address) with
+    | .ok actual =>
+      let expectedTag := if expected then "function" else "object"
+      unless actual == expectedTag do throw (IO.userError s!"typeof returned {actual} instead of {expectedTag}")
+    | .error _ => throw (IO.userError "typeof inspected a modeled heap object")
+    let same := Footprint.Alike.refl [.object address] probe.state
+    have _agrees := Footprint.isCallable_object_agrees (s := probe) (a := address)
+      (t := probe.state) same
+    pure ()
+
 public def main : IO Unit := do
   checkSymbolIdentity
+  checkCallableKinds
   checkFinally
   checkIntegerViewWrites
   checkDescriptorBudget

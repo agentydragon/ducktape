@@ -488,14 +488,6 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
-      name: homeassistant-onboarding
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      kind: ImageRepository
-      name: homeassistant-token-provisioner
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      kind: ImageRepository
       name: llm-archive
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1

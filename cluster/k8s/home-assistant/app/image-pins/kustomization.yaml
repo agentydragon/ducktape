@@ -3,7 +3,3 @@ kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-component-installer
     newTag: devel-20261216025115-9e6bab8 # {"$imagepolicy": "flux-system:homeassistant-component-installer:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-onboarding
-    newTag: devel-20261227154706-c4b3216 # {"$imagepolicy": "flux-system:homeassistant-onboarding:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-token-provisioner
-    newTag: devel-20261216025109-9e6bab8 # {"$imagepolicy": "flux-system:homeassistant-token-provisioner:tag"}

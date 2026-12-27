@@ -11,8 +11,9 @@ public def main : IO Unit := do
   let read := Stmt.expr (.var "seed")
   let data : RegExpData := ⟨"a", ""⟩
   let outer : Module := ⟨"outer", [], [(0, .decl .const "seed" (.num 7)), (1, read),
-    (3, read), (4, .decl .const "token" (.regexp data))], [("token", "token")]⟩
-  let inner : Module := ⟨"inner", [⟨"outer", [("token", "seed")]⟩], [(2, read)], []⟩
+    (3, read), (4, .decl .const "token" (.regexp data))],
+    [{ publicName := "token", localName := "token" }]⟩
+  let inner : Module := ⟨"inner", [⟨"outer", [{ imported := "token", localName := "seed" }]⟩], [(2, read)], []⟩
   let p : Program := ⟨"inner", [inner, outer]⟩
   let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link failed")
   let [seed, first, last, pivot, middle] := unitsOf linked | throw (IO.userError "missing linked rows")

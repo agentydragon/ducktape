@@ -65,6 +65,22 @@ func TestHostActivityWakeupsTrackBlockedProcess(t *testing.T) {
 	}
 }
 
+func TestHostSessionsByID(t *testing.T) {
+	store := newTestStore(t)
+	first := openSessionForStore(t, store, "")
+	other := openSessionForStore(t, store, "")
+	last := openSessionForStore(t, store, "")
+	ids := []string{first.ID, last.ID}
+	rows, err := store.HostSessionsByID(t.Context(), "fixture-account", ids)
+	if err != nil || len(rows) != 2 || rows[0].SessionId == other.ID || rows[1].SessionId == other.ID {
+		t.Fatalf("partial status=%v err=%v", rows, err)
+	}
+	hidden, err := store.HostSessionsByID(t.Context(), "other-account", ids)
+	if err != nil || len(hidden) != 0 {
+		t.Fatalf("hidden status=%v err=%v", hidden, err)
+	}
+}
+
 func TestHostSessionsTracksAdmissionAndSetup(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")

@@ -1,10 +1,10 @@
-"""Home Assistant: the Deployment with its Caddy metrics proxy, the onboarding Job, the CronJob
-that keeps other workloads' tokens valid, the config volume and its VolSync backup, pull
+"""Home Assistant: the Deployment with its Caddy metrics proxy,
+the config volume and its VolSync backup, pull
 credentials, metrics token, route, the backup mover's egress policy, and the ServiceMonitor and
 PrometheusRule.
 
-The provisioner images' tags are the placeholder "unset"; the hand-written
-`cluster/k8s/home-assistant/app/image-pins/kustomization.yaml` overrides them at
+The component installer's image tag is the placeholder "unset"; the hand-written
+`cluster/k8s/home-assistant/app/image-pins/kustomization.yaml` overrides it at
 `kustomize build` time via Flux's image-automation markers. Hand-written beside the generated
 output: the config sources and the SOPS Secrets.
 """
@@ -36,7 +36,7 @@ from cluster.cdk8s import node_scheduling, piraeus_storage, public_web_pki
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.flux import ConfigMapArgs, write_kustomization
+from cluster.cdk8s.flux import write_kustomization
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.gitlab import image_automation
@@ -52,13 +52,7 @@ from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import HostNetworkServiceRef, Pods, Port
 from cluster.cdk8s.volume_claim import volume_claim
 from cluster.cdk8s.vpa_policy import ContainerPolicy
-
-# Aliased: each provisioner names its model `Settings`, in a module named `settings`.
 from homeassistant.provisioner.components import settings as components
-from homeassistant.provisioner.endpoint import HomeAssistantEndpoint
-from homeassistant.provisioner.onboarding import settings as onboarding
-from homeassistant.provisioner.tokens import settings as tokens
-from util.settings_contract import env_name, validate_settings_fragment
 from util.yaml_file_settings import YamlFileSettings
 
 _OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/home-assistant/app"
@@ -79,22 +73,16 @@ _METRICS_TOKEN = SecretRef(namespace=NAMESPACE, name="home-assistant-metrics-tok
 _BACKUP = "home-assistant-config-restic"
 _BACKUP_LABELS = {"app.kubernetes.io/name": _BACKUP}
 IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.0"
-_ONBOARDING = "home-assistant-onboarding"
-_ONBOARDING_JOB = "onboarding"
-_TOKEN_PROVISIONER = "token-provisioner"
 _COMPONENT_INSTALLER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-component-installer:unset"
-_ONBOARDING_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-onboarding:unset"
-_TOKEN_PROVISIONER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-token-provisioner:unset"
-# Each provisioner container mounts its settings ConfigMap here.
+# The component installer mounts its settings here.
 _SETTINGS_DIR = "/etc/provisioner"
 # Where the config volume mounts, in Home Assistant and in its component installer.
 _CONFIG_DIR = "/config"
 # Home Assistant's own listener; Caddy (the hand-written Caddyfile) proxies to it.
-_BACKEND = Port(name="backend", number=8124)
-# The local owner the provisioners log in as, through the in-cluster Service.
-ENDPOINT = HomeAssistantEndpoint(
-    url=SERVICE.url, client_id=f"https://{_HOSTNAME}/", redirect_uri=f"https://{_HOSTNAME}/"
-)
+BACKEND = Port(name="backend", number=8124)
+CLIENT_ID = f"https://{_HOSTNAME}/"
+OWNER_DISPLAY_NAME = "Home Assistant Local Administrator"
+TIME_ZONE = "America/Los_Angeles"
 OWNER_USERNAME = "ha-local-admin"
 
 # Custom components the init container installs before Home Assistant starts.
@@ -118,25 +106,11 @@ _COMPONENTS = (
 )
 
 # Token Secrets live in this namespace. Consumers copy them with ESO.
-HA_MCP_TOKEN = tokens.TokenConfig(
-    client_name="ha-mcp-cluster",
-    secret_name="ha-mcp-home-assistant-token",
-    secret_namespace=NAMESPACE,
-    description="Long-lived token of Home Assistant's local owner, which ha-mcp copies",
-)
-AGENTPLANE_READER_TOKEN = tokens.TokenConfig(
-    client_name="agentplane-egress-reader",
-    read_only_user="agentplane-reader",
-    secret_name="agentplane-reader-home-assistant-token",
-    secret_namespace=NAMESPACE,
-    description="Read-only Home Assistant token for Agentplane egress, managed by Crossplane",
-)
+HA_MCP_TOKEN = SecretRef(namespace=NAMESPACE, name="ha-mcp-home-assistant-token")
+AGENTPLANE_READER_TOKEN = SecretRef(namespace=NAMESPACE, name="agentplane-reader-home-assistant-token")
 
 BREAK_GLASS_PASSWORD = SecretRef(namespace=NAMESPACE, name="home-assistant-break-glass").key("password")
-# The home zone's `latitude` and `longitude`, encrypted in home-location.sops.yaml so that this public
-# repository does not show them. Optional: without it, onboarding leaves the location as set in the
-# UI. Changing it re-runs nothing by itself: bump the onboarding Job's bootstrap-revision in the same
-# change.
+# The home coordinates are encrypted in home-location.sops.yaml.
 LOCATION = SecretRef(namespace=NAMESPACE, name="home-assistant-location")
 
 
@@ -163,7 +137,7 @@ def _config_map_volume(name: str, config_map: str) -> k8s.Volume:
 
 def _backend_probe(*, initial_delay_seconds: int, period_seconds: int) -> k8s.Probe:
     return k8s.Probe(
-        http_get=k8s.HttpGetAction(host="127.0.0.1", port=k8s.IntOrString.from_string(_BACKEND.name), path="/"),
+        http_get=k8s.HttpGetAction(host="127.0.0.1", port=k8s.IntOrString.from_string(BACKEND.name), path="/"),
         initial_delay_seconds=initial_delay_seconds,
         period_seconds=period_seconds,
     )
@@ -228,9 +202,9 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                                 # API after startup. This keeps the empty-PVC bootstrap port
                                 # aligned with Caddy while the API applies the loopback/proxy
                                 # settings.
-                                k8s.EnvVar(name="SETUP_PORT", value=str(_BACKEND.number)),
+                                k8s.EnvVar(name="SETUP_PORT", value=str(BACKEND.number)),
                             ],
-                            ports=[_BACKEND.k8s_container_port()],
+                            ports=[BACKEND.k8s_container_port()],
                             readiness_probe=_backend_probe(initial_delay_seconds=15, period_seconds=10),
                             liveness_probe=_backend_probe(initial_delay_seconds=60, period_seconds=30),
                             resources=container_resources(
@@ -252,9 +226,9 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                             env=[_METRICS_TOKEN.env_var("METRICS_TOKEN")],
                             ports=[SERVICE.port.k8s_container_port()],
                             readiness_probe=k8s.Probe(
-                                http_get=k8s.HttpGetAction(
-                                    port=k8s.IntOrString.from_string(SERVICE.port.name), path="/"
-                                ),
+                                # HA has its own backend probe. A forwarded request to / returns
+                                # 400 until the provider configures proxy trust on a new instance.
+                                tcp_socket=k8s.TcpSocketAction(port=k8s.IntOrString.from_string(SERVICE.port.name)),
                                 period_seconds=10,
                             ),
                             resources=container_resources(
@@ -289,172 +263,6 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
         "service",
         metadata=k8s.ObjectMeta(name=SERVICE.name, namespace=NAMESPACE, labels=SERVICE.labels),
         spec=k8s.ServiceSpec(selector=SERVICE.pods.selector, ports=[SERVICE.port.k8s_service_port()]),
-    )
-
-
-# Rendered by the kustomization.yaml's configMapGenerator: the content hash in its name makes a
-# settings change a new template for the onboarding Job, which Flux then replaces and so re-runs.
-HTTP_CONFIG = onboarding.HttpConfig(
-    server_host=["127.0.0.1"],
-    server_port=_BACKEND.number,
-    cors_allowed_origins=["https://cast.home-assistant.io"],
-    use_x_forwarded_for=True,
-    trusted_proxies=["127.0.0.1/32"],
-    login_attempts_threshold=-1,
-    ip_ban_enabled=True,
-    use_x_frame_options=True,
-)
-OWNER_DISPLAY_NAME = "Home Assistant Local Administrator"
-TIME_ZONE = "America/Los_Angeles"
-_ONBOARDING_SETTINGS_CONTENT = {
-    "endpoint": ENDPOINT,
-    "owner_username": OWNER_USERNAME,
-    "owner_display_name": OWNER_DISPLAY_NAME,
-    "http_config": HTTP_CONFIG,
-    "core_config": onboarding.CoreConfig(time_zone=TIME_ZONE),
-}
-_ONBOARDING_SETTINGS = ConfigMapArgs(
-    name=_ONBOARDING,
-    namespace=NAMESPACE,
-    data={"settings.yaml": yaml_config(validate_settings_fragment(onboarding.Settings, _ONBOARDING_SETTINGS_CONTENT))},
-)
-
-
-def _onboarding_job(scope: Construct) -> None:
-    k8s.KubeJob(
-        scope,
-        "onboarding",
-        metadata=k8s.ObjectMeta(
-            name=_ONBOARDING_JOB,
-            namespace=NAMESPACE,
-            # Flux re-runs this Job, replacing it whenever its template changes.
-            annotations={"kustomize.toolkit.fluxcd.io/force": "enabled"},
-        ),
-        spec=k8s.JobSpec(
-            backoff_limit=3,
-            template=k8s.PodTemplateSpec(
-                metadata=k8s.ObjectMeta(
-                    annotations={
-                        # Bump to re-run the Job when nothing else in this template changed.
-                        "home-assistant.allegedly.works/bootstrap-revision": "5"
-                    },
-                    labels={"app.kubernetes.io/name": _ONBOARDING},
-                ),
-                spec=k8s.PodSpec(
-                    security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
-                    automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
-                    restart_policy="OnFailure",
-                    containers=[
-                        k8s.Container(
-                            name="onboarding",
-                            image=_ONBOARDING_IMAGE,
-                            image_pull_policy="Always",
-                            command=["/homeassistant/provisioner/onboarding/onboard_bin"],
-                            env=[
-                                _settings_env(onboarding.Settings),
-                                BREAK_GLASS_PASSWORD.env_var(env_name(onboarding.Settings, "owner_password")),
-                                *(
-                                    LOCATION.key(key).env_var(
-                                        env_name(onboarding.Settings, "core_config", "location", key), optional=True
-                                    )
-                                    for key in ("latitude", "longitude")
-                                ),
-                            ],
-                            resources=container_resources(cpu="20m", memory="64Mi", memory_limit="256Mi"),
-                            volume_mounts=[_settings_mount("settings")],
-                        )
-                    ],
-                    volumes=[_config_map_volume("settings", _ONBOARDING_SETTINGS.name)],
-                ),
-            ),
-        ),
-    )
-
-
-def _token_provisioner(scope: Construct) -> None:
-    """The identity that writes the token Secrets, and the CronJob that keeps them valid: it mints
-    each token that is missing, the first ones after a bootstrap included, and replaces one Home
-    Assistant refuses after expiry, revocation or a restore."""
-    k8s.KubeServiceAccount(
-        scope,
-        "token-provisioner-service-account",
-        metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE),
-    )
-    k8s.KubeRole(
-        scope,
-        "token-provisioner-role",
-        metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE),
-        rules=[
-            k8s.PolicyRule(
-                api_groups=[""],
-                resources=["secrets"],
-                resource_names=[HA_MCP_TOKEN.secret_name],
-                verbs=["get", "update", "patch"],
-            ),
-            k8s.PolicyRule(api_groups=[""], resources=["secrets"], verbs=["create"]),
-        ],
-    )
-    content: dict[str, object] = {"endpoint": ENDPOINT, "owner_username": OWNER_USERNAME, "tokens": (HA_MCP_TOKEN,)}
-    settings = _settings_config_map(scope, _TOKEN_PROVISIONER, validate_settings_fragment(tokens.Settings, content))
-    k8s.KubeRoleBinding(
-        scope,
-        "token-provisioner-binding",
-        metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE),
-        role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind="Role", name=_TOKEN_PROVISIONER),
-        subjects=[k8s.Subject(kind="ServiceAccount", name=_TOKEN_PROVISIONER, namespace=NAMESPACE)],
-    )
-    labels = {"app.kubernetes.io/name": "home-assistant-token-provisioner"}
-    k8s.KubeCronJob(
-        scope,
-        "token-provisioner-cronjob",
-        metadata=k8s.ObjectMeta(name=_TOKEN_PROVISIONER, namespace=NAMESPACE, labels=labels),
-        spec=k8s.CronJobSpec(
-            # Let any in-flight run finish before Crossplane takes over ha-mcp-cluster.
-            suspend=True,
-            # A valid token costs one request, so the interval is what bounds how long a missing or
-            # refused one lasts.
-            schedule="*/15 * * * *",
-            concurrency_policy="Forbid",
-            job_template=k8s.JobTemplateSpec(
-                spec=k8s.JobSpec(
-                    # Ends a run that never starts, such as one still pulling an image Flux has not
-                    # pinned yet; under `Forbid` it would otherwise hold off every later run.
-                    active_deadline_seconds=600,
-                    backoff_limit=3,
-                    template=k8s.PodTemplateSpec(
-                        metadata=k8s.ObjectMeta(labels=labels),
-                        spec=k8s.PodSpec(
-                            image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
-                            restart_policy="OnFailure",
-                            service_account_name=_TOKEN_PROVISIONER,
-                            automount_service_account_token=True,
-                            security_context=k8s.PodSecurityContext(
-                                run_as_non_root=True, seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")
-                            ),
-                            containers=[
-                                k8s.Container(
-                                    name="provision-tokens",
-                                    image=_TOKEN_PROVISIONER_IMAGE,
-                                    image_pull_policy="Always",
-                                    command=["/homeassistant/provisioner/tokens/provision_bin"],
-                                    env=[
-                                        _settings_env(tokens.Settings),
-                                        BREAK_GLASS_PASSWORD.env_var(env_name(tokens.Settings, "owner_password")),
-                                    ],
-                                    resources=container_resources(cpu="20m", memory="64Mi", memory_limit="256Mi"),
-                                    security_context=k8s.SecurityContext(
-                                        allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
-                                    ),
-                                    volume_mounts=[_settings_mount("settings")],
-                                )
-                            ],
-                            volumes=[_config_map_volume("settings", settings.name)],
-                        ),
-                    ),
-                )
-            ),
-        ),
     )
 
 
@@ -581,11 +389,9 @@ def chart(app: App) -> Chart:
         chart,
         "caddy-config",
         metadata=ApiObjectMetadata(name="caddy", namespace=NAMESPACE),
-        data={"Caddyfile": (config_dir / "Caddyfile").read_text()},
+        data={"Caddyfile": (config_dir / "Caddyfile").read_text().replace("__PROVIDER_HOST__", SERVICE.fqdn)},
     )
     _deployment(chart, configuration, caddy_config)
-    _onboarding_job(chart)
-    _token_provisioner(chart)
     https_route(
         chart,
         "route",
@@ -609,5 +415,4 @@ def write_manifests(root: Path) -> None:
             "home-location.sops.yaml",
         ],
         components=["./image-pins"],
-        config_map_generator=[_ONBOARDING_SETTINGS],
     )

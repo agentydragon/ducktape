@@ -198,7 +198,14 @@ it("shows History's schema version, why batches wait, and each migration's state
       knownSchemaVersion: 42n,
       pause: { reason: { case: "retainedWal", value: { retainedBytes: 2n * 1024n ** 3n, limitBytes: 1024n ** 3n } } },
       backgroundMigrations: [
-        { name: "test_running", pass: 1, rowsDone: 1234n, cursor: '{"id": 7}', state: { case: "running", value: {} } },
+        {
+          name: "test_running",
+          unknownToReplica: true,
+          pass: 1,
+          rowsDone: 1234n,
+          cursor: '{"id": 7}',
+          state: { case: "running", value: {} },
+        },
         { name: "test_failing", pass: 2, state: { case: "failing", value: { error: "test batch refused" } } },
         { name: "test_waiting", pass: 1, state: { case: "waiting", value: {} } },
         {
@@ -217,11 +224,13 @@ it("shows History's schema version, why batches wait, and each migration's state
   const table = section.querySelector('table[aria-label="History background migrations"]') as HTMLElement;
   const running = rowOf(table, "test_running").textContent;
   expect(running).toContain("Running");
+  expect(running).toContain("Unknown to this replica");
   expect(running).toContain((1234).toLocaleString());
   expect(running).toContain('{"id": 7}');
   expect(rowOf(table, "test_failing").textContent).toContain("Failing, pass 2, retrying: test batch refused");
   const waiting = rowOf(table, "test_waiting").textContent;
   expect(waiting).toContain("Waiting");
+  expect(waiting).not.toContain("Unknown to this replica");
   expect(waiting).toContain("Start of pass");
   const finished = rowOf(table, "test_finished").textContent;
   expect(finished).toContain("Finished");

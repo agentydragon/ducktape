@@ -260,13 +260,27 @@ func TestRunnerPausesWhileSlotRetainsWAL(t *testing.T) {
 	}
 	var calls []*itemCursor
 	set := testSet(New("upper", upperItems(1, &calls)))
+	checkStatus := func(wantPaused bool) {
+		t.Helper()
+		got, err := set.Status(t.Context(), db, runner.options.MaxRetainedWAL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got.Pause != nil) != wantPaused {
+			t.Fatalf("status %+v under WAL pressure, want paused=%t", got, wantPaused)
+		}
+	}
+	checkStatus(false)
 	enqueue(t, admin, set, "upper")
+	checkStatus(true)
 	if err := set.RequireFinished("upper", runner.options)(t.Context(), db); !errors.Is(err, errPaused) {
 		t.Fatalf("startup under WAL pressure: %v, want a replication pause", err)
 	}
 	if got := readProgress(t, db, "upper"); len(calls) != 0 || got.finished || got.converted != 0 {
 		t.Fatalf("startup ran %d batches under WAL pressure: %+v", len(calls), got)
 	}
+	testpostgres.Exec(t, admin, "UPDATE "+testTable+" SET finished_at=now() WHERE name='upper'")
+	checkStatus(false)
 }
 
 func TestRunnerPausesWhileSlotLosesWAL(t *testing.T) {
@@ -346,7 +360,7 @@ func TestStatusReportsEachMigrationsState(t *testing.T) {
 		{Name: "failing", Pass: 1, State: Failing{Error: "batch failed"}},
 		{Name: "running", Pass: 1, State: Running{}},
 		{Name: "finished", Pass: 1, RowsDone: 3, State: Finished{At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}},
-		{Name: "unregistered", Pass: 1, Cursor: []byte(`{"id": 7}`), State: Waiting{}},
+		{Name: "unregistered", UnknownToReplica: true, Pass: 1, Cursor: []byte(`{"id": 7}`), State: Waiting{}},
 	}
 	if got.Pause != nil || len(got.Migrations) != len(want) {
 		t.Fatalf("status %+v, want no pause and %+v", got, want)
@@ -356,7 +370,7 @@ func TestStatusReportsEachMigrationsState(t *testing.T) {
 		wantFinished, wantIsFinished := want[i].State.(Finished)
 		sameState := m.State == want[i].State || isFinished && wantIsFinished && finished.At.Equal(wantFinished.At)
 		if m.Name != want[i].Name || m.Pass != want[i].Pass || m.RowsDone != want[i].RowsDone ||
-			string(m.Cursor) != string(want[i].Cursor) || !sameState {
+			m.UnknownToReplica != want[i].UnknownToReplica || string(m.Cursor) != string(want[i].Cursor) || !sameState {
 			t.Errorf("migration %d is %+v, want %+v", i, m, want[i])
 		}
 	}

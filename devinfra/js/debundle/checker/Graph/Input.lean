@@ -69,7 +69,7 @@ def GraphInput.pushAll (input : GraphInput) (files : Array GraphModule) : Except
 module. Its graph rows have no JavaScript, imports or template sites. -/
 def GraphInput.pushHostModule (input : GraphInput) (name : String) : Except String GraphInput := do
   let requested := input.files.toList.flatMap fun lowered =>
-    (lowered.original.imports.filter (·.source == name)).flatMap (·.names.map Prod.fst)
+    (lowered.original.imports.filter (·.source == name)).flatMap (·.names.map (·.imported))
   let original ← HostModule.build name input.nextUnit.toNat requested
   let source ← GraphModule.fromAST name (HostModule.descriptor name original.exports) (some [])
   return input.add { source, original, templateSites := [] }

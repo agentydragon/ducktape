@@ -1,4 +1,4 @@
-# gazelle:exclude x/experiments
+# gazelle:exclude x
 
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_binary")

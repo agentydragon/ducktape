@@ -33,9 +33,11 @@ public binding whose cell differs, and, for a public name only `after` has
 private def exportUnits (original : CoreJS.Module) (after : Program) (a b : EntryExports.Bindings) : List GraphUnitId :=
   let differs := (a.filter fun (name, cell) => b.lookup name != some cell).map (·.1)
   let extra := (b.filter fun (name, _) => (a.lookup name).isNone).map (·.1)
-  let locals := original.exports.filterMap fun (pub, loc) => if differs.contains pub then some loc else none
+  let locals := original.exports.filterMap fun binding =>
+    if differs.contains binding.publicName then some binding.localName else none
   let exported := ((after.find original.name).map (·.exports)).getD []
-  let glue := exported.filterMap fun (pub, loc) => if extra.contains pub then some loc else none
+  let glue := exported.filterMap fun binding =>
+    if extra.contains binding.publicName then some binding.localName else none
   let readers := after.modules.flatMap fun m =>
     if m.name == original.name then [] else
       m.body.filterMap fun (id, stmt) => if stmt.free.any glue.contains then some id else none
@@ -51,7 +53,7 @@ private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (afte
   let kept := after.find original.name
   let exported := (kept.map (·.exports)).getD []
   (b.filter fun (name, _) => (a.lookup name).isNone).filterMap fun (publicName, _) => do
-    let binding ← exported.lookup publicName
+    let binding ← (exported.find? (·.publicName == publicName)).map (·.localName)
     let declaring := ((kept.map (·.body)).getD []).filterMap fun (id, stmt) => do
       if stmt.bindings.any (·.1 == binding) then do
         let ordinal ← localUnit original.name id
@@ -62,7 +64,7 @@ private def backEdges (parts : Array GraphPart) (original : CoreJS.Module) (afte
       -- free names are their own bindings, whatever their spelling.
       let readers := after.modules.filterMap fun m => do
         let locals := (m.imports.filter (·.source == original.name)).flatMap fun req =>
-          (req.names.filter (·.1 == publicName)).map (·.2)
+          (req.names.filter (·.imported == publicName)).map (·.localName)
         if locals.isEmpty then none else
           match m.body.filterMap fun (id, stmt) => do
               if stmt.free.any locals.contains then do
@@ -275,7 +277,7 @@ private def LinkedGraph.settle (state : LinkedGraph) (parts : Array GraphPart) :
       let mut missing := []
       for source in (required.map (·.source)).eraseDups do
         unless listed.contains source do
-          let locals := (required.filter (·.source == source)).flatMap fun req => req.names.map (·.2)
+          let locals := (required.filter (·.source == source)).flatMap fun req => req.names.map (·.localName)
           let readers := m.body.filterMap fun (id, stmt) => if stmt.free.any locals.contains then some id else none
           let readerOrdinals ← readers.mapM fun id => do
             let some ordinal := (GraphUnitId.ofNat id).localOrdinal part.base part.file.nodes.size
@@ -324,7 +326,7 @@ private def LinkedGraph.planDeclared (state : LinkedGraph) (parts : Array GraphP
     let next ← (draft.select part (i + 1) r).mapError fun why => err (inFile part r why)
     drafts := drafts.insert part.file.name next
     taken := taken.insert r.target
-    selected := selected.push (r.units.map fun id => GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat id))
+    selected := selected.push (r.units.map fun ordinal => GraphUnitId.forOrdinal part.base ordinal)
   let result ← parts.mapM fun part => do
     let some draft := drafts[part.file.name]? | return part
     (part.finishDeclared draft).mapError fun why =>

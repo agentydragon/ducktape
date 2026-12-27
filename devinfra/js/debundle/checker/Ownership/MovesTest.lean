@@ -13,9 +13,10 @@ open Debundle.Checker.ImportProviders
   "main" "entry.mjs" 1).toOption.isNone
 
 private def providerImports : List CoreJS.Import := [
-  { source := "first.mjs", names := [("publicA", "localA"), ("unused", "notUsed")] },
-  { source := "second.mjs", names := [("publicB", "localB")] },
-  { source := "first.mjs", names := [("publicC", "localC")] },
+  { source := "first.mjs", names := [
+    { imported := "publicA", localName := "localA" }, { imported := "unused", localName := "notUsed" }] },
+  { source := "second.mjs", names := [{ imported := "publicB", localName := "localB" }] },
+  { source := "first.mjs", names := [{ imported := "publicC", localName := "localC" }] },
   { source := "bare.mjs", names := [] },
 ]
 
@@ -24,8 +25,9 @@ private def providers := index providerImports
 -- Restore provider and name order independently of lookup order. A public
 -- spelling in the use set does not select a binding with a different alias.
 #guard usedBy providers (.ofList ["localC", "localB", "unused", "localA"]) == [
-  { source := "first.mjs", names := [("publicA", "localA"), ("publicC", "localC")] },
-  { source := "second.mjs", names := [("publicB", "localB")] },
+  { source := "first.mjs", names := [
+    { imported := "publicA", localName := "localA" }, { imported := "publicC", localName := "localC" }] },
+  { source := "second.mjs", names := [{ imported := "publicB", localName := "localB" }] },
 ]
 #guard usedBy providers {} == []
 #guard usedBy providers (.ofList ["unknown", "publicA"]) == []
@@ -33,6 +35,10 @@ private def providers := index providerImports
 -- The first request fixes the order even if it has no selected bindings.
 -- Keep every occurrence for a local name, including in malformed inputs.
 #guard usedBy (index [
-  ⟨"z", []⟩, ⟨"y", [("other", "skip")]⟩, ⟨"a", [("default", "x")]⟩,
-  ⟨"y", [("b", "x"), ("a", "x")]⟩, ⟨"z", [("c", "x")]⟩]) (.ofList ["x"]) == [
-  ⟨"z", [("c", "x")]⟩, ⟨"y", [("b", "x"), ("a", "x")]⟩, ⟨"a", [("default", "x")]⟩]
+  ⟨"z", []⟩, ⟨"y", [{ imported := "other", localName := "skip" }]⟩,
+  ⟨"a", [{ imported := "default", localName := "x" }]⟩,
+  ⟨"y", [{ imported := "b", localName := "x" }, { imported := "a", localName := "x" }]⟩,
+  ⟨"z", [{ imported := "c", localName := "x" }]⟩]) (.ofList ["x"]) == [
+  ⟨"z", [{ imported := "c", localName := "x" }]⟩,
+  ⟨"y", [{ imported := "b", localName := "x" }, { imported := "a", localName := "x" }]⟩,
+  ⟨"a", [{ imported := "default", localName := "x" }]⟩]

@@ -47,7 +47,7 @@ def ofSummary (name : String) (summary : Summary) (id : Nat) : Except String Mod
   let exports := summary.exports
   if let x :: _ := summary.writtenImports then
     throw s!"{name}: assignment to imported binding {x}"
-  let imported := imports.flatMap fun i => i.names.map Prod.snd
+  let imported := imports.flatMap fun i => i.names.map (·.localName)
   let declared := decls.map Prod.fst ++ funs.map (·.1)
   -- A large chunk declares tens of thousands of names, so check with sets.
   let some bindings := distinct (declared ++ imported) |
@@ -55,11 +55,11 @@ def ofSummary (name : String) (summary : Summary) (id : Nat) : Except String Mod
   let importSet := Std.HashSet.ofList imported
   unless (distinct free).isSome && free.all importSet.contains do
     throw s!"{name}: stand-in captures must be imported bindings"
-  unless (distinct (exports.map Prod.fst)).isSome do
+  unless (distinct (exports.map (·.publicName))).isSome do
     throw s!"{name}: duplicate export"
-  for (pub, loc) in exports do
-    unless bindings.contains loc do
-      throw s!"{name}: export {pub} names no module binding"
+  for binding in exports do
+    unless bindings.contains binding.localName do
+      throw s!"{name}: export {binding.publicName} names no module binding"
   return { name, imports, exports, body := [(id, .opaque id decls funs free .world)] }
 
 end CoreJS.StandIn

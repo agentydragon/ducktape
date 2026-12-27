@@ -2,6 +2,7 @@ module
 
 public import CoreJS.Value.IntrinsicName
 public import CoreJS.Value.JSString
+public import ESTree.ModuleRequest
 
 @[expose] public section
 
@@ -564,7 +565,7 @@ def Func.opaqueBody : Func → Option (Nat × Nat × List Name × Invocation)
 `import "source"` has no names. -/
 structure Import where
   source : String
-  names : List (Name × Name)
+  names : List ESTree.ImportBinding
   deriving DecidableEq
 
 /-- A module: its `import`s in source order, its top-level statements each with its identity, and what it exports,
@@ -573,7 +574,7 @@ structure Module where
   name : String
   imports : List Import
   body : List (Nat × Stmt)
-  exports : List (Name × Name)
+  exports : List ESTree.ExportBinding
 
 /-- The modules of a program and the one that is loaded first. -/
 structure Program where

@@ -11,7 +11,6 @@ private inductive HostEvent where
   | call (name : HostIdentity) (this : Primitive) (args : List Primitive)
   | enter
   | write (value : Primitive)
-  | objectWrite (handle : Nat) (callable : Bool)
   | threw (value : Primitive)
   deriving DecidableEq
 
@@ -54,14 +53,10 @@ private def preservesInteractionOrder : Bool :=
 /-- Reenter through the handed function, then propagate the callback's throw.
 The host write uses the callback receiver. The intervening primitive call
 must see that write and its own state must survive the throw. -/
-private def reentrant (forge : Bool) : World where
+private def reentrant (forge : Bool) (reply : Option HostResult) : World where
   σ := List HostEvent
   init := []
-  step := fun name this args events =>
-    if name == IntrinsicName.mathRandom && events.contains (.write (.str "first")) then
-      hostEventWorld.step name this args events
-    else
-      (.unknown "resumed callback did not observe the preceding host write", events)
+  step := hostEventWorld.step
   hostRef := hostEventWorld.hostRef
   talk := fun
     | .host (.embedder "invoke") (.prim .undef) [.handle k] false, events =>
@@ -70,7 +65,7 @@ private def reentrant (forge : Bool) : World where
     | .threw (.prim reason), events => (.throw (.prim reason), events ++ [.threw reason])
     | _, events => (.unknown "unexpected callback result", events)
   hostSet := fun
-    | .embedder "sink", "seen", .prim value, events => some (.ret .undef, events ++ [.write value])
+    | .embedder "sink", "seen", .prim value, events => reply.map (·, events ++ [.write value])
     | _, _, _, _ => none
 
 private def checkReentry : IO Unit := do
@@ -78,75 +73,60 @@ private def checkReentry : IO Unit := do
     .expr (.assign (.member .this (.str "seen")) (.var "a")),
     .expr mathRandom,
     .throw (.var "b")])
-  let run (forge : Bool) := Machine.runProgram (reentrant forge) [] 100 (.single [
+  let run (forge : Bool) (reply : Option HostResult) := Machine.runProgram (reentrant forge reply) [] 100 (.single [
     .expr (.call (.host (.embedder "invoke")) [callback])])
-  match run false with
+  match run false (some (.ret .undef)) with
   | .throw (.str "last") s =>
     let expected : List HostEvent := [.enter, .write (.str "first"),
       .read (.property IntrinsicName.math "random"), .call IntrinsicName.mathRandom .undef [],
       .threw (.str "last")]
     unless (show List HostEvent from s.world.state) == expected do
       throw (IO.userError "callback lost its receiver, argument order or effects")
-  | .unknown why _ => throw (IO.userError s!"callback stopped: {why.message}")
-  | .throw _ _ => throw (IO.userError "callback threw a different value")
-  | .ok _ _ => throw (IO.userError "callback returned instead of propagating its throw")
-  | .fuel => throw (IO.userError "callback exhausted machine fuel")
-  | .violated promise => throw (IO.userError s!"callback violated {promise}")
-  match run true with
+  | _ => throw (IO.userError "the host failed to propagate the callback throw")
+  match run false (some (.throw (.str "setter"))) with
+  | .throw (.str "setter") s =>
+    unless (show List HostEvent from s.world.state) ==
+        [.enter, .write (.str "first"), .threw (.str "setter")] do
+      throw (IO.userError "throwing setter lost its write or ran the rest of the callback")
+  | _ => throw (IO.userError "the setter throw did not reach the caller")
+  match run false none with
+  | .unknown (.model _) s =>
+    unless (show List HostEvent from s.world.state) == [.enter] && s.world.handed.size == 1 do
+      throw (IO.userError "missing reply rolled back the entry or ran the callback past the write")
+  | _ => throw (IO.userError "a missing setter reply was accepted or caught as a callback throw")
+  match run true (some (.ret .undef)) with
   | .unknown (.model "the world names an object it was not handed") s =>
     unless (show List HostEvent from s.world.state) == [.enter] && s.world.handed.size == 1 do
       throw (IO.userError "a forged callback ran or erased the host's entry effect")
   | _ => throw (IO.userError "the host called a function it was never handed")
 
-/-- Object writes reuse the canonical handed handle. A thrown write reply
-keeps its successor state, while an unanswered write remains unknown. -/
-private def checkHostWrites : IO Unit := do
+/-- The setter accepts only the exact receiver, key and handed function.
+Missing replies preserve the new slot. A retry reuses that slot, and
+the exception carries the setter's state back to the caller. -/
+private def checkWriteHandoff : IO Unit := do
   let sink := HostIdentity.embedder "sink"
-  let accepted : World := {
-    σ := List HostEvent
-    init := []
-    step := hostEventWorld.step
-    talk := hostEventWorld.talk
+  let world : World := {
+    σ := Bool
+    init := false
+    step := fun _ _ _ s => (.unknown "unexpected host call", s)
+    talk := fun _ s => (.unknown "unexpected conversation", s)
     hostSet := fun
-      | .embedder "sink", _, .handle handle callable, events =>
-        some (.ret .undef, events ++ [.objectWrite handle callable])
-      | _, _, _, _ => none
-  }
-  let objectWrites := Machine.runProgram accepted [] 40 (.single [
-    .decl .const "value" (.obj []),
-    .expr (.assign (.member (.host sink) (.str "first")) (.var "value")),
-    .expr (.assign (.member (.host sink) (.str "second")) (.var "value")),
-  ])
-  match objectWrites with
-  | .ok _ s =>
-    unless s.world.handed.size == 1 &&
-        (show List HostEvent from s.world.state) == [.objectWrite 0 false, .objectWrite 0 false] do
-      throw (IO.userError "the same object did not reuse its handed host handle")
-  | _ => throw (IO.userError "a successful host object write did not complete")
-
-  let throwing : World := {
-    accepted with
-    hostSet := fun _ _ value events =>
-      match value with
-      | .prim primitive => some (.throw (.str "write refused"), events ++ [.write primitive])
-      | _ => none
-  }
-  match Machine.runProgram throwing [] 20 (.single [
-    .expr (.assign (.member (.host sink) (.str "value")) (.str "attempted")),
-  ]) with
-  | .throw (.str "write refused") s =>
-    unless (show List HostEvent from s.world.state) == [.write (.str "attempted")] do
-      throw (IO.userError "the thrown write reply lost its world successor state")
-  | _ => throw (IO.userError "a thrown host write reply did not propagate")
-
-  let unanswered : World := { accepted with hostSet := fun _ _ _ _ => none }
-  match Machine.runProgram unanswered [] 20 (.single [
-    .expr (.assign (.member (.host sink) (.str "value")) (.str "attempted")),
-  ]) with
-  | .unknown (.model reason) s =>
-    unless reason == "a property of host value sink is written" && s.world.state.isEmpty do
-      throw (IO.userError "an unanswered write became successful or changed host state")
-  | _ => throw (IO.userError "an unanswered host write was accepted")
+      | .embedder "sink", "callback", .handle 0 true, false => some (.throw (.str "saved"), true)
+      | _, _, _, _ => none }
+  let build : M world Val := do
+    makeFunc ⟨[], .undef, none⟩ (.mk (.fixed "callback") .arrow false [] [])
+  let .ok (.obj a) start := build (initialState world 0 [])
+    | throw (IO.userError "callback allocation failed")
+  let assign owner key := setHostProperty (W := world) owner key (.obj a)
+  for (owner, key) in [(sink, "other"), (.embedder "other", "callback")] do
+    let .unknown (.model _) sent := assign owner key start
+      | throw (IO.userError "a setter for a different receiver or key answered")
+    unless !(show Bool from sent.world.state) && sent.world.handed == #[a] do
+      throw (IO.userError "unanswered write changed private state or lost the callback")
+    let .throw (.str "saved") after := assign sink "callback" sent
+      | throw (IO.userError "the setter did not receive the original callable handle")
+    unless (show Bool from after.world.state) && after.world.handed == #[a] do
+      throw (IO.userError "setter throw lost state or assigned the callback a second handle")
 
 /-- The same intrinsic answers a primitive locally but must hand an opaque
 argument to the host, along with the original receiver and extra arguments. -/
@@ -214,11 +194,11 @@ private def checkRealmReplacement : IO Unit := do
     throw (IO.userError "saved and replaced realm methods lost their identities")
 
 def main : IO Unit := do
+  checkWriteHandoff
   checkRealmReplacement
   checkIdentity
   checkFallback
   checkReentry
-  checkHostWrites
   unless preservesInteractionOrder do
     throw (IO.userError "the evaluator did not preserve property, host-call, and throw order")
 

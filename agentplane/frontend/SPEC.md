@@ -548,6 +548,8 @@ Sampler's sections each show the service's journal storage (Session count, Postg
 its blocks and the block table's size on disk), its Goose schema version, why
 background migrations pause, and each background migration's state, rows updated and cursor. The
 Action Service and Session Dispatcher sections also show migrations, without journal storage.
+System shows “Unknown to this replica” alongside the reported state when the responding replica
+can see a migration but has no batch registered for it. Another replica may be running it.
 For Sampler's `session_executor_uids`, completion covers only the selected batch, which can be empty.
 System points operators to the retained-data census to check for remaining legacy executors.
 The migration data comes from that service's own `MigrationService.WatchMigrations` through the App's

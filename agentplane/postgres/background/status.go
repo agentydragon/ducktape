@@ -13,7 +13,7 @@ import (
 
 // Status is a Set's stored progress and whether a Runner with the given limit would pause now.
 type Status struct {
-	// Pause is nil while batches may run.
+	// Pause is nil when no migrations are unfinished or batches may run.
 	Pause      *Pause
 	Migrations []MigrationStatus
 }
@@ -41,6 +41,8 @@ type MigrationStatus struct {
 	// Cursor is the last committed batch's cursor as JSON; nil at the start of a pass.
 	Cursor []byte
 	State  MigrationState
+	// UnknownToReplica means this Set has no batch registered for the stored name.
+	UnknownToReplica bool
 }
 
 // MigrationState is one of Waiting, Running, Failing or Finished.
@@ -69,10 +71,6 @@ func (s Set) Status(ctx context.Context, db *sql.DB, maxRetainedWAL int64) (Stat
 	if err := s.validate(); err != nil {
 		return Status{}, err
 	}
-	pause, err := checkPause(ctx, db, maxRetainedWAL)
-	if err != nil {
-		return Status{}, err
-	}
 	rows, err := db.QueryContext(ctx, fmt.Sprintf(`SELECT name, pass, rows_done, cursor::text, finished_at, last_error,
 		COALESCE(lease_until > clock_timestamp(), false) FROM %s`, pq.QuoteIdentifier(s.Table)))
 	if err != nil {
@@ -80,6 +78,7 @@ func (s Set) Status(ctx context.Context, db *sql.DB, maxRetainedWAL int64) (Stat
 	}
 	defer rows.Close()
 	var migrations []MigrationStatus
+	var unfinished bool
 	for rows.Next() {
 		var m MigrationStatus
 		var cursor, lastError sql.NullString
@@ -91,6 +90,7 @@ func (s Set) Status(ctx context.Context, db *sql.DB, maxRetainedWAL int64) (Stat
 		if cursor.Valid {
 			m.Cursor = []byte(cursor.String)
 		}
+		unfinished = unfinished || !finishedAt.Valid
 		switch {
 		case finishedAt.Valid:
 			m.State = Finished{At: finishedAt.Time}
@@ -106,16 +106,31 @@ func (s Set) Status(ctx context.Context, db *sql.DB, maxRetainedWAL int64) (Stat
 	if err := rows.Err(); err != nil {
 		return Status{}, err
 	}
-	order := func(name string) int {
-		if i := slices.IndexFunc(s.Migrations, func(m Migration) bool { return m.Name == name }); i >= 0 {
-			return i
+	positions := make(map[string]int, len(s.Migrations))
+	for i, migration := range s.Migrations {
+		positions[migration.Name] = i
+	}
+	for i := range migrations {
+		_, known := positions[migrations[i].Name]
+		migrations[i].UnknownToReplica = !known
+	}
+	order := func(m MigrationStatus) int {
+		if m.UnknownToReplica {
+			return len(s.Migrations)
 		}
-		return len(s.Migrations)
+		return positions[m.Name]
 	}
 	slices.SortFunc(migrations, func(a, b MigrationStatus) int {
-		return cmp.Or(cmp.Compare(order(a.Name), order(b.Name)), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(order(a), order(b)), cmp.Compare(a.Name, b.Name))
 	})
-	return Status{Pause: pause, Migrations: migrations}, nil
+	result := Status{Migrations: migrations}
+	if unfinished {
+		result.Pause, err = checkPause(ctx, db, maxRetainedWAL)
+		if err != nil {
+			return Status{}, err
+		}
+	}
+	return result, nil
 }
 
 // checkPause reports whether replication health requires batches to wait.

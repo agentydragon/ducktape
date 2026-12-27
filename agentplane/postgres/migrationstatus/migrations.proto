@@ -65,6 +65,9 @@ message BackgroundMigration {
     Finished finished = 8;
   }
 
+  // The responding replica has no batch registered for this job. Other replicas may still run it.
+  bool unknown_to_replica = 9;
+
   message Waiting {}
 
   message Running {}

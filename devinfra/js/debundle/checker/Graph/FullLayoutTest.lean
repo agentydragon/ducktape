@@ -85,6 +85,23 @@ private def retainedProvider : IO Unit := do
     | throw (IO.userError "moved from the summarized provider")
   unless refused.reason.contains "opaque stand-in" do throw (IO.userError refused.reason)
 
+/-- File-local ordinal zero in two sources becomes two different graph IDs. -/
+private def overlappingFileOrdinals : IO Unit := do
+  let entry := "entry.mjs"
+  let other := "other.mjs"
+  let firstParsed ← IO.ofExcept (NativeJS.resolveSource "const first = 1;")
+  let secondParsed ← IO.ofExcept (NativeJS.resolveSource "const second = 2;")
+  let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry firstParsed.program)))
+  let input ← IO.ofExcept (input.push (← IO.ofExcept (GraphModule.fromAST other secondParsed.program)))
+  let #[first, second] := input.files | throw (IO.userError "expected two source files")
+  let [(firstId, _)] := first.original.body | throw (IO.userError "expected first statement")
+  let [(secondId, _)] := second.original.body | throw (IO.userError "expected second statement")
+  let firstBase := GraphUnitId.ofNat 0
+  let otherBase := firstBase.advance first.source.nodes.size
+  unless firstId != secondId && firstId == (firstBase.forOrdinal 0).toNat &&
+      secondId == (otherBase.forOrdinal 0).toNat do
+    throw (IO.userError "overlapping file ordinals were conflated in graph-wide move units")
+
 private def decode (input : GraphInput) (name source : String) : Except String GraphInput := do
   let parsed ← NativeJS.resolveSource source
   input.push (← GraphModule.fromAST name parsed.program (some parsed.writtenImports.toList))
@@ -160,7 +177,7 @@ private def initValidation : IO Unit := do
   let unresolved : GraphInput := { validExports with
     files := #[{ exportLowered with
       original := { exportLowered.original with
-        exports := exportLowered.original.exports ++ [("missing", "missing")] } }] }
+        exports := exportLowered.original.exports ++ [{ publicName := "missing", localName := "missing" }] } }] }
   let .error exportRefusal := LinkedGraph.init [] entry unresolved |
     throw (IO.userError "accepted an unresolved entry export")
   unless exportRefusal == "unresolved entry exports" do throw (IO.userError exportRefusal)
@@ -201,6 +218,7 @@ def main : IO Unit := do
   providerOrigin "export const field = 1;" false
   retainedProvider
   atomicLayout
+  overlappingFileOrdinals
   initValidation
 
 end

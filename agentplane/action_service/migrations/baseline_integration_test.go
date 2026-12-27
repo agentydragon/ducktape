@@ -86,3 +86,24 @@ func TestRetireThreadResults(t *testing.T) {
 		t.Fatal("expected to retire progress and retain Goose history")
 	}
 }
+
+func TestRetireActionResultJSON(t *testing.T) {
+	db := cloneDatabase(t)
+	migratetest.UpTo(t, db, schema, 34)
+	seed(t, db)
+	postgres.Exec(t, db, `INSERT INTO action_execution(id, request_id, state, created_at, result)
+		SELECT gen_random_uuid(), id, 'succeeded', now(), '{"original":true}' FROM action_request`)
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("retired without a completion record")
+	}
+	postgres.Exec(t, db, `INSERT INTO action_service_background_migration(name,finished_at) VALUES('action_result_json',now())`)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM action_execution WHERE result::text = '{"original":true}'`) != 1 ||
+		postgres.Count(t, db, `SELECT count(*) FROM action_service_background_migration`) != 0 ||
+		postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema()
+			AND table_name='action_execution' AND column_name IN ('result_field','result_proto')`) != 0 {
+		t.Fatal("expected the original JSON without temporary columns or migration progress")
+	}
+}
