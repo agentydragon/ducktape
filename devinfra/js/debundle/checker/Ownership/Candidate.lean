@@ -374,6 +374,55 @@ private def conflictingClaims (settled : SettledChunk) : Array (Array Selector.E
   return (groups.push group).filter fun claims =>
     claims.any fun claim => claim.owner != claims[0]!.owner
 
+/-- Split declarations share a statement span, but each declarator has its own range. -/
+private def captureSpan (context : SourceContext) (unit : Selector.Source.SourceUnitOrdinal) :
+    Option ESTree.Span := do
+  let statement := (← context.index.units[unit.toNat]?).statement.toNat
+  let siblings ← context.unitsByStatement[statement]?
+  let position ← siblings.findIdx? (· == unit)
+  let node ← (← context.index.byStatement[statement]?)[position]?
+  match ESTree.Units.declarators node with
+  | #[declaration] => declaration.span <|> node.span
+  | _ => node.span
+
+/-- Follow template and binding order, not the order of the captured declarations.
+Only resolved columns in a cross-owner group are evidence. Context statements
+and approximate matches never participate. -/
+private def firstConflictingCapture? (settled : SettledChunk)
+    (groups : Array (Array Selector.Export.PlacementClaim)) : Option Json := do
+  guard (!groups.isEmpty)
+  let mut byUnit := ({} : Std.HashMap Nat (Array Selector.Export.PlacementClaim))
+  for group in groups do
+    if let some claim := group[0]? then byUnit := byUnit.insert claim.unit group
+  for (candidate, i) in settled.candidates.entities.zipIdx do
+    let id := candidate.identity
+    unless id.multiStatement do continue
+    let info := settled.infos[i]!
+    for (decision, position) in settled.table.choices[i]!.zipIdx do
+      let .resolved place _ := decision | continue
+      let some claims := byUnit[place.unit.toNat]? | continue
+      let target := info.targets[position]!
+      let span := captureSpan settled.candidates.context place.unit
+      return Json.mkObj <| [
+        ("chunk", .str id.chunk), ("logical_module", .str id.modulePath),
+        ("selector_index", Lean.toJson id.selectorIndex), ("target_position", Lean.toJson position),
+        ("entity", Selector.Export.entityJson target.entity), ("source_unit", Lean.toJson place.unit.toNat),
+        ("owners", Lean.toJson (Selector.Resolution.unique (claims.map (·.owner))))] ++
+        target.targetBinding.toList.map (fun name => ("target_binding", .str name)) ++
+        place.binding.toList.map (fun name => ("binding", .str name)) ++
+        span.toList.map fun s => ("source_span", Json.mkObj [
+          ("start", Lean.toJson s.start), ("end", Lean.toJson s.stop)])
+  none
+
+private def withConflicts (settled : SettledChunk) (refusal : SelectorRefusal) : SelectorRefusal :=
+  let conflicts := conflictingClaims settled
+  let selectorFailure := match firstConflictingCapture? settled conflicts with
+    | none => refusal.selectorFailure
+    | some capture =>
+      let report := refusal.selectorFailure.getD (Json.mkObj [("counts", Json.mkObj []), ("outcomes", .arr #[])])
+      some (report.setObjVal! "first_conflicting_capture" capture)
+  { refusal with conflicts, selectorFailure }
+
 /-- Build selector diagnostics independently from canonical placement. A
 duplicate binding claim is included as an outcome row here; callers
 that need executable placement must use `resolveOutput` or `resolveChunk`,
@@ -534,8 +583,8 @@ existing reason string. -/
 def resolvePrepared (p : Prepared) (extra : ExtraPins := {}) :
     Except SelectorRefusal (Debundle.Checker.Resolved.Placement × Receipt) := do
   let settled ← (settlePrepared p extra).mapError fun reason => { reason }
-  (rejectDuplicateBindingClaims settled).mapError fun refusal => { refusal with conflicts := conflictingClaims settled }
-  let placement ← (exportPlacementWithDiagnostics settled).mapError fun refusal => { refusal with conflicts := conflictingClaims settled }
+  (rejectDuplicateBindingClaims settled).mapError (withConflicts settled)
+  let placement ← (exportPlacementWithDiagnostics settled).mapError (withConflicts settled)
   let ⟨hits, projected⟩ ← (projectSaved settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList settled.sourceChoices.val settled.sourceChoices.property).mapError fun reason => { reason }
   return (Debundle.Checker.Resolved.Placement.fromSelector placement,
