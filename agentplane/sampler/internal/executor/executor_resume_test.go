@@ -26,7 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestExecutorContinuesAfterSameSandboxResumes(t *testing.T) {
+func TestExecutorContinuesAfterSameEnvironmentResumes(t *testing.T) {
 	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleAnthropicMessages} {
 		for _, retained := range []bool{false, true} {
 			name := string(api) + "/first-open"
@@ -141,7 +141,7 @@ func TestExecutorContinuesAfterSameSandboxResumes(t *testing.T) {
 	}
 }
 
-func TestExecutorDoesNotRebindWithoutMatchingSandboxEvidence(t *testing.T) {
+func TestExecutorDoesNotRebindWithoutMatchingEnvironmentEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -566,7 +566,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	}
 	var initRequest struct {
 		Scope struct {
-			SandboxUID             string `json:"sandbox_uid"`
+			EnvironmentUID         string `json:"sandbox_uid"`
 			ExpectedIncarnationUID string `json:"expected_incarnation_uid"`
 		} `json:"execution_scope"`
 		RebindFrom string `json:"incarnation_rebind_from"`
@@ -578,7 +578,7 @@ func TestExecCommandExpectedIncarnationCrashBeforeRebindKeepsOldBinding(t *testi
 	if err := json.Unmarshal(resultWire, &initResult); err != nil {
 		t.Fatal(err)
 	}
-	if initRequest.Scope.SandboxUID != "sandbox-uid" || initRequest.Scope.ExpectedIncarnationUID != "candidate" || initRequest.RebindFrom != "original" || initResult["execution_session_id"] != "candidate-session" {
+	if initRequest.Scope.EnvironmentUID != "sandbox-uid" || initRequest.Scope.ExpectedIncarnationUID != "candidate" || initRequest.RebindFrom != "original" || initResult["execution_session_id"] != "candidate-session" {
 		t.Fatalf("completed empty OpenSession intent lacks candidate identity/outcome: request=%+v result=%+v", initRequest, initResult)
 	}
 
@@ -700,9 +700,9 @@ func resumedStoreWithRetainedSession(t *testing.T) (*sessionstore.Store, session
 	return store, owner, request
 }
 
-func changedIncarnationStatus(t *testing.T, sandboxUID, incarnationUID string) *status.Status {
+func changedIncarnationStatus(t *testing.T, environmentUID, incarnationUID string) *status.Status {
 	t.Helper()
-	st, err := status.New(codes.FailedPrecondition, "Sandbox incarnation changed").WithDetails(&executorpb.SandboxIncarnationChanged{SandboxUid: sandboxUID, IncarnationUid: incarnationUID})
+	st, err := status.New(codes.FailedPrecondition, "Sandbox incarnation changed").WithDetails(&executorpb.SandboxIncarnationChanged{SandboxUid: environmentUID, IncarnationUid: incarnationUID})
 	if err != nil {
 		t.Fatal(err)
 	}

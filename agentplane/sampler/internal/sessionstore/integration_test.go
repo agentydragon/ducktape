@@ -217,9 +217,9 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 		if !strings.Contains(prompt, "Your Session ID is: "+sessionID) {
 			t.Fatalf("stored prompt lacks Session ID %q: %q", sessionID, prompt)
 		}
-		for _, sandboxIdentity := range []string{request.Executor.Target.Namespace, request.Executor.Target.Name, request.Executor.Target.Uid} {
-			if strings.Contains(prompt, sandboxIdentity) {
-				t.Fatalf("stored prompt contains Sandbox identity %q: %q", sandboxIdentity, prompt)
+		for _, environmentIdentity := range []string{request.Executor.Target.Namespace, request.Executor.Target.Name, request.Executor.Target.Uid} {
+			if strings.Contains(prompt, environmentIdentity) {
+				t.Fatalf("stored prompt contains Sandbox identity %q: %q", environmentIdentity, prompt)
 			}
 		}
 	}
@@ -3205,11 +3205,11 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	}
 	owner := claim(t, store, session)
 	defer func() { _ = store.Release(t.Context(), owner) }()
-	sandboxUID := request.GetExecutor().GetTarget().GetUid()
+	environmentUID := request.GetExecutor().GetTarget().GetUid()
 	if err := store.BindInitialExecutorSession(t.Context(), owner, "other-sandbox", "verified-incarnation", "native-session", nil); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("foreign Sandbox binding=%v", err)
 	}
-	if err := store.BindInitialExecutorSession(t.Context(), owner, sandboxUID, "verified-incarnation", "native-session", nil); err != nil {
+	if err := store.BindInitialExecutorSession(t.Context(), owner, environmentUID, "verified-incarnation", "native-session", nil); err != nil {
 		t.Fatal(err)
 	}
 	retained, err := store.GetSession(t.Context(), session.ID, "fixture-owner-uid")
@@ -3236,7 +3236,7 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 			t.Fatalf("duplicate rewrote binding: %v", err)
 		}
 	}
-	if err := store.BindInitialExecutorSession(t.Context(), owner, sandboxUID, "other-incarnation", "other-native", nil); !errors.Is(err, protocol.ErrPrecondition) {
+	if err := store.BindInitialExecutorSession(t.Context(), owner, environmentUID, "other-incarnation", "other-native", nil); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("initial binding replaced established fence: %v", err)
 	}
 }

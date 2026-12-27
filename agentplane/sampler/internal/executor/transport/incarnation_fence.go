@@ -83,7 +83,7 @@ func (e *Transport) setScope(scope *executorpb.ExecutionScope) {
 
 // incarnationFenceError accepts only authenticated SandboxIncarnationChanged details.
 func (e *Transport) incarnationFenceError(err error, scope *executorpb.ExecutionScope, method Method, intentID, processID, executionSessionID string, afterSequence *uint64, output *outputbuffer.Buffer, remoteOutcome Outcome) *Failure {
-	changed, ok := sandboxIncarnationChanged(err, scope)
+	changed, ok := environmentIncarnationChanged(err, scope)
 	if !ok {
 		return nil
 	}
@@ -112,7 +112,7 @@ func (e *Transport) stopCurrentSessionStream(ctx context.Context) error {
 	return nil
 }
 
-func sandboxIncarnationChanged(err error, scope *executorpb.ExecutionScope) (*executorpb.SandboxIncarnationChanged, bool) {
+func environmentIncarnationChanged(err error, scope *executorpb.ExecutionScope) (*executorpb.SandboxIncarnationChanged, bool) {
 	if err == nil || scope == nil || scope.GetDestination() == nil || scope.GetDestination().GetTarget().GetUid() == "" || scope.GetExpectedIncarnationUid() == "" {
 		return nil, false
 	}

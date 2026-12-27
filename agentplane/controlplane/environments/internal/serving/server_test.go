@@ -453,7 +453,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
 	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
-		ObjectMeta: workload.Sandbox,
+		ObjectMeta: workload.Environment,
 		Spec: sandboxapi.SandboxSpec{
 			Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
 		},
@@ -568,7 +568,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 	client := environmentpb.NewEnvironmentServiceClient(connection)
 	target := &identitypb.EnvironmentTarget{
-		Namespace: servingTestNamespace, Name: workload.Sandbox.Name, Uid: string(workload.Sandbox.UID),
+		Namespace: servingTestNamespace, Name: workload.Environment.Name, Uid: string(workload.Environment.UID),
 	}
 	call := func() error {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

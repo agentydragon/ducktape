@@ -51,8 +51,8 @@ func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (strin
 
 // BindInitialExecutorSession atomically stores the verified first-open incarnation and native
 // session. Older configuration rows already carry an incarnation and continue using that fence.
-func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, sandboxUID, incarnationUID, sessionID string, shell *string) error {
-	if sandboxUID == "" || incarnationUID == "" || sessionID == "" {
+func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, environmentUID, incarnationUID, sessionID string, shell *string) error {
+	if environmentUID == "" || incarnationUID == "" || sessionID == "" {
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.bind_initial_executor_session", func(ctx context.Context, tx *sql.Tx) error {
@@ -68,7 +68,7 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, san
 		if err := proto.Unmarshal(session.Configuration, configuration); err != nil {
 			return err
 		}
-		if configuration.GetExecutor().GetTarget().GetUid() != sandboxUID ||
+		if configuration.GetExecutor().GetTarget().GetUid() != environmentUID ||
 			configuration.GetExpectedIncarnationUid() != "" && configuration.GetExpectedIncarnationUid() != incarnationUID ||
 			retained.Valid && retained.String != sessionID {
 			return protocol.ErrPrecondition

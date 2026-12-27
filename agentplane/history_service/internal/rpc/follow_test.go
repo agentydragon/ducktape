@@ -475,7 +475,7 @@ func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, st
 	t.Cleanup(cleanup)
 	select {
 	case admitted := <-service.captured:
-		return admitted, storage.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}, storage.Environment{Name: workload.Sandbox.Name, UID: string(workload.Sandbox.UID)}
+		return admitted, storage.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}, storage.Environment{Name: workload.Environment.Name, UID: string(workload.Environment.UID)}
 	case <-time.After(5 * time.Second):
 		cleanup()
 		t.Fatal("shared auth middleware did not admit the direct fixture call")
@@ -506,9 +506,9 @@ func (s *leaseBlockedFollowStream) releaseWrite() { s.releaseOnce.Do(func() { cl
 
 func TestFollowSessionDoesNotReconnectAfterAWriteIsCanceledByItsLease(t *testing.T) {
 	server := newServer(t, 2*time.Second)
-	ctx, identity, sandbox := directAdmissionContext(t)
+	ctx, identity, environment := directAdmissionContext(t)
 	sessionID := uuid.New()
-	if _, err := server.history.BindIdentityWriter(t.Context(), sessionID, storage.IdentityWriter{Identity: identity}, sandbox, &identity); err != nil {
+	if _, err := server.history.BindIdentityWriter(t.Context(), sessionID, storage.IdentityWriter{Identity: identity}, environment, &identity); err != nil {
 		t.Fatal(err)
 	}
 	stream := &leaseBlockedFollowStream{

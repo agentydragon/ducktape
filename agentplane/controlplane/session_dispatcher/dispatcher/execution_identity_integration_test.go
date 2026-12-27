@@ -187,7 +187,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
-	ownerEnvironment := EnvironmentSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 
 	queueStore, client := serveIdentitySVIDs(t, policy, inventory)
@@ -225,7 +225,7 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 
 	// Another Identity's Session and a Session a privileged component created for another Identity.
-	otherEnvironment := EnvironmentSnapshot{Name: other.Sandbox.Name, Namespace: other.Sandbox.Namespace, UID: string(other.Sandbox.UID)}
+	otherEnvironment := EnvironmentSnapshot{Name: other.Environment.Name, Namespace: other.Environment.Namespace, UID: string(other.Environment.UID)}
 	otherSession, otherSpec := uuid.NewString(), &sessionpb.SessionSpec{}
 	if _, err := createSessionForCaller(queueStore, ctx, otherSession, otherEnvironment.Name, otherEnvironment.UID,
 		otherSpec, nil,
@@ -290,7 +290,7 @@ func TestAnIdentityRunEnvironmentNeedsNoManagedServiceAccount(t *testing.T) {
 	policy := policyservice.New(t, policyNamespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "identity-run")
 	named := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	environment := EnvironmentSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	environment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
 	queueStore, client := serveIdentitySVIDs(t, policy, &authorityInventory{snapshot: environment, identity: named})
 	ownerClient := client(owner.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)

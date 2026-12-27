@@ -113,7 +113,7 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	const lossReason = "execution backend lost\nexecution backend exited: code=137"
 	backendLoss := errors.Join(service.ErrFencedBackendLoss, errors.New(lossReason))
 	config := service.Config{
-		Namespace: "test-namespace", SandboxName: "test-sandbox", SandboxUID: "test-sandbox-uid",
+		Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
 	handle := newExecutionServiceHandle(config, func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error {

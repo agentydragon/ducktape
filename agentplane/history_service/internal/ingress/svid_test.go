@@ -165,7 +165,7 @@ func readsAs(t *testing.T, history *storage.Store, identity auth.Identity, sessi
 	return slices.ContainsFunc(sessions, func(session storage.RecordedSession) bool { return session.SessionID == sessionID })
 }
 
-func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
+func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsEnvironment(t *testing.T) {
 	namespace := "history-identity-" + uuid.NewString()
 	policy := defaultPolicyOf(t)
 	first := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-first-sandbox")

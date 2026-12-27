@@ -20,7 +20,7 @@ const testNamespace = "test-requests"
 var stored = memoryrecords.New()
 
 // The owner is data to the requester: no Sandbox exists here.
-func owner(name string, uid types.UID) Owner { return ForSandbox(testNamespace, name, uid) }
+func owner(name string, uid types.UID) Owner { return ForEnvironment(testNamespace, name, uid) }
 
 func newRequester() Requester { return ForRecords(stored) }
 

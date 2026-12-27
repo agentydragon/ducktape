@@ -234,7 +234,7 @@ func startProductionRuntime(t *testing.T, f *sandboxFixture, g *Server) (runtime
 	backend := &statusOnlyRuntime{}
 	changes := make(chan struct{})
 	runtimeServer := runtimecontrol.New(runtimecontrol.Config{
-		SandboxUID: destination.identity.Uid, BootID: "shared-runtime-boot", ListenAddress: "127.0.0.1:0",
+		EnvironmentUID: destination.identity.Uid, BootID: "shared-runtime-boot", ListenAddress: "127.0.0.1:0",
 		Security: opened, IsClosing: func() bool { return false }, AdoptIncarnation: func(context.Context, string) error { return nil },
 		Facts: func() (*environmentruntimestatepb.EnvironmentRuntimeFacts, error) {
 			return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil

@@ -37,7 +37,7 @@ import (
 
 func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 	config := Config{
-		Namespace: "test-namespace", SandboxName: "test-sandbox", SandboxUID: "test-sandbox-uid",
+		Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		Binary: "/bin/codex", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
@@ -48,7 +48,7 @@ func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 
 func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWindows(t *testing.T) {
 	config := Config{
-		Namespace: "test-namespace", SandboxName: "test-sandbox", SandboxUID: "test-sandbox-uid",
+		Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 	}
@@ -94,7 +94,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 			endpoint := testExecutorEndpoint(t, readyShim(t))
 			stateDir := t.TempDir()
 			config := Config{
-				Namespace: "test-namespace", SandboxName: "test-sandbox", SandboxUID: "test-sandbox-uid",
+				Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 				IncarnationUID: "test-incarnation", StateDir: stateDir,
 				ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"), ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
 			}
@@ -149,7 +149,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
 	endpoint := testExecutorEndpoint(t, readyShim(t))
 	config := Config{
-		Namespace: "test-namespace", SandboxName: "test-sandbox", SandboxUID: "test-sandbox-uid",
+		Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: t.TempDir(),
 		ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"),
 	}
@@ -527,11 +527,11 @@ func stalledProbe() (http.Handler, <-chan struct{}) {
 }
 
 func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
-	config := Config{Namespace: "test-namespace", SandboxName: "test-sandbox", SandboxUID: "test-sandbox-uid", IncarnationUID: "test-incarnation"}
+	config := Config{Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid", IncarnationUID: "test-incarnation"}
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: config.Namespace, Name: config.SandboxName},
-			Target: &identitypb.EnvironmentTarget{Namespace: config.Namespace, Name: config.SandboxName, Uid: config.SandboxUID},
+			Owner:  &identitypb.ServiceAccount{Namespace: config.Namespace, Name: config.EnvironmentName},
+			Target: &identitypb.EnvironmentTarget{Namespace: config.Namespace, Name: config.EnvironmentName, Uid: config.EnvironmentUID},
 		}, ExpectedIncarnationUid: config.IncarnationUID, SessionId: "test-session",
 	}
 	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {

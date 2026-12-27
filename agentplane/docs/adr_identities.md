@@ -79,7 +79,7 @@ Settled 2026-11-11. No environment operation creates or deletes an Identity:
 3. `CreateEnvironment` naming the Identity, or bind an existing stopped environment to it.
    `CreateEnvironment` takes no PolicySets.
 
-The app's launch form and `LaunchSandbox` may run the three as one action for the caller; they stay
+The app's launch form and the `launch_sandbox` Action may run the three as one action for the caller; they stay
 separate operations underneath. A launch that fails after step 1 leaves the Identity and its
 grants, which the app's unreferenced filter shows. On environment delete, the app offers to delete
 the Identity too when nothing else names it; PolicyService's claims make the refusal authoritative.

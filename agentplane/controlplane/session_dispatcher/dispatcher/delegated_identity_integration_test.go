@@ -47,7 +47,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "delegated-identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
-	ownerEnvironment := EnvironmentSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
 	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	sessionRules := sessionaccess.NewIndex()
 	sessionRules.PutIdentity(other.Identity)
@@ -116,7 +116,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	owned := seed(ownerEnvironment, store.SessionExecution{Identity: ownerIdentity},
 		store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}})
-	otherEnvironment := EnvironmentSnapshot{Name: other.Sandbox.Name, Namespace: other.Sandbox.Namespace, UID: string(other.Sandbox.UID)}
+	otherEnvironment := EnvironmentSnapshot{Name: other.Environment.Name, Namespace: other.Environment.Namespace, UID: string(other.Environment.UID)}
 	otherSession := seed(otherEnvironment, store.SessionExecution{Identity: otherIdentity},
 		store.IdentityCaller{Identity: otherIdentity, Proof: store.IdentitySVID{}})
 	platformSession := seed(ownerEnvironment, store.SessionExecution{Identity: otherIdentity}, testStoreCaller())

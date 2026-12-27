@@ -38,7 +38,7 @@ type ConnectProcedure struct {
 	OperatorOnly bool
 }
 
-type SandboxInventory interface {
+type EnvironmentInventory interface {
 	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
 }
 
@@ -48,21 +48,21 @@ type Federator interface {
 
 // Dependencies are the runtime interfaces for the raw facades and console stream.
 type Dependencies struct {
-	Auth             *auth.Auth
-	SandboxNamespace string
-	Sandboxes        SandboxInventory
-	Federator        Federator
-	DispatcherHTTP   Upstream
-	EnvironmentHTTP  Upstream
-	PolicyHTTP       Upstream
-	EgressHTTP       Upstream
-	ActionHTTP       Upstream
-	ConnectionHTTP   Upstream
-	ThreadsHTTP      Upstream
-	HistoryHTTP      Upstream
-	SamplerHTTP      Upstream
-	Console          *sandboxes.ConsoleConnector
-	Logger           *slog.Logger
+	Auth                 *auth.Auth
+	EnvironmentNamespace string
+	Environments         EnvironmentInventory
+	Federator            Federator
+	DispatcherHTTP       Upstream
+	EnvironmentHTTP      Upstream
+	PolicyHTTP           Upstream
+	EgressHTTP           Upstream
+	ActionHTTP           Upstream
+	ConnectionHTTP       Upstream
+	ThreadsHTTP          Upstream
+	HistoryHTTP          Upstream
+	SamplerHTTP          Upstream
+	Console              *sandboxes.ConsoleConnector
+	Logger               *slog.Logger
 }
 
 // RegisterRoutes installs raw upstream facades and the console stream through the caller boundary.
@@ -245,7 +245,7 @@ func writeUpstreamOpenError(w http.ResponseWriter, request *http.Request, err er
 }
 
 func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) {
-	if r.deps.Sandboxes == nil || r.deps.Console == nil {
+	if r.deps.Environments == nil || r.deps.Console == nil {
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Sandbox console is unavailable")
 		return
 	}
@@ -260,17 +260,17 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 		return
 	}
 	defer cancel()
-	sandbox, err := r.deps.Sandboxes.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
+	environment, err := r.deps.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
 	if err != nil {
-		sandboxHTTPErrorToRaw(w, err)
+		environmentHTTPErrorToRaw(w, err)
 		return
 	}
-	if sandbox.GetUid() != uid || sandbox.GetName() == "" {
+	if environment.GetUid() != uid || environment.GetName() == "" {
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment identity is incomplete or mismatched")
 		return
 	}
 	startSSE(w)
-	console, err := r.deps.Console.Open(ctx, &identitypb.EnvironmentTarget{Namespace: r.deps.SandboxNamespace, Name: sandbox.GetName(), Uid: uid})
+	console, err := r.deps.Console.Open(ctx, &identitypb.EnvironmentTarget{Namespace: r.deps.EnvironmentNamespace, Name: environment.GetName(), Uid: uid})
 	if err != nil {
 		r.consoleError(w, ctx, "Sandbox console stream failed", err)
 		return
@@ -309,7 +309,7 @@ func (r *streamingRoutes) relayConsole(w http.ResponseWriter, ctx context.Contex
 	}
 }
 
-func sandboxHTTPErrorToRaw(w http.ResponseWriter, err error) {
+func environmentHTTPErrorToRaw(w http.ResponseWriter, err error) {
 	switch {
 	case status.Code(err) == codes.NotFound:
 		httpresponse.WriteDetailError(w, http.StatusNotFound, err.Error())

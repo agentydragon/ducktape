@@ -53,8 +53,8 @@ const (
 )
 
 type acceptanceWorkloadSet struct {
-	sandbox *workloadauthtesting.Workload
-	other   *workloadauthtesting.Workload
+	environment *workloadauthtesting.Workload
+	other       *workloadauthtesting.Workload
 }
 
 var acceptanceWorkloads *acceptanceWorkloadSet
@@ -108,8 +108,8 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 		result := newIdentityWorkload(t, name)
 		return &result
 	}
-	acceptanceWorkloads = &acceptanceWorkloadSet{sandbox: create(sandboxName), other: create(otherName)}
-	sandboxUID = string(acceptanceWorkloads.sandbox.Sandbox.UID)
+	acceptanceWorkloads = &acceptanceWorkloadSet{environment: create(sandboxName), other: create(otherName)}
+	environmentUID = string(acceptanceWorkloads.environment.Environment.UID)
 	t.Cleanup(func() { acceptanceWorkloads = nil })
 	return acceptanceWorkloads
 }
@@ -159,7 +159,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	calls := grpcmethods.Connections{"": anonymous}
 	healthConnection := anonymous
 	if ca != nil {
-		healthConnection = ca.Connect(t, address, workloads.sandbox.URI, peertls.GitHubObserverURI)
+		healthConnection = ca.Connect(t, address, workloads.environment.URI, peertls.GitHubObserverURI)
 		calls["actions"] = ca.Connect(t, address, peertls.ActionsURI, peertls.GitHubObserverURI)
 		calls[sandboxName] = healthConnection
 		calls[otherName] = ca.Connect(t, address, workloads.other.URI, peertls.GitHubObserverURI)

@@ -291,7 +291,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		return nil, err
 	}
 	r.control = control.New(control.Config{
-		SandboxUID: config.Launch.GetSandbox().GetUid(), BootID: r.bootID,
+		EnvironmentUID: config.Launch.GetSandbox().GetUid(), BootID: r.bootID,
 		ListenAddress: config.Control.GetListenAddress(), Security: security,
 		IsClosing: r.isClosing, AdoptIncarnation: r.adoptIncarnation,
 		Facts: r.facts, Changes: r.changesSince,

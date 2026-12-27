@@ -19,7 +19,7 @@ const (
 
 type NoArgs struct{}
 
-type SandboxRef struct {
+type EnvironmentRef struct {
 	Name string    `json:"name,omitempty" jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
 	UID  types.UID `json:"uid" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
 }
@@ -44,7 +44,7 @@ type SessionSpec struct {
 
 type Inputs struct {
 	ListLaunchPresets catalog.Input[NoArgs]
-	LaunchSandbox     catalog.Input[LaunchArgs]
+	LaunchEnvironment catalog.Input[LaunchArgs]
 }
 
 // patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
@@ -54,7 +54,7 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.ListLaunchPresets, err = catalog.NewServiceInput[NoArgs](patternBudget, ActionListLaunchPresets, fmt.Sprintf("The reviewed launch presets, each as the %s and %s fields it stands for. Copy them into those Actions' arguments, adding your own name, launcher_grants, target and session_id: a preset is not an argument of either, so what you launch is what you name.", ActionLaunchSandbox, "sessions/create"), "List launch presets", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	inputs.LaunchSandbox, err = launchInput(patternBudget)
+	inputs.LaunchEnvironment, err = launchInput(patternBudget)
 	if err != nil {
 		return Inputs{}, fmt.Errorf("%s input: %w", ActionLaunchSandbox, err)
 	}
@@ -93,6 +93,6 @@ func configureLauncherGrants(schema *jsonschema.Schema) error {
 func (inputs Inputs) Actions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
 		inputs.ListLaunchPresets.Name(): inputs.ListLaunchPresets.Definition(),
-		inputs.LaunchSandbox.Name():     inputs.LaunchSandbox.Definition(),
+		inputs.LaunchEnvironment.Name(): inputs.LaunchEnvironment.Definition(),
 	}
 }

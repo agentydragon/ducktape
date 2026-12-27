@@ -34,15 +34,15 @@ func TestCreateSessionTargetWireCompatibility(t *testing.T) {
 }
 
 func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
-	sandboxPresets := map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}}
+	environmentPresets := map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}}
 	threadPresets := map[string]*publicconfig.ThreadPreset{
 		"default": {
 			Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("model-a"), Cwd: proto.String("/state/workspaces/{session_id}"),
 			ReasoningEffort: proto.String("high"), Instructions: proto.String("from preset"), SetupScript: proto.String("setup"),
 		},
 	}
-	sandbox := &environmentpb.EnvironmentDescriptor{Name: "sandbox", Uid: "sandbox-uid", Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
-	defaults, setup, err := sessionDefaults(sandboxPresets, threadPresets, sandbox, false, nil)
+	environment := &environmentpb.EnvironmentDescriptor{Name: "sandbox", Uid: "sandbox-uid", Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
+	defaults, setup, err := sessionDefaults(environmentPresets, threadPresets, environment, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,15 +73,15 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 	if merged.GetModel() != "" || merged.GetInstructions() != "request" || merged.GetCwd() != "/state/workspaces/b351b316-fdc4-4f50-a642-758992ae3323" {
 		t.Fatalf("request did not overlay defaults: %v", merged)
 	}
-	if _, setup, err = sessionDefaults(sandboxPresets, threadPresets, sandbox, true, nil); err != nil || setup != nil {
+	if _, setup, err = sessionDefaults(environmentPresets, threadPresets, environment, true, nil); err != nil || setup != nil {
 		t.Fatalf("explicit null setup_script should clear preset value; setup=%v err=%v", setup, err)
 	}
 	requested := "alternate"
-	if _, setup, err = sessionDefaults(sandboxPresets, threadPresets, sandbox, true, &requested); err != nil || setup == nil || *setup != requested {
+	if _, setup, err = sessionDefaults(environmentPresets, threadPresets, environment, true, &requested); err != nil || setup == nil || *setup != requested {
 		t.Fatalf("explicit setup_script should replace preset value; setup=%v err=%v", setup, err)
 	}
 	missingPreset := &environmentpb.EnvironmentDescriptor{Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("missing")}}
-	if _, _, err = sessionDefaults(sandboxPresets, threadPresets, missingPreset, false, nil); err == nil {
+	if _, _, err = sessionDefaults(environmentPresets, threadPresets, missingPreset, false, nil); err == nil {
 		t.Fatal("unknown Sandbox preset was accepted")
 	}
 }
@@ -119,15 +119,15 @@ func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
 	}
 }
 
-func TestCentralSamplerPresetUsesExactSandboxAsExecutor(t *testing.T) {
-	sandbox := &environmentpb.EnvironmentDescriptor{
+func TestCentralSamplerPresetUsesExactEnvironmentAsExecutor(t *testing.T) {
+	environment := &environmentpb.EnvironmentDescriptor{
 		Name: "sandbox", Uid: "current-uid",
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
 	}
 	defaults, _, err := sessionDefaults(
 		map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("central")}},
 		map[string]*publicconfig.ThreadPreset{"central": {Harness: sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.Enum()}},
-		sandbox, false, nil,
+		environment, false, nil,
 	)
 	if err != nil {
 		t.Fatal(err)
