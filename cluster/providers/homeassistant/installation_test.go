@@ -137,6 +137,12 @@ func TestInstallation(t *testing.T) {
 	if err := c.Create(t.Context(), provider); err != nil {
 		t.Fatal(err)
 	}
+	if err := c.Create(t.Context(), &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "reader-login", Namespace: ns},
+		StringData: map[string]string{"password": "reader-test-password"},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	const tokenKind = "LongLivedAccessToken"
 	for _, fields := range []object{
 		{"clientName": "missing", "secretName": "missing"},
@@ -147,9 +153,13 @@ func TestInstallation(t *testing.T) {
 	}
 	reconcile := func(t *testing.T, policies ...any) []*unstructured.Unstructured {
 		t.Helper()
+		fields := object{"username": "reader"}
+		if len(policies) == 0 {
+			fields["passwordSecretRef"] = object{"name": "reader-login", "key": "password"}
+		}
 		resources := []*unstructured.Unstructured{
 			crdtest.Resource(apiVersion, "Installation", "ha", object{"ownerDisplayName": "Manager", "timeZone": "America/Los_Angeles"}),
-			crdtest.Resource(apiVersion, "User", "reader", object{"username": "reader"}),
+			crdtest.Resource(apiVersion, "User", "reader", fields),
 			crdtest.Resource(apiVersion, tokenKind, "owner-test", object{"clientName": "owner-test", "secretName": "owner-token", "owner": true}),
 			crdtest.Resource(apiVersion, tokenKind, "reader-test", object{"clientName": "reader-test", "secretName": "reader-token", "userRef": object{"name": "reader"}}),
 		}
@@ -226,13 +236,40 @@ func TestInstallation(t *testing.T) {
 	}) {
 		return
 	}
-	t.Run("Adopt", func(t *testing.T) {
+	if !t.Run("Adopt", func(t *testing.T) {
 		resources := reconcile(t, "Observe")
 		if readyID(t, c, resources[0]) != owner || readyID(t, c, resources[1]) != reader {
 			t.Error("account IDs changed")
 		}
 		if got := tokenVersions(t, c); got != versions {
 			t.Errorf("token Secret versions changed from %v to %v", versions, got)
+		}
+		for i := len(resources) - 1; i >= 0; i-- {
+			remove(t, resources[i])
+		}
+	}) {
+		return
+	}
+	t.Run("ManageExistingLogin", func(t *testing.T) {
+		// Simulate adopting a reader whose old password is unknown. Force a fresh
+		// token login to prove User applied the new password to the same account.
+		var login corev1.Secret
+		if err := c.Get(t.Context(), client.ObjectKey{Namespace: ns, Name: "reader-login"}, &login); err != nil {
+			t.Fatal(err)
+		}
+		login.Data["password"] = []byte("replacement-test-password")
+		if err := c.Update(t.Context(), &login); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Delete(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "reader-token"}}); err != nil {
+			t.Fatal(err)
+		}
+		resources := reconcile(t)
+		if readyID(t, c, resources[1]) != reader || readyID(t, c, resources[3]) != reader {
+			t.Fatal("managed adoption replaced the reader")
+		}
+		if got := tokenVersions(t, c); got[0] != versions[0] || got[1] == versions[1] {
+			t.Fatal("expected only the reader token to rotate on repair")
 		}
 	})
 }

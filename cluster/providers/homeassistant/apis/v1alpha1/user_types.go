@@ -9,14 +9,19 @@ import (
 )
 
 // UserParameters identifies a dedicated local-only, read-only service login.
-// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="username is immutable"
+// +kubebuilder:validation:XValidation:rule="self.username == oldSelf.username",message="username is immutable"
 type UserParameters struct {
 	// +kubebuilder:validation:MinLength=1
 	Username string `json:"username"`
+	// PasswordSecretRef selects the login password in this namespace.
+	// Omit to leave an existing password unmanaged. Required to create a login or mint a token.
+	PasswordSecretRef *xpv2.LocalSecretKeySelector `json:"passwordSecretRef,omitempty"`
 }
 
 type UserObservation struct {
 	UserID string `json:"userID,omitempty"`
+	// AppliedPasswordVersion identifies the last applied Secret name, key and resource version.
+	AppliedPasswordVersion string `json:"appliedPasswordVersion,omitempty"`
 }
 
 // A UserSpec defines the desired state of a User.

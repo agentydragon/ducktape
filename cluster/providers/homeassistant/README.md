@@ -31,9 +31,19 @@ configuration and stops on a conflict.
 
 The controller checks the token holder ID and client name before adoption. A
 missing or rejected token triggers replacement for that client only. A network
-error or valid token with a different identity blocks replacement. To mint as a
-reader, the controller sets a random password for one login and discards it. This
-requires Update permission on the referenced User. Healthy tokens require no reset.
+error or valid token with a different identity blocks replacement.
+
+For a managed reader, set `User.spec.forProvider.passwordSecretRef` to
+`{name: reader-login, key: password}` in the same namespace. Use a dedicated,
+stable Secret. Omit the reference to observe an existing login without
+managing its password. Creating a login or minting a reader token requires it.
+
+With Update enabled, the User controller sets the password on adoption and
+when the referenced Secret version changes. HA does not expose passwords,
+so status records only the applied Secret name, key and resource version.
+To correct an out-of-band password change, update the Secret. Token repair
+waits for the User to apply that version, signs in as the reader and checks
+its identity before revoking a stale token. It never changes the password.
 
 ## WebSocket compatibility
 

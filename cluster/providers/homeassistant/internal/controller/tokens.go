@@ -2,11 +2,9 @@ package controller
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
@@ -64,6 +62,9 @@ func (e *tokenClient) Observe(ctx context.Context, cr *v1alpha1.LongLivedAccessT
 		if !user.DeletionTimestamp.IsZero() || !reflect.DeepEqual(user.Spec.ProviderConfigReference, cr.Spec.ProviderConfigReference) {
 			return obs, errors.New("expected a live User with the same provider config")
 		}
+		if ref := user.Spec.ForProvider.PasswordSecretRef; ref != nil && ref.Name == p.SecretName {
+			return obs, errors.New("token destination conflicts with reader password Secret")
+		}
 		reader, err = e.reader(ctx, &user)
 		if err != nil {
 			return obs, err
@@ -102,12 +103,21 @@ func (e *tokenClient) Observe(ctx context.Context, cr *v1alpha1.LongLivedAccessT
 		return obs, fmt.Errorf("token Secret %s is immutable", secret.Name)
 	}
 	e.apply = func(ctx context.Context) error {
-		// Minting as a reader requires a temporary password. Respect the User's own policy too.
-		policies := user.Spec.ManagementPolicies
-		if p.UserRef != nil && (user.Annotations["crossplane.io/paused"] == "true" || (!slices.Contains(policies, xpv2.ManagementActionAll) && !slices.Contains(policies, xpv2.ManagementActionUpdate))) {
-			return errors.New("minting requires Update permission on the read-only User")
+		if p.UserRef == nil {
+			return e.mint(ctx, p, secret, reader, "")
 		}
-		return e.mint(ctx, p, secret, reader)
+
+		if user.Annotations["crossplane.io/paused"] == "true" {
+			return errors.New("referenced User is paused")
+		}
+		password, err := e.readerPassword(ctx, &user)
+		if err != nil {
+			return err
+		}
+		if user.Status.AtProvider.AppliedPasswordVersion != password.version {
+			return errors.New("waiting for User to apply its password Secret")
+		}
+		return e.mint(ctx, p, secret, reader, password.value)
 	}
 	obs.ResourceExists = secret.ResourceVersion != ""
 	return obs, nil
@@ -153,13 +163,9 @@ func (e *external) validToken(ctx context.Context, token, id, clientName string)
 	return false, errors.New("valid token does not match the managed HA client name")
 }
 
-func (e *external) mint(ctx context.Context, t v1alpha1.LongLivedAccessTokenParameters, secret *corev1.Secret, reader account) error {
+func (e *external) mint(ctx context.Context, t v1alpha1.LongLivedAccessTokenParameters, secret *corev1.Secret, reader account, password string) error {
 	holder := &e.owner
 	if t.UserRef != nil {
-		password := rand.Text()
-		if err := e.owner.command(ctx, haws.ChangePassword{UserID: reader.ID, Password: password}, nil); err != nil {
-			return err
-		}
 		holder = &session{base: e.owner.base, clientID: e.owner.clientID}
 		if err := holder.login(ctx, reader.Username, password); err != nil {
 			return err
