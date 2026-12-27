@@ -1080,6 +1080,11 @@ eslint_test(
 )
 
 exports_files(
+    ["launcher.sh.in"],
+    visibility = ["//devinfra/js/debundle:__pkg__"],
+)
+
+exports_files(
     ["fixtures/loaders_memo/entry.mjs"],
     visibility = ["//devinfra/js/debundle/model:__pkg__"],
 )

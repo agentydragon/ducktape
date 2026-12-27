@@ -1,13 +1,37 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
-load(":inputs_test.bzl", "module_excludes_inputs_test", "module_inputs_test")
+load("//third_party/rules_lean:module_inputs_test.bzl", "module_inputs_test")
+
+package(default_testonly = True)
+
+lean_library(
+    name = "seed",
+    srcs = ["Seed.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "step",
+    srcs = ["Step.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "transform",
+    srcs = ["Transform.lean"],
+    module_system = True,
+    deps = [
+        ":seed",
+        ":step",
+    ],
+)
 
 lean_library(
     name = "evaluate",
     srcs = ["Evaluate.lean"],
-    meta_deps = ["//devinfra/js/debundle/split_plan:plan"],
+    meta_deps = [":transform"],
     module_system = True,
-    public_meta_deps = ["//devinfra/js/debundle/split_plan:bundle"],
+    public_meta_deps = [":seed"],
 )
 
 lean_library(
@@ -27,6 +51,12 @@ build_test(
 
 module_inputs_test(
     name = "ordinary_import_inputs_test",
+    # Only the public meta import passes IR on to an ordinary importer.
+    expected_extra_inputs = [
+        "Seed.ir",
+        "Seed.ir.sig",
+    ],
+    included = ["Evaluate.olean"],
     target_under_test = ":import_evaluate",
 )
 
@@ -34,8 +64,8 @@ lean_library(
     name = "private_import",
     srcs = ["PrivateImport.lean"],
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/split_plan:plan"],
-    deps = ["//devinfra/js/debundle/split_plan:bundle"],
+    private_deps = [":transform"],
+    deps = [":seed"],
 )
 
 lean_library(
@@ -45,15 +75,15 @@ lean_library(
     deps = [":private_import"],
 )
 
-module_excludes_inputs_test(
+module_inputs_test(
     name = "private_import_inputs_test",
     excluded = [
-        "Plan.olean",
-        "ModuleOrder.olean",
+        "Transform.olean",
+        "Step.olean",
     ],
     included = [
         "PrivateImport.olean",
-        "Bundle.olean",
+        "Seed.olean",
     ],
     target_under_test = ":import_private_import",
 )
@@ -61,32 +91,6 @@ module_excludes_inputs_test(
 lean_proof_test(
     name = "private_import_axioms_test",
     modules = ["PrivateImport"],
-    required_theorems = ["PrivateImport.empty_order"],
+    required_theorems = ["PrivateImport.next_value"],
     deps = [":private_import"],
-)
-
-module_excludes_inputs_test(
-    name = "host_promise_excludes_throw_relations_test",
-    excluded = [
-        "LinkedBehavior.olean",
-        "ThrowEquivalent.olean",
-    ],
-    target_under_test = "//devinfra/js/debundle/corejs:host_contract_promise",
-)
-
-lean_library(
-    name = "host_engine_error",
-    testonly = True,
-    srcs = ["HostEngineError.lean"],
-    module_system = True,
-    deps = ["//devinfra/js/debundle/corejs:value_object_model"],
-)
-
-module_excludes_inputs_test(
-    name = "host_engine_error_excludes_eval_test",
-    excluded = [
-        "Eval.olean",
-        "ThrowEquivalent.olean",
-    ],
-    target_under_test = ":host_engine_error",
 )

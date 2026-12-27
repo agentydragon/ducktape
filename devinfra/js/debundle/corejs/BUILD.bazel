@@ -1,6 +1,7 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
-load("//devinfra/js/debundle:executable_test.bzl", "executable_test")
+load("//devinfra/js/debundle/test_support:executable_test.bzl", "executable_test")
+load("//third_party/rules_lean:module_inputs_test.bzl", "module_inputs_test")
 
 package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 
@@ -727,6 +728,15 @@ lean_library(
     ],
 )
 
+module_inputs_test(
+    name = "host_promise_excludes_throw_relations_test",
+    excluded = [
+        "LinkedBehavior.olean",
+        "ThrowEquivalent.olean",
+    ],
+    target_under_test = ":host_contract_promise",
+)
+
 lean_library(
     name = "host_contract_admission",
     srcs = ["HostContract/Admission.lean"],
@@ -1206,6 +1216,29 @@ lean_library(
         ":runtime_ecmascript_regexp_pattern",
         ":value_intrinsic_name",
     ],
+)
+
+lean_library(
+    name = "value_object_model_test",
+    testonly = True,
+    srcs = ["Value/ObjectModelTest.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":value_object_model"],
+)
+
+build_test(
+    name = "value_object_model_build_test",
+    targets = [":value_object_model_test"],
+)
+
+module_inputs_test(
+    name = "host_engine_error_excludes_eval_test",
+    excluded = [
+        "Eval.olean",
+        "ThrowEquivalent.olean",
+    ],
+    target_under_test = ":value_object_model_test",
 )
 
 lean_library(

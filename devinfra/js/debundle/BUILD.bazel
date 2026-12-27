@@ -10,7 +10,6 @@ package(default_visibility = ["//devinfra/js/debundle:__subpackages__"])
 exports_files([
     "README.md",
     "SPEC.md",
-    "checked_split_test.sh",
 ])
 
 npm_link_all_packages(name = "node_modules")
@@ -20,11 +19,11 @@ npm_link_all_packages(name = "node_modules")
 genrule(
     name = "debundle_launcher",
     srcs = [
-        "launcher.sh",
+        "//devinfra/js/debundle/cli:launcher.sh.in",
         ":debundle_core",
     ],
     outs = ["debundle_launcher.sh"],
-    cmd = "sed 's|{CORE}|$(rlocationpath :debundle_core)|' $(location launcher.sh) > $@",
+    cmd = "sed 's|{CORE}|$(rlocationpath :debundle_core)|' $(location //devinfra/js/debundle/cli:launcher.sh.in) > $@",
     executable = True,
 )
 

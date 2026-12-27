@@ -20,7 +20,7 @@ a second priority queue.
 
 For [real bundles](README.md#getting-started), use `--equivalence-only`.
 Start with a fixed source, authored owners and ordered requests. A strict
-success must certify the installed files. The [architecture](ARCHITECTURE.md)
+success must certify the installed files. The [architecture](docs/architecture.md)
 shows where each check lives.
 
 1. **Find wrong results on accepted splits.** Source and output share
