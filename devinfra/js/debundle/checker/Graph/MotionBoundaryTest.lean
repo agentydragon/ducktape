@@ -51,7 +51,7 @@ private def originalOrdinals : IO Unit := do
   let stale := { forward with source := first }
   let .error wrong := LinkedGraph.applyLayout s { moves := [make, stale], imports := rows } [] |
     throw (IO.userError "a new owner was accepted as a move source")
-  unless wrong.reason.contains "source `pair.mjs`" &&
+  unless wrong.phase == .planning [2] && wrong.reason.contains "source `pair.mjs`" &&
       wrong.implicated == some [2] do
     throw (IO.userError wrong.reason)
   let conflicting := [(entry, [first,last]), (entry, listed)]

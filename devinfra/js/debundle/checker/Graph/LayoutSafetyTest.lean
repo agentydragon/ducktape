@@ -47,9 +47,11 @@ public def main : IO Unit := do
   unless duplicate.reason == "entry.mjs: duplicate imports row" do throw (IO.userError duplicate.reason)
   let .error absent := LinkedGraph.applyLayout state { moves, imports := [] } []
     | throw (IO.userError "accepted an omitted entry row")
-  unless absent.implicated == some [1] && absent.reason == "move 1: entry.mjs: missing declared imports" do
+  unless absent.phase == .planning [1] && absent.implicated == some [1] &&
+      absent.reason == "move 1: entry.mjs: missing declared imports" do
     throw (IO.userError absent.reason)
   let .error why := LinkedGraph.applyLayout state (layout []) []
     | throw (IO.userError "repaired an explicit empty request list")
-  unless why.reason == "entry.mjs: imports: missing a.mjs (read by units [2]); imports: missing b.mjs (read by units [2])" do
+  unless why.phase == .checking none &&
+      why.reason == "entry.mjs: imports: missing a.mjs (read by units [2]); imports: missing b.mjs (read by units [2])" do
     throw (IO.userError why.reason)
