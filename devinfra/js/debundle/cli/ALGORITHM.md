@@ -80,7 +80,9 @@ skips both expressions.
 Synchronous top-level `for-of` uses the iterator protocol. A lexical head shadows outer bindings
 while evaluating the iterable and has fresh cells for each value. A `var` head shares the module
 binding. Identifier and member assignment targets are evaluated after each iterator step.
-An early exit closes an unfinished iterator. `for await` remains unsupported.
+An early exit closes an unfinished iterator. The footprint checker follows the live native array
+cursor, including binding defaults, rest, calls in the body and writes before a throw. It checks
+the iterator's return method on early exit. `for await` remains unsupported.
 
 Flat assignment patterns in either loop can write existing module identifiers. Array targets
 use iterator assignment, including elisions. Nonempty object patterns read static fields in
