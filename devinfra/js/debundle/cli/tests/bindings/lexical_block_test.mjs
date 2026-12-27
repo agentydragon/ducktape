@@ -181,6 +181,85 @@ test("retain a for-in assignment to an unresolved identifier", () => {
   assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
 });
 
+test("for-in writes the outer member before the body shadows its receiver", () => {
+  check(
+    `const obj = {};
+     const seen = [];
+     const read = () => obj.key;
+     for (obj.key in { a: 1, b: 2 }) {
+       const obj = { key: "inner" };
+       seen.push(read(), obj.key);
+     }
+     export { seen, obj };`,
+    [0],
+    { seen: ["a", "inner", "b", "inner"], obj: { key: "b" } }
+  );
+});
+
+test("for-in evaluates the source once and the receiver and property in order per key", () => {
+  for (const [source, trace] of [
+    ["{}", ["source"]],
+    ["{ a: 1, b: 2 }", ["source", "base", "property", "a", "base", "property", "b"]],
+  ]) {
+    check(
+      `const trace = [];
+       const obj = {};
+       for ((trace.push("base"), obj)[(trace.push("property"), "key")] in (trace.push("source"), ${source})) {
+         trace.push(obj.key);
+       }
+       export { trace };`,
+      [0],
+      { trace }
+    );
+  }
+});
+
+for (const target of ["key", "box.key"]) {
+  test(`for-in assigning ${target} shares a body var but captures each block local separately`, () => {
+    check(
+      `const readers = [];
+       let key;
+       const box = {};
+       var last = "before";
+       const current = "outer";
+       for (${target} in { a: 1, b: 2 }) {
+         var last = ${target};
+         const current = last;
+         readers.push(() => [last, current]);
+       }
+       export const result = [readers[0](), readers[1](), last, current];`,
+      [0],
+      { result: [["b", "a"], ["b", "b"], "b", "outer"] }
+    );
+  });
+
+  test(`empty for-in assigning ${target} hoists its body var without running the initializer`, () => {
+    check(
+      `const src = {};
+       let key;
+       const box = {};
+       const before = last === undefined;
+       for (${target} in src) { var last = "visited"; }
+       export const result = [before, last === undefined];`,
+      [0],
+      { result: [true, true] }
+    );
+  });
+}
+
+test("retain a member for-in with a nested var writing a catch parameter", () => {
+  const args = stage(
+    `const obj = {};
+     for (obj.key in { a: 1 }) {
+       try { throw 1; } catch (x) { var x = obj.key; obj.caught = x; }
+     }
+     export { obj };`,
+    [0]
+  );
+  assert.deepEqual(observeModule(args[0]).exports, { obj: { key: "a", caught: "a" } });
+  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+});
+
 test("a for-in key can be reassigned only with a mutable binding", () => {
   const source = (kind) => `const src = { a: 1 };
     let seen = "";

@@ -70,10 +70,18 @@ Top-level `for-in` loops with a simple `let` or `const` head and no hoisted body
 use the same lowering as function bodies. The head shadows the outer name while evaluating the
 source and supplies a fresh binding for each iteration. A simple `var` head instead writes the
 hoisted module binding once per key, so closures share that binding and an empty enumeration
-leaves its value alone. The same restrictions on body `var` declarations apply as for a `for` loop
-with a `var` initializer. An identifier assignment head (`for (k in obj)`) can target an existing
-module declaration when the body has no hoisted variables. The source is evaluated once before
+leaves its value alone. An identifier assignment head (`for (k in obj)`) can target an existing
+module declaration. The source is evaluated once before
 any assignment, so an empty enumeration makes no write even if `k` is a constant.
+For a member target (`for (obj[key] in src)`), each iteration evaluates the receiver and then the
+property expression before assigning the enumerated name and entering the body. Empty enumeration
+skips both expressions.
+
+With a `var` or assignment head, a direct `var` declaration in the body block can share a module
+binding across iterations. The binding exists even when there are no keys. As in standalone
+blocks, nested `var` declarations, destructuring and initializers that infer a function or class
+name stay on the opaque path.
+
 A modeled `for-in` loop snapshots ordered enumerable names along the prototype chain, including shadowing
 by non-enumerable keys. The checker tracks the runtime's revision watches on every visited object.
 A changed revision before the next key prevents a summary, even if the original keys were restored.
