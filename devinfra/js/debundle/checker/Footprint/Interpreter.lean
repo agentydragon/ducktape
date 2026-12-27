@@ -95,9 +95,24 @@ def plainOperand : UnOp → Val → Bool
   | .typeof, .host name => (intrinsicType? name).isSome
   | _, v => !Val.isHost v
 
-def hostless : Ret → Bool
-  | .val v => !Val.isHost v
-  | _ => false
+/-- Only the Boolean operators can use intrinsic truthiness. Nullish
+coalescing has its own host observation. -/
+def plainLogical (op : LogOp) : Val → Bool
+  | .host name => match op with
+    | .and | .or => isIntrinsicFunction name
+    | .nullish => false
+  | _ => true
+
+private theorem logical_local {op : LogOp} {v : Val} (ok : plainLogical op v = true)
+    (f g : String → Option HostObjectIdentity) : shortCircuits op v f = shortCircuits op v g := by
+  cases v with
+  | host name =>
+    cases op with
+    | nullish => cases ok
+    | _ =>
+      have known : isIntrinsicFunction name = true := ok
+      simp only [shortCircuits, toBoolean, known, ↓reduceIte]
+  | _ => exact shortCircuits_local rfl op f g
 
 def quietResume (r : Ret) : Frame → Bool
   | .hasKey .. | .deleteBase ..
@@ -106,7 +121,7 @@ def quietResume (r : Ret) : Frame → Bool
   | .membersCons _ | .labelScope _ | .labelContinue _ | .throwStmt | .catch .. | .finally .. | .afterFinally _ | .stmtsRest .. => true
   | .propKey _ _ (.init ..) => true
   | .bindStmt .. | .unitNormal | .bindDefault .. | .bindPropsRest .. | .loopUpdate .. => true
-  | .logicalLeft .. => hostless r
+  | .logicalLeft _ op _ => match r with | .val v => plainLogical op v | _ => false
   | .unaryOperand op => match r with | .val v => plainOperand op v | _ => false
   | .binaryRight op x => match r with | .val y => plainOperands op x y | _ => false
   | .argHead _ spread _ => !spread
@@ -157,7 +172,7 @@ theorem blind_resume {w : World} {r : Ret} {f : Frame} (ok : quietResume r f = t
     cases r with
     | val v =>
       simp only [resume, Ret.val?, pure_bind,
-        shortCircuits_local (by simpa [quietResume, hostless] using ok) op w.hostObject World.probe.hostObject]
+        logical_local (op := op) (v := v) ok w.hostObject World.probe.hostObject]
       blind
     | _ => cases ok
   | unaryOperand op =>

@@ -2,16 +2,10 @@ module
 
 public import CoreJS.Runtime.Coercion
 public import CoreJS.Runtime.ECMAScript.BigInt
-public import CoreJS.Runtime.HostCall.Interaction
-public import CoreJS.Runtime.ECMAScript.Collections.Intrinsics
-public import CoreJS.Runtime.ECMAScript.Error.Basic
-public import CoreJS.Runtime.ECMAScript.Promise.Intrinsics
-public import CoreJS.Runtime.ECMAScript.Array.Prototype
-public import CoreJS.Runtime.ECMAScript.Object.Prototype
 
 @[expose] public section
 
-/-! ECMAScript operators over modeled values and the types of known intrinsics. -/
+/-! ECMAScript operators over modeled values. -/
 
 namespace CoreJS
 
@@ -20,24 +14,6 @@ variable {W : World}
 def isCallable (s : State W) : Val → Bool
   | .obj a => (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
   | _ => false
-
-/-- Type of a known intrinsic identity, independent of which binding or
-property produced it. Opaque identities still require a world observation. -/
-def intrinsicType? : String → Option TypeofTag
-  | "%Number%" | "%String%" | IntrinsicName.symbol | IntrinsicName.symbolFor | IntrinsicName.symbolKeyFor
-  | IntrinsicName.array | Array.isArrayHandle | IntrinsicName.regExp
-  | IntrinsicName.function | IntrinsicName.object | Object.createHandle
-  | Object.definePropertiesHandle | Object.definePropertyHandle | Object.freezeHandle | Object.hasOwnHandle
-  | Object.getOwnPropertyDescriptorsHandle | Object.getOwnPropertyNamesHandle
-  | Object.getOwnPropertySymbolsHandle | IntrinsicName.reflectOwnKeys
-  | Object.isExtensibleHandle | Object.isFrozenHandle | Object.isSealedHandle
-  | Object.preventExtensionsHandle | Object.sealHandle
-  | IntrinsicName.reflectIsExtensible | IntrinsicName.reflectPreventExtensions
-  | "%Set.prototype.add%" | "%Set.prototype.has%"
-  | IntrinsicName.throwTypeError | Promise.identity | Error.identity => some .function
-  | IntrinsicName.math | IntrinsicName.reflect => some .object
-  | id => if staticFunctionIdentities.contains id then some .function
-    else (CollectionKind.ofHostHandle? id).map fun _ => .function
 
 def HostValue.typeof? (hostTypeof : String → Option String) : HostValue → Option String
   | .identity id => ((intrinsicType? id).map TypeofTag.text).orElse fun _ => hostTypeof id
