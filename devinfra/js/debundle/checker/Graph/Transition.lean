@@ -239,11 +239,11 @@ private def GraphState.validateTarget (state : GraphState) (existing : List Stri
     throw s!"the operation target `{request.target}` must be a new module"
   state.uses.checkTarget existing request.target
 
-/-- Declare the import lists of modules that exist before a batch, replacing earlier declarations. -/
+/-- Declare the final import lists of the original modules. -/
 private def declare (parts : Array GraphPart) (imports : List (String × List String)) :
     Except String (Array GraphPart) :=
   imports.foldlM (init := parts) fun parts (module, order) => do
-    let some index := parts.findIdx? (·.modules.any (·.name == module))
+    let some index := parts.findIdx? (·.file.name == module)
       | throw s!"imports: `{module}` does not name a module that exists before the batch"
     return parts.modify index fun part => { part with declared := part.declared.insert module order }
 
@@ -310,9 +310,7 @@ private def planningError (k : Nat) (why : String) : Refusal :=
 source order. An import can refer to a later target in this layout. -/
 private def GraphState.planDeclared (state : GraphState) (parts : Array GraphPart)
     (existing : List String) (moves : List MoveOperation) : Except Refusal BatchPlan := do
-  let mut owners : Std.HashMap String GraphPart := {}
-  for part in parts do
-    for m in part.modules do owners := owners.insert m.name part
+  let owners := Std.HashMap.ofList (parts.toList.map fun part => (part.file.name, part))
   let mut taken := Std.HashSet.ofList owners.keys
   let mut drafts : Std.HashMap String DeclaredPart := {}
   let mut selected := #[]
@@ -321,12 +319,8 @@ private def GraphState.planDeclared (state : GraphState) (parts : Array GraphPar
     (state.validateTarget existing taken.contains r).mapError err
     let some part := owners[r.source]? | throw (err s!"the operation source `{r.source}` does not name a current module")
     if part.standIn then throw (err s!"the operation source `{r.source}` was read as an opaque stand-in")
-    let draft ← match drafts[part.file.name]? with
-      | some d => pure d
-      | none => do
-        for m in part.modules do
-          unless part.declared.contains m.name do throw (err s!"{m.name}: missing declared imports")
-        (part.current.map DeclaredPart.init).mapError fun why => err s!"{part.file.name}: {why}"
+    unless part.declared.contains r.source do throw (err s!"{r.source}: missing declared imports")
+    let draft := drafts.getD r.source {}
     let next ← (draft.select part (i + 1) r).mapError fun why => err (inFile part r why)
     drafts := drafts.insert part.file.name next
     taken := taken.insert r.target
@@ -350,7 +344,7 @@ private def checkRows (imports : List (String × List String)) : Except Refusal 
     if seen.contains name then throw (Refusal.ofReason s!"{name}: duplicate imports row")
     seen := seen.insert name
 
-/-- Select original ordinals against their current owners, then build each
+/-- Select original ordinals from each input, then build each
 affected file once and check its final request lists. -/
 private def GraphState.planBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
     (moves : List MoveOperation) (imports : List (String × List String)) :

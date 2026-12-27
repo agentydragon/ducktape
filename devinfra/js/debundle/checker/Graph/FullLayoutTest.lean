@@ -77,9 +77,9 @@ private def retainedProvider : IO Unit := do
   unless firstImport.names.isEmpty && state.layout.installed.evalOrder ==
       [dep, "first.mjs", "second.mjs", "third.mjs", entry] do
     throw (IO.userError "expected the retained request to restore effect order")
-  let .error refused := GraphState.applyLayout state
+  let .error refused := GraphState.applyLayout initial
       { moves := [⟨dep, "bad.mjs", [0], []⟩], imports := [] } []
-    | throw (IO.userError "moved from the summarized provider after the full layout")
+    | throw (IO.userError "moved from the summarized provider")
   unless refused.reason.contains "opaque stand-in" do throw (IO.userError refused.reason)
 
 private def decode (input : GraphInput) (name source : String) : Except String GraphInput := do

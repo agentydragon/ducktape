@@ -113,44 +113,33 @@ private def GraphPart.build (part : GraphPart) (spec : SplitPlan.ModuleAssignmen
             {pinnedHint part.shared part.location part.file.nodes node}"
   return modules
 
-/-- The part's modules with local unit IDs, as the planner sees them. -/
-def GraphPart.current (part : GraphPart) : Except String Program := do
-  let modules ← part.modules.mapM fun m => do
-    let rows ← graphUnitsToFileOrdinals part.base part.file.nodes.size m.body
-    let body := rows.map fun (ordinal, stmt) => (ordinal.toNat, stmt)
-    return { m with body }
-  return ⟨part.file.name, modules⟩
-
-/-- Accumulate disjoint claims on this input file before building its modules. -/
+/-- Accumulate disjoint claims on original units before building any owner. -/
 structure DeclaredPart where
-  current : Program
-  rows : Std.HashMap Nat (String × CoreJS.Stmt)
+  claimed : Std.HashMap Nat String := {}
   requests : Array (Nat × MoveOperation) := #[]
-
-def DeclaredPart.init (p : Program) : DeclaredPart :=
-  ⟨p, p.modules.foldl (fun rows m =>
-    m.body.foldl (fun rows (id, stmt) => rows.insert id (m.name, stmt)) rows) {}, #[]⟩
 
 def DeclaredPart.select (draft : DeclaredPart) (part : GraphPart) (k : Nat) (r : MoveOperation) :
     Except String DeclaredPart := do
+  let rows ← part.sourceRows.get
   r.checkUnits (fun id => do
-    let some (owner, stmt) := draft.rows[id]? | throw s!"unknown source unit {id}"
-    unless owner == r.source do throw s!"source unit {id} belongs to `{owner}`, not `{r.source}`"
+    if let some owner := draft.claimed[id]? then
+      throw s!"source unit {id} belongs to `{owner}`, not `{r.source}`"
+    let some stmt := rows.statements[FileUnitOrdinal.ofNat id]? | throw s!"unknown source unit {id}"
     return stmt) part.location (some part.file.nodes) part.shared part.selectionRows
-  let rows := r.units.foldl (fun rows id => rows.modify id fun (_, stmt) => (r.target, stmt)) draft.rows
-  return { draft with rows, requests := draft.requests.push (k, r) }
+  let claimed := r.units.foldl (fun owners id => owners.insert id r.target) draft.claimed
+  return ⟨claimed, draft.requests.push (k, r)⟩
 
 /-- Generate each module once from its final ownership, preserving file order
 and the authored order of module creation. -/
 def GraphPart.finishDeclared (part : GraphPart) (draft : DeclaredPart) :
     Except String GraphPart := do
-  let keep (owner : String) (id : Nat) := (draft.rows[id]?.map Prod.fst) == some owner
+  let rows ← part.sourceRows.get
+  let kept := (List.range part.file.nodes.size).filter fun id =>
+    rows.statements.contains (FileUnitOrdinal.ofNat id) && !draft.claimed.contains id
   let requests := draft.requests.toList.map Prod.snd
   let spec : SplitPlan.ModuleAssignment := {
-    entry := draft.current.entry
-    modules := (draft.current.modules.map fun m =>
-      (m.name, m.body.filterMap fun (id, _) => if keep m.name id then some id else none)) ++
-      requests.map fun r => (r.target, r.units) }
+    entry := part.file.name
+    modules := (part.file.name, kept) :: requests.map fun r => (r.target, r.units) }
   let declared := requests.foldl (fun d r => d.insert r.target r.importOrder) part.declared
   let modules ← part.build spec
   return { part with modules, declared }
@@ -159,7 +148,8 @@ theorem GraphPart.finishDeclared_source {part next : GraphPart} {draft}
     (result : part.finishDeclared draft = .ok next) :
     (next.file.name, next.original, next.standIn) = (part.file.name, part.original, part.standIn) := by
   simp only [GraphPart.finishDeclared, bind, Except.bind, pure, Except.pure] at result
-  split at result <;> cases result
+  repeat' first | contradiction | split at result
+  cases result
   rfl
 
 end Debundle.Checker
