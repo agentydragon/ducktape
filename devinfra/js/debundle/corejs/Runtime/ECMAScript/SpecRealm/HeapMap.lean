@@ -125,9 +125,9 @@ theorem reservedSlot (root : a.region = 0) (lt : a.index < freshBase) :
 The storage backend continues to use its reserved addresses. -/
 theorem integerViewSlots (kind : IntegerViewKind) :
     (initialState w regions d).objAt (integerViewConstructor kind) =
-      some (materialize (IntrinsicIdentity.pathHandle kind.name)) ∧
+      some (materialize kind.intrinsicId.handle) ∧
     (initialState w regions d).objAt (integerViewProto kind) =
-      some (materialize (IntrinsicIdentity.pathHandle s!"{kind.name}.prototype")) := by
+      some (materialize kind.prototypeIntrinsicId.handle) := by
   rw [reservedSlot w regions d (a := integerViewConstructor kind) rfl (by cases kind <;> decide),
     reservedSlot w regions d (a := integerViewProto kind) rfl (by cases kind <;> decide)]
   cases kind <;> exact ⟨rfl, rfl⟩

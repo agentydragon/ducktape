@@ -71,7 +71,7 @@ def addrPathChecked (path : String) : Except String Addr := do
 /-- Primitive strings inherit from this realm slot even if the global String
 binding changes. Make region zero explicit for the reachability frame.
 `HeapMap.stringPrototype_addr` checks the link to the generated address. -/
-def stringPrototype : Addr := ⟨0, (addr "%String.prototype%").index⟩
+def stringPrototype : Addr := ⟨0, (addrFixed IntrinsicId.«%String.prototype%»).index⟩
 
 /-- The handwritten table reserves each integer-view constructor under the
 matching spec intrinsic name. -/
@@ -79,6 +79,10 @@ theorem integerViewConstructorAlias (kind : IntegerViewKind) :
     aliases.lookup (IntrinsicIdentity.pathHandle kind.name) = some (integerViewConstructor kind) := by
   cases kind <;> simp [aliases, regexpGetters, IntegerViewKind.all, IntegerViewKind.name,
     IntrinsicIdentity.pathHandle, List.lookup]
+
+theorem integerViewConstructorHandle (kind : IntegerViewKind) :
+    kind.intrinsicId.handle = IntrinsicIdentity.pathHandle kind.name := by
+  cases kind <;> rfl
 
 /-- The generated objects excluded from `fresh` cannot overwrite any reserved
 integer-view constructor alias when the address table is built. -/
@@ -95,7 +99,8 @@ theorem freshExcludesIntegerViewConstructor (kind : IntegerViewKind) (o : Object
 /-- The stable constructor view used by proof-heavy global initialization. The
 independent table check lives in `SpecRealm/HeapTest.lean`. -/
 theorem addr_integerViewConstructor (kind : IntegerViewKind) :
-    addr (IntrinsicIdentity.pathHandle kind.name) = integerViewConstructor kind := by
+    addrFixed kind.intrinsicId = integerViewConstructor kind := by
+  rw [addrFixed, integerViewConstructorHandle]
   simp only [addr, integerViewConstructorAlias]
 
 def wellKnown (member : String) : WellKnownSymbol :=
