@@ -29,6 +29,9 @@ theorem typeof_missing (s : State W) (n : Nat) :
 theorem typeof_uninitialized (n : Nat) :
     Machine.run (n + 2) (.expr exampleEnv (.unary .typeof (.var "x")), []) exampleState =
       .throw (.error .reference "cannot access 'x' before initialization") exampleState := by
+  change Res.throw (.error .reference s!"cannot access '{bindingSpelling "x"}' before initialization") exampleState = _
+  have h : "x".startsWith ":local:" = false := String.startsWith_string_eq_false_iff.mpr (by decide)
+  rw [bindingSpelling, h]
   rfl
 
 /-- Object-to-number coercion is unknown in CoreJS and preserves the state. -/
@@ -56,6 +59,9 @@ theorem cond_skip (s : State W) (n : Nat) :
 theorem cond_throw (s : State W) (n : Nat) :
     Machine.run (n + 5) (.expr ⟨[], .undef, none⟩ (.cond (.bool false) (.num 2) (.var "missing")), []) s =
       .throw (.error .reference "missing is not defined") s := by
+  change Res.throw (.error .reference s!"{bindingSpelling "missing"} is not defined") s = _
+  have h : "missing".startsWith ":local:" = false := String.startsWith_string_eq_false_iff.mpr (by decide)
+  rw [bindingSpelling, h]
   rfl
 
 #guard (check (fun _ => true) (.assign (.var "x") (.bool true))).isNone
