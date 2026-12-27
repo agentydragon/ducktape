@@ -12,17 +12,15 @@ function fixture(source) {
     return file;
   }
   const entry = write("main.mjs", source);
-  function run(status, flags, log) {
-    const out = path.join(dir, log ? "raw" : "authored");
-    const args = [...flags, entry];
-    if (log) args.push(write("log.json", JSON.stringify(log)));
-    const verdict = debundle([...args, out], status);
+  function run(status, args, name = "authored") {
+    const out = path.join(dir, name);
+    const verdict = debundle([...args, entry, out], status);
     if (status === 1) {
       assert.equal(verdict.status, "rejected");
       assert.equal(existsSync(out), false);
       assert.equal(verdict.certificateStartup, undefined);
     }
-    return { out, verdict };
+    return { out, verdict, args };
   }
   function authored(status, requests, flags = [], options = ["--renames=on"]) {
     const owners = Object.keys(requests);
@@ -48,23 +46,11 @@ chunks:
     imports: ${JSON.stringify(owners.length ? owners.map((module) => ({ module })) : [{ chunk: "dep" }])}
 `
     );
-    return run(status, [
-      ...options,
-      "--spec-config",
-      config,
-      "--modules-root",
-      modules,
-      "--chunk",
-      "main=main.mjs",
-      ...flags,
-    ]);
+    const args = [...options, "--spec-config", config, "--modules-root", modules, "--chunk", "main=main.mjs", ...flags];
+    return run(status, args);
   }
-  function replay({ verdict, out }) {
-    const replayed = run(
-      0,
-      [],
-      verdict.checks.map((c) => c.request)
-    );
+  function replay({ args, out }) {
+    const replayed = run(0, args, "replayed");
     const tree = (root) =>
       Object.fromEntries(
         readdirSync(root, { recursive: true, withFileTypes: true })
@@ -77,77 +63,6 @@ chunks:
     assert.deepEqual(tree(replayed.out), tree(out));
   }
   return { write, run, authored, replay };
-}
-
-test("raw logs require each target and existing source order before checking a prefix", () => {
-  const f = fixture("export const a = 1; export const b = 2;");
-  const first = {
-    source: "main.mjs",
-    target: "a.mjs",
-    units: [0],
-    importOrder: [],
-    imports: { "main.mjs": ["a.mjs"] },
-  };
-  const move = { source: "main.mjs", target: "b.mjs", units: [1] };
-  for (const [request, reason] of [
-    [{ ...move, imports: { "main.mjs": [] } }, /operation 2: .*main.mjs units \[1\].*missing importOrder for b.mjs/],
-    [{ ...move, importOrder: [] }, /operation 2: .*missing imports\[main.mjs\]/],
-    [{ op: "batch", moves: [{ ...move, importOrder: [] }], imports: {} }, /missing imports\[main.mjs\]/],
-    [{ op: "phases", source: "main.mjs", phases: [{ target: "b.mjs", units: [1] }] }, /phase 1: .*missing importOrder/],
-  ]) {
-    const strict = f.run(1, [], [first, request]).verdict;
-    assert.match(strict.reason, reason);
-    const kept = f.run(1, ["--keep-going"], [first, request]).verdict;
-    assert.equal(kept.reason, strict.reason);
-    assert.deepEqual(kept.accepted, []);
-  }
-});
-
-test("a non-entry move must also declare the entry's requests", () => {
-  const f = fixture('import { a } from "./dep.mjs"; export { a };');
-  f.write("dep.mjs", "export const a = 1;");
-  const move = { source: "dep.mjs", target: "a.mjs", units: [0], importOrder: [], imports: { "dep.mjs": ["a.mjs"] } };
-  const declared = { ...move, imports: { ...move.imports, "main.mjs": [] } };
-  for (const flags of [[], ["--keep-going"]]) {
-    const missing = f.run(1, flags, [move]).verdict;
-    assert.match(missing.reason, /missing imports\[main.mjs\] for entry/);
-    const empty = f.run(1, flags, [declared]).verdict;
-    const refusal = flags.length ? empty.refused[0] : empty.refusal;
-    assert.match(refusal.reason, /main.mjs: imports: missing dep.mjs/);
-  }
-});
-
-test("a phase receipt preserves explicit empty target requests and the source order", () => {
-  const f = fixture("const a = 1; export const b = a + 1;");
-  const phases = {
-    op: "phases",
-    source: "main.mjs",
-    phases: [{ target: "a.mjs", units: [0], importOrder: [] }],
-    imports: { "main.mjs": ["a.mjs"] },
-  };
-  const { verdict } = f.run(0, [], [phases]);
-  assert.deepEqual(verdict.checks[0].request, phases);
-});
-
-for (const flags of [[], ["--lower-all"]]) {
-  test("startup failure retains the log and refuses publication " + flags, () => {
-    const source = "const a = 1; const b = 2; typeof unknownHost; export {a,b};";
-    const move = { source: "main.mjs", target: "numbers.mjs", units: [0], importOrder: [] };
-    const imports = { "main.mjs": ["numbers.mjs"] };
-    const request = { ...move, imports };
-    const duplicate = { ...request, units: [1] };
-    const { verdict } = fixture(source).run(1, [...flags, "--keep-going"], [request, duplicate]);
-    assert.match(verdict.reason, /unknownHost/);
-    assert.deepEqual(verdict.checks[0].ids, [1]);
-    assert.deepEqual(
-      verdict.refused.map((r) => [r.operation, r.request]),
-      [[2, duplicate]]
-    );
-    assert.deepEqual(verdict.checks, [{ operation: 1, ids: [1], request: { op: "batch", moves: [move], imports } }]);
-    const strict = fixture(source).run(1, flags, [request]);
-    assert.match(strict.verdict.reason, /unknownHost/);
-    assert.deepEqual(strict.verdict.checks, verdict.checks);
-  });
 }
 
 test("one layout guarantee for the complete authored graph", () => {
@@ -186,18 +101,6 @@ test("batch refusal retains the complete request", () => {
     ["main/loader.mjs"]
   );
 });
-
-for (const flag of ["--sequential", "--exclude", "--keep-going"]) {
-  test("authored layouts cannot opt into partial execution with " + flag, () => {
-    const f = fixture("function usable() { return 10; } export {usable};");
-    const { verdict } =
-      flag === "--keep-going"
-        ? f.authored(1, { usable: [] }, [], [flag])
-        : f.authored(1, { usable: [] }, flag === "--exclude" ? [flag, "main::usable"] : [flag]);
-    assert.match(verdict.reason, /complete batch|only available for raw/);
-    assert.equal(verdict.checks, undefined);
-  });
-}
 
 test("a rejected cycle cannot be split into singleton attempts", () => {
   const f = fixture(`

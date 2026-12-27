@@ -514,12 +514,6 @@ cli_test(
 )
 
 cli_test(
-    name = "keep_going_test",
-    src = "tests/reporting/keep_going_test.mjs",
-    fixtures = ["keep_going"],
-)
-
-cli_test(
     name = "operation_receipt_test",
     src = "tests/reporting/operation_receipt_test.mjs",
 )

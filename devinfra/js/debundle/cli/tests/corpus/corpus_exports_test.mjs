@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { certifyStartup, strictRefusal } from "../../check_move.mjs";
 import { runSpec } from "../../cli_fixture.mjs";
 
 for (const [file, after] of [
@@ -35,22 +32,13 @@ test("refuse a split that initializes the counter before the default snapshot", 
 });
 
 test("an exported writer's mutation survives its throw in the fixed split", async () => {
-  const source = path.join(import.meta.dirname, "../../fixtures/exports_live_throw/entry.mjs");
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "live-throw-"));
-  const out = path.join(root, "out");
-  const request = path.join(root, "batch.json");
-  const batch = {
-    op: "batch",
-    moves: [{ source: "entry.mjs", target: "counter.mjs", units: [0, 1, 2], importOrder: [] }],
-    imports: { "entry.mjs": ["counter.mjs"] },
-  };
-  writeFileSync(request, JSON.stringify([batch]));
-  certifyStartup([source, request, out]);
-  assert.deepEqual(readdirSync(out).sort(), ["counter.mjs", "entry.mjs"]);
-
-  // The entry still needs the counter. Declaring no requests must refuse before publication.
-  writeFileSync(request, JSON.stringify([{ ...batch, imports: { "entry.mjs": [] } }]));
-  strictRefusal([source, request, path.join(root, "refused")]);
+  const { out, verdict } = runSpec("exports_live_throw");
+  assert.equal(verdict.status, "accepted");
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, coverage: "covered" }]);
+  const counter = verdict.modules.find((name) => name.endsWith("/counter.mjs"));
+  assert.ok(counter, JSON.stringify(verdict.modules));
+  const missing = runSpec("exports_live_throw", { config: "missing_imports.yaml", expected: 1 });
+  assert.match(missing.verdict.reason, /authored import order/);
 
   async function observe(file) {
     const api = await import(pathToFileURL(file).href);

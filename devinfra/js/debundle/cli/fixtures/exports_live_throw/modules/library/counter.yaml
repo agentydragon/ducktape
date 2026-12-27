@@ -1,0 +1,5 @@
+imports: []
+members:
+  - selector: { binding: { name: count, kind: variable_declarator } }
+  - selector: { binding: { name: writeThenThrow, kind: function_declaration } }
+  - selector: { binding: { name: write, kind: function_declaration } }

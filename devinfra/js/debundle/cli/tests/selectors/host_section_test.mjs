@@ -6,14 +6,37 @@ import {
   certifyEquivalence,
   certifyStartup,
   hostFlags,
-  movedLeaf,
   placement,
   runDebundle,
-  stageMove,
   strictRefusal,
 } from "../../check_move.mjs";
 
 const section = { modules: ["node:path"], import_meta: { env: "absent" } };
+
+function selectorCase(source, binding, { host, hostYaml = "", name = "moved", outName = "out" } = {}) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-selector-"));
+  const entry = path.join(root, "entry.mjs");
+  const modules = path.join(root, "modules");
+  const moduleRoot = path.join(modules, "library");
+  mkdirSync(moduleRoot, { recursive: true });
+  writeFileSync(entry, source);
+  writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\n");
+  writeFileSync(
+    path.join(moduleRoot, name + ".yaml"),
+    `imports: []\nmembers: [{ selector: { binding: { name: ${binding} } } }]\n`
+  );
+  const config = path.join(root, "config.yaml");
+  writeFileSync(
+    config,
+    `main_chunk_id: main\ninputs: { root: ${JSON.stringify(root)}, js_list_path: ${JSON.stringify(path.join(root, "js-files.txt"))} }\nchunks:\n  main:\n    module_roots: [library]\n    unassigned_mode: { kind: inline_in_entry }\n    import_order: [${name}]\n    imports: [{ module: ${name} }]\n${host ? `host: ${JSON.stringify(host)}\n` : ""}${hostYaml}`
+  );
+  const out = path.join(root, outName);
+  return {
+    entry,
+    out,
+    args: ["--spec-config", config, "--modules-root", modules, "--chunk", "main=entry.mjs", entry, out],
+  };
+}
 
 function stage(entry = "entry.mjs") {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-section-"));
@@ -113,16 +136,11 @@ test("a check for an absent global can pass a statement that writes elsewhere", 
     start();
     const inNode = typeof process !== "undefined";
     export { calls, inNode };`;
-  for (const [flags, status] of [
-    [hostFlags({ globals: { process: "absent" } }), 0],
-    [[], 1],
+  for (const [host, status] of [
+    [{ globals: { process: "absent" } }, 0],
+    [undefined, 1],
   ]) {
-    const { entry, operation, out } = stageMove(source, [3], {
-      target: "moved.mjs",
-      importOrder: [],
-      imports: { "entry.mjs": ["moved.mjs"] },
-    });
-    certifyEquivalence([...flags, entry, operation, out], status);
+    certifyEquivalence(selectorCase(source, "inNode", { host }).args, status);
   }
 });
 
@@ -136,12 +154,10 @@ test("a read of an absent Window property can pass a statement that writes elsew
     [["ecmascript", "window"], 0],
     [["ecmascript"], 1],
   ]) {
-    const { entry, operation, out } = stageMove(source, [3], {
-      target: "moved.mjs",
-      importOrder: [],
-      imports: { "entry.mjs": ["moved.mjs"] },
-    });
-    certifyEquivalence([...hostFlags({ builtins, globals: { process: "absent" } }), entry, operation, out], status);
+    certifyEquivalence(
+      selectorCase(source, "inNode", { host: { builtins, globals: { process: "absent" } } }).args,
+      status
+    );
   }
 });
 
@@ -164,15 +180,10 @@ test("a refusal names the lines that would let the checker follow the statement"
     ["const it = mystery();", {}, undefined],
   ]) {
     const source = `${prefix}\n${statement}\nexport { calls, it };`;
-    const { entry, operation, out } = stageMove(source, [3], {
-      target: "moved.mjs",
-      importOrder: [],
-      imports: { "entry.mjs": ["moved.mjs"] },
-    });
-    const { reason, refusal } = certifyEquivalence([...hostFlags(given), entry, operation, out], 1);
+    const { reason, refusal } = certifyEquivalence(selectorCase(source, "it", { host: given }).args, 1);
     assert.ok(refusal.scheduleFailure, reason);
     assert.deepEqual(refusal.scheduleFailure.missingHostLines, missing, reason);
-    if (missing) certifyEquivalence([...hostFlags({ ...given, ...missing }), entry, operation, out]);
+    if (missing) certifyEquivalence(selectorCase(source, "it", { host: { ...given, ...missing } }).args);
   }
 });
 
@@ -188,15 +199,15 @@ test("a stopped reference run names the line that answers its last read", () => 
     ["const it = mystery;", {}, undefined],
     ["const it = window.document.mystery;", { builtins: ["ecmascript", "window"] }, undefined],
   ]) {
-    const { entry, operation, out } = stageMove(`const five = 5;\n${statement}\nexport { five, it };`, [0], movedLeaf);
-    const check = [entry, operation, out];
-    const { reason, reference, startupBlocker } = strictRefusal([...hostFlags(given), ...check]);
+    const source = `const five = 5;\n${statement}\nexport { five, it };`;
+    const { args } = selectorCase(source, "five", { host: given });
+    const { reason, reference, startupBlocker } = strictRefusal(args);
     assert.equal(startupBlocker, "reference_world", reason);
     assert.deepEqual(reference.missingHostLines, missing, reason);
     assert.equal(reason.includes("`host` section"), missing !== undefined, reason);
-    const preview = placement([...hostFlags(given), entry, operation, `${out}-preview`]);
+    const preview = placement(selectorCase(source, "five", { host: given, outName: "preview" }).args);
     assert.deepEqual(preview.reference.missingHostLines, missing);
-    if (missing) certifyStartup([...hostFlags({ ...given, ...missing }), ...check]);
+    if (missing) certifyStartup(selectorCase(source, "five", { host: { ...given, ...missing } }).args);
   }
 });
 
@@ -210,18 +221,13 @@ test("the lines that a refusal names for import() and import.meta let the unit m
     ["import.meta", false],
     ["import(name)", false],
   ]) {
-    const { entry, operation, out } = stageMove(`const load = (name) => ${use};\nexport { load };`, [0], {
-      target: "lib/moved.mjs",
-      importOrder: [],
-      imports: { "entry.mjs": ["lib/moved.mjs"] },
-    });
-    const { reason } = certifyEquivalence([entry, operation, out], 1);
+    const source = `const load = (name) => ${use};\nexport { load };`;
+    const { reason } = certifyEquivalence(selectorCase(source, "load").args, 1);
     const lines = [...reason.matchAll(/`((?:import_meta|modules): [^`]*)`/g)].map(([, line]) => line);
     assert.equal(lines.length > 0, movable, reason);
     if (movable) {
-      const host = path.join(path.dirname(entry), "host.yaml");
-      writeFileSync(host, `host:\n${lines.map((line) => `  ${line}\n`).join("")}`);
-      certifyEquivalence(["--host", host, entry, operation, out]);
+      const hostYaml = `host:\n${lines.map((line) => `  ${line}\n`).join("")}`;
+      certifyEquivalence(selectorCase(source, "load", { hostYaml }).args);
     }
   }
 });
@@ -236,12 +242,7 @@ test("the verdict says which entries of the section the check needed", () => {
     export { calls, inNode, mode, load };`;
   const used = { globals: { process: "absent" }, import_meta: { env: "absent" }, modules: ["node:os"] };
   const check = (section) => {
-    const { entry, operation, out } = stageMove(source, [3], {
-      target: "moved.mjs",
-      importOrder: [],
-      imports: { "entry.mjs": ["moved.mjs"] },
-    });
-    const { hostEntries, warnings = [] } = certifyEquivalence([...hostFlags(section), entry, operation, out]);
+    const { hostEntries, warnings = [] } = certifyEquivalence(selectorCase(source, "inNode", { host: section }).args);
     const unused = hostEntries.filter((row) => !row.used).map((row) => `${row.key}: ${row.entry}`);
     assert.equal(warnings.filter(({ kind }) => kind === "host_lines_unused").length, unused.length > 0 ? 1 : 0);
     return unused;

@@ -485,27 +485,15 @@ chunks:
     path.join(owners, "main/right.yaml"),
     "imports: []\nmembers:\n  - name: right\n    selector: {binding: {name: right, kind: variable_declarator}}\n"
   );
-  const log = path.join(root, "request.json");
-  writeFileSync(
-    log,
-    JSON.stringify([
-      { source: "main.js", target: "right.mjs", units: [1], importOrder: [], imports: { "main.js": ["right.mjs"] } },
-    ])
-  );
   const original = await load(root, "main.js");
   assert.deepEqual({ ...original }, { label: "ok", answer: 42 });
-  for (const [name, args, target] of [
-    ["request", [entry, log], "right.mjs"],
-    ["authored", ["--spec-config", spec, "--modules-root", owners, "--chunk", "main=main.js", entry], "main/right.mjs"],
-  ]) {
-    const out = path.join(root, name);
-    const verdict = debundle([...args, out]);
-    assert.equal(verdict.mode, "certified_startup");
-    assert.equal(verdict.guarantee, "all_outcomes");
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-    assert.deepEqual(verdict.modules.toSorted(), ["main.js", target]);
-    assert.deepEqual({ ...(await load(out, "main.js")) }, { ...original });
-  }
+  const out = path.join(root, "authored");
+  const verdict = debundle(["--spec-config", spec, "--modules-root", owners, "--chunk", "main=main.js", entry, out]);
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(verdict.modules.toSorted(), ["main.js", "main/right.mjs"]);
+  assert.deepEqual({ ...(await load(out, "main.js")) }, { ...original });
 });
 
 test("the full authored layout moves as one batch when the crossed call is modeled", () => {

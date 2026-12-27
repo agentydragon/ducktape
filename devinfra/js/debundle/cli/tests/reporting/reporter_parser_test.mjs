@@ -10,7 +10,6 @@ const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reporter-"));
 const source = path.join(root, "source");
 mkdirSync(source);
 const entry = "main.mjs";
-const operations = path.join(root, "moves.json");
 const artifact = (dir, name) => ({
   url: pathToFileURL(path.join(dir, name)).href,
   sha256: createHash("sha256")
@@ -54,15 +53,34 @@ for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries(
       'function requireElement(side) { if (side === "load") return import("./sibling.mjs"); if (side) throw new Error("missing"); throw new Error("missing"); }\n' +
       "export { registration, requireElement };\n"
   );
+  const modules = path.join(dir, "modules");
+  const logical = worker.slice(0, -path.extname(worker).length);
+  const moduleFile = path.join(modules, "library", logical + ".yaml");
+  mkdirSync(path.dirname(moduleFile), { recursive: true });
   writeFileSync(
-    operations,
-    JSON.stringify([
-      { op: "rename", module: entry, binding: "requireElement", to: "findElement" },
-      { source: entry, target: worker, units: [1], importOrder: [], imports: { [entry]: [worker] } },
-    ])
+    moduleFile,
+    `imports: []\nmembers:\n  - name: findElement\n    selector: { binding: { name: requireElement, kind: function_declaration } }\n`
   );
+  const config = path.join(dir, "config.yaml");
+  writeFileSync(
+    config,
+    `main_chunk_id: main\ninputs: { root: ${JSON.stringify(dir)}, js_list_path: ${JSON.stringify(path.join(dir, "js-files.txt"))} }\nchunks:\n  main:\n    module_roots: [library]\n    unassigned_mode: { kind: inline_in_entry }\n    import_order: [${logical}]\n    imports: [{ module: ${logical} }]\nhost: { builtins: [ecmascript] }\n`
+  );
+  writeFileSync(path.join(dir, "js-files.txt"), "main.mjs\nsibling.mjs\n");
+  const emittedWorker = "main/" + worker;
   const out = path.join(root, "out-" + round);
-  const report = debundle(["--frame-map", path.join(dir, entry), operations, out]);
+  const report = debundle([
+    "--frame-map",
+    "--spec-config",
+    config,
+    "--renames=on",
+    "--modules-root",
+    modules,
+    "--chunk",
+    "main=" + entry,
+    path.join(dir, entry),
+    out,
+  ]);
   assert.equal(report.status, "accepted");
   // The nested owner must request the same sibling from its new directory.
   writeFileSync(path.join(out, "sibling.mjs"), readFileSync(path.join(dir, "sibling.mjs")));
@@ -83,13 +101,13 @@ for (const [round, worker] of ["owner.mjs", "nested/renamed-owner.mjs"].entries(
   assert.deepEqual(await run(map), baseline);
 
   const swapped = structuredClone(map);
-  const [first, second] = swapped.sites.filter((site) => site.from.module === worker);
+  const [first, second] = swapped.sites.filter((site) => site.from.module === emittedWorker);
   [first.to, second.to] = [second.to, first.to];
   const wrong = await run(swapped);
   assert.deepEqual(wrong[0].images, baseline[0].images);
   assert.deepEqual(wrong[0].frame, baseline[1].frame);
   assert.notDeepEqual(wrong, baseline);
   await assert.rejects(run({ ...map, sites: [...map.sites, map.sites[0]] }), /ambiguous constructor site/);
-  writeFileSync(path.join(out, worker), "\n", { flag: "a" });
+  writeFileSync(path.join(out, emittedWorker), "\n", { flag: "a" });
   await assert.rejects(run(map), /stale frame map/);
 }

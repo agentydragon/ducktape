@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { debundle, standardBuiltins } from "../../check_move.mjs";
+import { debundle } from "../../check_move.mjs";
 
 const pristine = 'const seed = 7; function read() { return seed + "seed"; } export { read as value };';
 const reference =
@@ -12,21 +12,41 @@ function split(suffix = "") {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "presentation-"));
   const entry = path.join(root, "entry.mjs");
   const respelled = path.join(root, "respelled.mjs");
-  const ops = path.join(root, "ops.json");
+  const modules = path.join(root, "modules");
+  const moduleRoot = path.join(modules, "library");
+  mkdirSync(moduleRoot, { recursive: true });
+  const config = path.join(root, "config.yaml");
   const out = path.join(root, "out");
-  const target = "reader.mjs";
   writeFileSync(entry, pristine + suffix);
   writeFileSync(respelled, reference);
   writeFileSync(
-    ops,
-    JSON.stringify([
-      { source: "entry.mjs", target, units: [0, 1], importOrder: [], imports: { "entry.mjs": [target] } },
-      { op: "rename", module: target, binding: "seed", to: "initial" },
-      { op: "rename", module: target, binding: "read", to: "fetchValue" },
-    ])
+    path.join(moduleRoot, "reader.yaml"),
+    `imports: []
+members:
+  - name: initial
+    selector: { binding: { name: seed, kind: variable_declarator } }
+  - name: fetchValue
+    selector: { binding: { name: read, kind: function_declaration } }
+`
   );
-  const flags = standardBuiltins;
-  const verdict = debundle([...flags, entry, ops, out], suffix ? 1 : 0);
+  writeFileSync(path.join(root, "js-files.txt"), "entry.mjs\n");
+  writeFileSync(
+    config,
+    `main_chunk_id: main
+inputs: { root: ${JSON.stringify(root)}, js_list_path: ${JSON.stringify(path.join(root, "js-files.txt"))} }
+chunks:
+  main:
+    module_roots: [library]
+    unassigned_mode: { kind: inline_in_entry }
+    import_order: [reader]
+    imports: [{ module: reader }]
+host: { builtins: [ecmascript] }
+`
+  );
+  const verdict = debundle(
+    ["--spec-config", config, "--renames=on", "--modules-root", modules, "--chunk", "main=entry.mjs", entry, out],
+    suffix ? 1 : 0
+  );
   assert.equal(verdict.mode, "certified_startup");
   return { entry, respelled, out, verdict };
 }
@@ -45,7 +65,7 @@ test("reflection follows the accepted spelling with the same public export", asy
   assert.equal(verdict.guarantee, "all_outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "reader.mjs"]);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/reader.mjs"]);
   assert.deepEqual(await observe(entry), {
     text: 'function read() { return seed + "seed"; }',
     name: "read",

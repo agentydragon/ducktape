@@ -1,0 +1,8 @@
+imports: [{ module: balance }]
+members:
+  - name: makeSale
+    selector: { binding: { name: c, kind: function_declaration } }
+  - name: sellUnits
+    selector: { binding: { name: d, kind: variable_declarator } }
+  - name: initialSale
+    selector: { binding: { name: e, kind: variable_declarator } }

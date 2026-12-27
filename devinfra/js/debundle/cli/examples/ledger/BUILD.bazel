@@ -6,9 +6,12 @@ package(default_testonly = True)
 js_test(
     name = "ledger_test",
     data = [
+        "config.yaml",
         "deployment.json",
         "entry.mjs",
-        "operations.json",
+        "js-files.txt",
+        "modules/ledger/balance.yaml",
+        "modules/ledger/sales.yaml",
         "//devinfra/js/debundle",
     ],
     entry_point = "ledger_test.mjs",

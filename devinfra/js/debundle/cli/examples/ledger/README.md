@@ -5,14 +5,13 @@ Run from the repository root with a new output directory:
 ```sh
 p=devinfra/js/debundle
 d="$PWD/$p/cli/examples/ledger"
-bb run "//$p:debundle" -- --deployment "$d/deployment.json" "$d/entry.mjs" "$d/operations.json" "$PWD/ledger-out"
+bb run "//$p:debundle" -- --lower-all --renames=on --deployment "$d/deployment.json" --spec-config "$d/config.yaml" --modules-root "$d/modules" --chunk main=entry.mjs "$d/entry.mjs" "$PWD/ledger-out"
 node --input-type=module -e 'import * as api from "./ledger-out/entry.mjs"; console.log(api.opening, api.sell(4), api.balance)'
 ```
 
-The [operation log](operations.json) moves the mutable balance and its
-writer to `balance.mjs`, then moves the factory and a closure to
-`sales.mjs`. Unit numbers refer to the [original file](entry.mjs), even
-after the first move. The five renames change local bindings and keep the
+The [YAML specification](config.yaml) assigns the mutable balance and its
+writer to `balance.mjs`, then moves the factory, closure and first sale to
+`sales.mjs`. The member selectors rename local bindings while preserving the
 exported names. The entry still runs the first sale at startup.
 
 Expect `6 18 18`. The opening balance is a snapshot. Both the closure and

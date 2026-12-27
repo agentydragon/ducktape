@@ -11,17 +11,33 @@ const source = path.join(root, "source");
 const out = path.join(root, "out");
 const entry = "entry.mjs";
 const input = path.join(source, entry);
-const ops = path.join(root, "moves.json");
 mkdirSync(source);
 writeFileSync(input, readFileSync(path.join(import.meta.dirname, "../../fixtures/stack_presentation", entry)));
+const modules = path.join(root, "modules");
+const moduleRoot = path.join(modules, "library");
+mkdirSync(moduleRoot, { recursive: true });
 writeFileSync(
-  ops,
-  JSON.stringify([
-    { op: "rename", module: entry, binding: "sample", to: "capture" },
-    { source: entry, target: "capture.mjs", units: [0, 2], importOrder: [], imports: { [entry]: ["capture.mjs"] } },
-  ])
+  path.join(moduleRoot, "capture.yaml"),
+  `imports: []\nmembers:\n  - selector: { binding: { name: first, kind: function_declaration } }\n  - name: capture\n    selector: { binding: { name: sample, kind: function_declaration } }\n`
 );
-const verdict = debundle(["--frame-map", input, ops, out]);
+const config = path.join(root, "config.yaml");
+writeFileSync(path.join(source, "js-files.txt"), "entry.mjs\n");
+writeFileSync(
+  config,
+  `main_chunk_id: main\ninputs: { root: ${JSON.stringify(source)}, js_list_path: ${JSON.stringify(path.join(source, "js-files.txt"))} }\nchunks:\n  main:\n    module_roots: [library]\n    unassigned_mode: { kind: inline_in_entry }\n    import_order: [capture]\n    imports: [{ module: capture }]\nhost: { builtins: [ecmascript] }\n`
+);
+const verdict = debundle([
+  "--frame-map",
+  "--spec-config",
+  config,
+  "--renames=on",
+  "--modules-root",
+  modules,
+  "--chunk",
+  "main=entry.mjs",
+  input,
+  out,
+]);
 assert.equal(verdict.status, "accepted");
 const artifact = (dir, name) => ({
   url: pathToFileURL(path.join(dir, name)).href,
