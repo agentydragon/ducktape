@@ -482,7 +482,7 @@ func TestDraftWakeups(t *testing.T) {
 	other.Subject = "other"
 	sibling := scope
 	sibling.ThreadID = uuid.New()
-	observe := wakeups.ObserveKeys(t, db, url, DraftChannel, DraftAccountKey(scope.Operator), DraftKey(scope), DraftAccountKey(other.Operator), DraftKey(other), DraftKey(sibling))
+	observe := wakeups.ObserveKeys(t, db, url, DraftChannel, OperatorKey(scope.Operator), DraftKey(scope), OperatorKey(other.Operator), DraftKey(other), DraftKey(sibling))
 	write := func(base, id uuid.UUID, text string, changed bool) {
 		t.Helper()
 		woke := observe(func() {
@@ -491,7 +491,7 @@ func TestDraftWakeups(t *testing.T) {
 			}
 		})
 		for key, got := range woke {
-			want := changed && (key == DraftAccountKey(scope.Operator) || key == DraftKey(scope))
+			want := changed && (key == OperatorKey(scope.Operator) || key == DraftKey(scope))
 			if got != want {
 				t.Errorf("draft wakeup %q = %t, want %t", key, got, want)
 			}
@@ -523,8 +523,8 @@ func TestThreadSeenIsMonotonicAndPrivate(t *testing.T) {
 		{Operator{Issuer: "issuer", Subject: "bob"}, scope.ThreadID, 0},
 		{Operator{Issuer: "other", Subject: "alice"}, scope.ThreadID, 0},
 	} {
-		seen, err := store.ThreadPreferences(ctx, tc.operator, []uuid.UUID{tc.id})
-		if err != nil || seen[tc.id.String()].SeenChange != tc.want || (tc.want == 0 && len(seen) != 0) {
+		seen, err := store.ThreadPreferences(ctx, tc.operator)
+		if err != nil || seen[tc.id.String()].SeenChange != tc.want {
 			t.Fatalf("read positions for %+v: %v, %v", tc, seen, err)
 		}
 	}
@@ -544,7 +544,7 @@ func TestThreadTitlesArePrivate(t *testing.T) {
 	}
 	check := func(scope OperatorScope, want ThreadPreference) {
 		t.Helper()
-		prefs, err := store.ThreadPreferences(ctx, scope.Operator, []uuid.UUID{id})
+		prefs, err := store.ThreadPreferences(ctx, scope.Operator)
 		if err != nil || prefs[id.String()] != want {
 			t.Fatalf("preferences for %v: %v, %v", scope, prefs, err)
 		}
@@ -568,4 +568,29 @@ func TestThreadTitlesArePrivate(t *testing.T) {
 	if err != nil || history != "First,Second," {
 		t.Fatalf("history: %q, %v", history, err)
 	}
+}
+
+func TestPreferenceWakeups(t *testing.T) {
+	store, db, url := openStore(t)
+	scope := OperatorScope{ThreadID: uuid.New(), Operator: Operator{Issuer: "issuer", Subject: "alice"}}
+	key := OperatorKey(scope.Operator)
+	observe := wakeups.ObserveKeys(t, db, url, PreferenceChannel, key, OperatorKey(Operator{Issuer: "issuer", Subject: "bob"}))
+	check := func(changed bool, write func() error) {
+		t.Helper()
+		woke := observe(func() {
+			if err := write(); err != nil {
+				t.Fatal(err)
+			}
+		})
+		for k, got := range woke {
+			if got != (changed && k == key) {
+				t.Fatalf("key %q woke=%t, changed=%t", k, got, changed)
+			}
+		}
+	}
+	title := func() error { return store.SetThreadTitle(t.Context(), scope, "First") }
+	check(true, title)
+	check(false, title)
+	check(true, func() error { return store.AdvanceThreadSeen(t.Context(), scope, 5) })
+	check(false, func() error { return store.AdvanceThreadSeen(t.Context(), scope, 2) })
 }

@@ -1,4 +1,4 @@
--- name: AdvanceThreadSeen :exec
+-- name: AdvanceThreadSeen :execrows
 INSERT INTO authored_thread_preference (operator_issuer, operator_subject, thread_id, seen_change)
 VALUES ($1, $2, $3, $4)
 ON CONFLICT (operator_issuer, operator_subject, thread_id) DO UPDATE
@@ -7,9 +7,9 @@ WHERE authored_thread_preference.seen_change < EXCLUDED.seen_change;
 
 -- name: ThreadPreferences :many
 SELECT thread_id, seen_change, title FROM authored_thread_preference
-WHERE operator_issuer = $1 AND operator_subject = $2 AND thread_id = ANY($3::uuid[]);
+WHERE operator_issuer = $1 AND operator_subject = $2;
 
--- name: SetThreadTitle :exec
+-- name: SetThreadTitle :execrows
 WITH renamed AS (
     INSERT INTO authored_thread_preference AS p (operator_issuer, operator_subject, thread_id, title, title_revision)
     VALUES ($1, $2, $3, $4, 1)

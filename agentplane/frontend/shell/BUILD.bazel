@@ -150,6 +150,7 @@ ts_library(
         "//agentplane/frontend/sessions:home",
         "//agentplane/frontend/sessions:live",
         "//agentplane/frontend/sessions:page",
+        "//agentplane/frontend/sessions:thread_preferences",
         "//agentplane/frontend/sessions:thread_sync",
         "//agentplane/frontend/system",
         "//agentplane/frontend/transport:change_views",

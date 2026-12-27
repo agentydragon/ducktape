@@ -111,6 +111,7 @@ import {
   SystemComponentState,
   ListModelsResponseSchema,
   WatchThreadMetadataResponseSchema,
+  WatchThreadPreferencesResponseSchema,
 } from "../../app/api/app_service_pb";
 import { HeadlampSchema } from "../../app/public_config_pb";
 import { ItemKind, TurnStatus } from "../../proto/event_pb";
@@ -914,15 +915,23 @@ registerRoutes(
       ? [{ source: { provider: { case: "threads" as const, value: { threadId: "demo" } } }, accepted: true }]
       : [],
   })),
-  rpcRoute(AppService.method.batchGetThreadPreferences, () => ({
-    preferences: { demo: { seenChange, title: threadTitle } },
-  })),
+  rpcRoute(AppService.method.watchThreadPreferences, (_, signal) => {
+    const frames = () => [
+      create(WatchThreadPreferencesResponseSchema, {
+        frame: { case: "upsert", value: { threadId: "demo", seenChange, title: threadTitle } },
+      }),
+      create(WatchThreadPreferencesResponseSchema, { frame: { case: "caughtUp", value: {} } }),
+    ];
+    return liveRpcWatch(AppService.method.watchThreadPreferences, frames(), frames, signal);
+  }),
   rpcRoute(AppService.method.markThreadSeen, ({ seenChange: change }) => {
     if (change > seenChange) seenChange = change;
+    publishStreams(AppService.method.watchThreadPreferences);
     return {};
   }),
   rpcRoute(AppService.method.setThreadTitle, ({ title }) => {
     threadTitle = title;
+    publishStreams(AppService.method.watchThreadPreferences);
     return {};
   }),
   rpcRoute(ThreadService.method.listThreads, () => ({

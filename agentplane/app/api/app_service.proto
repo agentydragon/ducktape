@@ -47,7 +47,7 @@ service AppService {
   rpc ListCommandNoticeAcknowledgements(ListCommandNoticeAcknowledgementsRequest) returns (ListCommandNoticeAcknowledgementsResponse);
 
   // Private titles and read positions for the authenticated operator's authored conversations.
-  rpc BatchGetThreadPreferences(BatchGetThreadPreferencesRequest) returns (BatchGetThreadPreferencesResponse);
+  rpc WatchThreadPreferences(WatchThreadPreferencesRequest) returns (stream WatchThreadPreferencesResponse);
   rpc SetThreadTitle(SetThreadTitleRequest) returns (SetThreadTitleResponse);
   rpc MarkThreadSeen(MarkThreadSeenRequest) returns (MarkThreadSeenResponse);
 
@@ -267,17 +267,22 @@ message CreateSessionResponse {
   agentplane.runner_gateway.dispatcher.Session session = 1;
 }
 
-message BatchGetThreadPreferencesRequest {
-  repeated string thread_ids = 1; // 1 to 100 authored Thread IDs.
-}
+message WatchThreadPreferencesRequest {}
 
-message BatchGetThreadPreferencesResponse {
-  map<string, ThreadPreference> preferences = 1;
+// A fresh snapshot on each connection, then changed rows. No removals: clearing
+// a title upserts the same row. Even an empty snapshot ends with caught_up.
+message WatchThreadPreferencesResponse {
+  oneof frame {
+    ThreadPreference upsert = 1;
+    google.protobuf.Empty caught_up = 2;
+    google.protobuf.Empty reconnect_required = 3;
+  }
 }
 
 message ThreadPreference {
-  int64 seen_change = 1;
-  string title = 2;
+  string thread_id = 1;
+  int64 seen_change = 2;
+  string title = 3;
 }
 
 message SetThreadTitleRequest {

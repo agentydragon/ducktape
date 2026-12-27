@@ -20,8 +20,10 @@ when their subscriptions are available.
 
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused
-tab for 400 ms advances that position. Older tabs cannot move it backwards. The lists refresh
-on focus and every 30 seconds while active.
+tab for 400 ms advances that position. Older tabs cannot move it backwards. The sidebar, list and messenger share one
+operator-scoped preference watch. A reconnect retains the last complete snapshot until the next
+`caught_up`, including for an empty set. The lists refresh message activity on focus and every
+30 seconds while active.
 
 TODO: Consider letting the agent see how far an operator has read. Would this require moving
 read positions into Thread Service and treating each operator’s OIDC identity as a separate

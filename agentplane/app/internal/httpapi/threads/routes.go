@@ -21,7 +21,8 @@ func (h *Handler) RegisterRoutes(server httpapi.RouteRegistrar) {
 	httpapi.RegisterUnary(server, apppb.AppService_AcknowledgeCommandNotice_FullMethodName, h.AcknowledgeCommandNotice, true)
 	httpapi.RegisterUnary(server, apppb.AppService_BatchGetCommandNoticeAcknowledgements_FullMethodName, h.BatchGetCommandNoticeAcknowledgements, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListCommandNoticeAcknowledgements_FullMethodName, h.ListCommandNoticeAcknowledgements, true)
-	httpapi.RegisterUnary(server, apppb.AppService_BatchGetThreadPreferences_FullMethodName, h.BatchGetThreadPreferences, true)
+	const preferences = apppb.AppService_WatchThreadPreferences_FullMethodName
+	server.RegisterRawRoute("POST /upstream/app"+preferences, connect.NewServerStreamHandler(preferences, h.watchPreferences), true)
 	httpapi.RegisterUnary(server, apppb.AppService_MarkThreadSeen_FullMethodName, h.MarkThreadSeen, true)
 	httpapi.RegisterUnary(server, apppb.AppService_SetThreadTitle_FullMethodName, h.SetThreadTitle, true)
 	httpapi.RegisterUnary(server, apppb.AppService_ListDraftThreads_FullMethodName, h.ListDraftThreads, true)
@@ -93,7 +94,7 @@ func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[appp
 	if err != nil {
 		return httpapi.ConnectError(err)
 	}
-	key := threadstore.DraftAccountKey(op)
+	key := threadstore.OperatorKey(op)
 	if a := request.Msg.GetAttachment(); a != nil {
 		scope, _, err := h.draftScope(ctx, a)
 		if err != nil {
@@ -121,6 +122,52 @@ func (h *Handler) watchDrafts(ctx context.Context, request *connect.Request[appp
 			return ctx.Err()
 		case <-h.drainDone:
 			return nil
+		case <-changes:
+		}
+	}
+}
+
+func (h *Handler) watchPreferences(ctx context.Context, _ *connect.Request[apppb.WatchThreadPreferencesRequest], stream *connect.ServerStream[apppb.WatchThreadPreferencesResponse]) error {
+	op, err := verifiedOperator(ctx)
+	if err != nil {
+		return httpapi.ConnectError(err)
+	}
+	if h.updates == nil {
+		return httpapi.ConnectError(status.Error(codes.Unavailable, "Thread preference changes unavailable"))
+	}
+	// Subscribe before the snapshot so commits during the read wake the next pass.
+	changes, stop, err := h.updates.SubscribeKey(threadstore.PreferenceChannel, threadstore.OperatorKey(op))
+	if err != nil {
+		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Subscribe to Thread preferences", err))
+	}
+	defer stop()
+	var shown map[string]threadstore.ThreadPreference
+	for {
+		if !h.updates.Connected() {
+			return httpapi.ConnectError(status.Error(codes.Unavailable, "Thread preference listener disconnected"))
+		}
+		prefs, err := h.store.ThreadPreferences(ctx, op)
+		if err != nil {
+			return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Read Thread preferences", err))
+		}
+		for id, pref := range prefs {
+			if prev, ok := shown[id]; ok && prev == pref {
+				continue
+			}
+			row := &apppb.ThreadPreference{ThreadId: id, SeenChange: pref.SeenChange, Title: pref.Title}
+			if err := stream.Send(&apppb.WatchThreadPreferencesResponse{Frame: &apppb.WatchThreadPreferencesResponse_Upsert{Upsert: row}}); err != nil {
+				return err
+			}
+		}
+		shown = prefs
+		if err := stream.Send(&apppb.WatchThreadPreferencesResponse{Frame: &apppb.WatchThreadPreferencesResponse_CaughtUp{CaughtUp: &emptypb.Empty{}}}); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-h.drainDone:
+			return stream.Send(&apppb.WatchThreadPreferencesResponse{Frame: &apppb.WatchThreadPreferencesResponse_ReconnectRequired{ReconnectRequired: &emptypb.Empty{}}})
 		case <-changes:
 		}
 	}

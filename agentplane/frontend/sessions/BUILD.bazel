@@ -1304,6 +1304,38 @@ agentplane_vitest_test(
     ],
 )
 
+agentplane_vitest_test(
+    name = "thread_preferences_test",
+    srcs = ["thread_preferences.test.tsx"],
+    deps = [
+        ":thread_preferences",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/vitest",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/testing:topbar",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:watch_collection",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
+    name = "thread_preferences",
+    srcs = ["thread_preferences.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/api:app_service_pb",
+        "//agentplane/frontend/transport:app_service_client",
+        "//agentplane/frontend/transport:connect",
+        "//agentplane/frontend/transport:stream_status",
+        "//agentplane/frontend/transport:watch_collection",
+    ],
+)
+
 ts_library(
     name = "authored",
     srcs = ["authored.tsx"],
@@ -1315,6 +1347,7 @@ ts_library(
         ":composer",
         ":composer_drafts",
         ":live",
+        ":thread_preferences",
         ":thread_status",
         ":thread_status_indicator",
         ":thread_title_css",

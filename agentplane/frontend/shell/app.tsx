@@ -14,6 +14,7 @@ import type { SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { useOffScreenChanges } from "../transport/change_views";
 import { ConnectionIndicator } from "../transport/stream_status";
+import { ThreadPreferencesProvider } from "../sessions/thread_preferences";
 import { DraftPresenceProvider } from "../sessions/draft_presence";
 import { ThreadSyncContext, type ThreadSync } from "../sessions/thread_sync";
 import { createAppQueryClient } from "../transport/query";
@@ -267,7 +268,9 @@ export default function App({ threadSync }: { threadSync: ThreadSync }): JSX.Ele
             <RoutedThreadsLiveProvider>
               <SandboxesLiveProvider>
                 <DraftPresenceProvider>
-                  <AppRoutes />
+                  <ThreadPreferencesProvider>
+                    <AppRoutes />
+                  </ThreadPreferencesProvider>
                 </DraftPresenceProvider>
               </SandboxesLiveProvider>
             </RoutedThreadsLiveProvider>

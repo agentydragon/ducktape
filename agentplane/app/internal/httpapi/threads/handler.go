@@ -24,7 +24,7 @@ import (
 
 type PreferenceStore interface {
 	AdvanceThreadSeen(context.Context, threadstore.OperatorScope, int64) error
-	ThreadPreferences(context.Context, threadstore.Operator, []uuid.UUID) (map[string]threadstore.ThreadPreference, error)
+	ThreadPreferences(context.Context, threadstore.Operator) (map[string]threadstore.ThreadPreference, error)
 	SetThreadTitle(context.Context, threadstore.OperatorScope, string) error
 }
 
