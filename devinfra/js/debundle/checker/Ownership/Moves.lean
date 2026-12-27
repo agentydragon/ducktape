@@ -27,19 +27,35 @@ open SplitPlan.PlacementError
 
 /-- One batched move of an owner's units. `members` maps each moved unit to the
 authored readable names for bindings it declares, `(source, readable)`. -/
+structure MemberClaim where
+  source : String
+  readable : String
+  deriving Repr, DecidableEq, BEq, Hashable
+
+structure UnitClaims where
+  ordinal : Nat
+  claims : List MemberClaim
+  deriving Repr, DecidableEq, BEq
+
 structure Move where
   chunk : String
   owner : String
   operation : MoveOperation
-  members : List (Nat × List (String × String))
+  members : List UnitClaims
+
+@[expose] def Move.claimsFor (move : Move) (ordinal : Nat) : List MemberClaim :=
+  (move.members.find? (·.ordinal == ordinal)).map (·.claims) |>.getD []
+
+@[expose] def Move.hasClaim (move : Move) (ordinal : Nat) (source readable : String) : Bool :=
+  (move.claimsFor ordinal).any fun claim => claim.source == source && claim.readable == readable
 
 def Move.toJson (move : Move) : Json :=
   let op := move.operation
   Json.mkObj [
     ("chunk", .str move.chunk), ("owner", .str move.owner), ("source", .str op.source),
     ("target", .str op.target), ("units", Lean.toJson op.units), ("importOrder", Lean.toJson op.importOrder),
-    ("members", Json.mkObj (move.members.map fun (unit, names) =>
-      (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
+    ("members", Json.mkObj (move.members.map fun row =>
+      (toString row.ordinal, Json.mkObj (row.claims.map fun claim => (claim.source, .str claim.readable)))))]
 
 structure ChunkPlan where
   moves : List Move
@@ -78,10 +94,10 @@ def Rename.toJson (rename : Rename) : Json :=
 binding in the move's target. A member already spelled as its readable name
 needs none. -/
 def renames (moves : List Move) : List Rename :=
-  moves.flatMap fun move => move.members.flatMap fun (_, names) => names.filterMap fun (binding, readable) =>
-    if binding == readable then none
+  moves.flatMap fun move => move.members.flatMap fun row => row.claims.filterMap fun claim =>
+    if claim.source == claim.readable then none
     else some { chunk := move.chunk, owner := move.owner,
-                operation := { module := move.operation.target, binding, to := readable } }
+                operation := { module := move.operation.target, binding := claim.source, to := claim.readable } }
 
 /-- Keep the requests for each readable name in reverse order so a refusal can name every owner. -/
 abbrev RenameClaims := Std.HashMap (String × String) (List Rename)
@@ -205,7 +221,10 @@ def planProposal (input : GraphInput) (lookup : String → Option SourceEntry)
       let selected := (spec[owner]?).getD []
       let claims ← selected.filterMapM fun i => do
         let some names := placement.members[i]? | throw s!"chunk {chunk}: missing member row for unit {i}"
-        return if names.isEmpty then none else some (i, names)
+        return if names.isEmpty then none else some {
+          ordinal := i
+          claims := names.map fun (source, readable) => { source, readable }
+        }
       moves := moves.push ({
         chunk, owner
         operation := { source := file, target := moduleTarget file chunk owner, units := selected,

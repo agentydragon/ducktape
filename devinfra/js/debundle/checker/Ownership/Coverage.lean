@@ -10,9 +10,31 @@ open SelectorReadback Resolved
 
 variable {initial : LinkedGraph} {existing : List String} {input : GraphInput}
 
-abbrev Owner := String × String
+structure Owner where
+  chunk : String
+  owner : String
+  deriving Repr, DecidableEq, Hashable
 
-def key (move : Move) : Owner := (move.chunk, move.owner)
+instance : BEq Owner := ⟨fun left right => left.chunk == right.chunk && left.owner == right.owner⟩
+
+instance : LawfulBEq Owner where
+  rfl := by
+    intro value
+    cases value
+    simp [BEq.beq]
+  eq_of_beq := by
+    intro left right same
+    cases left with
+    | mk leftChunk leftOwner =>
+      cases right with
+      | mk rightChunk rightOwner =>
+        change (leftChunk == rightChunk && leftOwner == rightOwner) = true at same
+        simp only [Bool.and_eq_true, beq_iff_eq] at same
+        cases same.1
+        cases same.2
+        rfl
+
+def key (move : Move) : Owner := ⟨move.chunk, move.owner⟩
 
 /-- Import priority alone is not a request. Include the catchall only when
 it has unclaimed executable units, before publication. -/
@@ -21,7 +43,7 @@ def requestedOwners (sources : List (SelectorResolution.Checked input)) : List O
     let direct := (SelectorResolution.pins source.modules).map (·.owner)
     let structural := (SelectorResolution.targets source.modules).map (·.owner)
     let residual := if source.remaining.isEmpty then [] else source.receipt.mode.catchall.toList
-    (direct ++ structural ++ residual).map (source.chunk.chunk, ·)
+    (direct ++ structural ++ residual).map fun owner => ⟨source.chunk.chunk, owner⟩
 
 def membersAgree (chunks : List ChunkPlacement) (move : Move) : Bool :=
   match chunks.find? (·.chunk == move.chunk) with
@@ -29,7 +51,10 @@ def membersAgree (chunks : List ChunkPlacement) (move : Move) : Bool :=
   | some chunk =>
     move.members == move.operation.units.filterMap fun i =>
       let names := chunk.placement.members[i]?.getD []
-      if names.isEmpty then none else some (i, names)
+      if names.isEmpty then none else some {
+        ordinal := i
+        claims := names.map fun (source, readable) => { source, readable }
+      }
 
 /-- The published moves contain exactly the requested owners, once each.
 The same move list must carry their resolved ordinals and readable names. -/
