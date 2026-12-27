@@ -2021,9 +2021,9 @@ async def test_thread_says_it_is_reconnecting_while_history_retries_a_dropped_co
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     # The sidebar's first snapshot can arrive after the open thread has rendered its retained prefix.
     await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser thread", exact=True)).to_be_visible()
-    # The thread's History stream is separate from the shared Threads snapshot. Its indicator
-    # reports the outage, while both dots use the same Threads verdict (not a stream-specific label).
-    indicator = page.get_by_role("img", name=re.compile(r"\bThread: reconnecting since "))
+    # The open Session's History stream reports its outage separately from the Sessions list.
+    # Both activity dots use the shared Sessions snapshot.
+    indicator = page.get_by_role("img", name=re.compile(r"\bSession: reconnecting since "))
     await expect(indicator).to_have_count(0)
 
     marks = page.locator(".agentplane-thread-status-mark")
