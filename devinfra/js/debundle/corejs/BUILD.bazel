@@ -1498,6 +1498,8 @@ lean_proof_test(
         "CoreJS.readHostRef_missing",
         "CoreJS.readHostRef_success_has_reply",
         "CoreJS.talk_apply",
+        "CoreJS.writeHostProperty_success_iff",
+        "CoreJS.writeHostProperty_unanswered",
         "CoreJS.worldAnswer_return_iff",
         "CoreJS.worldAnswer_success_iff",
         "CoreJS.worldAnswer_unavailable",

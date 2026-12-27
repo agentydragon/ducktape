@@ -235,6 +235,31 @@ def observeHostIn (name : HostIdentity) (key : String) : M W Val :=
 def writeHostProperty (owner : HostIdentity) (key : String) (value : HostWrite) : M W Val :=
   worldAnswer (.write owner key value) fromWorld
 
+/-- A completed host-property write consumed an explicit successful reply and
+committed exactly the world's successor state before returning that reply. -/
+theorem writeHostProperty_success_iff (owner : HostIdentity) (key : String) (write : HostWrite)
+    {s next : State W} {value : Val} :
+    writeHostProperty owner key write s = .ok value next ↔
+      ∃ reply state, W.hostSet owner key write s.world.state = some (.ret reply, state) ∧
+        value = reply.val ∧ next = { s with world := { s.world with state } } := by
+  change worldAnswer (.write owner key write) fromWorld s = .ok value next ↔ _
+  rw [worldAnswer_return_iff]
+  cases answer : W.hostSet owner key write s.world.state with
+  | none => simp [World.respond, answer]
+  | some reply =>
+    rcases reply with ⟨result, state⟩
+    cases result <;> simp [World.respond, answer]
+
+/-- An unanswered write has no successful continuation and commits no world
+state. In particular, absence cannot be confused with an `undefined` reply. -/
+theorem writeHostProperty_unanswered (owner : HostIdentity) (key : String) (write : HostWrite)
+    {s : State W} (missing : W.hostSet owner key write s.world.state = none) :
+    writeHostProperty owner key write s =
+      .unknown (.model (match write with
+        | .prim _ => s!"a property of host value {owner} is written"
+        | .host _ | .handle .. => s!"an object is written to a property of host value {owner}")) s := by
+  cases write <;> simp [writeHostProperty, worldAnswer, World.respond, missing]
+
 def setHostProperty (owner : HostIdentity) (key : String) (value : Val) : M W Unit := do
   match value with
   | .host id => discard (writeHostProperty owner key (.host id))
