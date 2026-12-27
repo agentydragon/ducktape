@@ -68,7 +68,10 @@ iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
 Top-level `for-in` loops with a simple `let` or `const` head and no hoisted body declarations can
 use the same lowering as function bodies. The head shadows the outer name while evaluating the
-source and supplies a fresh binding for each iteration.
+source and supplies a fresh binding for each iteration. A simple `var` head instead writes the
+hoisted module binding once per key, so closures share that binding and an empty enumeration
+leaves its value alone. The same restrictions on body `var` declarations apply as for a `for` loop
+with a `var` initializer.
 A modeled `for-in` loop snapshots ordered enumerable names along the prototype chain, including shadowing
 by non-enumerable keys. The checker tracks the runtime's revision watches on every visited object.
 A changed revision before the next key prevents a summary, even if the original keys were restored.

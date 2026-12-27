@@ -435,7 +435,10 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     let simpleControl := located.isNone && (match j with
       | .block _ => simpleBlockVars j
       | .if_ _ yes no => simpleBlockVars yes && no.all simpleBlockVars
-      | .for_ (some (.variable { kind := .var, .. })) _ _ body => simpleBlockVars body
+      -- Both loops write the hoisted module cell. The for-in lowering checks
+      -- for a single uninitialized identifier and assigns it only on a key.
+      | .for_ (some (.variable { kind := .var, .. })) _ _ body
+      | .forIn (.variable { kind := .var, .. }) _ body => simpleBlockVars body
       -- Module vars declared directly in the protected block have the same
       -- binder as in a standalone block. In particular do not admit a var
       -- initializer inside a catch: its parameter can shadow the hoisted name.
@@ -443,7 +446,7 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
           handler.all (fun h => (ESTree.Scan.varNames (.block h.body)).isEmpty) &&
           cleanup.all (fun block => (ESTree.Scan.varNames (.block block)).isEmpty)
       -- A lexical for-in head has a fresh cell per iteration. Keep hoisted
-      -- vars in either the head or body on the retained path.
+      -- vars in its body on the retained path.
       | .for_ .. | .forIn (.variable _) .. => (ESTree.Scan.topDefs (.statement j)).isEmpty
       | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then

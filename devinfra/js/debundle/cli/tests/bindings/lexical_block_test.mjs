@@ -105,6 +105,49 @@ for (const kind of ["const", "let"]) {
   });
 }
 
+test("a moved for-in shares one hoisted var with earlier and later readers", () => {
+  check(
+    `const trace = [key === undefined];
+     const readers = [() => key];
+     for (var key in { a: 1, b: 2 }) {
+       trace.push(key);
+       readers.push(() => key);
+     }
+     trace.push(readers[0](), readers[1](), readers[2]());
+     key = "after";
+     trace.push(readers[1]());
+     export { trace, key };`,
+    [0, 1, 2, 3, 4, 5],
+    { trace: [true, "a", "b", "b", "b", "b", "after"], key: "after" }
+  );
+});
+
+test("empty for-in preserves an early write and a redeclared var sees its previous value on the right", () => {
+  check(
+    `const src = {};
+     empty = "before";
+     for (var empty in src) throw 1;
+     var key = { a: 1 };
+     for (var key in key) {}
+     export { empty, key };`,
+    [0],
+    { empty: "before", key: "a" }
+  );
+});
+
+test("retain a for-in whose nested var initializer writes a catch parameter", () => {
+  const args = stage(
+    `const seen = [];
+     for (var key in { a: 1 }) {
+       try { throw 1; } catch (x) { var x = key; seen.push(x); }
+     }
+     seen.push(x === undefined); export { seen };`,
+    [0]
+  );
+  assert.deepEqual(observeModule(args[0]).exports, { seen: ["a", true] });
+  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+});
+
 test("a for-in key can be reassigned only with a mutable binding", () => {
   const source = (kind) => `const src = { a: 1 };
     let seen = "";
