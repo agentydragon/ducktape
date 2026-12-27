@@ -188,9 +188,11 @@ def initOpen? (env : Env) (x : Name) (v : Val) :
   | some a => return ⟨[], [.assign a v], .ok (), fun w σ t _ _ =>
       ⟨⟨trivial, trivial⟩, fun _ => by simp only [initVar, bound]; rfl⟩⟩
 
-/-- Get on an own data property. Getters, proxies and prototype lookups
-have no footprint: they can reach objects that differ between worlds. -/
-def getOwn? (n : Nat) (base key : Val) :
+/-- OrdinaryGet on an own property. An accessor needs a proof of the whole call;
+callers that can only handle data properties omit that callback. -/
+def getOwn? (n : Nat) (base key : Val)
+    (getter : ∀ g a : Addr, Search (Symbolic s (fun w _ =>
+      (Machine.call n (.obj g) (.obj a) [] : M w Val))) := fun _ _ => failure) :
     Search (Symbolic s (fun w _ => (getProp (Machine.call n) base key : M w Val))) :=
   match base, key with
   | .obj a, .str text =>
@@ -209,6 +211,17 @@ def getOwn? (n : Nat) (base key : Val) :
               rw [s.state_objAt, found] at here
               refine getProp_ownData (o := fill σ o) (v := fill σ v) (w := writable) (e := e) (c := c) _ here plain ?_
               exact (lookup_fill σ o.props (.str name)).trans (by rw [own]; rfl)⟩⟩
+          | none, some (.accessor (.obj g) setter e c) => do
+            let body ← getter g a
+            return ⟨merge body.reads [.object a], body.edits, body.outcome, fun w σ t region agree => by
+              subst same
+              have here := agree.object (a := a) (mem_merge.mpr (.inr (by simp)))
+              rw [s.state_objAt, found] at here
+              have prop : (fill σ o).props.lookup (.str name) = some (.accessor (.obj g) setter e c) :=
+                (lookup_fill σ o.props (.str name)).trans (by rw [own]; rfl)
+              rw [getProp_ownGetter _ here plain prop]
+              obtain ⟨fits, ran⟩ := body.runs w σ t region (agree.mono fun _ h => mem_merge.mpr (.inl h))
+              exact ⟨fits, fun host => ran (host.mono fun _ h => mem_merge.mpr (.inl h))⟩⟩
           | _, _ => failure
       else failure
   | _, _ => failure

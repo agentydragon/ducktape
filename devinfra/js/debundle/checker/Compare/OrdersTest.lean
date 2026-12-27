@@ -83,6 +83,21 @@ public def main : IO Unit := do
   let twice := const "twice" (arrow ["x"] [.ret (.binary .add (.var "x") (.var "x"))])
   let cls := Stmt.decl .const "C" (.cls (.fixed "C") false (.mk (.fixed "C") .classCtor false [] [] none)
     [.method false (.str "m") (.mk (.fixed "m") .method false [] [.ret (.num 1)] none)])
+  let unpack := Stmt.bind .const (.object [(.str "v", .name "r")]) (.var "box")
+  check "cross object destructuring" .equal [box, unpack, moved] [0, 2, 1]
+  check "destructure before property write" .memory [box, put "box" (.num 3), unpack] [0, 2, 1]
+  let access := const "source" (.obj [.init (.str "v") (.num 3), .getter (.str "x")
+    (.mk (.fixed "get x") .method false [] [set "calls" (.num 1), .ret (.get .this (.str "v"))] none)])
+  let getX := const "x" (.get (.var "source") (.str "x"))
+  check "cross an own getter using this" .equal [counter, access, getX, moved] [0, 1, 3, 2]
+  check "read before getter writes" .memory [counter, access, getX, seen] [0, 1, 3, 2]
+  check "getter sees changed receiver" .memory [counter, access, put "source" (.num 2), getX] [0, 1, 3, 2]
+  let missing := Stmt.decl .let_ "calls" .undef
+  let fallback := run (.assignLogical (.var "calls") .nullish (.num 1))
+  check "cross nullish assignment" .equal [missing, fallback, moved] [0, 2, 1]
+  check "read before nullish assignment" .memory [missing, fallback, seen] [0, 2, 1]
+  check "zero skips the unknown fallback" .equal
+    [counter, run (.assignLogical (.var "calls") .nullish (host)), moved] [0, 2, 1]
   check "allocations" .equal [box, const "list" (.arr [.num 1, .num 2]), twice, cls] [3, 1, 2, 0]
   check "local calls" .equal [twice, const "a" (call "twice" [.num 1]), box, const "b" (call "twice" [.num 2])] [0, 3, 2, 1]
   check "calls that both count" .equal [counter, count, const "a" (call "count"), const "b" (call "count")] [0, 1, 3, 2]

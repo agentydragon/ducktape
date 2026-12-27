@@ -51,13 +51,12 @@ refusals, never a wrong acceptance.
 On 2026-12-27 each construct below was put between a local constant and `const moved = [1];`, with no outside call. Moving
 `moved` ahead of it was refused with "The checker cannot summarize the effect of statement …":
 
-| Kind         | Constructs                                                                          |
-| ------------ | ----------------------------------------------------------------------------------- |
-| Patterns     | `const { a: r } = src`, `const [r] = [1]`                                           |
-| Spread       | `{ ...src }`, `[...[1]]`                                                            |
-| Operators    | `"a" in src`, `delete src.a`, `r ??= 1`, `src instanceof K`                         |
-| Classes      | `new K()` for a local class, a derived class or one with a field, and static blocks |
-| Getter reads | `({ get x() { return 1; } }).x`                                                     |
+| Kind      | Constructs                                                                          |
+| --------- | ----------------------------------------------------------------------------------- |
+| Patterns  | `const [r] = [1]`                                                                   |
+| Spread    | `{ ...src }`, `[...[1]]`                                                            |
+| Operators | `"a" in src`, `delete src.a`, `src instanceof K`                                    |
+| Classes   | `new K()` for a local class, a derived class or one with a field, and static blocks |
 
 Arithmetic, `if`, `switch`, template literals, default parameters, calls of local functions and class declarations with
 methods are followed. `while` and `for…of` at the top level have a different cause: the lowering turns them into opaque
