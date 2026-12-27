@@ -230,7 +230,7 @@ def getOwn? (n : Nat) (base key : Val)
 
 /-- CreateDataProperty replaces a configurable property without comparing values. -/
 private theorem define_open {current : Option Property} (free : current.all Property.configurable = true) (v : Val) :
-    applyDesc current { value := some v, writable := some true, enumerable := some true, configurable := some true } =
+    applyDesc current { kind := .data (.value v (some true)), enumerable := some true, configurable := some true } =
       .ok (some (.data v true true true)) := by
   cases current with
   | none => rfl

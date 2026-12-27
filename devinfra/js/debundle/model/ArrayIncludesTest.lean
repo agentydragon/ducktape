@@ -41,7 +41,7 @@ private def traversalCases : M includesWorld (List Bool) := do
   let sparse ← eval (.arr [.str "removed"])
   discard (deleteProp sparse (.str "0"))
   defineOwn arrayProto (.str "0")
-    { value := some (.str "inherited"), writable := some true, enumerable := some true,
+    { kind := .data (.value (.str "inherited") (some true)), enumerable := some true,
       configurable := some true }
   let inheritedResult ← includes sparse [.str "inherited"]
   let inheritedUndefinedResult ← includes sparse [.undef]
@@ -60,7 +60,7 @@ private def traversalCases : M includesWorld (List Bool) := do
       code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "read too far")])
         ⟨[], .undef, none⟩ []) }
   defineOwn (match early with | .obj a => a | _ => objectProto) (.str "1")
-    { get := some (.obj getter), configurable := some true }
+    { kind := .accessor (.getter (.obj getter) none), configurable := some true }
   let shortCircuit ← includes early [.str "match"]
 
   let method ← getProp (Machine.call 200) sparse (.str "includes")

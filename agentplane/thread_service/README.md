@@ -20,6 +20,11 @@ Use a fresh UUID for creation and keep it on retry. Posts and edits require a st
 participant and Thread (up to 200 bytes); bodies are nonblank Markdown up to 32 KiB. Exact retries
 return the original revision. Changed input with the same key fails. An edit requires the current revision and preserves position.
 
+`WatchThreads` follows the newest caller-visible Threads in `ListThreads` order. Subscribe with
+a larger limit to expand the window. Stage the opening upserts until `caught_up`, then apply changes
+at each checkpoint. A removal can mean loss of membership or displacement by newer activity.
+Order by `last_activity_at` and Thread UUID, both descending; change numbers are local to a Thread.
+
 Read the newest page with `ReadThread`. Page backward by the oldest position. Start `WatchThread`
 after the snapshot's last change; resume after the last applied change on EOF. Merge by message ID
 and retain the highest revision. For incremental reads with `after_change`, advance by the last

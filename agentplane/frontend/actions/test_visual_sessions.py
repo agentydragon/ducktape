@@ -82,8 +82,8 @@ class TestActionPresentations(ActionPresentationCases):
         ),
         ActionExample(
             "sessions",
-            "cancel_input",
-            {"session_id": EXAMPLE_SESSION, "command_id": EXAMPLE_COMMAND},
+            "cancel_dispatch",
+            {"command_id": EXAMPLE_COMMAND},
             {"dispatch": {"session_id": EXAMPLE_SESSION, "state": "DELIVERY_STATE_CANCELLED_IN_DISPATCHER"}},
             "Cancelled before delivery",
         ),

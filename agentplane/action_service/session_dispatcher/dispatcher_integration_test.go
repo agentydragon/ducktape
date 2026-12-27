@@ -78,7 +78,6 @@ type recordingDispatcher struct {
 	submissions chan auth.Admission
 }
 
-// namedEnvironment answers GetEnvironment with the Identity every Sandbox in the test acts as.
 func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
@@ -262,10 +261,21 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	if refused, _ := run(contract.ActionSubmitInput, map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); !notFound(refused) {
 		t.Fatalf("submit_input for another Identity's Session: %+v", refused)
 	}
-	if refused, _ := run(contract.ActionCancelInput, map[string]any{"session_id": foreign, "command_id": command}); !notFound(refused) {
-		t.Fatalf("cancel_input with mismatched session: %+v", refused)
+	foreignCommand := uuid.NewString()
+	if _, err := app.ChangeModel(t.Context(), &dispatcherpb.ChangeModelRequest{
+		SessionId: foreign, CommandId: foreignCommand, Model: "test-model",
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if cancelled, _ := run(contract.ActionCancelInput, map[string]any{"session_id": owned, "command_id": command}); cancelled.State != store.ExecutionSucceeded {
-		t.Fatalf("cancel_input of the Identity's own input: %+v", cancelled)
+	if refused, _ := run(contract.ActionCancelDispatch, map[string]any{"command_id": foreignCommand}); !notFound(refused) {
+		t.Fatalf("cancel_dispatch for another Identity's command: %+v", refused)
+	}
+	if receipt, err := app.GetDispatch(t.Context(), &dispatcherpb.GetDispatchRequest{CommandId: foreignCommand}); err != nil || receipt.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
+		t.Fatalf("foreign command after denied cancellation: %v %v", receipt, err)
+	}
+	cancelled := &dispatcherpb.CancelDispatchResponse{}
+	read(contract.ActionCancelDispatch, map[string]any{"command_id": command}, cancelled)
+	if cancelled.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_CANCELLED_IN_DISPATCHER {
+		t.Fatalf("cancel_dispatch of the Identity's own command: %v", cancelled)
 	}
 }

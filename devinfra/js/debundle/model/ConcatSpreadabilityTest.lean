@@ -26,14 +26,14 @@ private def scenario : M World.probe (List Bool) := do
   let inheritedGetter ← getter [.ret (.num 1)]
   let inheritedPrototype ← alloc { proto := some objectProto, props := [] }
   defineOwn inheritedPrototype (.symbol (.wellKnown .isConcatSpreadable))
-    { get := some inheritedGetter, configurable := some true }
+    { kind := .accessor (.getter inheritedGetter none), configurable := some true }
   let inherited ← alloc { proto := some inheritedPrototype, props := [] }
   let inheritedBrand ← spreadable (.obj inherited)
 
   let throwingGetter ← getter [.throw (.str "concat hook")]
   let throwingPrototype ← alloc { proto := some objectProto, props := [] }
   defineOwn throwingPrototype (.symbol (.wellKnown .isConcatSpreadable))
-    { get := some throwingGetter, configurable := some true }
+    { kind := .accessor (.getter throwingGetter none), configurable := some true }
   let throwingObject ← alloc { proto := some throwingPrototype, props := [] }
   let throwingBrand ← attempt (spreadable (.obj throwingObject))
   let getterThrew := match throwingBrand with

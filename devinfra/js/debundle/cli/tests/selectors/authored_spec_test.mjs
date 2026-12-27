@@ -1490,6 +1490,8 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
   assert.equal(existsSync(out), false);
   assert.equal(mixed.stderr.match(/debundle-profile parse /g)?.length, 1);
   assert.equal(mixed.stderr.match(/debundle-profile discover /g)?.length, 1);
+  assert.equal(mixed.stderr.match(/debundle-profile schedule_link /g)?.length, 1);
+  assert.equal(mixed.stderr.match(/debundle-profile link /g)?.length, 2);
   assert.doesNotMatch(mixed.stderr, /debundle-profile publish /);
   // Selector batches expose their actual choices, so distinct successful rows
   // can be compared before attempting layout scheduling.
@@ -1542,7 +1544,7 @@ test("authored trials reuse discovery but isolate verdicts and never publish", (
     },
   ]);
   assert.equal(selected.stderr.match(/debundle-profile discover /g)?.length, 1);
-  assert.doesNotMatch(selected.stderr, /debundle-profile (link|execute|publish) /);
+  assert.doesNotMatch(selected.stderr, /debundle-profile (schedule_link|link|execute|publish) /);
   const refused = trial(["--trial-only", ...row, hostSource]);
   assert.equal(refused.status, 1);
   assert.ok(JSON.parse(refused.stdout).refusal.scheduleFailure);

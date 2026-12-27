@@ -31,7 +31,7 @@ private def predicates : M world (List Bool) := do
       (.ite (.binary .strictEq item (.num 10)) (.ret (.bool true)) (.throw (.str "missing inherited value")))
       (.ret (.bool false))]
   let hole ← invoke sparse "some" [middle]
-  defineOwn arrayProto (.str "1") { value := some (.num 10), configurable := some true }
+  defineOwn arrayProto (.str "1") { kind := .data (.value (.num 10) none), configurable := some true }
   let inherited ← invoke sparse "some" [middle]
   discard (deleteProp (.obj arrayProto) (.str "1"))
   let receiver ← eval (.obj [])

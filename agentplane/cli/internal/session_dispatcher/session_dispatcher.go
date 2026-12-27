@@ -26,7 +26,7 @@ For combined Dispatcher and History reads, use agentplane guide /actions/session
 func (a *commands) dispatcherCommand() *cobra.Command {
 	return invocation.Group("session-dispatcher", "Call the Session Dispatcher", dispatcherHelp,
 		a.createSessionCommand(), a.attachSessionCommand(), a.listSessionsCommand(), a.submitInputCommand(), a.getDispatchCommand(),
-		a.cancelInputCommand(), a.interruptTurnCommand())
+		a.cancelDispatchCommand(), a.interruptTurnCommand())
 }
 
 func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherServiceClient, []string) error) func(*cobra.Command, []string) error {
@@ -288,15 +288,12 @@ func (a *commands) getDispatchCommand() *cobra.Command {
 	}
 }
 
-// TODO: Align cancel-input with the CancelInput Action: require the Session ID and
-// command ID so the Dispatcher checks both ownership and command kind. Reserve the
-// broader CancelDispatch RPC for explicitly cancelling arbitrary dispatches.
-func (a *commands) cancelInputCommand() *cobra.Command {
+func (a *commands) cancelDispatchCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "cancel-input COMMAND_ID",
-		Short: "Cancel an input before delivery begins",
-		Long: `Calls SessionDispatcherService.CancelDispatch for the caller-held input COMMAND_ID. It only cancels while the
-Dispatcher has not begun forwarding the input. QUEUED alone does not prove cancellability after a
+		Use:   "cancel-dispatch COMMAND_ID",
+		Short: "Cancel a queued command before delivery begins",
+		Long: `Calls SessionDispatcherService.CancelDispatch for the caller-held COMMAND_ID. It only cancels while the
+Dispatcher has not begun forwarding the command. QUEUED alone does not prove cancellability after a
 lost reply. After an unknown outcome, use get-dispatch with the same COMMAND_ID.`,
 		Args: cobra.ExactArgs(1),
 		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {

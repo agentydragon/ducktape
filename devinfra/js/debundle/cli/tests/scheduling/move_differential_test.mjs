@@ -5,6 +5,33 @@ import { test } from "node:test";
 import { observeModule } from "../../../test_support/observe_module.mjs";
 import { certifyEquivalence, movedLeaf, movedReadingEntry, stageConsumer, stageMove } from "../../check_move.mjs";
 
+test("swapping prototype additions changes own key order", () => {
+  const source = (a, b) => `export function Box() {}
+    Box.prototype.${a} = 1;
+    Box.prototype.${b} = 1;`;
+  const keys = (file) =>
+    observeModule(stageConsumer(file, "export const keys = Reflect.ownKeys(api.Box.prototype);")).exports.keys;
+  const { entry, operation, out } = stageMove(source("a", "b"), [0, 2], movedLeaf);
+  assert.deepEqual(keys(entry), ["constructor", "a", "b"]);
+  const verdict = certifyEquivalence([entry, operation, out], 1);
+  assert.equal(verdict.refusal?.scheduleFailure?.why, "memory", verdict.reason);
+  writeFileSync(entry, source("b", "a"));
+  assert.deepEqual(keys(entry), ["constructor", "b", "a"]);
+});
+
+test("capturing a var constructor too early throws only when the factory is called", () => {
+  const init = "export var Box = function () {};";
+  const capture = "export const make = (Ctor => () => new Ctor())(Box);";
+  const call = (file) => observeModule(stageConsumer(file, "export const ok = api.make() instanceof api.Box;"));
+  const { entry, operation, out } = stageMove(init + capture, [1], movedReadingEntry);
+  assert.deepEqual(call(entry).exports, { ok: true });
+  const verdict = certifyEquivalence([entry, operation, out], 1);
+  assert.equal(verdict.refusal?.scheduleFailure?.why, "memory", verdict.reason);
+  writeFileSync(entry, capture + init);
+  assert.equal(observeModule(entry).error, undefined);
+  assert.equal(call(entry).error, "TypeError");
+});
+
 // Keep the ordered descriptor list: object equality ignores key order, and
 // JSON alone drops methods and invokes enumerable getters.
 function shape(object) {

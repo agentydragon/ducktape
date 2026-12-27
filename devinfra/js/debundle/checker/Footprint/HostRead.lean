@@ -108,25 +108,9 @@ private def inheritedMember? (answers : Answers) (name k : String) : Search (Run
   | none => do return (← fixedMember? answers name k).cast fun _ _ _ _ => by simp only [found]
 
 private def constantMember? (answers : Answers) (name k : String) : Search (Run s (fun w =>
-    (match intrinsicConstant? name k with
-      | some value => pure value.val
-      | none =>
-        if name == IntrinsicName.object && k == "prototype" then
-          readIntrinsicPrototype "Object" IntrinsicName.object Object.prototypeHandle objectProto
-        else if name == IntrinsicName.array && k == "prototype" then
-          readIntrinsicPrototype "Array" IntrinsicName.array Array.prototypeHandle arrayProto
-        else if name == IntrinsicName.function && k == "prototype" then
-          readIntrinsicPrototype "Function" IntrinsicName.function Function.prototypeHandle functionProto
-        else if name == Error.identity && k == "prototype" then
-          readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto
-        else if name == DOMException.identity && k == "prototype" then
-          readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
-        else if let some expected := HostPremises.inheritedFunctionMethod? name k then
-          readInheritedHostMethod name k expected
-        else if name == CollectionKind.map.identity && k == "prototype" then pure (.obj (collectionProto .map))
-        else if name == CollectionKind.set.identity && k == "prototype" then pure (.obj (collectionProto .set))
-        else readObservedRef (.property name k) : M w Val))) :=
-  match intrinsicConstant? name k with
+    (intrinsicHostMember name k : M w Val))) := by
+  unfold intrinsicHostMember
+  exact match intrinsicConstant? name k with
   | some value => return .ret value.val
   | none =>
     Run.branch (fun _ => prototype? answers _ _ _ _) fun _ =>
@@ -138,30 +122,9 @@ private def constantMember? (answers : Answers) (name k : String) : Search (Run 
 /-- [[Get]] with a string key on a host object: an intrinsic, a namespace or
 the page. A method inherited from `Function.prototype` also depends on that
 object, and has no footprint yet. -/
-def hostMember? (answers : Answers) (name k : String) : Search (Run s (fun w => (hostMember name k : M w Val))) := do
-  let member : Run s (fun w => (if observedHostProperty name k then readObservedRef (.property name k)
-      else if name == IntrinsicName.symbol then symbolMember k
-      else match intrinsicConstant? name k with
-      | some value => pure value.val
-      | none =>
-        if name == IntrinsicName.object && k == "prototype" then
-          readIntrinsicPrototype "Object" IntrinsicName.object Object.prototypeHandle objectProto
-        else if name == IntrinsicName.array && k == "prototype" then
-          readIntrinsicPrototype "Array" IntrinsicName.array Array.prototypeHandle arrayProto
-        else if name == IntrinsicName.function && k == "prototype" then
-          readIntrinsicPrototype "Function" IntrinsicName.function Function.prototypeHandle functionProto
-        else if name == Error.identity && k == "prototype" then
-          readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto
-        else if name == DOMException.identity && k == "prototype" then
-          readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
-        else if let some expected := HostPremises.inheritedFunctionMethod? name k then
-          readInheritedHostMethod name k expected
-        else if name == CollectionKind.map.identity && k == "prototype" then pure (.obj (collectionProto .map))
-        else if name == CollectionKind.set.identity && k == "prototype" then pure (.obj (collectionProto .set))
-        else readObservedRef (.property name k) : M w Val)) ←
-    Run.branch (fun _ => observedRef? answers _) fun _ =>
-    Run.branch (fun _ => symbolMember? answers k) fun _ => constantMember? answers name k
-  return member.cast fun _ _ _ _ => rfl
+def hostMember? (answers : Answers) (name k : String) : Search (Run s (fun w => (hostMember name k : M w Val))) :=
+  Run.branch (fun _ => observedRef? answers _) fun _ =>
+  Run.branch (fun _ => symbolMember? answers k) fun _ => constantMember? answers name k
 
 /-- [[Get]] on a host object. -/
 def getHost? (answers : Answers) (n : Nat) (name : String) (key : Val) :

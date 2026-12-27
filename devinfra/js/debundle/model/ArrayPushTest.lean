@@ -58,7 +58,7 @@ private def frozenLengthReceiver : M pushWorld Val := do
   let eval := ModelTest.runValue 300 env
   let call := Machine.call 300
   let .obj array ← eval (.arr []) | throwErr .type "Array allocation failed"
-  defineOwn array (.str "length") { writable := some false }
+  defineOwn array (.str "length") { kind := .data (.writable false) }
   let method ← getProp call (.obj array) (.str "push")
   call method (.obj array) []
 
@@ -68,7 +68,7 @@ private def inheritedSetterReceiver : M pushWorld Val := do
       code := some (.closure (.mk (.fixed "set") .method false ["value"] [.ret .undef])
         ⟨[], .undef, none⟩ []) }
   defineOwn arrayProto (.str "0")
-    { get := some .undef, set := some (.obj setter), configurable := some true }
+    { kind := .accessor (.getter .undef (some (.obj setter))), configurable := some true }
   let env : Env := ⟨[], .undef, none⟩
   let eval := ModelTest.runValue 300 env
   let call := Machine.call 300

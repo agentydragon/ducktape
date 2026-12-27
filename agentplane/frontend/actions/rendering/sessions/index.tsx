@@ -63,7 +63,7 @@ const dispatchLookup = defineResultPreview(
   z.object({ dispatch: dispatch.extend({ command_id: name }) }),
   ({ result }) => (
     <Stack gap={4}>
-      <Text size="sm">Input {result.dispatch.command_id.slice(0, 8)}</Text>
+      <Text size="sm">Command {result.dispatch.command_id.slice(0, 8)}</Text>
       <DispatchDetails value={result.dispatch} />
     </Stack>
   )
@@ -100,7 +100,7 @@ const sessionLookup = definePreview(sessionReads.get_session, ({ args }) => (
 ));
 
 const dispatchLookupArgs = definePreview(sessionReads.get_dispatch, ({ args }) => (
-  <Text size="sm">Input {args.command_id}</Text>
+  <Text size="sm">Command {args.command_id}</Text>
 ));
 
 const sessionListArgs = definePreview(sessionReads.list_sessions, ({ args }) => (
@@ -119,7 +119,7 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
     compactSessionRead("Read Dispatcher Session", sessionLookup, sessionResult("Dispatcher Session record")),
   ],
   ["list_sessions", compactSessionRead("List Sessions", sessionListArgs, sessionList)],
-  ["get_dispatch", compactSessionRead("Read input delivery", dispatchLookupArgs, dispatchLookup)],
+  ["get_dispatch", compactSessionRead("Read command delivery", dispatchLookupArgs, dispatchLookup)],
   [
     "submit_input",
     presentation(
@@ -134,19 +134,7 @@ const sessionRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
       dispatchResult
     ),
   ],
-  [
-    "cancel_input",
-    presentation(
-      "Cancel queued Session input",
-      definePreview(sessionCommand, ({ args }) => (
-        <Stack gap={4}>
-          <SessionLink id={args.session_id} />
-          <Text size="sm">Input {args.command_id.slice(0, 8)}</Text>
-        </Stack>
-      )),
-      dispatchResult
-    ),
-  ],
+  ["cancel_dispatch", presentation("Cancel queued Session command", dispatchLookupArgs, dispatchResult)],
   [
     "interrupt_turn",
     presentation(

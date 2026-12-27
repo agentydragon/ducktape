@@ -200,6 +200,9 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if len(list(otherIdentity)) != 1 {
 		t.Fatal("read grant did not expose the dispatch")
 	}
+	if _, err := client.CancelDispatch(actingFor(otherIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
+		t.Fatalf("read-only cancellation: %v, want NotFound", err)
+	}
 	req := &dispatcherpb.SubmitInputRequest{SessionId: owned, CommandId: uuid.NewString(), Text: "shared"}
 	if _, err := client.SubmitInput(actingFor(otherIdentity), req); status.Code(err) != codes.NotFound {
 		t.Fatalf("read-only input: %v", err)

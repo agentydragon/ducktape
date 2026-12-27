@@ -154,7 +154,6 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcherService_ListDispatches_FullMethodName:        rule,
 		dispatcherpb.SessionDispatcherService_BatchGetDispatches_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName: rule,
-		dispatcherpb.SessionDispatcherService_CancelInput_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcherService_CancelDispatch_FullMethodName:        rule,
 		dispatcherpb.SessionDispatcherService_ReadMailbox_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcherService_FollowMailbox_FullMethodName:         rule,
@@ -721,23 +720,8 @@ func (s *Service) GetDispatch(ctx context.Context, request *dispatcherpb.GetDisp
 	return &dispatcherpb.GetDispatchResponse{Dispatch: dispatch}, nil
 }
 
-func (s *Service) CancelInput(ctx context.Context, request *dispatcherpb.CancelInputRequest) (*dispatcherpb.CancelInputResponse, error) {
-	if !canonicaluuid.Valid(request.GetSessionId()) || !canonicaluuid.Valid(request.GetCommandId()) {
-		return nil, status.Error(codes.InvalidArgument, "Session and command UUIDs required")
-	}
-	response, err := s.cancelDispatch(ctx, request.CommandId, request.SessionId)
-	if err != nil {
-		return nil, err
-	}
-	return &dispatcherpb.CancelInputResponse{Dispatch: response.Dispatch}, nil
-}
-
 func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.CancelDispatchRequest) (*dispatcherpb.CancelDispatchResponse, error) {
-	return s.cancelDispatch(ctx, request.GetCommandId(), "")
-}
-
-// A nonempty inputSession restricts cancellation to a submitted input for that Session.
-func (s *Service) cancelDispatch(ctx context.Context, commandID, inputSession string) (*dispatcherpb.CancelDispatchResponse, error) {
+	commandID := request.GetCommandId()
 	if err := required(commandID); err != nil {
 		return nil, err
 	}
@@ -748,9 +732,6 @@ func (s *Service) cancelDispatch(ctx context.Context, commandID, inputSession st
 	queued, err := s.Store.GetDispatchForCaller(ctx, commandID, caller)
 	if err != nil {
 		return nil, apiError(err)
-	}
-	if inputSession != "" && (queued.SessionID != inputSession || queued.Command.GetSubmitInput() == nil) {
-		return nil, status.Error(codes.NotFound, "submitted input not found")
 	}
 	if !store.Privileged(caller) {
 		if _, err := s.commandTarget(ctx, queued.SessionID, caller, queued.Command.GetSubmitInput() != nil); err != nil {

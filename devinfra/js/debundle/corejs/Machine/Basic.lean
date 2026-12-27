@@ -284,9 +284,9 @@ def defineMethod (env : Env) (target home : Addr) (key : PropertyKey) (enumerabl
     | .setter => "set "
   let closure ← makeClassMethod env home key affix f
   let desc : Desc := match kind with
-    | .method => { value := some closure, writable := some true }
-    | .getter => { get := some closure }
-    | .setter => { set := some closure }
+    | .method => { kind := .data (.value closure (some true)) }
+    | .getter => { kind := .accessor (.getter closure none) }
+    | .setter => { kind := .accessor (.setter closure) }
   defineOwn target key { desc with enumerable := some enumerable, configurable := some true }
 
 /-- Hand the result `r` to the frame `f`. -/

@@ -272,7 +272,7 @@ def unprofiled_session_rule() -> PolicySetSpecForProviderRules:
             "environments": ["get", "list", "resume"],
             "history": ["get_session_summary", "list_session_turns", "read_session_events", "wait_for_turn"],
             "sessions": [
-                "cancel_input",
+                "cancel_dispatch",
                 "create",
                 "get_dispatch",
                 "get_session",

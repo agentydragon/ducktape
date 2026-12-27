@@ -232,6 +232,11 @@ private def accessor? (n : Nat) (call : Invoke n) (a : Addr) (k : String) :
         fun _ => Run.branch (fun _ => return .ret _) fun _ => failure).cast fun _ _ _ _ => rfl
     | _ => failure
 
+private def requireDesc? (d : Option Desc) : Search (Run s (fun w => (requireDesc d : M w Desc))) :=
+  match d with
+  | some desc => return .ret desc
+  | none => failure
+
 private def toDesc? (n : Nat) (call : Invoke n) (a : Addr) :
     Search (Run s (fun w => (toDesc (Machine.call n) (.obj a) : M w Desc))) := do
   (← flag? n call a "enumerable").bind fun _ => do
@@ -239,8 +244,7 @@ private def toDesc? (n : Nat) (call : Invoke n) (a : Addr) :
       (← field? n call a "value").bind fun _ => do
         (← flag? n call a "writable").bind fun _ => do
           (← accessor? n call a "get").bind fun _ => do
-            (← accessor? n call a "set").bind fun _ =>
-              Run.branch (fun _ => failure) fun _ => return .ret _
+            (← accessor? n call a "set").bind fun _ => requireDesc? _
 
 /-- Use the evaluator's descriptor conversion and DefineOwnProperty branches.
 Refuse unsupported conversions and realm-dependent TypeError creation. -/
