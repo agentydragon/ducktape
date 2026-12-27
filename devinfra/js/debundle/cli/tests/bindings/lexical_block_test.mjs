@@ -106,6 +106,31 @@ test("for-of hoists a shared var and does not assign it on an empty turn", () =>
   );
 });
 
+test("loop assignment patterns write existing cells in field and element order", () => {
+  check(
+    `const trace = [];
+     let left, right;
+     for ({a: left, b: right} of [{a: 1, get b() { return left + 1; }}]) trace.push(left, right);
+     for ([left, , right] of [[3, 4, 5]]) trace.push(left, right);
+     for ({length: left} in {abc: 1}) trace.push(left);
+     export { trace };`,
+    ["trace"],
+    { trace: [1, 2, 3, 5, 3] }
+  );
+});
+
+for (const [head, source, expected] of [
+  ["[x = 1]", "[[]]", 1],
+  ["[...x]", "[[2, 3]]", [2, 3]],
+  ["[[x]]", "[[[2]]]", 2],
+]) {
+  test(`retain an unsupported for-of assignment to ${head}`, () => {
+    const staged = stage(`const src = ${source}; let x; for (${head} of src) {} export {x};`, ["src"]);
+    assert.deepEqual(observeModule(staged.entry).exports, { x: expected });
+    assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
+  });
+}
+
 test("for-of shadows its head before acquiring the iterator", () => {
   const staged = stage("const x = [1]; for (let x of x) {} export { x };", ["x"]);
   assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
