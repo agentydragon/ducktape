@@ -335,12 +335,11 @@ lean_library(
 )
 
 lean_library(
-    name = "graph_transition",
+    name = "graph_state",
     testonly = False,
-    srcs = ["Graph/Transition.lean"],
+    srcs = ["Graph/State.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:split_program"],
     deps = [
         ":compare_certify",
         ":graph_identity",
@@ -350,10 +349,7 @@ lean_library(
         ":graph_plan",
         ":graph_public_exports",
         ":graph_rename",
-        ":graph_replay",
         ":ownership_placement_intent",
-        ":refusal",
-        ":refusal_evidence",
         "//devinfra/js/debundle/corejs:modules_entry_exports",
         "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/corejs:modules_module_input",
@@ -361,6 +357,33 @@ lean_library(
         "//devinfra/js/debundle/corejs:opaque_stand_in",
         "//devinfra/js/debundle/estree:units",
         "//devinfra/js/debundle/operation_log:operation",
+    ],
+)
+
+lean_library(
+    name = "graph_rename_state",
+    testonly = False,
+    srcs = ["Graph/RenameState.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [
+        ":graph_rename",
+        ":graph_state",
+    ],
+)
+
+lean_library(
+    name = "graph_transition",
+    testonly = False,
+    srcs = ["Graph/Transition.lean"],
+    import_prefix = "Checker",
+    module_system = True,
+    private_deps = ["//devinfra/js/debundle/corejs:split_program"],
+    deps = [
+        ":graph_rename_state",
+        ":graph_replay",
+        ":refusal",
+        ":refusal_evidence",
     ],
 )
 
@@ -458,6 +481,7 @@ lean_library(
 lean_proof_test(
     name = "full_layout_axioms_test",
     modules = [
+        "Checker.Graph.State",
         "Checker.Graph.Transition",
         "Checker.Startup.DeploymentStartup",
     ],
@@ -473,6 +497,7 @@ lean_proof_test(
         "Debundle.Checker.GraphState.applyKeepGoing_sources",
     ],
     deps = [
+        ":graph_state",
         ":graph_transition",
         ":startup_deployment_startup",
     ],
@@ -850,9 +875,13 @@ lean_proof_test(
 lean_proof_test(
     name = "ordered_publication_axioms_test",
     modules = [
+        "Checker.Graph.State",
+        "Checker.Graph.RenameState",
         "Checker.Graph.Transition",
     ],
     deps = [
+        ":graph_rename_state",
+        ":graph_state",
         ":graph_transition",
     ],
 )
@@ -897,8 +926,8 @@ lean_library(
 assert_no_deps(
     name = "startup_checkpoint_no_eval_test",
     forbidden = [
+        "//devinfra/js/debundle/checker:compare_",
         "//devinfra/js/debundle/checker:graph_transition$",
-        "//devinfra/js/debundle/checker:checker_relational_",
     ],
     targets = ["//devinfra/js/debundle/checker:startup_checkpoint"],
 )
@@ -962,6 +991,7 @@ lean_proof_test(
 lean_proof_test(
     name = "graph_readback_trace_axioms_test",
     modules = [
+        "Checker.Graph.State",
         "Checker.Graph.Transition",
         "Checker.Graph.Trace",
         "Checker.Graph.UnitTrace",
@@ -972,7 +1002,10 @@ lean_proof_test(
         "Debundle.Checker.GraphState.applyKeepGoing_baseline",
         "Debundle.Checker.GraphState.applyKeepGoing_context",
     ],
-    deps = [":graph_trace"],
+    deps = [
+        ":graph_state",
+        ":graph_trace",
+    ],
 )
 
 lean_library(
@@ -1487,13 +1520,19 @@ executable_test(
 
 lean_proof_test(
     name = "graph_invariants_axioms_test",
-    modules = ["Checker.Graph.Transition"],
+    modules = [
+        "Checker.Graph.State",
+        "Checker.Graph.Transition",
+    ],
     required_theorems = [
         "Debundle.Checker.GraphState.apply_batch_frame",
         "Debundle.Checker.GraphState.applyKeepGoing_baseline",
         "Debundle.Checker.GraphState.init_promises",
     ],
-    deps = [":graph_transition"],
+    deps = [
+        ":graph_state",
+        ":graph_transition",
+    ],
 )
 
 test_runner(
@@ -1629,8 +1668,7 @@ executable_test(
 assert_no_deps(
     name = "operation_log_no_checker_test",
     forbidden = [
-        "//devinfra/js/debundle/checker:graph_transition$",
-        "//devinfra/js/debundle/checker:checker_relational_",
+        "//devinfra/js/debundle/checker:",
         "//devinfra/js/debundle/corejs:",
     ],
     targets = ["//devinfra/js/debundle/operation_log:parse"],
@@ -1639,8 +1677,8 @@ assert_no_deps(
 assert_no_deps(
     name = "input_no_planner_test",
     forbidden = [
+        "//devinfra/js/debundle/checker:compare_",
         "//devinfra/js/debundle/checker:graph_transition$",
-        "//devinfra/js/debundle/checker:checker_relational_",
     ],
     targets = [
         "//devinfra/js/debundle/checker:graph_discover",
@@ -1664,10 +1702,8 @@ assert_no_deps(
 assert_no_deps(
     name = "graph_no_application_test",
     forbidden = [
-        "//devinfra/js/debundle/cli:cli_application_",
-        "//devinfra/js/debundle/cli:cli_",
         "//devinfra/js/debundle/checker:graph_output$",
-        "//devinfra/js/debundle/cli:cli_reporting_",
+        "//devinfra/js/debundle/cli:",
     ],
     targets = ["//devinfra/js/debundle/checker:graph_transition"],
 )
@@ -1675,10 +1711,10 @@ assert_no_deps(
 assert_no_deps(
     name = "replay_no_checker_test",
     forbidden = [
+        "//devinfra/js/debundle/checker:compare_",
+        "//devinfra/js/debundle/checker:graph_transition$",
+        "//devinfra/js/debundle/checker:refusal",
         "//devinfra/js/debundle/corejs:",
-        "//devinfra/js/debundle/checker:checker_diagnostics_",
-        "//devinfra/js/debundle/checker:graph_transition",
-        "//devinfra/js/debundle/checker:checker_relational_",
     ],
     targets = ["//devinfra/js/debundle/checker:graph_replay"],
 )
@@ -1693,6 +1729,8 @@ lean_proof_test(
     allow_empty = True,
     modules = [
         "Checker.Startup.DeploymentStartup",
+        "Checker.Graph.State",
+        "Checker.Graph.RenameState",
         "Checker.Graph.Transition",
         "Checker.Graph.Trace",
         "Checker.Startup.Reference",
@@ -1717,6 +1755,7 @@ lean_proof_test(
         "Debundle.Checker.GraphState.applyBatch_preservesOrder",
         "Debundle.Checker.GraphState.preservesPublicExports",
         "Debundle.Checker.GraphState.readback",
+        "Debundle.Checker.GraphState.rename_invariant",
         "Debundle.Checker.GraphState.rename_programs",
         "Debundle.Checker.GraphState.rename_sequence",
         "Debundle.Checker.GraphState.rename_readback",
@@ -1742,6 +1781,8 @@ lean_proof_test(
     deps = [
         ":graph_move",
         ":graph_rename",
+        ":graph_rename_state",
+        ":graph_state",
         ":graph_trace",
         ":graph_transition",
         ":graph_unit_trace",

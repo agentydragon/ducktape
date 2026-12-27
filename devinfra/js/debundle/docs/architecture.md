@@ -29,6 +29,9 @@ and a separate [time budget](../checker/Startup/ExecutionBudget.lean) per phase.
    part's source. [Replay](../checker/Graph/Replay.lean) numbers failures and
    proves the accepted subsequence replays. [Reporting](../cli/Reporting/Refusal.lean)
    renders the checker-specific evidence.
+   [GraphState.init](../checker/Graph/State.lean) installs the original graph.
+   [GraphState.rename](../checker/Graph/RenameState.lean) changes display names and
+   proves that the installed programs and source rows stay fixed.
    [GraphState.apply](../checker/Graph/Transition.lean) checks transitions.
    A batch checks its final layout by [comparing the two
    orders](../checker/Compare/). [Summaries](../checker/Footprint/)
