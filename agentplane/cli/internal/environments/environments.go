@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/spf13/cobra"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -32,19 +31,12 @@ Explicit resume still requires current backend policy.`,
 func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 	var resumeToken string
 	resume := a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, args []string) error {
-		target := exactTarget(args)
-		request := &environmentpb.ResumeEnvironmentRequest{ResumeToken: resumeToken}
-		if target.GetName() != "" || target.GetNamespace() != "" {
-			if _, err := ReadExact(ctx, client, target); err != nil {
-				return err
-			}
-		}
-		request.EnvironmentUid = target.GetUid()
+		request := &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: args[0], ResumeToken: resumeToken}
 		response, err := client.ResumeEnvironment(ctx, request)
 		if err != nil {
 			return resumeFailure(ctx, err)
 		}
-		if response.GetEnvironmentUid() != target.GetUid() {
+		if response.GetEnvironmentUid() != request.GetEnvironmentUid() {
 			return invocation.InvalidResponse("ResumeEnvironment returned a different target")
 		}
 		if a.JSON() {
@@ -56,15 +48,18 @@ func (a *commands) resumeEnvironmentCommand() *cobra.Command {
 		return nil
 	})
 	command := &cobra.Command{
-		Use:   "resume [NAME] UID --resume-token TOKEN",
+		Use:   "resume UID --resume-token TOKEN",
 		Short: "Request resume of one exact eligible environment",
 		Long: `Requests desired running state for the exact existing Sandbox using a fresh opaque token from environments get.
 The token binds the request to the Sandbox UID and observed wake generation; the backend rechecks current caller policy.
 REQUESTED is acceptance, not readiness. Refresh with environments get to read current readiness before issuing new
 work. If the reply is uncertain, refresh the exact target and use only a fresh descriptor's token for another explicit
 request. This command never retries the mutation or replays an earlier command.`,
-		Args: cobra.RangeArgs(1, 2),
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if args[0] == "" {
+				return invocation.UsageFailure("Environment UID must not be empty")
+			}
 			if resumeToken == "" {
 				return invocation.UsageFailure("--resume-token must not be empty")
 			}
@@ -143,23 +138,23 @@ Refresh the same Sandbox with environments get --uid UID.`,
 func (a *commands) getEnvironmentCommand() *cobra.Command {
 	var byUID bool
 	cmd := &cobra.Command{
-		Use:   "get {NAME | --uid UID | NAME UID}",
+		Use:   "get {NAME | --uid UID}",
 		Short: "Discover a Sandbox by name or refresh an exact UID",
 		Long: `Fetch current readiness, explicit-resume eligibility, token and runtime facts.
 Use the returned UID for follow-up operations on the same Sandbox.`,
-		Args: cobra.RangeArgs(1, 2),
+		Args: cobra.ExactArgs(1),
 		RunE: a.environmentCommand(func(ctx context.Context, client environmentpb.EnvironmentServiceClient, args []string) error {
-			if byUID && len(args) != 1 {
-				return errors.New("--uid takes one UID")
+			if args[0] == "" {
+				return invocation.UsageFailure("Environment name or UID must not be empty")
 			}
-			if !byUID && len(args) == 1 {
+			if !byUID {
 				response, err := LookupByName(ctx, client, args[0])
 				if err != nil {
 					return err
 				}
 				return a.showEnvironment(response)
 			}
-			response, err := ReadExact(ctx, client, exactTarget(args))
+			response, err := readExact(ctx, client, args[0])
 			if err != nil {
 				return err
 			}
@@ -170,25 +165,13 @@ Use the returned UID for follow-up operations on the same Sandbox.`,
 	return cmd
 }
 
-func exactTarget(args []string) *identitypb.EnvironmentTarget {
-	if len(args) == 1 {
-		return &identitypb.EnvironmentTarget{Uid: args[0]}
-	}
-	return &identitypb.EnvironmentTarget{Name: args[0], Uid: args[1]}
-}
-
-func matchesExactTarget(actual *environmentpb.EnvironmentDescriptor, requested *identitypb.EnvironmentTarget) bool {
-	return actual.GetUid() != "" && (requested.GetName() == "" || actual.GetName() == requested.GetName()) &&
-		actual.GetUid() == requested.GetUid()
-}
-
-func ReadExact(ctx context.Context, client environmentpb.EnvironmentServiceClient, target *identitypb.EnvironmentTarget) (*environmentpb.EnvironmentDescriptor, error) {
-	request := &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()}
+func readExact(ctx context.Context, client environmentpb.EnvironmentServiceClient, uid string) (*environmentpb.EnvironmentDescriptor, error) {
+	request := &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid}
 	response, err := client.GetEnvironment(ctx, request)
 	if err != nil {
 		return nil, invocation.GRPCFailure(ctx, err)
 	}
-	if !matchesExactTarget(response.GetEnvironment(), target) {
+	if response.GetEnvironment().GetUid() != uid {
 		return nil, invocation.InvalidResponse("GetEnvironment returned an incomplete or different target")
 	}
 	return response.GetEnvironment(), nil
