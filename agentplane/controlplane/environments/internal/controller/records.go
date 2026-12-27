@@ -13,7 +13,6 @@ import (
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/sethvargo/go-retry"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/workqueue"
@@ -22,11 +21,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 )
-
-// sandboxes reads Sandboxes from their rows and every other kind from objects.
-func (r *Reconciler) sandboxes(objects client.Reader) client.Reader {
-	return recordstore.Reader{Store: r.Rows, Objects: objects}
-}
 
 // rowChanges enqueues the Sandbox each row change notice names, and every recorded Sandbox once the notices connect
 // and again after each reconnection, because notices sent meanwhile are lost.
@@ -44,7 +38,7 @@ func (r *Reconciler) rowChanges() source.Source {
 			defer stop()
 			for {
 				if err := retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
-					recorded, _, err := r.Rows.List(ctx, r.Namespace, "", 0)
+					recorded, _, err := r.Rows.ListPage(ctx, r.Namespace, "", 0)
 					if err != nil {
 						ctrl.LoggerFrom(ctx).Error(err, "listing Sandbox rows failed; retrying")
 						return retry.RetryableError(err)
@@ -103,7 +97,7 @@ func (r *Reconciler) auditChildren(ctx context.Context) error {
 			return err
 		}
 	}
-	rows, _, err := r.Rows.List(ctx, r.Namespace, "", 0)
+	rows, _, err := r.Rows.ListPage(ctx, r.Namespace, "", 0)
 	if err != nil {
 		return err
 	}

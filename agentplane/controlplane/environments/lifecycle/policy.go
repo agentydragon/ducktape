@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
@@ -55,8 +56,7 @@ type Options struct {
 
 // Records reads and writes the Sandboxes, as the Environments record store's Records does.
 type Records interface {
-	// Reader reads the Sandboxes where the writes go, and every other kind.
-	Reader() client.Reader
+	sandboxreader.Records
 	// WriteSpec applies change to the spec of sandbox as read and writes it over that record, failing with Conflict
 	// when the record changed since.
 	WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox, change func(*sandboxapi.SandboxSpec)) error
@@ -93,7 +93,7 @@ func NewPolicy(options Options) (*Policy, error) {
 	if err := auth.ValidateServiceCallers(options.OperatorServiceCallers); err != nil {
 		return nil, fmt.Errorf("operator service callers: %w", err)
 	}
-	sandboxes, err := sandboxreader.New(options.Namespace, options.Records.Reader(), options.Identities)
+	sandboxes, err := sandboxreader.New(options.Namespace, options.Records, options.Identities)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +192,7 @@ func (s *Policy) applyResume(
 			spec.Running = true
 			spec.WakeGeneration = nextGeneration
 		})
-		if apierrors.IsConflict(err) {
+		if recordstore.IsConflict(err) {
 			continue
 		}
 		if err != nil {
@@ -470,8 +470,8 @@ func (s *Policy) ReadTarget(ctx context.Context, target *Target) (*sandboxapi.Sa
 	if !ValidTarget(target) || target.Namespace != s.namespace {
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	}
-	var object sandboxapi.Sandbox
-	if err := s.records.Reader().Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name}, &object); apierrors.IsNotFound(err) {
+	object, err := s.records.Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Name})
+	if errors.Is(err, recordstore.ErrNotFound) {
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	} else if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox state is unavailable", err)
@@ -479,7 +479,7 @@ func (s *Policy) ReadTarget(ctx context.Context, target *Target) (*sandboxapi.Sa
 	if string(object.UID) != target.Uid || object.DeletionTimestamp != nil {
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	}
-	return &object, nil
+	return object, nil
 }
 
 // ValidTarget requires namespace, name and UID, so name reuse cannot retarget a request.

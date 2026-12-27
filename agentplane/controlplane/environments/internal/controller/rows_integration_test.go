@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -60,7 +61,7 @@ func TestSandboxRunsFromItsRow(t *testing.T) {
 			releaseDeletedClaim(t, f, claim)
 		}
 		_, err := rows.Get(ctx, key)
-		return apierrors.IsNotFound(err) && apierrors.IsNotFound(f.objects.Get(ctx, key, &corev1.Pod{})) &&
+		return errors.Is(err, recordstore.ErrNotFound) && apierrors.IsNotFound(f.objects.Get(ctx, key, &corev1.Pod{})) &&
 			!slices.ContainsFunc(claims, func(claim client.ObjectKey) bool {
 				return !apierrors.IsNotFound(f.objects.Get(ctx, claim, &corev1.PersistentVolumeClaim{}))
 			}) &&

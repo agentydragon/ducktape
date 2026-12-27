@@ -99,8 +99,8 @@ by per-environment upserts and UID-fenced removals. List, get, and both watches
 use `EnvironmentDescriptor`, with configuration, observed state, caller-specific actions, and
 Kubernetes diagnostics grouped into separate submessages. Reconnection opens a new set;
 intermediate changes may be coalesced. Exact service SVIDs in `service_readers` can read all Sandboxes;
-the grant authorizes no writes and is not inherited by delegated callers. Identity callers see only Sandboxes bound to that Identity; their descriptors
-omit the execution ServiceAccount and automatic-wake eligibility. They expose resume eligibility,
+the grant authorizes no writes and is not inherited by delegated callers. Identity callers see their own Sandboxes and those covered by an explicit read grant. Their descriptors
+omit automatic-wake eligibility. They expose resume eligibility,
 wake generation and a token only while an explicit rule authorizes resume. A delegated Action's component reader grant is never inherited by the
 effective Identity.
 An idle stream stays open while its credential remains valid and closes when revalidation fails.

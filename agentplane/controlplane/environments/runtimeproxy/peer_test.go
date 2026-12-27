@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
@@ -79,8 +78,8 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 			rows, db := recordstoretesting.Listening(t)
 			recordstoretesting.Record(t, db, sandbox)
 			g := &Server{
-				config:  Config{Namespace: sandbox.Namespace, RunnerSecurity: peertls.Security{Mode: mode}},
-				objects: recordstore.Reader{Store: rows, Objects: fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(vmi, vm, pod).Build()},
+				config:    Config{Namespace: sandbox.Namespace, RunnerSecurity: peertls.Security{Mode: mode}},
+				sandboxes: &sandboxResolver{rows: rows}, objects: fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(vmi, vm, pod).Build(),
 			}
 			uri, err := workloadid.ID{Namespace: sandbox.Namespace, Name: sandbox.Name, CredentialID: "current-credential"}.URI()
 			if err != nil {

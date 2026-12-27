@@ -57,7 +57,6 @@ import { mountWithTopbar } from "../testing/topbar";
 import { createAppQueryClient } from "../transport/query";
 
 import * as sandboxClient from "./client";
-import { ServiceAccountIdentitySchema } from "../../proto/identity_pb";
 import { LANGFUSE_SEARCH_SETTINGS } from "../observability/langfuse_search_fixture";
 import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
 import type { Live } from "../transport/live";
@@ -157,7 +156,6 @@ vi.mock("../sessions/live", () => ({
 }));
 
 const readySandbox = makeReadySandbox("startup-test", "00000000-0000-4000-8000-000000000001");
-readySandbox.executionAccount = undefined;
 readySandbox.configuration!.preset = "test-preset";
 readySandbox.identityName = "test-identity";
 readySandbox.identityUid = "test-identity-uid";
@@ -254,7 +252,6 @@ afterEach(async () => {
   readySandbox.observedState!.readiness!.state = ReadinessState.READY;
   readySandbox.identityName = "test-identity";
   readySandbox.identityUid = "test-identity-uid";
-  readySandbox.executionAccount = undefined;
   readySandbox.uid = "00000000-0000-4000-8000-000000000001";
   mutableSnapshot.sandbox_uid = readySandbox.uid;
   inventory.snapshot = [readySandbox];
@@ -537,18 +534,13 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
   expect(container.textContent).toContain("resolves for egress");
 });
 
-it("does not fall back to a ServiceAccount when the bound Identity is missing", async () => {
+it("hides policy bindings when the bound Identity is missing", async () => {
   policyWatch.identities = [];
-  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
-    account: { namespace: "agentplane", name: "stale-fallback" },
-    uid: "stale-fallback-uid",
-  });
   await render();
   await act(async () => tab("Identity").click());
 
   expect(policyWatch.selector).toBeUndefined();
   expect(container.textContent).toContain("Identity test-identity is unavailable; policy bindings are not shown.");
-  expect(container.textContent).not.toContain("stale-fallback");
   expect(container.textContent).not.toContain("Grant policy sets");
 });
 
@@ -585,12 +577,8 @@ it("uses the Sandbox's exact Identity UID for egress, even if its name has been 
   expect(egressWatches[1]?.request.filter?.scope).toEqual({ case: "identityUid", value: replacedUid });
 });
 
-it("skips both policy watches even with a legacy execution account when no Identity is bound", async () => {
+it("skips both policy watches when no Identity is bound", async () => {
   readySandbox.identityName = undefined;
-  readySandbox.executionAccount = create(ServiceAccountIdentitySchema, {
-    account: { namespace: "agentplane", name: "legacy-sandbox" },
-    uid: "legacy-account-uid",
-  });
   await render();
   await act(async () => tab("Identity").click());
 
@@ -599,9 +587,8 @@ it("skips both policy watches even with a legacy execution account when no Ident
   expect(container.textContent).toContain("This Sandbox has no Identity for policy bindings.");
 });
 
-it("explains when the Sandbox has neither an Identity nor a legacy execution account", async () => {
+it("explains when the Sandbox has no Identity", async () => {
   readySandbox.identityName = undefined;
-  readySandbox.executionAccount = undefined;
   policyWatch.identities = [];
   await render();
   await act(async () => tab("Identity").click());

@@ -39,9 +39,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -99,7 +97,7 @@ func (r faultyRecords) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbo
 
 // records are the rows as resume reads and writes them, with every other kind from objects.
 func (o lifecycleObjects) records() lifecycle.Records {
-	return faultyRecords{Records: recordstore.Records{Objects: o.objects, Store: o.rows}, faults: o.faults}
+	return faultyRecords{Records: recordstore.Records{Store: o.rows}, faults: o.faults}
 }
 
 // withFaults is o with before and after, either of which may be nil, around each Sandbox spec write.
@@ -120,7 +118,7 @@ func (o lifecycleObjects) sandbox(t *testing.T) *sandboxapi.Sandbox {
 
 // sandboxConflict is the Conflict a write over a changed Sandbox row fails with.
 func sandboxConflict(reason string) error {
-	return apierrors.NewConflict(schema.GroupResource{Group: sandboxapi.GroupVersion.Group, Resource: "sandboxes"}, testSandbox, errors.New(reason))
+	return fmt.Errorf("%s: %w", reason, recordstore.ErrChanged)
 }
 
 type lifecycleHarness struct {

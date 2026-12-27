@@ -28,7 +28,6 @@ import {
   type GetEnvironmentResourcesResponse,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
-import { ServiceAccountIdentitySchema } from "../../proto/identity_pb";
 import { OwnerReferenceSchema } from "../../proto/kubernetes_pb";
 import {
   SessionActivitySchema,
@@ -207,10 +206,6 @@ export async function autosuspendStarting(
     Object.assign(clone(EnvironmentDescriptorSchema, ready), {
       name: "starting-sandbox",
       uid: "0f9c1d2e-0000-4000-8000-000000000077",
-      executionAccount: create(ServiceAccountIdentitySchema, {
-        account: { namespace: "agentplane-visual", name: "starting-sandbox" },
-        uid: "starting-account",
-      }),
       observedState: {
         ...ready.observedState,
         phase: EnvironmentPhase.CREATING,

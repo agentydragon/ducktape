@@ -68,7 +68,9 @@ async def environment_scope(
                 if failed_readiness is not None:
                     view, readiness_error = failed_readiness
                     try:
-                        path = boot_rcu.capture_readiness_failure(view, undeclared_outputs_dir() / "vm-artifacts")
+                        path = boot_rcu.capture_readiness_failure(
+                            view, undeclared_outputs_dir() / "vm-artifacts", namespace=cluster.namespace
+                        )
                         readiness_error.add_note(f"Passive host QEMU readiness snapshot: {path}")
                     except Exception as diagnostic_error:
                         readiness_error.add_note(f"Passive host QEMU readiness snapshot failed: {diagnostic_error!r}")

@@ -527,7 +527,7 @@ func TestVMDeletionWaitsForTheVMIBeforeTheStateVolume(t *testing.T) {
 		t.Fatal("the state PVC outlived the VMI")
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present once the VMI was gone: %v", err)
 	}
 }

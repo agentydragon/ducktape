@@ -109,7 +109,7 @@ scripts already cleared from Environment records.
 
 [Sandbox records](sandboxapi/types.go) live in the Environments database.
 The Sandbox Controller reconciles desired state and owns status. EnvironmentService reads
-[exact Sandbox identities and execution accounts](internal/sandboxreader/reader.go)
+[exact Sandbox incarnations and Identity bindings](internal/sandboxreader/reader.go)
 and serves the canonical `EnvironmentDescriptor` through get, list and watch.
 [Management RPCs](internal/service/management.go) provide template listing,
 idempotent creation and [guarded updates](internal/service/management/access.go)

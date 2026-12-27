@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -215,7 +214,7 @@ func (s *Store) lockRead(ctx context.Context, q *sqlcdb.Queries, sandbox *sandbo
 	now, err := q.LockSandbox(ctx, name.Namespace, name.Name)
 
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, now, apierrors.NewNotFound(sandboxResource, name.Name)
+		return nil, now, ErrNotFound
 	}
 	if err != nil {
 		return nil, now, err

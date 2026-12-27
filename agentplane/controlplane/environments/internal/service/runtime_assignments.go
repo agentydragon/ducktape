@@ -103,7 +103,7 @@ func (s *Service) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmen
 func (s *Service) readRuntimeAssignments(ctx context.Context) ([]*environmentpb.RuntimeAssignment, error) {
 	var items []*environmentpb.RuntimeAssignment
 	for after := ""; ; {
-		rows, next, err := s.records.List(ctx, s.namespace, after, runtimeAssignmentPage)
+		rows, next, err := s.records.ListPage(ctx, s.namespace, after, runtimeAssignmentPage)
 		if err != nil {
 			return nil, watchFailure(ctx, err)
 		}

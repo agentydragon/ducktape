@@ -171,7 +171,7 @@ func New(
 		},
 		WakeServiceCallers:     settings.GetWakeServiceCallers(),
 		OperatorServiceCallers: settings.GetServiceOperators(),
-		Records:                recordstore.Records{Objects: objects, Store: records},
+		Records:                recordstore.Records{Store: records},
 	})
 	if err != nil {
 		return nil, err

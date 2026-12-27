@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,9 +39,7 @@ import (
 
 const maxLimit = 100
 
-// Service serves environment inventory and explicit lifecycle requests in one namespace. The client is uncached so every page and exact
-// lookup starts from a current API-server view; ExecutionAccount rereads each candidate's UID and
-// controller-owned account before it is returned.
+// Service serves inventory and lifecycle requests for one Sandbox namespace.
 type Service struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 
@@ -54,9 +51,7 @@ type Service struct {
 	records            *recordstore.Store
 	assignmentInterval time.Duration
 	// writes reads and writes the Sandboxes management changes.
-	writes recordstore.Records
-	// sandboxObjects serves the Sandbox reads behind Get, List and Watch from records.
-	sandboxObjects         client.Reader
+	writes                 recordstore.Records
 	sandboxes              *sandboxreader.Reader
 	runtime                runtimeconfig.Catalog
 	lifecycle              *resume.Manager
@@ -86,16 +81,15 @@ func New(
 	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil || options.Records == nil || options.MinimumIdleSuspendAfter <= 0 {
 		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager, Identity claims, Sandbox records and a positive minimum idle suspend duration are required")
 	}
-	sandboxObjects := recordstore.Reader{Store: options.Records, Objects: objects}
-	sandboxes, err := sandboxreader.New(namespace, sandboxObjects, identities)
+	sandboxes, err := sandboxreader.New(namespace, options.Records, identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
 		assignmentInterval: options.assignmentInterval,
 		namespace:          namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
-		writes:         recordstore.Records{Objects: objects, Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
-		sandboxObjects: sandboxObjects, sandboxes: sandboxes, runtime: runtime,
+		writes:    recordstore.Records{Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
+		sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
 		hostResources:          options.HostResources,
@@ -288,17 +282,14 @@ func (s *Service) listIdentityEnvironments(
 	request *environmentpb.ListEnvironmentsRequest,
 	caller environmentCaller,
 ) (*environmentpb.ListEnvironmentsResponse, error) {
-	var list sandboxapi.SandboxList
-	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+	items, _, err := s.records.ListPage(ctx, s.namespace, request.GetPageToken(), 0)
+	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
 	}
-	slices.SortFunc(list.Items, func(left, right sandboxapi.Sandbox) int {
-		return strings.Compare(left.Name, right.Name)
-	})
 	response := &environmentpb.ListEnvironmentsResponse{Items: []*environmentpb.EnvironmentDescriptor{}}
-	for i := range list.Items {
-		object := &list.Items[i]
-		if object.Name <= request.GetPageToken() || deleting(object) {
+	for i := range items {
+		object := &items[i]
+		if deleting(object) {
 			continue
 		}
 		target := &sandboxreader.Identity{Namespace: object.Namespace, Name: object.Name, Uid: string(object.UID)}
@@ -329,27 +320,22 @@ func (s *Service) listIdentityEnvironments(
 	return response, nil
 }
 
-// listAll is used only by a direct, explicitly granted inventory reader. Its Kubernetes
-// continuation may include names only that principal is authorized to discover.
+// listAll exposes the raw name cursor only to a broad inventory reader.
 func (s *Service) listAll(ctx context.Context, request *environmentpb.ListEnvironmentsRequest, caller environmentCaller) (*environmentpb.ListEnvironmentsResponse, error) {
-	var list sandboxapi.SandboxList
-	opts := []client.ListOption{client.InNamespace(s.namespace), client.Limit(int64(request.GetLimit()))}
-	if request.GetPageToken() != "" {
-		opts = append(opts, client.Continue(request.GetPageToken()))
-	}
-	if err := s.sandboxObjects.List(ctx, &list, opts...); err != nil {
+	items, next, err := s.records.ListPage(ctx, s.namespace, request.GetPageToken(), int64(request.GetLimit()))
+	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
 	}
-	response := &environmentpb.ListEnvironmentsResponse{NextPageToken: list.Continue}
-	for i := range list.Items {
-		object := &list.Items[i]
+	response := &environmentpb.ListEnvironmentsResponse{NextPageToken: next}
+	for i := range items {
+		object := &items[i]
 		descriptor, err := s.describe(ctx, object, caller)
 		if err != nil {
 			return nil, err
 		}
 		visible, err := s.revalidateDescriptor(ctx, descriptor, caller, true)
 		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox execution account is unavailable", err)
+			return nil, rpcerror.Fail(ctx, codes.Unavailable, "Sandbox inventory is unavailable", err)
 		}
 		if !visible {
 			continue
@@ -456,7 +442,7 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 	visible, err := s.revalidateDescriptor(ctx, descriptor, identity, broad)
 	if err != nil {
 		slog.ErrorContext(ctx, "Environment discovery authorization recheck failed", "error", err)
-		return nil, "", status.Error(codes.Unavailable, "Sandbox execution account is unavailable")
+		return nil, "", status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	if !visible {
 		return nil, "", status.Error(codes.NotFound, "environment not found")
@@ -474,9 +460,7 @@ func deleting(object *sandboxapi.Sandbox) bool {
 
 // revalidateDescriptor fences the authorization and target identity again after assembling the
 // Pod-inclusive projection. The extra reads close the window in which the Sandbox or its owner
-// could change while the Pod was being fetched. Broad readers still receive the current account
-// fact when available, but never a descriptor for a replaced Sandbox UID. It reports whether the
-// caller may still see the descriptor.
+// could change while the Pod was being fetched.
 func (s *Service) revalidateDescriptor(
 	ctx context.Context,
 	descriptor *environmentpb.EnvironmentDescriptor,
@@ -496,14 +480,6 @@ func (s *Service) revalidateDescriptor(
 	if deleting(current.Resource) && !broad {
 		return false, nil
 	}
-	var execution *sandboxreader.ServiceAccountIdentity
-	found := false
-	if broad {
-		execution, found, err = s.sandboxes.ExecutionAccount(ctx, current.Identity)
-		if err != nil {
-			return false, err
-		}
-	}
 	if !broad {
 		if caller.identity == nil {
 			return false, nil
@@ -515,11 +491,6 @@ func (s *Service) revalidateDescriptor(
 		if !readable {
 			return false, nil
 		}
-	}
-	if found && !caller.isIdentity() {
-		descriptor.ExecutionAccount = execution
-	} else {
-		descriptor.ExecutionAccount = nil
 	}
 	descriptor.IdentityName, descriptor.IdentityUid = nil, nil
 	if ref := current.Resource.Spec.Identity; ref != nil {
@@ -672,14 +643,14 @@ func (s *Service) exactTarget(ctx context.Context, uid string) (*identitypb.Envi
 	if _, err := uuid.Parse(uid); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid environment UID")
 	}
-	name, err := s.records.NameByUID(ctx, s.namespace, uid)
-	if apierrors.IsNotFound(err) {
+	record, err := s.records.GetByUID(ctx, s.namespace, uid)
+	if errors.Is(err, recordstore.ErrNotFound) {
 		return nil, status.Error(codes.NotFound, "environment not found")
 	}
 	if err != nil {
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "environment lookup failed", err)
 	}
-	return &identitypb.EnvironmentTarget{Namespace: s.namespace, Name: name, Uid: uid}, nil
+	return &identitypb.EnvironmentTarget{Namespace: record.Namespace, Name: record.Name, Uid: uid}, nil
 }
 
 type environmentRequest interface {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -55,13 +56,12 @@ type Server struct {
 	observerQueue workqueue.TypedRateLimitingInterface[string]
 }
 
-// New builds a Server reading Sandboxes, Pods and KubeVirt objects through objects, which in production is
-// an informer cache whose health is objectsHealth (Sandboxes come from their rows when those serve reads),
-// environment names through names, and Sandbox execution Identities through identities.
+// New reads Sandbox records from rows, Identities from policy and Pods and KubeVirt
+// objects from the informer cache guarded by objectsHealth.
 func New(
 	config Config,
 	objects client.Reader,
-	names EnvironmentNames,
+	rows *recordstore.Store,
 	objectsHealth *watchhealth.Health,
 	identities auth.IdentityUIDReader,
 ) (*Server, error) {
@@ -75,7 +75,7 @@ func New(
 	if err := validateControlTiming(config.ControlTiming); err != nil {
 		return nil, err
 	}
-	sandboxes, err := newSandboxResolver(config.Namespace, objects, names, objectsHealth, identities)
+	sandboxes, err := newSandboxResolver(config.Namespace, objects, rows, objectsHealth, identities)
 	if err != nil {
 		return nil, err
 	}

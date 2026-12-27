@@ -422,7 +422,6 @@ py_test(
         ":guest_busybox",
         "//:conftest",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests:conftest",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
