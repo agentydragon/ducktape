@@ -264,6 +264,24 @@ private def checkThrowingWrite : IO Unit := do
     | throw (IO.userError "the callback write was lost")
   require (n == 12345) "a host reply restored the initial constructor"
 
+/-- Repeated writes of one modeled object pass through the startup world's
+host responder as the same handed handle, and a later global read resolves it
+back to the original object. -/
+private def checkRepeatedObjectWrite : IO Unit := do
+  let world := HostPremises.ecmascript.startupWorld World.probe
+  let object := Expr.obj []
+  let run := Machine.runProgram world [] 100 (.single [
+    .decl .const "value" object,
+    .expr (.assign (.member (.host (.embedder "globalThis")) (.str "Array")) (.var "value")),
+    .expr (.assign (.member (.host (.embedder "globalThis")) (.str "Array")) (.var "value")),
+    .ite (.binary .strictEq (.var "value") (.prim (.globalRef "Array") [])) (.block [])
+      (.throw (.str "host write changed object identity")),
+  ])
+  match run with
+  | .ok _ state =>
+    require (state.world.handed.size == 1) "the same object was handed more than once"
+  | _ => throw (IO.userError "the startup world did not preserve repeated object writes")
+
 private def checkRestore : IO Unit := do
   let w := HostPremises.ecmascript.startupWorld World.probe
   let key := Val.str "defineProperty"
@@ -283,6 +301,7 @@ private def checkRestore : IO Unit := do
 def main : IO Unit := do
   checkRestore
   checkThrowingWrite
+  checkRepeatedObjectWrite
   checkRealmSlots
   for id in [Object.hasOwnHandle, Array.isArrayHandle] do
     unless toBoolean (.host id) matches .ok true do
