@@ -886,6 +886,14 @@ func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
 	if err := store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: legacy, Sealed: seal}); err != nil {
 		t.Fatal(err)
 	}
+	var raw []byte
+	if err := store.db.QueryRowContext(ctx, "SELECT feed_state FROM session_history WHERE id=$1", id).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var persisted historypb.SessionFeedState
+	if err := proto.Unmarshal(raw, &persisted); err != nil || !proto.Equal(persisted.GetAttached().GetSpec(), attached.GetSpec()) {
+		t.Fatalf("legacy export was not stored with a UID-only placement: %v, %v", &persisted, err)
+	}
 	page := readPage(t, store, id, 0, 1)
 	if got := page.GetFeedState().GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); got != old.UID {
 		t.Fatalf("historical page host = %q", got)
