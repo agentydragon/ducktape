@@ -4509,6 +4509,12 @@ spec:
           executionProfileId: caller_identity
           type: exact_actions
         type: action_auto_approve
+      - policy:
+          actions:
+            orchestration_v1:
+              - list_launch_presets
+          type: exact_actions
+        type: action_auto_approve
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet

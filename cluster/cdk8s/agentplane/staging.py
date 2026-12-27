@@ -962,6 +962,8 @@ def environment() -> Environment:
         egress=EgressProps(
             basic_action_rules=(
                 AutoApproveIf.exact_actions(actions=_CALLER_ACTIONS, execution_profile_id=_CALLER_IDENTITY_PROFILE),
+                # Static preset discovery has no execution profile. Launches still require approval.
+                AutoApproveIf.exact_actions(actions={actions.ORCHESTRATION_GROUP: ["list_launch_presets"]}),
             ),
             feature_gates=FeatureGates(git_smart_http=True),
             github_api=GitHubAPI(author_timeout=duration_pb2.Duration(seconds=5), stack_pr_lookup_parallelism=4),
