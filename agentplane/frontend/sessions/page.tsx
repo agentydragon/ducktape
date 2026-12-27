@@ -107,11 +107,9 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     (candidate) => thread !== null && Boolean(target) && candidate.uid === target
   );
   // History can omit the name or still describe the previous placement after a handoff.
-  // A legacy name without a Session is display-only and never selects a live Sandbox.
+  // A detached Session can retain a display name without a live target.
   const recordedName =
-    !thread?.session || (target && thread.summary.environmentUid === target)
-      ? thread?.summary.environmentName
-      : undefined;
+    !target || thread?.summary.environmentUid === target ? thread?.summary.environmentName : undefined;
   const sandboxLabel = sandbox?.name || recordedName || target || "Unavailable";
   const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(sessionsLive));
   // A failed read of the Thread; changes report at their own controls.
