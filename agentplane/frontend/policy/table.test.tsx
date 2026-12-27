@@ -30,15 +30,10 @@ const invalidSet = create(PolicySetSchema, {
 const binding = create(PolicyBindingSchema, {
   identity: { name: "mixed", uid: "binding-uid" },
   labels: { [IDENTITY_UID_LABEL]: "identity-uid" },
-  spec: {
-    policySetRefs: [
-      { name: "missing", uid: "missing-uid" },
-      { name: "invalid", uid: "bad-uid" },
-      { name: "valid", uid: "good-uid" },
-    ],
-  },
+  // PolicyService serves each reference as its UID alone; the table shows the set's own name.
+  spec: { policySetRefs: [{ uid: "missing-uid" }, { uid: "bad-uid" }, { uid: "good-uid" }] },
   egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
-    missingSets: ["missing"],
+    missingSets: ["missing-uid"],
     invalidSets: [{ identity: invalidSet.identity, generation: 2n, reason: "rules[0]: invalid host" }],
     resolvedSets: [{ identity: validSet.identity, generation: 3n, ruleIndices: [0] }],
   }),
@@ -59,7 +54,7 @@ it("opens one selected PolicySet and keeps diagnostics tied to its UID and gener
   const { container, rerender } = await mountWithMantine(content());
   expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();
   expect(new Set(Array.from(container.querySelectorAll("tbody button")).map((button) => button.textContent))).toEqual(
-    new Set(["missing · missing", "invalid · invalid for egress", "valid"])
+    new Set(["missing-uid · missing", "invalid · invalid for egress", "valid"])
   );
   expect(container.querySelector('[role="region"]')).toBeNull();
 
@@ -104,7 +99,7 @@ it("keeps every PolicySet available when one binding names many sets", async () 
   );
   const manySetsBinding = create(PolicyBindingSchema, {
     identity: { name: "many-sets", uid: "many-sets-uid" },
-    spec: { policySetRefs: policySets.map((set) => ({ name: set.identity!.name, uid: set.identity!.uid })) },
+    spec: { policySetRefs: policySets.map((set) => ({ uid: set.identity!.uid })) },
     egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
       resolvedSets: policySets.map((set) => ({ identity: set.identity, generation: 1n, ruleIndices: [0] })),
     }),
@@ -121,23 +116,23 @@ it("keeps every PolicySet available when one binding names many sets", async () 
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("set-17.example.org");
 });
 
-it("marks a recreated PolicySet stale and refuses bindings without pinned references", async () => {
-  const stale = create(PolicyBindingSchema, {
-    identity: { name: "stale", uid: "stale-uid" },
-    spec: { policySetRefs: [{ name: "valid", uid: "old-uid" }] },
+it("does not let a recreated PolicySet inherit a binding, and refuses bindings without pinned references", async () => {
+  // The current "valid" set has UID good-uid; the binding pinned the set it replaced.
+  const replaced = create(PolicyBindingSchema, {
+    identity: { name: "replaced", uid: "replaced-uid" },
+    spec: { policySetRefs: [{ uid: "old-uid" }] },
   });
   const absent = create(PolicyBindingSchema, { identity: { name: "absent", uid: "absent-uid" }, spec: {} });
   const container = await renderWithMantine(
     <MemoryRouter>
-      <BindingsTable bindings={[stale, absent]} policySets={[validSet]} onRevoke={null} />
+      <BindingsTable bindings={[replaced, absent]} policySets={[validSet]} onRevoke={null} />
     </MemoryRouter>
   );
   expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();
-  expect(container.textContent).toContain("valid · stale");
   expect(container.textContent).toContain("No pinned PolicySet references");
-  expect([...container.querySelectorAll("tbody button")].map((button) => button.textContent)).not.toContain("valid");
-  await act(async () => policySetNameButton(container, "valid · stale").click());
-  const details = document.body.querySelector('[role="dialog"]');
-  expect(details?.textContent).toContain("the current PolicySet has UID good-uid");
-  expect(details?.textContent).toContain("Explicitly rebind the current UID to restore this grant.");
+  expect(new Set([...container.querySelectorAll("tbody button")].map((button) => button.textContent))).toEqual(
+    new Set(["old-uid · missing"])
+  );
+  await act(async () => policySetNameButton(container, "old-uid · missing").click());
+  expect(document.body.querySelector('[role="dialog"]')?.textContent).not.toContain("allowed.example.org");
 });

@@ -3,30 +3,29 @@ import { expect, it } from "vitest";
 
 import { CredentialSchema, type Credential } from "../../egress/api/egress_rules_pb";
 import { PolicyBindingSchema, PolicySetSchema, type PolicySet } from "../../policy/api/policy_service_pb";
+import { policySetsByUid } from "../policy/metadata";
 import { kubernetesAccounts } from "./accounts";
 
-function set(name: string, credentials: string[]): [string, PolicySet] {
-  return [
-    name,
-    create(PolicySetSchema, {
-      identity: { name, uid: `uid-${name}` },
-      spec: {
-        rules: [
-          ...credentials.map((credential) => ({
-            type: "egress",
-            hosts: ["fake.invalid"],
-            credentialRef: { name: credential, uid: `uid-${credential}` },
-          })),
-          { type: "egress", hosts: ["no-credential.invalid"] },
-          { type: "action_auto_approve", policy: { type: "exact_actions" } },
-        ],
-      },
-    }),
-  ];
+function set(name: string, credentials: string[]): PolicySet {
+  return create(PolicySetSchema, {
+    identity: { name, uid: `uid-${name}` },
+    spec: {
+      rules: [
+        ...credentials.map((credential) => ({
+          type: "egress",
+          hosts: ["fake.invalid"],
+          credentialRef: { name: credential, uid: `uid-${credential}` },
+        })),
+        { type: "egress", hosts: ["no-credential.invalid"] },
+        { type: "action_auto_approve", policy: { type: "exact_actions" } },
+      ],
+    },
+  });
 }
+// PolicyService serves each reference as its UID alone.
 const binding = (...sets: string[]) =>
   create(PolicyBindingSchema, {
-    spec: { policySetRefs: sets.map((name) => ({ name, uid: `uid-${name}` })) },
+    spec: { policySetRefs: sets.map((name) => ({ uid: `uid-${name}` })) },
   });
 const credentials = new Map<string, Credential>([
   [
@@ -47,7 +46,7 @@ const credentials = new Map<string, Credential>([
   ],
   ["secret-token", create(CredentialSchema, { name: "secret-token", uid: "uid-secret-token" })],
 ]);
-const sets = new Map([
+const sets = policySetsByUid([
   set("shared-use", ["impersonate-shared", "secret-token"]),
   set("temporary-use", ["impersonate-temporary", "impersonate-shared"]),
   set("unknown-credential", ["not-in-view"]),
@@ -73,9 +72,8 @@ it("is incomplete before the credential inventory arrives", () => {
   expect(kubernetesAccounts([binding("shared-use")], sets, null)).toEqual({ accounts: [], complete: false });
 });
 
-it("does not infer accounts from a recreated or unpinned PolicySet", () => {
-  const recreated = new Map(sets).set(
-    "shared-use",
+it("does not infer accounts from the PolicySet that replaced a pinned one", () => {
+  const recreated = policySetsByUid([
     create(PolicySetSchema, {
       identity: { name: "shared-use", uid: "new-uid" },
       spec: {
@@ -87,19 +85,12 @@ it("does not infer accounts from a recreated or unpinned PolicySet", () => {
           },
         ],
       },
-    })
-  );
+    }),
+  ]);
   expect(kubernetesAccounts([binding("shared-use")], recreated, credentials)).toEqual({
     accounts: [],
     complete: false,
   });
-  expect(
-    kubernetesAccounts(
-      [create(PolicyBindingSchema, { spec: { policySetRefs: [{ name: "shared-use", uid: "" }] } })],
-      sets,
-      credentials
-    )
-  ).toEqual({ accounts: [], complete: false });
 });
 
 it("is incomplete when a binding has no pinned references", () => {
@@ -123,9 +114,9 @@ it("does not infer accounts from a replaced or unpinned credential", () => {
     },
   });
   const bindingForCredentialSet = create(PolicyBindingSchema, {
-    spec: { policySetRefs: [{ name: "credential-use", uid: "credential-use-uid" }] },
+    spec: { policySetRefs: [{ uid: "credential-use-uid" }] },
   });
-  expect(kubernetesAccounts([bindingForCredentialSet], new Map([["credential-use", policySet]]), credentials)).toEqual({
+  expect(kubernetesAccounts([bindingForCredentialSet], policySetsByUid([policySet]), credentials)).toEqual({
     accounts: [],
     complete: false,
   });
@@ -136,7 +127,7 @@ it("does not infer accounts from a replaced or unpinned credential", () => {
       rules: [{ type: "egress", hosts: ["fake.invalid"], credentialRef: { name: "impersonate-shared" } }],
     },
   });
-  expect(kubernetesAccounts([bindingForCredentialSet], new Map([["credential-use", unpinned]]), credentials)).toEqual({
+  expect(kubernetesAccounts([bindingForCredentialSet], policySetsByUid([unpinned]), credentials)).toEqual({
     accounts: [],
     complete: false,
   });

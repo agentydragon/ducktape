@@ -514,7 +514,7 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
   ].map(([name, uid]) =>
     create(PolicyBindingSchema, {
       identity: { name, uid: `uid-${name}` },
-      spec: { policySetRefs: [{ name: "pypi", uid: "pypi-uid" }] },
+      spec: { policySetRefs: [{ uid: "pypi-uid" }] },
       egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
         resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
       }),

@@ -272,7 +272,8 @@ export function realisticPolicyGrants(): {
   const sets = definitions.map(([name, rules]) =>
     fromJson(PolicySetSchema, { identity: { namespace, name, uid: `set-${name}` }, generation: "1", spec: { rules } })
   );
-  const references = sets.map((set) => ({ name: set.identity!.name, uid: set.identity!.uid }));
+  // PolicyService pins the subject and each set by UID alone.
+  const references = sets.map((set) => ({ uid: set.identity!.uid }));
   const resolvedSets = sets.map((set) => ({
     identity: set.identity,
     generation: set.generation,
@@ -283,13 +284,13 @@ export function realisticPolicyGrants(): {
     generation: "1",
     spec: { description: "Representative coding environment identity" },
   });
-  const binding = (name: string, subject: string, owned = false) =>
+  const binding = (name: string, subjectUid: string, owned = false) =>
     fromJson(PolicyBindingSchema, {
       identity: { namespace, name, uid: `binding-${name}` },
-      subjectIdentityUid: subject === "personal" ? PERSONAL_IDENTITY_UID : identity.identity!.uid,
+      subjectIdentityUid: subjectUid,
       generation: "1",
       labels: owned ? { "agentplane.allegedly.works/identity-uid": "identity-coder" } : {},
-      spec: { subject: { identity: { name: subject } }, policySetRefs: references },
+      spec: { subject: { identity: { uid: subjectUid } }, policySetRefs: references },
       egressDiagnostics: {
         resolvedSets: resolvedSets.map(({ identity, generation, ruleIndices }) => ({
           identity: { namespace: identity!.namespace, name: identity!.name, uid: identity!.uid },
@@ -302,14 +303,14 @@ export function realisticPolicyGrants(): {
   return {
     identity,
     sets,
-    identityBinding: binding("coder-identity-owned", "coder-identity", true),
+    identityBinding: binding("coder-identity-owned", identity.identity!.uid, true),
     operatorBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "coder-identity-extra", uid: "binding-coder-extra" },
       subjectIdentityUid: "identity-coder",
       generation: "1",
       spec: {
-        subject: { identity: { name: "coder-identity" } },
-        policySetRefs: [{ name: "github-agent", uid: "set-github-agent" }],
+        subject: { identity: { uid: "identity-coder" } },
+        policySetRefs: [{ uid: "set-github-agent" }],
         expiresAt: ago(-6 * 24 * HOUR),
       },
       egressDiagnostics: {
@@ -333,11 +334,8 @@ export function realisticPolicyGrants(): {
         },
       ],
       spec: {
-        subject: { identity: { name: "coder-identity" } },
-        policySetRefs: [
-          { name: "github-agent", uid: "set-github-agent" },
-          { name: "rerun-failed-jobs", uid: "set-rerun-failed-jobs" },
-        ],
+        subject: { identity: { uid: "identity-coder" } },
+        policySetRefs: [{ uid: "set-github-agent" }, { uid: "set-rerun-failed-jobs" }],
       },
       egressDiagnostics: {
         resolvedSets: [
@@ -351,6 +349,6 @@ export function realisticPolicyGrants(): {
       },
       status: { conditions: [{ type: "KubernetesReady", status: "True", reason: "Valid", observedGeneration: "1" }] },
     }),
-    callerBinding: binding("personal-coder-grants", "personal"),
+    callerBinding: binding("personal-coder-grants", PERSONAL_IDENTITY_UID),
   };
 }

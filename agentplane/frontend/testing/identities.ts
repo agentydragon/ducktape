@@ -51,15 +51,15 @@ export let identityBindings: PolicyBinding[] = [
 ]
   .map((binding) => ({
     ...binding,
+    subjectUid: binding.identity === "personal" ? PERSONAL_IDENTITY_UID : `identity-${binding.identity}`,
     refs: binding.sets.map((name) => ({
-      name,
       uid: POLICY_SETS.find((policySet) => policySet.identity?.name === name)?.identity?.uid ?? `set-${name}`,
     })),
   }))
-  .map(({ name, identity, source, refs, expires }) =>
+  .map(({ name, identity, subjectUid, source, refs, expires }) =>
     create(PolicyBindingSchema, {
       identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
-      subjectIdentityUid: identity === "personal" ? PERSONAL_IDENTITY_UID : `identity-${identity}`,
+      subjectIdentityUid: subjectUid,
       generation: 1n,
       labels:
         source === "git"
@@ -68,7 +68,7 @@ export let identityBindings: PolicyBinding[] = [
             ? { [IDENTITY_UID_LABEL]: `identity-${identity}` }
             : {},
       spec: {
-        subject: { identity: { name: identity } },
+        subject: { identity: { uid: subjectUid } },
         policySetRefs: refs,
         ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
       },

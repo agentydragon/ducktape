@@ -24,7 +24,7 @@ import { itemMutation, useMutationProgress } from "../transport/query";
 import { ChangeFailure } from "../ui/change_failure";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
-import { IDENTITY_UID_LABEL } from "../policy/metadata";
+import { IDENTITY_UID_LABEL, policySetsByUid } from "../policy/metadata";
 
 function ManageBindings({
   identity,
@@ -187,7 +187,7 @@ export function IdentityPage({
   const shown = identityStatus.standing !== "current" || !policy.status ? identityStatus : policy.status;
   const waiting = resources === null && policy.status ? policy.status : identityStatus;
   const split = identity && resources ? identityBindings(identity, resources.bindings) : null;
-  const sets = new Map((resources?.sets ?? []).map((set) => [set.identity?.name ?? "", set]));
+  const setsByUid = policySetsByUid(resources?.sets ?? []);
   return (
     <Stack>
       <TopbarTitle>
@@ -239,7 +239,7 @@ export function IdentityPage({
               <Text size="sm" c="dimmed">
                 The ServiceAccounts this identity&apos;s bindings let it act as on the API server.
               </Text>
-              <AccountsReached reached={kubernetesAccounts(resources.bindings, sets, credentials)} />
+              <AccountsReached reached={kubernetesAccounts(resources.bindings, setsByUid, credentials)} />
             </Stack>
             <Tabs
               value={tab}

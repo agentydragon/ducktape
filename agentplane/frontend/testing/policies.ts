@@ -118,14 +118,15 @@ export const BINDINGS: PolicyBinding[] = [
             },
           ]
         : [],
+    // PolicyService pins the subject and each set by UID alone; a missing set's UID is one no set has.
     spec: {
-      subject: { identity: { name: "sandbox-policy-identity" } },
-      policySetRefs: sets.map((name) => ({ name, uid: setsByName.get(name)?.identity?.uid ?? `set-${name}` })),
+      subject: { identity: { uid: "identity-sandbox-policy-identity" } },
+      policySetRefs: sets.map((name) => ({ uid: setsByName.get(name)?.identity?.uid ?? `set-${name}` })),
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },
     // All seeded sets parse; missing references are part of the catalog diagnostics.
     egressDiagnostics: {
-      missingSets: sets.filter((name) => !setsByName.has(name)),
+      missingSets: sets.filter((name) => !setsByName.has(name)).map((name) => `set-${name}`),
       resolvedSets: sets.flatMap((name) => {
         const set = setsByName.get(name);
         return set
