@@ -41,8 +41,7 @@ class ReplicationSource:
             spec=session_pb2.SessionSpec(
                 placement=session_pb2.SessionPlacement(
                     environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                        environment=session_pb2.ExactEnvironment(name=SANDBOX, uid=sandbox_uid),
-                        harness=session_pb2.HARNESS_CODEX,
+                        environment_uid=sandbox_uid, harness=session_pb2.HARNESS_CODEX
                     )
                 ),
                 model="test-model-before",

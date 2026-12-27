@@ -32,7 +32,7 @@ func TestCreateSessionRequiresIdentityUID(t *testing.T) {
 		"empty UID": {Name: runsAs.GetName()},
 	} {
 		t.Run(name, func(t *testing.T) {
-			request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, identity)
+			request := nativeCreateRequest(uuid.NewString(), environment.UID, identity)
 			if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.InvalidArgument {
 				t.Fatalf("CreateSession naming Identity %v = %v, want InvalidArgument", identity, err)
 			}
@@ -52,7 +52,7 @@ func TestCreateSessionRejectsAnIdentityTheEnvironmentDoesNotRunAs(t *testing.T) 
 		"different name and UID":   {Name: "another-identity", Uid: uuid.NewString()},
 	} {
 		t.Run(name, func(t *testing.T) {
-			request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, identity)
+			request := nativeCreateRequest(uuid.NewString(), environment.UID, identity)
 			if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.FailedPrecondition {
 				t.Fatalf("CreateSession naming Identity %v = %v, want FailedPrecondition", identity, err)
 			}
@@ -66,7 +66,7 @@ func TestCreateSessionRejectsAnIdentityTheEnvironmentDoesNotRunAs(t *testing.T) 
 func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 	ctx := admitted(t)
 	service, queueStore, environment, runsAs := createSessionIdentityFixture(t)
-	request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, runsAs)
+	request := nativeCreateRequest(uuid.NewString(), environment.UID, runsAs)
 	first, err := service.CreateSession(ctx, request)
 	if err != nil || !proto.Equal(first.GetSession().GetIdentity(), runsAs) {
 		t.Fatalf("CreateSession = %v, %v; want a Session executing as %v", first, err, runsAs)
@@ -95,7 +95,7 @@ func TestCreateSessionByUID(t *testing.T) {
 	ctx := admitted(t)
 	service, _, environment, _ := createSessionIdentityFixture(t)
 	service.Environments = testCatalog{environment: environment}
-	request := nativeCreateRequest(uuid.NewString(), "", environment.UID, &identitypb.Identity{Uid: testExecutionIdentity().GetUid()})
+	request := nativeCreateRequest(uuid.NewString(), environment.UID, &identitypb.Identity{Uid: testExecutionIdentity().GetUid()})
 	opened, err := service.CreateSession(ctx, request)
 	if err != nil {
 		t.Fatal(err)

@@ -178,7 +178,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.CancelDispatch(actingFor(otherIdentity), &dispatcherpb.CancelDispatchRequest{CommandId: command}); status.Code(err) != codes.NotFound {
 		t.Fatalf("acting for another Identity cancelled the Session's command: %v", err)
 	}
-	if _, err := client.CreateSession(actingFor(ownerIdentity), nativeCreateRequest(uuid.NewString(), ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity)); status.Code(err) != codes.PermissionDenied {
+	if _, err := client.CreateSession(actingFor(ownerIdentity), nativeCreateRequest(uuid.NewString(), ownerEnvironment.UID, ownerIdentity)); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegated Identity CreateSession on its own Sandbox: %v, want PermissionDenied", err)
 	}
 
@@ -257,7 +257,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		},
 	})
 	createdID := uuid.NewString()
-	createAsOther := nativeCreateRequest(createdID, ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity)
+	createAsOther := nativeCreateRequest(createdID, ownerEnvironment.UID, ownerIdentity)
 	bind()
 	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); status.Code(err) != codes.NotFound {
 		t.Fatalf("placement plus control without create: %v", err)
@@ -295,7 +295,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: ownerIdentity,
-		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, ownerEnvironment.Name, ownerEnvironment.UID),
+		Spec: sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, ownerEnvironment.UID),
 	}
 	centralCreated, err := client.CreateSession(actingFor(otherIdentity), central)
 	if err != nil || !proto.Equal(centralCreated.GetSession().GetIdentity(), ownerIdentity) {

@@ -33,9 +33,7 @@ async def test_lazy_scoped_evidence_and_native_expansion(
     seeded = await event_logs.session_summary(thread)
     assert seeded is not None
     assert seeded.environment_uid
-    assert seeded.environment_name
     source = ReplicationSource(sandbox_uid=seeded.environment_uid)
-    source.attached.spec.placement.environment_hosted.environment.name = seeded.environment_name
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
     source.append(event_pb2.Event(turn_started=event_pb2.TurnStarted(turn_id="turn", model="test-model")))
     source.append(event_pb2.Event(native=event_pb2.Native(direction=event_pb2.DIRECTION_FROM_HARNESS, line="first")))

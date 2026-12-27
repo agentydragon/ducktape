@@ -262,11 +262,7 @@ async def test_sandbox_delete_requires_closed_sessions(view: VisualPage, app: Ag
     await app.add_session(
         {
             "sessionId": session_id,
-            "placement": {
-                "centralSamplerV1": {
-                    "executorEnvironment": {"name": "suspended-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000e5f6"}
-                }
-            },
+            "placement": {"centralSamplerV1": {"executorEnvironmentUid": "0f9c1d2e-0000-4000-8000-00000000e5f6"}},
             "status": {"admission": "ADMISSION_OPEN"},
         }
     )

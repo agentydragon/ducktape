@@ -54,8 +54,8 @@ message InspectHandoffRequest {
   string session_id = 1;
   DeliveryGuard previous = 2;
   agentplane.proto.Identity execution_identity = 3;
-  agentplane.proto.ExactEnvironment destination = 4;
-  // Reader rollout: accept either encoding. Writers still use the message above.
+  reserved 4;
+  reserved "destination";
   string destination_environment_uid = 6;
 }
 

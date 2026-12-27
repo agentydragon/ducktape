@@ -68,7 +68,7 @@ class SessionFollow:
         self._history = history
         self.attached = attached
         self._guard = harness_host_pb2.DeliveryGuard(
-            environment_uid=attached.spec.placement.environment_hosted.environment.uid, placement_generation=1
+            environment_uid=attached.spec.placement.environment_hosted.environment_uid, placement_generation=1
         )
         self.seen: list[event_log_pb2.EventEntry] = []
         self._cursor = after_cursor
@@ -264,7 +264,7 @@ class RunnerDriver:
         host = await self.gateway.control.host()
         create = harness_host_pb2.CreateSessionRequest(
             guard=harness_host_pb2.DeliveryGuard(
-                environment_uid=spec.placement.environment_hosted.environment.uid, placement_generation=1
+                environment_uid=spec.placement.environment_hosted.environment_uid, placement_generation=1
             ),
             session_id=session_id,
             spec=spec,

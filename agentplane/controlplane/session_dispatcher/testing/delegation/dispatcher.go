@@ -79,8 +79,8 @@ type Inventory struct {
 	Identity *identitypb.Identity
 }
 
-func (i Inventory) GetEnvironmentSnapshot(ctx context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
-	if name != i.Target.Name {
+func (i Inventory) GetEnvironmentSnapshot(ctx context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
+	if uid != i.Target.Uid {
 		return dispatcher.EnvironmentSnapshot{}, false, nil
 	}
 	return i.GetEnvironmentByUID(ctx, i.Target.Uid)

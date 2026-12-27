@@ -12,6 +12,7 @@ import (
 	persistencepb "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate/persistentpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/google/uuid"
@@ -97,9 +98,18 @@ func MatchesSetupScript(record *Record, script string) bool {
 	return string(record.SetupScript) == script
 }
 
+// Placement wraps the native placement without copying it. Only mutate
+// the result on a private record, such as a handoff successor.
+func Placement(record *Record) *sessionpb.SessionPlacement {
+	return &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: record.GetPlacement()}}
+}
+
 func ReservationSpec(record *Record) *sessionpb.SessionSpec {
+	placement := proto.CloneOf(Placement(record))
+	// Expose a current placement even when the durable reservation predates it.
+	sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement))
 	return &sessionpb.SessionSpec{
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: proto.CloneOf(record.Placement)}}, Cwd: record.Cwd, Model: record.InitialModel,
+		Placement: placement, Cwd: record.Cwd, Model: record.InitialModel,
 		ReasoningEffort: record.InitialReasoningEffort, Instructions: record.Instructions,
 	}
 }

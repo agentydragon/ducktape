@@ -124,7 +124,7 @@ async def _runner(
     assert set(volumes.values()) == set(expected.values())
     control = runtime_control(gateway, box, config.state_dir.parent)
     async with model_config() as endpoint:
-        # The successor keeps the Environment UID but receives a fresh control credential.
+        # Each Pod gets its own control credential, including after resume.
         command = launches.command(
             replace(config, launch=replace(config.launch, sandbox=box.identity)),
             control=control,

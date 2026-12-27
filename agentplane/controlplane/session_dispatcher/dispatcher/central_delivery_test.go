@@ -162,7 +162,6 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	proxy := &deliveryHost{t: t, environment: &environment, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
-	env := &sessionpb.ExactEnvironment{Name: environment.Name, Uid: environment.UID}
 	harness := sessionpb.Harness_HARNESS_CODEX
 	if kind == placement.CentralSampler {
 		// Logical admission does not need an execution Pod.
@@ -170,7 +169,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 		harness = sessionpb.Harness_HARNESS_CENTRAL_SAMPLER
 		selected = sampler
 	}
-	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, env)}
+	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, environment.UID)}
 	host := &HarnessHostClient{Namespace: "test", Timeout: time.Second}
 	host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.RuntimeProxyURI, proxy)
 	target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)

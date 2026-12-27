@@ -42,8 +42,8 @@ func (queueCatalog) GetExecutionIdentity(context.Context, dispatcher.Environment
 	return &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}, true, nil
 }
 
-func (c queueCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
-	return c.environment, name == c.environment.Name, nil
+func (c queueCatalog) GetEnvironmentSnapshot(_ context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
+	return c.environment, uid == c.environment.UID, nil
 }
 
 func (c queueCatalog) ListEnvironments(context.Context) ([]dispatcher.EnvironmentSnapshot, error) {
@@ -150,7 +150,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	}, peertls.AppURI)
 	client := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(connection, peertls.AppURI))
 	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-		Environment: &sessionpb.ExactEnvironment{Name: testSandbox, Uid: environmentUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
+		EnvironmentUid: environmentUID, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}
 	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}}); err != nil {
 		t.Fatal(err)

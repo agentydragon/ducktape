@@ -264,11 +264,11 @@ func (o *HostActivityObserver) environmentState(ctx context.Context, key Environ
 		return dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED, snapshot, nil
 	}
 	// Use the same Ready projection as delivery after the uncached lifecycle check.
-	live, found, err := o.Catalog.GetEnvironmentSnapshot(ctx, key.Name)
+	live, found, err := o.Catalog.GetEnvironmentSnapshot(ctx, key.UID)
 	if err != nil {
 		return 0, snapshot, err
 	}
-	if !found || live.UID != key.UID {
+	if !found || live.UID != key.UID || live.Name != key.Name {
 		snapshot.Blocker = "sandbox_not_ready"
 		return 0, snapshot, nil
 	}

@@ -262,7 +262,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if !ok {
 		return status.Error(codes.Unavailable, "sandbox environment reader unavailable")
 	}
-	snapshot, err := s.environment(ctx, session.EnvironmentName)
+	snapshot, err := s.environment(ctx, session.EnvironmentUID)
 	if err != nil {
 		return err
 	}
@@ -270,7 +270,7 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if err != nil {
 		return rpcerror.Fail(ctx, codes.Unavailable, "sandbox environment unavailable", err)
 	}
-	if !found || snapshot.UID != session.EnvironmentUID || environment.GetUid() != session.EnvironmentUID {
+	if !found || snapshot.Name != session.EnvironmentName || environment.GetName() != snapshot.Name || environment.GetUid() != session.EnvironmentUID {
 		return store.ErrNotFound
 	}
 	grantee := identityKey(sender)

@@ -9,19 +9,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 func TestPlacementRequestRequiresExactTargetAndNativeHarness(t *testing.T) {
-	target := &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "00000000-0000-4000-8000-000000000001"}
-	native := func(exact *sessionpb.ExactEnvironment, harness sessionpb.Harness) *dispatcherpb.CreateSessionRequest {
+	target := "00000000-0000-4000-8000-000000000001"
+	native := func(uid string, harness sessionpb.Harness) *dispatcherpb.CreateSessionRequest {
 		return &dispatcherpb.CreateSessionRequest{Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
-			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: exact, Harness: harness},
+			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: uid, Harness: harness},
 		}}}}
 	}
-	central := func(exact *sessionpb.ExactEnvironment) *dispatcherpb.CreateSessionRequest {
+	central := func(uid string) *dispatcherpb.CreateSessionRequest {
 		return &dispatcherpb.CreateSessionRequest{Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: exact},
+			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: uid},
 		}}}}
 	}
 	for _, test := range []struct {
@@ -31,13 +30,12 @@ func TestPlacementRequestRequiresExactTargetAndNativeHarness(t *testing.T) {
 		{"missing spec", &dispatcherpb.CreateSessionRequest{}},
 		{"missing placement", &dispatcherpb.CreateSessionRequest{Spec: &sessionpb.SessionSpec{}}},
 		{"empty placement", &dispatcherpb.CreateSessionRequest{Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{}}}},
-		{"native missing environment", native(nil, sessionpb.Harness_HARNESS_CODEX)},
-		{"native empty UID", native(&sessionpb.ExactEnvironment{Name: target.Name}, sessionpb.Harness_HARNESS_CODEX)},
-		{"native invalid UID", native(&sessionpb.ExactEnvironment{Name: target.Name, Uid: "not-a-uuid"}, sessionpb.Harness_HARNESS_CODEX)},
+		{"native empty UID", native("", sessionpb.Harness_HARNESS_CODEX)},
+		{"native invalid UID", native("not-a-uuid", sessionpb.Harness_HARNESS_CODEX)},
 		{"native missing harness", native(target, sessionpb.Harness_HARNESS_UNSPECIFIED)},
 		{"native central harness", native(target, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER)},
-		{"central missing executor", central(nil)},
-		{"central empty UID", central(&sessionpb.ExactEnvironment{Name: target.Name})},
+		{"central empty UID", central("")},
+		{"central zero UID", central("00000000-0000-0000-0000-000000000000")},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if _, err := placement.PlacementFromRequest(test.request); status.Code(err) != codes.InvalidArgument {
@@ -58,39 +56,8 @@ func TestPlacementRequestRequiresExactTargetAndNativeHarness(t *testing.T) {
 			if err != nil || got != test.want {
 				t.Fatalf("PlacementFromRequest = %q, %v; want %q", got, err, test.want)
 			}
-			if got := sessionplacement.Target(test.request.GetSpec().GetPlacement()); !proto.Equal(got, target) {
+			if got := sessionplacement.TargetUID(test.request.GetSpec().GetPlacement()); got != target {
 				t.Fatalf("Target = %v, want %v", got, target)
-			}
-		})
-	}
-}
-
-func TestUIDPlacementAndMixedEncodings(t *testing.T) {
-	const uid = "00000000-0000-4000-8000-000000000001"
-	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
-		t.Run(harness.String(), func(t *testing.T) {
-			exact := &sessionpb.ExactEnvironment{Name: "sandbox", Uid: uid}
-			for _, legacy := range []*sessionpb.ExactEnvironment{nil, exact, {Name: "sandbox", Uid: "00000000-0000-4000-8000-000000000002"}} {
-				p := sessionplacement.ForHarness(harness, legacy)
-				if hosted := p.GetEnvironmentHosted(); hosted != nil {
-					hosted.EnvironmentUid = uid
-				} else {
-					p.GetCentralSamplerV1().ExecutorEnvironmentUid = uid
-				}
-				req := &dispatcherpb.CreateSessionRequest{Spec: &sessionpb.SessionSpec{Placement: p}}
-				_, err := placement.PlacementFromRequest(req)
-				if legacy != nil {
-					if status.Code(err) != codes.InvalidArgument || placement.Hydrate(p, exact.Name, uid) {
-						t.Fatalf("accepted mixed encoding: %v", p)
-					}
-					continue
-				}
-				if err != nil || placement.Hydrate(p, exact.Name, "another-uid") || !placement.Hydrate(p, exact.Name, uid) || !proto.Equal(p, sessionplacement.ForHarness(harness, exact)) {
-					t.Fatalf("UID-only placement: %v, %v", p, err)
-				}
-				if placement.Hydrate(p, "another-name", uid) {
-					t.Fatal("accepted conflicting legacy name")
-				}
 			}
 		})
 	}

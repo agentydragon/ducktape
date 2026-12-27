@@ -138,7 +138,7 @@ func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 		!strings.HasPrefix(spec.GetCwd(), "/") {
 		return nil, status.Error(codes.InvalidArgument, "invalid sampler request")
 	}
-	request, err = s.Store.ResolveRetryNames(ctx, request, principal)
+	request, err = s.Store.ResolveRetryIdentityName(ctx, request, principal)
 	if err != nil {
 		return nil, samplerError(ctx, err)
 	}
@@ -170,7 +170,7 @@ func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 func (s *HarnessHost) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
 	configuration, err := sessionstore.NewConfiguration(request)
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1 requires either a named executor and UID or an executor UID alone")
+		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment_uid is required")
 	}
 	return configuration, nil
 }

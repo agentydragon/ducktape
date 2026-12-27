@@ -10,9 +10,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 )
 
-func testPlacement(spec *sessionpb.SessionSpec, environmentName, environmentUID string) placement.SessionPlacement {
+func testPlacement(spec *sessionpb.SessionSpec, environmentUID string) placement.SessionPlacement {
 	if placement.PlacementOf(spec) == "" {
-		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: environmentName, Uid: environmentUID})
+		spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, environmentUID)
 	}
 	return placement.PlacementOf(spec)
 }
@@ -29,6 +29,6 @@ func testExecutionIdentity() *identitypb.Identity {
 func testStoreCaller() ServiceCaller { return ServiceCaller{SPIFFEID: peertls.AppURI} }
 
 func createSessionForCaller(s *Store, ctx context.Context, sessionID, environmentName, environmentUID string, spec *sessionpb.SessionSpec, setupScript *string, executionIdentity *identitypb.Identity, caller Caller) (*Session, error) {
-	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentName, environmentUID, testPlacement(spec, environmentName, environmentUID),
+	return s.CreateSessionWithAdmissionCheck(ctx, sessionID, environmentName, environmentUID, testPlacement(spec, environmentUID),
 		spec, setupScript, SessionExecution{Identity: executionIdentity}, caller, nil)
 }

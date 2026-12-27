@@ -10,7 +10,7 @@ import (
 
 func TestSessionLineRejectsIncompleteResource(t *testing.T) {
 	for _, session := range []*dispatcherpb.Session{
-		{SessionId: "session", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "sandbox", Uid: "uid"}}}}},
+		{SessionId: "session", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "uid"}}}},
 		{SessionId: "session", Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING}},
 	} {
 		if _, err := sessionLine(session); err == nil {
@@ -20,27 +20,27 @@ func TestSessionLineRejectsIncompleteResource(t *testing.T) {
 }
 
 func TestCreatedSessionLineUsesReturnedLabelsWhenAvailable(t *testing.T) {
-	target := &sessionpb.ExactEnvironment{Uid: "env-uid"}
+	target := &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "env-uid"}
 	session := &dispatcherpb.Session{
 		SessionId: "session",
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
-			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: target},
+			CentralSamplerV1: target,
 		}},
 		Identity: &identitypb.Identity{Uid: "actor-uid"},
 		Status:   &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 	}
-	if line, err := createdSessionLine(session); err != nil || line != "session  waiting  Kubernetes Sandbox UID env-uid  Identity UID actor-uid" {
+	if line, err := createdSessionLine(session); err != nil || line != "session  waiting  Environment UID env-uid  Identity UID actor-uid" {
 		t.Fatalf("UID-only response: %q, %v", line, err)
 	}
-	target.Name, session.Identity.Name = "box", "actor"
-	if line, err := createdSessionLine(session); err != nil || line != "session  waiting  box  Kubernetes Sandbox UID env-uid  Identity actor  Identity UID actor-uid" {
+	session.Identity.Name = "actor"
+	if line, err := createdSessionLine(session); err != nil || line != "session  waiting  Environment UID env-uid  Identity actor  Identity UID actor-uid" {
 		t.Fatalf("named response: %q, %v", line, err)
 	}
 	session.Identity.Uid = ""
 	if _, err := createdSessionLine(session); err == nil {
 		t.Fatal("accepted an acting Identity without a UID")
 	}
-	target.Uid = ""
+	target.ExecutorEnvironmentUid = ""
 	if _, err := sessionLine(session); err == nil {
 		t.Fatal("accepted an Environment without a UID")
 	}

@@ -39,16 +39,10 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// EnvironmentSnapshotReader is the shared, UID-fenced live Sandbox view supplied by the
-// unified process. A missing Sandbox is distinct from a suspended one.
+// EnvironmentSnapshotReader looks up a Sandbox by UID. Service uses authoritative
+// reads for admission. Workers can use the synchronized watch for readiness.
 type EnvironmentSnapshotReader interface {
 	GetEnvironmentSnapshot(context.Context, string) (EnvironmentSnapshot, bool, error)
-}
-
-// EnvironmentUIDReader supplies the authoritative name for UID-only placement.
-// Keep the watch-backed, name-keyed catalog for existing consumers.
-type EnvironmentUIDReader interface {
-	GetEnvironmentByUID(context.Context, string) (EnvironmentSnapshot, bool, error)
 }
 
 // ExecutionIdentityReader resolves the exact Identity the live Sandbox names. Its UID is live
@@ -403,27 +397,12 @@ func required(values ...string) error {
 	return nil
 }
 
-func (s *Service) environmentByUID(ctx context.Context, uid string) (EnvironmentSnapshot, error) {
-	reader, ok := s.Environments.(EnvironmentUIDReader)
-	if !ok {
-		return EnvironmentSnapshot{}, status.Error(codes.Unavailable, "sandbox UID lookup unavailable")
-	}
-	current, found, err := reader.GetEnvironmentByUID(ctx, uid)
+func (s *Service) environment(ctx context.Context, uid string) (EnvironmentSnapshot, error) {
+	current, found, err := s.Environments.GetEnvironmentSnapshot(ctx, uid)
 	if err != nil {
 		return EnvironmentSnapshot{}, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
 	}
 	if !found || current.UID != uid || current.Name == "" {
-		return EnvironmentSnapshot{}, status.Error(codes.NotFound, "sandbox not found")
-	}
-	return current, nil
-}
-
-func (s *Service) environment(ctx context.Context, name string) (EnvironmentSnapshot, error) {
-	current, found, err := s.Environments.GetEnvironmentSnapshot(ctx, name)
-	if err != nil {
-		return EnvironmentSnapshot{}, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
-	}
-	if !found {
 		return EnvironmentSnapshot{}, status.Error(codes.NotFound, "sandbox not found")
 	}
 	return current, nil
@@ -439,7 +418,7 @@ func (s *Service) commandTarget(ctx context.Context, sessionID string, caller st
 	if session.RetainDetachedInput && input {
 		return session, nil
 	}
-	current, err := s.environment(ctx, session.EnvironmentName)
+	current, err := s.environment(ctx, session.EnvironmentUID)
 	if err != nil {
 		return nil, err
 	}
@@ -511,14 +490,12 @@ func (s *Service) ChangeReasoningEffort(ctx context.Context, request *dispatcher
 
 func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.CreateSessionRequest) (response *dispatcherpb.CreateSessionResponse, resultErr error) {
 	request = proto.CloneOf(request)
-	target := sessionplacement.Target(request.GetSpec().GetPlacement())
-	uid := sessionplacement.TargetUID(request.GetSpec().GetPlacement())
+	targetUID := sessionplacement.TargetUID(request.GetSpec().GetPlacement())
 	ctx, span := observability.Start(
 		ctx, "Dispatcher CreateSession",
 		trace.WithAttributes(
 			attribute.String("session.id", request.GetSessionId()),
-			attribute.String("sandbox.name", target.GetName()),
-			attribute.String("sandbox.uid", uid),
+			attribute.String("sandbox.uid", targetUID),
 		),
 	)
 	defer func() { observability.End(span, resultErr) }()
@@ -567,27 +544,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, err
 	}
 	identityCaller, isIdentityCaller := caller.(store.IdentityCaller)
-	targetName := target.GetName()
-	lookup := func(ctx context.Context) (EnvironmentSnapshot, error) {
-		if targetName == "" {
-			return s.environmentByUID(ctx, uid)
-		}
-		return s.environment(ctx, targetName)
-	}
-	current, err := lookup(ctx)
+	current, err := s.environment(ctx, targetUID)
 	if err != nil {
 		return nil, err
-	}
-	if current.UID != uid || (targetName != "" && current.Name != targetName) {
-		if isIdentityCaller {
-			return nil, status.Error(codes.NotFound, "sandbox not found")
-		}
-		return nil, status.Error(codes.FailedPrecondition, "sandbox identity changed")
-	}
-	// Legacy callers could omit the name and pin just the UID. Resolve
-	// that shorthand before the store's exact projection check.
-	if target != nil && targetName == "" {
-		target.Name = current.Name
 	}
 	if err := ValidateRuntime(sessionPlacement, request.SetupScript, s.CentralTarget); err != nil {
 		return nil, err
@@ -627,7 +586,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 				if isIdentityCaller {
 					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
 				}
-				latest, err := lookup(ctx)
+				latest, err := s.environment(ctx, targetUID)
 				if err != nil {
 					return err
 				}

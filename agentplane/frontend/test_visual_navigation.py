@@ -31,8 +31,10 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
 _READY_ENVIRONMENT = {"name": "ready-sandbox", "uid": "0f9c1d2e-0000-4000-8000-00000000a1b2"}
-_ENVIRONMENT_HOSTED_PLACEMENT = {"environmentHosted": {"environment": _READY_ENVIRONMENT, "harness": "HARNESS_CLAUDE"}}
-_CENTRAL_SAMPLER_PLACEMENT = {"centralSamplerV1": {"executorEnvironment": _READY_ENVIRONMENT}}
+_ENVIRONMENT_HOSTED_PLACEMENT = {
+    "environmentHosted": {"environmentUid": _READY_ENVIRONMENT["uid"], "harness": "HARNESS_CLAUDE"}
+}
+_CENTRAL_SAMPLER_PLACEMENT = {"centralSamplerV1": {"executorEnvironmentUid": _READY_ENVIRONMENT["uid"]}}
 
 
 def _dispatcher_session(

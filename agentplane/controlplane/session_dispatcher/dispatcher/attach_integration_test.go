@@ -38,7 +38,7 @@ func (p *handoffPeer) InspectHandoff(_ context.Context, req *harnesshostpb.Inspe
 }
 
 func (p *handoffPeer) TransferSealed(_ context.Context, req *ingress.TransferSealedRequest, _ ...grpc.CallOption) (*ingress.TransferSealedResponse, error) {
-	want := &ingress.TransferSealedRequest{SessionId: p.inspect.SessionId, PreviousEnvironmentUid: p.inspect.Previous.EnvironmentUid, Destination: p.inspect.Destination, ExecutionIdentity: p.inspect.ExecutionIdentity, Seal: p.seal}
+	want := &ingress.TransferSealedRequest{SessionId: p.inspect.SessionId, PreviousEnvironmentUid: p.inspect.Previous.EnvironmentUid, DestinationEnvironmentUid: p.inspect.DestinationEnvironmentUid, ExecutionIdentity: p.inspect.ExecutionIdentity, Seal: p.seal}
 	if p.transfers.Add(1) != 1 || !proto.Equal(req, want) {
 		return nil, status.Error(codes.InvalidArgument, "unexpected transfer")
 	}
@@ -111,7 +111,7 @@ func TestAttachRetryKeepsDestinationAndGeneration(t *testing.T) {
 	}
 	destination := EnvironmentSnapshot{Name: "host", UID: uuid.NewString()}
 	peer := &handoffPeer{inspect: &harnesshostpb.InspectHandoffRequest{
-		SessionId: id, ExecutionIdentity: testExecutionIdentity(), Destination: &sessionpb.ExactEnvironment{Name: destination.Name, Uid: destination.UID},
+		SessionId: id, ExecutionIdentity: testExecutionIdentity(), DestinationEnvironmentUid: destination.UID,
 		Previous: &harnesshostpb.DeliveryGuard{EnvironmentUid: environmentUID, PlacementGeneration: 1, Continuation: pin},
 	}, seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
 	ca := transporttesting.NewCA(t)
@@ -136,7 +136,7 @@ func TestAttachRetryKeepsDestinationAndGeneration(t *testing.T) {
 	}
 	for range 2 {
 		result, err := service.AttachSession(ctx, req)
-		if err != nil || result.GetSession().GetPlacementGeneration() != 2 || !proto.Equal(result.GetSession().GetPlacement(), sessionSpecFor(pin.Harness, destination.Name, destination.UID).Placement) {
+		if err != nil || result.GetSession().GetPlacementGeneration() != 2 || result.GetSession().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != destination.UID {
 			t.Fatalf("retry: %v, %v", result, err)
 		}
 	}

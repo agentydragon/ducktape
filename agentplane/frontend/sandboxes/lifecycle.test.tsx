@@ -153,12 +153,12 @@ it("rechecks the Sandbox's binding UID after the Session inventory returns", asy
 const environment = { name: "sandbox", uid: "sandbox-uid" };
 const hosted = create(SessionSchema, {
   sessionId: "hosted",
-  placement: { kind: { case: "environmentHosted", value: { environment } } },
+  placement: { kind: { case: "environmentHosted", value: { environmentUid: environment.uid } } },
   status: { admission: Admission.OPEN },
 });
 const central = create(SessionSchema, {
   sessionId: "central",
-  placement: { kind: { case: "centralSamplerV1", value: { executorEnvironment: environment } } },
+  placement: { kind: { case: "centralSamplerV1", value: { executorEnvironmentUid: environment.uid } } },
   status: { admission: Admission.OPEN },
 });
 
@@ -183,7 +183,7 @@ it("ignores closed Sessions and a different incarnation, but catches a late atta
       sessionId: central.sessionId,
       status: central.status,
       placement: {
-        kind: { case: "centralSamplerV1", value: { executorEnvironment: { ...environment, uid: "other" } } },
+        kind: { case: "centralSamplerV1", value: { executorEnvironmentUid: "other" } },
       },
     }),
   ]);

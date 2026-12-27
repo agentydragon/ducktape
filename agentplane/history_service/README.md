@@ -123,9 +123,8 @@ incarnation UID, receives the existing seal. Runtime-generated seals carry the i
 
 [SamplerJournalRetentionService](api/session_ingress.proto) admits only the configured
 Sampler service SVID directly. History matches the existing Session, writer, source ID,
-execution Identity name and UID, and executor UID. When the journal and request both
-include an executor name, the names must also match. A retired Identity still qualifies.
-These calls cannot bind a writer, authorize a push or reopen a seal.
+execution Identity name and UID, and the recorded executor binding, including legacy fields when present. A retired Identity
+still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
 
 1. `GetProtection` returns this History database's UUID, the binding, committed data and
    announcement cursors, seal status and durable `protected_through` cursor. A new database
@@ -308,6 +307,12 @@ is the authorized sampler's service SVID, and the Sandbox comes from the sampler
 Another writer or an unauthorized Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
+When a Runtime announcement supplies a hosted placement, its UID must match the
+authenticated Environment before History binds the writer. A retained binary placement
+may also carry a name, which must match when supplied. History rejects mixed encodings
+even if both UIDs agree. Older streams without a placement still use the authenticated
+Environment.
+
 For new placement-aware Runtime streams, History calls Dispatcher's
 `JournalAuthorizationService.CheckJournalExporter` over service mTLS before binding and at each
 write boundary. The authenticated Sandbox, execution Identity, Session, HarnessStore and
@@ -316,15 +321,16 @@ with writes from older streams. A legacy stream cannot reclaim a converted bindi
 A failed lookup delays uploads. A successor can relay earlier entries: the origin's placement
 generation identifies who produced them, while the binding identifies who uploaded them.
 
-History serves the recorded environment as `SessionSummary.environment_{name,uid}`. It supports
-`FindSessions` by environment name or UID even after the environment is deleted. Set `limit` to 1–200
+History serves the recorded environment as `SessionSummary.environment_{name,uid}`. The UID
+identifies the Environment. New central Sessions may have no name. A sealed transfer clears the old
+name until the destination Runtime authenticates and exports. Where both sides provide a name it
+must match. Use `FindSessions` by UID for these Sessions. Name searches cover only recorded names,
+including those of deleted environments. Set `limit` to 1–200
 and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.
 Pages use UUID order and current visibility, not a snapshot. Without a limit, more than 200
 matches return ResourceExhausted instead of silently truncating the response. Older ServiceAccount
 writers derived the UID from the account's Sandbox controller ownerReference. A matching writer
-may fill a missing UID on a legacy record. A UID-only sealed transfer clears the prior
-environment name until the successor authenticates and binds its name. UID-only Sampler
-executors can remain unnamed. Use the UID to find those Sessions.
+may fill a missing UID on a legacy record.
 
 The retained execution Identity (`Attached.execution_identity`) is the exact incarnation recorded
 by Dispatcher. A Runtime announcement that supplies it must match the authenticated Identity. A

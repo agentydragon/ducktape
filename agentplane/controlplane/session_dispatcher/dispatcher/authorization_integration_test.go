@@ -51,19 +51,13 @@ type authorityInventory struct {
 	snapshotErr     error
 }
 
-func (i *authorityInventory) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
+func (i *authorityInventory) GetEnvironmentSnapshot(_ context.Context, uid string) (EnvironmentSnapshot, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.snapshotErr != nil {
 		return EnvironmentSnapshot{}, false, i.snapshotErr
 	}
-	return i.snapshot, name == i.snapshot.Name, nil
-}
-
-func (i *authorityInventory) GetEnvironmentByUID(_ context.Context, uid string) (EnvironmentSnapshot, bool, error) {
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	return i.snapshot, i.snapshot.UID == uid && i.snapshotErr == nil, i.snapshotErr
+	return i.snapshot, uid == i.snapshot.UID, nil
 }
 
 func (i *authorityInventory) GetExecutionIdentity(_ context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
@@ -293,7 +287,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnEnvironmentIdentitySessions(t *te
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
-	request := nativeCreateRequest(sessionID, ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity)
+	request := nativeCreateRequest(sessionID, ownerEnvironment.UID, ownerIdentity)
 	if _, err := ownerClient.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ServiceAccount SVID created a Session: %v, want PermissionDenied", err)
 	}
@@ -327,7 +321,7 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
-	_, err := ownerClient.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity))
+	_, err := ownerClient.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, ownerEnvironment.UID, ownerIdentity))
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("Identity SVID inherited its same-named ServiceAccount's CreateSession authority: %v", err)
 	}
@@ -356,7 +350,7 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 	peers := authorityClients(t, queueStore, inventory, hub)
 	client := peers.component
 
-	request := nativeCreateRequest(uuid.NewString(), caller.Name, authorityEnvironmentUID, ownerIdentity)
+	request := nativeCreateRequest(uuid.NewString(), authorityEnvironmentUID, ownerIdentity)
 	if _, err := peers.sameNamedIdentity.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-named workload Identity created a Session: %v, want NotFound", err)
 	}
@@ -391,7 +385,7 @@ func TestCreateSessionRejectsMissingIdentityEvenWhenEnvironmentLookupSucceeds(t 
 	}
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component
-	request := nativeCreateRequest(uuid.NewString(), caller.Name, authorityEnvironmentUID, &identitypb.Identity{Name: "unbound-identity", Uid: uuid.NewString()})
+	request := nativeCreateRequest(uuid.NewString(), authorityEnvironmentUID, &identitypb.Identity{Name: "unbound-identity", Uid: uuid.NewString()})
 	if _, err := client.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("CreateSession with a successful lookup but no Identity = %v, want FailedPrecondition", err)
 	}
@@ -408,7 +402,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component
 	setup := "echo retained"
-	request := nativeCreateRequest(uuid.NewString(), snapshot.Name, snapshot.UID, identity)
+	request := nativeCreateRequest(uuid.NewString(), snapshot.UID, identity)
 	request.SetupScript = &setup
 	if _, err := peers.sameNamedIdentity.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-named workload Identity created a Session: %v, want NotFound", err)
@@ -441,7 +435,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 		}
 	}
 	conflict := proto.CloneOf(request)
-	conflict.GetSpec().GetPlacement().GetEnvironmentHosted().Environment.Name += "-other"
+	conflict.GetSpec().GetPlacement().GetEnvironmentHosted().EnvironmentUid = uuid.NewString()
 	if _, err := client.CreateSession(authoritySVIDContext(t), conflict); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("backend request conflict = %v, want AlreadyExists", err)
 	}
@@ -509,7 +503,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		{foreignID, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER},
 		{queuedID, sessionpb.Harness_HARNESS_CODEX},
 	} {
-		spec := sessionSpecFor(row.harness, "discovery-sandbox", uid)
+		spec := sessionSpecFor(row.harness, uid)
 		if _, err := createSession(queueStore, t.Context(), row.id, "discovery-sandbox", uid, spec, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -526,7 +520,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		t.Fatalf("backend first page: %v %v", first, err)
 	}
 	if first.GetSessions()[0].GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_WAITING ||
-		first.GetSessions()[0].GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != uid ||
+		first.GetSessions()[0].GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != uid ||
 		first.GetSessions()[0].GetPlacement().GetEnvironmentHosted().GetHarness() != sessionpb.Harness_HARNESS_CODEX {
 		t.Fatalf("queued opening placement/state: %v", first)
 	}
@@ -542,7 +536,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		Limit: 1, PageToken: first.GetNextPageToken(),
 	})
 	if err != nil || len(second.GetSessions()) != 1 || second.GetSessions()[0].GetSessionId() != foreignID ||
-		second.GetNextPageToken() == "" || second.GetSessions()[0].GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != uid {
+		second.GetNextPageToken() == "" || second.GetSessions()[0].GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != uid {
 		t.Fatalf("backend second page: %v %v", second, err)
 	}
 	third, err := client.ListSessions(authoritySVIDContext(t), &dispatcherpb.ListSessionsRequest{

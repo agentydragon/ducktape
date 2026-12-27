@@ -114,7 +114,6 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		t.Fatalf("caller inventory = %s, want empty inventory: %v", data, err)
 	}
 
-	target := map[string]string{"uid": created.Uid}
 	hidden := delegationTool(t, ctx, session, "environments__get", map[string]any{"environment_uid": created.Uid})
 	content, _ := hidden.StructuredContent.(map[string]any)
 	rpcError, _ := content["rpc_error"].(map[string]any)
@@ -124,7 +123,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	sessionID := uuid.NewString()
 	denied := delegationTool(t, ctx, session, "sessions__create", map[string]any{
 		"identity": map[string]string{"uid": foreignIdentity.GetUid()}, "session_id": sessionID,
-		"spec": map[string]any{"placement": map[string]any{"environment_hosted": map[string]any{"environment": target, "harness": "HARNESS_CODEX"}}, "model": "test-model", "cwd": "/workspace", "reasoning_effort": "low"},
+		"spec": map[string]any{"placement": map[string]any{"environment_hosted": map[string]any{"environment_uid": created.Uid, "harness": "HARNESS_CODEX"}}, "model": "test-model", "cwd": "/workspace", "reasoning_effort": "low"},
 	})
 	content, _ = denied.StructuredContent.(map[string]any)
 	rpcError, _ = content["rpc_error"].(map[string]any)
@@ -141,7 +140,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		SessionId: controlID, Identity: foreignIdentity,
 		Spec: &sessionpb.SessionSpec{Model: "test-model", Cwd: "/workspace", Placement: &sessionpb.SessionPlacement{
 			Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-				Environment: &sessionpb.ExactEnvironment{Name: created.Name, Uid: created.Uid}, Harness: sessionpb.Harness_HARNESS_CODEX,
+				EnvironmentUid: created.Uid, Harness: sessionpb.Harness_HARNESS_CODEX,
 			}},
 		}},
 	})
@@ -181,19 +180,25 @@ func checkSessionReferenceSchema(t *testing.T, raw any) {
 	if err := protojson.Unmarshal(data, schema); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range [][]string{
-		{"identity"},
-		{"spec", "placement", "environment_hosted", "environment"},
-		{"spec", "placement", "central_sampler_v1", "executor_environment"},
+	properties := func(node *structpb.Struct) map[string]*structpb.Value {
+		return node.GetFields()["properties"].GetStructValue().GetFields()
+	}
+	identity := properties(schema)["identity"].GetStructValue()
+	fields := properties(identity)
+	required := identity.GetFields()["required"].GetListValue().GetValues()
+	if fields["name"] != nil || fields["uid"] == nil || len(required) != 1 || required[0].GetStringValue() != "uid" {
+		t.Errorf("expected UID-only Identity, got %v", identity)
+	}
+	spec := properties(schema)["spec"].GetStructValue()
+	placement := properties(spec)["placement"].GetStructValue()
+	for _, target := range []struct{ kind, uid, legacy string }{
+		{"environment_hosted", "environment_uid", "environment"},
+		{"central_sampler_v1", "executor_environment_uid", "executor_environment"},
 	} {
-		ref := schema
-		for _, key := range path {
-			ref = ref.GetFields()["properties"].GetStructValue().GetFields()[key].GetStructValue()
-		}
-		fields := ref.GetFields()["properties"].GetStructValue().GetFields()
-		required := ref.GetFields()["required"].GetListValue().GetValues()
-		if fields["name"] != nil || fields["uid"] == nil || len(required) != 1 || required[0].GetStringValue() != "uid" {
-			t.Errorf("expected UID-only reference at %v, got %v", path, ref)
+		branch := properties(placement)[target.kind].GetStructValue()
+		props := properties(branch)
+		if props[target.legacy] != nil || props[target.uid].GetStructValue().GetFields()["type"].GetStringValue() != "string" {
+			t.Errorf("expected only a scalar %s target in %s, got %v", target.uid, target.kind, branch)
 		}
 	}
 }

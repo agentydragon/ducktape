@@ -53,16 +53,12 @@ def _connect_stream(*messages: dict[str, object], error: dict[str, object] | Non
     ("spec", "historical_harness", "want"),
     [
         (
-            {
-                "placement": {
-                    "environmentHosted": {"environment": {"name": "sandbox", "uid": "uid"}, "harness": "HARNESS_CODEX"}
-                }
-            },
+            {"placement": {"environmentHosted": {"environmentUid": "uid", "harness": "HARNESS_CODEX"}}},
             None,
             session_pb2.HARNESS_CODEX,
         ),
         (
-            {"placement": {"centralSamplerV1": {"executorEnvironment": {"name": "sandbox", "uid": "uid"}}}},
+            {"placement": {"centralSamplerV1": {"executorEnvironmentUid": "uid"}}},
             None,
             session_pb2.HARNESS_CENTRAL_SAMPLER,
         ),
@@ -169,9 +165,9 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
 
     def session(session_id: str, uid: str, *, central: bool = False) -> dict[str, object]:
         placement = (
-            {"centralSamplerV1": {"executorEnvironment": {"name": "test-box", "uid": uid}}}
+            {"centralSamplerV1": {"executorEnvironmentUid": uid}}
             if central
-            else {"environmentHosted": {"environment": {"name": "test-box", "uid": uid}}}
+            else {"environmentHosted": {"environmentUid": uid}}
         )
         return {"sessionId": session_id, "createdAt": "2026-11-01T00:00:00Z", "placement": placement}
 
@@ -222,9 +218,7 @@ async def test_native_dispatcher_transport_avoids_operator_only_http_facade() ->
     session = session_dispatcher_pb2.Session(
         session_id=str(session_id),
         placement=session_pb2.SessionPlacement(
-            environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment=session_pb2.ExactEnvironment(name="test-box", uid="test-uid")
-            )
+            environment_hosted=session_pb2.EnvironmentHostedPlacement(environment_uid="test-uid")
         ),
     )
     session.created_at.FromJsonString("2026-11-01T00:00:00Z")
@@ -346,7 +340,7 @@ async def test_create_session_preserves_override_presence(
                     "session": {
                         "sessionId": str(session_id),
                         "status": {"materialization": "MATERIALIZATION_WAITING"},
-                        "placement": {"environmentHosted": {"environment": {"name": "demo", "uid": sandbox_uid}}},
+                        "placement": {"environmentHosted": {"environmentUid": sandbox_uid}},
                     }
                 },
                 app_service_pb2.CreateSessionResponse(),
@@ -1215,11 +1209,7 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
             writer,
             "200 OK",
             ParseDict(
-                {
-                    "session": {
-                        "placement": {"environmentHosted": {"environment": {"name": "box", "uid": "different-uid"}}}
-                    }
-                },
+                {"session": {"placement": {"environmentHosted": {"environmentUid": "different-uid"}}}},
                 app_service_pb2.CreateSessionResponse(),
             ).SerializeToString(),
             "application/proto",

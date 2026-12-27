@@ -46,7 +46,7 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
         model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
         assert isinstance(model, CodexModel)
         created = await create_exact_codex_session(deployed, session_id, model_id=model_id, cwd=cwd, setup_script=":\n")
-        assert created.session.placement.central_sampler_v1.executor_environment.uid == deployed.sandbox_uid
+        assert created.session.placement.central_sampler_v1.executor_environment_uid == deployed.sandbox_uid
         submitted = await submit_exact_input(
             deployed,
             session_id,
