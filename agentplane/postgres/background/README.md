@@ -80,6 +80,10 @@ A change to every row of a big table takes two releases.
 - **Ordering.** Goose always runs first, because it enqueues. Background migrations run in registration
   order. A Goose step that must wait for background work goes in the next release, after `RequireFinished`.
 
+Only the runner should set `finished_at` after a complete pass with no skipped rows.
+Never set it to pause a job: both `RequireFinished` and retirement treat it as proof
+that the backfill succeeded.
+
 ## Squashes
 
 A service can squash its startup migrations once each of its background migrations is finished and the
