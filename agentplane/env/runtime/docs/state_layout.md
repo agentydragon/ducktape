@@ -81,6 +81,12 @@ must exclude them from upgraded stores.
 
 ## Resume and handoff
 
+A writable native home can supply executable input through hooks, plugins or
+settings. Before starting a harness, verify that the store came from a trusted
+source and that all previous writers belong to the destination's trust domain.
+Matching Identity UIDs alone cannot establish this. Refuse handoff if provenance
+is unknown or an untrusted sibling could have modified the home.
+
 On restart load reservations under lock, resolve paths, open each journal with its
 recorded event source, and reconcile committed configuration, receipts, native
 evidence and export progress before accepting work. Preserve uncertain outcomes and
@@ -114,7 +120,11 @@ unfinished handoff.
    unchanged. An absent home selection means the historical layout for that harness.
    Reject unknown versions. Inventory active, suspended and recovery images, including
    retained VM checkpoints. Require a compatible minimum reader for every possible
-   new attachment before allowing new writes. Keep a compatible rollback image.
+   new attachment before allowing new writes. Persist the minimum reader version
+   against the store UID in the control plane. Enforce it on start, resume, attach
+   and checkpoint restore, including during controller rollback. Block a controller
+   downgrade that would skip the check and reject checkpoints with older readers.
+   Keep a compatible rollback image.
 2. **Pin existing records in place.** With the store quiesced and exclusively held,
    verify its bindings, records, journals, seals and native IDs. Record the existing
    Claude or shared Codex selection by a revision-checked COSI update. Preserve all
@@ -164,7 +174,9 @@ event source, journal prefix, unique cursors and command receipts across every s
 
 - **Migration faults.** Kill the migrator around each sync, rename and COSI commit,
   including a lost commit reply. Inject disk-full, unreadable state, a conflicting
-  destination and a second writer. Reopen twice. Require one authoritative home,
+  destination and a second writer. Crash after publishing the destination but
+  before committing its selection. Advance the source revision and verify that
+  replay refuses to select the stale copy. Reopen twice. Require one authoritative home,
   the original continuation and no leaked sibling marker. Exercise rollback before
   publication and after a successful new turn. Unsupported export must leave the
   shared home usable.
