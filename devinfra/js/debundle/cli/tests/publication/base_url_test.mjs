@@ -129,19 +129,22 @@ test("refuse a new module at a path that an absolute import() requests", () => {
 const app = hostFlags({ root_url: "/app/" });
 
 for (const [request, status] of [
-  ["file:///app/part.mjs", 1],
-  ["FILE://%6Cocalhost/app/p%61rt.mjs?q#f", 1],
-  ["file:app/part.mjs", 1],
-  ["file:///app2/part.mjs", 0],
-  ["file:///app/other.mjs", 0],
+  ['import("file:///app/part.mjs")', 1],
+  ['import("FILE://%6Cocalhost/app/p%61rt.mjs?q#f")', 1],
+  ['import("file:app/part.mjs")', 1],
+  ['import("file:///app2/part.mjs")', 0],
+  ['import("file:///app/other.mjs")', 0],
+  ['import.meta.require("/app/part.mjs")', 1],
+  ['import.meta.require("/app2/part.mjs")', 0],
+  ['import.meta.require("/app/other.mjs")', 0],
 ]) {
-  test(`preview and startup agree on an untouched dependency's import("${request}")`, () => {
+  test(`preview and startup agree on an untouched dependency's ${request}`, () => {
     const target = "part.mjs";
     const { entry, operation, out } = stage(
       'import "./provider.mjs"; export const a = 1;',
       [1],
       { target, imports: { "entry.mjs": ["provider.mjs", target] } },
-      { "provider.mjs": `export function load() { return import("${request}"); }` }
+      { "provider.mjs": `export function load() { return ${request}; }` }
     );
     for (const [mode, flags] of [
       ["certified_startup", []],

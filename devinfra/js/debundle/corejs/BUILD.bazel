@@ -30,7 +30,7 @@ lean_library(
     module_system = True,
     deps = [
         ":syntax",
-        "//devinfra/js/debundle/estree:syntax",
+        "//devinfra/js/debundle/estree:module_request",
     ],
 )
 
