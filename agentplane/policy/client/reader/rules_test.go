@@ -101,7 +101,7 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 		}
 	}
 	if _, err := manager.UpdatePolicyBinding(t.Context(), &policypb.UpdatePolicyBindingRequest{
-		Name: written.GetIdentity().GetName(), RecordUid: string(written.GetIdentity().GetUid()), Spec: spec,
+		RecordUid: string(written.GetIdentity().GetUid()), Spec: spec,
 	}); err != nil {
 		t.Fatal(err)
 	}

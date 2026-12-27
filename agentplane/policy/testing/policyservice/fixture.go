@@ -273,7 +273,7 @@ func (f *Fixture) policyRecords(t *testing.T, kind identitystore.PolicyKind) []i
 func (f *Fixture) DeleteDatabasePolicyBinding(t *testing.T, name string) {
 	t.Helper()
 	uid := f.DatabasePolicyBinding(t, name).GetIdentity().GetUid()
-	if _, err := f.policyManager(t).DeletePolicyBinding(t.Context(), &policypb.DeletePolicyBindingRequest{Name: name, RecordUid: uid}); err != nil {
+	if _, err := f.policyManager(t).DeletePolicyBinding(t.Context(), &policypb.DeletePolicyBindingRequest{RecordUid: uid}); err != nil {
 		t.Fatal(err)
 	}
 }

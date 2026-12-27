@@ -299,12 +299,12 @@ func sets(service PolicyService) records.Operations[*v1alpha1.PolicySet, *resour
 			_, err := service.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: name, IdempotencyKey: key, Spec: spec})
 			return err
 		},
-		Update: func(ctx context.Context, key records.Key, spec *resourcepb.PolicySetSpec) error {
-			_, err := service.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{Name: key.Name, RecordUid: key.UID, Spec: spec})
+		Update: func(ctx context.Context, uid string, spec *resourcepb.PolicySetSpec) error {
+			_, err := service.UpdatePolicySet(ctx, &policypb.UpdatePolicySetRequest{RecordUid: uid, Spec: spec})
 			return err
 		},
-		Delete: func(ctx context.Context, key records.Key) error {
-			_, err := service.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{Name: key.Name, RecordUid: key.UID})
+		Delete: func(ctx context.Context, uid string) error {
+			_, err := service.DeletePolicySet(ctx, &policypb.DeletePolicySetRequest{RecordUid: uid})
 			return err
 		},
 	}
@@ -331,12 +331,12 @@ func bindings(service PolicyService) records.Operations[*v1alpha1.PolicyBinding,
 			_, err := service.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{Name: name, IdempotencyKey: key, Spec: spec})
 			return err
 		},
-		Update: func(ctx context.Context, key records.Key, spec *resourcepb.PolicyBindingSpec) error {
-			_, err := service.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{Name: key.Name, RecordUid: key.UID, Spec: spec})
+		Update: func(ctx context.Context, uid string, spec *resourcepb.PolicyBindingSpec) error {
+			_, err := service.UpdatePolicyBinding(ctx, &policypb.UpdatePolicyBindingRequest{RecordUid: uid, Spec: spec})
 			return err
 		},
-		Delete: func(ctx context.Context, key records.Key) error {
-			_, err := service.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{Name: key.Name, RecordUid: key.UID})
+		Delete: func(ctx context.Context, uid string) error {
+			_, err := service.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{RecordUid: uid})
 			return err
 		},
 	}

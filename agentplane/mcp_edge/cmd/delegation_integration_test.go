@@ -83,6 +83,15 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			t.Fatalf("missing granted tool %q in %v", name, toolNames(catalog.Tools))
 		}
 	}
+	definition := callToolJSON(t, session, "get_action", map[string]any{
+		"group": "sessions", "name": "create", "include_fields": []string{"input_schema"},
+	})
+	checkSessionReferenceSchema(t, definition["input_schema"])
+	for _, tool := range catalog.Tools {
+		if tool.Name == "sessions__create" {
+			checkSessionReferenceSchema(t, tool.InputSchema)
+		}
+	}
 	for _, name := range []string{
 		"sessions__submit_input", "sessions__get_session", "sessions__get_dispatch",
 		"sessions__cancel_dispatch", "sessions__interrupt_turn", "history__list_session_turns", "history__wait_for_turn",
@@ -105,7 +114,7 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 		t.Fatalf("caller inventory = %s, want empty inventory: %v", data, err)
 	}
 
-	target := map[string]string{"name": created.Name, "uid": created.Uid}
+	target := map[string]string{"uid": created.Uid}
 	hidden := delegationTool(t, ctx, session, "environments__get", map[string]any{"environment_uid": created.Uid})
 	content, _ := hidden.StructuredContent.(map[string]any)
 	rpcError, _ := content["rpc_error"].(map[string]any)
@@ -159,5 +168,32 @@ func delegationTool(t *testing.T, ctx context.Context, session *mcp.ClientSessio
 		}
 		name = "get_action_result"
 		arguments = map[string]any{"request_id": requestID, "wait": map[string]any{"wait_seconds": 30, "wait_until": "terminal"}}
+	}
+}
+
+func checkSessionReferenceSchema(t *testing.T, raw any) {
+	t.Helper()
+	data, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := &structpb.Struct{}
+	if err := protojson.Unmarshal(data, schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range [][]string{
+		{"identity"},
+		{"spec", "placement", "environment_hosted", "environment"},
+		{"spec", "placement", "central_sampler_v1", "executor_environment"},
+	} {
+		ref := schema
+		for _, key := range path {
+			ref = ref.GetFields()["properties"].GetStructValue().GetFields()[key].GetStructValue()
+		}
+		fields := ref.GetFields()["properties"].GetStructValue().GetFields()
+		required := ref.GetFields()["required"].GetListValue().GetValues()
+		if fields["name"] != nil || fields["uid"] == nil || len(required) != 1 || required[0].GetStringValue() != "uid" {
+			t.Errorf("expected UID-only reference at %v, got %v", path, ref)
+		}
 	}
 }

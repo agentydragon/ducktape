@@ -143,3 +143,35 @@ func TestPolicyBindingLifecycle(t *testing.T) {
 	},
 		func(cr *v1alpha1.PolicyBinding) { cr.Spec.ForProvider.PolicySets = []string{"test-set-two"} })
 }
+
+type credentialService struct {
+	policypb.PolicyServiceClient
+	update        *policypb.UpdateEgressCredentialRequest
+	deleteRequest *policypb.DeleteEgressCredentialRequest
+}
+
+func (f *credentialService) UpdateEgressCredential(_ context.Context, in *policypb.UpdateEgressCredentialRequest, _ ...grpc.CallOption) (*policypb.UpdateEgressCredentialResponse, error) {
+	f.update = in
+	return &policypb.UpdateEgressCredentialResponse{}, nil
+}
+
+func (f *credentialService) DeleteEgressCredential(_ context.Context, in *policypb.DeleteEgressCredentialRequest, _ ...grpc.CallOption) (*policypb.DeleteEgressCredentialResponse, error) {
+	f.deleteRequest = in
+	return &policypb.DeleteEgressCredentialResponse{}, nil
+}
+
+func TestEgressCredentialMutationsUseObservedUID(t *testing.T) {
+	service := &credentialService{}
+	ops := egressCredentialOperations(service)
+	spec := &policypb.EgressCredentialSpec{Description: "test credential"}
+	if err := ops.Update(t.Context(), recordstest.RecordUID, spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := ops.Delete(t.Context(), recordstest.RecordUID); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(service.update, &policypb.UpdateEgressCredentialRequest{RecordUid: recordstest.RecordUID, Spec: spec}) ||
+		!proto.Equal(service.deleteRequest, &policypb.DeleteEgressCredentialRequest{RecordUid: recordstest.RecordUID}) {
+		t.Fatalf("credential mutations: update %v, delete %v", service.update, service.deleteRequest)
+	}
+}
