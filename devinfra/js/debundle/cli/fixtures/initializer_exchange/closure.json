@@ -1,9 +1,0 @@
-[
-  {
-    "source": "closure.mjs",
-    "target": "clock.mjs",
-    "units": [1],
-    "importOrder": [],
-    "imports": { "closure.mjs": ["clock.mjs"] }
-  }
-]

@@ -1,9 +1,0 @@
-[
-  {
-    "source": "entry.mjs",
-    "target": "moved.mjs",
-    "units": [4],
-    "importOrder": ["entry.mjs"],
-    "imports": { "entry.mjs": ["prefix.mjs", "moved.mjs"] }
-  }
-]

@@ -1,9 +1,0 @@
-[
-  {
-    "source": "values.mjs",
-    "target": "right.mjs",
-    "units": [4],
-    "importOrder": [],
-    "imports": { "values.mjs": ["startup.mjs", "right.mjs"], "consumer.mjs": ["startup.mjs", "values.mjs"] }
-  }
-]
