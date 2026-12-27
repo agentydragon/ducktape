@@ -19,7 +19,7 @@ decision as a later input in its thread.
 Standing under it:
 
 - Agents ask through the Action Service: `request_action` on the MCP edge or
-  [`agentplane actions submit`](../docs/agent_cli.md) records the request, and `get_action_result`,
+  [`agentplane actions submit`](../cli/SPEC.md) records the request, and `get_action_result`,
   `submit --wait` or the runner-session inbox returns the Decision. The agent working on Agentplane
   lives this story from the agent's side every time it needs a key it does not hold.
 - The [Action Service](../action_service/SPEC.md): one invariant ActionRequest, a separate human
@@ -36,7 +36,7 @@ Standing under it:
   `403` with a machine-readable reason, and an agent can read which rules it is bound to, so it can
   tell what it lacks from what it was never given.
 - A standing grant already has an object to be: a `PolicyBinding` the app creates and revokes
-  for the operator while a Sandbox runs, each grant its own binding with its own expiry ([`../docs/egress_composition.md`](../docs/egress_composition.md#a-grant-after-launch-is-a-new-binding)).
+  for the operator while a Sandbox runs, each grant its own binding with its own expiry ([`../docs/egress_composition.md`](../egress/docs/egress_composition.md#a-grant-after-launch-is-a-new-binding)).
 - Host commands: Haku's node daemons (`hostexec`) already run an approved command on a named
   machine.
 - Delivery to Rai: the Action Service sends one batched approval Web Push for the pending requests
@@ -44,7 +44,7 @@ Standing under it:
   Console does for waiting tool calls ([`haku/SPEC.md`](../../haku/SPEC.md)), and the app shows the
   waiting queue in a strip whenever its sidebar is closed
   ([README](../app/README.md#action-live-updates-and-browser-notifications)).
-- [`../docs/hooks.md`](../docs/hooks.md): a `PreToolUse` deny with a reason is the cheapest way to
+- [`../docs/hooks.md`](../env/native/docs/hooks.md): a `PreToolUse` deny with a reason is the cheapest way to
   turn a refused call into an ask the model understands.
 
 Missing:

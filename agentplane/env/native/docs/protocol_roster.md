@@ -241,7 +241,7 @@ the scenario under test; a bridge that turns any of these on must widen the rost
 
 - **Skills and slash commands**: Claude `--disable-slash-commands`; Codex `skills.bundled.enabled = false`,
   `skills.include_instructions = false`. They add a catalog block to every prompt.
-- **Plugins, hooks, settings files** stay off by default. See [hooks](../../../docs/hooks.md) for the
+- **Plugins, hooks, settings files** stay off by default. See [hooks](hooks.md) for the
   dedicated tests and captures that enable them and answer callbacks.
 - **MCP servers**: Claude `--strict-mcp-config` with no `--mcp-config`; Codex none configured. Tool
   rosters must stay the fixed lists the tests assert (`Bash,Edit,Read`; `exec_command`, `write_stdin`,

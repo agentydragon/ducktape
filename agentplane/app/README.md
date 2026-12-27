@@ -761,7 +761,7 @@ access through its valid sets; verify actual access through the proxy in use.
 - **Model credentials:** staging's LLM ingress holds the dedicated Agentplane LiteLLM key;
   direct experiment calls use the isolated `cheap-experiments` key. Sandbox Pods hold no
   provider key: see [LLM ingress](../llm_ingress/README.md) and the
-  [egress design](../docs/adr_sandbox_proxy_gateway.md).
+  [egress design](../egress/docs/adr_sandbox_proxy_gateway.md).
 - The browser reads Thread titles from `AppService.WatchThreadMetadata`, over binary Connect under
   `/upstream/app`. Each connection opens with every Thread and then `caught_up`; the sidebar keeps
   the last titles through a reconnect until the new opening completes.

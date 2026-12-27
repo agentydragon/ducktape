@@ -64,7 +64,7 @@ The executable contract is deliberately small:
 - restart recovery: pending dispatches resume immediately; dispatching/running work is left alone
   until its own bounded lease expires, then becomes `execution_unknown` and may later be reconciled
   by an authenticated late completion — see
-  [`../docs/executor_liveness.md`](../docs/executor_liveness.md);
+  [`docs/executor_liveness.md`](docs/executor_liveness.md);
 - MCP adapters to reviewed upstream servers, with test-only injected executors in unit tests; and
 - a durable, restart-surviving Action event sequence as the result-delivery surface: a caller polls
   `ListActionRequestEvents` with `after_sequence` from `decision_pending` to a terminal state, and
@@ -116,7 +116,7 @@ wins, otherwise the request remains on the human-review path. Timeouts and excep
 `no_opinion` with bounded reason codes. Provider explanations are bounded audit evidence, not
 unrestricted reasoning. Providers run before the request is persisted and a decisive vote commits
 with the insert, so no human decision or cancellation can race it and no reader sees the request
-as pending (<../docs/action_policies.md> § Evaluate once). Mandatory authorization bounds for future configurable policies are distinct
+as pending (<docs/action_policies.md> § Evaluate once). Mandatory authorization bounds for future configurable policies are distinct
 from these optional votes.
 
 ## Execution profiles

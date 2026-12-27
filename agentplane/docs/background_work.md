@@ -3,7 +3,7 @@
 What each harness tells the driver, and the model, about work the agent left running past the turn
 that started it — and what a common abstraction over the two could honestly promise.
 
-Evidence as in [driver_tools.md](driver_tools.md): **confirmed** means observed by driving the
+Evidence as in [driver_tools.md](../env/native/docs/driver_tools.md): **confirmed** means observed by driving the
 pinned native binary against a loopback model endpoint; **read** means taken from Codex's Rust,
 the `@anthropic-ai/claude-agent-sdk` type declarations, or the debundled `cli.js`. Codex's current
 protocol baseline is 0.157.0; its background-terminal schema and handler were checked at the

@@ -50,7 +50,7 @@ source-only in the [native findings](../env/native/docs/claude_source_findings.m
 Claude coalesces compatible inputs into a turn and can fold active-tool input into the tool result.
 Codex's app-server separately defines a durable `thread/queue/*` list beside `turn/steer`; its
 promotion details remain source-level and untested by our driver
-([protocol notes](harness_protocols.md#codex-app-server)). The shared `SubmitInput` is not either
+([protocol notes](../env/native/docs/harness_protocols.md#codex-app-server)). The shared `SubmitInput` is not either
 native queue API. A future common enqueue or withdraw surface must preserve these differences and
 must not imply matching cancellation granularity. Queue placement in the app does not change native
 execution semantics.

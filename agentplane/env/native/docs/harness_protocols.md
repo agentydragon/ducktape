@@ -34,7 +34,7 @@ own consumer login, OAuth refresh, credential delivery, or model routing.
 
 The recording proxy records only request/response bodies and response chunks. The scripted tests
 stand in for the endpoint with a loopback server the test drives request by request
-([`../native/testing/model_endpoint.py`](../env/native/testing/model_endpoint.py)), so the native
+([`../native/testing/model_endpoint.py`](../testing/model_endpoint.py)), so the native
 driver is exercised without paid inference.
 
 ## Claude Code
@@ -106,20 +106,20 @@ response and queue receipt from the later native terminal result.
 
 A second user frame during an active tool joins the tool-result continuation as newline-joined
 input; the model request contains the tool result and joined text, with no separate user message.
-The [active-turn test](../env/native/claude/test_active_turn.py) pins this shape. Keep it distinct
+The [active-turn test](../claude/test_active_turn.py) pins this shape. Keep it distinct
 from Codex's explicit `turn/steer` and from a common steer operation.
 
-The [active-turn tests](../env/native/claude/test_active_turn.py) pin compatible-input
+The [active-turn tests](../claude/test_active_turn.py) pin compatible-input
 coalescing, per-input cancellation when `cancel_queued` is set, and the `still_queued` receipt when
-it is not. The [resume test](../env/native/claude/test_turns.py) also pins replay of the next
+it is not. The [resume test](../claude/test_turns.py) also pins replay of the next
 turn's joined input. Their docstrings delimit native behavior from runner guarantees. Withdrawal
 through `cancel_async_message` and cancellation granularity after coalescing remain source-only
-findings in the [native driver notes](../env/native/docs/claude_source_findings.md#queued-message-withdrawal-source-only).
+findings in the [native driver notes](claude_source_findings.md#queued-message-withdrawal-source-only).
 
-The [protocol roster](../env/native/docs/protocol_roster.md) and focused owner docs describe current
+The [protocol roster](protocol_roster.md) and focused owner docs describe current
 coverage: [driver-hosted tools](driver_tools.md), [hooks](hooks.md), and
-[background work](background_work.md). The runner's transcript durability boundary is in its
-[Runtime session protocol](../env/runtime/docs/session_protocol.md#what-the-harnesses-do-not-promise), which also records that native
+[background work](../../../docs/background_work.md). The runner's transcript durability boundary is in its
+[Runtime session protocol](../../runtime/docs/session_protocol.md#what-the-harnesses-do-not-promise), which also records that native
 approval prompts and unsupported control requests do not block a turn.
 
 ### Resume
@@ -130,7 +130,7 @@ resume.
 
 ## Codex app-server
 
-See [Codex subagent message encryption](../env/native/docs/codex_subagent_messages.md)
+See [Codex subagent message encryption](codex_subagent_messages.md)
 for the model endpoint's encrypted message format and the CLI's activity events.
 
 ### Launch and handshake

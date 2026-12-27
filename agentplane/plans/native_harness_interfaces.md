@@ -122,7 +122,7 @@ throughout mixed-image operation.
 ## A feature that leaks further: Agentplane-hosted tools
 
 The operator's example is direct model access to Agentplane tools. Compare
-a harness connecting to MCP itself with [driver-hosted tools](../docs/driver_tools.md#what-this-means-for-the-runner-protocol).
+a harness connecting to MCP itself with [driver-hosted tools](../env/native/docs/driver_tools.md#what-this-means-for-the-runner-protocol).
 Claude sends `mcp_message` and supports a per-server timeout. Codex fixes
 `dynamicTools` at thread start and sends `item/tool/call` with no deadline.
 Share only the proven call round trip. Review naming, errors and registry

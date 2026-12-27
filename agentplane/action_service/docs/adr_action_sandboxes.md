@@ -4,7 +4,7 @@
   Action boxes from the Environment machinery, behind one interface with Environments. This ADR
   describes the box path that runs until that refactor lands.
 - **Date:** 2026-10-12; status updated 2026-12-26
-- **Scope:** the `sandbox__*` Actions ([`action_service/sandbox/`](../action_service/sandbox/README.md)),
+- **Scope:** the `sandbox__*` Actions ([`action_service/sandbox/`](../sandbox/README.md)),
   Environments, and the Pod recipe both stamp from
 
 ## Replacement direction
@@ -16,7 +16,7 @@ run a runtime. we would just do execution via its exec server, the one sampler u
 the same place." Quiesce would not apply to it. It could run without a harness data volume, keeping
 only its Runtime volume. Approval and the Action outcome stay with Actions, and command approval
 follows the Environment's acting Identity
-([Environment authority](adr_environment_rules.md#decisions)).
+([Environment authority](../../docs/adr_environment_rules.md#decisions)).
 
 The operator's current thinking on the tool surface: Actions reflecting the Executor's gRPC
 surface replace the `sandbox__*` tools, beside "a workflow for creating environments" and Actions
@@ -24,22 +24,22 @@ for "disposing and such".
 
 The API, how boxes join the Environment inventory, Executor access outside a Session, suspend and
 resume, and the migration of the `sandbox__*` tools are open
-([boundary review](../plans/service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)).
+([boundary review](../../plans/service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)).
 New box features wait for the refactor: the idle reaper
-([`ACTION_BOX_IDLE_REAPER`](../plans/task_dag.md#action_box_idle_reaper--delete-action-boxes-nobody-uses))
+([`ACTION_BOX_IDLE_REAPER`](../../plans/task_dag.md#action_box_idle_reaper--delete-action-boxes-nobody-uses))
 and the rename
-([`ACTION_BOX_RENAME`](../plans/task_dag.md#action_box_rename--action-boxes-stop-being-called-sandboxes))
+([`ACTION_BOX_RENAME`](../../plans/task_dag.md#action_box_rename--action-boxes-stop-being-called-sandboxes))
 both depend on it. Until then agents dispose of their own boxes and the operator clears leftovers.
 
 ## Context
 
 Both paths run a workload for an Identity in the same namespace, and already share:
 
-- the Pod recipe [`sandbox_pod.py`](../../cluster/cdk8s/agentplane/sandbox_pod.py): egress sidecar,
+- the Pod recipe [`sandbox_pod.py`](../../../cluster/cdk8s/agentplane/sandbox_pod.py): egress sidecar,
   proxy environment and interception CA;
 - the namespace's `default` ServiceAccount with no token mounted;
 - a workload registration with PolicyService
-  ([`registration`](../identity/credentials/registration/), holder `Environment` or `ActionBox`)
+  ([`registration`](../../identity/credentials/registration/), holder `Environment` or `ActionBox`)
   and a per-incarnation SVID bound to the Pod UID, mounted into the egress sidecar alone.
 
 They differ in everything else:
@@ -70,10 +70,10 @@ Runtime but no harness, keeps only its Runtime volume and skips quiesce.
 
 - **Environment templates** are records read only by the Environments service: backend, Runtime
   and state volumes, and the Pod or VM shape
-  ([template schema](../controlplane/environments/templatespec/types.go)).
+  ([template schema](../../controlplane/environments/templatespec/types.go)).
 - **Action box templates** are entries in the Action Service's reviewed configuration: a name and
   the description an agent chooses by, each naming a core `PodTemplate` cdk8s renders beside it
-  ([`command_sandbox.py`](../../cluster/cdk8s/agentplane/command_sandbox.py)). The Action Service
+  ([`command_sandbox.py`](../../../cluster/cdk8s/agentplane/command_sandbox.py)). The Action Service
   fills in the Pod name, its labels, its registration annotation and `serviceAccountName: default`.
   Rejected: **the Pod spec inline in the configuration.** The image pins
   (`image-pins/kustomization.yaml`) rewrite containers in any object but never inside a ConfigMap

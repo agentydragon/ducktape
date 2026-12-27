@@ -28,7 +28,7 @@ Session: the controller calls `GatewayLifecycle.Quiesce` through the Runtime Gat
 `status.quiescedIncarnation`. The controller uses `lifecycle_gateway_target` with the client certificate
 from `runner_gateway_tls`.
 `identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`) for the Sandboxes' claims on their Identities; see [SPEC](SPEC.md#identity).
-Storage layouts, compatible attachments and retained identities: [Sandbox storage](../../docs/sandbox_storage.md).
+Storage layouts, compatible attachments and retained identities: [Sandbox storage](docs/sandbox_storage.md).
 
 Each incarnation runs with the Sandbox's `WorkloadCredential`, which the controller requests
 through [`identity/credentials/requester`](../../identity/credentials/README.md) and the Policy Controller

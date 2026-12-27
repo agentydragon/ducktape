@@ -3,7 +3,7 @@
 The central proxy of Agentplane's credentialless egress: a Go forward proxy that proves each
 caller's workload SVID over mTLS, decides the request from the `egress` rules of `PolicySet`s a
 `PolicyBinding` grants it, and substitutes the real credential. What it guarantees is in <SPEC.md>. How the kinds compose into
-one decision is in <../docs/egress_composition.md>. Transport choices and rejected alternatives are in
+one decision is in <docs/egress_composition.md>. Transport choices and rejected alternatives are in
 <docs/design.md>.
 
 The shared guide service hosts the [egress guide](docs/agents/index.md) and its credential and refusal guide, available with `agentplane guide /egress/index.md`.
@@ -418,7 +418,7 @@ control call with this metadata, but it also copies the API key into the Bazel c
 BuildBuddy's hosted runner. That nested Bazel process is outside Agentplane egress, so a placeholder
 would remain inert there. Do not configure credentialless `bb remote` until BuildBuddy offers a
 runner-side credential reference or Agentplane owns an equivalent broker at that boundary; the
-boundary and the candidate rewrite are in <../docs/buildbuddy_remote_auth.md>.
+boundary and the candidate rewrite are in <docs/buildbuddy_remote_auth.md>.
 
 ## Kubernetes accounts
 

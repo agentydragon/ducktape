@@ -1,7 +1,7 @@
 # Action policies
 
-[Action Service specification](../action_service/SPEC.md) · [Policy evaluation](../action_service/README.md#action-policy-sets-and-bindings)
-· [PolicySets and bindings](adr_policy_sets.md) · [Launch presets](launch_presets.md)
+[Action Service specification](../SPEC.md) · [Policy evaluation](../README.md#action-policy-sets-and-bindings)
+· [PolicySets and bindings](../../docs/adr_policy_sets.md) · [Launch presets](../../app/docs/launch_presets.md)
 
 ## Model
 
@@ -13,7 +13,7 @@ the service. A ServiceAccount token or a claimed Thread ID grants nothing.
 For auto-approval, a matching `action_auto_approve` rule must cover the Action,
 its arguments or resources and the exact `policy.executionProfileId`, even when
 the only profile is implicit. Null or omitted selectors match only unprofiled
-requests. [Execution profiles](../action_service/README.md#execution-profiles)
+requests. [Execution profiles](../README.md#execution-profiles)
 
 **Every policy kind is a typed contract.** The PolicyService record carries `type` and parameters;
 the Go Action Service owns evaluation, while Python models validate and render those shapes. A constraint the
@@ -26,7 +26,7 @@ approval. Sets have [no deny form](#rejected).
 
 ## Ownership
 
-[PolicyService](../policy/SPEC.md#grants) owns the records. Crossplane declares
+[PolicyService](../../policy/SPEC.md#grants) owns the records. Crossplane declares
 standing sets and bindings under `spec.forProvider`. The app can grant sets to
 an exact Identity at launch or later. Action Service evaluates the resulting
 rules independently of preset names.

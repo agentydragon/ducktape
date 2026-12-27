@@ -684,7 +684,7 @@ authorize native-subagent implementation.
 
 ## 4. VM environment phases
 
-[Fresh VM trials](../docs/vm_sandboxes.md#fresh-vm-trial-readiness) may proceed independently of
+[Fresh VM trials](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness) may proceed independently of
 the [remaining KubeVirt gates](kubevirt_environments.md) and this unranked work. Local Bazel in
 current agent containers remains unauthorized. Keep [runner control](../docs/runner_control.md)
 separate from command durability and the runner journal, whichever end initiates the connection.
@@ -712,12 +712,12 @@ a trust boundary, document gaps and run a disposable trial if needed. Coordinate
 
 **Rollout held.** After review, schedule implementation and a staging canary. The
 [KVM suite](../system_tests/firecracker/README.md) uses Debian. Staging must exercise admission
-and the published NixOS guest, including [checkpoint, credential and cleanup checks](../docs/firecracker_sandboxes.md#validation-boundaries).
+and the published NixOS guest, including [checkpoint, credential and cleanup checks](../controlplane/environments/docs/firecracker_sandboxes.md#validation-boundaries).
 
 ### `VM_INTRA_SANDBOX_HARDENING` — optional process and state hardening inside one Sandbox
 
 **Deferred, nonblocking.** Sessions share the Sandbox's files, credentials and process
-trust. [Guest UIDs](../docs/vm_sandboxes.md#guest-resource-controls) and harness cgroups for
+trust. [Guest UIDs](../controlplane/environments/docs/vm_sandboxes.md#guest-resource-controls) and harness cgroups for
 limits and teardown provide no per-Session isolation. Revisit Runner-private state,
 sibling stores and tool-child access separately on a product requirement, incident
 or decision under `RUNTIME_STATE_EXPOSURE_DESIGN`.
@@ -730,7 +730,7 @@ status, capabilities and unsupported-mode behavior, selection and authorization,
 quiesce and journal boundaries, fencing, recovery and failure behavior. Specify what can be proved
 about processes, terminals, memory, workspace, control connections and credentials after each mode;
 never claim a resource survived or was lost without evidence. Coordinate with `VM_RAM_SUSPEND`,
-`AGENT_RESUME_NOTICE` and the [control ADR](../docs/adr_sandbox_session_control.md#d3-quiescing-is-one-operation-names-say-which-stage-a-sandbox-is-in).
+`AGENT_RESUME_NOTICE` and the [control ADR](../controlplane/docs/adr_sandbox_session_control.md#d3-quiescing-is-one-operation-names-say-which-stage-a-sandbox-is-in).
 Existing cold-stop behavior and bounded notices about it can proceed independently. A
 memory-preserving mode must not reuse the current final seal contract without resolving how the
 running harness and journal resume safely.
@@ -742,10 +742,10 @@ including failed/interrupted suspend and reconnect. This decision alone selects 
 
 **Optional, blocked on `ENVIRONMENT_SUSPEND_MODES_DESIGN` (operator, 2026-10-13).** Resolve
 how a live harness and its journal resume before sealing. Compare KubeVirt dumps and snapshots
-for actual RAM restore. Test compatibility with [both virtiofs mounts](../docs/vm_sandboxes.md#guest-and-storage)
+for actual RAM restore. Test compatibility with [both virtiofs mounts](../controlplane/environments/docs/vm_sandboxes.md#guest-and-storage)
 and any future `STATE_VOLUME_BLOCK` attachment. Check process and memory continuity, clock repair,
 runner control reconnect and credential refresh. Keep cold stop/start where unsupported.
-[Firecracker's same-Pod restore](../docs/firecracker_sandboxes.md#control-and-ram-suspension) is a separate mechanism.
+[Firecracker's same-Pod restore](../controlplane/environments/docs/firecracker_sandboxes.md#control-and-ram-suspension) is a separate mechanism.
 
 ### `VM_CONSOLE_DEFERRED_ATTACH` — attach after VM startup makes the console available
 
@@ -756,7 +756,7 @@ from authorization failure, deleted VM, and another attached client; clean up on
 open competing connections. Keep the existing read-only/no-replay contract. Test the unavailable
 → attachable transition and cancellation; do not add a periodic polling loop or bigger timeout.
 
-Control design: [ADR](../docs/adr_sandbox_session_control.md).
+Control design: [ADR](../controlplane/docs/adr_sandbox_session_control.md).
 
 ### `LOCAL_BAZEL` — bounded local client in a VM
 
@@ -776,7 +776,7 @@ Scratch checkouts filled the 20 GiB `/tmp` on the kubelet partition.
 Use one layout across Pod, KubeVirt and Firecracker. Keep harness state on its own
 claim, agent files in visible workspace directories, and ordinary temporary files in
 `/tmp`. No nested mounts or mounts at `/home`. Share only what each container needs.
-See [current paths](../docs/sandbox_storage.md#agent-paths-in-the-templates).
+See [current paths](../controlplane/environments/docs/sandbox_storage.md#agent-paths-in-the-templates).
 
 ```mermaid
 flowchart LR
@@ -954,7 +954,7 @@ directory, with intended defaults and override behavior visible. Include the nor
 PDT.** First measure one ordinary staging `environment-vm` start using
 the production NixOS guest on a KVM-schedulable node. The [prior-work audit](../debug/vm_startup_latency/2026_11_01_vm_startup_latency.md)
 records the boot, image, and runner-disk improvements already shipped, and why the recent Debian/QEMU
-system-test timings do not measure this product path. The staging [fresh VM acceptance](../docs/vm_sandboxes.md#fresh-vm-trial-readiness)
+system-test timings do not measure this product path. The staging [fresh VM acceptance](../controlplane/environments/docs/vm_sandboxes.md#fresh-vm-trial-readiness)
 currently records functional readiness but no durations.
 
 Record the exact guest image digest, node, storage class, and naturally observed image/cache state.
@@ -1108,7 +1108,7 @@ lists it as needing a design across the sampler, History and the executor bindin
 Hosted harnesses already have the primitive, and Agentplane uses neither
 ([protocol roster](../env/native/docs/protocol_roster.md)): Claude Code's `--fork-session`, and Codex's
 `thread/fork` (`lastTurnId`, `beforeTurnId`). A Codex fork keeps the original thread's dynamic
-tools ([driver tools](../docs/driver_tools.md)). The Thread view contract leaves forks out
+tools ([driver tools](../env/native/docs/driver_tools.md)). The Thread view contract leaves forks out
 ([Thread view sync](../docs/thread_view_sync.md)). `SAMPLER_RESPONSES_WS_LANES` forks a provider
 lane inside one Session; it is related but not a Session fork.
 
@@ -1436,7 +1436,7 @@ Sandbox, template and WorkloadCredential records there since 2026-12-05.
 
 ### `BUILD_BOX_BAZEL` — build Sandboxes can run Bazel
 
-**Unscheduled; held by the [BuildBuddy auth policy](../docs/buildbuddy_remote_auth.md): no local Bazel client in an agent container until agents have VM-backed environments, which is `LOCAL_BAZEL`'s outcome.** Not the same outcome as `LOCAL_BAZEL`: build Sandboxes are Pods today, so a candidate route is letting Action-service Sandboxes be VM-backed (operator, 2026-10-18), after which `LOCAL_BAZEL`'s client would serve them. A build Sandbox cannot run Bazel here: the repo's configuration uses `remote.buildbuddy.io`,
+**Unscheduled; held by the [BuildBuddy auth policy](../egress/docs/buildbuddy_remote_auth.md): no local Bazel client in an agent container until agents have VM-backed environments, which is `LOCAL_BAZEL`'s outcome.** Not the same outcome as `LOCAL_BAZEL`: build Sandboxes are Pods today, so a candidate route is letting Action-service Sandboxes be VM-backed (operator, 2026-10-18), after which `LOCAL_BAZEL`'s client would serve them. A build Sandbox cannot run Bazel here: the repo's configuration uses `remote.buildbuddy.io`,
 whose gRPC dial ignores the box's HTTP proxy and times out, and it needs credentials. `agentplane/` has no
 `go.mod`, so a plain `go build` is not available either. Options: a local-only Bazel configuration for boxes,
 or a BuildBuddy route through the box's egress (the Go egress for boxes exists). The key can stay in the
@@ -1529,7 +1529,7 @@ creating subscriptions or inbox entries. Record the result once; no exhaustive p
 
 Keep state across Pod and VM incarnations (operator, 2026-10-12 PDT).
 [Fleet image upgrades](task_freezer.md#runner_image_rollout--upgrade-runner-images-on-existing-sandboxes)
-remain deferred. Separate [retained volumes](../docs/sandbox_storage.md)
+remain deferred. Separate [retained volumes](../controlplane/environments/docs/sandbox_storage.md)
 from [Session lifetime after Environment loss](session_lifecycle.md).
 A seal closes one incarnation. History survives Sandbox deletion.
 
@@ -1590,7 +1590,7 @@ docs. Preserve other virtiofs users, including the Runtime claim. Any data drops
 ### `VOLUME_LAYOUT_CONVERSION` — explicit offline volume conversion
 
 **Unscheduled, much later (operator 2026-10-13 PDT).** Keep rejecting
-[incompatible layouts](../docs/sandbox_storage.md#formatting-and-conversion).
+[incompatible layouts](../controlplane/environments/docs/sandbox_storage.md#formatting-and-conversion).
 A future converter needs a stopped Sandbox, explicit destination, verified data and metadata,
 a crash-safe binding switch and separate authorization for source cleanup.
 Neither compatible edits nor fresh VM trials need it.
@@ -1606,7 +1606,7 @@ affinity. Keep other users of the template unchanged. [Moving data](#workspace_n
 
 **Unscheduled, operator 2026-10-13 PDT.** Allow an explicit template or Pod/VM kind change in
 the app only while suspended. Before replacing the workload, reject incompatible retained
-[state, Runtime and workspace layouts](../docs/sandbox_storage.md). Preserve compatible volumes and
+[state, Runtime and workspace layouts](../controlplane/environments/docs/sandbox_storage.md). Preserve compatible volumes and
 keep the preset label accurate. No dependency on `VOLUME_LAYOUT_CONVERSION`.
 
 ### `WORKSPACE_NODE_PORTABILITY` — move a workspace between nodes
@@ -1640,7 +1640,7 @@ flowchart TD
 
 **Unscheduled, operator 2026-10-13 PDT.** Choose a resource, controller or package boundary
 for reusable Pod/VM lifecycle and retained state. Keep sealing, connectivity and idle suspension
-in the runner-aware layer and Dispatcher outside both. [Control ADR](../docs/adr_sandbox_session_control.md)
+in the runner-aware layer and Dispatcher outside both. [Control ADR](../controlplane/docs/adr_sandbox_session_control.md)
 
 ### `RUNNER_IMAGE_LAYERING_DESIGN` — what carries the runner, the harnesses and the tools
 

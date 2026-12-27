@@ -29,9 +29,9 @@ Three artifacts have separate release boundaries:
   Firecracker thaw agent. `/disk/runner.img` is the read-only EROFS device used by the guest.
 - `agentplane-firecracker-launcher`: `//agentplane/firecracker:image`, with the pinned Firecracker
   VMM, disk tooling and Go supervisor. It never exposes the Firecracker API socket over TCP. Its
-  contract: [`agentplane/firecracker/SPEC.md`](../firecracker/SPEC.md).
+  contract: [`agentplane/firecracker/SPEC.md`](../../../firecracker/SPEC.md).
 
-Follow the [guest disk order](../env/images/README.md#vm-guest-mount-contracts).
+Follow the [guest disk order](../../../env/images/README.md#vm-guest-mount-contracts).
 Firecracker derives serials from backing inodes, so the guest identifies disks by device.
 The read-only runner image on `/dev/vdb` and the writable Runtime disk on `/dev/vdh`
 serve different purposes. The workspace stays on `/dev/vdd`.
@@ -41,8 +41,8 @@ that layout or an ext4 `BlockFilesystem` on a Block PVC. The launcher preserves 
 ext4, rejects unknown signatures and formats a new block workspace only after a full zero
 scan. [Layout changes](sandbox_storage.md#formatting-and-conversion) require explicit conversion.
 
-[Staging](../../cluster/cdk8s/agentplane/staging.py) sizes new state, Runtime and workspace
-images at 2, 1 and 8 GiB respectively. The [chart](../../cluster/cdk8s/agentplane/template_storage.py)
+[Staging](../../../../cluster/cdk8s/agentplane/staging.py) sizes new state, Runtime and workspace
+images at 2, 1 and 8 GiB respectively. The [chart](../../../../cluster/cdk8s/agentplane/template_storage.py)
 requests 5 GiB for state and 100 GiB for Runtime. Size the Runtime claim for the guest Runtime
 disk, staged root and runner images, and two full generations of RAM and **all** backing
 disks during checkpoint replacement. Protect both generations like retained state. They
@@ -86,11 +86,11 @@ relay remain resident. Kubernetes retains the Pod resource requests while suspen
 does not return its scheduling reservation to the cluster. The controller declares stopped only after the supervisor acknowledges the
 checkpoint. Final deletion first resumes the Runtime. The controller discards the pre-suspend
 snapshot and waits for fresh Runtime state from the retained Pod before calling Quiesce.
-[The controller test](../controlplane/environments/internal/controller/firecracker_test.go) checks that the
+[The controller test](../internal/controller/firecracker_test.go) checks that the
 launcher remains present while the controller waits and until it records the seal.
 
 The supervisor holds an exclusive `flock` on the Runtime claim throughout its lifetime.
-The [launcher contract](../firecracker/SPEC.md) defines the continuation fence, atomic
+The [launcher contract](../../../firecracker/SPEC.md) defines the continuation fence, atomic
 manifest publication and full restore. A missing, incomplete or incompatible generation
 cannot authorize replay. File type and size checks cannot detect same-sized content corruption.
 
@@ -158,7 +158,7 @@ guest agent own these services; no bridge executable is added.
 The host stops credential delivery before pausing the VM. Thaw always resubscribes, even if RAM
 contains old credentials and stream state. Complete snapshots and reconnect behavior follow the
 [Workload API specification](https://github.com/spiffe/spiffe/blob/main/standards/SPIFFE_Workload_API.md).
-The transport adapters live under [`agentplane/firecracker/vsock`](../firecracker/vsock/README.md).
+The transport adapters live under [`agentplane/firecracker/vsock`](../../../firecracker/vsock/README.md).
 Invalid updates are rejected while the last valid credential remains usable until expiry; renewal
 does not reauthenticate established TLS connections. The public egress CA disk remains separate.
 
@@ -179,7 +179,7 @@ second opener within the same continuation. Agentplane's end-to-end acceptance i
 separately below.
 
 Controller/admission, generated-template, guest thaw, checkpoint consistency and supervisor ordering
-have automated coverage. The CI [`test_firecracker`](../system_tests/firecracker/README.md) suite
+have automated coverage. The CI [`test_firecracker`](../../../system_tests/firecracker/README.md) suite
 uses a small Bazel-built Debian guest with the production launcher and runner disk on a dedicated
 KVM worker. It creates Sandboxes through Environments and checks a scripted Codex tool turn
 through Dispatcher and History, followed by two RAM-preserving suspend/resume cycles. It asserts

@@ -36,7 +36,7 @@ proxy can authenticate the outer request, but a placeholder in the nested Bazel 
 remains a placeholder. Staging projects a BuildBuddy key for hosted builds. Run staging
 Kubernetes checks from a controlled caller with the required access. Agent-container
 execution policy, key exposure and deferred designs belong to the
-[Agentplane authentication guide](../../agentplane/docs/buildbuddy_remote_auth.md).
+[Agentplane authentication guide](../../agentplane/egress/docs/buildbuddy_remote_auth.md).
 See also [hosted runner configuration](../buildbuddy/docs/remote.md).
 
 ## Action placement

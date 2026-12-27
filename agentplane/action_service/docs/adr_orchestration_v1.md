@@ -3,7 +3,7 @@
 - **Status:** Accepted by the operator, 2026-10-26 and 2026-10-27, as a stopgap: it "will just fill the immediate
   need but it's not a setup that's like long term a nice thing ... But it should work"
 - **Date:** 2026-10-27
-- **Scope:** the [`orchestration_v1` Action group](../action_service/orchestration_v1/README.md), the Session
+- **Scope:** the [`orchestration_v1` Action group](../orchestration_v1/README.md), the Session
   Dispatcher's callers, the History Service's readers, launcher grants
 
 ## Context

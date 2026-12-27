@@ -61,7 +61,7 @@ rule-level expiry.
   mailbox or Session, and when to pin it.
 - Decide which tasks can share files, credentials, lifecycle and budgets under the Sandbox
   [isolation](../docs/thread_layering.md#sandbox-isolation-boundary) and
-  [persistence](../docs/sandbox_storage.md) constraints.
+  [persistence](../controlplane/environments/docs/sandbox_storage.md) constraints.
 
 ## Independent permissions and static rules
 

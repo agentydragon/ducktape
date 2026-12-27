@@ -51,7 +51,7 @@ calls [return to the app-server router][cm-delegate].
 A single sample can drive many operations. Only leaf process and file
 calls need the remote executor. Each adds a cluster round trip and
 could be metered at the tunnel. The app-server lacked a [cell item](../plans/task_dag.md#codex_code_mode_cells--codex-code-mode-cells-as-runner-items).
-[Driver tools](../docs/driver_tools.md) via `thread/start.dynamicTools`
+[Driver tools](../env/native/docs/driver_tools.md) via `thread/start.dynamicTools`
 could let a cell retrieve memory directly. [Deferral flag][cm-dyn]
 `code_mode_only_strict_third_party_tools` indicated support. Untested.
 
