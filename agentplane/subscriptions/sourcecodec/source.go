@@ -17,6 +17,14 @@ func Canonical(source *notificationspb.Source) (string, []byte, error) {
 	var provider string
 	var normalized *notificationspb.Source
 	switch p := source.GetProvider().(type) {
+	case *notificationspb.Source_Session:
+		target := p.Session.GetSessionId()
+		id, err := uuid.Parse(target)
+		if err != nil || id == uuid.Nil || id.String() != target {
+			return "", nil, model.Invalid("expected a canonical nonzero Session UUID")
+		}
+		provider = "sessions"
+		normalized = &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: target}}}
 	case *notificationspb.Source_Threads:
 		id, err := uuid.Parse(p.Threads.GetThreadId())
 		if err != nil || id == uuid.Nil || p.Threads.GetAfterChange() < 0 {
@@ -50,7 +58,7 @@ func Canonical(source *notificationspb.Source) (string, []byte, error) {
 		}
 		normalized = &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: gh}}
 	default:
-		return "", nil, model.Invalid("expected an Action, GitHub or Thread source")
+		return "", nil, model.Invalid("expected an Action, GitHub, Session or Thread source")
 	}
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(normalized)
 	return provider, data, err

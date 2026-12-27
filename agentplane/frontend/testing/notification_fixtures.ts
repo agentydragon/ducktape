@@ -265,8 +265,12 @@ function dispatcherSubscriptionFrames(
     watch(3, "rejected", { accepted: false, decisionCursor: 4n }),
     watch(4, "expired", { accepted: true, decisionCursor: 5n, expiresAt: timestampAgo(HOUR) }),
     watch(5, "cancelled", { accepted: true, decisionCursor: 6n, cancelled: true }),
+    watch(6, "session", {
+      accepted: true,
+      source: { provider: { case: "session", value: { sessionId: "9e6262ed-2325-4574-9789-1218250775c1" } } },
+    }),
     ...examples.map((row, index) =>
-      watch(index + 6, "example", {
+      watch(index + 7, "example", {
         subscriptionId: row.id,
         source: row.source,
         expiresAt: row.expiresAt,
