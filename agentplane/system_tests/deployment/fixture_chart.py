@@ -10,7 +10,7 @@ the test process on the node through `/etc/hosts` (`stack.py`).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -106,6 +106,7 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     OperatorTokenIssuer,
     PublicLiteLLM,
 )
+from agentplane.system_tests.driver.environment import CODEX_WEBSOCKETS_TEMPLATE
 from agentplane.system_tests.driver.native_auth import (
     NATIVE_CLIENT_NAME,
     RUNTIME_PROXY_TEST_READER_CERTIFICATE,
@@ -143,6 +144,7 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.agentplane.chart import RUNNER_TRUST_BUNDLE, RUNNER_TRUST_BUNDLE_KEY, Namespace
+from cluster.cdk8s.agentplane.codex_config import CodexConfigValue
 from cluster.cdk8s.agentplane.egress_credentials import EgressCredentials
 from cluster.cdk8s.agentplane.environment import (
     ActionsProps,
@@ -841,19 +843,37 @@ _CODEX_CONFIG = {
 
 
 def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.EnvironmentSandboxTemplate:
+    sandbox_pod.add_tool_config(chart, env)
+    scope = Construct(chart, "environment-sandbox")
+    _runner_template(
+        scope,
+        "codex-websockets-template",
+        env,
+        name=CODEX_WEBSOCKETS_TEMPLATE,
+        codex_config_values={**_CODEX_CONFIG, "model_providers.agentplane.supports_websockets": True},
+    )
+    return _runner_template(scope, "runner-template", env, name=POD_TEMPLATE, codex_config_values=_CODEX_CONFIG)
+
+
+def _runner_template(
+    scope: Construct,
+    construct_id: str,
+    env: Environment,
+    *,
+    name: str,
+    codex_config_values: Mapping[str, CodexConfigValue],
+) -> environment_sandbox.EnvironmentSandboxTemplate:
     sandbox_sidecar_resources = k8s.ResourceRequirements(
         requests={
             "cpu": k8s.Quantity.from_string(Cpu.millis(10).amount),
             "memory": k8s.Quantity.from_string(Size.mebibytes(32).as_string()),
         }
     )
-    sandbox_pod.add_tool_config(chart, env)
-    scope = Construct(chart, "environment-sandbox")
     return environment_sandbox.EnvironmentSandboxTemplate(
         scope,
-        "runner-template",
+        construct_id,
         env,
-        name=POD_TEMPLATE,
+        name=name,
         image=ENVIRONMENT_TOOLS_IMAGE,
         storage_class="local-path",
         # Sized so the pod suites' concurrent Sandboxes fit the nested node; the limits make an
@@ -879,7 +899,7 @@ def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.
         sidecar_resources=sandbox_sidecar_resources,
         image_pull_secret_names=(),
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
-        codex_config_values=_CODEX_CONFIG,
+        codex_config_values=codex_config_values,
     )
 
 

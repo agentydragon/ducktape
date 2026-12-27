@@ -51,9 +51,18 @@ class ScriptedUpstream:
         """The model for a central Session, independent of its sampler Pod or environments."""
         return self._model(f"session-{session_id}", harness)
 
-    def _model(self, route: str, harness: session_pb2.Harness) -> ScriptedModel[Any]:
+    def responses(self, pod: str) -> OpenAIResponses:
+        """The Responses endpoint Codex in Sandbox Pod `pod` talks to, for exchanges `CodexModel` does not script."""
+        route = f"pod-{pod}"
+        self._track(route)
+        return self._responses[route]
+
+    def _track(self, route: str) -> None:
         if (routes := self._case_routes.get()) is not None:
             routes.add(route)
+
+    def _model(self, route: str, harness: session_pb2.Harness) -> ScriptedModel[Any]:
+        self._track(route)
         match harness:
             case session_pb2.HARNESS_CLAUDE:
                 return ClaudeModel(self._messages[route])
@@ -86,6 +95,8 @@ class ScriptedUpstream:
         # Prefixes, like the runner tests' catch-all endpoint: a harness's side calls reach the same queue.
         app.router.add_post("/v1/messages{tail:.*}", self._serve_messages)
         app.router.add_post("/v1/responses{tail:.*}", self._serve_responses)
+        # Codex's Responses WebSocket mode, which LLM ingress relays for a sandbox caller.
+        app.router.add_get("/v1/responses", self._serve_responses_socket)
         runner = web.AppRunner(app, handler_cancellation=True)
         await runner.setup()
         with listener.dup() as serving:
@@ -103,6 +114,9 @@ class ScriptedUpstream:
 
     async def _serve_responses(self, request: web.Request) -> web.StreamResponse:
         return await self._responses[await self._route(request)].serve(request)
+
+    async def _serve_responses_socket(self, request: web.Request) -> web.WebSocketResponse:
+        return await self._responses[await self._route(request)].serve_socket(request)
 
     async def _route(self, request: web.Request) -> str:
         claims = json.loads(request.headers[_IDENTITY_HEADER])
