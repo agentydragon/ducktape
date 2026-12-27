@@ -147,6 +147,7 @@ keeps_rule dispatchConstruct
 keeps_rule readNumericArray
 keeps_rule getIterator
 keeps_rule iteratorStep
+keeps_rule nativeIteratorReturn
 keeps_rule callIteratorReturn
 keeps_rule iteratorClose
 

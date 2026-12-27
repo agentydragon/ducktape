@@ -49,10 +49,10 @@ missing property rule from a receiver lost after an unknown call. Prototype read
 ten distinct unsummarized statements.
 
 The [footprint interpreter](../checker/Footprint/Interpreter.lean) follows synchronous `for…of`,
-array patterns and spread over native array cursors and local iterator objects. It tracks the cached
-`next` and the live `return` method, including cleanup writes before a throw. Primitive string
-iteration needs a machine cursor that supports early exits. A customized native array iterator
-`return`, host iterators and calls without summaries still stop the search. Distinguish those
+array patterns and spread over native arrays, primitive strings and local iterators. It tracks the cached
+`next` and the live `return` method, including cleanup writes before a throw. Custom string
+methods, a custom native cursor `return`, host iterators and calls without summaries stop the search.
+Nested, default and rest binding patterns can run, but assignment targets remain flat. Distinguish those
 limits from [lowering](../corejs/Lowering/FromESTree.lean): top-level `while` and `for…of` lower
 to CoreJS and have [execution tests](../model/corejs_ast_lowering_test.mjs).
 

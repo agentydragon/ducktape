@@ -14,8 +14,8 @@ def SpecRealm.stringIteratorPrototype : Addr :=
 
 /-- [String.prototype [ @@iterator ]](https://tc39.es/ecma262/#sec-string.prototype-%symbol.iterator%)
 yields one substring per [CodePointAt](https://tc39.es/ecma262/#sec-codepointat),
-including lone surrogates. Only for primitive strings consumed to exhaustion
-without callbacks or an abrupt exit that would require IteratorClose. -/
+including lone surrogates. The string is immutable and next is cached. Callers
+that stop early must separately check the live return method. -/
 def readStringIterator (text : JSString) : M W (List JSString) := do
   let why := "iterator method differs from the modeled intrinsic"
   checkOwnDataMethod SpecRealm.stringPrototype (.symbol (.wellKnown .iterator))
