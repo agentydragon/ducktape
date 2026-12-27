@@ -104,6 +104,8 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 ## Other work
 
+- **Selector regex search (low priority).** Revisit [the matcher](selector/Regex.lean) if a real spec stalls on a long string. In a copy of [syntax_ranges](cli/fixtures/syntax_ranges/), replace the first regex with `a+b` and its input string with only `a`s. At `ff128927`, a no-match took about 0.09 s for 256 characters, 0.30 s for 512 and 2.06 s for 1,024 (whole CLI, one run each). Search starts over at every offset and scans lists of positions to discard duplicates. Try carrying active positions across the input in one pass, preserving anchors and Unicode digit matching.
+
 - **Order-independent class selectors (deferred).** `ANYTHING;` already skips unrelated members while matching named methods in source order. Revisit [#27566](https://github.com/agentydragon/ducktape/pull/27566) if a selector needs to recognize a class across versions that reorder methods. Preserve the input order when emitting the class: `Object.getOwnPropertyNames` can expose method order.
 
 - **Deferred async functions and methods.** An async function body whose `await`s are all top-level statements (`await e;`, `x = await e;` for a local `x`, `const x = await e;`) runs to its first `await` and leaves the continuation as a Promise reaction; the continuation does not run yet. Other `await`s, async methods and async arrows with expression bodies stay deferred until the general suspension design. Stack and callable-source inspection need their own later contract.
