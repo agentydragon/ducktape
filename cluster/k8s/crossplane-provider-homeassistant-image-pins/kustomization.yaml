@@ -4,4 +4,4 @@ configurations:
   - kustomizeconfig
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-homeassistant
-    newTag: devel-20261227213336-4a3450e # {"$imagepolicy": "flux-system:crossplane-provider-homeassistant:tag"}
+    newTag: devel-20261227232506-3488dcb # {"$imagepolicy": "flux-system:crossplane-provider-homeassistant:tag"}
