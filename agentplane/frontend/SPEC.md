@@ -13,10 +13,17 @@ When enabled, a central sampler launch offers an authored Thread option checked 
 pairs independent Session and Thread IDs, creates the Session once and retries only the Thread
 and subscription setup. A tab remembers navigation IDs, never the setup script or instructions.
 
+The sidebar and full Thread list show newest-created Threads first and load older pages on scroll.
+Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
+when their subscriptions are available.
+
+TODO: Support archiving Threads like Sessions. Let users set Thread titles manually or generate
+a title with an LLM from the Thread’s messages.
+
 The Thread list, messenger and composer use the full pane width, like Sessions.
 The messenger at `/threads/:id` reads authored messages directly. The topbar title links to `/threads` and shows
-the attached Session’s name, status icon and Inspect Session link. User messages use the Session’s
-verbatim bubbles; agent replies render Markdown. The composer shares the Session’s Interrupt and Send
+the attached Session’s name, status icon and Inspect Session link. Both authors’ messages and earlier revisions render
+Markdown. Editing uses the original source. The composer shares the Session’s Interrupt and Send
 icons. Scrolling up loads older messages automatically. Only the author
 can edit a message; earlier revisions remain readable. A failed send keeps the draft and retry key
 until the draft changes. Session activity and Interrupt require a matching subscription.

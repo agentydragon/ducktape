@@ -12,7 +12,7 @@ import {
   Title,
   VisuallyHidden,
 } from "@mantine/core";
-import { useMutation } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { type JSX, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
@@ -27,9 +27,9 @@ import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
 import { TopbarTitle } from "../shell/topbar";
 import { interruptTurn } from "./client";
-import { UserMessage, VerbatimText } from "../../../util/frontend/transcript/message";
+import { UserMessage } from "../../../util/frontend/transcript/message";
 import "./authored.css";
-import { IconPencil } from "../ui/icons";
+import { IconArchive, IconPencil } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
@@ -44,6 +44,7 @@ import {
   deliveryStopped,
   followMessages,
   listThreads,
+  THREAD_PAGE_SIZE,
   pendingThread,
   publish,
   readThread,
@@ -94,39 +95,60 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   const [search, setSearch] = useState("");
   const location = useLocation();
   const compact = !!onNavigate;
-  const [after, setAfter] = useState("");
-  const [items, setItems] = useState<{ thread: Thread; preview: string }[]>([]);
-  const [error, setError] = useState("");
-  // When the page being read was asked for; null once it is in.
-  const [waitingSince, setWaitingSince] = useState<number | null>(() => streamRegistry.now());
+  const [waitingSince] = useState(() => streamRegistry.now());
+  const { data, error, isFetching, hasNextPage, fetchNextPage, refetch, isFetchNextPageError } = useInfiniteQuery({
+    queryKey: ["authored-index"],
+    enabled: active,
+    staleTime: 0,
+    gcTime: 0,
+    initialPageParam: "",
+    queryFn: async ({ pageParam }) => {
+      const threads = await listThreads(pageParam);
+      return Promise.all(
+        threads.map(async (thread) => ({
+          thread,
+          preview: (await readThread(thread.threadId, undefined, 1)).messages[0]?.body ?? "No messages yet",
+        }))
+      );
+    },
+    getNextPageParam: (page) => (page.length === THREAD_PAGE_SIZE ? page.at(-1)?.thread.threadId : undefined),
+  });
+  const items = data?.pages.flat() ?? [];
+  const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!active) return;
-    let live = true;
-    setError("");
-    void (async () => {
-      try {
-        const threads = await listThreads(after);
-        const page = await Promise.all(
-          threads.map(async (thread) => ({
-            thread,
-            preview: (await readThread(thread.threadId, undefined, 1)).messages[0]?.body ?? "No messages yet",
-          }))
-        );
-        if (live)
-          setItems((old) =>
-            after ? old.slice(0, old.findIndex((item) => item.thread.threadId === after) + 1).concat(page) : page
-          );
-      } catch (e) {
-        if (live) setError(displayableError(e));
-      } finally {
-        if (live) setWaitingSince(null);
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [after, active]);
-  const last = items.at(-1)?.thread.threadId;
+    if (!active || !end.current || !hasNextPage || isFetching || error) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry?.isIntersecting) void fetchNextPage({ cancelRefetch: false });
+    });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [active, hasNextPage, isFetching, error, fetchNextPage, items.length]);
+
+  const live = useRequiredThreadsLive();
+  const identities = new Set(items.map(({ thread }) => thread.agent?.uid).filter(Boolean));
+  const candidates = (live.snapshot?.threads ?? []).filter((t) => identities.has(t.session?.identity?.uid));
+  const links = useQueries({
+    queries: candidates.map(({ metadata }) => ({
+      queryKey: ["authored-links", metadata.threadId],
+      enabled: active,
+      queryFn: ({ signal }: { signal: AbortSignal }) => attachments(metadata.threadId, signal),
+      staleTime: 30000,
+      gcTime: 60000,
+    })),
+  });
+  function indicators(id: string) {
+    return candidates.map((candidate, index) => {
+      if (!links[index]?.data?.some((sub) => attachedID(sub) === id && !deliveryStopped(sub) && sub.accepted !== false))
+        return null;
+      const { threadId, archived } = candidate.metadata;
+      return (
+        <span key={threadId} title={candidate.metadata.name || threadId}>
+          <ThreadStatusIndicator threadId={threadId} {...threadDisplayStatus(candidate, sessionActivityFresh(live))} />
+          {archived && <IconArchive role="img" aria-label="Archived session" size={14} />}
+        </span>
+      );
+    });
+  }
   const rows = (
     <>
       {items
@@ -146,26 +168,35 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
               size="xs"
               underline="never"
             >
-              <span className="agentplane-thread-list-row-text">
+              {indicators(thread.threadId)}
+              <div className="agentplane-thread-list-row-text">
                 <span className="agentplane-thread-list-row-name">
                   {thread.agent?.name} · {thread.threadId.slice(0, 8)}
                 </span>
-                <Text component="span" c="dimmed" size="xs" truncate>
-                  {preview}
+                <Text component="div" c="dimmed" w="100%">
+                  <Markdown singleLine size="xs" source={preview} />
                 </Text>
-              </span>
+              </div>
             </Anchor>
           ) : (
             <Paper key={thread.threadId} p="md" withBorder>
-              <Anchor component={Link} to={"/threads/" + thread.threadId}>
-                {thread.agent?.name} · {thread.threadId.slice(0, 8)}
-              </Anchor>
-              <Text lineClamp={2}>{preview}</Text>
+              <Group gap="xs">
+                {indicators(thread.threadId)}
+                <Anchor component={Link} to={"/threads/" + thread.threadId}>
+                  {thread.agent?.name} · {thread.threadId.slice(0, 8)}
+                </Anchor>
+              </Group>
+              <Markdown singleLine source={preview} />
             </Paper>
           )
         )}
-      {error && <Text role="alert">{error}</Text>}
-      {waitingSince !== null && items.length === 0 ? (
+      {error && (
+        <Text role="alert">
+          {displayableError(error)}{" "}
+          <Button onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Retry</Button>
+        </Text>
+      )}
+      {isFetching && items.length === 0 ? (
         <Placeholder
           waitingFor="Authored Threads"
           since={waitingSince}
@@ -179,21 +210,13 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
             </Paper>
           )}
         />
-      ) : !last && !error ? (
+      ) : !items.length && !error ? (
         <Text>No authored Threads yet.</Text>
       ) : (
-        last &&
-        items.length % 10 === 0 &&
-        (after !== last || waitingSince !== null) && (
-          <Button
-            loading={waitingSince !== null}
-            onClick={() => {
-              setAfter(last);
-              setWaitingSince(streamRegistry.now());
-            }}
-          >
-            More Threads
-          </Button>
+        hasNextPage && (
+          <div ref={end} style={{ minHeight: 1, flexShrink: 0 }}>
+            {isFetching && "Loading older threads…"}
+          </div>
         )
       )}
     </>
@@ -296,6 +319,7 @@ function useDelivery(id: string, session: string) {
 }
 
 function Messenger({ id, session, drafts }: { id: string; session: string; drafts: ComposerDraftState }): JSX.Element {
+  const client = useQueryClient();
   const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
   const { delivery, observed, status: deliveryStatus, stale } = useDelivery(id, ready ? session : "");
   const linked = delivery !== undefined;
@@ -340,7 +364,11 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     let live = true;
     void setupThread(id, session).then(
       () => {
-        if (live) setReady(true);
+        if (live) {
+          setReady(true);
+          void client.invalidateQueries({ queryKey: ["authored-index"] });
+          void client.invalidateQueries({ queryKey: ["authored-links", session] });
+        }
       },
       (e) => {
         if (live) setSetupError(displayableError(e));
@@ -349,7 +377,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     return () => {
       live = false;
     };
-  }, [id, session, ready, retry]);
+  }, [id, session, ready, retry, client]);
 
   useEffect(() => {
     if (!ready) return;
@@ -506,7 +534,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                           </ActionIcon>
                         }
                       >
-                        <VerbatimText text={m.body} />
+                        <Markdown source={m.body} openLinksInNewTab />
                       </UserMessage>
                     )}
                   </Stack>
@@ -589,7 +617,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
       <Modal opened={!!prior} onClose={() => setPrior(null)} title={"Revision " + (prior?.revision.toString() ?? "")}>
         {prior && (
           <Stack>
-            {prior.agent ? <Markdown source={prior.body} openLinksInNewTab /> : <VerbatimText text={prior.body} />}
+            <Markdown source={prior.body} openLinksInNewTab />
             {prior.revision > 1n && <Button onClick={() => void previous(prior)}>Earlier revision</Button>}
           </Stack>
         )}

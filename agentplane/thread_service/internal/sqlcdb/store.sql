@@ -13,11 +13,16 @@ WHERE thread_id = sqlc.arg(thread_id)
 RETURNING thread_id;
 
 -- name: ListThreads :many
-SELECT * FROM thread
-WHERE (sqlc.arg(is_operator)::boolean OR
-       (NOT revoked AND agent_name = sqlc.arg(agent_name)::text AND agent_uid = sqlc.arg(agent_uid)::text))
-  AND thread_id > COALESCE(NULLIF(sqlc.arg(after_id)::text, '')::uuid, '00000000-0000-0000-0000-000000000000')
-ORDER BY thread_id LIMIT sqlc.arg(page_size);
+WITH visible AS (
+    SELECT * FROM thread
+    WHERE sqlc.arg(is_operator)::boolean OR
+          (NOT revoked AND agent_name = sqlc.arg(agent_name)::text AND agent_uid = sqlc.arg(agent_uid)::text)
+)
+SELECT t.* FROM thread t JOIN visible v USING (thread_id)
+WHERE sqlc.arg(after_id)::text = '' OR
+      (t.created_at, t.thread_id) < (SELECT created_at, thread_id FROM visible
+                                 WHERE thread_id = NULLIF(sqlc.arg(after_id)::text, '')::uuid)
+ORDER BY t.created_at DESC, t.thread_id DESC LIMIT sqlc.arg(page_size);
 
 -- name: GetThread :one
 SELECT * FROM thread
