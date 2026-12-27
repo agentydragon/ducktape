@@ -120,6 +120,21 @@ theorem _root_.Debundle.Checker.Deployment.startup_eq_window {deployment : Deplo
   | nodeNativeSource observations => simp [Deployment.startup?] at selected
   | nodeVm observations => simp [Deployment.startup?] at selected
 
+/-- The comparison uses one display for both orders. Inspect the final
+display tables, not the flag or the history of requested edits. -/
+inductive ComparisonBasis where
+  | original
+  | renamed
+
+def _root_.Debundle.Checker.GraphState.comparisonBasis (state : GraphState) : ComparisonBasis :=
+  if state.parts.any (fun part => !part.renames.isEmpty) then .renamed else .original
+
+def ComparisonBasis.fields (basis : ComparisonBasis) : List (String × Json) :=
+  let input := match basis with
+    | .original => "original_binding_spellings"
+    | .renamed => "input_with_output_spellings"
+  [("presentation", .str "common_display"), ("comparisonBasis", .str input)]
+
 /-- Inputs that determine the startup and publication claims. -/
 structure CheckContext where
   goal : PublicationGoal
@@ -137,6 +152,16 @@ structure ReportSink extends CheckContext where
 def ReportSink.emitFinding (sink : ReportSink) (kind : String) (claims : Json) : IO Unit :=
   sink.finding kind claims
 
+private def ReportSink.warn (sink : ReportSink) (warning : Json) : IO Unit := do
+  sink.warnings.modify (· ++ [warning])
+  sink.emitFinding "warning" warning
+
+def ReportSink.warnRenames (sink : ReportSink) (basis : ComparisonBasis) : IO Unit := do
+  if let .renamed := basis then
+    sink.warn <| Json.mkObj [("kind", .str "renamed_bindings"), ("reason", .str <|
+      "Debundle compares both programs using the output spellings. " ++
+      "The input as written can behave differently, e.g. when code reads a function or class .name.")]
+
 /-- Say at which statement the comparison drops the host promises. -/
 def ReportSink.warnLapse (sink : ReportSink) (initial : LinkedGraph) : IO Unit := do
   if let some lapse := initial.promiseLapse? then
@@ -145,8 +170,7 @@ def ReportSink.warnLapse (sink : ReportSink) (initial : LinkedGraph) : IO Unit :
           range.toList.map fun range => ("range", Lean.toJson range)
       | none => []
     let warning := Json.mkObj ([("kind", Json.str "host_promises_dropped"), ("reason", .str lapse.reason)] ++ place)
-    sink.warnings.modify (· ++ [warning])
-    sink.emitFinding "warning" warning
+    sink.warn warning
 
 /-- Name the entries of the `host` section that the check did not need. -/
 def ReportSink.warnUnused (sink : ReportSink) (entries : List HostEntry) : IO Unit := do
@@ -155,8 +179,7 @@ def ReportSink.warnUnused (sink : ReportSink) (entries : List HostEntry) : IO Un
     let names := ", ".intercalate (unused.map fun e => s!"`{e.key}: {e.entry}`")
     let warning := Json.mkObj [("kind", .str "host_lines_unused"), ("reason", .str <|
       s!"The check did not need these entries of the `host` section: {names}. Without them the result holds for more hosts.")]
-    sink.warnings.modify (· ++ [warning])
-    sink.emitFinding "warning" warning
+    sink.warn warning
 
 private def CheckContext.worldName (context : CheckContext) : String :=
   if context.deployment.json?.isSome then "deployment" else "reference"
@@ -212,7 +235,8 @@ def _root_.Debundle.Checker.GraphState.report (state : GraphState) (sink : Repor
     entry := state.installed.entry, promised := state.layout.promised, hostEntries
     coverage := .unknown }
   sink.report.set (some report)
-  sink.emitFinding "proof" (Json.mkObj [("hostPromisesUsed", .bool state.layout.promised)])
+  sink.emitFinding "proof" <| Json.mkObj <|
+    ("hostPromisesUsed", .bool state.layout.promised) :: state.comparisonBasis.fields
   if equivalence : sink.goal = .equivalence then
     return (⟨by simp [GraphReport, equivalence, PublicationGoal.skipStartup]⟩, none)
   let (run, execution) ← ReferenceRun.bounded state.originalLink sink.budgetMs state.promises

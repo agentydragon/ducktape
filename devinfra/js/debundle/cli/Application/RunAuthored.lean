@@ -227,6 +227,7 @@ private def finishLayout {context : CheckContext} {trial : Bool}
 structure RunProgress where
   layoutDecisions : Option Json := none
   outcome : Receipt.Outcome := .notChecked
+  comparisonBasis : Option ComparisonBasis := none
   refusal : Option IndexedRefusal := none
   selectorFailure : Option SelectorOutput.SelectorRefusal := none
 
@@ -314,7 +315,10 @@ private def applyResolved {trial : Bool} (input : TrialInput) (root : System.Fil
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofCheck (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { position := .rename batch.count i, refusal := Refusal.ofReason why.reason })
-  record (.accepted batch plan.names.kept.toList)
+  let basis := plan.names.state.comparisonBasis
+  progress.modify fun p =>
+    { p with outcome := .accepted batch plan.names.kept.toList, comparisonBasis := some basis }
+  guarantees.warnRenames basis
   finishLayout destination (fun out work => publish out work run plan)
 
 /-- Prepare the input graph independently of any one layout. A REPL can load

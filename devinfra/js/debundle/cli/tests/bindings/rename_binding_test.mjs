@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { strictRefusal, certifyStartup } from "../../check_move.mjs";
+import { certifyStartup, runDebundle, strictRefusal } from "../../check_move.mjs";
 import { stageSelectorSpec } from "./spec_helpers.mjs";
 
 test("a moved binding rename reaches nested closures and keeps its public exports", async () => {
@@ -13,6 +13,15 @@ test("a moved binding rename reaches nested closures and keeps its public export
     [{ id: "value", members: [{ name: "seed", readableName: "initial" }] }],
     { flags: ["--renames=on"] }
   );
+  const trialArgs = staged.args.slice(0, -1);
+  trialArgs.splice(trialArgs.indexOf("--spec-config"), 0, "--trial-only");
+  const trial = runDebundle(["--equivalence-only", ...trialArgs]);
+  assert.equal(trial.status, 0, trial.stdout + trial.stderr);
+  const layout = JSON.parse(trial.stdout);
+  assert.equal(layout.status, "provisional");
+  assert.equal(layout.comparisonBasis, "input_with_output_spellings");
+  assert.equal(layout.guarantee, undefined);
+
   const verdict = certifyStartup(staged.args);
   assert.deepEqual(
     verdict.renames.map(({ binding, to }) => [binding, to]),
@@ -61,7 +70,7 @@ test("anonymous class names follow readable names without changing export keys",
   assert.deepEqual([api.default.name, api.Other.name], ["Box", "Fixed"]);
 });
 
-for (const observedName of ["original", "printed", "neither"]) {
+for (const observedName of ["handler", "printed", "neither"]) {
   test(`startup checks the renamed function name when the source compares ${observedName}`, async () => {
     const source =
       `function handler() { return 7; } if (handler.name === "${observedName}") throw "observed"; ` +
@@ -74,10 +83,24 @@ for (const observedName of ["original", "printed", "neither"]) {
     if (observedName === "printed") {
       const refused = strictRefusal(staged.args);
       assert.equal(refused.reference.end, "threw");
+      assert.equal(refused.guarantee, "all_outcomes");
+      assert.equal(refused.comparisonBasis, "input_with_output_spellings");
       assert.equal(refused.certificateStartup, undefined);
       assert.equal(existsSync(staged.out), false);
+
+      const preview = runDebundle(["--placement-only", ...staged.args]);
+      assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+      const verdict = JSON.parse(preview.stdout);
+      assert.equal(verdict.reference.end, "threw");
+      assert.equal(verdict.comparisonBasis, refused.comparisonBasis);
+      const events = preview.stderr.trim().split("\n").map(JSON.parse);
+      assert.equal(events.find((event) => event.kind === "proof").claims.comparisonBasis, verdict.comparisonBasis);
     } else {
+      if (observedName === "handler") {
+        await assert.rejects(import(pathToFileURL(staged.entry)), (reason) => reason === "observed");
+      }
       const certified = certifyStartup(staged.args);
+      assert.equal(certified.comparisonBasis, "input_with_output_spellings");
       assert.equal(certified.reference.end, "normal");
       assert.equal(certified.certificateStartup.candidateCertifiedNormal, true);
       const { run } = await import(pathToFileURL(path.join(staged.out, "entry.mjs")));
@@ -90,7 +113,10 @@ test("destructuring assignment keeps inferred function names and refuses an unsa
   const source = "let task; function init(opts) { ({ run: task = () => 7 } = opts); } export { task, init };";
   const modules = [{ id: "worker", members: ["task", "init"] }];
   const staged = stageSelectorSpec(source, modules, { flags: ["--renames=on"] });
-  certifyStartup(staged.args);
+  const unchanged = certifyStartup(staged.args);
+  assert.equal(unchanged.renameMembers, true);
+  assert.equal(unchanged.comparisonBasis, "original_binding_spellings");
+  assert.equal(unchanged.warnings?.some((w) => w.kind === "renamed_bindings") ?? false, false);
   const api = await import(pathToFileURL(path.join(staged.out, "entry.mjs")));
   api.init({});
   assert.deepEqual([api.task.name, api.task()], ["task", 7]);
@@ -161,6 +187,7 @@ for (const [label, source, members, to, reason] of [
     );
     const refused = strictRefusal(staged.args);
     assert.match(refused.reason, reason);
+    assert.equal(refused.comparisonBasis, undefined);
     assert.equal(existsSync(staged.out), false);
   });
 }
