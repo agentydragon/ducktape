@@ -1,24 +1,30 @@
 module
 
-public import CoreJS.Runtime.Dispatch
+public import CoreJS.Runtime.ECMAScript.LengthOfArrayLike
 
 @[expose] public section
 
-/-! Restricted Array.prototype.reverse and join protocols. Reverse handles
-present index pairs; join handles primitive elements and separators. Each
-indexed read and write goes through the normal evaluator. -/
+/-! [reverse](https://tc39.es/ecma262/#sec-array.prototype.reverse) and
+[join](https://tc39.es/ecma262/#sec-array.prototype.join) on modeled objects,
+including borrowed methods. LengthOfArrayLike runs once, before traversal and
+separator conversion. Its getters and calls can mutate the receiver or throw.
+Reverse handles present index pairs; join handles primitive elements and
+separators. Each indexed read and write goes through the normal evaluator. -/
 
 namespace CoreJS.ArraySequence
 
+inductive Method where
+  | reverse
+  | join (separator : WVal)
+
 inductive Pending where
-  | reverseLength (receiver : WVal)
+  | length (receiver : WVal) (method : Method) (pending : LengthOfArrayLike.Pending)
   | reverseHasLower (receiver : WVal) (length index : Nat)
   | reverseLower (receiver : WVal) (length index : Nat)
   | reverseHasUpper (receiver lower : WVal) (length index : Nat)
   | reverseUpper (receiver lower : WVal) (length index : Nat)
   | reverseSetUpper (receiver lower : WVal) (length index : Nat)
   | reverseNext (receiver : WVal) (length index : Nat)
-  | joinLength (receiver separator : WVal)
   | joinItem (receiver : WVal) (separator result : JSString) (length index : Nat)
 
 abbrev Next := Request × Option Pending
@@ -30,24 +36,35 @@ def reverseFrom (receiver : WVal) (length index : Nat) : Next :=
     (.has (propertyName (toString index)) receiver, some (.reverseHasLower receiver length index))
   else (.done receiver, none)
 
-def start (name : String) (receiver : WVal) (args : List WVal) : Option Next :=
-  match name, receiver with
-  | IntrinsicName.arrayPrototypeReverse, .handle _ =>
-    some (.get receiver (propertyName "length"), some (.reverseLength receiver))
-  | IntrinsicName.arrayPrototypeJoin, .handle _ =>
-    some (.get receiver (propertyName "length"), some (.joinLength receiver (args.headD (.prim .undef))))
-  | _, _ => none
+def start (name : String) (receiver : WVal) (args : List WVal) : Option Next := do
+  let method : Method ← match name with
+    | IntrinsicName.arrayPrototypeReverse => some .reverse
+    | IntrinsicName.arrayPrototypeJoin => some (.join (args.headD (.prim .undef)))
+    | _ => none
+  match receiver with
+  | .handle _ => return LengthOfArrayLike.start receiver (.length receiver method)
+  | .prim .null | .prim .undef => return (.throw (.error .type "nullish array method receiver"), none)
+  | _ => none
+
+def afterLength (receiver : WVal) (method : Method) (length : Nat) : Next :=
+  if length > 4294967295 then (.unknown "unsupported array length", none)
+  else match method with
+  | .reverse => reverseFrom receiver length 0
+  | .join separator =>
+    let sep := match separator with
+      | .prim .undef => some (JSString.text ",")
+      | .prim p => (toStr p.val).toOption
+      | _ => none
+    match sep with
+    | none => (.unknown "Array.join requires a primitive separator", none)
+    | some sep =>
+      if length == 0 then (.done (.prim (.str "")), none)
+      else (.get receiver (propertyName "0"), some (.joinItem receiver sep "" length 0))
 
 def resume (pending : Pending) (v : WVal) : Next :=
   match pending with
-  | .reverseLength receiver =>
-    match v with
-    | .prim (.num n) =>
-      let length := n.toUInt64.toNat
-      if n == Float.ofNat length && length <= 4294967295 then
-        reverseFrom receiver length 0
-      else (.unknown "Array.reverse requires an integer length", none)
-    | _ => (.unknown "Array.reverse requires a modeled length", none)
+  | .length receiver method p =>
+    LengthOfArrayLike.resume (.length receiver method) (afterLength receiver method) p v
   | .reverseHasLower receiver length index =>
     if v matches .prim (.bool true) then
       (.get receiver (propertyName (toString index)), some (.reverseLower receiver length index))
@@ -67,21 +84,6 @@ def resume (pending : Pending) (v : WVal) : Next :=
     (.set receiver (propertyName (toString (length - index - 1))) lower,
       some (.reverseNext receiver length (index + 1)))
   | .reverseNext receiver length index => reverseFrom receiver length index
-  | .joinLength receiver separator =>
-    let bounds := match v, separator with
-      | .prim (.num n), .prim p => do
-        let length := n.toUInt64.toNat
-        guard (n == Float.ofNat length && length <= 4294967295)
-        let sep ← match p with
-          | .undef => some (JSString.text ",")
-          | _ => (toStr p.val).toOption
-        return (length, sep)
-      | _, _ => none
-    match bounds with
-    | some (0, _) => (.done (.prim (.str "")), none)
-    | some (length, sep) =>
-      (.get receiver (propertyName "0"), some (.joinItem receiver sep "" length 0))
-    | none => (.unknown "Array.join requires an integer length and primitive separator", none)
   | .joinItem receiver separator result length index =>
     let item := match v with
       | .prim .undef | .prim .null => some (JSString.text "")
