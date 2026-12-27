@@ -1,5 +1,5 @@
-"""Langfuse's raw-event archiver (`llm_archive`): its own namespace, a suspended CronJob, its Borg
-repository volume, its S3 identity and egress policy. Trigger a run by hand:
+"""Langfuse's raw-event archiver (`llm_archive`): its own namespace, a nightly CronJob, its Borg
+repository volume, its S3 identity and egress policy. Trigger an extra run by hand:
 `kubectl -n llm-archive create job --from=cronjob/<NAME>`.
 
 A namespace apart from `langfuse`, so agents can read the archiver's state and logs without reading
@@ -115,14 +115,13 @@ def _archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
             annotations={
                 "description": (
                     "Archives each finished UTC day of Langfuse raw OTel events into a Borg repository, "
-                    f"then deletes archived days older than {settings['live_window_days']} days from the bucket. "
-                    "Suspended: runs only when triggered by hand."
+                    f"then deletes archived days older than {settings['live_window_days']} days from the bucket."
                 )
             },
         ),
         spec=k8s.CronJobSpec(
             schedule="0 2 * * *",
-            suspend=True,
+            suspend=False,
             concurrency_policy="Forbid",
             successful_jobs_history_limit=3,
             failed_jobs_history_limit=3,
