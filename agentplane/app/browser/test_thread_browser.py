@@ -1115,7 +1115,7 @@ async def test_archive_closes_session_and_historical_threads_keep_archive_state(
     await archive.click()
     await expect(
         page.get_by_text(
-            "Thread archived. Showing retained Session history; sending and runtime controls are unavailable.",
+            "Session archived. Showing retained Session history; sending and runtime controls are unavailable.",
             exact=True,
         )
     ).to_be_visible()
@@ -2047,7 +2047,7 @@ async def test_thread_says_it_is_reconnecting_while_history_retries_a_dropped_co
 
 async def test_ahead_snapshot_is_not_a_thread_or_effective_model(thread_browser: ThreadBrowser) -> None:
     page = thread_browser.page
-    await expect(page.get_by_role("status", name="Waiting for Thread", exact=True)).to_be_attached()
+    await expect(page.get_by_role("status", name="Waiting for Session", exact=True)).to_be_attached()
     await expect(page.locator('[aria-label="Model"]:enabled')).to_have_count(0)
     composer = message_composer(page)
     await expect(composer).to_be_editable()
