@@ -40,7 +40,8 @@ Sessions are archived, or a speech bubble when there is no confirmed link. The u
 at its upper left. The upper-right pencil indicates a nonblank Thread draft outside the editor.
 In both lists and the messenger header, each current Session icon shows its live inbox count at
 the lower right, including queued and delivered but unacknowledged entries. Reading the Thread
-does not acknowledge the Session’s inbox.
+does not acknowledge the Session’s inbox. Activate an inbox badge on a Thread or Session
+to open that Session’s live Notifications drawer without navigating or marking the Thread read.
 
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused

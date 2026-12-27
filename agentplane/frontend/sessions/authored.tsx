@@ -502,18 +502,17 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
               }
             >
-              <Anchor
-                flex={1}
-                miw={0}
-                component={Link}
-                className="authored-thread-link"
-                to={"/threads/" + encodeURIComponent(thread.threadId)}
-                onClick={onNavigate}
-                size="xs"
-                underline="never"
-              >
+              <div className="authored-thread-link" style={{ flex: 1, minWidth: 0 }}>
                 {leading}
-                <div className="agentplane-thread-list-row-text">
+                <Anchor
+                  component={Link}
+                  className="agentplane-thread-list-row-text"
+                  to={"/threads/" + encodeURIComponent(thread.threadId)}
+                  onClick={onNavigate}
+                  c="inherit"
+                  size="xs"
+                  underline="never"
+                >
                   <Group wrap="nowrap" gap="xs" w="100%">
                     <span className="agentplane-thread-list-row-name">{rowName}</span>
                     {closed}
@@ -524,9 +523,9 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                   <Text component="div" c="dimmed" w="100%">
                     <Markdown singleLine size="xs" source={preview} />
                   </Text>
-                </div>
+                </Anchor>
                 {more}
-              </Anchor>
+              </div>
               {actions}
             </div>
             <LifecycleFailure id={thread.threadId} />

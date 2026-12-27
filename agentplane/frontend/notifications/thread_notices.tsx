@@ -1,8 +1,8 @@
 /** Live per-Session inbox state; reading it never acknowledges an entry. */
-import { Tooltip } from "@mantine/core";
+import { Tooltip, UnstyledButton } from "@mantine/core";
 import { toJson } from "@bufbuild/protobuf";
 import { TimestampSchema } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState, type JSX } from "react";
+import { type Context, createContext, useContext, useEffect, useState, type JSX } from "react";
 
 import { IconBadge } from "../ui/icon_with_badges";
 import { clockTime } from "../ui/format_time";
@@ -66,8 +66,14 @@ function noticeError(status: MailboxStatus): string | undefined {
   }
 }
 
+export const OpenInbox: Context<((sessionId: string) => void) | null> = createContext<
+  ((sessionId: string) => void) | null
+>(null);
+
 export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; live: boolean }): JSX.Element | null {
+  const open = useContext(OpenInbox);
   if (!status) return null;
+  const sessionId = status.mailbox?.sessionId;
   const queued = Number(status.unannouncedCount);
   const pending = Number(status.unacknowledgedCount);
   const unacknowledged = Math.max(0, pending - queued);
@@ -92,19 +98,36 @@ export function ThreadNoticeBadge({ status, live }: { status?: MailboxStatus; li
         (eligible === undefined ? "" : `, due around ${clockTime(eligible)} (estimate; new events push it back)`),
     live ? null : "Notification status disconnected; this may be out of date.",
   ].filter((line): line is string => line !== null);
+  const badge = (
+    <IconBadge
+      className="agentplane-thread-list-row-notices"
+      data-state={error === undefined ? "pending" : "error"}
+      aria-label={lines.join(". ")}
+      style={{
+        color: error === undefined ? "var(--mantine-color-dimmed)" : "var(--mantine-color-red-6)",
+        opacity: live ? undefined : 0.5,
+      }}
+    >
+      {pending === 0 ? "!" : pending > 999 ? "999+" : pending}
+    </IconBadge>
+  );
   return (
     <Tooltip label={lines.join("\n")} multiline style={{ whiteSpace: "pre-line" }} withArrow>
-      <IconBadge
-        className="agentplane-thread-list-row-notices"
-        data-state={error === undefined ? "pending" : "error"}
-        aria-label={lines.join(". ")}
-        style={{
-          color: error === undefined ? "var(--mantine-color-dimmed)" : "var(--mantine-color-red-6)",
-          opacity: live ? undefined : 0.5,
-        }}
-      >
-        {pending === 0 ? "!" : pending > 999 ? "999+" : pending}
-      </IconBadge>
+      {open && sessionId ? (
+        <UnstyledButton
+          type="button"
+          aria-label={"Open inbox: " + lines.join(". ")}
+          style={{ display: "inline-flex", padding: 5, margin: -5 }}
+          onClick={(event) => {
+            event.stopPropagation();
+            open(sessionId);
+          }}
+        >
+          {badge}
+        </UnstyledButton>
+      ) : (
+        badge
+      )}
     </Tooltip>
   );
 }
