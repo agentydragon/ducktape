@@ -37,9 +37,7 @@ LITELLM_KEY_ENV = "AGENTPLANE_LLM_INGRESS_LITELLM_KEY"
 _CODEX_CATALOG_PATH = PurePosixPath("/etc/agentplane-llm-ingress-codex/codex_models.json")
 # One per resident sampler Session on a WebSocket route, and one per native Codex thread whose
 # provider has `supports_websockets`; HTTP forwarding keeps its own 100 slots.
-# A socket costs the ingress a goroutine pair and two connections, so the cap is sized for every open
-# Codex thread at once; a handshake over it waits 5 s, gets 502 and its Session falls back to HTTP.
-_MAX_WEBSOCKETS = 200
+_MAX_WEBSOCKETS = 50
 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
