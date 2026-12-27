@@ -7,7 +7,6 @@ import { debundle } from "../../check_move.mjs";
 import { stageSelectorSpec } from "./spec_helpers.mjs";
 
 const fixture = path.join(import.meta.dirname, "../../fixtures", "fresh_symbol");
-const entry = path.join(fixture, "entry.mjs");
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 const standard = { builtins: ["ecmascript"] };
 

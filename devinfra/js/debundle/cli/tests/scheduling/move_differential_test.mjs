@@ -61,7 +61,7 @@ test("capturing a var constructor too early throws only when the factory is call
   const capture = "export const make = (Ctor => () => new Ctor())(Box);";
   const run = selectorSplit(init + capture, { bindings: ["make"], importsEntry: true, expectedExit: 1 });
   const call = (file) => {
-    const consumer = path.join(path.dirname(run.entry), "consumer.mjs");
+    const consumer = path.join(path.dirname(file), "consumer.mjs");
     writeFileSync(consumer, 'import * as api from "./entry.mjs"; export const ok = api.make() instanceof api.Box;');
     return observeModule(consumer);
   };

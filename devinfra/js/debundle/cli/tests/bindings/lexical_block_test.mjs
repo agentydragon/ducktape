@@ -88,15 +88,15 @@ for (const kind of ["const", "let"]) {
        const src = { a: 1, b: 2 };
        for (${kind} key in src) readers.push(() => key);
        export const result = [readers[0](), readers[1](), key];`,
-      [0],
+      ["key"],
       { result: ["a", "b", "outer"] }
     );
   });
 
   test(`the ${kind} head shadows the outer name while evaluating the for-in source`, () => {
-    const args = stage(`const key = { a: 1 }; for (${kind} key in key) {} export { key };`, [0]);
-    assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
-    assert.equal(strictRefusal(args).reference.cause, "engine_error");
+    const staged = stage(`const key = { a: 1 }; for (${kind} key in key) {} export { key };`, ["key"]);
+    assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+    assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
   });
 }
 
@@ -112,8 +112,11 @@ test("a moved for-in shares one hoisted var with earlier and later readers", () 
      key = "after";
      trace.push(readers[1]());
      export { trace, key };`,
-    [0, 1, 2, 3, 4, 5],
-    { trace: [true, "a", "b", "b", "b", "b", "after"], key: "after" }
+    ["trace", "readers", "key"],
+    { trace: [true, "a", "b", "b", "b", "b", "after"], key: "after" },
+    ["trace.push(readers[0](), readers[1](), readers[2]());", 'key = "after";', "trace.push(readers[1]());"].map(
+      (match) => ({ match, claimStatement: true })
+    )
   );
 });
 
@@ -125,22 +128,22 @@ test("empty for-in preserves an early write and a redeclared var sees its previo
      var key = { a: 1 };
      for (var key in key) {}
      export { empty, key };`,
-    [0],
+    ["src"],
     { empty: "before", key: "a" }
   );
 });
 
 test("retain a for-in whose nested var initializer writes a catch parameter", () => {
-  const args = stage(
+  const staged = stage(
     `const seen = [];
      for (var key in { a: 1 }) {
        try { throw 1; } catch (x) { var x = key; seen.push(x); }
      }
      seen.push(x === undefined); export { seen };`,
-    [0]
+    ["seen"]
   );
-  assert.deepEqual(observeModule(args[0]).exports, { seen: ["a", true] });
-  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+  assert.deepEqual(observeModule(staged.entry).exports, { seen: ["a", true] });
+  assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
 });
 
 test("for-in reads its source once before assigning the existing key outside the body scope", () => {
@@ -153,29 +156,29 @@ test("for-in reads its source once before assigning the existing key outside the
        trace.push(key, read());
      }
      export { trace, key };`,
-    [0],
+    ["trace"],
     { trace: ["source", "local", "a", "local", "b"], key: "b" }
   );
 });
 
 test("for-in assigns a constant only when enumeration produces a key", () => {
   const source = (src) => `const src = ${src}; const key = "before"; for (key in src) {} export { key };`;
-  check(source("{}"), [0], { key: "before" });
-  const args = stage(source("{ a: 1 }"), [0]);
-  assert.deepEqual(observeModule(args[0]), { output: "", error: "TypeError" });
-  assert.equal(strictRefusal(args).reference.cause, "engine_error");
+  check(source("{}"), ["src"], { key: "before" });
+  const staged = stage(source("{ a: 1 }"), ["src"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "TypeError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
 });
 
 test("refuse to separate a for-in assignment from its writable binding", () => {
-  const args = stage('let key = ""; for (key in { a: 1 }) {} export { key };', [0]);
-  assert.deepEqual(observeModule(args[0]).exports, { key: "a" });
-  assert.match(strictRefusal(args).reason, /assignment to imported binding key/);
+  const staged = stage('let key = ""; for (key in { a: 1 }) {} export { key };', ["key"]);
+  assert.deepEqual(observeModule(staged.entry).exports, { key: "a" });
+  assert.match(strictRefusal(staged.args).reason, /assignment to imported binding key/);
 });
 
 test("retain a for-in assignment to an unresolved identifier", () => {
-  const args = stage("const src = { a: 1 }; for (missing in src) {}", [0]);
-  assert.deepEqual(observeModule(args[0]), { output: "", error: "ReferenceError" });
-  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+  const staged = stage("const src = { a: 1 }; for (missing in src) {}", ["src"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
 });
 
 test("a for-in key can be reassigned only with a mutable binding", () => {
@@ -183,10 +186,10 @@ test("a for-in key can be reassigned only with a mutable binding", () => {
     let seen = "";
     for (${kind} key in src) { key = "changed"; seen = key; }
     export { seen };`;
-  check(source("let"), [0], { seen: "changed" });
-  const args = stage(source("const"), [0]);
-  assert.deepEqual(observeModule(args[0]), { output: "", error: "TypeError" });
-  assert.equal(strictRefusal(args).reference.cause, "engine_error");
+  check(source("let"), ["src"], { seen: "changed" });
+  const staged = stage(source("const"), ["src"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "TypeError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
 });
 
 test("a closure invoked before the local declaration cannot read the outer binding", () => {

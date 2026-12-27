@@ -5,18 +5,9 @@ import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { runDebundle } from "../../check_move.mjs";
 import { runSpec } from "../../cli_fixture.mjs";
-import { stageExistingSelectorSpec, stageSelectorSpec } from "./spec_helpers.mjs";
+import { stageSelectorSpec } from "./spec_helpers.mjs";
 
 const ecmascriptHost = { builtins: ["ecmascript"] };
-
-function run(entry, members, host, inputFiles, options = {}) {
-  const staged = stageExistingSelectorSpec(entry, [{ id: "bindings", members, imports: options.moduleImports }], {
-    host,
-    inputFiles,
-    ...options,
-  });
-  return { out: staged.out, result: runDebundle(staged.args) };
-}
 
 function split(source, members, host, flags = []) {
   const staged = stageSelectorSpec(source, [{ id: "worker", members }], { host, flags });

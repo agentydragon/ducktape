@@ -124,7 +124,8 @@ for (const heritage of ["", "extends Base"]) {
            static { seen = this.self === this ? 1 : 2; }
          };
          export { before, seen };`,
-        [0, 1, 3]
+        [],
+        ["seen", "Base", "X"]
       );
     const { entry, out, run } = move("0");
     assertCertified(run);

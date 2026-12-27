@@ -20,7 +20,6 @@ test("move a factory call and a getter, preserving order, receiver, and object i
   const host = path.join(fixture, "host.mjs");
   const { out, verdict } = runSelectorSpec({
     source,
-    entryImports: ["token"],
     owners: [
       { name: "seed", bindings: ["seed"] },
       { name: "token", bindings: ["token", "current"], imports: ["seed"] },
