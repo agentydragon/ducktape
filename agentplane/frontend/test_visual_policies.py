@@ -106,7 +106,7 @@ async def test_actions_attention_strip_keeps_expansion_after_decision(
 @pytest.mark.parametrize("sidebar_open", [False, True], ids=["sidebar_closed", "sidebar_open"])
 @pytest.mark.parametrize(
     "route",
-    ["/", f"/threads/{IDLE_THREAD}", "/sandboxes", "/sandboxes/ready-sandbox", "/actions"],
+    ["/", f"/sessions/{IDLE_THREAD}", "/sandboxes", "/sandboxes/ready-sandbox", "/actions"],
     ids=["landing", "thread", "sandboxes", "sandbox", "actions"],
 )
 async def test_pending_actions_on_every_route(
@@ -115,7 +115,7 @@ async def test_pending_actions_on_every_route(
     """Where pending Actions show on each top-level route: the sidebar queue while it is open, the
     strip under the top bar while it is closed, and neither on the Actions page, which is the queue."""
     await app.set_flag(Flag.PENDING_ACTIONS)
-    if route.startswith("/threads/"):
+    if route.startswith("/sessions/"):
         await app.mount_thread(IDLE_THREAD)
     else:
         await app.mount_app(route)
@@ -129,7 +129,7 @@ async def test_pending_actions_on_every_route(
     await expect(strip).to_have_count(0 if sidebar_open or route == "/actions" else 1)
     await expect(page.locator(".agentplane-actions-sidebar")).to_have_count(0 if route == "/actions" else 1)
 
-    if route == f"/threads/{IDLE_THREAD}" and sidebar_open:
+    if route == f"/sessions/{IDLE_THREAD}" and sidebar_open:
         section = page.locator(".agentplane-actions-sidebar")
         await expect(section.locator(".agentplane-actions-sidebar-toggle")).to_have_attribute("aria-expanded", "true")
         await expect(section.get_by_text("restart the test backup service")).to_be_visible()

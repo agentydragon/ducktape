@@ -19,13 +19,13 @@ from agentplane.testing.tls import CertificateAuthority, make_ca
 
 
 @dataclass(frozen=True)
-class SandboxSite:
+class EnvironmentSite:
     server: KubernetesApiServer
     namespace: str
 
 
 @dataclass(frozen=True)
-class ControllerSite(SandboxSite):
+class ControllerSite(EnvironmentSite):
     """A namespace of Environments, reconciled by the Sandbox Controller."""
 
     policy: PolicyController

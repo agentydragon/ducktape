@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -36,7 +36,7 @@ func checkResourceCaller(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) environmentResources(ctx context.Context, request *environmentpb.GetEnvironmentResourcesRequest) (*environmentpb.GetEnvironmentResourcesResponse, error) {
+func (s *Service) environmentResources(ctx context.Context, request *environmentpb.WatchEnvironmentResourcesRequest) (*environmentpb.WatchEnvironmentResourcesResponse, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
@@ -49,7 +49,7 @@ func (s *Service) environmentResources(ctx context.Context, request *environment
 		return nil, err
 	}
 	if s.hostResources == nil {
-		return &environmentpb.GetEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: notConfigured}, nil
+		return &environmentpb.WatchEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: notConfigured}, nil
 	}
 	results, err := s.hostResources.ReadBatch(ctx, []hostresources.Target{hostResourceTarget(target, snapshot.status)})
 	if err != nil || len(results) != 1 {
@@ -61,7 +61,7 @@ func (s *Service) environmentResources(ctx context.Context, request *environment
 	return s.finishEnvironmentResources(ctx, target, snapshot, results[0])
 }
 
-func (s *Service) environmentResourceSummaries(ctx context.Context, request *environmentpb.BatchGetEnvironmentResourceSummariesRequest) (*environmentpb.BatchGetEnvironmentResourceSummariesResponse, error) {
+func (s *Service) environmentResourceSummaries(ctx context.Context, request *environmentpb.WatchEnvironmentResourceSummariesRequest) (*environmentpb.WatchEnvironmentResourceSummariesResponse, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
@@ -117,7 +117,7 @@ func (s *Service) environmentResourceSummaries(ctx context.Context, request *env
 		}
 	}
 
-	response := &environmentpb.BatchGetEnvironmentResourceSummariesResponse{}
+	response := &environmentpb.WatchEnvironmentResourceSummariesResponse{}
 	for i, uid := range uids {
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
@@ -157,7 +157,7 @@ func (s *Service) environmentResourceSummaries(ctx context.Context, request *env
 }
 
 type resourceSnapshot struct {
-	status sandboxapi.SandboxStatus
+	status environmentapi.EnvironmentStatus
 }
 
 func (s *Service) prepareResourceSnapshot(ctx context.Context, target *identitypb.EnvironmentTarget) (resourceSnapshot, error) {
@@ -168,7 +168,7 @@ func (s *Service) prepareResourceSnapshot(ctx context.Context, target *identityp
 	return resourceSnapshot{status: view.Resource.Status}, nil
 }
 
-func hostResourceTarget(target *identitypb.EnvironmentTarget, observed sandboxapi.SandboxStatus) hostresources.Target {
+func hostResourceTarget(target *identitypb.EnvironmentTarget, observed environmentapi.EnvironmentStatus) hostresources.Target {
 	hostTarget := hostresources.Target{EnvironmentUID: target.GetUid(), Namespace: target.GetNamespace()}
 	if incarnation := observed.Incarnation; incarnation != nil {
 		hostTarget.Incarnation = &hostresources.Incarnation{Name: incarnation.Name, UID: incarnation.UID}
@@ -184,13 +184,13 @@ func hostResourceTarget(target *identitypb.EnvironmentTarget, observed sandboxap
 	return hostTarget
 }
 
-func (s *Service) finishEnvironmentResources(ctx context.Context, target *identitypb.EnvironmentTarget, snapshot resourceSnapshot, host hostresources.Result) (*environmentpb.GetEnvironmentResourcesResponse, error) {
-	result := &environmentpb.GetEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: unavailableResources}
+func (s *Service) finishEnvironmentResources(ctx context.Context, target *identitypb.EnvironmentTarget, snapshot resourceSnapshot, host hostresources.Result) (*environmentpb.WatchEnvironmentResourcesResponse, error) {
+	result := &environmentpb.WatchEnvironmentResourcesResponse{EnvironmentUid: target.GetUid(), Status: unavailableResources}
 	result.Readings = append(result.Readings, host.Readings...)
 	observed := snapshot.status
 	credential := observed.RunnerCredential
-	if host.WorkloadRunning && observed.OperatingMode == sandboxapi.OperatingModeRunning &&
-		(host.Firecracker || (credential != nil && credential.Kind == sandboxapi.RunnerCredentialKindVM)) {
+	if host.WorkloadRunning && observed.OperatingMode == environmentapi.OperatingModeRunning &&
+		credential != nil && credential.Kind == environmentapi.RunnerCredentialKindVM {
 		result.Readings = append(result.Readings, s.guestReadings(target, observed.Incarnation.UID)...)
 	}
 	for _, reading := range result.Readings {
@@ -251,10 +251,10 @@ func watchResources[Request, Response any](request *Request, stream grpc.ServerS
 	}
 }
 
-func (s *Service) WatchEnvironmentResources(request *environmentpb.GetEnvironmentResourcesRequest, stream grpc.ServerStreamingServer[environmentpb.GetEnvironmentResourcesResponse]) error {
+func (s *Service) WatchEnvironmentResources(request *environmentpb.WatchEnvironmentResourcesRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResourcesResponse]) error {
 	return watchResources(request, stream, s.environmentResources)
 }
 
-func (s *Service) WatchEnvironmentResourceSummaries(request *environmentpb.BatchGetEnvironmentResourceSummariesRequest, stream grpc.ServerStreamingServer[environmentpb.BatchGetEnvironmentResourceSummariesResponse]) error {
+func (s *Service) WatchEnvironmentResourceSummaries(request *environmentpb.WatchEnvironmentResourceSummariesRequest, stream grpc.ServerStreamingServer[environmentpb.WatchEnvironmentResourceSummariesResponse]) error {
 	return watchResources(request, stream, s.environmentResourceSummaries)
 }

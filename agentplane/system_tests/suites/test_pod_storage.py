@@ -9,8 +9,8 @@ import pytest_bazel
 from agentplane.system_tests.deployment.stack import Stack
 from agentplane.system_tests.driver.case_batch import Case, CaseBatch, selected_items
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import POD_TEMPLATE
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.session_deletion import deployed_session_command_cannot_cross_deletion
 from agentplane.system_tests.scenarios.storage import (

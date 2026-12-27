@@ -42,12 +42,6 @@ pool with its own ext4 data mount. The manual `test_vm_kvm` starts a fresh contr
 can reuse the worker's image store. Manual and live tags determine target selection, and
 real-model tests require `OPENAI_API_KEY`.
 
-The required Firecracker suite retains K3s and PKI on a private ext4 disk in its Docker runner.
-It removes its per-action KVM device-plugin namespace before certifying the baseline clean.
-Its [cold-start acceptance target](../firecracker/README.md) runs both scenarios from scratch
-nightly and on demand, then discards the owned runner. The
-[manual lifetime benchmarks](../x/firecracker/README.md) use the same lifecycle support.
-
 Retention requires `AGENTPLANE_K3S_EXECUTOR_PERSISTENCE=1`, injected by BuildBuddy's
 `test.env-overrides` exec property, rather than the test's ordinary environment. Without that
 executor permission, the stack starts fresh infrastructure and stops k3s during teardown, including
@@ -194,8 +188,8 @@ The fixture selects that runtime explicitly; staging selects its own independent
 The `probe_manifests`, `real_model_manifests` and `history_manifests`
 recipes add the standalone MCP edge because the app's Connection Service endpoint targets it. The edge's
 PostgreSQL database, embedded Goose migrations, caller-token RBAC and startup/readiness probes use
-the shared construct. The Pod and deletion (`pod_manifests`), VM and
-Firecracker recipes omit the edge because their scenarios do not exercise external Connections; the
+the shared construct. The Pod, deletion (`pod_manifests`) and VM
+recipes omit the edge because their scenarios do not exercise external Connections; the
 app retains its unused Connection routes and reports the service unavailable. The native Pod
 (`pod_native_manifests`) and recovery (`recovery_manifests`) recipes deploy neither the app nor the edge.
 One PostgreSQL 18 Deployment uses the pinned published CNPG minimal image and an emptyDir data
@@ -252,13 +246,12 @@ their Sandboxes use the runner disk and test guest images. Image volumes need co
 SPIFFE over TLS is the only Sandbox egress authentication after the service cutover. The auth
 selector is removed; environment kind does not select an auth mode. This is the exercised matrix:
 
-| Fixture                   | Environment   | Egress authentication |
-| ------------------------- | ------------- | --------------------- |
-| `local-model`             | Pod           | SPIFFE over TLS       |
-| `local-model-vm`          | QEMU/KubeVirt | SPIFFE over TLS       |
-| `local-model-firecracker` | Firecracker   | SPIFFE over TLS       |
-| `public-litellm`          | Pod           | SPIFFE over TLS       |
-| MCP fixtures              | Pod           | SPIFFE over TLS       |
+| Fixture          | Environment   | Egress authentication |
+| ---------------- | ------------- | --------------------- |
+| `local-model`    | Pod           | SPIFFE over TLS       |
+| `local-model-vm` | QEMU/KubeVirt | SPIFFE over TLS       |
+| `public-litellm` | Pod           | SPIFFE over TLS       |
+| MCP fixtures     | Pod           | SPIFFE over TLS       |
 
 ## RBE executor constraints
 
@@ -291,7 +284,7 @@ The required `test_vm` creates Claude and Codex sessions through the native Envi
 Dispatcher and History services. It shares `vm_native_manifests.json` with the manual TCG
 comparison. The manual storage and OOM suites use `vm_manifests.json` for their App calls.
 Both fixtures install production's KubeVirt release and Kyverno's admission controller through
-[`sandboxes.py`](../vm/sandboxes.py). The required suite
+[`environments.py`](../vm/environments.py). The required suite
 uses nested KVM on the hosted workers. The manual `test_vm_tcg` comparison and managed diagnostics
 use QEMU software emulation. Kyverno adds the egress relay to each launcher Pod as in
 production. The fixture applies once KubeVirt's VirtualMachine API is served: the Sandbox Controller

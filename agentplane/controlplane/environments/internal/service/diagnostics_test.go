@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -26,10 +26,10 @@ type diagnosticRuntime struct {
 	t      *testing.T
 	target *identitypb.EnvironmentTarget
 	calls  int
-	read   func() (*sessionpb.EnvironmentRuntimeStatus, error)
+	read   func() (*sessionpb.GetStatusResponse, error)
 }
 
-func (r *diagnosticRuntime) RuntimeStatus(_ context.Context, target *identitypb.EnvironmentTarget, incarnation string) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (r *diagnosticRuntime) RuntimeStatus(_ context.Context, target *identitypb.EnvironmentTarget, incarnation string) (*sessionpb.GetStatusResponse, error) {
 	r.t.Helper()
 	r.calls++
 	if !proto.Equal(target, r.target) || incarnation != "pod-uid" {
@@ -39,13 +39,13 @@ func (r *diagnosticRuntime) RuntimeStatus(_ context.Context, target *identitypb.
 }
 
 func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "pod", UID: "pod-uid"}
-	objects := readerWithObjects(t, sandbox)
-	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
-	snapshot := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
-	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
-	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), RuntimeDiagnostics: runtime})
+	environment := environmentObject(environmentUID)
+	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "pod", UID: "pod-uid"}
+	objects := readerWithEnvironments(t, environment)
+	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: environmentUID}
+	snapshot := &sessionpb.GetStatusResponse{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
+	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.GetStatusResponse, error) { return snapshot, nil }}
+	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled(), RuntimeDiagnostics: runtime})
 	// Even granting every other role to Notifications cannot grant diagnostics.
 	methods, err := Callers{Readers: []string{peertls.GitHubObserverURI}, Managers: []string{peertls.GitHubObserverURI}}.Methods(nil)
 	if err != nil {
@@ -55,7 +55,8 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	rpcClient := environmentpb.NewEnvironmentServiceClient(connection)
 	request := &environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: target.GetUid()}
 	start := time.Now()
-	got, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), request)
+	gotResponse, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), request)
+	got := gotResponse.GetDiagnostics()
 	if err != nil || got.GetEnvironmentUid() != target.GetUid() || got.GetIncarnationUid() != "pod-uid" || !proto.Equal(got.GetStatus(), snapshot) || got.GetObservedAt().AsTime().Before(start) {
 		t.Fatalf("diagnostics = %v, %v", got, err)
 	}
@@ -78,16 +79,16 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	}
 	ctxWatch, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
 	defer cancel()
-	watch, err := rpcClient.WatchRuntimeDiagnostics(ctxWatch, request)
+	watch, err := rpcClient.WatchRuntimeDiagnostics(ctxWatch, &environmentpb.WatchRuntimeDiagnosticsRequest{EnvironmentUid: request.GetEnvironmentUid()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	first, err := watch.Recv()
-	if err != nil || first.GetStatus().GetEnvironmentRuntimeBootId() != "boot-id" {
+	if err != nil || first.GetDiagnostics().GetStatus().GetEnvironmentRuntimeBootId() != "boot-id" {
 		t.Fatalf("initial diagnostics: %v %v", first, err)
 	}
 	second, err := watch.Recv()
-	if err != nil || !second.GetObservedAt().AsTime().After(first.GetObservedAt().AsTime()) {
+	if err != nil || !second.GetDiagnostics().GetObservedAt().AsTime().After(first.GetDiagnostics().GetObservedAt().AsTime()) {
 		t.Fatalf("second observation: %v %v", second, err)
 	}
 	cancel()
@@ -96,21 +97,21 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 		code   codes.Code
 	}{
 		{nil, codes.InvalidArgument},
-		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName}, codes.InvalidArgument},
-		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: "00000000-0000-4000-8000-000000000099"}, codes.NotFound},
+		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName}, codes.InvalidArgument},
+		{&identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environmentName, Uid: "00000000-0000-4000-8000-000000000099"}, codes.NotFound},
 	} {
 		if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: test.target.GetUid()}); status.Code(err) != test.code {
 			t.Fatalf("target %v = %v", test.target, err)
 		}
 	}
-	runtime.read = func() (*sessionpb.EnvironmentRuntimeStatus, error) {
+	runtime.read = func() (*sessionpb.GetStatusResponse, error) {
 		return nil, status.Error(codes.Unavailable, "offline")
 	}
 	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), request); status.Code(err) != codes.Unavailable {
 		t.Fatalf("offline Runtime = %v", err)
 	}
-	runtime.read = func() (*sessionpb.EnvironmentRuntimeStatus, error) {
-		current := objects.sandbox(t, sandbox.Name)
+	runtime.read = func() (*sessionpb.GetStatusResponse, error) {
+		current := objects.environment(t, environment.Name)
 		current.Status.Incarnation.UID = "replaced-pod"
 		objects.record(t, current)
 		return snapshot, nil
@@ -121,20 +122,20 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 }
 
 func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
-	sandbox := sandboxObject(sandboxUID)
-	sandbox.Spec.Running = false
-	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	objects := readerWithObjects(t, sandbox)
-	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
+	environment := environmentObject(environmentUID)
+	environment.Spec.Running = false
+	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
+	objects := readerWithEnvironments(t, environment)
+	rpc := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: environmentclaims.Disabled()})
 	methods, err := Callers{}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rpcClient := environmentpb.NewEnvironmentServiceClient(serveFixture(t, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, rpc) }))
-	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: sandboxUID}); status.Code(err) != codes.Unavailable {
+	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{EnvironmentUid: environmentUID}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("no Runtime = %v", err)
 	}
-	if objects.sandbox(t, sandbox.Name).Spec.Running {
+	if objects.environment(t, environment.Name).Spec.Running {
 		t.Fatal("diagnostics resumed the environment")
 	}
 }

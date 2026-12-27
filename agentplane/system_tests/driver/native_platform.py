@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import grpc
 
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient, EnvironmentRunner
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.client import HistoryServiceClient
@@ -35,15 +35,15 @@ RUNNER_READY_SECONDS = 120.0
 
 
 @dataclass(frozen=True)
-class NativeSandboxClients:
+class NativeEnvironmentClients:
     """Environment and Runner-control clients for native Sandbox ownership."""
 
     cluster: Cluster
     environment: EnvironmentServiceClient
-    control: SandboxControlClient
-    host_control: SandboxControlClient
+    control: EnvironmentControlClient
+    host_control: EnvironmentControlClient
 
-    def runner(self, target: identity_pb2.EnvironmentTarget) -> SandboxRunner:
+    def runner(self, target: identity_pb2.EnvironmentTarget) -> EnvironmentRunner:
         """Address this exact Sandbox through the Environments Service."""
         if not target.name or not target.uid:
             raise ValueError("runner status requires an Environment name and UID")
@@ -52,9 +52,9 @@ class NativeSandboxClients:
             owner=identity_pb2.ServiceAccount(namespace=namespace, name=target.name),
             target=identity_pb2.EnvironmentTarget(namespace=namespace, name=target.name, uid=target.uid),
         )
-        return SandboxRunner(self.control, destination, host_control=self.host_control)
+        return EnvironmentRunner(self.control, destination, host_control=self.host_control)
 
-    async def ready_runner(self, target: identity_pb2.EnvironmentTarget) -> SandboxRunner:
+    async def ready_runner(self, target: identity_pb2.EnvironmentTarget) -> EnvironmentRunner:
         """Wait for this exact Runner using only retry-safe status reads."""
         async with asyncio.timeout(RUNNER_READY_SECONDS):
             while True:
@@ -71,7 +71,7 @@ class NativeSandboxClients:
 
 
 @dataclass(frozen=True)
-class NativePlatformClients(NativeSandboxClients):
+class NativePlatformClients(NativeEnvironmentClients):
     """Native Sandbox, Dispatcher, and History clients."""
 
     dispatcher: SessionDispatcherClient
@@ -146,25 +146,25 @@ async def template_writer_client(cluster: Cluster) -> AsyncIterator[EnvironmentS
 
 
 @asynccontextmanager
-async def native_sandbox_clients(
+async def native_environment_clients(
     cluster: Cluster, credentials: grpc.ChannelCredentials | None = None
-) -> AsyncIterator[NativeSandboxClients]:
+) -> AsyncIterator[NativeEnvironmentClients]:
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
     target, server_name = await _environment_peer(cluster)
     async with EnvironmentServiceClient.connect(
         target, channel_credentials=credentials, server_name=server_name
     ) as environment:
-        yield NativeSandboxClients(
+        yield NativeEnvironmentClients(
             cluster=cluster,
             environment=environment,
-            control=SandboxControlClient(
+            control=EnvironmentControlClient(
                 control_target=target,
                 request_timeout_s=REQUEST_TIMEOUT_SECONDS,
                 channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
                 server_name=server_name,
             ),
-            host_control=SandboxControlClient(
+            host_control=EnvironmentControlClient(
                 control_target=await _service_target(cluster, "runtime-gateway", 8082),
                 request_timeout_s=REQUEST_TIMEOUT_SECONDS,
                 channel_credentials=await service_svid_credentials(cluster, "sessions-client-workload-tls"),
@@ -177,7 +177,7 @@ async def native_sandbox_clients(
 async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatformClients]:
     credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
     async with (
-        native_sandbox_clients(cluster, credentials) as sandbox,
+        native_environment_clients(cluster, credentials) as sandbox,
         native_dispatcher_client(cluster, credentials) as dispatcher,
         native_history_client(cluster, credentials) as history,
     ):
@@ -192,11 +192,11 @@ async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatf
 
 
 @asynccontextmanager
-async def sandbox_harness_host(cluster: Cluster) -> AsyncIterator[SandboxControlClient]:
+async def environment_harness_host(cluster: Cluster) -> AsyncIterator[EnvironmentControlClient]:
     """Open the session reader's authenticated HarnessHost route for exact Sandbox status."""
     credentials = await service_svid_credentials(cluster, "sessions-client-workload-tls")
     async with forward(cluster, "service/runtime-gateway", remote_port=8082) as target:
-        yield SandboxControlClient(
+        yield EnvironmentControlClient(
             control_target=target,
             request_timeout_s=REQUEST_TIMEOUT_SECONDS,
             channel_credentials=credentials,

@@ -9,12 +9,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resourcemetrics"
@@ -22,7 +23,6 @@ import (
 	environmentservice "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -118,7 +118,7 @@ type PolicyView struct {
 // records holds the Sandbox records and the templates, and must be listening.
 func New(
 	settings *environmentsconfig.EnvironmentService, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme,
-	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner,
+	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *environmentclaims.Owner,
 	inspector requester.Inspector, records *recordstore.Store, shared *PolicyView,
 ) (*Server, error) {
 	if identities == nil {
@@ -171,7 +171,7 @@ func New(
 		},
 		WakeServiceCallers:     settings.GetWakeServiceCallers(),
 		OperatorServiceCallers: settings.GetServiceOperators(),
-		Records:                recordstore.Records{Objects: objects, Store: records},
+		Records:                recordstore.Records{Store: records},
 	})
 	if err != nil {
 		return nil, err
@@ -334,7 +334,8 @@ type lifecycleAuthority struct {
 	records   *recordstore.Store
 }
 
-func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
+func (a *lifecycleAuthority) Check(ctx context.Context, request *environmentruntimepb.LifecycleAuthorityCheckRequest) (*environmentruntimepb.LifecycleAuthorityCheckResponse, error) {
+	f := request.GetFence()
 	if f.GetHolder() == "" || f.EnvironmentName == "" || f.ResourceVersion == "" || f.EnvironmentUid == "" || f.AssignmentGeneration == 0 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle fence")
 	}
@@ -344,26 +345,14 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 		return nil, rpcerror.Fail(ctx, codes.Unavailable, "cannot read lifecycle attempt", err)
 	}
 	route := sb.Status.RuntimeAssignment
-	if string(sb.UID) != f.EnvironmentUid || sb.ResourceVersion != f.ResourceVersion || route == nil ||
-		route.Admission != sandboxapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
+	if string(sb.UID) != f.EnvironmentUid || sb.Revision != f.ResourceVersion || route == nil ||
+		route.Admission != environmentapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
 		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
 	}
 	if route.IncarnationUID != f.IncarnationUid || route.AcceptedBootID != f.AcceptedBootId {
 		return nil, status.Error(codes.FailedPrecondition, "Runtime binding changed")
 	}
 	switch f.Operation {
-	case environmentruntimepb.LifecycleFence_OPERATION_PREPARE, environmentruntimepb.LifecycleFence_OPERATION_RESUME:
-		attempt := sb.Status.FirecrackerSuspension
-		if attempt == nil || f.SuspensionGeneration <= 0 || attempt.Generation != f.SuspensionGeneration {
-			return nil, status.Error(codes.FailedPrecondition, "checkpoint generation changed")
-		}
-		if f.Operation == environmentruntimepb.LifecycleFence_OPERATION_PREPARE {
-			if attempt.Phase != sandboxapi.FirecrackerSuspendPreparing || !f.IfIdleSince.IsValid() || !attempt.IdleSince.Time.Equal(f.IfIdleSince.AsTime()) {
-				return nil, status.Error(codes.FailedPrecondition, "checkpoint preparation changed")
-			}
-		} else if attempt.Phase != sandboxapi.FirecrackerSuspendResuming || f.IfIdleSince != nil {
-			return nil, status.Error(codes.FailedPrecondition, "checkpoint not resuming")
-		}
 	case environmentruntimepb.LifecycleFence_OPERATION_QUIESCE:
 		if attempt := sb.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != route.IncarnationUID {
 			return nil, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")

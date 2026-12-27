@@ -17,33 +17,24 @@ service EnvironmentRuntime {
   // No Gateway watch can change incarnation.
   rpc WatchState(WatchStateRequest) returns (stream WatchStateResponse);
   // Informational live snapshot; never starts a process or wakes a Sandbox.
-  rpc GetStatus(agentplane.proto.GetStatusRequest)
-      returns (agentplane.proto.EnvironmentRuntimeStatus);
+  rpc GetStatus(agentplane.proto.GetStatusRequest) returns (agentplane.proto.GetStatusResponse);
   // Sandbox teardown: durably refuse new Sessions and execution, let setup finish, stop harnesses,
   // and seal every journal at its final cursor. Unary: it returns once teardown is requested, without waiting
   // for it, with the current `QuiesceStage` (at least `DRAINING`); WatchState facts carry the same stage.
   // Idempotent: a repeat reports the current stage and restarts a failed attempt, so teardown repeats it
   // until `QUIESCED`.
   rpc Quiesce(agentplane.proto.QuiesceRequest) returns (agentplane.proto.QuiesceResponse);
-  // Atomically close admission only if the Runtime is still in the observed idle period.
-  // This preserves RAM and Sessions for a Firecracker checkpoint; it does not quiesce.
-  rpc PrepareSuspend(PrepareSuspendRequest) returns (PrepareSuspendResponse);
-  // Release the admission gate after a completed checkpoint and actual guest resume, or
-  // invalidate an attempt rejected before checkpoint. A newer generation supersedes old RPCs.
-  rpc ResumeAdmission(ResumeAdmissionRequest) returns (ResumeAdmissionResponse);
 }
 
 // Served only by the Runtime Gateway. The controller names the exact draining
 // assignment; the gateway forwards only the inner request to EnvironmentRuntime.
 service GatewayLifecycle {
   // Only after the controller has bound this boot over its own authenticated connection.
-  rpc Observe(ObserveBoundRuntimeRequest) returns (stream WatchStateResponse);
-  rpc PrepareSuspend(LifecycleFence) returns (GatewayLifecyclePrepareSuspendResponse);
-  rpc ResumeAdmission(LifecycleFence) returns (GatewayLifecycleResumeAdmissionResponse);
-  rpc Quiesce(GatewayLifecycleQuiesceRequest) returns (agentplane.proto.QuiesceResponse);
+  rpc Observe(GatewayLifecycleObserveRequest) returns (stream GatewayLifecycleObserveResponse);
+  rpc Quiesce(GatewayLifecycleQuiesceRequest) returns (GatewayLifecycleQuiesceResponse);
 }
 
-message ObserveBoundRuntimeRequest {
+message GatewayLifecycleObserveRequest {
   string environment_uid = 1;
   string incarnation_uid = 2;
   string boot_id = 3;
@@ -60,14 +51,23 @@ message GatewayLifecycleQuiesceRequest {
   LifecycleFence fence = 6;
 }
 
-message GatewayLifecyclePrepareSuspendResponse {}
+// The bound Runtime's WatchState frames, forwarded as received.
+message GatewayLifecycleObserveResponse {
+  WatchStateResponse state = 1;
+}
 
-message GatewayLifecycleResumeAdmissionResponse {}
+message GatewayLifecycleQuiesceResponse {
+  agentplane.proto.QuiesceResponse response = 1;
+}
 
 // Environments checks this proof against the current record and Kubernetes
 // election Lease on behalf of the gateway. Neither input is a credential.
 service LifecycleAuthority {
-  rpc Check(LifecycleFence) returns (LifecycleAuthorityCheckResponse);
+  rpc Check(LifecycleAuthorityCheckRequest) returns (LifecycleAuthorityCheckResponse);
+}
+
+message LifecycleAuthorityCheckRequest {
+  LifecycleFence fence = 1;
 }
 
 message LifecycleAuthorityCheckResponse {}
@@ -81,14 +81,14 @@ message LifecycleFence {
   enum Operation {
     OPERATION_UNSPECIFIED = 0;
     OPERATION_QUIESCE = 1;
-    OPERATION_PREPARE = 2;
-    OPERATION_RESUME = 3;
+    reserved 2, 3;
+    reserved "OPERATION_PREPARE", "OPERATION_RESUME", "PREPARE", "RESUME";
   }
   Operation operation = 6;
   string incarnation_uid = 7;
   string accepted_boot_id = 8;
-  int64 suspension_generation = 9;
-  google.protobuf.Timestamp if_idle_since = 10;
+  reserved 9, 10;
+  reserved "suspension_generation", "if_idle_since";
 }
 
 message WatchStateRequest {
@@ -126,16 +126,3 @@ message RuntimeFilesystem {
   optional int64 inodes_total = 4;
   optional int64 inodes_free = 5;
 }
-
-message PrepareSuspendRequest {
-  int64 generation = 1;  // positive, monotonically increasing per Sandbox incarnation
-  google.protobuf.Timestamp if_idle_since = 2;
-}
-
-message PrepareSuspendResponse {}
-
-message ResumeAdmissionRequest {
-  int64 generation = 1;
-}
-
-message ResumeAdmissionResponse {}

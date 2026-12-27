@@ -384,7 +384,8 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 		Executor:          &identitypb.EnvironmentTarget{Namespace: "test", Name: executor.Name, Uid: executor.UID},
 	}
 	retention := session_ingresspb.NewSamplerJournalRetentionClient(sampler)
-	initial, err := retention.GetProtection(ctx, req)
+	initialResponse, err := retention.GetProtection(ctx, &session_ingresspb.GetProtectionRequest{Binding: req})
+	initial := initialResponse.GetProtection()
 	if err != nil || initial.GetStoreId() == "" || initial.GetProtectedThrough() != 0 || initial.GetLastCursor() != 1 || initial.GetSealed() {
 		t.Fatalf("initial protection = %v, err=%v", initial, err)
 	}
@@ -412,7 +413,7 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 		if _, err := protect(wrong); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("protect %s: %v, want PermissionDenied", name, err)
 		}
-		if _, err := retention.GetProtection(ctx, wrong); status.Code(err) != codes.PermissionDenied {
+		if _, err := retention.GetProtection(ctx, &session_ingresspb.GetProtectionRequest{Binding: wrong}); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("status %s: %v, want PermissionDenied", name, err)
 		}
 	}

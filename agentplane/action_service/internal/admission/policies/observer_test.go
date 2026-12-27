@@ -15,14 +15,14 @@ type fakeObserver struct {
 	public bool
 }
 
-func (f fakeObserver) GetRepositoryVisibility(_ context.Context, r *readspb.Repository, _ ...grpc.CallOption) (*readspb.RepositoryVisibility, error) {
-	if r.Owner != "owner" || r.Name != "project" {
+func (f fakeObserver) GetRepositoryVisibility(_ context.Context, request *readspb.GetRepositoryVisibilityRequest, _ ...grpc.CallOption) (*readspb.GetRepositoryVisibilityResponse, error) {
+	if r := request.GetRepository(); r.GetOwner() != "owner" || r.GetName() != "project" {
 		return nil, errors.New("wrong repository")
 	}
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &readspb.RepositoryVisibility{Public: f.public}, nil
+	return &readspb.GetRepositoryVisibilityResponse{Public: f.public}, nil
 }
 
 func TestOnlyConfirmedVisibilityCanAutoApprove(t *testing.T) {

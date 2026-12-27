@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/hostresources"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -51,14 +51,14 @@ func (guestResourceStub) ResourceSample(*identitypb.EnvironmentTarget, string) (
 }
 
 func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) {
-	sandbox := sandboxObject(types.UID(sandboxUID))
-	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "worker", UID: "current-pod"}
-	sandbox.Status.RunnerCredential = &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindVM, PodUID: "current-pod"}
-	objects := readerWithObjects(t, sandbox, executionAccountObject(types.UID(sandboxUID)))
+	environment := environmentObject(types.UID(environmentUID))
+	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "worker", UID: "current-pod"}
+	environment.Status.RunnerCredential = &environmentapi.RunnerCredential{Kind: environmentapi.RunnerCredentialKindVM, PodUID: "current-pod"}
+	objects := readerWithEnvironments(t, environment)
 	policy := newPolicy(t)
 	host := &resourceReaderStub{}
 	service, err := New(discoveryNamespace, objects.objects, policy.View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), objects.options(Options{
-		Claims: sandboxclaims.Disabled(), HostResources: host, GuestResources: guestResourceStub{},
+		Claims: environmentclaims.Disabled(), HostResources: host, GuestResources: guestResourceStub{},
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	}))
 	ctx := serviceContext(t, peertls.AppURI)
-	detailStream, err := rpc.WatchEnvironmentResources(ctx, &environmentpb.GetEnvironmentResourcesRequest{EnvironmentUid: sandboxUID})
+	detailStream, err := rpc.WatchEnvironmentResources(ctx, &environmentpb.WatchEnvironmentResourcesRequest{EnvironmentUid: environmentUID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,8 +84,8 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 		t.Fatalf("host provider target = %+v", got)
 	}
 
-	batchStream, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.BatchGetEnvironmentResourceSummariesRequest{
-		EnvironmentUids: []string{sandboxUID, sandboxUID},
+	batchStream, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.WatchEnvironmentResourceSummariesRequest{
+		EnvironmentUids: []string{environmentUID, environmentUID},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 			t.Errorf("batch summary diverged from detailed readings: %+v", summary)
 		}
 	}
-	invalid, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.BatchGetEnvironmentResourceSummariesRequest{EnvironmentUids: []string{"invalid"}})
+	invalid, err := rpc.WatchEnvironmentResourceSummaries(ctx, &environmentpb.WatchEnvironmentResourceSummariesRequest{EnvironmentUids: []string{"invalid"}})
 	if err != nil {
 		t.Fatal(err)
 	}

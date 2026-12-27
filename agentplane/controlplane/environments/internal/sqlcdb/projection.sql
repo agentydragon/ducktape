@@ -55,15 +55,6 @@ INSERT INTO environment_runner_credential (
     $4
 );
 
--- name: ProjectFirecrackerSuspend :exec
-INSERT INTO environment_firecracker_suspend (
-    environment_uid, generation, idle_since,
-    step
-) VALUES (
-    $1, $2, $3,
-    $4
-);
-
 -- name: ProjectIdleBlocker :exec
 INSERT INTO environment_idle_blocker (
     environment_uid, reason, session_id

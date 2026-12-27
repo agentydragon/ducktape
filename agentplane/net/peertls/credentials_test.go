@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -559,7 +558,7 @@ func TestGRPCClientConnReconnectsAfterFileSVIDExpiryAndRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shortLeaf, err := x509.ParseCertificate(readCertificateDER(t, short.CertFile))
+	shortLeaf, err := x509.ParseCertificate(environmentruntimetransporttesting.ReadCertificateDER(t, short.CertFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -575,11 +574,10 @@ func TestGRPCClientConnReconnectsAfterWorkloadAPISVIDExpiryAndRotation(t *testin
 	short := ca.IssueWithValidity(t, runnerURI, now.Add(-time.Minute), now.Add(4*time.Second), x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)
 	rotated := ca.IssueWithUsage(t, runnerURI, x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)
 	gateway := ca.IssueWithUsage(t, peertls.RuntimeProxyURI, x509.ExtKeyUsageServerAuth)
-	rootDER := readCertificateDER(t, ca.RootFile)
-	workloadServer := newWorkloadAPITestServer(t, workloadX509SVID(t, short, runnerURI, rootDER), rootDER)
+	workloadServer := environmentruntimetransporttesting.NewWorkloadAPI(t, short, runnerURI)
 	opened, err := (peertls.Security{
 		Mode: peertls.MutualTLS,
-		TLS:  &peertls.Config{WorkloadAPISocket: workloadServer.endpoint},
+		TLS:  &peertls.Config{WorkloadAPISocket: workloadServer.Endpoint},
 	}).Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -593,13 +591,13 @@ func TestGRPCClientConnReconnectsAfterWorkloadAPISVIDExpiryAndRotation(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	shortLeaf, err := x509.ParseCertificate(readCertificateDER(t, short.CertFile))
+	shortLeaf, err := x509.ParseCertificate(environmentruntimetransporttesting.ReadCertificateDER(t, short.CertFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	rotatedDER := readCertificateDER(t, rotated.CertFile)
+	rotatedDER := environmentruntimetransporttesting.ReadCertificateDER(t, rotated.CertFile)
 	assertGRPCClientReconnectsAfterExpiry(t, clientCredentials, serverCredentials, shortLeaf.NotAfter, func() {
-		workloadServer.updates <- workloadX509SVID(t, rotated, runnerURI, rootDER)
+		workloadServer.Updates <- workloadServer.SVID(t, rotated, runnerURI)
 		eventually.Within(t, 5*time.Second, func() (bool, string) {
 			_, serverInfo, err := handshake(t, clientCredentials, serverCredentials)
 			if err != nil {
@@ -611,7 +609,7 @@ func TestGRPCClientConnReconnectsAfterWorkloadAPISVIDExpiryAndRotation(t *testin
 	if err := opened.Close(); err != nil {
 		t.Fatal(err)
 	}
-	workloadServer.waitForStreamsToClose(t)
+	workloadServer.WaitForStreamsToClose(t)
 }
 
 func assertGRPCClientReconnectsAfterExpiry(
@@ -819,22 +817,6 @@ func copyFile(t *testing.T, source, destination string) {
 		t.Fatal(err)
 	}
 	replaceFile(t, destination, contents)
-}
-
-func readCertificateDER(t *testing.T, path string) []byte {
-	t.Helper()
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	block, _ := pem.Decode(contents)
-	if block == nil {
-		t.Fatalf("%s does not contain a PEM certificate", path)
-	}
-	if _, err := x509.ParseCertificate(block.Bytes); err != nil {
-		t.Fatal(err)
-	}
-	return block.Bytes
 }
 
 func workloadURI(t *testing.T, credentialID string) string {

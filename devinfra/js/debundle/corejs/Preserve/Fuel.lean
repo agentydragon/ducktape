@@ -89,10 +89,10 @@ theorem drainJobs_le (le : n ≤ m) {i j : Nat} (budget : i ≤ j) :
   induction i generalizing j with
   | zero =>
     intro s
-    by_cases empty : s.jobs = #[]
+    by_cases empty : s.jobs = .empty
     · rw [drainJobs_of_empty empty, drainJobs_of_empty empty]
       exact .inr rfl
-    · exact .inl (by simp [drainJobs, Array.isEmpty_iff, empty])
+    · exact .inl (by simp [drainJobs, JobQueue.isEmpty_iff, empty])
   | succ i ih =>
     cases j with
     | zero => omega
@@ -106,9 +106,9 @@ theorem drainJobs_le (le : n ≤ m) {i j : Nat} (budget : i ≤ j) :
 /-- A successful checkpoint has neither pending jobs nor unhandled host
 callback errors. This says nothing about promises with no runnable reaction. -/
 theorem drainJobs_clean {budget : Nat} {s t : State W}
-    (done : drainJobs n budget s = .ok () t) : t.jobs = #[] ∧ t.microtaskErrors = #[] := by
-  have finish {a : State W} (empty : a.jobs = #[]) (ok : finishCheckpoint a = .ok () t) :
-      t.jobs = #[] ∧ t.microtaskErrors = #[] := by
+    (done : drainJobs n budget s = .ok () t) : t.jobs = .empty ∧ t.microtaskErrors = #[] := by
+  have finish {a : State W} (empty : a.jobs = .empty) (ok : finishCheckpoint a = .ok () t) :
+      t.jobs = .empty ∧ t.microtaskErrors = #[] := by
     obtain ⟨clean, rfl⟩ := finishCheckpoint_ok_iff.mp ok
     exact ⟨empty, clean⟩
   induction budget generalizing s with
@@ -116,7 +116,7 @@ theorem drainJobs_clean {budget : Nat} {s t : State W}
     simp only [drainJobs] at done
     split at done
     · rename_i empty
-      exact finish (Array.isEmpty_iff.mp empty) done
+      exact finish (JobQueue.isEmpty_iff.mp empty) done
     · contradiction
   | succ budget ih =>
     rw [drainJobs, M.bind_apply] at done
@@ -132,12 +132,12 @@ theorem drainJobs_clean {budget : Nat} {s t : State W}
 
 /-- Finishing the drain consumes even jobs enqueued by earlier jobs. -/
 theorem drainJobs_empty {budget : Nat} {s t : State W}
-    (done : drainJobs n budget s = .ok () t) : t.jobs = #[] :=
+    (done : drainJobs n budget s = .ok () t) : t.jobs = .empty :=
   (drainJobs_clean done).1
 
 /-- A normal result reported by the production machine has no queued jobs. -/
 theorem normal_empty {p : Program} {d : Display} {t : State W}
-    (done : runProgram W d n p = .ok () t) : t.jobs = #[] := by
+    (done : runProgram W d n p = .ok () t) : t.jobs = .empty := by
   simp only [runProgram, M.bind_apply] at done
   split at done
   · split at done

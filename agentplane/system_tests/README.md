@@ -7,16 +7,15 @@ in [the egress spec](../egress/SPEC.md).
 
 ## Where things live
 
-| Path                                    | Owns                                                 |
-| --------------------------------------- | ---------------------------------------------------- |
-| [`suites/`](suites/)                    | CI, manual and live test entrypoints                 |
-| [`scenarios/`](scenarios/)              | Behaviors and assertions against a deployment        |
-| [`driver/`](driver/)                    | Session, Sandbox, API, model and concurrency helpers |
-| [`deployment/`](deployment/README.md)   | Fixture charts, workloads and stack lifecycle        |
-| [`k3s/`](k3s/README.md)                 | Retained test node, bootstrap and networking         |
-| [`firecracker/`](firecracker/README.md) | Firecracker lifecycle adapter and KVM acceptance     |
-| [`vm/`](vm/README.md)                   | VM runtime, storage, guest image and evidence        |
-| [`debug/`](debug/README.md)             | Dated investigations and evidence, with `k3s/debug/` |
+| Path                                  | Owns                                                 |
+| ------------------------------------- | ---------------------------------------------------- |
+| [`suites/`](suites/)                  | CI, manual and live test entrypoints                 |
+| [`scenarios/`](scenarios/)            | Behaviors and assertions against a deployment        |
+| [`driver/`](driver/)                  | Session, Sandbox, API, model and concurrency helpers |
+| [`deployment/`](deployment/README.md) | Fixture charts, workloads and stack lifecycle        |
+| [`k3s/`](k3s/README.md)               | Retained test node, bootstrap and networking         |
+| [`vm/`](vm/README.md)                 | VM runtime, storage, guest image and evidence        |
+| [`debug/`](debug/README.md)           | Dated investigations and evidence, with `k3s/debug/` |
 
 Offline tests stay beside the helper they exercise. The deployment guide owns stack setup and
 artifacts; the VM guide owns guest details. The suite BUILD files and test modules are the source
@@ -73,10 +72,10 @@ Concurrent testcase durations can sum to more than the suite's wall time.
 
 The common [`conftest.py`](conftest.py) owns shared tracing, harness selection and scripted-model
 fixtures. App-backed tests explicitly load [`app_fixtures.py`](app_fixtures.py) for App clients,
-model discovery and warmup, per-scenario resources and App Sandbox ownership. The neutral [`sandbox.py`](driver/sandbox.py)
+model discovery and warmup, per-scenario resources and App Sandbox ownership. The neutral [`environment.py`](driver/environment.py)
 contains shared template constants and the descriptor callable type. App lifecycle behavior lives in
-[`app_sandbox.py`](driver/app_sandbox.py), with its focused tests in
-[`test_app_sandbox.py`](driver/test_app_sandbox.py) (`//agentplane/system_tests/driver:test_app_sandbox`).
+[`app_environment.py`](driver/app_environment.py), with its focused tests in
+[`test_app_environment.py`](driver/test_app_environment.py) (`//agentplane/system_tests/driver:test_app_environment`).
 
 The Pod batch has four sequential workers, each owning one lazily created Sandbox.
 For matched concurrency experiments, override the slot count with
@@ -224,7 +223,7 @@ submissions sharing a wake generation and graceful Pod replacement while a Runti
 
 Shared Session polling lives in [`dispatcher_operations.py`](driver/dispatcher_operations.py).
 Runner mount inspection, archives and cleanup evidence capture live in
-[`sandbox_diagnostics.py`](driver/sandbox_diagnostics.py).
+[`environment_diagnostics.py`](driver/environment_diagnostics.py).
 
 The [Dispatcher guide](../controlplane/session_dispatcher/dispatcher/README.md) owns the command delivery contract.
 
@@ -243,7 +242,7 @@ separate traces, which can be joined by `session.id`, `thread.id` or `sandbox.ui
 Use bounded identity and outcome attributes only: no credentials, headers, request bodies or model
 content. Common case/scenario/readiness and cleanup spans separate Sandbox suspend acceptance,
 effective suspension, delete acceptance and actual deletion
-([`app_sandbox.py`](driver/app_sandbox.py)). See the
+([`app_environment.py`](driver/app_environment.py)). See the
 [deployment guide](deployment/README.md) for export paths and the [VM guide](vm/README.md) for retained
 guest artifacts. VM journals live under `vm-artifacts/journals/<state-volume>/<machine-id>/`; inspect
 or verify them with `journalctl --directory=<machine-id-directory>` or
@@ -305,7 +304,7 @@ Keep test output with proxy and app decision evidence. The transcript explains w
 attempted; decision history is authoritative for what the proxy served. Teardown watches the live
 inventory until the created Sandbox's exact UID has effective `Suspended` mode before requesting
 deletion. It rejects a replacement UID and does not reconnect a dropped watch; a delete acknowledgment
-does not prove deletion completed ([`app_sandbox.py`](driver/app_sandbox.py)). After teardown, confirm no
+does not prove deletion completed ([`app_environment.py`](driver/app_environment.py)). After teardown, confirm no
 `systest-*` Sandboxes remain in the selected namespace (the command below uses the default). The
 Environments database holds the Sandbox records:
 
@@ -317,5 +316,3 @@ kubectl -n agentplane-staging exec svc/postgres-rw -c postgres -- psql -d enviro
 A killed test process cannot run fixture teardown. The fixture cleans up Sandboxes it created, but
 a name prefix alone is not safe for an automated sweep because a user could choose the same prefix.
 Add a suite-owned label or namespace before implementing that cleanup.
-
-The [Firecracker CI suite](firecracker/README.md) runs `//agentplane/system_tests/suites:test_firecracker` on the dedicated KVM worker. It verifies same-Pod RAM and native process continuity through suspend/resume with streamed Runtime credential renewal. Cilium enforcement is outside this bare-k3s fixture.

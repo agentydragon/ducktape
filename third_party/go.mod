@@ -146,15 +146,6 @@ require github.com/zitadel/oidc/v3 v3.53.2
 // Direct dependencies for agentplane/net/peertls (shared SPIFFE peer TLS across Agentplane services)
 require github.com/spiffe/go-spiffe/v2 v2.10.0
 
-// Native AF_VSOCK listener used by the Firecracker guest management service.
-require github.com/mdlayher/vsock v1.4.0
-
-// Firecracker host TAP and firewall configuration.
-require (
-	github.com/coreos/go-iptables v0.8.0
-	github.com/vishvananda/netlink v1.3.1
-)
-
 // Direct dependencies for agentplane/action_service/internal/shellpreview, which redraws an
 // Action's recorded shell command for the operator.
 require mvdan.cc/sh/v3 v3.14.1
@@ -213,7 +204,6 @@ require (
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect
 	github.com/tidwall/sjson v1.2.5 // indirect
-	github.com/vishvananda/netns v0.0.5 // indirect
 	github.com/xeipuuv/gojsonpointer v0.0.0-20190905194746-02993c407bfb // indirect
 	github.com/xeipuuv/gojsonreference v0.0.0-20180127040603-bd5ef7bd5415 // indirect
 	github.com/xeipuuv/gojsonschema v1.2.0 // indirect
@@ -348,7 +338,6 @@ require (
 	github.com/mailru/easyjson v0.9.0 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/mdlayher/socket v0.8.0 // indirect
 	github.com/mfridman/interpolate v0.2.0
 	github.com/openshift/custom-resource-status v1.1.2 // indirect
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2 // indirect

@@ -1,10 +1,10 @@
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 
 import {
-  type GetJournalStatsResponse,
-  type GetSystemStatusResponse,
   SystemComponentState,
   type SystemComponentStatus,
+  type WatchJournalStatsResponse,
+  type WatchSystemStatusResponse,
 } from "../../app/api/app_service_pb";
 import { appServiceClient } from "../transport/app_service_client";
 import { followConnect } from "../transport/connect";
@@ -13,7 +13,7 @@ import type { ValueWatchHandlers } from "../transport/watch_value";
 /** A component status whose state is known and whose check time is present. */
 export type CheckedComponentStatus = SystemComponentStatus & { checkedAt: Timestamp };
 
-export function checked(response: GetSystemStatusResponse): CheckedComponentStatus[] {
+export function checked(response: WatchSystemStatusResponse): CheckedComponentStatus[] {
   return response.components.map((component) => {
     if (component.state !== SystemComponentState.OK && component.state !== SystemComponentState.DOWN)
       throw new Error(`App status returned an unknown system component state (${component.state}).`);
@@ -31,7 +31,7 @@ export function followHealth(handlers: ValueWatchHandlers<CheckedComponentStatus
     idleTimeoutMs: 45000,
   });
 }
-export function followJournal(handlers: ValueWatchHandlers<GetJournalStatsResponse>): () => void {
+export function followJournal(handlers: ValueWatchHandlers<WatchJournalStatsResponse>): () => void {
   return followConnect((options) => appServiceClient.watchJournalStats({}, options), {
     ...handlers,
     onFrame: handlers.onValue,

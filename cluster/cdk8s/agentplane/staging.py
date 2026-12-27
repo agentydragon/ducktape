@@ -75,7 +75,6 @@ from cluster.cdk8s.agentplane import (
     command_sandbox,
     control_plane_workload,
     egress,
-    environment_firecracker,
     environment_vm,
     github_observer,
     history_service,
@@ -113,7 +112,6 @@ from cluster.cdk8s.agentplane.environment import (
     CentralSamplerProps,
     EgressProps,
     Environment,
-    FirecrackerImageSizes,
     GitHubAppProps,
     LlmIngressProps,
     McpEdgeProps,
@@ -315,9 +313,7 @@ _CONNECTION_SERVICE = mcp_edge.tls_service(STAGING_NAMESPACE)
 POD_TEMPLATE = "environment-tools"
 SSD_POD_TEMPLATE = "environment-tools-ssd"
 _RUNTIME_CATALOG = runtime_catalog(
-    STAGING_APP_MODELS,
-    templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME, environment_firecracker.NAME),
-    central_sampler_enabled=True,
+    STAGING_APP_MODELS, templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME), central_sampler_enabled=True
 )
 _ENVIRONMENT_TOOLS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/environment-tools"
 # The canonical BuildBuddy key, projected into the Environment Runtime workload containers for real `bbr` runs and
@@ -794,7 +790,6 @@ def environment() -> Environment:
         namespace=STAGING_NAMESPACE,
         sandbox_template=POD_TEMPLATE,
         ssd_sandbox_template=SSD_POD_TEMPLATE,
-        firecracker_template=environment_firecracker.NAME,
         runtime=_RUNTIME_CATALOG,
         action_federation=_ACTION_FEDERATION,
         connection_service_url=AnyHttpUrl(f"https://{_CONNECTION_SERVICE.authority}"),
@@ -1070,10 +1065,8 @@ def environment() -> Environment:
         ),
         vm_sandboxes=True,
         workspace_claim_size="50Gi",
-        firecracker_sandboxes=True,
-        firecracker_image_sizes=FirecrackerImageSizes(state_mib=2048, workspace_mib=8192, runtime_mib=1024),
         # The replicated class pins its copies and its diskless attachments to
-        # topology.kubernetes.io/zone=hil-ovh, which kept VM and Firecracker guests off wyrm2 and
+        # topology.kubernetes.io/zone=hil-ovh, which kept VM guests off wyrm2 and
         # optiplex. The single-copy local class admits them, so these Sandboxes stay on the node that
         # holds their disk instead of following it elsewhere.
         vm_storage_class=piraeus_storage.SSD_LOCAL,

@@ -310,7 +310,7 @@ receives its request. Archive readers capture History's `committed_cursor`, inde
 lagging folded Thread view. The History Service's fold-commit notices and the app's transactional
 `NOTIFY` wake Thread and inventory readers; both are hints, and durable reads remain authoritative.
 
-`/#/threads/{id}` combines app-owned Thread metadata from `AppService.GetThreadMetadata` with the
+`/#/sessions/{id}` combines app-owned Thread metadata from `AppService.GetThreadMetadata` with the
 result of `HistoryService.GetSessionSummary`, using generated protobuf
 TypeScript schemas, and loads the thread's tail independently of runner discovery. The
 browser lists the thread's newest turns, follows its Events from History and folds them into rows;

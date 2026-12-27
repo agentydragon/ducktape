@@ -35,8 +35,7 @@ from tenacity import (
 from agentplane.system_tests.driver.cluster import Cluster
 
 STORAGE_CLASS = "agentplane-test-loop-block"
-# Every system-test workspace claim. Small, so sparse images and their ext4 journals stay small, but
-# room for Firecracker's minimum 256 MiB workspace image.
+# Keep sparse images and their ext4 journals small in system tests.
 CLAIM_CAPACITY = "512Mi"
 _CLAIM_CAPACITY_BYTES = 512 * 1024**2
 

@@ -18,6 +18,10 @@ def regexpObject (data : RegExpData) : Obj :=
 /-- Validate the source and flags before allocating the instance. Store the
 observable source spelling, just as for a regular expression literal. -/
 def regexpConstructorData (args : List Val) : Except String RegExpData := do
+  let args : List Val := match args with
+    | [] => [.str ""]
+    | .undef :: rest => .str "" :: rest
+    | other => other
   let (input, flags) ← match args with
     | [.str input] | [.str input, .undef] => pure (input, "")
     | [.str input, .str rawFlags] => do
@@ -27,6 +31,8 @@ def regexpConstructorData (args : List Val) : Except String RegExpData := do
   let some source := input.toString? | throw "ill-formed RegExp source"
   let flags := if flags == "ug" then "gu" else flags
   unless ["", "g", "i", "u", "gu"].contains flags do throw "unsupported RegExp constructor flags"
+  -- EscapeRegExpPattern spells the empty pattern as a noncapturing group.
+  let source := if source.isEmpty then "(?:)" else source
   unless validConstructedSource source flags do throw "unsupported or invalid RegExp constructor pattern"
   return ⟨String.ofList (quoteDelimiters false source.toList), flags⟩
 

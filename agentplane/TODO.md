@@ -22,30 +22,6 @@
       whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
       [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
 
-- [ ] Decide the request/response convention for resource-returning standard methods: the AIPs
-      (Get/Create/Update return the resource, Delete returns `google.protobuf.Empty`) or buf's per-RPC
-      `<Rpc>Response`. It decides whether buf lint's `RPC_RESPONSE_STANDARD_NAME` and
-      `RPC_REQUEST_RESPONSE_UNIQUE` can be enabled. A wrapper changes the wire, so adopting buf's form
-      needs new methods per RPC. Affected RPCs:
-
-      - `AppService.{GetThreadMetadata,RenameThread}` → `ThreadMetadata`
-      - `EnvironmentService.{GetEnvironment,GetEnvironmentByName}` → `EnvironmentDescriptor`;
-        `{CreateVolume,GetVolume}` → `Volume`; `{DeleteEnvironment,DeleteVolume}` → `Empty`
-      - `SessionDispatcher.{Create,Get,Renew,Cancel}Subscription` → `MailboxSubscription`;
-        `ReportProviderStatus` takes Notification's `Subscription`
-      - `EnvironmentRuntime.GetStatus` → `EnvironmentRuntimeStatus`; `EnvironmentRuntime.Quiesce` and
-        `GatewayLifecycle.Quiesce` share `agentplane.proto.QuiesceResponse` (the gateway forwards it)
-      - `GatewayLifecycle.{PrepareSuspend,ResumeAdmission}` and `LifecycleAuthority.Check` share the
-        `LifecycleFence` request (3 `RPC_REQUEST_RESPONSE_UNIQUE`, 3 `RPC_REQUEST_STANDARD_NAME`). Wrapping
-        the fence changes the wire; per-RPC field-identical copies would duplicate the 10-field
-        authorization-path fence three times, with converters back for `forwardLifecycle` and `Check`
-      - `JournalStatsService.Measure` → `JournalStats` (embedded in `GetJournalStatsResponse`)
-      - `SessionJournalIngress.Push` → `Acknowledgement` (embedded in `GetHTTPBodyHandoffResponse`);
-        `SamplerJournalRetention.GetProtection` (`SamplerJournalBinding` → `SamplerJournalProtection`,
-        both embedded in the `ProtectPrefix` messages)
-      - `HistoryService.GetSessionSummary` → `SessionSummary`; `SamplerAdmin.RecoverSession` →
-        `SessionDescription`
-
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
@@ -79,10 +55,8 @@ protobuf results readable until we decide what agents should see on replay.
     (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History
     asks EnvironmentService when it records each event.
   - Decide one noun, Session or Thread, for the same object across the APIs.
-  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`,
-    `firecracker/config.proto`'s `sandbox_uid`) wait for protobuf settings adoption: settings
+  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`) wait for protobuf settings adoption: settings
     files are keyed by field name.
-  - Rename the `environments/sandboxapi` package last, once nothing uses the old names.
 
 - [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
       `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
@@ -166,7 +140,7 @@ protobuf results readable until we decide what agents should see on replay.
       (showing the upstream text is acceptable). Design TBD.
 
 - [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#sandbox-resource-readings) to
-      Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
+      custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
 - [ ] Low priority: explore retaining multiple [Firecracker checkpoints](firecracker/SPEC.md)
       per Environment. Keep one default resume point and make rollback to an older checkpoint

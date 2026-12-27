@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
@@ -30,13 +30,13 @@ func NewControlPlane(t *testing.T, namespace string, objects client.WithWatch, p
 	t.Helper()
 	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, Records: records.writes(objects), Identities: identities, WakeServiceCallers: wakeServiceCallers,
+		Namespace: namespace, Objects: objects, Records: records.writes(), Identities: identities, WakeServiceCallers: wakeServiceCallers,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
-		Claims:                  sandboxclaims.Disabled(),
+		Claims:                  environmentclaims.Disabled(),
 		Records:                 records.store,
 		ServiceReaders:          sets.New(peertls.SessionsURI),
 		WakeExecutors:           sets.New(peertls.SessionsURI),

@@ -100,11 +100,11 @@ from agentplane.system_tests.deployment import dex, fixture_database, launch_pre
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.deployment.rendered_fixture import (
     BrowserService,
+    EnvironmentRuntime,
     LocalModel,
     Models,
     OperatorTokenIssuer,
     PublicLiteLLM,
-    SandboxRuntime,
 )
 from agentplane.system_tests.driver.native_auth import (
     NATIVE_CLIENT_NAME,
@@ -124,13 +124,11 @@ from cluster.cdk8s.agentplane import (
     control_plane_workload,
     docs,
     egress,
-    environment_firecracker,
     environment_guest,
     environment_sandbox,
     environment_service,
     environment_vm,
     github_observer,
-    guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
@@ -152,7 +150,6 @@ from cluster.cdk8s.agentplane.environment import (
     CentralSamplerProps,
     EgressProps,
     Environment,
-    FirecrackerImageSizes,
     LlmIngressProps,
     McpEdgeProps,
     OrchestrationProps,
@@ -233,7 +230,7 @@ _ONE_REPLICA = ReplicaProfile(count=1, strategy=DeploymentStrategy.recreate(), m
 _EGRESS_CA = "systest-egress-ca"
 _LITELLM_KEY_SECRET = "litellm-key-cheap-experiments"
 _THREAD_PRESETS = {launch_preset.THREAD_PRESET: launch_preset.thread_preset(model=GPT6_LUNA_RESPONSES.id)}
-_SANDBOX_PRESETS = [launch_preset.sandbox_preset(template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY])]
+_ENVIRONMENT_PRESETS = [launch_preset.environment_preset(template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY])]
 
 
 def add_secret(
@@ -289,7 +286,7 @@ def app_props(
         models=catalog.config(),
         connection_service_url=str(AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}")),
         thread_presets=_THREAD_PRESETS,
-        sandbox_preset_list=_SANDBOX_PRESETS,
+        sandbox_preset_list=_ENVIRONMENT_PRESETS,
         new_sandbox_defaults=public_config_pb2.NewSandboxDefaults(wake_on_send=False),
         egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
@@ -401,7 +398,9 @@ def actions_props(
         },
         oauth_secret_items=oauth_secret_items,
         orchestration_v1=OrchestrationProps(
-            presets=app_settings.orchestration_presets(sandbox_presets=_SANDBOX_PRESETS, thread_presets=_THREAD_PRESETS)
+            presets=app_settings.orchestration_presets(
+                sandbox_presets=_ENVIRONMENT_PRESETS, thread_presets=_THREAD_PRESETS
+            )
         ),
         # A launcher drives the Session it opens in its launched Sandbox through these groups.
         sessions=ServiceActionGroupProps(),
@@ -415,7 +414,7 @@ def mcp_edge_props(*, operator_oidc: operator_config_pb2.OperatorOidc, oauth_sec
 
 def environment(
     *,
-    runtime: SandboxRuntime,
+    runtime: EnvironmentRuntime,
     routes: HarnessRoutes,
     app: AppProps | None,
     central_sampler: CentralSamplerProps | None,
@@ -447,15 +446,10 @@ def environment(
         app=app,
         actions=actions,
         mcp_edge=mcp_edge,
-        vm_sandboxes=runtime is SandboxRuntime.KUBEVIRT,
+        vm_sandboxes=runtime is EnvironmentRuntime.KUBEVIRT,
         # The loop-block provisioner accepts exactly this size; production sizes have no place here.
         workspace_claim_size=block_storage.CLAIM_CAPACITY,
-        firecracker_sandboxes=runtime is SandboxRuntime.FIRECRACKER,
-        # The launcher's floor; the image must fit the workspace claim above.
-        firecracker_image_sizes=FirecrackerImageSizes(state_mib=256, workspace_mib=256, runtime_mib=256)
-        if runtime is SandboxRuntime.FIRECRACKER
-        else None,
-        vm_resources=vm_configuration.RESOURCES if runtime is not SandboxRuntime.POD else None,
+        vm_resources=vm_configuration.RESOURCES if runtime is not EnvironmentRuntime.POD else None,
         vm_executor=env_config.Executor(
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",
@@ -463,7 +457,7 @@ def environment(
             placement="systemd",
             implementation="native",
         )
-        if runtime is not SandboxRuntime.POD
+        if runtime is not EnvironmentRuntime.POD
         else None,
         vm_console_autologin=True,
         # Idle-suspend scenarios wait out the idle duration they set.
@@ -640,7 +634,6 @@ def add_backend_services(
     models: Models,
     platform_callers: dict[ServiceAccountRef, Pods],
     include_history: bool,
-    include_github_observer: bool,
 ) -> Construct:
     # Control-plane `memory_request`s below are the measured peak working set (`memory/peaks.json`
     # in a suite's undeclared outputs) plus about half again, so the node keeps room for Sandboxes.
@@ -689,7 +682,7 @@ def add_backend_services(
     )
     observer_caller = (
         {ServiceAccountRef(namespace=NAMESPACE, name=github_observer.NAME): github_observer.service(NAMESPACE).pods}
-        if include_github_observer
+        if include_history
         else {}
     )
     orchestration_caller = actions.orchestration_callers(env)
@@ -740,7 +733,7 @@ def add_backend_services(
         database_url=Database.ACTIONS.url(chart, namespace=env.namespace),
         history=history_service.service(NAMESPACE),
         dispatcher=session_dispatcher.sessions_service(NAMESPACE),
-        connect_github_observer=include_github_observer,
+        connect_github_observer=include_history,
         environment_service_endpoint=(
             environment_service.peer(NAMESPACE) if actions.environment_service_required(env) else None
         ),
@@ -750,7 +743,7 @@ def add_backend_services(
         memory_request=Size.mebibytes(32),
         memory_limit=None,
     )
-    if include_github_observer:
+    if include_history:
         github_observer.GitHubObserver(
             chart,
             "github-observer",
@@ -927,11 +920,7 @@ def add_vm_templates(
     )
     state_storage_class = env.vm_storage_class or runner_template.storage_class
     config_data = environment_guest.guest_config_data(
-        env,
-        gateway=launcher_relay.GUEST_GATEWAY,
-        guest_contract=guest_contract.KUBEVIRT,
-        codex_readiness=_VM_CODEX_READINESS,
-        codex_config_values=_CODEX_CONFIG,
+        env, codex_readiness=_VM_CODEX_READINESS, codex_config_values=_CODEX_CONFIG
     )
     config = ConfigMap(
         scope,
@@ -984,23 +973,6 @@ def add_vm_templates(
         labels=labels,
         state_storage_class=state_storage_class,
         workspace_storage_class=block_storage.STORAGE_CLASS,
-    )
-
-
-def add_firecracker_template(
-    chart: Chart, env: Environment, runner_template: environment_sandbox.EnvironmentSandboxTemplate
-) -> None:
-    """Compose the opt-in Firecracker template beside its runner Pod template."""
-    environment_firecracker.EnvironmentFirecrackerTemplate(
-        chart,
-        "firecracker-template",
-        env,
-        labels=environment_sandbox.ENVIRONMENT_RUNTIME_LABELS,
-        storage_class=env.vm_storage_class or runner_template.storage_class,
-        runner_image=environment_vm.RUNNER_DISK_IMAGE,
-        image_pull_secret_names=(),
-        codex_readiness=_VM_CODEX_READINESS,
-        codex_config_values=_CODEX_CONFIG,
     )
 
 

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -8,14 +9,15 @@ import (
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -25,7 +27,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -48,21 +49,21 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 		{name: "explicit grant independent of automatic wake opt-in", grant: true, token: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sandbox := sandboxObject(sandboxUID)
-			sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-owner"}
-			sandbox.Spec.WakeGeneration = 3
-			sandbox.Spec.WakeOnSend = true
-			sandbox.Spec.ResumePolicy.AllowOwnServiceAccount = tc.allowOwn
+			environment := environmentObject(environmentUID)
+			environment.Spec.Identity = &environmentapi.IdentityRef{Name: "test-owner"}
+			environment.Spec.WakeGeneration = 3
+			environment.Spec.WakeOnSend = true
+			environment.Spec.ResumePolicy.AllowOwnServiceAccount = tc.allowOwn
 			idle := observedstate.SuspendedByIdle
-			sandbox.Status = sandboxapi.SandboxStatus{
-				OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped,
+			environment.Status = environmentapi.EnvironmentStatus{
+				OperatingMode: environmentapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped,
 				SuspendedBy: &idle, SuspendedAtWakeGeneration: proto.Int64(3),
 			}
-			objects := readerWithObjects(t, sandbox)
+			objects := readerWithEnvironments(t, environment)
 			policy := newPolicy(t)
 			identity := policy.CreateIdentityAndWait(t, "test-owner")
-			sandbox.Spec.Identity.UID = identity.UID
-			objects.record(t, sandbox)
+			environment.Spec.Identity.UID = identity.UID
+			objects.record(t, environment)
 			other := policy.CreateIdentityAndWait(t, "test-other")
 			rules := access.NewIndex()
 			caller := identity
@@ -96,7 +97,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, objects.options(Options{Claims: sandboxclaims.Disabled()}))
+			service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, objects.options(Options{Claims: environmentclaims.Disabled()}))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,7 +112,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 				environmentpb.RegisterEnvironmentServiceServer(server, service)
 			}, peertls.ActionsURI)
-			target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
+			target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: environment.Name, Uid: string(environment.UID)}
 			// Automatic wake has a separate policy: matching execution Identity plus opt-in.
 			// Explicit resume below continues to require its current environment grant.
 			wake, err := manager.AssessAutomaticWake(t.Context(), target, lifecycle.IdentityWakeCaller{
@@ -139,7 +140,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if status.Code(err) != tc.wantCode {
 				t.Fatalf("ResumeEnvironment = %v, %v; want %v", response, err, tc.wantCode)
 			}
-			current := objects.sandbox(t, sandbox.Name)
+			current := objects.environment(t, environment.Name)
 			wantGeneration := int64(3)
 			if tc.wantCode == codes.OK {
 				wantGeneration++
@@ -157,11 +158,11 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 // Managers create directly; only launchers may attach an Action launch origin. Both roles
 // must reach the handler over mTLS without acquiring one another's authority.
 func TestServiceManagerCreateAdmission(t *testing.T) {
-	objects := readerWithObjects(t)
+	objects := readerWithEnvironments(t)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "owner")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
-		Claims:          sandboxclaims.Disabled(),
+		Claims:          environmentclaims.Disabled(),
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	methods, err := Callers{
@@ -203,7 +204,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 			}
 			stored, readErr := objects.rows.Get(t.Context(), types.NamespacedName{Namespace: discoveryNamespace, Name: tc.name})
 			if tc.code != codes.OK {
-				if !apierrors.IsNotFound(readErr) {
+				if !errors.Is(readErr, recordstore.ErrNotFound) {
 					t.Fatalf("denied create wrote a Sandbox: %v", readErr)
 				}
 				return

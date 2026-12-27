@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -19,12 +19,20 @@ import (
 
 // RuntimeDiagnostics is the internal fenced read supplied by the replica-local Runtime transport.
 type RuntimeDiagnostics interface {
-	RuntimeStatus(context.Context, *identitypb.EnvironmentTarget, string) (*sessionpb.EnvironmentRuntimeStatus, error)
+	RuntimeStatus(context.Context, *identitypb.EnvironmentTarget, string) (*sessionpb.GetStatusResponse, error)
 }
 
 // GetRuntimeDiagnostics reads live process and lifecycle evidence without waking or
 // mutating the environment. The App checks operator authority at its browser boundary.
 func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmentpb.GetRuntimeDiagnosticsRequest) (*environmentpb.GetRuntimeDiagnosticsResponse, error) {
+	diagnostics, err := s.readRuntimeDiagnostics(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &environmentpb.GetRuntimeDiagnosticsResponse{Diagnostics: diagnostics}, nil
+}
+
+func (s *Service) readRuntimeDiagnostics(ctx context.Context, request environmentRequest) (*environmentpb.RuntimeDiagnostics, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return nil, err
@@ -56,39 +64,39 @@ func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmen
 	if after.Resource.Status.Incarnation == nil || after.Resource.Status.Incarnation.UID != incarnation {
 		return nil, status.Error(codes.Aborted, "environment incarnation changed")
 	}
-	return &environmentpb.GetRuntimeDiagnosticsResponse{
+	return &environmentpb.RuntimeDiagnostics{
 		EnvironmentUid: target.GetUid(), IncarnationUid: incarnation,
 		ObservedAt: timestamppb.New(time.Now().UTC()), Status: snapshot,
 	}, nil
 }
 
-func (s *Service) diagnosticEnvironment(ctx context.Context, target *sandboxreader.Identity) (sandboxreader.View, error) {
-	view, err := s.sandboxes.Get(ctx, target.GetName())
+func (s *Service) diagnosticEnvironment(ctx context.Context, target *environmentreader.Identity) (environmentreader.View, error) {
+	view, err := s.environments.Get(ctx, target.GetName())
 	if status.Code(err) == codes.NotFound || err == nil && view.Identity.Uid != target.GetUid() {
-		return sandboxreader.View{}, status.Error(codes.NotFound, "environment not found")
+		return environmentreader.View{}, status.Error(codes.NotFound, "environment not found")
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "Runtime diagnostics Sandbox read failed", "error", err)
-		return sandboxreader.View{}, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
+		return environmentreader.View{}, status.Error(codes.Unavailable, "Sandbox inventory is unavailable")
 	}
 	return view, nil
 }
 
 // WatchRuntimeDiagnostics samples the live process only while a reader is attached.
 // Wait after each send so a slow Runtime never builds up outstanding reads.
-func (s *Service) WatchRuntimeDiagnostics(request *environmentpb.GetRuntimeDiagnosticsRequest, stream grpc.ServerStreamingServer[environmentpb.GetRuntimeDiagnosticsResponse]) error {
+func (s *Service) WatchRuntimeDiagnostics(request *environmentpb.WatchRuntimeDiagnosticsRequest, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeDiagnosticsResponse]) error {
 	ctx := stream.Context()
 	for {
 		if err := auth.RevalidateStream(ctx); err != nil {
 			return err
 		}
 		read, cancel := context.WithTimeout(ctx, 10*time.Second)
-		snapshot, err := s.GetRuntimeDiagnostics(read, request)
+		diagnostics, err := s.readRuntimeDiagnostics(read, request)
 		cancel()
 		if err != nil {
 			return err
 		}
-		if err := sendEnvironmentWatch(ctx, stream.Send, snapshot); err != nil {
+		if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchRuntimeDiagnosticsResponse{Diagnostics: diagnostics}); err != nil {
 			return err
 		}
 		select {

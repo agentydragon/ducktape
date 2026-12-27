@@ -22,9 +22,9 @@ from agentplane.controlplane.environments.testing.environment_service_process im
     EnvironmentServiceProcess,
     run_environment_service,
 )
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher import config_pb2
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.env import config_pb2 as env_config_pb2  # `config_pb2` is the Session Dispatcher schema
@@ -62,14 +62,14 @@ from testing.sqlalchemy_engines import postgres_async_engine
 
 # gazelle:include_dep //agentplane/env/runtime/execution/testing:executor_companion
 # gazelle:include_dep //agentplane/history_service/testing:fixtures
-# gazelle:include_dep //agentplane/testing:sandbox_fixtures
+# gazelle:include_dep //agentplane/testing:environment_fixtures
 # gazelle:include_dep //agentplane/testing:codex_fixtures
 # gazelle:include_dep //agentplane/testing:kubernetes_apiserver_fixtures
 # gazelle:include_dep //testing:postgres_fixtures
 pytest_plugins = (
     "agentplane.env.runtime.execution.testing.executor_companion",
     "agentplane.history_service.testing.fixtures",
-    "agentplane.testing.sandbox_fixtures",
+    "agentplane.testing.environment_fixtures",
     "agentplane.testing.codex_fixtures",
     "agentplane.testing.kubernetes_apiserver_fixtures",
     "testing.postgres_fixtures",
@@ -153,7 +153,7 @@ class GatewayStack:
     history: GoHistoryService
     sampler: SamplerTestClient
     runner: RunningRunner
-    remote: SandboxControlClient
+    remote: EnvironmentControlClient
     store: Store
 
 
@@ -166,7 +166,7 @@ def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDele
 
 @pytest.fixture
 async def gateway_stack(
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     database_url: str,
     postgres_admin_url: str,
     api_server: KubernetesApiServer,
@@ -248,7 +248,7 @@ async def gateway_stack(
                     incarnation_uid=sandbox.pod_uid,
                 ) as running_runner,
             ):
-                remote = SandboxControlClient(
+                remote = EnvironmentControlClient(
                     control_target=environments.target,
                     host_target=environments.runtime_target,
                     request_timeout_s=10,

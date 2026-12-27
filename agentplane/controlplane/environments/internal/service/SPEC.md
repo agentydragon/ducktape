@@ -14,20 +14,17 @@ Every list, get, and watch descriptor groups its facts by purpose. `configuratio
 selected template and Session setup values, including workspace guidance, instructions, runtime
 choices, preset, wake/idle-suspend policy, desired running state, and the inbox tags
 mailbox sender grants match. `observed_state` contains canonical
-controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts, plus when
-deletion was requested.
+controller-reported readiness, conditions, operating mode, phase, incarnation and quiescence,
+runner kind, workspace claim and layout, suspension facts, and deletion request time. A suspension
+at wake generation zero has explicit presence. Credential material and internal routing state stay
+private to the controller.
 `actions` contains caller-specific resume availability and the eligibility, generation, and token
-used to request an explicit resume. `kubernetes_diagnostics` retains the raw Sandbox status and
+used to request an explicit resume. `kubernetes_diagnostics` retains the
 current-incarnation Pod projection, including the raw Pod status consumed by the frontend's
 conditions and container diagnostics. Raw Kubernetes status supplements `observed_state`; it does
 not replace its canonical fields.
 `identity_name` projects the Sandbox spec's selected Identity name, if any. It is a requested
 binding, not proof that a current or prior runtime used that Identity.
-
-A Firecracker Sandbox retains its launcher Pod and incarnation UID while RAM is checkpointed.
-`stopStage: Stopped` therefore projects `Suspended` even with an incarnation; `Suspending`
-applies only until that checkpoint is reported. The same Pod projection remains available for
-diagnostics while suspended.
 
 ## Caller and object authorization
 
@@ -40,10 +37,10 @@ diagnostics while suspended.
   covered by an explicit [`read` grant](../../lifecycle/policy.go). Self-read remains
   available during policy outages. Inventory confers no Dispatcher write, Runtime
   proxy or resume authority. [Grant tests](environment_grants_test.go)
-- A [bound Identity](../sandboxreader/reader.go) must still match its stored name and UID.
+- A [bound Identity](../environmentreader/reader.go) must still match its stored name and UID.
   Recreating the name cannot restore access through the old binding.
 - Exact configured service readers may read the entire namespace, including creation and deletion
-  before or after an execution account exists. This grant never crosses Identity delegation.
+  regardless of workload placement. This grant never crosses Identity delegation.
 - Resume independently checks the exact target and explicit authority through the lifecycle manager.
   An Identity needs a matching `environment` rule with `resume`; it cannot override an operator stop.
   Direct configured service operators keep requested-stop resume. Read permission alone does not
@@ -211,7 +208,7 @@ metadata do not emit a new snapshot. There is no readiness predicate or server-s
 Observation depends on the control plane, not on a connection to the environment Runtime;
 suspended targets remain observable. After authorizing the target,
 [WatchEnvironment](watch.go) subscribes to Sandbox record changes and
-watches Pods. Broad direct readers also watch execution ServiceAccounts.
+watches Pods.
 The service rechecks target UID and access after
 assembling a descriptor. An already admitted Identity stream never follows a replacement target or
 Identity. Credentials are reviewed before sends and periodically while idle; a valid credential
@@ -240,8 +237,7 @@ or transition history. The view spans Sandbox records and Kubernetes objects.
 It has no globally atomic snapshot.
 
 [Collection watches](collection.go) subscribe to record changes before listing
-Sandboxes. Reconnects require a fresh inventory. The service watches Pods and,
-for broad readers, execution accounts. It indexes current incarnation Pod names,
+Sandboxes. Reconnects require a fresh inventory. The service watches Pods and indexes current incarnation Pod names,
 including VM Pods. Unrelated Pod events do not reread the inventory.
 Visibility follows the same self, explicit read and service grants as list.
 A missing or stale Pod is never substituted for the
@@ -257,10 +253,10 @@ then sample again 30 seconds after each delivery. Each read rechecks authorizati
 
 - `target` is the Sandbox object's immutable identity; a runner Pod or VM incarnation UID is separate.
 - Diagnostic fields include creation time, preset, controller lifecycle phase, idle
-  suspension settings and blockers, raw Sandbox status, and the current Pod. Pod diagnostics are
+  suspension settings and blockers, controller conditions, and the current Pod. Pod diagnostics are
   present only when name, namespace, and UID match the controller-reported incarnation.
-- `execution_account` is resolved from the live controller-owned ServiceAccount only for broad
-  readers. Identity callers do not receive this component-owned fact.
+- `identity_name` and `identity_uid` describe the recorded Identity binding. The default Pod
+  ServiceAccount is shared and does not identify a Sandbox.
 - Readiness and operating state come from the current Sandbox status; `observed_at` records when the
   descriptor was assembled.
 - Explicit-resume eligibility checks a direct service's exact SVID and configured operator

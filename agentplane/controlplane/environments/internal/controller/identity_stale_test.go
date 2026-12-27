@@ -2,11 +2,12 @@ package sandboxcontroller
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -74,7 +75,7 @@ func TestARunningWorkloadUnderEachChangeOfItsIdentityView(t *testing.T) {
 			if current == nil || current.UID != pod.UID || !current.DeletionTimestamp.IsZero() {
 				t.Fatalf("Pod = %v, want the running incarnation %s kept", current, pod.UID)
 			}
-			if !registered(t, r, sandboxKey) {
+			if !registered(t, r, environmentKey) {
 				t.Fatal("the running incarnation's WorkloadCredential was revoked")
 			}
 			if subject := recordSubject(t, r); string(subject.UID) != defaultIdentityOf(t, r).UID {
@@ -126,10 +127,10 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 					if reason := runningReason(t, r); reason != want {
 						t.Errorf("Running reason = %s, want %s", reason, want)
 					}
-					if registered(t, r, sandboxKey) {
+					if registered(t, r, environmentKey) {
 						t.Error("a WorkloadCredential was requested for a start that is refused")
 					}
-					if stage := getSandbox(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
+					if stage := getEnvironment(t, r).Status.StopStage; stage != observedstate.StopStageStopped {
 						t.Errorf("stopStage = %q, want Stopped: nothing runs", stage)
 					}
 					if change.name == "same-name successor" {
@@ -150,7 +151,7 @@ func TestAStartUnderEachChangeOfTheIdentityView(t *testing.T) {
 
 // The whole point of a stale view gating only starts: suspending proceeds through the outage, then the
 // start that follows waits for the view, then recovers.
-func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *testing.T) {
+func TestAStaleViewStillSuspendsARunningEnvironmentAndOnlyRefusesTheNextStart(t *testing.T) {
 	t.Parallel()
 	r, c, view := newViewReconciler(t, true)
 	reconcileOnce(t, r)
@@ -179,7 +180,7 @@ func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *tes
 	}
 }
 
-func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
+func TestAStaleViewStillSuspendsAnIdleEnvironment(t *testing.T) {
 	t.Parallel()
 	r, c, now := idleRuntime(t, durationPtr(idleSuspendAfter))
 	view := newControllableView(t)
@@ -196,7 +197,7 @@ func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
 	if quiescer.calls != 1 {
 		t.Fatalf("quiesce calls = %d, want the idle Sandbox suspended through a stale view", quiescer.calls)
 	}
-	if suspended := getSandbox(t, r); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != observedstate.SuspendedByIdle {
+	if suspended := getEnvironment(t, r); suspended.Status.SuspendedBy == nil || *suspended.Status.SuspendedBy != observedstate.SuspendedByIdle {
 		t.Fatalf("suspendedBy = %v, want Idle", suspended.Status.SuspendedBy)
 	}
 	if getPod(t, c) == nil {
@@ -204,14 +205,14 @@ func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
 	}
 }
 
-func TestAStaleViewStillDeletesARunningSandbox(t *testing.T) {
+func TestAStaleViewStillDeletesARunningEnvironment(t *testing.T) {
 	t.Parallel()
 	r, c, view := newViewReconciler(t, true)
 	reconcileOnce(t, r)
 	connect(t, r, string(getPod(t, c).UID))
 	view.setStale(true)
 
-	deleteSandbox(t, r)
+	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
 		t.Fatal("deletion removed the Pod before the Sessions were sealed")
@@ -219,7 +220,7 @@ func TestAStaleViewStillDeletesARunningSandbox(t *testing.T) {
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), environmentKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present after its finalizer's work under a stale view: %v", err)
 	}
 }

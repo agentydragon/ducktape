@@ -43,9 +43,13 @@ service HistoryService {
   rpc ReadSessionObservations(ReadSessionObservationsRequest) returns (ReadSessionObservationsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
-  // Get one Session summary. NOT_FOUND can mean the Session is absent or outside your visibility.
+  // The agentplane CLI in running Sandboxes decodes the bare SessionSummary.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc GetSessionSummary(GetSessionSummaryRequest) returns (SessionSummary) {
-    option (agentplane.proto.action) = { effect: READ };
+    option (agentplane.proto.action) = {
+      effect: READ
+      description: "Get one Session summary. NOT_FOUND can mean the Session is absent or outside your visibility."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // The named Sessions' summaries, in no particular order; a Session with no history is left out.

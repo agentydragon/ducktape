@@ -7,10 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -18,9 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
 // watchServer serves each WatchIdentities call from the next session the test opens; closing a session breaks
@@ -151,30 +148,30 @@ func (v *controllableView) setStale(stale bool) {
 	v.waitUntil(func(s identitycache.Snapshot) bool { _, _, err := s.Lookup(""); return err == nil })
 }
 
-// testSandboxes reads the named Sandboxes from their rows.
-func testSandboxes(t *testing.T, names ...string) client.Reader {
+// testEnvironments reads the named Sandboxes from their rows.
+func testEnvironments(t *testing.T, names ...string) environmentLister {
 	t.Helper()
 	rows, _ := recordstoretesting.Listening(t)
 	for _, name := range names {
-		if err := rows.Create(t.Context(), &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}); err != nil {
+		if err := rows.Create(t.Context(), &environmentapi.Environment{Namespace: namespace, Name: name}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return recordstore.Reader{Store: rows}
+	return rows
 }
 
 // listCounter counts List calls, so a test can tell the source has begun a round.
 type listCounter struct {
-	client.Reader
+	environmentLister
 	mu    sync.Mutex
 	lists int
 }
 
-func (c *listCounter) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+func (c *listCounter) ListPage(ctx context.Context, namespace, after string, limit int64) ([]environmentapi.Environment, string, error) {
 	c.mu.Lock()
 	c.lists++
 	c.mu.Unlock()
-	return c.Reader.List(ctx, list, opts...)
+	return c.environmentLister.ListPage(ctx, namespace, after, limit)
 }
 
 func (c *listCounter) count() int {
@@ -185,62 +182,66 @@ func (c *listCounter) count() int {
 
 // failingLists fails as many Lists as failures holds, counting it down.
 type failingLists struct {
-	client.Reader
+	environmentLister
 	mu       *sync.Mutex
 	failures *int
 }
 
-func (r *failingLists) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+func (r *failingLists) ListPage(ctx context.Context, namespace, after string, limit int64) ([]environmentapi.Environment, string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if *r.failures > 0 {
 		*r.failures--
-		return errors.New("list unavailable")
+		return nil, "", errors.New("list unavailable")
 	}
-	return r.Reader.List(ctx, list, opts...)
+	return r.environmentLister.ListPage(ctx, namespace, after, limit)
 }
 
 // startIdentityChangeSource runs the source until the test ends and returns the Sandboxes it enqueues, after the
 // round the source runs on start.
-func startIdentityChangeSource(t *testing.T, view *controllableView, objects client.Reader) <-chan event.GenericEvent {
+func startIdentityChangeSource(t *testing.T, view *controllableView, objects environmentLister) <-chan reconcile.Request {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	changes := make(chan event.GenericEvent)
-	done := make(chan error)
+	changes := make(chan reconcile.Request)
+	done := make(chan struct{})
 	go func() {
-		done <- identityChangeSource{view: view.Cache, objects: objects, namespace: namespace, changes: changes}.Start(ctx)
+		defer close(done)
+		watchIdentities(ctx, view.Cache, objects, namespace, func(req reconcile.Request) {
+			select {
+			case changes <- req:
+			case <-ctx.Done():
+			}
+		})
 	}()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			t.Error(err)
-		}
-	})
-	var sandboxes sandboxapi.SandboxList
-	if err := objects.List(ctx, &sandboxes, client.InNamespace(namespace)); err != nil {
+	t.Cleanup(func() { cancel(); <-done })
+	environments, _, err := objects.ListPage(ctx, namespace, "", 0)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for range sandboxes.Items {
+	for range environments {
 		receive(t, changes)
 	}
 	return changes
 }
 
-func receive(t *testing.T, changes <-chan event.GenericEvent) string {
+func receive(t *testing.T, changes <-chan reconcile.Request) string {
 	t.Helper()
 	select {
 	case e := <-changes:
-		return e.Object.GetName()
+		if e.Namespace != namespace {
+			t.Fatalf("wrong namespace %q", e.Namespace)
+		}
+		return e.Name
 	case <-time.After(10 * time.Second):
 		t.Fatal("no Sandbox enqueued")
 		return ""
 	}
 }
 
-func TestIdentityChangeEnqueuesEverySandbox(t *testing.T) {
+func TestIdentityChangeEnqueuesEveryEnvironment(t *testing.T) {
 	t.Parallel()
 	view := newControllableView(t)
-	changes := startIdentityChangeSource(t, view, testSandboxes(t, "a", "b"))
+	changes := startIdentityChangeSource(t, view, testEnvironments(t, "a", "b"))
 	view.setIdentity("any", "uid")
 	got := map[string]bool{receive(t, changes): true, receive(t, changes): true}
 	if !got["a"] || !got["b"] {
@@ -252,7 +253,7 @@ func TestIdentityChangeEnqueuesEverySandbox(t *testing.T) {
 func TestIdentityChangeDuringEnqueueIsNotLost(t *testing.T) {
 	t.Parallel()
 	view := newControllableView(t)
-	objects := &listCounter{Reader: testSandboxes(t, "only")}
+	objects := &listCounter{environmentLister: testEnvironments(t, "only")}
 	changes := startIdentityChangeSource(t, view, objects)
 	before := objects.count()
 	view.setIdentity("first", "uid-1")
@@ -273,7 +274,7 @@ func TestIdentityChangeRetriesAFailedList(t *testing.T) {
 	view := newControllableView(t)
 	var mu sync.Mutex
 	failures := 0
-	objects := &failingLists{Reader: testSandboxes(t, "only"), mu: &mu, failures: &failures}
+	objects := &failingLists{environmentLister: testEnvironments(t, "only"), mu: &mu, failures: &failures}
 	changes := startIdentityChangeSource(t, view, objects)
 	mu.Lock()
 	failures = 1
@@ -290,7 +291,7 @@ func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 	t.Parallel()
 	view := newControllableViewWithGrace(t, 50*time.Millisecond)
 	view.setIdentity(defaultTestIdentity, "00000000-0000-4000-8000-00000000000a")
-	changes := startIdentityChangeSource(t, view, testSandboxes(t, "held"))
+	changes := startIdentityChangeSource(t, view, testEnvironments(t, "held"))
 
 	// The stream breaks; the view keeps answering through the grace, then turns stale on expiry.
 	view.setStale(true)
@@ -298,7 +299,7 @@ func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 		t.Fatalf("enqueued %q on the view turning stale, want held", got)
 	}
 	r := &Reconciler{Identities: view.Cache}
-	lookup, err := r.readIdentity(&sandboxapi.Sandbox{Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
+	lookup, err := r.readIdentity(&environmentapi.Environment{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +311,7 @@ func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 	if got := receive(t, changes); got != "held" {
 		t.Fatalf("enqueued %q on the view resyncing, want held", got)
 	}
-	lookup, err = r.readIdentity(&sandboxapi.Sandbox{Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
+	lookup, err = r.readIdentity(&environmentapi.Environment{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

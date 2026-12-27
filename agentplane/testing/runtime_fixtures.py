@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.failure_journal import FailureEvidence, pytest_runtest_makereport
@@ -23,9 +23,9 @@ async def runner(
     config: RunnerTestConfig,
     runner_gateway: Gateway,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: SandboxControlClient,
+    sandbox_control: EnvironmentControlClient,
     tmp_path: Path,
 ) -> AsyncIterator[RunningRunner]:
     """The production Go Runtime as `sandbox`'s, controlled through the Environments proxy; it still

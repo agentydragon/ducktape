@@ -56,10 +56,11 @@ func (s Snapshot) checkProtection(ctx context.Context, target string, tls *peert
 		return false, err
 	}
 	defer conn.Close()
-	p, err := ingresspb.NewSamplerJournalRetentionClient(conn).GetProtection(ctx, s.Pin.Binding)
+	response, err := ingresspb.NewSamplerJournalRetentionClient(conn).GetProtection(ctx, &ingresspb.GetProtectionRequest{Binding: s.Pin.Binding})
 	if err != nil {
 		return false, fmt.Errorf("verify reclaimed journal protection: %w", err)
 	}
+	p := response.GetProtection()
 	if p.GetStoreId() != s.Pin.StoreID || p.GetWriterServiceUri() != peertls.CentralSamplerURI || !proto.Equal(p.GetBinding(), s.Pin.Binding) ||
 		p.GetSealed() || p.GetProtectedThrough() < s.ReclaimedThrough || p.GetProtectedThrough() > p.GetLastCursor() {
 		return false, fmt.Errorf("History conflicts with reclaimed journal: last=%d protected=%d floor=%d", p.GetLastCursor(), p.GetProtectedThrough(), s.ReclaimedThrough)
@@ -269,7 +270,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 	return exportTurn{}, nil
 }
 
-func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], entries []*eventlogpb.EventEntry, limits *ingresspb.BatchLimits) error {
+func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.PushResponse], entries []*eventlogpb.EventEntry, limits *ingresspb.BatchLimits) error {
 	if limits.GetMaxEntries() == 0 || limits.GetMaxEntryBytes() == 0 {
 		return errors.New("History advertised empty batch limits")
 	}
@@ -302,7 +303,7 @@ func sendExportPage(call grpc.BidiStreamingClient[ingresspb.PushRequest, ingress
 	return nil
 }
 
-func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], after, through, journalCursor uint64) (uint64, error) {
+func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string, call grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.PushResponse], after, through, journalCursor uint64) (uint64, error) {
 	for after < through {
 		ack, err := call.Recv()
 		if err != nil {
@@ -316,7 +317,7 @@ func acknowledgeExportPage(ctx context.Context, outbox Outbox, sessionID string,
 	return after, nil
 }
 
-func announceSampler(ctx context.Context, history grpc.ClientConnInterface, session Snapshot) (grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.Acknowledgement], *ingresspb.Acknowledgement, error) {
+func announceSampler(ctx context.Context, history grpc.ClientConnInterface, session Snapshot) (grpc.BidiStreamingClient[ingresspb.PushRequest, ingresspb.PushResponse], *ingresspb.PushResponse, error) {
 	pushCtx, err := pushContext(ctx, session.Description.GetAttached())
 	if err != nil {
 		return nil, nil, err
@@ -338,7 +339,7 @@ func announceSampler(ctx context.Context, history grpc.ClientConnInterface, sess
 	return call, first, nil
 }
 
-func validateAcknowledgement(ctx context.Context, journal samplerJournal, sessionID string, ack *ingresspb.Acknowledgement, previous, journalCursor uint64) error {
+func validateAcknowledgement(ctx context.Context, journal samplerJournal, sessionID string, ack *ingresspb.PushResponse, previous, journalCursor uint64) error {
 	if ack.GetSealed() || ack.GetCursor() < previous {
 		return errors.New("History acknowledgement conflicts with sampler journal")
 	}

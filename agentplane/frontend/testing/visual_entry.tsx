@@ -89,7 +89,7 @@ import {
   RuntimeAdmission,
   VolumeSchema,
   ResourceStatus,
-  BatchGetEnvironmentResourceSummariesResponseSchema,
+  WatchEnvironmentResourceSummariesResponseSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
@@ -771,7 +771,7 @@ registerRoutes(
     const { environmentUids } = input;
     return rpcWatch(
       [
-        create(BatchGetEnvironmentResourceSummariesResponseSchema, {
+        create(WatchEnvironmentResourceSummariesResponseSchema, {
           items: environmentUids.map((uid) => {
             const sandbox = sandboxByUid(uid);
             if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
@@ -790,25 +790,27 @@ registerRoutes(
   rpcRoute(EnvironmentService.method.watchRuntimeDiagnostics, (input, signal) =>
     rpcWatch(
       [
-        runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
-          environmentRuntimeBootId: "visual-runner-boot-01",
-          lifecycle: acknowledgedQuiescingLifecycleFixture({
-            generation: 3n,
-            sessionId: "ready-session",
-            journalSealUid: "visual-incarnation-01",
-            journalSealCursor: 19n,
-            acknowledgementCursor: 18n,
+        {
+          diagnostics: runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
+            environmentRuntimeBootId: "visual-runner-boot-01",
+            lifecycle: acknowledgedQuiescingLifecycleFixture({
+              generation: 3n,
+              sessionId: "ready-session",
+              journalSealUid: "visual-incarnation-01",
+              journalSealCursor: 19n,
+              acknowledgementCursor: 18n,
+            }),
+            processes: [
+              {
+                processId: "visual-claude-process-01",
+                pid: 18001n,
+                harness: Harness.CLAUDE,
+                state: ProcessState.RUNNING,
+                assignedSessionIds: ["ready-session"],
+              },
+            ],
           }),
-          processes: [
-            {
-              processId: "visual-claude-process-01",
-              pid: 18001n,
-              harness: Harness.CLAUDE,
-              state: ProcessState.RUNNING,
-              assignedSessionIds: ["ready-session"],
-            },
-          ],
-        }),
+        },
       ],
       signal
     )
@@ -838,7 +840,9 @@ registerRoutes(
   }),
   rpcRoute(AppService.method.getThreadMetadata, (input) => {
     const thread = threadById(input.threadId);
-    return thread === undefined ? fail(Code.NotFound, "thread not found") : threadState.mapThread(thread).metadata;
+    return thread === undefined
+      ? fail(Code.NotFound, "thread not found")
+      : { metadata: threadState.mapThread(thread).metadata };
   }),
   rpcRoute(HistoryService.method.getSessionSummary, (input) => {
     const thread = threadById(input.sessionId);
@@ -904,7 +908,7 @@ registerRoutes(
       : [],
   })),
   rpcRoute(ThreadService.method.listThreads, () => ({
-    threads: [{ threadId: "demo", agent: { name: "public-coder" } }],
+    threads: [{ threadId: "demo", agent: { name: "public-coder", uid: "demo-coder" } }],
   })),
   rpcRoute(ThreadService.method.readThread, ({ threadId }) => ({
     thread: { threadId, agent: { name: "public-coder" } },
@@ -915,7 +919,7 @@ registerRoutes(
         position: 2n,
         revision: 1n,
         agent: { name: "public-coder" },
-        body: "The spike starts at the database restart. I’m checking the writers.",
+        body: "The spike starts at the **database restart**. I’m checking the writers.",
       },
       { messageId: "first", position: 1n, revision: 2n, body: "Compare the last **two days** of WAL growth." },
     ],

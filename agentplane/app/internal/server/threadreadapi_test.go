@@ -214,7 +214,7 @@ func TestThreadRenameWithoutHistorySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	metadata, err := handler.GetThreadMetadata(t.Context(), &apppb.GetThreadMetadataRequest{ThreadId: id.String()})
-	if err != nil || metadata.GetName() != "test-renamed" {
+	if err != nil || metadata.GetMetadata().GetName() != "test-renamed" {
 		t.Fatalf("metadata %v, %v", metadata, err)
 	}
 }
@@ -252,8 +252,8 @@ func TestThreadMutationConnect(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("rename: %d %s", response.Code, response.Body.String())
 	}
-	var metadata apppb.ThreadMetadata
-	if err := proto.Unmarshal(response.Body.Bytes(), &metadata); err != nil || metadata.GetThreadId() != id.String() || metadata.GetName() != "title" {
+	var renamed apppb.RenameThreadResponse
+	if err := proto.Unmarshal(response.Body.Bytes(), &renamed); err != nil || renamed.GetMetadata().GetThreadId() != id.String() || renamed.GetMetadata().GetName() != "title" {
 		t.Fatalf("renamed metadata = %s: %v", response.Body.String(), err)
 	}
 	response = call(nil, true)

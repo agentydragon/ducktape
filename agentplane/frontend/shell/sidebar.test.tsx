@@ -290,7 +290,7 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
     },
   });
   const sandboxes = { "test-sandbox": sandbox("test-sandbox") };
-  const { stream, sandboxStream } = await render([running], sandboxes, { initialPath: "/threads/t-1" });
+  const { stream, sandboxStream } = await render([running], sandboxes, { initialPath: "/sessions/t-1" });
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
 
   const renamed = { ...running, metadata: { ...running.metadata, name: "Renamed in another replica" } };
@@ -298,8 +298,8 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   await pushThreadChange(stream);
   await pushSandboxChanges(sandboxStream, [
     sandbox("test-sandbox", {
-      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
-      kubernetesDiagnostics: { pod: undefined, recordStatus: {} },
+      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED, conditions: [] },
+      kubernetesDiagnostics: { pod: undefined },
     }),
     sandbox("test-threadless", { kubernetesDiagnostics: { pod: undefined } }),
   ]);
@@ -316,7 +316,7 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   await pushSandboxChanges(sandboxStream, [], [sandbox("test-sandbox"), sandbox("test-threadless")]);
   expect(container.querySelector('a[href="/sandboxes/test-sandbox"]')).toBeNull();
   await act(async () => row(renamed.metadata.name!).click());
-  expect(location()).toBe("/threads/t-1");
+  expect(location()).toBe("/sessions/t-1");
 });
 
 it("labels the last complete Sandbox inventory through partial and rejected replays", async () => {
@@ -424,7 +424,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
   await act(async () => vi.advanceTimersByTime(DEGRADED_AFTER_MS));
   expect(container.querySelector('[data-connection="degraded"]')?.getAttribute("aria-label")).toMatch(
-    /^Threads: reconnecting since 5 s ago \(.+\) · attempt 1 · \[unavailable\] test stream dropped$/
+    /^Sessions: reconnecting since 5 s ago \(.+\) · attempt 1 · \[unavailable\] test stream dropped$/
   );
   expect(container.textContent).toContain("Retained thread");
   expect(container.querySelectorAll(".agentplane-thread-status-indicator[data-status='idle']")).toHaveLength(1);
@@ -478,7 +478,7 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
   ).toBe("Environment down · Sandbox suspended");
 });
 
-it("opens retained Thread history even when its Sandbox is gone", async () => {
+it("opens retained Session history even when its Sandbox is gone", async () => {
   await render([sandboxThread("t-1", "Why did the migration hang", "old-debug-3f9c")], {});
 
   const label = [...container.querySelectorAll(".agentplane-thread-list-group-name")].find(
@@ -493,7 +493,7 @@ it("opens retained Thread history even when its Sandbox is gone", async () => {
   expect(readonlyRow).toBeDefined();
   expect(readonlyRow?.getAttribute("role")).toBe("button");
   await act(async () => (readonlyRow as HTMLElement).click());
-  expect(location()).toBe("/threads/t-1");
+  expect(location()).toBe("/sessions/t-1");
 });
 
 it.each([
@@ -579,7 +579,7 @@ it("links a Sandbox name to its details without changing Thread navigation", asy
   await render(
     [sandboxThread("t-1", "First thread", "demo-a1b2")],
     { "demo-a1b2": sandbox("demo-a1b2") },
-    { initialPath: "/threads/t-1" }
+    { initialPath: "/sessions/t-1" }
   );
   const link = container.querySelector('a[href="/sandboxes/demo-a1b2"]');
   if (!(link instanceof HTMLAnchorElement)) throw new Error("missing Sandbox details link");
@@ -589,7 +589,7 @@ it("links a Sandbox name to its details without changing Thread navigation", asy
   expect(location()).toBe("/sandboxes/demo-a1b2");
 
   await act(async () => row("First thread").click());
-  expect(location()).toBe("/threads/t-1");
+  expect(location()).toBe("/sessions/t-1");
 });
 
 it("highlights only the current Sandbox group on its details route", async () => {
@@ -617,37 +617,26 @@ it("opens the stable Thread route and highlights that Thread", async () => {
   await render(
     [sandboxThread("t-1", "First thread", "demo-a1b2"), sandboxThread("t-2", "Second thread", "demo-a1b2")],
     { "demo-a1b2": sandbox("demo-a1b2") },
-    { initialPath: "/threads/t-2" }
+    { initialPath: "/sessions/t-2" }
   );
 
   expect(row("Second thread").className).toContain("current");
   expect(row("First thread").className).not.toContain("current");
 
   await act(async () => row("First thread").click());
-  expect(location()).toBe("/threads/t-1");
+  expect(location()).toBe("/sessions/t-1");
 });
 
-it("ignores a late attachment lookup after selecting a different Session", async () => {
-  await render(
-    [sandboxThread("t-1", "First thread", "demo-a1b2"), sandboxThread("t-2", "Second thread", "demo-a1b2")],
-    { "demo-a1b2": sandbox("demo-a1b2") }
-  );
-  let finish!: (value: SubscriptionList) => void;
-  listSubscriptions.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
-  await act(async () => row("First thread").click());
-  expect(location()).toBe("/");
-  await act(async () => row("Second thread").click());
-  await act(async () => {
-    finish({
-      subscriptions: [{ source: { provider: { case: "threads", value: { threadId: "late" } } }, accepted: true }],
-    });
-  });
-  expect(location()).toBe("/threads/t-2");
+it("opens the Session inspector without looking up a Thread attachment", async () => {
+  await render([sandboxThread("t-1", "Review", "demo")], { demo: sandbox("demo") });
+  await act(async () => row("Review").click());
+  expect(location()).toBe("/sessions/t-1");
+  expect(listSubscriptions).not.toHaveBeenCalled();
 });
 
 async function openThreadFilters(): Promise<void> {
-  const filters = container.querySelector('button[aria-label="Thread filters"]');
-  if (!(filters instanceof HTMLButtonElement)) throw new Error("missing Thread filters button");
+  const filters = container.querySelector('button[aria-label="Session filters"]');
+  if (!(filters instanceof HTMLButtonElement)) throw new Error("missing Session filters button");
   await act(async () => filters.click());
 }
 
@@ -672,7 +661,7 @@ it("shows archived threads through the expanded filters and archives a thread fr
   );
 
   expect(container.textContent).not.toContain("Old spike");
-  const archivedSwitch = () => document.querySelector('input[aria-label="Show archived threads"]');
+  const archivedSwitch = () => document.querySelector('input[aria-label="Show archived sessions"]');
   expect(archivedSwitch()).toBeNull();
 
   await openThreadFilters();
@@ -699,14 +688,14 @@ it("grows the window a page at a time and narrows it to a search", async () => {
   await render(threads, { demo: sandbox("demo") });
   expect(container.textContent).not.toContain("Listed thread 50");
 
-  const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show more threads");
+  const more = [...container.querySelectorAll("button")].find((button) => button.textContent === "Show more sessions");
   if (!more) throw new Error("missing show-more button");
   await act(async () => more.click());
   expect(container.textContent).toContain("Listed thread 50");
-  expect(container.textContent).not.toContain("Show more threads");
+  expect(container.textContent).not.toContain("Show more sessions");
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const search = container.querySelector('input[aria-label="Search threads"]');
+  const search = container.querySelector('input[aria-label="Search sessions"]');
   if (!(search instanceof HTMLInputElement)) throw new Error("missing search box");
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "thread 50");
@@ -747,7 +736,7 @@ it("keeps the open Thread in the list while it is archived and the archive filte
       }),
     ],
     { "demo-a1b2": sandbox("demo-a1b2") },
-    { initialPath: "/threads/t-2" }
+    { initialPath: "/sessions/t-2" }
   );
 
   expect(row("Open archive").className).toContain("current");
@@ -1007,7 +996,7 @@ it("keeps the scroll recorder in the lower-left sidebar across a threadless rout
   await render([], {}, { initialPath: "/sandboxes", open: true });
   const footer = container.querySelector(".agentplane-sidebar-footer");
   const debug = footer?.querySelector<HTMLButtonElement>(
-    '.agentplane-sidebar-recorder button[aria-label="Thread view recorder"]'
+    '.agentplane-sidebar-recorder button[aria-label="Session view recorder"]'
   );
   expect(debug).toBeTruthy();
   expect(debug?.querySelector("svg.tabler-icon-bug")).toBeTruthy();
@@ -1022,11 +1011,11 @@ it("keeps the scroll recorder in the lower-left sidebar across a threadless rout
   await clickMenu("Start recording");
   expect(startRecording).toHaveBeenCalledOnce();
   await act(async () =>
-    footer?.querySelector<HTMLButtonElement>('button[aria-label="Thread view recorder (recording)"]')?.click()
+    footer?.querySelector<HTMLButtonElement>('button[aria-label="Session view recorder (recording)"]')?.click()
   );
   await clickMenu("Mark a jump");
   await act(async () =>
-    footer?.querySelector<HTMLButtonElement>('button[aria-label="Thread view recorder (recording)"]')?.click()
+    footer?.querySelector<HTMLButtonElement>('button[aria-label="Session view recorder (recording)"]')?.click()
   );
   await clickMenu("Stop and download recording");
   expect(stopRecording).toHaveBeenCalledOnce();

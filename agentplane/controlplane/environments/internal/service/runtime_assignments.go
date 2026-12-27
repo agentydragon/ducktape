@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
@@ -32,8 +32,8 @@ func checkRuntimeAssignmentCaller(ctx context.Context) error {
 	return nil
 }
 
-func runtimeAssignment(sandbox *sandboxapi.Sandbox) (*environmentpb.RuntimeAssignment, error) {
-	assignment := sandbox.Status.RuntimeAssignment
+func runtimeAssignment(environment *environmentapi.Environment) (*environmentpb.RuntimeAssignment, error) {
+	assignment := environment.Status.RuntimeAssignment
 	if assignment == nil {
 		return nil, nil
 	}
@@ -42,11 +42,11 @@ func runtimeAssignment(sandbox *sandboxapi.Sandbox) (*environmentpb.RuntimeAssig
 	}
 	port := assignment.Port
 	if port == 0 {
-		port = sandboxapi.EnvironmentRuntimeServicePort
+		port = environmentapi.EnvironmentRuntimeServicePort
 	}
 	return &environmentpb.RuntimeAssignment{
-		EnvironmentUid:  string(sandbox.UID),
-		EnvironmentName: sandbox.Name,
+		EnvironmentUid:  string(environment.UID),
+		EnvironmentName: environment.Name,
 		Generation:      uint64(assignment.Generation),
 		IncarnationUid:  assignment.IncarnationUID,
 		Host:            assignment.Host,
@@ -103,7 +103,7 @@ func (s *Service) WatchRuntimeAssignments(_ *environmentpb.WatchRuntimeAssignmen
 func (s *Service) readRuntimeAssignments(ctx context.Context) ([]*environmentpb.RuntimeAssignment, error) {
 	var items []*environmentpb.RuntimeAssignment
 	for after := ""; ; {
-		rows, next, err := s.records.List(ctx, s.namespace, after, runtimeAssignmentPage)
+		rows, next, err := s.records.ListPage(ctx, s.namespace, after, runtimeAssignmentPage)
 		if err != nil {
 			return nil, watchFailure(ctx, err)
 		}

@@ -6,7 +6,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/compute"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -15,7 +15,7 @@ import (
 )
 
 func TestReadDuringVMTeardown(t *testing.T) {
-	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "worker", UID: "current"}}
+	sb := &environmentapi.Environment{Namespace: "test", Name: "worker", UID: "current"}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Name: sb.Name, UID: "gone"}}
 	vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
 		Namespace: sb.Namespace, Name: sb.Name, UID: "instance",
@@ -45,14 +45,10 @@ func TestReadDuringVMTeardown(t *testing.T) {
 
 func TestCandidateRequiresLiveIncarnation(t *testing.T) {
 	a := compute.Assignment{EnvironmentUID: "env", Installation: "local"}
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{UID: "pod", Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.0.0.1"}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{UID: "pod", Labels: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.0.0.1"}}
 	w := Workload{Pod: pod}
 	if got := w.State(a); got.Candidate == nil || got.Workload.IncarnationUID != "pod" {
 		t.Fatal(got)
-	}
-	pod.Annotations = map[string]string{sandboxapi.FirecrackerRunningAnnotation: "false"}
-	if got := w.State(a); got.Candidate != nil || got.Phase != compute.RecoveryRequired {
-		t.Fatalf("checkpoint intent observation = %+v; want recovery required and no route", got)
 	}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{UID: "replacement"}}
 	w = Workload{VM: vm, VMI: &kubevirtv1.VirtualMachineInstance{}, Launcher: pod}
@@ -64,7 +60,7 @@ func TestCandidateRequiresLiveIncarnation(t *testing.T) {
 func TestVMCandidateUsesInstanceCredentialAndLauncherAddress(t *testing.T) {
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{UID: "vm"}}
 	vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
-		UID: "vmi", Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "guest"},
+		UID: "vmi", Labels: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: "guest"},
 		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(vm, kubevirtv1.GroupVersion.WithKind("VirtualMachine"))},
 	}}
 	launcher := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{

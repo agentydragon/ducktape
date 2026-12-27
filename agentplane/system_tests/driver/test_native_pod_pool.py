@@ -14,9 +14,9 @@ from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver import native_pod_pool
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
-from agentplane.system_tests.driver.native_platform import NativeSandboxClients
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -41,13 +41,13 @@ class _Pool:
 @pytest.fixture
 def pool(monkeypatch: pytest.MonkeyPatch) -> _Pool:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
-    platform = create_autospec(NativeSandboxClients, instance=True)
+    platform = create_autospec(NativeEnvironmentClients, instance=True)
     # Dataclass fields without defaults are instance attributes, absent from the class autospec.
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
-    pool = _Pool(native_pod_pool.shared_pod(cluster, cast(NativeSandboxClients, platform)))
+    pool = _Pool(native_pod_pool.shared_pod(cluster, cast(NativeEnvironmentClients, platform)))
 
     @asynccontextmanager
-    async def scope(_cluster: Cluster, _platform: NativeSandboxClients) -> AsyncIterator[Sandboxes]:
+    async def scope(_cluster: Cluster, _platform: NativeEnvironmentClients) -> AsyncIterator[Environments]:
         owned: list[str] = []
 
         async def create(name: str, *, template: str) -> environment_service_pb2.EnvironmentDescriptor:
@@ -87,7 +87,7 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> _Pool:
 
     platform.environment.get_environment.side_effect = observed
     platform.ready_runner.side_effect = ready_runner
-    monkeypatch.setattr(native_pod_pool, "native_sandbox_scope", scope)
+    monkeypatch.setattr(native_pod_pool, "native_environment_scope", scope)
     return pool
 
 

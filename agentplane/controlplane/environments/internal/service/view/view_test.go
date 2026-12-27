@@ -5,23 +5,23 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const namespace = "test-sandboxes"
 
-func testSandbox(name string, mode sandboxapi.OperatingMode) *sandboxapi.Sandbox {
-	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, UID: "sandbox-uid"},
-		Status:     sandboxapi.SandboxStatus{OperatingMode: mode},
+func testEnvironment(name string, mode environmentapi.OperatingMode) *environmentapi.Environment {
+	return &environmentapi.Environment{
+		Namespace: namespace, Name: name, UID: "sandbox-uid",
+		Status: environmentapi.EnvironmentStatus{OperatingMode: mode},
 	}
 }
 
-func TestSandboxPodViewIncludesEmptyStatus(t *testing.T) {
-	resource := testSandbox("empty", sandboxapi.OperatingModeRunning)
-	resource.Status.Incarnation = &sandboxapi.Incarnation{Name: "empty", UID: "pod-uid"}
+func TestEnvironmentPodViewIncludesEmptyStatus(t *testing.T) {
+	resource := testEnvironment("empty", environmentapi.OperatingModeRunning)
+	resource.Status.Incarnation = &environmentapi.Incarnation{Name: "empty", UID: "pod-uid"}
 	snapshot, err := View(resource, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "empty", Namespace: namespace, UID: "pod-uid"}})
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestSandboxPodViewIncludesEmptyStatus(t *testing.T) {
 }
 
 func TestViewProjectsOptionalIdentityName(t *testing.T) {
-	resource := testSandbox("worker", sandboxapi.OperatingModeRunning)
+	resource := testEnvironment("worker", environmentapi.OperatingModeRunning)
 	withoutIdentity, err := View(resource, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestViewProjectsOptionalIdentityName(t *testing.T) {
 		t.Fatalf("identity name without spec.identity = %q; want absent", withoutIdentity.GetIdentityName())
 	}
 
-	resource.Spec.Identity = &sandboxapi.IdentityRef{Name: "visual-agent"}
+	resource.Spec.Identity = &environmentapi.IdentityRef{Name: "visual-agent"}
 	withIdentity, err := View(resource, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestViewProjectsOptionalIdentityName(t *testing.T) {
 	}
 }
 
-func TestSandboxPodViewPreservesOwnerReferences(t *testing.T) {
+func TestEnvironmentPodViewPreservesOwnerReferences(t *testing.T) {
 	controller := true
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{OwnerReferences: []metav1.OwnerReference{
 		{APIVersion: "v1", Kind: "Sandbox", Name: "worker", UID: "sandbox-uid", Controller: &controller},
@@ -70,8 +70,8 @@ func TestSandboxPodViewPreservesOwnerReferences(t *testing.T) {
 }
 
 func TestViewUsesOnlyTheReportedPodIncarnation(t *testing.T) {
-	resource := testSandbox("worker", sandboxapi.OperatingModeRunning)
-	resource.Status.Incarnation = &sandboxapi.Incarnation{Name: "worker", UID: "current-pod"}
+	resource := testEnvironment("worker", environmentapi.OperatingModeRunning)
+	resource.Status.Incarnation = &environmentapi.Incarnation{Name: "worker", UID: "current-pod"}
 	current := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "worker", Namespace: namespace, UID: "current-pod"}}
 	stale := current.DeepCopy()
 	stale.UID = "stale-pod"
@@ -89,7 +89,7 @@ func TestViewUsesOnlyTheReportedPodIncarnation(t *testing.T) {
 func TestPhaseFollowsControllerModeIncarnationAndDeletionProgress(t *testing.T) {
 	for _, test := range []struct {
 		name       string
-		mode       sandboxapi.OperatingMode
+		mode       environmentapi.OperatingMode
 		incarnated bool
 		deleting   bool
 		stopStage  observedstate.StopStage
@@ -97,33 +97,75 @@ func TestPhaseFollowsControllerModeIncarnationAndDeletionProgress(t *testing.T) 
 		want       environmentpb.EnvironmentPhase
 	}{
 		{name: "awaiting controller", want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_UNSPECIFIED},
-		{name: "creating", mode: sandboxapi.OperatingModeRunning, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_CREATING},
-		{name: "running", mode: sandboxapi.OperatingModeRunning, incarnated: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_RUNNING},
-		{name: "suspending", mode: sandboxapi.OperatingModeSuspended, incarnated: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDING},
-		{name: "suspended", mode: sandboxapi.OperatingModeSuspended, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED},
-		{name: "RAM suspended with retained launcher", mode: sandboxapi.OperatingModeSuspended, incarnated: true, stopStage: observedstate.StopStageStopped, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED},
-		{name: "quiescing suspension", mode: sandboxapi.OperatingModeSuspended, incarnated: true, stopStage: observedstate.StopStageQuiescing, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_QUIESCING},
+		{name: "creating", mode: environmentapi.OperatingModeRunning, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_CREATING},
+		{name: "running", mode: environmentapi.OperatingModeRunning, incarnated: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_RUNNING},
+		{name: "suspending", mode: environmentapi.OperatingModeSuspended, incarnated: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDING},
+		{name: "suspended", mode: environmentapi.OperatingModeSuspended, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED},
+		{name: "RAM suspended with retained launcher", mode: environmentapi.OperatingModeSuspended, incarnated: true, stopStage: observedstate.StopStageStopped, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED},
+		{name: "quiescing suspension", mode: environmentapi.OperatingModeSuspended, incarnated: true, stopStage: observedstate.StopStageQuiescing, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_QUIESCING},
 		{name: "quiescing deletion", deleting: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_QUIESCING},
 		{name: "sealed deletion", deleting: true, sealed: true, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_TEARING_DOWN},
 		{name: "deleting workload", deleting: true, stopStage: observedstate.StopStageDeleting, want: environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_TEARING_DOWN},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			resource := testSandbox("worker", test.mode)
+			resource := testEnvironment("worker", test.mode)
 			resource.Status.StopStage = test.stopStage
 			if test.incarnated {
-				resource.Status.Incarnation = &sandboxapi.Incarnation{Name: "worker", UID: "pod-uid"}
+				resource.Status.Incarnation = &environmentapi.Incarnation{Name: "worker", UID: "pod-uid"}
 			}
 			if test.deleting {
 				now := metav1.Now()
 				resource.DeletionTimestamp = &now
 			}
 			if test.sealed {
-				resource.Status.Conditions = []metav1.Condition{{Type: sandboxapi.ConditionQuiesced, Status: metav1.ConditionTrue}}
+				resource.Status.Conditions = []metav1.Condition{{Type: environmentapi.ConditionQuiesced, Status: metav1.ConditionTrue}}
 			}
 			descriptor, err := View(resource, nil)
 			if err != nil || descriptor.GetObservedState().GetPhase() != test.want {
 				t.Fatalf("phase = %v, %v; want %v", descriptor.GetObservedState().GetPhase(), err, test.want)
 			}
 		})
+	}
+}
+
+func TestObservedStateProjectsControllerFactsWithoutALivePod(t *testing.T) {
+	resource := testEnvironment("worker", environmentapi.OperatingModeSuspended)
+	before, err := View(resource, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := before.ObservedState; s.SuspendedAtWakeGeneration != nil || s.RunnerCredentialKind != nil || s.QuiescedIncarnationUid != nil || s.WorkspaceBinding != nil || len(s.Conditions) != 0 {
+		t.Fatalf("unexpected facts before binding: %v", s)
+	}
+	now := metav1.Now()
+	const generation int64 = 1<<54 + 1
+	uid := "pod-uid"
+	resource.Status.SuspendedAtWakeGeneration = new(int64)
+	resource.Status.QuiescedIncarnation = &uid
+	resource.Status.RunnerCredential = &environmentapi.RunnerCredential{Kind: environmentapi.RunnerCredentialKindVM}
+	workspace := &environmentapi.WorkspaceBinding{Name: "claim", UID: "claim-uid"}
+	workspace.Layout.Type = "BlockFilesystem"
+	workspace.Layout.Filesystem = "ext4"
+	resource.Status.Volumes = &environmentapi.EnvironmentVolumes{Workspace: workspace}
+	resource.Status.Conditions = []metav1.Condition{
+		{Type: "Ready", Status: metav1.ConditionUnknown, Reason: "Waiting", Message: "no heartbeat", ObservedGeneration: generation, LastTransitionTime: now},
+		{Type: "Quiesced", Status: metav1.ConditionTrue},
+	}
+	snapshot, err := View(resource, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := snapshot.ObservedState
+	if snapshot.GetKubernetesDiagnostics().GetPod() != nil || s.SuspendedAtWakeGeneration == nil || s.GetSuspendedAtWakeGeneration() != 0 || s.GetQuiescedIncarnationUid() != uid || s.GetRunnerCredentialKind() != "VM" {
+		t.Fatalf("suspension facts = %v", s)
+	}
+	if w := s.WorkspaceBinding; w.GetName() != "claim" || w.GetUid() != "claim-uid" || w.GetLayoutType() != "BlockFilesystem" || w.GetFilesystem() != "ext4" {
+		t.Fatalf("workspace = %v", w)
+	}
+	if len(s.Conditions) != 2 || s.Conditions[1].LastTransitionTime != nil {
+		t.Fatalf("conditions = %v", s.Conditions)
+	}
+	if c := s.Conditions[0]; c.Type != "Ready" || c.Status != "Unknown" || c.Reason != "Waiting" || c.Message != "no heartbeat" || c.ObservedGeneration != generation || !c.LastTransitionTime.AsTime().Equal(now.Time) {
+		t.Fatalf("condition = %v", c)
 	}
 }

@@ -119,6 +119,8 @@ func (p provider) publish(ctx context.Context, w *pb.ProviderSubscription, subsc
 			p.lag.Record(ctx, max(0, time.Since(event.At).Seconds()))
 		}
 	}
-	_, err := p.client.Dispatcher.ReportProviderStatus(ctx, &npb.Subscription{Id: w.SubscriptionId, Source: source, LastSuccessAt: timestamppb.Now()})
+	_, err := p.client.Dispatcher.ReportProviderStatus(ctx, &pb.ReportProviderStatusRequest{
+		Subscription: &npb.Subscription{Id: w.SubscriptionId, Source: source, LastSuccessAt: timestamppb.Now()},
+	})
 	return err
 }

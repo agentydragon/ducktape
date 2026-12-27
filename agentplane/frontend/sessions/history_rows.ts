@@ -1,5 +1,5 @@
 /**
- * The thread history's rows. Consecutive tool calls and reasoning steps fold into one run; adjacent
+ * The Session history's rows. Consecutive tool calls and reasoning steps fold into one run; adjacent
  * reasoning steps inside a run also stay together as a nested group. Consecutive mundane lifecycle
  * observations (turn started, harness started, an ordinary turn completion, ...) fold into one
  * group, so neither a long chain of intermediate steps nor routine housekeeping buries the entities

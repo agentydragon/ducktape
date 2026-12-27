@@ -1,6 +1,7 @@
 module
 
 public import ESTree.Node
+public import ESTree.PatternBindings
 
 @[expose] public section
 
@@ -32,17 +33,9 @@ structure Summary where
   /-- Resolved declaration units for a possible esbuild field-helper provider. -/
   helperProgram : Option Program := none
 
-partial def bindingNames (p : Pattern) : Array String :=
-  match p with
-  | .identifier id => if id.declares then #[id.name] else #[]
-  | .rest p | .assign p _ => bindingNames p
-  | .object ps => ps.flatMap fun
-    | .property _ p _ | .rest p => bindingNames p
-  | .array ps => ps.flatMap fun p => p.elim #[] bindingNames
-  | .member _ => #[]
-
 def variableNames (d : VariableDeclaration) : Array String :=
-  d.declarations.flatMap (bindingNames ∘ (·.id))
+  d.declarations.flatMap fun v =>
+    v.id.bindingIds.filterMap fun id => if id.declares then some id.name else none
 
 def addName (names : Array String) (id : Option Identifier) : Array String :=
   if let some id := id then

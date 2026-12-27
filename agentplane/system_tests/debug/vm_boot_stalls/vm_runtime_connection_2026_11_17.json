@@ -237,9 +237,9 @@
       "deleted": "2026-11-17T09:09:01.350516Z"
     },
     "source_refs": [
-      "agentplane/system_tests/driver/app_sandbox.py:288",
+      "agentplane/system_tests/driver/app_environment.py:288",
       "agentplane/system_tests/driver/cleanup.py:46",
-      "agentplane/system_tests/driver/sandbox_ownership.py:24",
+      "agentplane/system_tests/driver/environment_ownership.py:24",
       "agentplane/environments/internal/controller/controller.go:259",
       "agentplane/environments/internal/controller/controller.go:349",
       "agentplane/environments/internal/controller/controller.go:414",

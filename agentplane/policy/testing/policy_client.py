@@ -249,8 +249,12 @@ class PolicyClient:
 
     async def get_standing_registration(
         self, owner: policy_service_pb2.StandingWorkloadRegistration
-    ) -> policy_service_pb2.StandingWorkloadRegistrationView:
-        return await call_unary(self._service.GetStandingWorkloadRegistration, owner, timeout_s=self._timeout_s)
+    ) -> policy_service_pb2.GetStandingWorkloadRegistrationResponse:
+        return await call_unary(
+            self._service.GetStandingWorkloadRegistration,
+            policy_service_pb2.GetStandingWorkloadRegistrationRequest(owner=owner),
+            timeout_s=self._timeout_s,
+        )
 
     async def revoke_standing_registration(
         self, owner: policy_service_pb2.StandingWorkloadRegistration, *, record_uid: str

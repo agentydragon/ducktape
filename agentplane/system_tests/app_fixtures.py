@@ -13,11 +13,11 @@ from agentplane.app.testing.client import Client
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver import native_artifacts, scenario
-from agentplane.system_tests.driver.app_sandbox import sandbox_scope
+from agentplane.system_tests.driver.app_environment import environment_scope
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import native_client
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.offered_models import models_offered_for
-from agentplane.system_tests.driver.sandbox import Sandboxes
 
 # Generated Session annotations import protobuf during mypy's dependency traversal.
 # gazelle:include_dep @pypi//protobuf
@@ -88,12 +88,12 @@ def scenario_resources(
 
 
 @pytest.fixture
-async def sandbox(cluster: Cluster, client: Client, phase_tracer: trace.Tracer) -> AsyncIterator[Sandboxes]:
+async def sandbox(cluster: Cluster, client: Client, phase_tracer: trace.Tracer) -> AsyncIterator[Environments]:
     """Creates sandboxes and deletes every one it created, whatever the test did.
 
     Deletion is refused while a sandbox runs, so each is suspended first. A sandbox that will not go
     fails the teardown rather than being swallowed: a leaked one holds a PVC and a node slot. A run
     killed outright still leaks — see the sweeper entry in this package's README.
     """
-    async with sandbox_scope(cluster, client, phase_tracer) as create:
+    async with environment_scope(cluster, client, phase_tracer) as create:
         yield create

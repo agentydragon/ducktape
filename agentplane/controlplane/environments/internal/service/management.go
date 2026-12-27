@@ -6,12 +6,12 @@ import (
 	"log/slog"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/management"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
@@ -132,8 +132,8 @@ func (s *Service) SuspendEnvironment(ctx context.Context, request *environmentpb
 	}))
 }
 
-func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*emptypb.Empty, error) {
-	return mutated(&emptypb.Empty{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
+func (s *Service) DeleteEnvironment(ctx context.Context, request *environmentpb.DeleteEnvironmentRequest) (*environmentpb.DeleteEnvironmentResponse, error) {
+	return mutated(&environmentpb.DeleteEnvironmentResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		return access.Delete(ctx, name, uid)
 	}))
 }
@@ -154,14 +154,14 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 	return mutated(&environmentpb.SetEnvironmentIdentityResponse{}, s.mutateEnvironment(ctx, request, func(access *management.Access, name, uid string) error {
 		// Never interpret a retired wire field as an instruction to unbind.
 		if len(request.ProtoReflect().GetUnknown()) != 0 {
-			return &management.InvalidSandboxError{Reason: "unknown Identity binding fields"}
+			return &management.InvalidEnvironmentError{Reason: "unknown Identity binding fields"}
 		}
 		if request.ActingIdentityUid == nil {
 			return access.SetIdentity(ctx, name, uid, nil)
 		}
 		identityUID := request.GetActingIdentityUid()
 		if identityUID == "" {
-			return &management.InvalidSandboxError{Reason: "acting Identity UID is required"}
+			return &management.InvalidEnvironmentError{Reason: "acting Identity UID is required"}
 		}
 		identityName, err := access.WaitForIdentityName(ctx, identityUID)
 		if err != nil {
@@ -172,35 +172,35 @@ func (s *Service) SetEnvironmentIdentity(ctx context.Context, request *environme
 			return err
 		}
 		if expected := identityUID; expected != identity.GetUid() {
-			return &management.InvalidSandboxError{Reason: "the named Identity no longer has the requested UID"}
+			return &management.InvalidEnvironmentError{Reason: "the named Identity no longer has the requested UID"}
 		}
 		return access.SetIdentity(ctx, name, uid, identity)
 	}))
 }
 
 func managementError(ctx context.Context, err error) error {
-	var missing *management.SandboxNotFoundError
-	var invalid *management.InvalidSandboxError
-	var conflict *management.SandboxConflictError
-	var running *management.SandboxRunningError
-	var unknown *management.SandboxModeUnknownError
-	var teardown *management.SandboxTearingDownError
-	var notStopped *management.SandboxNotStoppedError
+	var missing *management.EnvironmentNotFoundError
+	var invalid *management.InvalidEnvironmentError
+	var conflict *management.EnvironmentConflictError
+	var running *management.EnvironmentRunningError
+	var unknown *management.EnvironmentModeUnknownError
+	var teardown *management.EnvironmentTearingDownError
+	var notStopped *management.EnvironmentNotStoppedError
 	switch {
 	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument:
 		return err
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()
-	case errors.As(err, &missing), apierrors.IsNotFound(err):
+	case errors.As(err, &missing), errors.Is(err, recordstore.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
 	case errors.As(err, &invalid):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case apierrors.IsInvalid(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
-	case errors.As(err, &conflict), apierrors.IsAlreadyExists(err):
+	case errors.As(err, &conflict), errors.Is(err, recordstore.ErrNameTaken):
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.As(err, &running), errors.As(err, &unknown), errors.As(err, &teardown), errors.As(err, &notStopped),
-		apierrors.IsConflict(err):
+		recordstore.IsConflict(err):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	default:
 		slog.ErrorContext(ctx, "environment management failed", "error", err)

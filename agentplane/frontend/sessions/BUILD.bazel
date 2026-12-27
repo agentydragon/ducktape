@@ -1098,7 +1098,6 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
-        ":authored_client",
         ":client",
         ":harness_behavior",
         ":live",
@@ -1209,6 +1208,7 @@ ts_library(
         "//agentplane/frontend/transport:app_service_client",
         "//agentplane/frontend/transport:client",
         "//agentplane/frontend/transport:history_service_client",
+        "//agentplane/frontend/transport:response_fields",
         "//agentplane/frontend/transport:session_dispatcher_client",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/proto:event_pb",

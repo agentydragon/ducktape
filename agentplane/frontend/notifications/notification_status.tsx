@@ -79,6 +79,8 @@ function subjectLabel(subject: GitHubSubject | undefined): string {
 }
 function sourceLabel(source: Source | undefined): string {
   switch (source?.provider.case) {
+    case "session":
+      return `Session ${source.provider.value.sessionId}`;
     case "actions":
       return `Action ${source.provider.value.requestId}`;
     case "github":
@@ -410,7 +412,8 @@ function InboxDetails({
                 <Text size="xs" c="dimmed">
                   Dispatcher watch · {state === "expired" ? "expired" : "expires"} {time(sub.expiresAt)}
                 </Text>
-                {hasProviderStatus(state) &&
+                {sub.source?.provider.case !== "session" &&
+                  hasProviderStatus(state) &&
                   (health ? (
                     <SourceHealth sub={health} />
                   ) : (

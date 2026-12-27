@@ -51,17 +51,6 @@
         "$recorded_ref": "value_009"
       }
     },
-    "value_011": [
-      {
-        "$recorded_ref": "value_003"
-      },
-      [0, 1, 1, 1, 2, 2, 1, 0, 1, 1, 2, 2, 2, 1, 1, 0, 1, 2, 2, 1, 1, 1, 0, 0, 0]
-    ],
-    "value_010": {
-      "values": {
-        "$recorded_ref": "value_011"
-      }
-    },
     "value_013": [
       {
         "$recorded_ref": "value_003"
@@ -71,17 +60,6 @@
     "value_012": {
       "values": {
         "$recorded_ref": "value_013"
-      }
-    },
-    "value_015": [
-      {
-        "$recorded_ref": "value_003"
-      },
-      [0, 0, 1, 2, 1, 0, 0, 0, 2, 3, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
-    ],
-    "value_014": {
-      "values": {
-        "$recorded_ref": "value_015"
       }
     },
     "value_017": [
@@ -259,7 +237,7 @@
     }
   },
   "fixture": {
-    "_note": "Synthetic KVM worker scaling, task and filesystem data for the visual preview. Guest RAM panels use 25 consecutive five-minute samples from one guest. Host RAM uses observed usage-to-request ratios scaled to the preview pool. Runner reuse panels (31-33) are hourly samples recorded from the live pool for 2026-11-26 12:00 to 2026-11-27 12:00 UTC, placed on the preview's hourly timestamps; worker pod names are placeholders. Observer panels (34-36) use synthetic pending/running/uncertain counts, scan-health samples and classified long-wait outcomes to exercise both suite labels and missing-data handling. Panel 37 uses sparse synthetic completed-execution timing counts, with all three first-pending timing categories represented.",
+    "_note": "Synthetic KVM worker scaling, task and filesystem data for the visual preview. Guest RAM panels use 25 consecutive five-minute samples from one guest. Host RAM uses observed usage-to-request ratios scaled to the preview pool. Runner reuse panels (31-33) are hourly samples recorded from the live pool for 2026-11-26 12:00 to 2026-11-27 12:00 UTC, placed on the preview's hourly timestamps; worker pod names are placeholders. Observer panels (34-36) use synthetic pending/running/uncertain counts, scan-health samples and classified long-wait outcomes to exercise the KubeVirt suite label and missing-data handling. Panel 37 uses sparse synthetic completed-execution timing counts, with all three first-pending timing categories represented.",
     "variables": {
       "worker": ["0", "1", "2"],
       "memory_worker": ["0", "1", "2"]
@@ -652,33 +630,6 @@
                   },
                   {
                     "config": {
-                      "displayNameFromDS": "Observed running firecracker"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "$recorded_ref": "value_010"
-              }
-            },
-            {
-              "schema": {
-                "refId": "B",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
                       "displayNameFromDS": "Observed running kubevirt"
                     },
                     "name": "Value",
@@ -760,33 +711,6 @@
         },
         "B": {
           "frames": [
-            {
-              "schema": {
-                "refId": "B",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
-                      "displayNameFromDS": "Distinct pending firecracker"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "$recorded_ref": "value_014"
-              }
-            },
             {
               "schema": {
                 "refId": "B",
@@ -2003,33 +1927,6 @@
                   },
                   {
                     "config": {
-                      "displayNameFromDS": "firecracker pending"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "$recorded_ref": "value_014"
-              }
-            },
-            {
-              "schema": {
-                "refId": "A",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
                       "displayNameFromDS": "kubevirt pending"
                     },
                     "name": "Value",
@@ -2061,33 +1958,6 @@
                   },
                   {
                     "config": {
-                      "displayNameFromDS": "firecracker running"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "$recorded_ref": "value_010"
-              }
-            },
-            {
-              "schema": {
-                "refId": "B",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
                       "displayNameFromDS": "kubevirt running"
                     },
                     "name": "Value",
@@ -2106,38 +1976,6 @@
         },
         "C": {
           "frames": [
-            {
-              "schema": {
-                "refId": "C",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
-                      "displayNameFromDS": "firecracker uncertain"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "values": [
-                  {
-                    "$recorded_ref": "value_003"
-                  },
-                  [0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-                ]
-              }
-            },
             {
               "schema": {
                 "refId": "C",
@@ -2209,38 +2047,6 @@
       "35": {
         "A": {
           "frames": [
-            {
-              "schema": {
-                "refId": "A",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
-                      "displayNameFromDS": "firecracker oldest pending"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "values": [
-                  {
-                    "$recorded_ref": "value_003"
-                  },
-                  [0, 0, 21, 48, 17, 0, 0, 0, 39, 75, 31, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0]
-                ]
-              }
-            },
             {
               "schema": {
                 "refId": "A",
@@ -2378,105 +2184,6 @@
       "36": {
         "A": {
           "frames": [
-            {
-              "schema": {
-                "refId": "A",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
-                      "displayNameFromDS": "firecracker seen_pending"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker",
-                      "outcome": "seen_pending"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "values": [
-                  {
-                    "$recorded_ref": "value_003"
-                  },
-                  [0, 0, 1, 0, 1, 0, 0, 0, 2, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]
-                ]
-              }
-            },
-            {
-              "schema": {
-                "refId": "A",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
-                      "displayNameFromDS": "firecracker missed_pending"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker",
-                      "outcome": "missed_pending"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "values": [
-                  {
-                    "$recorded_ref": "value_003"
-                  },
-                  [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-                ]
-              }
-            },
-            {
-              "schema": {
-                "refId": "A",
-                "fields": [
-                  {
-                    "config": {
-                      "interval": 3600000
-                    },
-                    "name": "Time",
-                    "type": "time"
-                  },
-                  {
-                    "config": {
-                      "displayNameFromDS": "firecracker unknown"
-                    },
-                    "name": "Value",
-                    "type": "number",
-                    "labels": {
-                      "suite": "firecracker",
-                      "outcome": "unknown"
-                    }
-                  }
-                ]
-              },
-              "data": {
-                "values": [
-                  {
-                    "$recorded_ref": "value_003"
-                  },
-                  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
-                ]
-              }
-            },
             {
               "schema": {
                 "refId": "A",

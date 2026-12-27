@@ -127,8 +127,8 @@ class RuntimeDiagnostics(environment_runtime_pb2_grpc.EnvironmentRuntimeServicer
     @override
     async def GetStatus(
         self, request: session_pb2.GetStatusRequest, context: grpc.aio.ServicerContext
-    ) -> session_pb2.EnvironmentRuntimeStatus:
-        return session_pb2.EnvironmentRuntimeStatus(environment_runtime_boot_id=self.source.boot_id)
+    ) -> session_pb2.GetStatusResponse:
+        return session_pb2.GetStatusResponse(environment_runtime_boot_id=self.source.boot_id)
 
 
 class Runner(harness_host_pb2_grpc.HarnessHostServicer):

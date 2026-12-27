@@ -2,8 +2,6 @@ syntax = "proto3";
 
 package agentplane.proto;
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb;environmentlifecyclepb";
-
 import "google/protobuf/timestamp.proto";
 import "google/rpc/status.proto";
 

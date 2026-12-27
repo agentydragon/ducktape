@@ -92,6 +92,7 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
             library + "/js-files.txt",
             "entry_graph.mjs",
             "operations_ladder/replay.mjs",
+            "public_surface.mjs",
             "smoke.mjs",
             ":real_bundles/" + library + ".min.mjs",
             "//devinfra/js/debundle",
@@ -117,6 +118,13 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
         ),
     ]
 ]
+
+js_test(
+    name = "public_surface_test",
+    size = "small",
+    data = ["public_surface.mjs"],
+    entry_point = "public_surface_test.mjs",
+)
 
 # The setup prefix runs before the location constructors and prototype write.
 js_test(

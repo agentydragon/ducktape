@@ -14,7 +14,7 @@ cleanup snapshot. The `bbr` wrapper separately returned 403 while fetching its o
 
 A failed Dispatcher scenario or Sandbox cleanup writes
 `dispatcher-cleanup-<sandbox>-<capture id>/diagnostics.json` to undeclared outputs
-([`capture_cleanup_diagnostics`](../system_tests/driver/sandbox_diagnostics.py)). It holds the Sandbox
+([`capture_cleanup_diagnostics`](../system_tests/driver/environment_diagnostics.py)). It holds the Sandbox
 and Pod, current and previous Environment Runtime and executor logs, recent `environments`
 Deployment logs, container image state and the archived runner data. Each `kubectl` command has a
 30-second deadline; completed results remain in the file when another command times out. If the

@@ -16,7 +16,7 @@ import (
 // cannot finish a sealed drain while Host's journals have no acknowledged seal.
 func startAcknowledgingHistory(t *testing.T) string {
 	t.Helper()
-	return startHistoryService(t, &acknowledgingHistory{acks: map[string]*ingresspb.Acknowledgement{}})
+	return startHistoryService(t, &acknowledgingHistory{acks: map[string]*ingresspb.PushResponse{}})
 }
 
 func startHistoryService(t *testing.T, history *acknowledgingHistory) string {
@@ -27,13 +27,13 @@ func startHistoryService(t *testing.T, history *acknowledgingHistory) string {
 type acknowledgingHistory struct {
 	ingresspb.UnimplementedSessionJournalIngressServer
 	mu          sync.Mutex
-	acks        map[string]*ingresspb.Acknowledgement
+	acks        map[string]*ingresspb.PushResponse
 	sealSeen    chan struct{}
 	releaseSeal <-chan struct{}
 	sealOnce    sync.Once
 }
 
-func (h *acknowledgingHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.Acknowledgement]) error {
+func (h *acknowledgingHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushRequest, ingresspb.PushResponse]) error {
 	first, err := stream.Recv()
 	if err != nil {
 		return err
@@ -46,7 +46,7 @@ func (h *acknowledgingHistory) Push(stream grpc.BidiStreamingServer[ingresspb.Pu
 	h.mu.Lock()
 	ack := h.acks[key]
 	if ack == nil {
-		ack = &ingresspb.Acknowledgement{}
+		ack = &ingresspb.PushResponse{}
 		h.acks[key] = ack
 	}
 	snapshot := proto.CloneOf(ack)

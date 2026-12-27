@@ -34,7 +34,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "Environments",
         "agentplane-environments",
         "CPU and memory used by agentplane environments. Each environment runs as a Pod "
-        "(VM and Firecracker environments through their launcher Pods, where the host-side "
+        "(KubeVirt environments through their launcher Pods, where the host-side "
         "process footprint stands in for guest usage), and cAdvisor container usage is "
         "joined to the controller-set agentplane.allegedly.works/sandbox label on "
         "kube_pod_labels. An environment leaves the panels when its Pod stops reporting.",

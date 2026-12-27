@@ -49,7 +49,7 @@ def app(view: VisualPage) -> AgentplaneFixture:
 async def completed_rollout(view: VisualPage, app: AgentplaneFixture) -> VisualPage:
     await app.build(Scene.COMPLETED_ROLLOUT)
     await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector("[aria-label='Thread history'][data-layout-settled='true']", state="attached")
+    await view.page.wait_for_selector("[aria-label='Session history'][data-layout-settled='true']", state="attached")
     await view.check(context="fixture ready")
     return view
 

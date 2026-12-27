@@ -3,13 +3,11 @@ import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../test_support/observe_module.mjs";
-import { movedLeaf, runDebundle, stageMove } from "../../check_move.mjs";
-
-const requireAcceptance = process.argv.includes("--require-acceptance");
+import { movedLeaf, runDebundle, stageMove, standardBuiltins } from "../../check_move.mjs";
 
 // Move the prefix and the array together. Only the array crosses the statement.
 // Run each order in a fresh Node process, even when the checker publishes nothing.
-function compare(prefix, statement, element, result, before, after, mustAccept = false) {
+function compare(prefix, statement, element, result, before, after, mustAccept = false, flags = []) {
   const array = `const moved = [${element}];`;
   const expose = `export const observed = [moved, ${result}];`;
   const units = [...prefix.keys(), prefix.length + 1];
@@ -20,7 +18,7 @@ function compare(prefix, statement, element, result, before, after, mustAccept =
   assert.deepEqual(original, before);
   assert.deepEqual(observeModule(reordered), after);
 
-  const run = runDebundle(["--equivalence-only", entry, operation, out]);
+  const run = runDebundle(["--equivalence-only", ...flags, entry, operation, out]);
   const verdict = JSON.parse(run.stdout);
   if (mustAccept) assert.equal(run.status, 0, verdict.reason);
   if (run.status === 0) {
@@ -42,7 +40,7 @@ function pair(statement, result, initial, mutation, before, after, setup = []) {
   const name = [...setup, statement].join(" ");
   test(`independent: ${name}`, () => {
     const unchanged = value(1, initial);
-    compare(prefix, statement, "1", result, unchanged, unchanged, requireAcceptance);
+    compare(prefix, statement, "1", result, unchanged, unchanged, true);
   });
   test(`alias: ${name}`, () => {
     compare(prefix, statement, mutation, result, before, after);
@@ -93,5 +91,77 @@ test("a queued reader observes the last write through the alias", () => {
     "src",
     value(2, { a: 2, seen: 2 }),
     value(2, { a: 3, seen: 3 })
+  );
+});
+
+test("Acorn-style RegExp reconstruction crosses an independent array", () => {
+  const lines = /\r\n?|\n|\u2028|\u2029/;
+  const expected = value(1, lines.source);
+  compare(
+    [`const lines = ${lines};`],
+    'const copy = new RegExp(lines.source, "g");',
+    "1",
+    "copy.source",
+    expected,
+    expected,
+    true,
+    standardBuiltins
+  );
+});
+
+test("source reads the current receiver, including a shadowing property", () => {
+  const setup = ["const box = { re: /a/ };"];
+  const read = 'const seen = box.re["source"];';
+  compare(setup, read, "(box.re = /b/).source", "seen", value("b", "a"), value("b", "b"));
+  compare(
+    setup,
+    read,
+    'Object.defineProperty(box.re, "source", {value:"x"}).source',
+    "seen",
+    value("x", "a"),
+    value("x", "x"),
+    false,
+    standardBuiltins
+  );
+});
+
+test("for-in visits inherited keys in order and observes shadowing", () => {
+  const setup = ["const src = { __proto__: { a: 0, b: 1 }, a: 2, c: 3 };", 'const seen = { keys: "" };'];
+  const loop = "(() => { for (var k in src) seen.keys += k; })();";
+  const expected = value(1, "acb");
+  compare(setup, loop, "1", "seen.keys", expected, expected, true);
+  compare(setup, loop, "delete src.a", "seen.keys", value(true, "acb"), value(true, "cab"));
+});
+
+test("export helper installs lazy getters through a captured defineProperty", () => {
+  const setup = [
+    "const define = Object.defineProperty;",
+    "const install = (out, table) => { for (var k in table) define(out, k, { get: table[k], enumerable: true }); };",
+    "const out = {};",
+  ];
+  const statement = "install(out, { x: () => moved });";
+  const expected = value(1, true);
+  compare(setup, statement, "1", '"x" in out', expected, expected, true, standardBuiltins);
+  compare(setup, statement, '"x" in out', '"x" in out', value(true, true), value(false, true), false, standardBuiltins);
+});
+
+test("defineProperty reads inherited descriptor fields before writing", () => {
+  const setup = ["const out = {};", "const base = { value: 1 };", "const desc = { __proto__: base };"];
+  const statement = 'Object.defineProperty(out, "x", desc);';
+  const expected = value(1, 1);
+  compare(setup, statement, "1", "out.x", expected, expected, true, standardBuiltins);
+  compare(setup, statement, "base.value = 2", "out.x", value(2, 1), value(2, 2), false, standardBuiltins);
+});
+
+test("a captureStackTrace feature test observes the host constructor", () => {
+  compare(
+    [],
+    'const supported = "captureStackTrace" in Error;',
+    "delete Error.captureStackTrace",
+    "supported",
+    value(true, true),
+    value(true, false),
+    false,
+    standardBuiltins
   );
 });

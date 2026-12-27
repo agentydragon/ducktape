@@ -13,7 +13,7 @@ from agentplane.proto import session_pb2
 from agentplane.system_tests.driver import harness_pair
 from agentplane.system_tests.driver.cleanup import CleanupError
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.environment import Environments
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -64,20 +64,20 @@ async def test_nested_sandbox_cleanup_failure_preserves_body_error_and_stops_the
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     @asynccontextmanager
-    async def scope(*args: object) -> AsyncIterator[Sandboxes]:
+    async def scope(*args: object) -> AsyncIterator[Environments]:
         try:
             yield AsyncMock()
         finally:
             raise RuntimeError("guest deletion failed")
 
-    async def run(harness: session_pb2.Harness, model: str, sandboxes: Sandboxes) -> None:
+    async def run(harness: session_pb2.Harness, model: str, sandboxes: Environments) -> None:
         assert harness == session_pb2.HARNESS_CLAUDE
         raise ValueError("scenario failed")
 
-    monkeypatch.setattr(harness_pair, "sandbox_scope", scope)
+    monkeypatch.setattr(harness_pair, "environment_scope", scope)
     cluster: Cluster = create_autospec(Cluster, instance=True)
     with pytest.raises(CleanupError) as failed:
-        await harness_pair.run_harness_pair_in_own_sandboxes(cluster, client, run)
+        await harness_pair.run_harness_pair_in_own_environments(cluster, client, run)
     cause = failed.value.__cause__
     assert isinstance(cause, ExceptionGroup)
     assert cause.subgroup(ValueError) is not None

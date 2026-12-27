@@ -7,9 +7,8 @@ import (
 	"maps"
 	"net/http"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -37,7 +36,7 @@ func (t CreateTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // Child names can be reused. Only the exact attempt on the live child
 // proves that an uncertain POST completed. Absence cannot prove failure.
-func (k *KubernetesBackend) recoverCreate(ctx context.Context, sb *sandboxapi.Sandbox) error {
+func (k *KubernetesBackend) recoverCreate(ctx context.Context, sb *environmentapi.Environment) error {
 	op, err := k.rows.PendingChildCreate(ctx, sb.UID)
 	if err != nil || op == nil {
 		return err
@@ -63,27 +62,10 @@ func (k *KubernetesBackend) recoverCreate(ctx context.Context, sb *sandboxapi.Sa
 	if err != nil || !ownedBy(child, sb) || child.GetAnnotations()[createAttempt] != op.Attempt.String() {
 		return fmt.Errorf("%w: %s %s for %s: need matching live child before continuing", errUnconfirmed, op.Kind, op.Attempt, key)
 	}
-	return k.confirmCreate(ctx, sb, child, op.Attempt)
+	return k.rows.FinishChildCreate(ctx, sb.UID, op.Attempt)
 }
 
-// Never consume the only evidence of a launcher before its UID is durable.
-// A conflicting status write leaves the attempt for live recovery.
-func (k *KubernetesBackend) confirmCreate(ctx context.Context, sb *sandboxapi.Sandbox, child client.Object, attempt uuid.UUID) error {
-	if pod, ok := child.(*corev1.Pod); ok && isFirecrackerPod(pod) {
-		if pod.UID == "" {
-			return fmt.Errorf("launcher %s has no UID", pod.Name)
-		}
-		bound := runtimecredentials.Binding(sb)
-		bound.Kind, bound.PodUID = sandboxapi.RunnerCredentialKindPod, string(pod.UID)
-		sb.Status.RunnerCredential = &bound
-		if err := k.rows.WriteStatus(ctx, sb); err != nil {
-			return err
-		}
-	}
-	return k.rows.FinishChildCreate(ctx, sb.UID, attempt)
-}
-
-func (k *KubernetesBackend) createChild(ctx context.Context, sb *sandboxapi.Sandbox, kind string, child client.Object, opts ...client.CreateOption) error {
+func (k *KubernetesBackend) createChild(ctx context.Context, sb *environmentapi.Environment, kind string, child client.Object, opts ...client.CreateOption) error {
 	op := recordstore.ChildCreate{Kind: kind, Name: child.GetName(), Attempt: uuid.New()}
 	annotations := maps.Clone(child.GetAnnotations())
 	if annotations == nil {
@@ -97,7 +79,7 @@ func (k *KubernetesBackend) createChild(ctx context.Context, sb *sandboxapi.Sand
 	err := k.client.Create(context.WithValue(ctx, createRequest{}, true), child, opts...)
 	// Only definitive rejections can clear the intent without an object.
 	if err == nil {
-		return k.confirmCreate(ctx, sb, child, op.Attempt)
+		return k.rows.FinishChildCreate(ctx, sb.UID, op.Attempt)
 	}
 	if !apierrors.IsTooManyRequests(err) && !apierrors.IsAlreadyExists(err) && !apierrors.IsInvalid(err) && !apierrors.IsForbidden(err) && !apierrors.IsUnauthorized(err) && !apierrors.IsBadRequest(err) {
 		return fmt.Errorf("uncertain %s create %s: %w", kind, op.Attempt, err)

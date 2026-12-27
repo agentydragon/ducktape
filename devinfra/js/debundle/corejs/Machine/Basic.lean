@@ -120,6 +120,7 @@ def enter (h : Hooks W) : Control → M W Next
     | .hasProp key o => pure (.expr env key, [.hasKey env o])
     | .delete o key => pure (.expr env o, [.deleteBase env key])
     | .assign t rhs => pure (.target env t, [.assignTarget env rhs])
+    | .assignArray targets rhs => pure (.expr env rhs, [.assignSource env targets])
     | .assignOp t op rhs => pure (.target env t, [.assignOpTarget env op rhs])
     | .assignLogical t op rhs => pure (.target env t, [.assignLogicalTarget env op rhs])
     | .update t inc pre => pure (.target env t, [.updateTarget env inc pre])
@@ -193,6 +194,16 @@ def enter (h : Hooks W) : Control → M W Next
   | .bindProps _ _ [] _ => give .unit
   | .bindProps env kind ((key, field) :: rest) value =>
     pure (.expr env key, [.bindPropKey env kind field rest value])
+  -- ArrayAssignmentPattern returns the original source. A target reference
+  -- must be evaluated before its iterator step, even after exhaustion.
+  | .assignElems _ [] source none => give (.val source)
+  | .assignElems _ [] source (some cursor) => do
+    give (.val (← iteratorClose h.call cursor (.ok source)))
+  | .assignElems env (none :: rest) source cursor => do
+    let result ← cursor.elim (pure none) (fun c => iteratorStep h.call c false)
+    pure (.assignElems env rest source (result.map Prod.snd), [])
+  | .assignElems env (some target :: rest) source cursor =>
+    pure (.target env target, [.assignStep env rest source cursor])
   | .bindElems env kind [] cursor rest => pure (.bindRest env kind cursor rest, [])
   | .bindElems env kind (pattern :: elements) cursor rest => do
     let result ← cursor.elim (pure none) (fun cursor => iteratorStep h.call cursor pattern.isSome)
@@ -305,6 +316,17 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
   | .hasBase key => do give (.val (← hasProp key (← r.val?)))
   | .deleteBase env key => do pure (.expr env key, [.deleteKey (← r.val?)])
   | .deleteKey base => do give (.val (← deleteProp base (← r.val?)))
+  | .assignSource env targets => do
+    let source ← r.val?
+    let cursor ← getIterator h.call source
+    pure (.assignElems env targets source (some cursor), [])
+  | .assignStep env rest source cursor => do
+    let ref ← r.ref?
+    -- This frame has been popped. A failing step must not close the iterator.
+    let result ← cursor.elim (pure none) (fun c => iteratorStep h.call c)
+    let value := (result.map Prod.fst).getD .undef
+    pure (.ret (.val value), [.assignPut env ref, .assignRest env rest source (result.map Prod.snd)])
+  | .assignRest env rest source cursor => pure (.assignElems env rest source cursor, [])
   | .assignTarget env rhs => do pure (.expr env rhs, [.assignPut env (← r.ref?)])
   | .assignPut env ref => do
     let v ← r.val?
@@ -528,6 +550,9 @@ def unwind (h : Hooks W) (v : Val) : Frame → M W Next
       | none => pure env
     pure (.stmt env handler, [])
   | .finally env finalizer => pure (.stmt env finalizer, [.afterFinally (.error v)])
+  -- Abrupt target evaluation and PutValue both close a still-live cursor.
+  | .assignStep _ _ _ (some cursor) | .assignRest _ _ _ (some cursor) =>
+    iteratorClose h.call cursor (.error v)
   | .bindElemGuard _ _ _ none _ => throwVal v
   | .bindElemGuard env kind _ (some cursor) rest => do
     let next ← (iteratorClose h.call cursor (.error v) : M W (Option IteratorCursor))
@@ -736,10 +761,10 @@ def runJob (fuel : Nat) (job : Job) : M W Unit :=
 /-- Remove exactly the oldest job before dispatch, so both calls enqueue
 behind the remaining FIFO. Only an empty queue returns `none`. -/
 def stepJob (fuel : Nat) : M W (Option (Job × ReactionResult W)) := fun s =>
-  match s.jobs[0]? with
-  | none => .ok none s
-  | some job =>
-    ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := s.jobs.eraseIdxIfInBounds 0 }
+  match s.jobs with
+  | .empty => .ok none s
+  | .next job later =>
+    ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := .advance later }
 
 /-- Reporting a callback exception does not abort dispatch. Until host error
 events are modeled, such a checkpoint cannot certify a normal startup. -/

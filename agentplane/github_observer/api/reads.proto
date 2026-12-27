@@ -6,7 +6,11 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/github_observer
 
 // Anonymous evidence only. Never use installation or linked-account access here.
 service GitHubReads {
-  rpc GetRepositoryVisibility(Repository) returns (RepositoryVisibility) {}
+  rpc GetRepositoryVisibility(GetRepositoryVisibilityRequest) returns (GetRepositoryVisibilityResponse) {}
+}
+
+message GetRepositoryVisibilityRequest {
+  Repository repository = 1;
 }
 
 message Repository {
@@ -14,7 +18,7 @@ message Repository {
   string name = 2;
 }
 
-message RepositoryVisibility {
+message GetRepositoryVisibilityResponse {
   // False includes missing repositories. Unknown visibility is an RPC error.
   bool public = 1;
 }
@@ -22,11 +26,15 @@ message RepositoryVisibility {
 // Internal Actions-only snapshots. A live subscription and a currently valid
 // installation grant are required. Never use these observations for admission.
 service GitHubObservations {
-  rpc GetPullRequest(Watch) returns (PullRequestSnapshot) {}
-  rpc GetBranch(Watch) returns (BranchSnapshot) {}
+  rpc GetPullRequest(GetPullRequestRequest) returns (GetPullRequestResponse) {}
+  rpc GetBranch(GetBranchRequest) returns (GetBranchResponse) {}
 }
 
-message Watch { string subscription_id = 1; }
+message GetPullRequestRequest { string subscription_id = 1; }
+message GetPullRequestResponse { PullRequestSnapshot pull_request = 1; }
+
+message GetBranchRequest { string subscription_id = 1; }
+message GetBranchResponse { BranchSnapshot branch = 1; }
 
 // No timestamp means no successful check is known. A stale observation is
 // advisory, including while GitHub is unavailable.
@@ -74,10 +82,10 @@ message Review {
 // Best effort only. A hint carries no observation, credentials or authority to
 // create a watch. Success does not imply the target exists or was refreshed.
 service GitHubHints {
-  rpc Nudge(RefreshHint) returns (NudgeResponse) {}
+  rpc Nudge(NudgeRequest) returns (NudgeResponse) {}
 }
 
-message RefreshHint {
+message NudgeRequest {
   Repository repository = 1;
   oneof target {
     string branch = 2;

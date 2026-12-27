@@ -64,32 +64,6 @@ def test_runner_disk_can_import_during_startup_unless_a_deployment_mounts_it() -
     assert not stack._pod_template_images(objects) - stack._deployment_images(objects)
 
 
-def test_firecracker_defers_container_images_but_keeps_guest_disks_before_deployments() -> None:
-    def template(boot: str, runner: str, containers: list[str]) -> dict[str, Any]:
-        return {
-            "kind": "EnvironmentTemplate",
-            "spec": {
-                "forProvider": {
-                    "firecracker": {
-                        "bootImage": boot,
-                        "runnerImage": runner,
-                        "pod": {
-                            "spec": {
-                                "containers": [{"image": name} for name in containers],
-                                "initContainers": [{"image": "relay"}],
-                                "volumes": [{"image": {"reference": "image-volume"}}],
-                            }
-                        },
-                    }
-                }
-            },
-        }
-
-    first = template("boot", "runner", ["launcher", "shared-disk"])
-    second = template("shared-disk", "other-runner", ["launcher"])
-    assert stack._firecracker_container_images([first, second]) == {"launcher", "relay"}
-
-
 def test_reports_previous_logs_after_container_recovers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     node = baseline.K3s(tmp_path, tmp_path / "unused-binary")
     policy_exit = {"exitCode": 1, "reason": "Error", "finishedAt": "2026-12-26T02:13:41Z"}
@@ -140,7 +114,7 @@ def test_reports_previous_logs_after_container_recovers(tmp_path: Path, monkeypa
 def fixture() -> rendered_fixture.RenderedFixture:
     return rendered_fixture.RenderedFixture(
         backend=rendered_fixture.Backend.LOCAL_MODEL,
-        runtime=rendered_fixture.SandboxRuntime.POD,
+        runtime=rendered_fixture.EnvironmentRuntime.POD,
         namespace=NAMESPACE,
         app_origin="http://app.test.invalid",
         browser_services=[],
@@ -167,7 +141,7 @@ def test_clean_marker_requires_every_cleanup_boundary(
         if failure == stage:
             raise RuntimeError("owned resource did not close")
 
-    monkeypatch.setattr(stack, "_no_sandboxes_left", lambda _node, _fixture: None)
+    monkeypatch.setattr(stack, "_no_environments_left", lambda _node, _fixture: None)
     monkeypatch.setattr(stack, "_baseline_clean", lambda _node, _fixture: close("workloads"))
     resources, volumes = contextlib.ExitStack(), contextlib.ExitStack()
     resources.callback(close, "resources")
@@ -251,7 +225,7 @@ def test_stack_failure_stops_owned_baseline_before_loop_release(
         if failure_stage == "workloads":
             raise RuntimeError("fixture left 1 Sandboxes")
 
-    monkeypatch.setattr(stack, "_no_sandboxes_left", fail_workload_cleanup)
+    monkeypatch.setattr(stack, "_no_environments_left", fail_workload_cleanup)
 
     def fail_baseline_cleanup() -> None:
         # running_stack exits these stacks in this order: resources, retained baseline, volumes.
@@ -260,11 +234,11 @@ def test_stack_failure_stops_owned_baseline_before_loop_release(
             retained.enter_context(stack._stop_retained_baseline_on_error(node, marker))
             resources.enter_context(failing_resource())
             if failure_stage == "action":
-                raise RuntimeError("SandboxNotReadyError")
+                raise RuntimeError("EnvironmentNotReadyError")
             stack._certify_baseline(node, fixture, None, None, marker, resources, volumes)
 
     expected_error = {
-        "action": "SandboxNotReadyError",
+        "action": "EnvironmentNotReadyError",
         "resources": "resource close failed",
         "workloads": "fixture left 1 Sandboxes",
     }[failure_stage]

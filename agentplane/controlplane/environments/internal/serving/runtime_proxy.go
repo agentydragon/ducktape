@@ -61,7 +61,7 @@ func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string
 		Namespace: namespace, RunnerSecurity: security,
 		RuntimeReaders:     settings.GetReaders(),
 		ControllerServices: settings.GetControllerCallers(),
-	}, recordstore.Reader{Store: rows, Objects: inventory}, rows, health, identities)
+	}, inventory, rows, health, identities)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func validateRuntimeProxyCredentials(security peertls.Security) error {
 func (p *runtimeProxy) run(ctx context.Context) error {
 	workers, ctx := errgroup.WithContext(ctx)
 	workers.Go(func() error { return p.cache.Start(ctx) })
-	workers.Go(func() error { return p.server.FollowSandboxRows(ctx, p.rows) })
+	workers.Go(func() error { return p.server.FollowEnvironmentRows(ctx, p.rows) })
 	workers.Go(func() error {
 		if !p.cache.WaitForCacheSync(ctx) {
 			return fmt.Errorf("Runtime proxy inventory did not synchronize: %w", ctx.Err())

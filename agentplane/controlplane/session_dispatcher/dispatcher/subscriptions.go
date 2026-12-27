@@ -136,15 +136,25 @@ func (s *Service) createSubscription(ctx context.Context, r *notificationspb.Cre
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	principal := githubAssignment
+	watched := r.Source.GetSession().GetSessionId()
 	switch provider {
 	case "actions":
 		principal = peertls.ActionsURI
+	case "sessions":
+		principal = peertls.SessionsURI
+		identity, ok := owner.(store.IdentityCaller)
+		if !ok {
+			return nil, status.Error(codes.PermissionDenied, "Session watches require the inbox owner")
+		}
+		if err := s.authorizeSessionWatch(ctx, identity, r.SessionId, watched); err != nil {
+			return nil, err
+		}
 	case "threads":
 		principal = peertls.ThreadsURI
 	}
 	spec := store.SubscriptionSpec{
 		Key: r.IdempotencyKey, Days: days, Provider: provider,
-		ProviderSPIFFEID: principal, Source: data,
+		ProviderSPIFFEID: principal, Source: data, WatchedSessionID: watched,
 	}
 	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, spec, s.SubscriptionLimits, owner))
 }
@@ -188,6 +198,15 @@ func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSu
 	}
 	if r.Version <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "version must be positive")
+	}
+	sub, err := subscriptionResult(s.Store.GetSubscription(ctx, r.Subscription.SessionId, id, owner))
+	if err != nil {
+		return nil, err
+	}
+	if target := sub.Source.GetSession(); target != nil {
+		if err := s.authorizeSessionWatch(ctx, owner, r.Subscription.SessionId, target.SessionId); err != nil {
+			return nil, err
+		}
 	}
 	return subscriptionResult(s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: s.SubscriptionLimits}, owner))
 }
@@ -300,7 +319,8 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.WatchSubscriptionsRequest, 
 	}
 }
 
-func (s *Service) ReportProviderStatus(ctx context.Context, r *notificationspb.Subscription) (*dispatcherpb.ReportProviderStatusResponse, error) {
+func (s *Service) ReportProviderStatus(ctx context.Context, request *dispatcherpb.ReportProviderStatusRequest) (*dispatcherpb.ReportProviderStatusResponse, error) {
+	r := request.GetSubscription()
 	caller, err := s.providerCaller(ctx)
 	if err != nil {
 		return nil, err

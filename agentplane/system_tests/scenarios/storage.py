@@ -24,7 +24,8 @@ from agentplane.grpc.calls import RefusedError, ServiceError
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, record_status
+from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_platform import (
@@ -33,7 +34,6 @@ from agentplane.system_tests.driver.native_platform import (
     native_platform_clients,
     template_writer_client,
 )
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.session import run_session_setup_script
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -129,10 +129,7 @@ async def _condition(
     check_boot: Callable[[], None] | None,
 ) -> None:
     def holds(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
-        return any(
-            entry["type"] == condition and entry["status"] == "True"
-            for entry in record_status(view).get("conditions", [])
-        )
+        return any(entry.type == condition and entry.status == "True" for entry in view.observed_state.conditions)
 
     async with asyncio.TaskGroup() as tasks:
         waiting = tasks.create_task(environment.wait_for_environment(target, holds, timeout_s=BOUND_SECONDS))
@@ -143,9 +140,10 @@ async def _condition(
 
 
 async def _incarnation(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> dict:
-    incarnation = record_status(await environment.get_environment(target))["incarnation"]
-    assert isinstance(incarnation, dict)
-    return incarnation
+    state = (await environment.get_environment(target)).observed_state
+    assert state.runtime_incarnation_name
+    assert state.runtime_incarnation_uid
+    return {"name": state.runtime_incarnation_name, "uid": state.runtime_incarnation_uid}
 
 
 async def _readiness_snapshot(
@@ -156,11 +154,13 @@ async def _readiness_snapshot(
     snapshot: dict = {}
     try:
         view = await environment.get_environment(target)
-        status = record_status(view)
+        state = view.observed_state
         snapshot["sandbox"] = {
             "uid": view.uid,
-            "conditions": status.get("conditions", []),
-            "incarnation": status.get("incarnation"),
+            "conditions": [MessageToDict(condition) for condition in state.conditions],
+            "incarnation": {"name": state.runtime_incarnation_name, "uid": state.runtime_incarnation_uid}
+            if state.runtime_incarnation_uid
+            else None,
         }
     except Exception as error:
         snapshot["sandbox"] = {"read_error": str(error)}
@@ -286,10 +286,13 @@ async def _volumes(
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
     assert workspace["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     assert record is not None
-    binding = record_status(await environment.get_environment(target))["volumes"]["workspace"]
-    assert binding["name"] == workspace["metadata"]["name"]
-    assert binding["uid"] == workspace["metadata"]["uid"]
-    assert binding["layout"] == json.loads(record)["layout"]
+    binding = (await environment.get_environment(target)).observed_state.workspace_binding
+    assert binding.name == workspace["metadata"]["name"]
+    assert binding.uid == workspace["metadata"]["uid"]
+    layout = {"type": binding.layout_type}
+    if binding.filesystem:
+        layout["filesystem"] = binding.filesystem
+    assert layout == json.loads(record)["layout"]
     return {
         "state": {
             "name": state["metadata"]["name"],

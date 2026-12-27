@@ -37,6 +37,17 @@ http_archive(
     urls = ["https://github.com/pure-algebra/lean4-hash/archive/ab7eda433f0390fde7aa240189761540c9744c79.tar.gz"],
 )
 
+# Debundle uses the YAML event parser (Apache-2.0), before schema resolution.
+http_archive(
+    name = "lean_yaml",
+    build_file = "//third_party/lean_yaml:upstream.BUILD.bazel",
+    patch_args = ["-p1"],
+    patches = ["//third_party/lean_yaml:module_system.patch"],
+    sha256 = "23381221e4cca338165c7fa6bfa17d4d24543bc8251bc9869f2e981881b39870",
+    strip_prefix = "lean-yaml-13f16326fc902a3e97af63857046a8d14103ed3f",
+    urls = ["https://github.com/alok/lean-yaml/archive/13f16326fc902a3e97af63857046a8d14103ed3f.tar.gz"],
+)
+
 # The published Cline Kanban build (Apache-2.0), split by //devinfra/js/debundle/integration/kanban.
 http_archive(
     name = "kanban_npm",

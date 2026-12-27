@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pytest
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.driver import RunnerDriver, running
@@ -72,7 +72,7 @@ def workspace(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def history_writer_namespaces(sandbox: SandboxCluster) -> Sequence[str]:
+def history_writer_namespaces(sandbox: EnvironmentCluster) -> Sequence[str]:
     return (sandbox.namespace, WRITER.namespace)
 
 
@@ -103,13 +103,13 @@ async def history_service(
 
 
 @pytest.fixture
-def spec(harness: session_pb2.Harness, workspace: Path, sandbox: SandboxCluster) -> session_pb2.SessionSpec:
+def spec(harness: session_pb2.Harness, workspace: Path, sandbox: EnvironmentCluster) -> session_pb2.SessionSpec:
     return launches.spec(harness, workspace, sandbox.identity)
 
 
 @pytest.fixture
 def config(
-    harness: session_pb2.Harness, endpoint: ModelEndpoint, sandbox: SandboxCluster, tmp_path: Path
+    harness: session_pb2.Harness, endpoint: ModelEndpoint, sandbox: EnvironmentCluster, tmp_path: Path
 ) -> RunnerTestConfig:
     return launches.config(
         harness, endpoint.origin, sandbox=sandbox.identity, state_dir=tmp_path / "state", home=tmp_path / "home"
@@ -129,7 +129,7 @@ async def runner(
 
 
 @pytest.fixture
-async def runner_gateway(sandbox: SandboxCluster, tmp_path: Path) -> AsyncIterator[Gateway]:
+async def runner_gateway(sandbox: EnvironmentCluster, tmp_path: Path) -> AsyncIterator[Gateway]:
     async with serve_gateway(sandbox, tmp_path) as gateway:
         yield gateway
 

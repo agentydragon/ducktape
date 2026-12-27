@@ -99,11 +99,74 @@ public def main : IO Unit := do
   check "zero skips the unknown fallback" .equal
     [counter, run (.assignLogical (.var "calls") .nullish (host)), moved] [0, 2, 1]
   check "allocations" .equal [box, const "list" (.arr [.num 1, .num 2]), twice, cls] [3, 1, 2, 0]
+  let source := Stmt.decl .let_ "source" (.arr [.num 1, .num 2])
+  let replace := set "source" (.arr [.num 3, .num 4])
+  let spread := const "copy" (.arr [.num 0, .spreadArg (.var "source")])
+  check "spread a local array" .equal [source, spread, box] [0, 2, 1]
+  check "spread before replacing the source" .memory [source, spread, replace] [0, 2, 1]
+  check "spread a sparse array" .equal
+    [const "copy" (.arr [.spreadArg (.prim (.sparseArray [0]) [.undef, .num 1])]), one] [1, 0]
+  check "spread arguments" .equal [twice, const "four" (call "twice" [.spreadArg (.arr [.num 2])]), one] [0, 2, 1]
+  let first := Stmt.bind .const (.array [some (.name "head")] none) (.var "source")
+  let tail := Stmt.bind .const (.array [none] (some (.name "tail"))) (.var "source")
+  for (name, pattern) in [("short pattern", first), ("elision and rest", tail)] do
+    check name .equal [source, pattern, box] [0, 2, 1]
+    check s!"{name} before replacing the source" .memory [source, pattern, replace] [0, 2, 1]
+  let fallback := BindingPattern.defaultValue (.name "value") (.var "calls")
+  let exhausted := Stmt.bind .const (.array [none, some fallback] (some (.name "tail"))) (.arr [])
+  check "default and empty rest after exhaustion" .equal [counter, exhausted, box] [0, 2, 1]
+  check "default reads before reassignment" .memory [counter, exhausted, set "calls" (.num 1)] [0, 2, 1]
   check "local calls" .equal [twice, const "a" (call "twice" [.num 1]), box, const "b" (call "twice" [.num 2])] [0, 3, 2, 1]
   check "calls that both count" .equal [counter, count, const "a" (call "count"), const "b" (call "count")] [0, 1, 3, 2]
   check "count read between" .memory [counter, count, const "a" (call "count"), const "seen" (.var "calls")] [0, 1, 3, 2]
   check "property read beside a literal" .equal [box, const "seen" (read "box"), one] [2, 0, 1]
+  let empty := const "empty" (.obj [])
+  check "create own property after a prototype miss" .equal [empty, put "empty" (.num 2), moved] [0, 2, 1]
+  check "different first and last writes" .memory [empty, put "empty" (.num 2), put "empty" (.num 3)] [0, 2, 1]
+  let inherited := const "source" (.obj [.proto (.obj [.setter (.str "v")
+    (.mk (.fixed "set v") .method false ["x"] [set "calls" (.var "x")] none)])])
+  check "inherited setter can change a binding" .memory
+    [counter, inherited, put "source" (.num 2), seen] [0, 1, 3, 2]
   check "property written first" .memory [box, put "box" (.num 2), const "seen" (read "box")] [0, 2, 1]
+  -- CopyDataProperties snapshots the keys, but reads each descriptor and value in turn.
+  let copy := const "copy" (.obj [.spread (.var "box")])
+  let remove := run (.delete (.var "box") (.str "v"))
+  let present := const "seen" (.hasProp (.str "v") (.var "box"))
+  check "spread beside an array" .equal [box, copy, moved] [0, 2, 1]
+  check "spread before a write" .memory [box, copy, put "box" (.num 2)] [0, 2, 1]
+  check "in beside an array" .equal [box, present, moved] [0, 2, 1]
+  check "delete beside an array" .equal [box, remove, moved] [0, 2, 1]
+  check "presence after delete" .memory [box, present, remove] [0, 2, 1]
+  let dropNext := Func.mk (.fixed "first") .method false []
+    [run (.delete .this (.str "v")), .ret (.num 1)] none
+  let withGetter := const "box" (.obj [.getter (.str "first") dropNext, .init (.str "v") (.num 2)])
+  check "spread rechecks a key deleted by a getter" .equal [withGetter, copy, moved] [0, 2, 1]
+  check "spread getter changes later presence" .memory [withGetter, copy, present] [0, 2, 1]
+  let failRead := Func.mk (.fixed "v") .method false [] [.throw (.num 0)] none
+  let throwsOnRead := const "box" (.obj [.getter (.str "v") failRead])
+  check "presence and deletion never invoke the getter" .equal [throwsOnRead, present, remove, moved] [0, 3, 1, 2]
+  check "spread invokes a throwing getter" .memory [throwsOnRead, copy, moved] [0, 2, 1]
+  let child := const "child" (.obj [.proto (.var "box")])
+  let inherited := const "seen" (.hasProp (.str "v") (.var "child"))
+  check "in follows the prototype" .equal [box, child, inherited, moved] [0, 1, 3, 2]
+  check "delete an inherited key at its owner" .memory [box, child, inherited, remove] [0, 1, 3, 2]
+  -- An own undefined shadows the prototype. A hole requires the whole
+  -- search, even when the key is below length.
+  let sparse := Stmt.decl .let_ "items" (.prim (.sparseArray [0]) [.undef])
+  let occupied := const "seen" (.hasProp (.str "0") (.var "items"))
+  check "array hole beside an allocation" .equal [sparse, occupied, moved] [0, 2, 1]
+  check "hole replaced by explicit undefined" .memory [sparse, occupied, set "items" (.arr [.undef])] [0, 2, 1]
+  let parent := const "parent" (.obj [.init (.str "0") .undef])
+  let nested := const "items" (.obj [.proto (.obj [.proto (.var "parent")])])
+  let erase := run (.delete (.var "parent") (.str "0"))
+  check "numeric key on a grandparent" .equal [parent, nested, occupied, moved] [0, 1, 3, 2]
+  check "in depends on the grandparent" .memory [parent, nested, occupied, erase] [0, 1, 3, 2]
+  let isC := const "seen" (.prim .instanceOf [.var "box", .var "C"])
+  check "instanceof beside an array" .equal [cls, box, isC, moved] [0, 1, 3, 2]
+  let derived := Expr.obj [.proto (.get (.var "C") (.str "prototype"))]
+  let changed := Stmt.decl .let_ "box" derived
+  check "instanceof with a matching prototype" .equal [cls, changed, isC, moved] [0, 1, 3, 2]
+  check "instanceof before a replacement" .memory [cls, changed, isC, set "box" (.obj [])] [0, 1, 3, 2]
   check "unreachable statements" .equal [one, .throw (.str "stop"), two, box] [0, 1, 3, 2]
   check "moves before a throw" .equal [one, two, box, .throw (.str "stop")] [2, 1, 0, 3]
   -- Startup leaves `two` uninitialized in one order only.
@@ -165,10 +228,10 @@ public def main : IO Unit := do
   check "read without a promise" .memory [min, one] [1, 0]
   check "promised read after the host" .memory [start, min, one] [0, 2, 1] [.ecmascript]
   -- Shapes from real refusals, with invented names. Most need a later stage.
-  -- The enum needs a promise that `Object.prototype` has no `On`.
+  -- The stored prototype chain establishes the absence of On without a host promise.
   let make (x : String) (args : List Expr := []) := Expr.new (.prim (.globalRef x) []) args
   let enum := const "Mode" (.call (arrow ["e"] [run (.assign (.member (.var "e") (.str "On")) (.str "on")), .ret (.var "e")]) [.obj []])
-  check "enum initializer" .memory [one, enum] [1, 0] [.ecmascript]
+  check "enum initializer" .equal [one, enum] [1, 0]
   check "map cache" .withPromise [one, const "cache" (make "Map")] [1, 0] [.ecmascript]
   check "error constructor" .memory [one, const "reason" (make "Error" [.str "aborted"])] [1, 0] [.ecmascript]
   check "vendor call" .memory [const "make" (.host "vendor"), const "id" (call "make" [.num 8]), one] [0, 2, 1]

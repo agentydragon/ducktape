@@ -14,6 +14,7 @@ import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
 import { DurationSchema, TimestampSchema, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/sandbox";
 import {
+  EnvironmentConditionSchema,
   EnvironmentPhase,
   EnvironmentService,
   ReadinessSchema,
@@ -368,7 +369,7 @@ afterEach(async () => {
 });
 
 it("offers a Grafana trace link from the thread menu when configured", async () => {
-  const link = menuItem(await threadMenuItems(), "Thread traces Grafana");
+  const link = menuItem(await threadMenuItems(), "Session traces Grafana");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
 });
@@ -423,14 +424,14 @@ it("keeps central Session Langfuse links filtered by Session ID", async () => {
 
 it("hides the Grafana trace link from the thread menu when unconfigured", async () => {
   traceSearchSettings = null;
-  expect(menuItem(await threadMenuItems(), "Thread traces Grafana")).toBeUndefined();
+  expect(menuItem(await threadMenuItems(), "Session traces Grafana")).toBeUndefined();
 });
 
 it("hides only the Langfuse link when Langfuse search is unconfigured", async () => {
   langfuseSearchSettings = null;
   const items = await threadMenuItems();
   expect(menuItem(items, "Identity LLM traces Langfuse")).toBeUndefined();
-  expect(menuItem(items, "Thread traces Grafana")).toBeDefined();
+  expect(menuItem(items, "Session traces Grafana")).toBeDefined();
 });
 
 function TestLiveProviders({ threadId, children }: { threadId: string; children: JSX.Element }): JSX.Element {
@@ -682,16 +683,16 @@ it("explains every runner blocker and links sessions outside the loaded thread l
   const mailboxes = mailboxWatches.length;
   const hint = container.querySelector(".agentplane-composer-autosuspend");
   expect(hint?.textContent).toBe("Sandbox in active use by Session 00000000 · Details");
-  expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/threads/${unlistedSession}`);
+  expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/sessions/${unlistedSession}`);
   await act(async () => hint?.querySelector("button")?.click());
   const details = document.querySelector('[role="dialog"]');
   expect(details?.textContent).toContain("Setup running");
   expect(details?.textContent).toContain("Session starting");
   expect(details?.textContent).toContain("Command being admitted");
-  expect(details?.querySelector(`a[href="/threads/${THREAD.metadata.threadId}"]`)?.textContent).toBe(
+  expect(details?.querySelector(`a[href="/sessions/${THREAD.metadata.threadId}"]`)?.textContent).toBe(
     THREAD.metadata.name
   );
-  expect(details?.querySelector(`a[href="/threads/${unlistedSession}"]`)?.textContent).toBe("Session 00000000");
+  expect(details?.querySelector(`a[href="/sessions/${unlistedSession}"]`)?.textContent).toBe("Session 00000000");
   expect(inventoryWatches).toHaveLength(inventories);
   expect(mailboxWatches).toHaveLength(mailboxes);
 });
@@ -724,7 +725,7 @@ it.each([null, "2026-01-01T12:12:00Z"])(
     const container = await render();
     const hint = container.querySelector(".agentplane-composer-autosuspend");
     expect(hint?.textContent).toBe("Sandbox in active use by Busy sibling · Details");
-    expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/threads/${sibling.metadata.threadId}`);
+    expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/sessions/${sibling.metadata.threadId}`);
     expect(hint?.textContent).not.toContain("autosuspends in");
   }
 );
@@ -773,8 +774,8 @@ it("explains executor activity before the Sandbox becomes ready", async () => {
       observedState: {
         readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
         autosuspendBlockers: [create(AutosuspendBlockerSchema, { reason: "ExecutorRelay", sessionId: undefined })],
+        conditions: [create(EnvironmentConditionSchema, { type: "Ready", status: "False" })],
       },
-      kubernetesDiagnostics: { recordStatus: { conditions: [{ type: "Ready", status: "False" }] } },
     }),
   ];
   const hint = (await render()).querySelector(".agentplane-composer-autosuspend");
@@ -1056,7 +1057,7 @@ it("queues input while one-shot setup runs", async () => {
 
 it.each([
   ["a failed Thread operation", threadState({ rows: [viewState({ status: ThreadFeedStatus.FAILED })] })],
-  ["failed Thread synchronization", threadState({ windowError: "shape unavailable" })],
+  ["failed Session synchronization", threadState({ windowError: "shape unavailable" })],
 ] as const)("allows drafting but blocks sending during %s", async (_label, state) => {
   await expectDraftRetained(await render(state));
   expect(submitInput).not.toHaveBeenCalled();
@@ -1079,8 +1080,8 @@ it("shows a historical Thread as read only and hides live Session controls", asy
   threadRows = [historical];
   const container = await render();
 
-  expect(container.textContent).toContain("Historical Thread. Showing retained history in read-only mode");
-  expect(container.querySelector<HTMLInputElement>('input[aria-label="Thread name"]')?.disabled).toBe(true);
+  expect(container.textContent).toContain("Historical transcript. Showing retained history in read-only mode");
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Session name"]')?.disabled).toBe(true);
   await act(async () => button(container, "More").click());
   const items = [...document.querySelectorAll('[role="menuitem"]')];
   expect(menuItem(items, "Close Session")).toBeUndefined();
@@ -1173,8 +1174,9 @@ const waking: EnvironmentDescriptor = changedSandbox(autosuspendSandbox(null), {
   observedState: {
     phase: EnvironmentPhase.CREATING,
     readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
+    conditions: [],
   },
-  kubernetesDiagnostics: { pod: undefined, recordStatus: {} },
+  kubernetesDiagnostics: { pod: undefined },
 });
 
 it.each([
@@ -1182,7 +1184,7 @@ it.each([
   [
     "a stale",
     false,
-    "Last observed Sandbox and Pod: Not started. Showing retained Thread history; sending and runtime controls are unavailable.",
+    "Last observed Sandbox and Pod: Not started. Showing retained Session history; sending and runtime controls are unavailable.",
   ],
 ])("words a waking Sandbox on %s inventory without calling it a lasting state", async (_, fresh, notice) => {
   sandboxes = [waking];
@@ -1201,9 +1203,15 @@ it.each([null, "2026-01-01T12:12:00Z"])(
     const starting = autosuspendSandbox(deadline);
     sandboxes = [
       changedSandbox(starting, {
-        observedState: { readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }) },
-        kubernetesDiagnostics: {
-          recordStatus: { conditions: [{ type: "Ready", status: "False", reason: "AwaitingEnvironmentRuntime" }] },
+        observedState: {
+          readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
+          conditions: [
+            create(EnvironmentConditionSchema, {
+              type: "Ready",
+              status: "False",
+              reason: "AwaitingEnvironmentRuntime",
+            }),
+          ],
         },
       }),
     ];
@@ -1217,9 +1225,8 @@ it("does not call a failed Pod a Sandbox that is starting", async () => {
   const running = autosuspendSandbox(null);
   sandboxes = [
     changedSandbox(running, {
-      observedState: { readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }) },
+      observedState: { readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }), conditions: [] },
       kubernetesDiagnostics: {
-        recordStatus: {},
         pod: running.kubernetesDiagnostics?.pod && {
           ...running.kubernetesDiagnostics.pod,
           status: { phase: "Failed" },
@@ -1229,7 +1236,7 @@ it("does not call a failed Pod a Sandbox that is starting", async () => {
   ];
   const container = await render();
   expect(container.querySelector('[role="status"]')?.textContent).toBe(
-    "Last observed Sandbox and Pod: Failed. Showing retained Thread history; sending and runtime controls are unavailable."
+    "Last observed Sandbox and Pod: Failed. Showing retained Session history; sending and runtime controls are unavailable."
   );
   expect(container.querySelector(".agentplane-composer-autosuspend")?.textContent).toBe(
     "Autosuspend timing unavailable"
@@ -1420,14 +1427,14 @@ it.each([
   expect(picker?.placeholder).toBe(placeholder);
   // Until the thread catches up, the field waits on its stream.
   const status = picker?.parentElement?.querySelector('[role="status"]');
-  expect(status?.getAttribute("aria-label") ?? null).toBe(waiting ? "Waiting for Thread" : null);
+  expect(status?.getAttribute("aria-label") ?? null).toBe(waiting ? "Waiting for Session" : null);
 });
 
 // A stopped window says so in its own alert; a stream merely reconnecting shows in the indicator only.
 it.each<[{ reconnectingFor: number; windowError?: string }, string[]]>([
   [{ reconnectingFor: DEGRADED_AFTER_MS }, []],
   [{ reconnectingFor: STALE_AFTER_MS }, []],
-  [{ reconnectingFor: STALE_AFTER_MS, windowError: "test shape gone" }, ["Thread synchronization stopped"]],
+  [{ reconnectingFor: STALE_AFTER_MS, windowError: "test shape gone" }, ["Session synchronization stopped"]],
 ])("alerts only for a stopped window, never for a thread stream still reconnecting: %o", async (state, alerts) => {
   const container = await render(threadState(state));
   const shown = [...container.querySelectorAll('[role="alert"]')].map((node) => node.textContent);
@@ -1438,9 +1445,9 @@ it("keeps the thread's history under Last seen while its stream reconnects", asy
   const container = await render(threadState({ reconnectingFor: DEGRADED_AFTER_MS }));
   const kept = container.querySelector('.agentplane-last-seen[data-stale="true"]');
   expect(kept).not.toBeNull();
-  expect(kept!.querySelector('[role="region"][aria-label="Thread history"]')).not.toBeNull();
+  expect(kept!.querySelector('[role="region"][aria-label="Session history"]')).not.toBeNull();
   expect(kept!.textContent).toContain("Last seen");
-  expect(container.querySelector('[role="status"][aria-label="Waiting for Thread"]')).toBeNull();
+  expect(container.querySelector('[role="status"][aria-label="Waiting for Session"]')).toBeNull();
 });
 
 it.each([
@@ -1454,7 +1461,7 @@ it.each([
 
 it("waits for a window catching up with no rows under its skeleton, with nothing marked last seen", async () => {
   const container = await render(threadState({ rows: [], caughtUp: false, catchingUpFor: DEGRADED_AFTER_MS }));
-  expect(container.querySelector('[role="status"][aria-label="Waiting for Thread"]')).not.toBeNull();
+  expect(container.querySelector('[role="status"][aria-label="Waiting for Session"]')).not.toBeNull();
   expect(container.querySelector(".agentplane-last-seen")).toBeNull();
 });
 
@@ -1713,7 +1720,7 @@ it("shows Dispatcher delivery before History materializes and keeps one watch wh
       })
     )
   );
-  expect(container.querySelector('[role="status"][aria-label="Waiting for Thread"]')).not.toBeNull();
+  expect(container.querySelector('[role="status"][aria-label="Waiting for Session"]')).not.toBeNull();
   expect(container.textContent).toContain("Queued in Dispatcher · waiting for runner");
   await rerender(page());
   expect(container.textContent).toContain("Queued in Dispatcher · waiting for runner");
@@ -2716,7 +2723,7 @@ it("moves a local control into chronological history once projected and retains 
   const { container, rerender } = await mountWithTopbar(page());
   await settleOutbox();
   const local = pendingRow(container, "inline-model");
-  expect(local.closest('[aria-label="Thread history"]')).not.toBeNull();
+  expect(local.closest('[aria-label="Session history"]')).not.toBeNull();
   expect(local.querySelector('[data-stage="local"]')).not.toBeNull();
 
   const projected = entity({

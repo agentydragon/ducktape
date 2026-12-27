@@ -34,13 +34,11 @@ from agentplane.system_tests.deployment import fixture_chart, fixture_database, 
 from agentplane.system_tests.deployment.rendered_fixture import LocalModel, RuntimeInputs
 from agentplane.system_tests.driver.fixture_database import POSTGRES_NAME
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
-from agentplane.system_tests.vm import guest_root, infrastructure as vm_infrastructure, sandboxes as vm_sandboxes
+from agentplane.system_tests.vm import environments as vm_sandboxes, guest_root, infrastructure as vm_infrastructure
 from agentplane.system_tests.vm.block_storage import STORAGE_CLASS
 from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_KERNEL_ARG, SUPERVISION_TEMPLATE
 from cluster.cdk8s.agentplane import (
     central_sampler,
-    environment_firecracker,
-    environment_vm,
     history_service,
     llm_ingress,
     mcp_edge,
@@ -176,7 +174,7 @@ def test_pod_profile_omits_mcp_edge_database_and_keeps_app_and_action_flows(runf
     ordinary = _read_fixture(runfiles, "K3S_DEFAULT_FIXTURE_RLOCATION")
     pod = _read_fixture(runfiles, "K3S_POD_FIXTURE_RLOCATION")
     assert pod.backend is ordinary.backend is rendered_fixture.Backend.LOCAL_MODEL
-    assert pod.runtime is ordinary.runtime is rendered_fixture.SandboxRuntime.POD
+    assert pod.runtime is ordinary.runtime is rendered_fixture.EnvironmentRuntime.POD
     ordinary_resources = {(doc["kind"], doc["metadata"]["name"]) for doc in ordinary.objects}
     pod_resources = {(doc["kind"], doc["metadata"]["name"]) for doc in pod.objects}
     removed = ordinary_resources - pod_resources
@@ -238,7 +236,7 @@ def test_mcp_edge_profiles_keep_real_connection_service(runfiles: Runfiles, loca
 
 def test_native_vm_fixture_runs_both_guest_templates_without_app(runfiles: Runfiles) -> None:
     fixture = _read_fixture(runfiles, "K3S_VM_NATIVE_FIXTURE_RLOCATION")
-    assert fixture.runtime is rendered_fixture.SandboxRuntime.KUBEVIRT
+    assert fixture.runtime is rendered_fixture.EnvironmentRuntime.KUBEVIRT
     assert fixture.selected_model_ids is not None
     assert fixture.selected_model_ids.claude == fixture_chart.LOCAL_MODEL_ROUTES.claude[0].id
     assert fixture.selected_model_ids.codex == fixture_chart.LOCAL_MODEL_ROUTES.codex[0].id
@@ -259,9 +257,8 @@ def test_native_central_sampler_fixture_exposes_its_selected_model(runfiles: Run
     )
 
 
-@pytest.mark.parametrize("location", ["K3S_VM_FIXTURE_RLOCATION", "K3S_FIRECRACKER_FIXTURE_RLOCATION"])
-def test_virtualized_profiles_omit_unused_mcp_edge_and_database(runfiles: Runfiles, location: str) -> None:
-    fixture = _read_fixture(runfiles, location)
+def test_vm_profile_omits_unused_mcp_edge_and_database(runfiles: Runfiles) -> None:
+    fixture = _read_fixture(runfiles, "K3S_VM_FIXTURE_RLOCATION")
     assert not any(doc["kind"] == "Deployment" and doc["metadata"]["name"] == "mcp-edge" for doc in fixture.objects)
     assert not any(
         doc["kind"] == "Secret" and doc["metadata"]["name"] == "postgres-mcp-edge" for doc in fixture.objects
@@ -750,7 +747,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
 ) -> None:
     fixture = _filled_fixture(full_fixture)
     assert fixture.central_sampler
-    assert fixture.runtime is not rendered_fixture.SandboxRuntime.KUBEVIRT
+    assert fixture.runtime is not rendered_fixture.EnvironmentRuntime.KUBEVIRT
     docs = fixture.objects
 
     app_config = mounted_settings.app(docs)
@@ -856,16 +853,15 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
 
 
 @pytest.mark.parametrize(
-    ("location", "central_enabled", "observer_enabled"),
+    ("location", "central_enabled"),
     [
-        ("K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION", True, True),
-        ("K3S_POD_NATIVE_FIXTURE_RLOCATION", False, True),
-        ("K3S_VM_NATIVE_FIXTURE_RLOCATION", False, True),
-        ("K3S_FIRECRACKER_FIXTURE_RLOCATION", False, False),
+        ("K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION", True),
+        ("K3S_POD_NATIVE_FIXTURE_RLOCATION", False),
+        ("K3S_VM_NATIVE_FIXTURE_RLOCATION", False),
     ],
 )
 def test_native_recovery_profile_uses_service_caller_without_app(
-    runfiles: Runfiles, location: str, central_enabled: bool, observer_enabled: bool
+    runfiles: Runfiles, location: str, central_enabled: bool
 ) -> None:
     fixture = _read_fixture(runfiles, location)
     assert fixture.central_sampler is central_enabled
@@ -875,7 +871,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     docs = fixture.objects
     deployments = {doc["metadata"]["name"] for doc in docs if doc["kind"] == "Deployment"}
     assert {"sessions", "history-service"} <= deployments
-    assert ("github-observer" in deployments) is observer_enabled
+    assert "github-observer" in deployments
     assert ("central-sampler" in deployments) is central_enabled
     assert not {"app", "dex", "mcp-edge"} & deployments
     assert not any(doc["metadata"]["name"] in {"postgres-app", "agentplane-oidc", "app-config"} for doc in docs)
@@ -897,11 +893,10 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     ]
     assert runtime_proxy_test_reader["uris"] == [fixture_chart.RUNTIME_PROXY_TEST_READER_URI]
     assert proxy_readers == set(runtime_proxy_test_reader["uris"])
-    if observer_enabled:
-        observer_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
-        assert observer_certificate["uris"] == ["spiffe://agentplane/github-observer"]
-        assert set(observer_certificate["uris"]).isdisjoint(proxy_readers)
-    assert ("github_observer" in mounted_settings.actions(docs)) is observer_enabled
+    observer_certificate = find_resource(docs, "Certificate", "github-observer-workload")["spec"]
+    assert observer_certificate["uris"] == ["spiffe://agentplane/github-observer"]
+    assert set(observer_certificate["uris"]).isdisjoint(proxy_readers)
+    assert "github_observer" in mounted_settings.actions(docs)
     history = mounted_settings.history(docs)
     assert set(certificate["uris"]) <= set(history["reader_service_callers"])
     assert "resolve_workloads_via_policy_service" not in history
@@ -909,53 +904,7 @@ def test_native_recovery_profile_uses_service_caller_without_app(
     assert history_pod["automountServiceAccountToken"] is False
     _, bootstrap = _postgres_bootstrap(docs)
     assert "CREATE ROLE app " not in bootstrap
-    assert ("CREATE ROLE notifications " in bootstrap) is observer_enabled
-
-
-def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boundary(runfiles: Runfiles) -> None:
-    fixture = _read_fixture(runfiles, "K3S_FIRECRACKER_FIXTURE_RLOCATION")
-    assert fixture.runtime is rendered_fixture.SandboxRuntime.FIRECRACKER
-    assert fixture.selected_model_ids is not None
-    assert fixture.selected_model_ids.codex == fixture_chart.LOCAL_MODEL_ROUTES.codex[0].id
-    assert not any(doc["kind"] == "CiliumNetworkPolicy" for doc in fixture.objects)
-
-    template = _template(fixture.objects, environment_firecracker.NAME)
-    assert "vm" not in template
-    firecracker = template["firecracker"]
-    assert firecracker["bootImage"] == environment_firecracker.BOOT_IMAGE
-    assert firecracker["runnerImage"] == environment_vm.RUNNER_DISK_IMAGE
-    assert firecracker["vcpuCount"] > 0
-    config = json.loads(
-        find_resource(fixture.objects, "ConfigMap", "environment-firecracker-config")["data"][
-            "environment-runtime.json"
-        ]
-    )
-    relay = config_map_yaml(fixture.objects, "environment-firecracker-relay-postgres", "settings.yaml")
-    listener = _host_port(relay["platform_routes"]["listen_address"])
-    guest_listener = (environment_firecracker.GATEWAY, listener[1])
-    assert _host_port(config["harness_environment"]["values"]["AGENTPLANE_EGRESS_GRPC_URL"]) == guest_listener
-    assert _host_port(config["model_config_target"]) == guest_listener
-    assert config["control"]["security"] == {
-        "mtls": {"workload_api_socket": "unix:///run/agentplane/environment-runtime-tls/workload.sock"}
-    }
-
-    for volume in (template["stateVolume"], template["runtimeVolume"], template["workspaceVolume"]):
-        assert volume["layout"] == {"type": "RawDiskImage", "filesystem": "ext4"}
-        assert volume["claim"]["storageClassName"] == "local-path"
-        assert volume["claim"]["volumeMode"] == "Filesystem"
-    # The Runtime claim holds the launcher's full-RAM checkpoints.
-    assert template["runtimeVolume"]["claim"]["resources"]["requests"]["storage"] == "100Gi"
-
-    pod = firecracker["pod"]["spec"]
-    launcher = next(container for container in pod["containers"] if container["name"] == "environment-runtime")
-    assert launcher["image"] == environment_firecracker.LAUNCHER_IMAGE
-    assert launcher["resources"]["requests"]["devices.kubevirt.io/kvm"] == 1
-    assert launcher["resources"]["limits"]["devices.kubevirt.io/kvm"] == 1
-    assert any(mount["name"] == "tun" and mount["mountPath"] == "/dev/net/tun" for mount in launcher["volumeMounts"])
-    assert next(volume for volume in pod["volumes"] if volume["name"] == "tun")["hostPath"] == {
-        "path": "/dev/net/tun",
-        "type": "CharDevice",
-    }
+    assert "CREATE ROLE notifications " in bootstrap
 
 
 if __name__ == "__main__":

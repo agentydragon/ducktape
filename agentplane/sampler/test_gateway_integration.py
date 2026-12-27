@@ -16,7 +16,7 @@ from google.protobuf.json_format import MessageToDict, Parse
 from PIL import Image
 
 from agentplane.action_service.api import action_service_pb2
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
 from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.native.codex.testing.requests import InputMessage, ResponsesRequest
@@ -48,7 +48,7 @@ policy_controllers = workload_policy_controllers(HISTORY_SERVICE_URI, ACTIONS_UR
 
 
 async def test_gateway_shell_patch_and_history_survive_executor_loss(
-    sandbox: SandboxCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
+    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path / "workspace")
     request.spec.placement.central_sampler_v1.executor_environment.name = sandbox.name
@@ -299,7 +299,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
 @pytest.mark.parametrize("delegated", [True])
 async def test_parent_cli_delegates_to_native_and_central_children(
-    sandbox: SandboxCluster, gateway_stack: GatewayStack, postgres_admin_url: str, tmp_path: Path
+    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, postgres_admin_url: str, tmp_path: Path
 ) -> None:
     stack = gateway_stack
     async with (

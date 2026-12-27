@@ -1,0 +1,38 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "environmentreader",
+    srcs = ["reader.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader",
+    visibility = ["//agentplane/controlplane/environments:__subpackages__"],
+    deps = [
+        "//agentplane/controlplane/environments/environmentapi",
+        "//agentplane/controlplane/environments/internal/recordstore",
+        "//agentplane/identity/auth",
+        "//agentplane/proto:identity_go_proto",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "environmentreader_test",
+    size = "medium",
+    srcs = ["reader_test.go"],
+    tags = ["requires_docker"],
+    deps = [
+        ":environmentreader",
+        "//agentplane/controlplane/environments/environmentapi",
+        "//agentplane/controlplane/environments/internal/recordstore",
+        "//agentplane/controlplane/environments/internal/recordstore/testing",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/policy/testing/policyservice",
+        "//agentplane/proto:identity_go_proto",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

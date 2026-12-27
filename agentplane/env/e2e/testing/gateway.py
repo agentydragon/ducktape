@@ -12,7 +12,7 @@ from uuid import UUID
 
 import grpc
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.env import config_pb2
 from agentplane.env.api import environment_runtime_pb2, environment_runtime_pb2_grpc
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
@@ -292,7 +292,7 @@ class Gateway:
 
     control: ControlListener
     target: str
-    sandbox: SandboxCluster
+    sandbox: EnvironmentCluster
     ca: CertificateAuthority
     execution_identity: identity_pb2.Identity
     runtime_tls: peertls_config_pb2.TLS
@@ -305,7 +305,7 @@ class Gateway:
 
 
 @asynccontextmanager
-async def serve_gateway(sandbox: SandboxCluster, directory: Path) -> AsyncIterator[Gateway]:
+async def serve_gateway(sandbox: EnvironmentCluster, directory: Path) -> AsyncIterator[Gateway]:
     """Prepare the test Gateway client and Runner listener with one Sandbox workload CA."""
     ca = make_ca("session-e2e-workloads")
     tls_directory = directory / "runner-control-tls"
@@ -321,7 +321,7 @@ async def serve_gateway(sandbox: SandboxCluster, directory: Path) -> AsyncIterat
     credentials = grpc.ssl_channel_credentials(
         root_certificates=ca.cert_pem, private_key=gateway_key.read_bytes(), certificate_chain=gateway_cert.read_bytes()
     )
-    address = _sandbox_loopback_address(sandbox.uid)
+    address = _environment_loopback_address(sandbox.uid)
     target = f"{address}:9090"
     controller_directory = directory / "controller-client-tls"
     controller_directory.mkdir()
@@ -340,7 +340,7 @@ async def serve_gateway(sandbox: SandboxCluster, directory: Path) -> AsyncIterat
         await control.disconnect()
 
 
-def _sandbox_loopback_address(uid: str) -> str:
+def _environment_loopback_address(uid: str) -> str:
     value = UUID(uid).int
     octets = (1 + ((value >> 8) % 126), 1 + ((value >> 16) % 254), 1 + ((value >> 24) % 254))
     return f"127.{octets[0]}.{octets[1]}.{octets[2]}"

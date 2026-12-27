@@ -116,10 +116,16 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
                 return httpx.Response(
                     200 if has_metadata else 404,
                     content=ParseDict(
-                        {"threadId": str(session_id), "createdAt": "2026-11-02T00:00:00Z", "name": "Test title"}
+                        {
+                            "metadata": {
+                                "threadId": str(session_id),
+                                "createdAt": "2026-11-02T00:00:00Z",
+                                "name": "Test title",
+                            }
+                        }
                         if has_metadata
                         else {},
-                        app_service_pb2.ThreadMetadata(),
+                        app_service_pb2.GetThreadMetadataResponse(),
                     ).SerializeToString(),
                     headers={"Content-Type": "application/proto"},
                 )
@@ -438,29 +444,31 @@ async def test_runtime_diagnostics_decodes_protobuf_and_preserves_optional_and_6
             "200 OK",
             ParseDict(
                 {
-                    "environmentUid": "sandbox-uid",
-                    "incarnationUid": "fixture-incarnation",
-                    "observedAt": "2026-01-01T00:00:00Z",
-                    "status": {
-                        "processes": [
-                            {
-                                "process_id": "process-1",
-                                "pid": "9223372036854775807",
-                                "harness": "HARNESS_CODEX",
-                                "state": 99,
-                                "assigned_session_ids": ["session-1"],
-                            }
-                        ],
-                        "environment_runtime_boot_id": "boot-1",
-                        "lifecycle": {
-                            "desired_mode": "ENVIRONMENT_RUNTIME_LIFECYCLE_MODE_RUNNING",
-                            "desired_generation": "18446744073709551615",
-                            "progress_generation": "9223372036854775808",
-                            "progress_available": True,
-                            "progress_current": True,
-                            "stage": "ENVIRONMENT_RUNTIME_LIFECYCLE_STAGE_RUNNING",
+                    "diagnostics": {
+                        "environmentUid": "sandbox-uid",
+                        "incarnationUid": "fixture-incarnation",
+                        "observedAt": "2026-01-01T00:00:00Z",
+                        "status": {
+                            "processes": [
+                                {
+                                    "process_id": "process-1",
+                                    "pid": "9223372036854775807",
+                                    "harness": "HARNESS_CODEX",
+                                    "state": 99,
+                                    "assigned_session_ids": ["session-1"],
+                                }
+                            ],
+                            "environment_runtime_boot_id": "boot-1",
+                            "lifecycle": {
+                                "desired_mode": "ENVIRONMENT_RUNTIME_LIFECYCLE_MODE_RUNNING",
+                                "desired_generation": "18446744073709551615",
+                                "progress_generation": "9223372036854775808",
+                                "progress_available": True,
+                                "progress_current": True,
+                                "stage": "ENVIRONMENT_RUNTIME_LIFECYCLE_STAGE_RUNNING",
+                            },
                         },
-                    },
+                    }
                 },
                 environment_service_pb2.GetRuntimeDiagnosticsResponse(),
             ).SerializeToString(),
@@ -511,11 +519,13 @@ async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(inv
             "200 OK",
             ParseDict(
                 {
-                    "environmentUid": "sandbox-uid",
-                    "incarnationUid": "fixture-incarnation",
-                    "observedAt": "2026-01-01T00:00:00Z",
-                    "status": {"environmentRuntimeBootId": "boot-1"},
-                    **invalid,
+                    "diagnostics": {
+                        "environmentUid": "sandbox-uid",
+                        "incarnationUid": "fixture-incarnation",
+                        "observedAt": "2026-01-01T00:00:00Z",
+                        "status": {"environmentRuntimeBootId": "boot-1"},
+                        **invalid,
+                    }
                 },
                 environment_service_pb2.GetRuntimeDiagnosticsResponse(),
             ).SerializeToString(),

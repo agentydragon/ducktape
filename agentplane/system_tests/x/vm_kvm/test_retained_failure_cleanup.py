@@ -24,8 +24,8 @@ from agentplane.system_tests.deployment import rendered_fixture, stack as stack_
 from agentplane.system_tests.deployment.stack import StackInputs, running_stack
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, create_scenario_identity
-from agentplane.system_tests.driver.native_platform import native_sandbox_clients
-from agentplane.system_tests.driver.native_sandbox import wait_until_running
+from agentplane.system_tests.driver.native_environment import wait_until_running
+from agentplane.system_tests.driver.native_platform import native_environment_clients
 from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -301,7 +301,7 @@ async def _start_sandbox(
 ) -> environment_service_pb2.EnvironmentDescriptor:
     """Create a VM Sandbox through EnvironmentService and wait until it is Ready; stack teardown removes it."""
     identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
-    async with native_sandbox_clients(cluster) as platform:
+    async with native_environment_clients(cluster) as platform:
         target = await platform.environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
                 name=name, template=SUPERVISION_TEMPLATE, acting_identity_uid=identity["uid"]

@@ -5,7 +5,6 @@ go_library(
     srcs = [
         "observer.go",
         "quiescer.go",
-        "suspender.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol",
     visibility = [
@@ -13,8 +12,8 @@ go_library(
         "//agentplane/controlplane/environments/testing/serving_fixture:__pkg__",
     ],
     deps = [
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/controller",
-        "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/credentials/workloadid",
@@ -36,8 +35,8 @@ go_test(
     ],
     embed = [":runtimecontrol"],
     deps = [
+        "//agentplane/controlplane/environments/environmentapi",
         "//agentplane/controlplane/environments/internal/controller",
-        "//agentplane/controlplane/environments/sandboxapi",
         "//agentplane/env/api:environment_runtime_go_proto",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls",
@@ -45,7 +44,6 @@ go_test(
         "//agentplane/proto:environment_runtime_state_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/testing/grpcserver",
-        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

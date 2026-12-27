@@ -80,13 +80,14 @@ func (c *Client) Register(ctx context.Context, identity auth.Identity, claimKey 
 }
 
 func (c *Client) ClaimedUID(ctx context.Context, name, claimKey string) (string, bool, error) {
-	identity, err := c.policy.GetClaimedIdentity(ctx, &policypb.GetClaimedIdentityRequest{IdentityName: name, ClaimKey: claimKey})
+	response, err := c.policy.GetClaimedIdentity(ctx, &policypb.GetClaimedIdentityRequest{IdentityName: name, ClaimKey: claimKey})
 	if status.Code(err) == codes.NotFound {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("read claim %q: %w", claimKey, classify(err))
 	}
+	identity := response.GetIdentity()
 	if identity.GetName() != name || identity.GetUid() == "" {
 		return "", false, fmt.Errorf("read claim %q: PolicyService returned an invalid Identity", claimKey)
 	}

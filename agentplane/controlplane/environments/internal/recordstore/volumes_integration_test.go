@@ -78,7 +78,7 @@ func TestVolumeRejectsInconsistentLayout(t *testing.T) {
 	}
 }
 
-func TestVolumeReservationsFollowSandboxLifetime(t *testing.T) {
+func TestVolumeReservationsFollowEnvironmentLifetime(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
 	spec := templateSpec("state")
@@ -94,7 +94,7 @@ func TestVolumeReservationsFollowSandboxLifetime(t *testing.T) {
 	if err := s.PinClaim(ctx, volume.UID, pin); err != nil {
 		t.Fatal(err)
 	}
-	box := testSandbox("first", "", testTemplate, "")
+	box := testEnvironment("first", "", testTemplate, "")
 	box.Spec.HarnessStoreUID = volume.UID.String()
 	// This template has no workspace. Both the Sandbox and the first reservation must roll back.
 	box.Spec.WorkspaceVolumeUID = uuid.NewString()
@@ -111,7 +111,7 @@ func TestVolumeReservationsFollowSandboxLifetime(t *testing.T) {
 	if got := get(t, s, box).Status.Volumes.State; got.Name != pin.Name || got.UID != pin.UID {
 		t.Fatal(got)
 	}
-	another := testSandbox("second", "", testTemplate, "")
+	another := testEnvironment("second", "", testTemplate, "")
 	another.Spec.HarnessStoreUID = volume.UID.String()
 	if err := s.Create(ctx, another); !errors.Is(err, ErrVolumeConflict) {
 		t.Fatalf("concurrent host: %v", err)
@@ -133,7 +133,7 @@ func TestVolumeReservationsFollowSandboxLifetime(t *testing.T) {
 	}
 }
 
-func TestDefaultVolumesReservedWithSandbox(t *testing.T) {
+func TestDefaultVolumesReservedWithEnvironment(t *testing.T) {
 	s := openMigrated(t)
 	ctx := t.Context()
 	spec := templateSpec("state")
@@ -146,7 +146,7 @@ func TestDefaultVolumesReservedWithSandbox(t *testing.T) {
 	if _, err := s.CreateTemplate(ctx, testTemplate, spec, nil); err != nil {
 		t.Fatal(err)
 	}
-	box := testSandbox("defaults", "", testTemplate, "")
+	box := testEnvironment("defaults", "", testTemplate, "")
 	if err := s.create(ctx, box, true, nil); err != nil {
 		t.Fatal(err)
 	}

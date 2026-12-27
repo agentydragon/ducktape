@@ -18,11 +18,11 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.agent import WORKING_DIRECTORY, Agent, history_through_turn
-from agentplane.system_tests.driver.app_sandbox import wait_until_running
+from agentplane.system_tests.driver.app_environment import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import POD_TEMPLATE, Environments
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.suspension import (
     POD_TRANSITION_SECONDS,
@@ -55,7 +55,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
+    sandbox: Environments,
     scripted: ScriptedUpstream,
 ) -> None:
     """An explicit grant controls Identity resume; an operator later resumes without replaying work."""
@@ -64,7 +64,6 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
     )
     assert view.kubernetes_diagnostics.HasField("pod")
     assert view.identity_name
-    assert not view.HasField("execution_account")
     old_pod = view.kubernetes_diagnostics.pod
 
     harness = session_pb2.HARNESS_CODEX

@@ -83,19 +83,19 @@ def _container_control(gateway: Gateway, mount_root: Path) -> config_pb2.Environ
 @pytest.fixture
 async def acknowledging_history() -> AsyncIterator[str]:
     """Acknowledge the actual Host journal protocol without starting History's database."""
-    acknowledgements: dict[tuple[str, str], session_ingress_pb2.Acknowledgement] = {}
+    acknowledgements: dict[tuple[str, str], session_ingress_pb2.PushResponse] = {}
 
     class Ingress(session_ingress_pb2_grpc.SessionJournalIngressServicer):
         @override
         async def Push(
             self, frames: AsyncIterator[session_ingress_pb2.PushRequest], context: grpc.aio.ServicerContext
-        ) -> AsyncIterator[session_ingress_pb2.Acknowledgement]:
+        ) -> AsyncIterator[session_ingress_pb2.PushResponse]:
             first = await anext(frames)
             assert first.HasField("announce")
             assert first.announce.session_id
             key = (first.announce.session_id, first.announce.incarnation_uid)
-            acknowledgement = acknowledgements.setdefault(key, session_ingress_pb2.Acknowledgement())
-            yield session_ingress_pb2.Acknowledgement(cursor=acknowledgement.cursor, sealed=acknowledgement.sealed)
+            acknowledgement = acknowledgements.setdefault(key, session_ingress_pb2.PushResponse())
+            yield session_ingress_pb2.PushResponse(cursor=acknowledgement.cursor, sealed=acknowledgement.sealed)
             async for frame in frames:
                 if frame.HasField("entry"):
                     assert not acknowledgement.sealed
@@ -107,7 +107,7 @@ async def acknowledging_history() -> AsyncIterator[str]:
                     acknowledgement.sealed = True
                 else:
                     assert frame.HasField("heartbeat")
-                yield session_ingress_pb2.Acknowledgement(cursor=acknowledgement.cursor, sealed=acknowledgement.sealed)
+                yield session_ingress_pb2.PushResponse(cursor=acknowledgement.cursor, sealed=acknowledgement.sealed)
 
     server = grpc.aio.server()
     session_ingress_pb2_grpc.add_SessionJournalIngressServicer_to_server(Ingress(), server)
@@ -197,7 +197,6 @@ async def test_production_runner_selects_pid1(
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
-        runtime_dir="/proof/runtime",
         workspace_root="/proof/state/workspaces",
         control=host_control,
         ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),
@@ -266,7 +265,6 @@ async def test_production_pid1_embedded_host_reaps_setup(
     config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
-        runtime_dir="/proof/runtime",
         workspace_root="/proof/state/workspaces",
         control=control,
         ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),

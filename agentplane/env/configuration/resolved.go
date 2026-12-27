@@ -22,7 +22,7 @@ type Resolved struct {
 	LogLevel                    zapcore.Level
 	Control                     *envconfig.EnvironmentRuntimeControl
 	ModelConfigTarget           *string
-	StateDir, RuntimeDir        string
+	StateDir                    string
 	SessionReconcileConcurrency int
 	Launch                      *envconfig.Launch
 	// HarnessStoreUID is the optional HarnessStore Volume UID in the binary launch file.

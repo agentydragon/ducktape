@@ -34,7 +34,9 @@ beforeEach(() => {
       rpcRoute(AppService.method.renameThread, (body) => {
         renameRequests.push(body);
         if (refusal) throw refusal;
-        return create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name });
+        return {
+          metadata: create(ThreadMetadataSchema, { ...THREAD.metadata, threadId: body.threadId, name: body.name }),
+        };
       }),
     ])
   );
@@ -60,7 +62,7 @@ async function render(thread: ThreadView | null): Promise<{
   const mounted = await mountWithMantine(view(thread));
   container = mounted.container;
   const rerender = (next: ThreadView | null): Promise<void> => mounted.rerender(view(next));
-  return { input: container.querySelector<HTMLInputElement>('input[aria-label="Thread name"]')!, onRenamed, rerender };
+  return { input: container.querySelector<HTMLInputElement>('input[aria-label="Session name"]')!, onRenamed, rerender };
 }
 
 async function type(input: HTMLInputElement, text: string): Promise<void> {
@@ -135,7 +137,7 @@ it("sends nothing when the committed name is the stored one", async () => {
   expect(renameRequests).toEqual([]);
 });
 
-it("keeps historical Thread names read only", async () => {
+it("keeps historical Session names read only", async () => {
   const historical = threadView({
     metadata: { ...THREAD.metadata, name: "Historical name" },
     summary: { environment: undefined },

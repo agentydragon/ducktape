@@ -5,7 +5,7 @@ from pathlib import Path
 
 from agentplane.system_tests.deployment import suite_deployment
 from agentplane.system_tests.deployment.render_fixture import write_fixture
-from agentplane.system_tests.deployment.rendered_fixture import MODEL_PLACEHOLDERS, Backend, SandboxRuntime
+from agentplane.system_tests.deployment.rendered_fixture import MODEL_PLACEHOLDERS, Backend, EnvironmentRuntime
 
 
 def main() -> None:
@@ -13,7 +13,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     fixture = suite_deployment.render(
-        runtime=SandboxRuntime.POD, backend=Backend.LOCAL_MODEL, include_app=False, include_history=False
+        runtime=EnvironmentRuntime.POD, backend=Backend.LOCAL_MODEL, include_app=False, include_history=False
     )
     write_fixture(args.output, fixture, models=MODEL_PLACEHOLDERS[Backend.LOCAL_MODEL])
 

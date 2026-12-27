@@ -31,7 +31,7 @@ For each dependency, supply an alternative or keep the feature outside the workf
 Classify remaining API-server dependencies before moving suites.
 The [gateway stack](../sampler/test_gateway_integration.py) and
 [Runner driver](../env/e2e/README.md#test-infrastructure) can use a
-[loopback Pod record](../controlplane/environments/testing/sandboxcluster/kubernetes.py)
+[loopback Pod record](../controlplane/environments/testing/environmentcluster/kubernetes.py)
 and real processes without a kubelet. Consider this for more central-sampler,
 Runtime and delegation flows. Process replacement exercises drain and recovery.
 Keep Pod/VM lifecycle, Cilium, sidecars, kubelet readiness and endpoint switching
@@ -45,7 +45,7 @@ For a standalone Runtime on a test host, developer machine or external VM, resol
   EnvironmentService and CLI. Register a Runtime address outside Sandbox
   reconciliation. Keep the proxy dialing Runtime. Do not restore reverse dialing.
 - **Identity and fencing.** Attest the host without a Pod, e.g. exchange a
-  join token for a certificate. Consider the [Workload API](../firecracker/workloadidentity/server.go)
+  join token for a certificate. Consider the [Workload API](../net/peertls/workload_source.go)
   for delivery.
   Fence each incarnation by Runtime boot ID.
 - **Lifecycle and storage.** Keep `state_dir` on the host. Delegate wake-on-send

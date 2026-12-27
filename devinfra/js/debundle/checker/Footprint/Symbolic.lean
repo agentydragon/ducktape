@@ -192,16 +192,18 @@ def initOpen? (env : Env) (x : Name) (v : Val) :
 callers that can only handle data properties omit that callback. -/
 def getOwn? (n : Nat) (base key : Val)
     (getter : ∀ g a : Addr, Search (Symbolic s (fun w _ =>
-      (Machine.call n (.obj g) (.obj a) [] : M w Val))) := fun _ _ => failure) :
+      (Machine.call n (.obj g) (.obj a) [] : M w Val))) := fun _ _ => failure)
+    (other : Unit → Search (Symbolic s (fun w _ =>
+      (getProp (Machine.call n) base key : M w Val))) := fun _ => failure) :
     Search (Symbolic s (fun w _ => (getProp (Machine.call n) base key : M w Val))) :=
   match base, key with
   | .obj a, .str text =>
     match text.toString? with
-    | none => failure
+    | none => other ()
     | some name =>
       if same : text = (name : JSString) then
         match found : s.objAt a with
-        | none => failure
+        | none => other ()
         | some o =>
           match plain : o.proxy, own : o.props.lookup (.str name) with
           | none, some (.data v writable e c) =>
@@ -222,9 +224,9 @@ def getOwn? (n : Nat) (base key : Val)
               rw [getProp_ownGetter _ here plain prop]
               obtain ⟨fits, ran⟩ := body.runs w σ t region (agree.mono fun _ h => mem_merge.mpr (.inl h))
               exact ⟨fits, fun host => ran (host.mono fun _ h => mem_merge.mpr (.inl h))⟩⟩
-          | _, _ => failure
-      else failure
-  | _, _ => failure
+          | _, _ => other ()
+      else other ()
+  | _, _ => other ()
 
 /-- CreateDataProperty replaces a configurable property without comparing values. -/
 private theorem define_open {current : Option Property} (free : current.all Property.configurable = true) (v : Val) :

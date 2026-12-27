@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/controller"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -43,7 +43,7 @@ func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.Runtime
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	watch, err := w.Gateway.client.Observe(streamCtx, &environmentruntimepb.ObserveBoundRuntimeRequest{
+	watch, err := w.Gateway.client.Observe(streamCtx, &environmentruntimepb.GatewayLifecycleObserveRequest{
 		EnvironmentUid: pin.EnvironmentUID, IncarnationUid: pin.IncarnationUID, Host: pin.Address,
 		ExpectedPeerUri: peer, BootId: boot,
 	})
@@ -52,7 +52,8 @@ func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.Runtime
 	}
 	return streaming.ReceiveWithHeartbeat(streamCtx, runtimeWatchHeartbeatTimeout,
 		errors.New("gateway Runtime observation timed out"), watch.Recv, nil,
-		func(frame *environmentruntimepb.WatchStateResponse) error {
+		func(observed *environmentruntimepb.GatewayLifecycleObserveResponse) error {
+			frame := observed.GetState()
 			if frame.GetEnvironmentRuntimeBootId() != boot || frame.GetEnvironmentUid() != pin.EnvironmentUID ||
 				frame.GetIncarnationUid() != pin.IncarnationUID || frame.GetFacts() == nil {
 				return errors.New("gateway observation does not match controller binding")
@@ -68,7 +69,7 @@ func (w RuntimeWatcher) bindBoot(ctx context.Context, pin sandboxcontroller.Runt
 	if err != nil {
 		return "", fmt.Errorf("configure Environment Runtime transport: %w", err)
 	}
-	target := net.JoinHostPort(pin.Address, strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort))
+	target := net.JoinHostPort(pin.Address, strconv.Itoa(environmentapi.EnvironmentRuntimeServicePort))
 	conn, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),

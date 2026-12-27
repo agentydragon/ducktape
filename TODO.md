@@ -101,8 +101,7 @@ Adopt Google AIPs for gRPC and record deliberate deviations.
 
 - [ ] Standardize pagination (158), including `ListActionRequests`’s `cursor` and `after_id`.
 - [ ] Align duplicate-key handling in Action Service with replay elsewhere (155).
-- [ ] Use per-RPC requests and responses (131–136), including
-      `ReportProviderStatus(Subscription)` and `AppendMailboxMessageRequest.message`.
+- [ ] Use per-RPC requests and responses (131–136), including `AppendMailboxMessageRequest.message`.
 - [ ] Use enums for fixed sets (126), oneofs for exclusivity and resource names
       for Environment and Identity references (122).
 

@@ -39,7 +39,7 @@ def main : IO Unit := do
   let .ok (some (_, result)) after := stepJob 256 before | throw (IO.userError "callback aborted dispatch")
   let .error (.num 7) := result.completion | throw (IO.userError "wrong exception")
   unless result.resolverResult.isNone && after.microtaskErrors == #[.num 7] &&
-      after.jobs == #[reaction, .microtask nested, .microtask nested] do
+      after.jobs.toList == [reaction, .microtask nested, .microtask nested] do
     throw (IO.userError "lost the waiting reaction or a nested callback")
   let .fuel := drainJobs 256 3 before | throw (IO.userError "ignored a pending callback at exhaustion")
   for budget in [4, 5] do

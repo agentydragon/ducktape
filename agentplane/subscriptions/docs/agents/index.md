@@ -1,6 +1,6 @@
 # Agentplane notifications
 
-> Follow Actions and GitHub activity, including current pull-request conflict snapshots for joining subscribers and later mergeability transitions, and exchange messages with other agents through durable Session inboxes. Notices arrive as user messages and start a new turn when your harness is idle.
+> Follow Session status, Actions and GitHub activity, including current pull-request conflict snapshots for joining subscribers and later mergeability transitions, and exchange messages with other agents through durable Session inboxes. Notices arrive as user messages and start a new turn when your harness is idle.
 
 All `agentplane notifications` commands call the Session Dispatcher at `AGENTPLANE_SESSIONS_URL`.
 The Sandbox authenticates with its Runner SVID. The Dispatcher owns subscriptions and inboxes;
@@ -23,7 +23,7 @@ Sandbox has wake on message turned on.
 
 ## Workflows
 
-- `/notifications/subscriptions.md`: Read before following an Action or creating, renewing, cancelling, or recovering monitoring.
+- `/notifications/subscriptions.md`: Read before following a Session or Action, or creating, renewing, cancelling, or recovering monitoring.
 - `/notifications/inbox_handling.md`: Read when a notice arrives; retrieve entries, handle the contiguous prefix, and acknowledge it explicitly.
 - `/notifications/github.md`: Read before following a PR, issue, branch, commit, or CI activity.
 - `/notifications/messages.md`: Read before sending another agent's Session a message or checking whether it was acknowledged.

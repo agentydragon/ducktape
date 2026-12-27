@@ -9,11 +9,11 @@ from python.runfiles import Runfiles
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from agentplane.app.testing.history import SessionHistory
-from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
+from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.controlplane.environments.testing.controller_site import SandboxSite
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
+from agentplane.controlplane.environments.testing.controller_site import EnvironmentSite
+from agentplane.controlplane.environments.testing.environmentcluster.environment_namespace import EnvironmentNamespace
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.history_service.testing.fixtures import (
     history_certificate_crd,
@@ -28,6 +28,7 @@ from agentplane.history_service.testing.history import History
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.electric_role import ensure_electric_role
+from agentplane.testing.environment_fixtures import sandbox
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from agentplane.testing.native_gateway_fixtures import (
@@ -37,7 +38,6 @@ from agentplane.testing.native_gateway_fixtures import (
     runtime_client as sandbox_control,
 )
 from agentplane.testing.postgres_url import go_postgres_url
-from agentplane.testing.sandbox_fixtures import sandbox
 from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
 from testing.postgres_fixtures import (
     database_clones,
@@ -109,7 +109,7 @@ async def engine(db_url: str) -> AsyncIterator[AsyncEngine]:
 
 
 @pytest.fixture
-def history_writer_namespaces(sandbox: SandboxSite, namespace: SandboxNamespace) -> tuple[str, ...]:
+def history_writer_namespaces(sandbox: EnvironmentSite, namespace: EnvironmentNamespace) -> tuple[str, ...]:
     return (sandbox.namespace, namespace.name, WRITER.namespace)
 
 
@@ -120,7 +120,7 @@ async def history(history_service: GoHistoryService) -> AsyncIterator[History]:
 
 
 @pytest.fixture
-def event_logs(history: History, namespace: SandboxNamespace, sandbox: SandboxCluster) -> SessionHistory:
+def event_logs(history: History, namespace: EnvironmentNamespace, sandbox: EnvironmentCluster) -> SessionHistory:
     return SessionHistory(history, sandbox_namespaces={sandbox.name: sandbox.namespace, "live": namespace.name})
 
 
@@ -130,8 +130,8 @@ def content(history: History) -> SessionHistory:
 
 
 @pytest.fixture
-async def namespace(api_server: KubernetesApiServer, policy_controllers: PolicyControllers) -> SandboxNamespace:
-    return await SandboxNamespace.new(api_server, policy_controllers)
+async def namespace(api_server: KubernetesApiServer, policy_controllers: PolicyControllers) -> EnvironmentNamespace:
+    return await EnvironmentNamespace.new(api_server, policy_controllers)
 
 
 AUDIENCE = "agentplane-test"
@@ -149,7 +149,7 @@ async def operator_auth(app: AppProcess) -> dict[str, str]:
 
 
 @pytest.fixture
-async def kubernetes_auth(api_server: KubernetesApiServer, namespace: SandboxNamespace) -> dict[str, str]:
+async def kubernetes_auth(api_server: KubernetesApiServer, namespace: EnvironmentNamespace) -> dict[str, str]:
     return await _bearer(api_server, namespace.account(_AGENT))
 
 
@@ -172,14 +172,14 @@ def gateway_access(gateway_service: DispatcherProcess) -> GatewayAccess:
 async def app(
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: SandboxSite,
+    sandbox: EnvironmentSite,
     gateway_access: GatewayAccess,
     app_config: dict[str, object],
 ) -> AsyncIterator[AppProcess]:
     async with app_process(
         db_url,
         history_service,
-        sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
+        sandboxes=EnvironmentsAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
         gateway=gateway_access,
         config=app_config,
     ) as process:

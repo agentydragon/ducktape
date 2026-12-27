@@ -1,6 +1,7 @@
 import { clone, create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
+  EnvironmentConditionSchema,
   EnvironmentPhase,
   EnvironmentPodSchema,
   EnvironmentDescriptorSchema,
@@ -14,12 +15,11 @@ import {
   type KubernetesDiagnostics,
 } from "../../controlplane/environments/api/environment_service_pb";
 
-/** A fresh Sandbox with a fixed creation time, identity, and execution account. */
-export function testSandbox(name: string, uid: string, namespace = "agentplane-test"): EnvironmentDescriptor {
+/** A fresh Sandbox with a fixed creation time and identity. */
+export function testSandbox(name: string, uid: string): EnvironmentDescriptor {
   return create(EnvironmentDescriptorSchema, {
     uid,
     name,
-    executionAccount: { account: { namespace, name }, uid: `${uid}-account` },
     configuration: {},
     observedState: {
       createdAt: timestampFromDate(new Date("2026-01-01T00:00:00Z")),
@@ -35,10 +35,10 @@ export function readySandbox(name: string, uid: string): EnvironmentDescriptor {
   sandbox.observedState!.operatingMode = OperatingMode.RUNNING;
   sandbox.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.READY });
   sandbox.observedState!.phase = EnvironmentPhase.RUNNING;
-  sandbox.kubernetesDiagnostics!.recordStatus = { conditions: [{ type: "Ready", status: "True" }] };
+  sandbox.observedState!.conditions = [create(EnvironmentConditionSchema, { type: "Ready", status: "True" })];
   sandbox.kubernetesDiagnostics!.pod = create(EnvironmentPodSchema, {
     name,
-    namespace: sandbox.executionAccount!.account!.namespace,
+    namespace: "agentplane-test",
     uid: `${uid}-pod`,
     nodeName: "test-node",
     ownerReferences: [
@@ -55,7 +55,6 @@ export function suspendedSandbox(name: string, uid: string): EnvironmentDescript
   sandbox.observedState!.operatingMode = OperatingMode.SUSPENDED;
   sandbox.observedState!.readiness = create(ReadinessSchema, { state: ReadinessState.NOT_READY, reason: "Suspended" });
   sandbox.observedState!.phase = EnvironmentPhase.SUSPENDED;
-  sandbox.kubernetesDiagnostics!.recordStatus = {};
   return sandbox;
 }
 

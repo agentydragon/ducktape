@@ -16,7 +16,7 @@ import (
 )
 
 func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T) {
-	f := newSandboxFixture(t)
+	f := newEnvironmentFixture(t)
 	server := f.newServer(t)
 	destination, _ := startProductionRuntime(t, f, server)
 	host, portText, err := net.SplitHostPort(destination.target)
@@ -28,7 +28,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 		t.Fatal(err)
 	}
 	assignment := &environmentpb.RuntimeAssignment{
-		EnvironmentUid: string(f.sandbox.UID), EnvironmentName: f.sandbox.Name, Generation: 9,
+		EnvironmentUid: string(f.environment.UID), EnvironmentName: f.environment.Name, Generation: 9,
 		IncarnationUid: destination.podUID, Host: host, Port: uint32(port), ExpectedPeerUri: destination.peerURI,
 		Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING, AcceptedBootId: "shared-runtime-boot",
 	}
@@ -86,7 +86,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 	client := environmentruntimepb.NewGatewayLifecycleClient(serveServer(t, server, gateway.RegisterGateway))
 	ctx, cancel := context.WithTimeout(f.callerContext(peertls.SandboxControllerURI), 5*time.Second)
 	defer cancel()
-	pin := &environmentruntimepb.ObserveBoundRuntimeRequest{
+	pin := &environmentruntimepb.GatewayLifecycleObserveRequest{
 		EnvironmentUid: uid, IncarnationUid: assignment.IncarnationUid, ExpectedPeerUri: assignment.ExpectedPeerUri,
 		Host: host, BootId: "old-boot",
 	}
@@ -102,8 +102,8 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame, err := stream.Recv()
-	if err != nil || frame.GetEnvironmentRuntimeBootId() != pin.BootId || frame.GetFacts() == nil {
+	observed, err := stream.Recv()
+	if frame := observed.GetState(); err != nil || frame.GetEnvironmentRuntimeBootId() != pin.BootId || frame.GetFacts() == nil {
 		t.Fatalf("gateway observation: %v, %v", frame, err)
 	}
 	cancel()
@@ -134,7 +134,7 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 }
 
 func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
-	f := newSandboxFixture(t)
+	f := newEnvironmentFixture(t)
 	observer, err := NewAssignmentObserver(AssignmentObserverConfig{
 		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
 		AssignmentTimeout: 5 * time.Second, LivenessTimeout: time.Second, MaxReconnectDelay: time.Second,

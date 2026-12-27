@@ -17,12 +17,12 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/component"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -73,9 +73,6 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	config.WrapTransport = observability.WrapHTTPTransport(config.WrapTransport)
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		return err
-	}
-	if err := sandboxapi.AddToScheme(scheme); err != nil {
 		return err
 	}
 	namespace := os.Getenv("ENVIRONMENTS_TEST_NAMESPACE")
@@ -141,7 +138,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 	if reconcile || (len(callers) == 1 && callers[0] == peertls.SandboxControllerURI) {
 		settings.TemplateWriters = callers
 	}
-	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records, nil)
+	server, err := serving.New(settings, namespace, config, scheme, policyClient, identities, environmentclaims.Disabled(), registrations, records, nil)
 	if err != nil {
 		return err
 	}
@@ -202,7 +199,7 @@ func run(ctx context.Context, _ *sql.DB, _ *component.Policy, ready chan<- servi
 		Kube:      sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false, records),
 		Namespace: namespace, Rows: records, Templates: records, Now: time.Now,
 		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: settings.GetSandboxOwnershipDuration().AsDuration()},
-		Claims:    sandboxclaims.Disabled(), Identities: identities, Credentials: registrations,
+		Claims:    environmentclaims.Disabled(), Identities: identities, Credentials: registrations,
 		RepairInterval: 2 * time.Second, States: states, Quiescer: observedQuiescer{states: states},
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
@@ -261,7 +258,7 @@ type observedQuiescer struct {
 	states *sandboxcontroller.RuntimeStates
 }
 
-func (q observedQuiescer) Quiesce(_ context.Context, sb *sandboxapi.Sandbox, _ *time.Time) (sandboxcontroller.QuiesceResult, error) {
+func (q observedQuiescer) Quiesce(_ context.Context, sb *environmentapi.Environment, _ *time.Time) (sandboxcontroller.QuiesceResult, error) {
 	a := sb.Status.RuntimeAssignment
 	if a == nil {
 		return sandboxcontroller.QuiesceResult{}, nil

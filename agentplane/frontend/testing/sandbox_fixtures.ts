@@ -20,15 +20,15 @@ import {
 } from "../../proto/session_pb";
 import {
   EnvironmentDescriptorSchema,
+  EnvironmentConditionSchema,
   EnvironmentPhase,
   EnvironmentResourceWarning_Reason,
-  GetEnvironmentResourcesResponseSchema,
+  WatchEnvironmentResourcesResponseSchema,
   ResourceStatus,
   type EnvironmentDescriptor,
-  type GetEnvironmentResourcesResponse,
+  type WatchEnvironmentResourcesResponse,
 } from "../../controlplane/environments/api/environment_service_pb";
 import { AutosuspendBlockerSchema } from "../../proto/environment_lifecycle_pb";
-import { ServiceAccountIdentitySchema } from "../../proto/identity_pb";
 import { OwnerReferenceSchema } from "../../proto/kubernetes_pb";
 import {
   SessionActivitySchema,
@@ -55,11 +55,11 @@ export type SandboxThreadFixtureState = {
   mapThread: (thread: ThreadView) => ThreadView;
 };
 
-export function visualResources(sandbox: EnvironmentDescriptor): GetEnvironmentResourcesResponse {
+export function visualResources(sandbox: EnvironmentDescriptor): WatchEnvironmentResourcesResponse {
   const pod = sandbox.kubernetesDiagnostics?.pod;
   const environmentUid = sandbox.uid;
   if (pod?.status?.phase !== "Running") {
-    return create(GetEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
+    return create(WatchEnvironmentResourcesResponseSchema, { environmentUid, status: ResourceStatus.UNAVAILABLE });
   }
   const sampledAt = timestampAgo(21_000);
   const mib = 1024n * 1024n;
@@ -98,7 +98,7 @@ export function visualResources(sandbox: EnvironmentDescriptor): GetEnvironmentR
       warning: low ? { resourceId: id, label, reason: EnvironmentResourceWarning_Reason.LOW_DISK_SPACE } : undefined,
     };
   };
-  return create(GetEnvironmentResourcesResponseSchema, {
+  return create(WatchEnvironmentResourcesResponseSchema, {
     environmentUid,
     status: ResourceStatus.AVAILABLE,
     readings: vm
@@ -207,17 +207,14 @@ export async function autosuspendStarting(
     Object.assign(clone(EnvironmentDescriptorSchema, ready), {
       name: "starting-sandbox",
       uid: "0f9c1d2e-0000-4000-8000-000000000077",
-      executionAccount: create(ServiceAccountIdentitySchema, {
-        account: { namespace: "agentplane-visual", name: "starting-sandbox" },
-        uid: "starting-account",
-      }),
       observedState: {
         ...ready.observedState,
         phase: EnvironmentPhase.CREATING,
         idleSuspendAt: undefined,
         autosuspendBlockers: [],
+        conditions: [],
       },
-      kubernetesDiagnostics: { ...ready.kubernetesDiagnostics, pod: undefined, recordStatus: {} },
+      kubernetesDiagnostics: { ...ready.kubernetesDiagnostics, pod: undefined },
     })
   );
   const countdownThread = state.mapThread;
@@ -270,7 +267,8 @@ export function asVmSandbox(name: string): void {
 }
 
 export function setRunningSandboxConditions(name: string): void {
-  const diagnostics = sandboxNamed(name)?.kubernetesDiagnostics;
+  const sandbox = requiredSandbox(name);
+  const diagnostics = sandbox.kubernetesDiagnostics;
   if (!diagnostics?.pod?.status) throw new Error("Expected running Pod");
   const conditions = [
     ["Running", "PodRunning", `Pod ${name} is running`, 240],
@@ -278,15 +276,15 @@ export function setRunningSandboxConditions(name: string): void {
     ["EnvironmentRuntimeConnected", "Connected", "The controller recently observed this incarnation", 45],
     ["Ready", "Connected", "The controller recently observed this incarnation", 45],
   ] as const;
-  diagnostics.recordStatus = {
-    conditions: conditions.map(([type, reason, message, seconds]) => ({
+  sandbox.observedState!.conditions = conditions.map(([type, reason, message, seconds]) =>
+    create(EnvironmentConditionSchema, {
       type,
       reason,
       message,
       status: "True",
-      lastTransitionTime: ago(seconds * 1000),
-    })),
-  };
+      lastTransitionTime: timestampAgo(seconds * 1000),
+    })
+  );
   diagnostics.pod.status.conditions = [
     "PodReadyToStartContainers",
     "Initialized",

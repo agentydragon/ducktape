@@ -26,7 +26,7 @@ import {
   EnvironmentRuntimeLifecycleStage,
   ProcessState,
   type EnvironmentRuntimeLifecycleStatus,
-  type EnvironmentRuntimeStatus,
+  type GetStatusResponse,
 } from "../../proto/session_pb";
 import { HelpTooltip } from "../../../util/frontend/help_tooltip";
 import { IdleSuspendInput } from "./idle_suspend";
@@ -41,7 +41,7 @@ import {
   rawString,
   sandboxSummary,
   type ContainerStatus,
-  type RawCondition,
+  type ConditionRow,
 } from "./sandbox_status";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder } from "../ui/placeholder";
@@ -52,7 +52,7 @@ function Ago({ value }: { value: string | null }): JSX.Element {
   return value ? <TimeAgo value={value} /> : <>—</>;
 }
 
-function ConditionsTable({ conditions }: { conditions: RawCondition[] }): JSX.Element {
+function ConditionsTable({ conditions }: { conditions: ConditionRow[] }): JSX.Element {
   return (
     <Table.ScrollContainer minWidth={620} type="native">
       <Table>
@@ -146,7 +146,7 @@ function ContainersTable({ containers }: { containers: ContainerStatus[] }): JSX
   );
 }
 
-function conditionsSummary(conditions: RawCondition[]): string {
+function conditionsSummary(conditions: ConditionRow[]): string {
   if (conditions.length === 0) return "none reported";
   const unmet = conditions.filter((condition) => condition.status !== "True");
   return unmet.length === 0
@@ -187,14 +187,22 @@ function StatusItem({
 }
 
 /**
- * What Kubernetes says about the Sandbox: its own status conditions, then its Pod's conditions and
+ * Controller conditions for the Sandbox, followed by its Kubernetes Pod conditions and
  * containers. An item starts open when something in it is not as it should be.
  */
-function KubernetesStatus({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
-  const sandboxConditions = rawConditions(sandbox.kubernetesDiagnostics?.recordStatus);
+function WorkloadStatus({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
+  const sandboxConditions: ConditionRow[] = (sandbox.observedState?.conditions ?? []).map((condition) => ({
+    type: condition.type,
+    status: condition.status,
+    reason: condition.reason || null,
+    message: condition.message || null,
+    lastTransitionTime: condition.lastTransitionTime ? timestampDate(condition.lastTransitionTime).toISOString() : null,
+    lastProbeTime: null,
+    observedGeneration: condition.observedGeneration ? condition.observedGeneration.toString() : null,
+  }));
   const podConditions = rawConditions(sandbox.kubernetesDiagnostics?.pod?.status ?? null);
   const containers = containerStatuses(sandbox.kubernetesDiagnostics?.pod?.status ?? null);
-  const unmet = (conditions: RawCondition[]): boolean => conditions.some((condition) => condition.status !== "True");
+  const unmet = (conditions: ConditionRow[]): boolean => conditions.some((condition) => condition.status !== "True");
   const open = [
     ...(unmet(sandboxConditions) ? ["sandbox"] : []),
     ...(unmet(podConditions) ? ["pod"] : []),
@@ -493,7 +501,7 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
   );
 }
 
-type Observation = { value: EnvironmentRuntimeStatus; observedAt: Date };
+type Observation = { value: GetStatusResponse; observedAt: Date };
 
 function EnvironmentRuntimeDiagnostics({
   sandbox,
@@ -514,16 +522,16 @@ function EnvironmentRuntimeDiagnostics({
             followConnect((options) => environments.watchRuntimeDiagnostics({ environmentUid: uid }, options), {
               onOpen: handlers.onOpen,
               onConnection: handlers.onConnection,
-              onFrame: (response) => {
+              onFrame: ({ diagnostics }) => {
                 if (
-                  response.environmentUid !== uid ||
-                  !response.incarnationUid ||
-                  (incarnation && incarnation !== response.incarnationUid) ||
-                  !response.observedAt ||
-                  !response.status?.environmentRuntimeBootId
+                  diagnostics?.environmentUid !== uid ||
+                  !diagnostics.incarnationUid ||
+                  (incarnation && incarnation !== diagnostics.incarnationUid) ||
+                  !diagnostics.observedAt ||
+                  !diagnostics.status?.environmentRuntimeBootId
                 )
                   throw new Error("EnvironmentService returned incomplete or mismatched Runtime evidence");
-                handlers.onValue({ value: response.status, observedAt: timestampDate(response.observedAt) });
+                handlers.onValue({ value: diagnostics.status, observedAt: timestampDate(diagnostics.observedAt) });
               },
             })
         : null,
@@ -618,7 +626,7 @@ export function StatusView({
         <>
           {active && <SandboxResources target={sandbox} active={active} />}
           <SandboxDetails sandbox={sandbox} current={current} headlamp={headlamp} />
-          <KubernetesStatus sandbox={sandbox} />
+          <WorkloadStatus sandbox={sandbox} />
         </>
       )}
       <EnvironmentRuntimeDiagnostics sandbox={sandbox} active={active} />

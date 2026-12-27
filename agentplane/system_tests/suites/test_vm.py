@@ -17,9 +17,9 @@ from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.case_batch import Case, CaseBatch, selected_items
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import VM_TEMPLATE
+from agentplane.system_tests.driver.native_environment import native_environment_scope
 from agentplane.system_tests.driver.native_platform import native_platform_clients
-from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
-from agentplane.system_tests.driver.sandbox import VM_TEMPLATE
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios import vm_sandbox
 from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
@@ -90,7 +90,7 @@ async def vm_cases(
         async with (
             scripted.case_scope(),
             native_platform_clients(cluster) as platform,
-            native_sandbox_scope(cluster, platform) as sandboxes,
+            native_environment_scope(cluster, platform) as sandboxes,
         ):
             match case.harness:
                 case session_pb2.HARNESS_CLAUDE:

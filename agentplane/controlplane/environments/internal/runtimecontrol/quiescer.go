@@ -6,7 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -50,24 +50,24 @@ func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder st
 
 func (g *LifecycleGateway) Close() error { return g.conn.Close() }
 
-func (g *LifecycleGateway) fence(sb *sandboxapi.Sandbox, op environmentruntimepb.LifecycleFence_Operation) *environmentruntimepb.LifecycleFence {
+func (g *LifecycleGateway) fence(sb *environmentapi.Environment, op environmentruntimepb.LifecycleFence_Operation) *environmentruntimepb.LifecycleFence {
 	return &environmentruntimepb.LifecycleFence{
 		IncarnationUid: sb.Status.RuntimeAssignment.IncarnationUID, AcceptedBootId: sb.Status.RuntimeAssignment.AcceptedBootID,
 		Holder: g.holder, EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID),
-		ResourceVersion: sb.ResourceVersion, AssignmentGeneration: uint64(sb.Status.RuntimeAssignment.Generation), Operation: op,
+		ResourceVersion: sb.Revision, AssignmentGeneration: uint64(sb.Status.RuntimeAssignment.Generation), Operation: op,
 	}
 }
 
-func drainingAssignment(sb *sandboxapi.Sandbox) (*sandboxapi.RuntimeAssignment, error) {
+func drainingAssignment(sb *environmentapi.Environment) (*environmentapi.RuntimeAssignment, error) {
 	a := sb.Status.RuntimeAssignment
-	if sb.UID == "" || a == nil || a.Generation <= 0 || a.Admission != sandboxapi.RuntimeDraining ||
+	if sb.UID == "" || a == nil || a.Generation <= 0 || a.Admission != environmentapi.RuntimeDraining ||
 		a.AcceptedBootID == "" || a.IncarnationUID == "" || sb.Status.Incarnation == nil || sb.Status.Incarnation.UID != a.IncarnationUID {
 		return nil, status.Error(codes.Unavailable, "no bound draining Runtime assignment")
 	}
 	return a, nil
 }
 
-func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *sandboxapi.Sandbox, idle *time.Time) (sandboxcontroller.QuiesceResult, error) {
+func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *environmentapi.Environment, idle *time.Time) (sandboxcontroller.QuiesceResult, error) {
 	a, err := drainingAssignment(sb)
 	if err != nil {
 		return sandboxcontroller.QuiesceResult{}, err
@@ -89,5 +89,5 @@ func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *sandboxapi.Sandbox, 
 	if err != nil {
 		return sandboxcontroller.QuiesceResult{}, err
 	}
-	return quiesceResult(response), nil
+	return quiesceResult(response.GetResponse()), nil
 }

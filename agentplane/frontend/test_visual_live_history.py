@@ -54,7 +54,7 @@ async def live(view: VisualPage, app: AgentplaneFixture) -> LiveThread:
 
 
 def history_of(page: Page) -> Locator:
-    return page.get_by_role("region", name="Thread history", exact=True)
+    return page.get_by_role("region", name="Session history", exact=True)
 
 
 async def append_messages(live: LiveThread, prefix: str, numbers: range) -> int:
@@ -130,7 +130,7 @@ async def test_streaming_message_taller_than_the_viewport_keeps_its_growing_tail
         await expect(history.get_by_text(marker, exact=True)).to_be_visible()
         await expect(history).to_have_attribute("data-layout-settled", "true")
         assert await history.locator(".ui-markdown").last.evaluate(
-            "message => message.getBoundingClientRect().height > message.closest('[aria-label=\"Thread history\"]').clientHeight"
+            "message => message.getBoundingClientRect().height > message.closest('[aria-label=\"Session history\"]').clientHeight"
         )
         await expect_history_bottom(page)
     await view.capture(label="Following the end of one tall streaming message")
@@ -156,7 +156,7 @@ async def test_thread_follows_bottom_until_reader_scrolls_up(
     await expect(page.get_by_text("Test tail seed", exact=True)).to_have_count(1)
     await page.wait_for_function(
         """() => {
-            const area = document.querySelector('[aria-label="Thread history"]');
+            const area = document.querySelector('[aria-label="Session history"]');
             return area.scrollHeight > area.clientHeight * 2 &&
                 area.scrollHeight - area.clientHeight - area.scrollTop <= 2;
         }"""
@@ -194,7 +194,7 @@ async def test_thread_follows_bottom_until_reader_scrolls_up(
     previous_bottom = await history.evaluate("area => area.scrollHeight - area.clientHeight")
     await history.locator(".ui-markdown").first.evaluate(
         """message => {
-            const area = message.closest('[aria-label="Thread history"]');
+            const area = message.closest('[aria-label="Session history"]');
             message.style.minHeight = `${area.scrollHeight}px`;
         }"""
     )
@@ -274,7 +274,7 @@ async def test_a_row_resizing_above_an_upward_scroll_keeps_the_readers_place(
     )
     try:
         await page.wait_for_function(
-            "initial => document.querySelector('[aria-label=\"Thread history\"]').scrollTop < initial", arg=initial_top
+            "initial => document.querySelector('[aria-label=\"Session history\"]').scrollTop < initial", arg=initial_top
         )
         # A remounted row can replace its short loading body with a tall message mid-gesture.
         await state.evaluate(
@@ -333,7 +333,7 @@ async def test_a_reader_can_scroll_up_through_an_unsent_message_taller_than_the_
     await expect_history_bottom(page)
     # The unsent message waits below the last history row, so the reader scrolls through the tail alone.
     assert await unsent.evaluate(
-        "tail => tail.offsetHeight > tail.closest('[aria-label=\"Thread history\"]').clientHeight + 400"
+        "tail => tail.offsetHeight > tail.closest('[aria-label=\"Session history\"]').clientHeight + 400"
     )
 
     await wheel(page, -300)
@@ -344,7 +344,7 @@ async def test_a_reader_can_scroll_up_through_an_unsent_message_taller_than_the_
     async with holding_still(page, unsent):
         await expect_projected_cursor(page, await append_messages(live, "unsent-tail-reader", range(1)))
         await page.wait_for_function(
-            "extent => document.querySelector('[aria-label=\"Thread history\"]').scrollHeight > extent", arg=extent
+            "extent => document.querySelector('[aria-label=\"Session history\"]').scrollHeight > extent", arg=extent
         )
 
 
@@ -401,7 +401,7 @@ async def test_small_upward_scroll_stays_detached_when_tail_streams(view: Visual
     try:
         await page.wait_for_function(
             """initial => {
-                const area = document.querySelector('[aria-label="Thread history"]');
+                const area = document.querySelector('[aria-label="Session history"]');
                 const gap = area.scrollHeight - area.scrollTop - area.clientHeight;
                 return area.scrollTop < initial && gap > 0 && gap < 24;
             }""",
@@ -417,7 +417,7 @@ async def test_small_upward_scroll_stays_detached_when_tail_streams(view: Visual
         await expect(page.get_by_text("Small-scroll stream update", exact=True)).to_have_count(1)
         await page.wait_for_function(
             """previous => {
-                const messages = document.querySelectorAll('[aria-label="Thread history"] .ui-markdown');
+                const messages = document.querySelectorAll('[aria-label="Session history"] .ui-markdown');
                 return messages.length > 0 && messages[messages.length - 1].getBoundingClientRect().height > previous + 24;
             }""",
             arg=previous_height,
@@ -559,7 +559,7 @@ async def test_an_older_page_landing_mid_gesture_does_not_move_the_reader(
                 "Input.dispatchTouchEvent",
                 {"type": "touchMove", "touchPoints": [{"x": x, "y": y + bounds["height"] * fraction}]},
             )
-        await page.wait_for_function("() => document.querySelector('[aria-label=\"Thread history\"]').scrollTop === 0")
+        await page.wait_for_function("() => document.querySelector('[aria-label=\"Session history\"]').scrollTop === 0")
         anchor = await capture_reading_anchor(history)
         await app.hold_earlier_history(False)
         await expect_earlier_rows_committed(page, began)
@@ -616,7 +616,7 @@ async def test_scrolling_up_continuously_through_a_landing_older_page_does_not_j
     )
     try:
         await page.wait_for_function(
-            """before => document.querySelector('[aria-label="Thread history"]').scrollTop < before""", arg=initial_top
+            """before => document.querySelector('[aria-label="Session history"]').scrollTop < before""", arg=initial_top
         )
         await app.hold_earlier_history(False)
         await expect_earlier_rows_committed(page, began)

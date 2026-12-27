@@ -21,9 +21,11 @@ follows it; code that differs converges on it.
 - Messages build with `py_proto_library_with_mypy_stubs`; the service with `py_grpc_service_library`
   (`<name>_pb2_grpc`, typed by its generated `.pyi`).
 - RPC `X` takes `XRequest` and returns `XResponse`, each its own message even when it wraps a single
-  field, so either side can grow without a new method. The exception is a stream whose messages are
-  frames of a protocol rather than one call's arguments, like `SessionJournalIngress.Push`'s
-  `PushRequest`/`Acknowledgement`.
+  field, so either side can grow without a new method. A resource-returning method wraps the resource
+  (`GetThreadMetadataResponse.metadata`); a delete returns an empty `DeleteXResponse`.
+  **Exception:** a response the `agentplane` CLI decodes stays as it is, with a `buf:lint:ignore`
+  comment. That CLI ships in the Environment image, so running Sandboxes keep the old one until they
+  restart.
 
 ## Servicers
 
@@ -176,7 +178,7 @@ current value.
 - The composition root opens and closes the channel and passes it to the client. Python
   fixtures yield inside an `async with` on the loop that uses the channel, including test apps
   served on another loop. Share a channel for services on the same test server.
-  [`SandboxControlClient`](../controlplane/session_dispatcher/client.py) dials the Environments proxy per RPC.
+  [`EnvironmentControlClient`](../controlplane/session_dispatcher/client.py) dials the Environments proxy per RPC.
 - [Python `dial`](../grpc/calls.py) sets the large-event receive limit and a local subchannel
   pool. The local pool prevents a fresh per-RPC channel from inheriting the closed channel's
   replica connection. Keep transport retries disabled for calls requiring caller reconciliation.
@@ -195,7 +197,6 @@ current value.
   [Sampler's loopback-only test executor](../sampler/README.md#running) and
   [CLI endpoint configuration](../cli/SPEC.md#configuration-and-credentials) for their explicit
   transport choices. The executor companion uses a [Unix socket](../env/runtime/execution/companion/control/control.go).
-  Firecracker management uses [vsock](../firecracker/SPEC.md).
 
 ## Server lifecycle
 

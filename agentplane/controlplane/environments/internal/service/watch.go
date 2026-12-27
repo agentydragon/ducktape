@@ -41,25 +41,16 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 		return err
 	}
 	target := types.NamespacedName{Namespace: s.namespace, Name: initial.GetName()}
-	// sandboxChanged signals after the Sandbox's row changed or the change listener reconnected.
-	sandboxChanged, stopSandboxes, err := s.records.SubscribeName(target)
+	// environmentChanged signals after the Sandbox's row changed or the change listener reconnected.
+	environmentChanged, stopEnvironments, err := s.records.SubscribeName(target)
 	if err != nil {
 		return watchFailure(ctx, err)
 	}
-	defer stopSandboxes()
-	var accountEvents <-chan watch.Event
-	if broad {
-		accounts, err := s.watchCollection(ctx, &corev1.ServiceAccountList{}, target.Namespace, target.Name)
-		if err != nil {
-			return err
-		}
-		defer accounts.Stop()
-		accountEvents = accounts.ResultChan()
-	}
+	defer stopEnvironments()
 	// A Sandbox may name a VM Pod independently of its own name. Watching this namespace-scoped
 	// collection and filtering by the reported Pod name avoids missing a new incarnation between
 	// opening a Pod watch and receiving the Sandbox status event that names it.
-	pods, err := s.watchCollection(ctx, &corev1.PodList{}, target.Namespace, "")
+	pods, err := s.watchCollection(ctx, &corev1.PodList{})
 	if err != nil {
 		return err
 	}
@@ -95,7 +86,7 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 		for {
 			var event watch.Event
 			var open bool
-			podEvent := false
+
 			select {
 			case <-ctx.Done():
 				return status.FromContextError(ctx.Err()).Err()
@@ -104,11 +95,11 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 					return err
 				}
 				break waitForChange
-			case <-sandboxChanged:
+			case <-environmentChanged:
 				break waitForChange
-			case event, open = <-accountEvents:
+
 			case event, open = <-pods.ResultChan():
-				podEvent = true
+
 			}
 			if !open {
 				return watchFailure(ctx, errors.New("Kubernetes environment watch closed"))
@@ -116,14 +107,13 @@ func (s *Service) WatchEnvironment(request *environmentpb.WatchEnvironmentReques
 			if event.Type == watch.Error {
 				return watchFailure(ctx, apierrors.FromObject(event.Object))
 			}
-			if podEvent {
-				object, ok := event.Object.(metav1.Object)
-				if !ok {
-					return watchFailure(ctx, errors.New("Kubernetes Pod watch returned a non-object"))
-				}
-				if object.GetName() != podName {
-					continue
-				}
+
+			object, ok := event.Object.(metav1.Object)
+			if !ok {
+				return watchFailure(ctx, errors.New("Kubernetes Pod watch returned a non-object"))
+			}
+			if object.GetName() != podName {
+				continue
 			}
 			break
 		}

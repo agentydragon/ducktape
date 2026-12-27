@@ -147,8 +147,8 @@ py_library(
 )
 
 py_library(
-    name = "sandboxes",
-    srcs = ["sandboxes.py"],
+    name = "environments",
+    srcs = ["environments.py"],
     deps = [
         ":configuration",
         "@pypi//more_itertools",
@@ -310,10 +310,10 @@ py_library(
         ":boot_interrupts",
         ":boot_rcu",
         ":env_flags",
+        ":environments",
         ":guest_logs",
         ":host_qemu",
         ":infrastructure",
-        ":sandboxes",
         ":stopped",
         "//agentplane/system_tests/deployment:virtualization",
         "//agentplane/system_tests/driver:cluster",
@@ -341,10 +341,10 @@ py_test(
     deps = [
         ":boot_rcu",
         ":configuration",
+        ":environments",
         ":host_qemu",
         ":infrastructure",
         ":runtime",
-        ":sandboxes",
         "//:conftest",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/deployment:rendered_fixture",
@@ -422,7 +422,6 @@ py_test(
         ":guest_busybox",
         "//:conftest",
         "//agentplane/controlplane/environments/api:environment_service_pb2",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests:conftest",
         "@pypi//protobuf",
         "@pypi//pytest_bazel",

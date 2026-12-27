@@ -6,8 +6,6 @@ package agentplane.proto;
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/proto/backoff;backoffpb";
-
 // Retry n (counting from 0) waits initial times multiplier^n, at most max, then shortened by up to jitter of itself
 // at random. agentplane/protosettings.Backoff computes it.
 message ExponentialBackoff {

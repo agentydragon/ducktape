@@ -106,7 +106,8 @@ func protection(binding *ingresspb.SamplerJournalBinding, writer storage.Service
 	}
 }
 
-func (s *SamplerJournalRetention) GetProtection(ctx context.Context, binding *ingresspb.SamplerJournalBinding) (*ingresspb.SamplerJournalProtection, error) {
+func (s *SamplerJournalRetention) GetProtection(ctx context.Context, request *ingresspb.GetProtectionRequest) (*ingresspb.GetProtectionResponse, error) {
+	binding := request.GetBinding()
 	journal, err := samplerJournal(ctx, binding)
 	if err != nil {
 		return nil, err
@@ -117,7 +118,7 @@ func (s *SamplerJournalRetention) GetProtection(ctx context.Context, binding *in
 	if err != nil {
 		return nil, maintenanceError(ctx, journal.SessionID, err)
 	}
-	return protection(binding, journal.Writer, p), nil
+	return &ingresspb.GetProtectionResponse{Protection: protection(binding, journal.Writer, p)}, nil
 }
 
 func (s *SamplerJournalRetention) ProtectPrefix(ctx context.Context, req *ingresspb.ProtectPrefixRequest) (*ingresspb.ProtectPrefixResponse, error) {

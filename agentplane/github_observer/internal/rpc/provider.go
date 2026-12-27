@@ -36,7 +36,7 @@ func (s *Provider) RunProvider(ctx context.Context, client pb.SessionDispatcherC
 		if err != nil {
 			return nil, err
 		}
-		_, err = client.ReportProviderStatus(ctx, view)
+		_, err = client.ReportProviderStatus(ctx, &pb.ReportProviderStatusRequest{Subscription: view})
 		return nil, err
 	})
 }

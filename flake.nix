@@ -410,10 +410,7 @@
       checks.${system} = {
         agentplane-vm-shell-path = import ./agentplane/env/images/vm_shell_path_check.nix {
           inherit pkgs;
-          guests = [
-            self.nixosConfigurations.agentplane-environment-vm.config
-            self.nixosConfigurations.agentplane-environment-firecracker.config
-          ];
+          guest = self.nixosConfigurations.agentplane-environment-vm.config;
         };
 
         environment-tools = import ./agentplane/env/images/ducktape_tools_check.nix {
@@ -594,20 +591,6 @@
           # Keep the guest's repository tooling identical to the Pod runner's.
           extraSpecialArgs = {
             inherit preCommitPackages repoBuildClients;
-            firecrackerGuest = false;
-          };
-          enableHomeManager = false;
-        };
-
-        # Firecracker guest shares the environment runtime and tools with KubeVirt, using ordered
-        # virtio-mmio drives and a host thaw handshake for time and per-environment credentials.
-        agentplane-environment-firecracker = mkNixos {
-          hostname = "agentplane-environment-firecracker";
-          username = "runner";
-          hostModule = ./agentplane/env/images/firecracker.nix;
-          extraSpecialArgs = {
-            inherit preCommitPackages repoBuildClients;
-            firecrackerGuest = true;
           };
           enableHomeManager = false;
         };

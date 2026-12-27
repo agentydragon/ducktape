@@ -24,7 +24,7 @@ type gatewayLifecycle struct {
 	gateway *Gateway
 }
 
-func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimepb.GatewayLifecycleQuiesceRequest) (*sessionpb.QuiesceResponse, error) {
+func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimepb.GatewayLifecycleQuiesceRequest) (*environmentruntimepb.GatewayLifecycleQuiesceResponse, error) {
 	if req.GetEnvironmentUid() == "" || req.AssignmentGeneration == 0 || req.IncarnationUid == "" || req.AcceptedBootId == "" || req.Request == nil {
 		return nil, status.Error(codes.InvalidArgument, "Quiesce requires a complete Runtime assignment and request")
 	}
@@ -33,32 +33,12 @@ func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimep
 		f.GetIncarnationUid() != req.IncarnationUid || f.GetAcceptedBootId() != req.AcceptedBootId {
 		return nil, status.Error(codes.InvalidArgument, "Quiesce fence does not match route")
 	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*sessionpb.QuiesceResponse, error) {
-		return c.Quiesce(ctx, req.Request)
-	})
-}
-
-func (p *gatewayLifecycle) PrepareSuspend(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.GatewayLifecyclePrepareSuspendResponse, error) {
-	if f.GetSuspensionGeneration() <= 0 || !f.GetIfIdleSince().IsValid() {
-		return nil, status.Error(codes.InvalidArgument, "PrepareSuspend requires generation and idle guard")
-	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_PREPARE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecyclePrepareSuspendResponse, error) {
-		if _, err := c.PrepareSuspend(ctx, &environmentruntimepb.PrepareSuspendRequest{Generation: f.SuspensionGeneration, IfIdleSince: f.IfIdleSince}); err != nil {
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecycleQuiesceResponse, error) {
+		response, err := c.Quiesce(ctx, req.Request)
+		if err != nil {
 			return nil, err
 		}
-		return &environmentruntimepb.GatewayLifecyclePrepareSuspendResponse{}, nil
-	})
-}
-
-func (p *gatewayLifecycle) ResumeAdmission(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.GatewayLifecycleResumeAdmissionResponse, error) {
-	if f.GetSuspensionGeneration() <= 0 || f.IfIdleSince != nil {
-		return nil, status.Error(codes.InvalidArgument, "ResumeAdmission requires a generation only")
-	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_RESUME, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecycleResumeAdmissionResponse, error) {
-		if _, err := c.ResumeAdmission(ctx, &environmentruntimepb.ResumeAdmissionRequest{Generation: f.SuspensionGeneration}); err != nil {
-			return nil, err
-		}
-		return &environmentruntimepb.GatewayLifecycleResumeAdmissionResponse{}, nil
+		return &environmentruntimepb.GatewayLifecycleQuiesceResponse{Response: response}, nil
 	})
 }
 
@@ -73,7 +53,7 @@ func forwardLifecycle[T any](ctx context.Context, p *gatewayLifecycle, f *enviro
 		return nil, err
 	}
 	admit := func() (*runtimeConnection, error) {
-		if _, err := p.gateway.Authority.Check(ctx, f); err != nil {
+		if _, err := p.gateway.Authority.Check(ctx, &environmentruntimepb.LifecycleAuthorityCheckRequest{Fence: f}); err != nil {
 			return nil, err
 		}
 		return observer.admitLifecycle(f)
@@ -133,7 +113,7 @@ func (g *Server) connection(ctx context.Context, allowSuspending bool) (*runtime
 	if err != nil {
 		return nil, err
 	}
-	view, err := g.sandboxes.destination(ctx, uid, false, allowSuspending)
+	view, err := g.environments.destination(ctx, uid, false, allowSuspending)
 	if err != nil {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "destination_unavailable"))
 		return nil, unavailable(err)
@@ -155,7 +135,7 @@ func (g *Server) connection(ctx context.Context, allowSuspending bool) (*runtime
 	return connection, nil
 }
 
-func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
+func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessionpb.GetStatusRequest) (*sessionpb.GetStatusResponse, error) {
 	connection, err := p.server.connection(ctx, false)
 	if err != nil {
 		return nil, err
@@ -175,22 +155,6 @@ func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionp
 		return nil, err
 	}
 	return connection.runtime.Quiesce(ctx, request)
-}
-
-func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*environmentruntimepb.PrepareSuspendResponse, error) {
-	connection, err := p.server.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.runtime.PrepareSuspend(ctx, request)
-}
-
-func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*environmentruntimepb.ResumeAdmissionResponse, error) {
-	connection, err := p.server.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.runtime.ResumeAdmission(ctx, request)
 }
 
 var _ environmentruntimepb.EnvironmentRuntimeServer = (*environmentRuntimeProxy)(nil)

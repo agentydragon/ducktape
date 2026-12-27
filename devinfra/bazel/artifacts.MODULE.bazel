@@ -703,7 +703,7 @@ http_file(
     urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.20.0/config/crds/policies.kyverno.io/policies.kyverno.io_namespaceddeletingpolicies.yaml"],
 )
 
-# The k3s fixture's Kyverno (agentplane/system_tests/vm/sandboxes.py); keep the `kyverno_*` images'
+# The k3s fixture's Kyverno (agentplane/system_tests/vm/environments.py); keep the `kyverno_*` images'
 # tags equal.
 artifact_pins.file(
     name = "kyverno_install",
@@ -1074,13 +1074,6 @@ http_archive(
     sha256 = "b12ba5b8f553f3c90860e926af8527a531e49590395da23ec42a9e8fc01aa900",
     strip_prefix = "ducktape-4ad33013af27e159863bed92ffcfdb55b388e46c",
     urls = ["https://github.com/agentydragon/ducktape/archive/4ad33013af27e159863bed92ffcfdb55b388e46c.tar.gz"],
-)
-
-http_archive(
-    name = "firecracker_agentplane_release",
-    build_file_content = 'exports_files(["release-v1.17.0-x86_64/firecracker-v1.17.0-x86_64", "release-v1.17.0-x86_64/jailer-v1.17.0-x86_64"])',
-    sha256 = "06094a1108ae9e82aa4c23a775aa92758f53f1175d422270d9d6162cb9ade558",
-    urls = ["https://github.com/firecracker-microvm/firecracker/releases/download/v1.17.0/firecracker-v1.17.0-x86_64.tgz"],
 )
 
 # Terraform CRD from the same release as cluster/cdk8s/tofu_controller_release.py.

@@ -5,22 +5,14 @@ and tags. Inventory both `sandbox_uid` and `sandboxUid` in retained JSON and
 external clients before changing a spelling. A binary-compatible rename still
 changes generated accessors.
 
-## Remaining protobuf fields
+## Remaining protobuf field
 
-1. **[SandboxIncarnationChanged](../env/api/executor.proto), tag 1.**
-   [Runtime](../env/runtime/internal/coordinator/forward.go) and
-   [Runtime Gateway](../controlplane/environments/runtimeproxy/executor.go) attach this status
-   detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
-   compares it with the destination UID before rebinding. Keep the message's full
-   name: changing it also changes the type URL inside the gRPC status.
-2. **[Firecracker settings](../firecracker/config.proto), tag 2.** The
-   [controller](../controlplane/environments/internal/controller/firecracker.go) supplies
-   `SANDBOX_UID` to the [host](../firecracker/host/config.go). The
-   [chart](../../cluster/cdk8s/agentplane/environment_firecracker.py) names the setting.
-   The [checkpoint reader](../firecracker/host/storage.go) rejects unknown fields
-   in `manifest.json` and checks `sandbox_uid` against the config. Keep the manifest
-   key stable until every active restore reader can handle the new format.
-   Even writing both keys would break an old strict reader.
+- **[SandboxIncarnationChanged](../env/api/executor.proto), tag 1.**
+  [Runtime](../env/runtime/internal/coordinator/forward.go) and
+  [Runtime Gateway](../controlplane/environments/runtimeproxy/executor.go) attach this status
+  detail. The [sampler](../sampler/internal/executor/transport/incarnation_fence.go)
+  compares it with the destination UID before rebinding. Keep the message's full
+  name: changing it also changes the type URL inside the gRPC status.
 
 ## Check independently before changing names
 
@@ -40,7 +32,7 @@ changes generated accessors.
   [executor intent](../sampler/internal/executor/transport/session.go) and
   `sandbox_uid` in [recovery evidence](../sampler/internal/sessionstore/recovery.go).
   A generated accessor rename leaves these literal keys intact.
-- **Workload labels.** The [controller label](../controlplane/environments/client/reference/sandbox.go)
+- **Workload labels.** The [controller label](../controlplane/environments/client/reference/environment.go)
   `agentplane.allegedly.works/sandbox-uid` is read by the
   [launcher relay](../../cluster/cdk8s/agentplane/launcher_relay.py) and
   [app console](../app/internal/sandboxes/console.go). Existing workloads can outlive

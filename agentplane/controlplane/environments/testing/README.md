@@ -19,7 +19,7 @@ Controller manager and deployment wiring.
 - The fixture's Sandbox Controller never asks a Runtime to quiesce, so a stop seals nothing and goes on at once.
   The exception is a connected Runtime the test is already quiescing: the stop waits until it reports `QUIESCED`.
   The controller then replaces that Runtime's Pod, but it records the seal only from a live connection. Stop the
-  process after the successor Pod appears ([`replace_runner_pod`](sandboxcluster/kubernetes.py)).
+  process after the successor Pod appears ([`replace_runner_pod`](environmentcluster/kubernetes.py)).
 - Use one [`EnvironmentInventory`](environment_inventory.py) per `WatchEnvironments` stream. It collects the
   opening upserts before publishing an inventory and checks UIDs on removals. Start fresh after reconnecting.
 

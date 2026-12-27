@@ -2,7 +2,7 @@
 
 The subscription contract between the [Session Dispatcher](../controlplane/session_dispatcher/README.md), which owns
 subscriptions and Session mailboxes, and the providers that watch sources and deliver events:
-[GitHub Observer](../github_observer/README.md), the Action Service and the Thread Service.
+[GitHub Observer](../github_observer/README.md), the Action Service, the Thread Service and the Dispatcher itself for Session status.
 
 - [`api/notifications.proto`](api/notifications.proto): `Source` and `Subscription` messages. Its package stays
   `agentplane.notification_service` because the name is on the wire.

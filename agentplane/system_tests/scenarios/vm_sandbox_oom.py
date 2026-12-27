@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from agentplane.app.testing.client import Client
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.env.native.codex import wire
 from agentplane.env.native.codex.testing import frames, responses_sse
@@ -25,7 +25,7 @@ from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.agent import TURN_SECONDS, Agent, Turn
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.sandbox import VM_WORKING_DIRECTORY, Sandboxes
+from agentplane.system_tests.driver.environment import VM_WORKING_DIRECTORY, Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios.vm_sandbox import _COMMAND_SLICE, _assert_native_service_cgroup
@@ -185,8 +185,8 @@ async def codex_tool_oom(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    control: SandboxControlClient,
-    sandbox: Sandboxes,
+    control: EnvironmentControlClient,
+    sandbox: Environments,
     offered_model: str,
     scripted: ScriptedUpstream,
     *,
@@ -316,7 +316,7 @@ async def codex_tool_oom(
 
 
 async def _host_session(
-    control: SandboxControlClient, view: environment_service_pb2.EnvironmentDescriptor
+    control: EnvironmentControlClient, view: environment_service_pb2.EnvironmentDescriptor
 ) -> list[harness_host_pb2.Session]:
     assert view.kubernetes_diagnostics.HasField("pod")
     namespace = view.kubernetes_diagnostics.pod.namespace

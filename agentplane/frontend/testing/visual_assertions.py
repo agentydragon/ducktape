@@ -108,7 +108,7 @@ async def _open_run(page: Page) -> None:
 
 async def _rollout_start(view: VisualPage) -> None:
     page = view.page
-    history = page.get_by_role("region", name="Thread history")
+    history = page.get_by_role("region", name="Session history")
     await expect(history).to_have_attribute("data-layout-settled", "true")
     await history.evaluate("element => { element.scrollTop = 0; }")
     await wait_for_stable(page)
@@ -143,7 +143,7 @@ async def _rollout_geometry(view: VisualPage, state: str) -> None:
           clientWidth: element.clientWidth, scrollWidth: element.scrollWidth,
           scrollLeft: element.scrollLeft, paddingLeft: style.paddingLeft, paddingRight: style.paddingRight };
       };
-      const history = document.querySelector('[aria-label="Thread history"]');
+      const history = document.querySelector('[aria-label="Session history"]');
       return {
         shell: box(document.querySelector('.agentplane-shell-main-content')),
         history: box(history),
@@ -238,7 +238,7 @@ async def _expand_tool_steps(page: Page) -> None:
     # Wait for the opened run's payloads to render before counting its tool lines. A count sampled
     # while an OptionalPayload is loading can miss a later call and photograph a folded output.
     await expect(steps.locator('[aria-busy="true"]')).to_have_count(0)
-    await expect(page.locator("[aria-label='Thread history'][data-layout-settled='true']")).to_be_attached()
+    await expect(page.locator("[aria-label='Session history'][data-layout-settled='true']")).to_be_attached()
     # Open each tool-call line once; leave reasoning folded.
     tool_steps = _tool_steps(page)
     count = await tool_steps.count()

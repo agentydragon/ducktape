@@ -15,7 +15,7 @@ from agentplane.system_tests.driver import scenario
 from agentplane.system_tests.driver.case_batch import Case, CaseBatch
 from agentplane.system_tests.driver.cleanup import CleanupError
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.suites.pod_worker import Worker
 
@@ -30,7 +30,7 @@ async def test_worker_reuse_and_fresh_case_ownership(monkeypatch: pytest.MonkeyP
     client.get_environment.side_effect = lambda target: next(view for view in created if view == target)
 
     @asynccontextmanager
-    async def resources(*args: object, **kwargs: object) -> AsyncIterator[tuple[Client, Sandboxes]]:
+    async def resources(*args: object, **kwargs: object) -> AsyncIterator[tuple[Client, Environments]]:
         owned: list[str] = []
 
         async def create(name: str) -> environment_service_pb2.EnvironmentDescriptor:

@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/prometheus/client_golang/prometheus"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -34,23 +34,23 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	var result ctrl.Result
 	var admitted bool
 	err := r.withWriter(ctx, req.Name, func(ctx context.Context) error {
-		var sb sandboxapi.Sandbox
-		if err := r.sandboxes(r.Kube.client).Get(ctx, req.NamespacedName, &sb); err != nil {
+		sb, err := r.Rows.Get(ctx, req.NamespacedName)
+		if err != nil {
 			r.idle.forget(req.NamespacedName)
-			if !apierrors.IsNotFound(err) {
+			if !errors.Is(err, recordstore.ErrNotFound) {
 				return err
 			}
 			r.States.Forget(req.NamespacedName)
 			// Keep the Identity claim until teardown has removed the row.
 			return r.Claims.Drop(ctx, req.NamespacedName)
 		}
-		version := sb.ResourceVersion
-		owned, err := r.Rows.ClaimController(ctx, &sb, r.Ownership.Holder, r.Ownership.Duration)
+		version := sb.Revision
+		owned, err := r.Rows.ClaimController(ctx, sb, r.Ownership.Holder, r.Ownership.Duration)
 		if err != nil {
 			claimAttempts.WithLabelValues("error").Inc()
 			return err
 		}
-		if !owned || version != sb.ResourceVersion {
+		if !owned || version != sb.Revision {
 			r.States.Forget(req.NamespacedName)
 			r.idle.forget(req.NamespacedName)
 		}
@@ -61,12 +61,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			return nil
 		}
 		admitted = true
-		if version == sb.ResourceVersion {
+		if version == sb.Revision {
 			claimAttempts.WithLabelValues("renewed").Inc()
 		} else {
 			claimAttempts.WithLabelValues("acquired").Inc()
 		}
-		result, err = r.reconcileOwned(ctx, &sb)
+		result, err = r.reconcileOwned(ctx, sb)
 		if err == nil {
 			result.RequeueAfter = earliest(result.RequeueAfter, renew)
 		}
@@ -83,7 +83,7 @@ func (r *Reconciler) ReleaseOwnership(ctx context.Context) error {
 	return r.Rows.ReleaseController(ctx, r.Ownership.Holder)
 }
 
-func (r *Reconciler) checkOwner(ctx context.Context, sb *sandboxapi.Sandbox) error {
+func (r *Reconciler) checkOwner(ctx context.Context, sb *environmentapi.Environment) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

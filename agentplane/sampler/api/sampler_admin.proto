@@ -6,7 +6,7 @@ import "agentplane/proto/identity.proto";
 import "agentplane/proto/session.proto";
 
 service SamplerAdmin {
-  rpc RecoverSession(RecoverSessionRequest) returns (SessionDescription);
+  rpc RecoverSession(RecoverSessionRequest) returns (RecoverSessionResponse);
   rpc Compact(CompactRequest) returns (CompactResponse);
 }
 
@@ -22,6 +22,10 @@ message RecoverSessionRequest {
   // old execution handles. Omitted keeps the current incarnation fence. The next execution
   // connection must authenticate this exact UID; no old operation is replayed.
   string replacement_incarnation_uid = 4;
+}
+
+message RecoverSessionResponse {
+  SessionDescription session = 1;
 }
 
 message SessionDescription {

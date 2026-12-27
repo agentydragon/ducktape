@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentreader"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -19,18 +19,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-)
-
-type collectionSource uint8
-
-const (
-	accountSource collectionSource = iota + 1
-	podSource
 )
 
 // WatchEnvironments sends one initial snapshot followed by coalesced descriptor changes.
@@ -63,21 +55,8 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 	}
 	defer stop()
 	generation := s.records.Generation()
-	initialSandboxes := &sandboxapi.SandboxList{}
-	if err := s.sandboxObjects.List(ctx, initialSandboxes, client.InNamespace(s.namespace)); err != nil {
-		return watchFailure(ctx, err)
-	}
-	var accountEvents <-chan watch.Event
-	if broad {
-		accounts, err := s.watchCollection(ctx, &corev1.ServiceAccountList{}, s.namespace, "")
-		if err != nil {
-			return err
-		}
-		defer accounts.Stop()
-		accountEvents = accounts.ResultChan()
-	}
 	// A VM Pod may not have the Sandbox's name. Index each current incarnation by Pod name.
-	pods, err := s.watchCollection(ctx, &corev1.PodList{}, s.namespace, "")
+	pods, err := s.watchCollection(ctx, &corev1.PodList{})
 	if err != nil {
 		return err
 	}
@@ -100,13 +79,7 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 			byPod[pod][name] = struct{}{}
 		}
 	}
-	for i := range initialSandboxes.Items {
-		item := &initialSandboxes.Items[i]
-		if item.Status.Incarnation != nil {
-			index(item.Name, item.Status.Incarnation.Name)
-		}
-	}
-	current, err := s.collectionSnapshot(ctx, identity, broad)
+	current, err := s.collectionSnapshot(ctx, identity, broad, index)
 	if err != nil {
 		return err
 	}
@@ -150,7 +123,6 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 	for {
 		var event watch.Event
 		var ok bool
-		var source collectionSource
 		select {
 		case <-ctx.Done():
 			return status.FromContextError(ctx.Err()).Err()
@@ -190,10 +162,7 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 				}
 			}
 			continue
-		case event, ok = <-accountEvents:
-			source = accountSource
 		case event, ok = <-pods.ResultChan():
-			source = podSource
 		}
 		if !ok {
 			return watchFailure(ctx, errors.New("Kubernetes environment watch closed"))
@@ -205,21 +174,14 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 		if !ok {
 			return watchFailure(ctx, errors.New("Kubernetes environment watch returned a non-object"))
 		}
-		switch source {
-		case accountSource:
-			if err := refresh(object.GetName()); err != nil {
+		names := make([]string, 0, len(byPod[object.GetName()]))
+		for name := range byPod[object.GetName()] {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if err := refresh(name); err != nil {
 				return err
-			}
-		case podSource:
-			names := make([]string, 0, len(byPod[object.GetName()]))
-			for name := range byPod[object.GetName()] {
-				names = append(names, name)
-			}
-			sort.Strings(names)
-			for _, name := range names {
-				if err := refresh(name); err != nil {
-					return err
-				}
 			}
 		}
 	}
@@ -228,12 +190,12 @@ func (s *Service) watchInventory(ctx context.Context, identity environmentCaller
 // recordedNames is every name a collection watch must refresh after it lost change notices: those it shows and those
 // with rows now.
 func (s *Service) recordedNames(ctx context.Context, shown map[string]*environmentpb.EnvironmentDescriptor) ([]string, error) {
-	var list sandboxapi.SandboxList
-	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+	resources, _, err := s.records.ListPage(ctx, s.namespace, "", 0)
+	if err != nil {
 		return nil, err
 	}
 	names := sets.KeySet(shown)
-	for _, item := range list.Items {
+	for _, item := range resources {
 		names.Insert(item.Name)
 	}
 	return sets.List(names), nil
@@ -289,11 +251,8 @@ func environmentDescriptorsEqual(left, right *environmentpb.EnvironmentDescripto
 	return proto.Equal(leftWithoutObservedAt, rightWithoutObservedAt)
 }
 
-func (s *Service) watchCollection(ctx context.Context, objects client.ObjectList, namespace, name string) (watch.Interface, error) {
-	opts := &client.ListOptions{Namespace: namespace}
-	if name != "" {
-		opts.FieldSelector = fields.OneTermEqualSelector("metadata.name", name)
-	}
+func (s *Service) watchCollection(ctx context.Context, objects client.ObjectList) (watch.Interface, error) {
+	opts := &client.ListOptions{Namespace: s.namespace}
 	if err := s.objects.List(ctx, objects, opts); err != nil {
 		return nil, watchFailure(ctx, err)
 	}
@@ -307,15 +266,16 @@ func (s *Service) watchCollection(ctx context.Context, objects client.ObjectList
 	return result, nil
 }
 
-func (s *Service) collectionSnapshot(ctx context.Context, caller environmentCaller, broad bool) ([]*environmentpb.EnvironmentDescriptor, error) {
-	var list sandboxapi.SandboxList
-	if err := s.sandboxObjects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+func (s *Service) collectionSnapshot(ctx context.Context, caller environmentCaller, broad bool, index func(string, string)) ([]*environmentpb.EnvironmentDescriptor, error) {
+	resources, _, err := s.records.ListPage(ctx, s.namespace, "", 0)
+	if err != nil {
 		return nil, watchFailure(ctx, err)
 	}
-	resources := list.Items
-	sort.Slice(resources, func(i, j int) bool { return resources[i].Name < resources[j].Name })
 	result := make([]*environmentpb.EnvironmentDescriptor, 0, len(resources))
 	for i := range resources {
+		if pod := resources[i].Status.Incarnation; pod != nil {
+			index(resources[i].Name, pod.Name)
+		}
 		item, err := s.collectionDescriptor(ctx, caller, broad, &resources[i])
 		if err != nil {
 			return nil, err
@@ -330,7 +290,7 @@ func (s *Service) collectionSnapshot(ctx context.Context, caller environmentCall
 // collectionItem rereads only the Sandbox affected by a source event. The returned Pod name is
 // tracked even when the item is not currently visible, so a later incarnation event can reconcile it.
 func (s *Service) collectionItem(ctx context.Context, caller environmentCaller, broad bool, name string) (*environmentpb.EnvironmentDescriptor, string, error) {
-	v, err := s.sandboxes.Get(ctx, name)
+	v, err := s.environments.Get(ctx, name)
 	if status.Code(err) == codes.NotFound {
 		return nil, "", nil
 	}
@@ -345,13 +305,13 @@ func (s *Service) collectionItem(ctx context.Context, caller environmentCaller, 
 	return item, podName, err
 }
 
-func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCaller, broad bool, resource *sandboxapi.Sandbox) (*environmentpb.EnvironmentDescriptor, error) {
+func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCaller, broad bool, resource *environmentapi.Environment) (*environmentpb.EnvironmentDescriptor, error) {
 	if !broad {
 		if caller.identity == nil {
 			return nil, nil
 		}
-		target := &sandboxreader.Identity{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}
-		readable, err := s.canReadSandbox(ctx, caller.identity, target)
+		target := &environmentreader.Identity{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}
+		readable, err := s.canReadEnvironment(ctx, caller.identity, target)
 		if err != nil {
 			return nil, watchFailure(ctx, err)
 		}

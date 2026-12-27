@@ -7,13 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -71,19 +72,19 @@ func fakeCertManagerCreate(ctx context.Context, c client.WithWatch, obj client.O
 
 // issueCredential runs the Policy Controller's provisioner on r's registrations in the Sandbox's namespace until it
 // settles.
-func issueCredential(t *testing.T, r *Reconciler, sandbox client.ObjectKey) {
+func issueCredential(t *testing.T, r *Reconciler, environment client.ObjectKey) {
 	t.Helper()
 	for range 3 {
-		policyOf(t, r).ProvisionWorkloads(t, r.Kube.client, sandbox.Namespace)
+		policyOf(t, r).ProvisionWorkloads(t, r.Kube.client, environment.Namespace)
 	}
 }
 
 // requestIssued asks for the Sandbox's credential, as the controller does, and issues it.
-func requestIssued(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, binding registration.Binding) requester.Issued {
+func requestIssued(t *testing.T, r *Reconciler, environment *environmentapi.Environment, binding registration.Binding) requester.Issued {
 	t.Helper()
 	for range 2 {
 		credential, err := r.Credentials.Ensure(context.Background(), requester.Request{
-			Owner:   runtimecredentials.Owner(sandbox),
+			Owner:   runtimecredentials.Owner(environment),
 			Subject: registration.Identity{Name: defaultTestIdentity, UID: types.UID(defaultIdentityOf(t, r).UID)},
 			Binding: binding,
 		})
@@ -96,61 +97,49 @@ func requestIssued(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, bin
 		if _, ok := credential.(requester.Pending); !ok {
 			t.Fatalf("unexpected credential %T", credential)
 		}
-		issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
+		issueCredential(t, r, environment.Key())
 	}
 	t.Fatal("the credential stayed pending after issuance")
 	return requester.Issued{}
 }
 
-// newCredentialReconciler is a controller over objects: each Sandbox among them is recorded as its row and set to
-// what the row reads back, the rest are the API server's.
-func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconciler, client.WithWatch) {
+// newCredentialReconciler records the Sandbox in PostgreSQL and seeds its Kubernetes children.
+func newCredentialReconciler(t *testing.T, environment *environmentapi.Environment, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	scheme := testscheme.New(t)
 	addCertificateKind(scheme)
 	rows, db := recordstoretesting.Listening(t)
 	rememberRecordDatabase(t, rows, db)
-	var others []client.Object
-	var sandboxes []*sandboxapi.Sandbox
-	for _, object := range objects {
-		if sandbox, ok := object.(*sandboxapi.Sandbox); ok {
-			sandboxes = append(sandboxes, sandbox)
-		} else {
-			others = append(others, object)
-		}
-	}
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjectTracker(tracker).
-		WithObjects(others...).
+		WithObjects(objects...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
 	policy := policyservicetesting.New(t, credentialTestNamespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
-	for _, sandbox := range sandboxes {
-		recorded := sandbox.DeepCopy()
-		recorded.Generation, recorded.ResourceVersion = 1, "1"
-		if ref := recorded.Spec.Identity; ref != nil && ref.Name == identity.Name {
-			ref.UID = identity.UID
-		}
-		recordstoretesting.Record(t, db, recorded)
-		*sandbox = *recorded
+	recorded := environment.DeepCopy()
+	recorded.Generation, recorded.Revision = 1, "1"
+	if ref := recorded.Spec.Identity; ref != nil && ref.Name == identity.Name {
+		ref.UID = identity.UID
 	}
-	r := &Reconciler{Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute}, Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, false, rows), Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
+	recordstoretesting.Record(t, db, recorded)
+	*environment = *recorded
+	r := &Reconciler{Ownership: Ownership{Holder: "first", Duration: 3 * time.Minute}, Claims: environmentclaims.Disabled(), Kube: NewKubernetesBackend(c, c, false, rows), Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
 	registerIdentities(t, r, policy, identity)
 	return r, c
 }
 
 const credentialTestNamespace = "sandboxes"
 
-func credentialTestSandbox() *sandboxapi.Sandbox {
-	return &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: credentialTestNamespace, Name: "test", UID: sandboxUID}, Spec: sandboxapi.SandboxSpec{Running: true, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}}}
+func credentialTestEnvironment() *environmentapi.Environment {
+	return &environmentapi.Environment{Namespace: credentialTestNamespace, Name: "test", UID: environmentUID, Spec: environmentapi.EnvironmentSpec{Running: true, Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}}}
 }
 
 // readRecord is the Sandbox's registration in r's PolicyService.
-func readRecord(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) registration.Registration {
+func readRecord(t *testing.T, r *Reconciler, environment *environmentapi.Environment) registration.Registration {
 	t.Helper()
-	return policyOf(t, r).Workload(t, sandbox.Namespace, sandbox.Name)
+	return policyOf(t, r).Workload(t, environment.Namespace, environment.Name)
 }
 
 // registered reports whether r's PolicyService holds a registration of the Sandbox key names.
@@ -265,31 +254,31 @@ func TestPodEnvironmentRuntimeTLSRejectsOtherContainersClaimingReservedMount(t *
 
 // credentialTestVM is the Sandbox's VM, its template carrying credential id and acceptedVMI recorded
 // as accepted for it.
-func credentialTestVM(sandbox *sandboxapi.Sandbox, id, acceptedVMI string, strategy kubevirtv1.VirtualMachineRunStrategy) *kubevirtv1.VirtualMachine {
+func credentialTestVM(environment *environmentapi.Environment, id, acceptedVMI string, strategy kubevirtv1.VirtualMachineRunStrategy) *kubevirtv1.VirtualMachine {
 	return &kubevirtv1.VirtualMachine{
 		ObjectMeta: metav1.ObjectMeta{
-			Namespace: sandbox.Namespace, Name: sandbox.Name, UID: "vm-uid",
-			Annotations: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: id, runtimecredentials.VMIUIDAnnotation: acceptedVMI},
+			Namespace: environment.Namespace, Name: environment.Name, UID: "vm-uid",
+			Annotations: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: id, runtimecredentials.VMIUIDAnnotation: acceptedVMI},
 			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: sandboxapi.GroupVersion.String(), Kind: "Sandbox", Name: sandbox.Name, UID: sandbox.UID, Controller: new(true),
+				APIVersion: reference.EnvironmentAPIVersion, Kind: "Sandbox", Name: environment.Name, UID: environment.UID, Controller: new(true),
 			}},
 		},
 		Spec: kubevirtv1.VirtualMachineSpec{RunStrategy: &strategy},
 	}
 }
 
-func credentialTestVMI(sandbox *sandboxapi.Sandbox, uid types.UID, id string) *kubevirtv1.VirtualMachineInstance {
+func credentialTestVMI(environment *environmentapi.Environment, uid types.UID, id string) *kubevirtv1.VirtualMachineInstance {
 	return &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, UID: uid,
-		Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: id},
+		Namespace: environment.Namespace, Name: environment.Name, UID: uid,
+		Labels: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: id},
 	}}
 }
 
 // acceptVMI has the record accept vmiUID, as an earlier run of the controller would have.
-func acceptVMI(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, vmiUID types.UID) requester.Issued {
+func acceptVMI(t *testing.T, r *Reconciler, environment *environmentapi.Environment, vmiUID types.UID) requester.Issued {
 	t.Helper()
-	requestIssued(t, r, sandbox, nil)
-	issued := requestIssued(t, r, sandbox, registration.VMI{UID: vmiUID})
+	requestIssued(t, r, environment, nil)
+	issued := requestIssued(t, r, environment, registration.VMI{UID: vmiUID})
 	if !issued.Accepted {
 		t.Fatalf("the record did not accept VMI %s: %+v", vmiUID, issued)
 	}
@@ -299,13 +288,13 @@ func acceptVMI(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, vmiUID 
 func TestAcceptedVMRunnerCredentialPublishesIncarnation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	sandbox := credentialTestSandbox()
-	r, c := newCredentialReconciler(t, sandbox)
-	issued := acceptVMI(t, r, sandbox, "vmi-current")
-	vm := credentialTestVM(sandbox, issued.ID, "vmi-current", kubevirtv1.RunStrategyAlways)
-	vmi := credentialTestVMI(sandbox, "vmi-current", issued.ID)
+	environment := credentialTestEnvironment()
+	r, c := newCredentialReconciler(t, environment)
+	issued := acceptVMI(t, r, environment, "vmi-current")
+	vm := credentialTestVM(environment, issued.ID, "vmi-current", kubevirtv1.RunStrategyAlways)
+	vmi := credentialTestVMI(environment, "vmi-current", issued.ID)
 	launcher := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Namespace: sandbox.Namespace, Name: "virt-launcher-test", UID: "launcher-current"},
+		ObjectMeta: metav1.ObjectMeta{Namespace: environment.Namespace, Name: "virt-launcher-test", UID: "launcher-current"},
 		Spec:       corev1.PodSpec{NodeName: "test-node"},
 	}
 	for _, object := range []client.Object{vm, vmi} {
@@ -314,18 +303,18 @@ func TestAcceptedVMRunnerCredentialPublishesIncarnation(t *testing.T) {
 		}
 	}
 	w := workload{vm: vm, vmi: vmi, launcher: launcher}
-	if _, pending, err := r.ensureRuntimeCredential(ctx, sandbox, w, true); err != nil || pending == nil {
+	if _, pending, err := r.ensureRuntimeCredential(ctx, environment, w, true); err != nil || pending == nil {
 		t.Fatalf("naming the launcher should wait for the issuer: pending=%v err=%v", pending, err)
 	}
-	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
-	w, pending, err := r.ensureRuntimeCredential(ctx, sandbox, w, true)
+	issueCredential(t, r, environment.Key())
+	w, pending, err := r.ensureRuntimeCredential(ctx, environment, w, true)
 	if err != nil || pending != nil {
 		t.Fatalf("accepted VMI: pending=%v err=%v", pending, err)
 	}
 	if !w.runtimeIncarnationPublished || w.credential.ID != issued.ID {
 		t.Fatalf("matching, issued VMI was not published: workload=%#v", w)
 	}
-	if pod := registration.CallerPod(readRecord(t, r, sandbox).Binding); pod == nil || pod.UID != launcher.UID || pod.Name != launcher.Name {
+	if pod := registration.CallerPod(readRecord(t, r, environment).Binding); pod == nil || pod.UID != launcher.UID || pod.Name != launcher.Name {
 		t.Fatalf("the record names %+v as the caller's Pod, want the launcher", pod)
 	}
 }
@@ -335,21 +324,21 @@ func TestAcceptedVMRunnerCredentialPublishesIncarnation(t *testing.T) {
 func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	sandbox := credentialTestSandbox()
-	r, c := newCredentialReconciler(t, sandbox)
-	issued := acceptVMI(t, r, sandbox, "vmi-old")
-	vm := credentialTestVM(sandbox, issued.ID, "vmi-old", kubevirtv1.RunStrategyAlways)
-	vmi := credentialTestVMI(sandbox, "vmi-new", issued.ID)
+	environment := credentialTestEnvironment()
+	r, c := newCredentialReconciler(t, environment)
+	issued := acceptVMI(t, r, environment, "vmi-old")
+	vm := credentialTestVM(environment, issued.ID, "vmi-old", kubevirtv1.RunStrategyAlways)
+	vmi := credentialTestVMI(environment, "vmi-new", issued.ID)
 	for _, object := range []client.Object{vm, vmi} {
 		if err := c.Create(ctx, object); err != nil {
 			t.Fatal(err)
 		}
 	}
-	requests, err := r.runtimeCredentialRequests(ctx, sandbox)
+	requests, err := r.runtimeCredentialRequests(ctx, environment)
 	if err != nil {
 		t.Fatal(err)
 	}
-	outcome, err := requests.Decide(ctx, sandbox, runtimecredentials.Workload{VM: vm, VMI: vmi}, true, nil)
+	outcome, err := requests.Decide(ctx, environment, runtimecredentials.Workload{VM: vm, VMI: vmi}, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,10 +352,10 @@ func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 	if !runtimecredentials.VMRunning(&unchanged) || unchanged.Annotations[runtimecredentials.VMIUIDAnnotation] != "vmi-old" {
 		t.Fatal("decision mutated the VM before apply")
 	}
-	if readRecord(t, r, sandbox).Binding == nil {
+	if readRecord(t, r, environment).Binding == nil {
 		t.Fatal("decision unbound the credential before halting the VM")
 	}
-	w, pending, err := r.ensureRuntimeCredential(ctx, sandbox, workload{vm: vm, vmi: vmi}, true)
+	w, pending, err := r.ensureRuntimeCredential(ctx, environment, workload{vm: vm, vmi: vmi}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,11 +375,11 @@ func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 	if gotVM.Annotations[runtimecredentials.VMIUIDAnnotation] != "" || gotVM.Annotations[runtimecredentials.LastVMIUIDAnnotation] != "vmi-old" {
 		t.Fatalf("VM credential binding lost its accepted incarnation fence: %#v", gotVM.Annotations)
 	}
-	if record := readRecord(t, r, sandbox); record.Binding != nil {
+	if record := readRecord(t, r, environment); record.Binding != nil {
 		t.Fatalf("the record still binds %+v", record.Binding)
 	}
-	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
-	if record := readRecord(t, r, sandbox); record.Status.CredentialID == issued.ID || record.Status.Accepted != nil {
+	issueCredential(t, r, environment.Key())
+	if record := readRecord(t, r, environment); record.Status.CredentialID == issued.ID || record.Status.Accepted != nil {
 		t.Fatalf("the replaced VMI's credential was not rotated: %+v", record.Status)
 	}
 }
@@ -400,18 +389,18 @@ func TestUnexpectedVMReplacementRotatesCredentialAndHaltsVM(t *testing.T) {
 func TestFinalizerRotatesStoppedVMRunnerCredentialBeforeRestart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	sandbox := credentialTestSandbox()
-	r, c := newCredentialReconciler(t, sandbox)
-	old := acceptVMI(t, r, sandbox, "vmi-old")
-	vm := credentialTestVM(sandbox, old.ID, "vmi-old", kubevirtv1.RunStrategyHalted)
+	environment := credentialTestEnvironment()
+	r, c := newCredentialReconciler(t, environment)
+	old := acceptVMI(t, r, environment, "vmi-old")
+	vm := credentialTestVM(environment, old.ID, "vmi-old", kubevirtv1.RunStrategyHalted)
 	if err := c.Create(ctx, vm); err != nil {
 		t.Fatal(err)
 	}
-	w, pending, err := r.ensureRuntimeCredential(ctx, sandbox, workload{vm: vm}, true)
+	w, pending, err := r.ensureRuntimeCredential(ctx, environment, workload{vm: vm}, true)
 	if err != nil || pending == nil {
 		t.Fatalf("a fresh VM credential should gate restart while it is issued: pending=%v err=%v", pending, err)
 	}
-	if _, gate, err := r.converge(ctx, sandbox, w, true, pending); err != nil || gate == nil {
+	if _, gate, err := r.converge(ctx, environment, w, true, pending); err != nil || gate == nil {
 		t.Fatalf("converge discarded the pending credential gate: gate=%v err=%v", gate, err)
 	}
 	var gotVM kubevirtv1.VirtualMachine
@@ -422,15 +411,15 @@ func TestFinalizerRotatesStoppedVMRunnerCredentialBeforeRestart(t *testing.T) {
 		t.Fatal("VM started while its replacement credential was pending")
 	}
 
-	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
-	w, pending, err = r.ensureRuntimeCredential(ctx, sandbox, workload{vm: &gotVM}, true)
+	issueCredential(t, r, environment.Key())
+	w, pending, err = r.ensureRuntimeCredential(ctx, environment, workload{vm: &gotVM}, true)
 	if err != nil || pending != nil {
 		t.Fatalf("issued VM credential: pending=%v err=%v", pending, err)
 	}
 	if err := c.Get(ctx, client.ObjectKeyFromObject(vm), &gotVM); err != nil {
 		t.Fatal(err)
 	}
-	newID := gotVM.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+	newID := gotVM.Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	if newID == old.ID || newID != w.credential.ID || !runtimecredentials.ValidID(newID) {
 		t.Fatalf("restart did not rotate the old VMI's credential: %q, workload %q", newID, w.credential.ID)
 	}
@@ -455,19 +444,19 @@ func TestDeletingVMRetainsOnlyPreviouslyPublishedLauncher(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			launcher := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "virt-launcher-test", UID: types.UID(tc.launcherID)}}
-			sandbox := credentialTestSandbox()
-			sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: launcher.Name, UID: "launcher-current"}
-			vm := credentialTestVM(sandbox, "0123456789abcdef0123456789abcdef", "", kubevirtv1.RunStrategyAlways)
+			environment := credentialTestEnvironment()
+			environment.Status.Incarnation = &environmentapi.Incarnation{Name: launcher.Name, UID: "launcher-current"}
+			vm := credentialTestVM(environment, "0123456789abcdef0123456789abcdef", "", kubevirtv1.RunStrategyAlways)
 			vm.DeletionTimestamp, vm.Finalizers = &deletionTimestamp, []string{"test.example/finalizer"}
-			r, _ := newCredentialReconciler(t, sandbox, vm.DeepCopy())
-			w, pending, err := r.ensureRuntimeCredential(context.Background(), sandbox, workload{vm: vm, launcher: launcher}, true)
+			r, _ := newCredentialReconciler(t, environment, vm.DeepCopy())
+			w, pending, err := r.ensureRuntimeCredential(context.Background(), environment, workload{vm: vm, launcher: launcher}, true)
 			if err != nil || pending != nil {
 				t.Fatalf("deleting VM should not wait on credential mutation: pending=%v err=%v", pending, err)
 			}
 			if w.runtimeIncarnationPublished != tc.wantLive {
 				t.Fatalf("published replacement launcher = %v, want %v", w.runtimeIncarnationPublished, tc.wantLive)
 			}
-			if registered(t, r, client.ObjectKeyFromObject(sandbox)) {
+			if registered(t, r, environment.Key()) {
 				t.Fatal("a deleting VM requested a credential")
 			}
 		})
@@ -477,12 +466,12 @@ func TestDeletingVMRetainsOnlyPreviouslyPublishedLauncher(t *testing.T) {
 func TestPodCredentialMismatchDoesNotPublishReplacementDuringFinalization(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	sandbox := credentialTestSandbox()
-	sandbox.Status.RunnerCredential = &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: "pod-old"}
-	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: sandbox.Name, UID: "pod-old"}
+	environment := credentialTestEnvironment()
+	environment.Status.RunnerCredential = &environmentapi.RunnerCredential{Kind: environmentapi.RunnerCredentialKindPod, PodUID: "pod-old"}
+	environment.Status.Incarnation = &environmentapi.Incarnation{Name: environment.Name, UID: "pod-old"}
 	pod := runtimeCredentialTestPod("pod-replacement", "0123456789abcdef0123456789abcdef")
-	r, c := newCredentialReconciler(t, sandbox, pod)
-	w, pending, err := r.ensureRuntimeCredential(ctx, sandbox, workload{pod: pod}, true)
+	r, c := newCredentialReconciler(t, environment, pod)
+	w, pending, err := r.ensureRuntimeCredential(ctx, environment, workload{pod: pod}, true)
 	if err != nil || pending == nil || pending.reason != "RunnerCredentialMismatch" {
 		t.Fatalf("replacement Pod should remain fenced: pending=%v err=%v", pending, err)
 	}
@@ -498,25 +487,25 @@ func TestPodCredentialMismatchDoesNotPublishReplacementDuringFinalization(t *tes
 func TestPodWithARotatedCredentialIsReplaced(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	sandbox := credentialTestSandbox()
-	r, c := newCredentialReconciler(t, sandbox)
-	started := requestIssued(t, r, sandbox, nil)
+	environment := credentialTestEnvironment()
+	r, c := newCredentialReconciler(t, environment)
+	started := requestIssued(t, r, environment, nil)
 	first := runtimeCredentialTestPod("pod-first", started.ID)
 	if err := c.Create(ctx, first); err != nil {
 		t.Fatal(err)
 	}
-	w, pending, err := r.ensureRuntimeCredential(ctx, getSandboxObject(t, r, sandbox), workload{pod: first}, true)
+	w, pending, err := r.ensureRuntimeCredential(ctx, getEnvironmentObject(t, r, environment), workload{pod: first}, true)
 	if err == nil && pending != nil {
-		issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
-		w, pending, err = r.ensureRuntimeCredential(ctx, getSandboxObject(t, r, sandbox), workload{pod: first}, true)
+		issueCredential(t, r, environment.Key())
+		w, pending, err = r.ensureRuntimeCredential(ctx, getEnvironmentObject(t, r, environment), workload{pod: first}, true)
 	}
 	if err != nil || pending != nil || !w.runtimeIncarnationPublished || w.credential.ID != started.ID {
 		t.Fatalf("the first Pod was not accepted with the ID it started with: %+v, pending=%v err=%v", w, pending, err)
 	}
-	if _, err := r.updateStatus(ctx, getSandboxObject(t, r, sandbox), w, nil, nil); err != nil {
+	if _, err := r.updateStatus(ctx, getEnvironmentObject(t, r, environment), w, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if bound := getRuntimeCredential(t, r, sandbox); bound.PodUID != "pod-first" {
+	if bound := getRuntimeCredential(t, r, environment); bound.PodUID != "pod-first" {
 		t.Fatalf("Sandbox accepted %+v", bound)
 	}
 
@@ -524,15 +513,15 @@ func TestPodWithARotatedCredentialIsReplaced(t *testing.T) {
 	if err := c.Delete(ctx, first); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := r.ensureRuntimeCredential(ctx, getSandboxObject(t, r, sandbox), workload{}, true); err != nil {
+	if _, _, err := r.ensureRuntimeCredential(ctx, getEnvironmentObject(t, r, environment), workload{}, true); err != nil {
 		t.Fatal(err)
 	}
-	issueCredential(t, r, client.ObjectKeyFromObject(sandbox))
+	issueCredential(t, r, environment.Key())
 	stale := runtimeCredentialTestPod("pod-stale", started.ID)
 	if err := c.Create(ctx, stale); err != nil {
 		t.Fatal(err)
 	}
-	if _, pending, err := r.ensureRuntimeCredential(ctx, getSandboxObject(t, r, sandbox), workload{pod: stale}, true); err != nil || pending == nil || pending.reason != "RunnerCredentialMismatch" {
+	if _, pending, err := r.ensureRuntimeCredential(ctx, getEnvironmentObject(t, r, environment), workload{pod: stale}, true); err != nil || pending == nil || pending.reason != "RunnerCredentialMismatch" {
 		t.Fatalf("a Pod with the revoked ID was not fenced: pending=%v err=%v", pending, err)
 	}
 	if err := c.Get(ctx, client.ObjectKeyFromObject(stale), &corev1.Pod{}); !apierrors.IsNotFound(err) {
@@ -543,22 +532,22 @@ func TestPodWithARotatedCredentialIsReplaced(t *testing.T) {
 func runtimeCredentialTestPod(uid types.UID, id string) *corev1.Pod {
 	return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: credentialTestNamespace, Name: "test", UID: uid,
-		Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: id},
+		Labels: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: id},
 	}}
 }
 
-func getSandboxObject(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) *sandboxapi.Sandbox {
+func getEnvironmentObject(t *testing.T, r *Reconciler, environment *environmentapi.Environment) *environmentapi.Environment {
 	t.Helper()
-	current, err := r.Rows.Get(context.Background(), client.ObjectKeyFromObject(sandbox))
+	current, err := r.Rows.Get(context.Background(), environment.Key())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return current
 }
 
-func getRuntimeCredential(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox) sandboxapi.RunnerCredential {
+func getRuntimeCredential(t *testing.T, r *Reconciler, environment *environmentapi.Environment) environmentapi.RunnerCredential {
 	t.Helper()
-	return runtimecredentials.Binding(getSandboxObject(t, r, sandbox))
+	return runtimecredentials.Binding(getEnvironmentObject(t, r, environment))
 }
 
 func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
@@ -566,20 +555,20 @@ func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
 	ctx := context.Background()
 	// A Sandbox writer holding patch but not sandboxes/status sets the VM credential annotations on
 	// the Sandbox, pointing at another generation.
-	sandbox := credentialTestSandbox()
-	sandbox.Annotations = map[string]string{
-		sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "fedcba9876543210fedcba9876543210",
-		runtimecredentials.LastVMIUIDAnnotation:            "vmi-other",
+	environment := credentialTestEnvironment()
+	environment.Annotations = map[string]string{
+		environmentapi.EnvironmentRuntimeCredentialMetadataKey: "fedcba9876543210fedcba9876543210",
+		runtimecredentials.LastVMIUIDAnnotation:                "vmi-other",
 	}
-	r, c := newCredentialReconciler(t, sandbox)
-	issued := requestIssued(t, r, sandbox, nil)
+	r, c := newCredentialReconciler(t, environment)
+	issued := requestIssued(t, r, environment, nil)
 	pod := runtimeCredentialTestPod("pod-current", issued.ID)
 	if err := c.Create(ctx, pod); err != nil {
 		t.Fatal(err)
 	}
-	requestIssued(t, r, sandbox, registration.Pod{Name: pod.Name, UID: pod.UID})
-	current := getSandboxObject(t, r, sandbox)
-	current.Status.RunnerCredential = &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindPod, PodUID: "pod-current"}
+	requestIssued(t, r, environment, registration.Pod{Name: pod.Name, UID: pod.UID})
+	current := getEnvironmentObject(t, r, environment)
+	current.Status.RunnerCredential = &environmentapi.RunnerCredential{Kind: environmentapi.RunnerCredentialKindPod, PodUID: "pod-current"}
 	if err := r.Rows.WriteStatus(ctx, current); err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +576,7 @@ func TestStatusBindingIgnoresRunnerCredentialAnnotations(t *testing.T) {
 	if err != nil || pending != nil || !w.runtimeIncarnationPublished {
 		t.Fatalf("annotations unbound the Environment Runtime credential: pending=%v err=%v", pending, err)
 	}
-	if got := getRuntimeCredential(t, r, sandbox); got != *current.Status.RunnerCredential {
+	if got := getRuntimeCredential(t, r, environment); got != *current.Status.RunnerCredential {
 		t.Fatalf("status binding changed to %#v", got)
 	}
 }
@@ -603,9 +592,9 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 			ctx := context.Background()
 			r, c := newReconciler(t, true, testVMTemplate("test-guest:v1"))
 			reconcileOnce(t, r)
-			sandbox := getSandbox(t, r)
+			environment := getEnvironment(t, r)
 			vmi, launcher := startVMI(t, c, kubevirtv1.Running)
-			issued := requestIssued(t, r, sandbox, registration.VMI{UID: vmi.UID, Launcher: &registration.Pod{Name: launcher.Name, UID: launcher.UID}})
+			issued := requestIssued(t, r, environment, registration.VMI{UID: vmi.UID, Launcher: &registration.Pod{Name: launcher.Name, UID: launcher.UID}})
 			if restart {
 				reconcileOnce(t, r)
 				if err := c.Delete(ctx, launcher); err != nil {
@@ -618,19 +607,19 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 					t.Fatal(err)
 				}
 				// Simulate status lagging acceptance as well as the following restart.
-				sandbox = getSandbox(t, r)
-				sandbox.Status.RunnerCredential = nil
-				if err := r.Rows.WriteStatus(ctx, sandbox); err != nil {
+				environment = getEnvironment(t, r)
+				environment.Status.RunnerCredential = nil
+				if err := r.Rows.WriteStatus(ctx, environment); err != nil {
 					t.Fatal(err)
 				}
-				requests, err := r.runtimeCredentialRequests(ctx, sandbox)
+				requests, err := r.runtimeCredentialRequests(ctx, environment)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, _, err := requests.RequestStart(ctx, sandbox); err != nil {
+				if _, _, err := requests.RequestStart(ctx, environment); err != nil {
 					t.Fatal(err)
 				}
-				issueCredential(t, r, sandboxKey)
+				issueCredential(t, r, environmentKey)
 			}
 			allow := refuseRecordWrites(t, r, fmt.Sprintf(`EXISTS (SELECT FROM environment_runner_credential WHERE environment_uid=NEW.environment_uid AND last_vmi_uid='%s')`, vmi.UID))
 			if _, err := r.Reconcile(ctx, request); !recordstoretesting.Refused(err) {
@@ -640,7 +629,7 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 			if vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] != string(vmi.UID) {
 				t.Fatalf("VM lost accepted VMI: %v", vm.Annotations)
 			}
-			activeID := vm.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+			activeID := vm.Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 			if restart {
 				if !runtimecredentials.VMRunning(vm) || activeID == issued.ID || vm.Annotations[runtimecredentials.VMIUIDAnnotation] != "" {
 					t.Fatalf("restart child write did not survive: %#v", vm)
@@ -650,19 +639,19 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 			}
 			allow()
 			// Fresh API objects and a new Reconciler model a leader restart after the failed write.
-			recovered := &Reconciler{Ownership: r.Ownership, Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, true, r.Rows), Credentials: r.Credentials, Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
+			recovered := &Reconciler{Ownership: r.Ownership, Claims: environmentclaims.Disabled(), Kube: NewKubernetesBackend(c, c, true, r.Rows), Credentials: r.Credentials, Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}
-			bound := getSandbox(t, r).Status.RunnerCredential
-			if bound == nil || bound.Kind != sandboxapi.RunnerCredentialKindVM || bound.LastVMIUID != string(vmi.UID) || bound.PodUID != "" {
+			bound := getEnvironment(t, r).Status.RunnerCredential
+			if bound == nil || bound.Kind != environmentapi.RunnerCredentialKindVM || bound.LastVMIUID != string(vmi.UID) || bound.PodUID != "" {
 				t.Fatalf("recovered binding = %+v", bound)
 			}
-			if got := getVM(t, c).Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]; got != activeID {
+			if got := getVM(t, c).Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey]; got != activeID {
 				t.Fatalf("recovery rotated credential %s to %s", activeID, got)
 			}
 			if !restart {
-				incarnation := getSandbox(t, r).Status.Incarnation
+				incarnation := getEnvironment(t, r).Status.Incarnation
 				if incarnation == nil || incarnation.UID != string(launcher.UID) {
 					t.Fatalf("recovered incarnation = %+v", incarnation)
 				}

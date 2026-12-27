@@ -50,7 +50,7 @@ sslmode=verify-full sslrootcert=$SSL_CERT_FILE gssencmode=disable"
 ```
 
 `hostaddr` is the relay address, while `host` supplies TLS SNI and certificate verification.
-KubeVirt guests use `10.0.2.1` and Firecracker guests use `192.0.2.1` instead of `127.0.0.1`.
+KubeVirt guests use `10.0.2.1` instead of `127.0.0.1`.
 The proxy verifies TLS on
 both legs and authenticates each independently. The agent can execute everything the database
 role permits. The proxy supports PostgreSQL protocol 3.0 and rejects replication startup.

@@ -168,7 +168,7 @@ func TestVisibilityRPC(t *testing.T) {
 	stub := &gitHubStub{t: t, status: http.StatusOK, body: `{"private":false}`}
 	s := Server{Visibility: serve(t, stub)}
 	repo := &readspb.Repository{Owner: "acme", Name: ".."}
-	if _, err := s.GetRepositoryVisibility(t.Context(), repo); status.Code(err) != codes.InvalidArgument || stub.calls.Load() != 0 {
+	if _, err := s.GetRepositoryVisibility(t.Context(), &readspb.GetRepositoryVisibilityRequest{Repository: repo}); status.Code(err) != codes.InvalidArgument || stub.calls.Load() != 0 {
 		t.Fatalf("invalid target: %v, calls %d", err, stub.calls.Load())
 	}
 	repo.Name = "project"
@@ -180,7 +180,7 @@ func TestVisibilityRPC(t *testing.T) {
 		{http.StatusOK, true, codes.OK}, {http.StatusNotFound, false, codes.OK}, {http.StatusForbidden, false, codes.Unavailable},
 	} {
 		stub.status = tc.http
-		v, err := s.GetRepositoryVisibility(t.Context(), repo)
+		v, err := s.GetRepositoryVisibility(t.Context(), &readspb.GetRepositoryVisibilityRequest{Repository: repo})
 		if v.GetPublic() != tc.public || status.Code(err) != tc.code {
 			t.Errorf("HTTP %d: %v, %v", tc.http, v, err)
 		}

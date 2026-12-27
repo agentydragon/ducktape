@@ -32,7 +32,12 @@ MAX_RETRIES = 2
 
 
 def config(
-    *, endpoint: str, max_retries: int, model_context_window: int | None = None, multi_agent: bool = False
+    *,
+    endpoint: str,
+    max_retries: int,
+    model_context_window: int | None = None,
+    multi_agent: bool = False,
+    websockets: bool = False,
 ) -> dict[str, Any]:
     """Native app-server configuration; a direct setup, not a Haku adapter."""
     result: dict[str, Any] = {
@@ -49,6 +54,9 @@ def config(
                 # multiply the upstream attempts silently.
                 "request_max_retries": 0,
                 "stream_max_retries": max_retries,
+                # Responses WebSocket mode: later requests on a socket name `previous_response_id` and
+                # carry only the new input items.
+                "supports_websockets": websockets,
             }
         },
         # Run deterministic tool probes without an interactive approval round-trip.
@@ -92,7 +100,13 @@ def _overrides(config: dict[str, Any], prefix: str = "") -> list[str]:
 
 
 def command(
-    binary: str, *, endpoint: str, max_retries: int, model_context_window: int | None = None, multi_agent: bool = False
+    binary: str,
+    *,
+    endpoint: str,
+    max_retries: int,
+    model_context_window: int | None = None,
+    multi_agent: bool = False,
+    websockets: bool = False,
 ) -> list[str]:
     return [
         binary,
@@ -102,6 +116,7 @@ def command(
                 max_retries=max_retries,
                 model_context_window=model_context_window,
                 multi_agent=multi_agent,
+                websockets=websockets,
             )
         ),
         "app-server",
