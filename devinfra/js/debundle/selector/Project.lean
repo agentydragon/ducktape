@@ -151,17 +151,17 @@ def literalValue (literal : ESTree.Literal) : Except String Selector.Match.Liter
 def literalTree (literal : ESTree.Literal) : Except String Tree := do
   return .literal (← literalValue literal)
 
-def propertyLiteralTree (literal : ESTree.Literal) : Except String Tree := do
+def propertyLiteralName (literal : ESTree.Literal) : Except String String := do
   match ← literalValue literal with
-  | .string value => return .identifier .literal value
+  | .string value => return value
   | .templateQuasi _ => throw "unsupported template quasi property name"
   | .number _ =>
     match literal.value with
-    | some (.number number) => return .identifier .literal s!"{number}"
+    | some (.number number) => return s!"{number}"
     | _ => throw "numeric property name has no parsed number value"
   | .bigint _ => throw "unsupported bigint property name"
-  | .bool value => return .identifier .literal (boolLabel value)
-  | .null => return .identifier .literal "null"
+  | .bool value => return (boolLabel value)
+  | .null => return "null"
   | .regex .. => throw "unsupported regular-expression property name"
 
 mutual
@@ -259,7 +259,7 @@ partial def patternPropertyPart (mode : Mode) (role : IdentifierRole) (property 
 partial def propertyKeyTree (mode : Mode) (key : PropertyKey) : Except String Tree := do
   match key with
   | .identifier id => return ← literalIdentifier mode id
-  | .literal literal => return ← propertyLiteralTree literal
+  | .literal literal => return .identifier .literal (← propertyLiteralName literal)
   | .privateName name => return node .other "PrivateIdentifier" #[] [name]
   | .computed expression => return node .other "ComputedKey" #[item (← exprTree mode expression)]
 

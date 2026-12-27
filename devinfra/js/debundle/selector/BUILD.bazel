@@ -18,7 +18,18 @@ lean_library(
     module_system = True,
     deps = [
         ":project",
-        "//devinfra/js/debundle/estree:syntax",
+        "//devinfra/js/debundle/estree:node",
+    ],
+)
+
+executable_test(
+    name = "diagnostics_test",
+    src = "DiagnosticsTest.lean",
+    import_prefix = "Selector",
+    module_system = True,
+    deps = [
+        ":diagnostics",
+        "//devinfra/js/debundle/native_js:parser",
     ],
 )
 
