@@ -31,4 +31,6 @@ def main (args : List String) : IO UInt32 := do
   | "--lowering-census" :: rest => CoreJS.LinkedInputCensus.runCensusArgs rest
   | ["--ast", file] => runAst file none
   | ["--ast-ecmascript", file] => runAst file (some (CoreJS.ECMAScriptStartup.world { errorRealm := some .standard }))
-  | _ => CoreJS.main args
+  | _ =>
+    IO.eprintln "usage: corejs (--ast | --ast-ecmascript) dumps.jsonl | corejs --lowering-census ast.json"
+    pure 2
