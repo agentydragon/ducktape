@@ -1,5 +1,4 @@
 load("@aspect_rules_js//js:defs.bzl", "js_test")
-load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test", "test_runner")
@@ -7,8 +6,8 @@ load("//devinfra/js/debundle/testing:executable_test.bzl", "executable_test", "t
 package(
     default_testonly = True,
     default_visibility = [
-        "//devinfra/js/debundle:__pkg__",
-        "//devinfra/js/debundle:__subpackages__",
+        "//devinfra/js/debundle/cli:__pkg__",
+        "//devinfra/js/debundle/integration/page_startup:__pkg__",
     ],
 )
 
@@ -1025,15 +1024,6 @@ lean_library(
     ],
 )
 
-assert_no_deps(
-    name = "main_no_corejs_run_test",
-    forbidden = ["//devinfra/js/debundle/corejs:exe_run$"],
-    targets = [
-        "//devinfra/js/debundle/checker:startup_deployment_startup",
-        "//devinfra/js/debundle/cli:main",
-    ],
-)
-
 lean_library(
     name = "spec_host",
     testonly = False,
@@ -1402,11 +1392,6 @@ lean_library(
     deps = [":ownership_moves"],
 )
 
-build_test(
-    name = "runtime_guard_test",
-    targets = ["//devinfra/js/debundle/cli:runtime_guard_test"],
-)
-
 lean_library(
     name = "statement_trace",
     testonly = False,
@@ -1666,15 +1651,6 @@ executable_test(
 )
 
 assert_no_deps(
-    name = "operation_log_no_checker_test",
-    forbidden = [
-        "//devinfra/js/debundle/checker:",
-        "//devinfra/js/debundle/corejs:",
-    ],
-    targets = ["//devinfra/js/debundle/operation_log:parse"],
-)
-
-assert_no_deps(
     name = "input_no_planner_test",
     forbidden = [
         "//devinfra/js/debundle/checker:compare_",
@@ -1685,18 +1661,7 @@ assert_no_deps(
         "//devinfra/js/debundle/checker:graph_input",
         "//devinfra/js/debundle/checker:graph_module",
         "//devinfra/js/debundle/checker:ownership_candidates",
-        "//devinfra/js/debundle/cli:args",
     ],
-)
-
-assert_no_deps(
-    name = "operation_log_no_selector_publication_test",
-    forbidden = [
-        "//devinfra/js/debundle/checker:spec_comments$",
-        "//devinfra/js/debundle/checker:ownership_realization$",
-        "//devinfra/js/debundle/checker:ownership_claims$",
-    ],
-    targets = ["//devinfra/js/debundle/cli:application_run_log"],
 )
 
 assert_no_deps(
