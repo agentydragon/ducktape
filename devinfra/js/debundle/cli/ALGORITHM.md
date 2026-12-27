@@ -204,6 +204,12 @@ The verdict puts this in `refusal.scheduleFailure`: `why`, `binding`, the two `s
 `candidate` the statement reached and its `obstacle`. `onlyOriginal` and `onlyCandidate` list the statements that one
 order has already run. `units` maps every ID to its source, and `candidateOrder` is the whole order that was checked.
 
+When the diagnostic run of a statement reaches a local [evaluation budget](STARTUP.md#evaluation-budgets),
+the corresponding stop also has `resource`. The stop's `unit` identifies the source site in `units`.
+This explains the obstacle; it does not change the comparison's `why`. In particular, `work`
+is reserved for the checker's own bound. The [reference run](STARTUP.md#reference-run) uses the same
+resource details when a local limit prevents a startup certificate.
+
 What to do about one:
 
 - Keep the moved statement on its side of the statement it cannot pass. Importing modules in the order in which their

@@ -20,6 +20,7 @@ queued job. A stop has a `cause`:
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `model`           | CoreJS does not define this code. Every host that answers alike stops here.                                                                                                                       |
 | `reference_world` | The modeled host could not answer. `unansweredHostRef` names the read, and `missingHostLines` the [`host` lines](README.md#host-section) that would answer it. They may not be true of your host. |
+| `resource_limit`  | One operation exceeded a local [evaluation budget](#evaluation-budgets).                                                                                                                          |
 | `fuel`            | The run used 1,000,000 steps.                                                                                                                                                                     |
 | `engine_error`    | An error that the engine raised was not caught. CoreJS does not know the engine's message.                                                                                                        |
 
@@ -28,6 +29,7 @@ queued job. A stop has a `cause`:
 | `startupBlocker`                                   | Meaning                                                             |
 | -------------------------------------------------- | ------------------------------------------------------------------- |
 | `missing_semantics`, `reference_world`             | The model lacks a rule, or its host could not answer.               |
+| `resource_limit`                                   | One operation exceeded its local bound.                             |
 | `machine_fuel`, `reference_timeout`                | Out of steps or time.                                               |
 | `source_throw`, `engine_error`, `promise_violated` | The original threw, raised an engine error or broke a host promise. |
 | `world_admission`                                  | The modeled host does not keep the promises.                        |
@@ -35,6 +37,28 @@ queued job. A stop has a `cause`:
 Each entry of `guarantees` has a `coverage` for its units: `covered`, `before_stop`, `after_stop`, `straddles_stop`,
 `unknown` or `not_applicable`. It is a lower bound. The modeled host declines [stand-ins](README.md#untouched-modules-as-opaque-stand-ins), so a
 real one can get further.
+
+### Evaluation budgets
+
+A `resource_limit` stop includes `reference.resource`. For example,
+`{"operation":"typed_array_allocate","limit":4194304,"requested":4194308}`
+means the model declined to allocate 4,194,308 bytes. JavaScript cannot
+catch the stop. `requested` is present only when the size is known up front.
+The source site is the enclosing statement (`module`, `ordinal`, `range`,
+`position`), when available. A stop during the job drain reports `phase: "jobs"`
+instead of blaming the statement that queued the job.
+
+| Operation                                                                  | Counted work (default limit)                                         |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `string_replace_input`, `string_replace_template`, `string_replace_output` | UTF-16 units in the input, template or complete output (65,536 each) |
+| `string_replace_search`                                                    | Product of input and needle lengths, each plus one (1,048,576)       |
+| `proxy_get`, `proxy_set`                                                   | Nested Proxy dispatches per path (32)                                |
+| `proxy_own_keys`                                                           | Entries in the array-like trap result (1,024)                        |
+| `typed_array_allocate`, `typed_array_copy`                                 | Bytes in a new backing store (4,194,304)                             |
+
+An unsupported `Symbol.replace` lookup still reports `model`. An invalid
+typed-array length can throw a RangeError. Increasing the reference time
+budget cannot raise an operation limit.
 
 ## Configure the run
 

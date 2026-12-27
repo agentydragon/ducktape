@@ -91,6 +91,9 @@ structure State (W : World) where
   display : Display
 
 def UnknownReason.message : UnknownReason → String
+  | .resource bound =>
+    let size := bound.requested.map (s!" (requested {·})")
+    s!"{bound.operation.label} exceeded the evaluation limit of {bound.limit}{size.getD ""}"
   | .model message | .world message => message
   | .unansweredHostRef ref =>
     let name := match ref with
@@ -183,6 +186,8 @@ def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
   throwVal (.error kind msg)
 
 def unknown {α : Type} (why : String) : M W α := fun s => .unknown (.model why) s
+
+def resourceLimit {α : Type} (bound : ResourceLimit) : M W α := fun s => .unknown (.resource bound) s
 
 def worldUnknown {α : Type} (why : String) : M W α := fun s => .unknown (.world why) s
 

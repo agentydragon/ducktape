@@ -15,6 +15,8 @@ theorem getState.keeps : Keeps (W := W) V getState getState := .read fun _ inv =
 theorem throwVal.keeps {v : Val} (h : Visible V v) : Keeps (W := W) (α := α) V (throwVal v) (throwVal v) :=
   .read fun _ _ => ⟨h, rfl⟩
 theorem unknown.keeps {why : String} : Keeps (W := W) (α := α) V (unknown why) (unknown why) := .read fun _ _ => trivial
+theorem resourceLimit.keeps {bound : ResourceLimit} :
+    Keeps (W := W) (α := α) V (resourceLimit bound) (resourceLimit bound) := .read fun _ _ => trivial
 theorem worldUnknown.keeps {why : String} : Keeps (W := W) (α := α) V (worldUnknown why) (worldUnknown why) :=
   .read fun _ _ => trivial
 theorem outOfFuel.keeps {m : M W α} : Keeps V outOfFuel m := fun _ _ => ⟨.inl rfl, trivial⟩

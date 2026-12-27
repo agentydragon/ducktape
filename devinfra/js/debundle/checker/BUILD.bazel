@@ -122,6 +122,7 @@ lean_library(
     srcs = ["Refusal/Report.lean"],
     import_prefix = "Checker",
     module_system = True,
+    private_deps = ["//devinfra/js/debundle/corejs:state_resource_report"],
     deps = [":refusal_evidence"],
 )
 
@@ -1442,7 +1443,10 @@ lean_library(
     srcs = ["Startup/Reference.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = [":startup_execution_budget"],
+    private_deps = [
+        ":startup_execution_budget",
+        "//devinfra/js/debundle/corejs:state_resource_report",
+    ],
     deps = [
         ":statement_trace",
         "//devinfra/js/debundle/corejs:host_contract_admission",

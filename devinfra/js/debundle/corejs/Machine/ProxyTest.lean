@@ -102,14 +102,15 @@ private def checkGetDispatchLimit : IO Unit := do
   -- Proxy [[Get]] with an absent trap forwards to the target (ECMA-262
   -- #sec-proxy-object-internal-methods-and-internal-slots-get-p-receiver).
   -- Give the machine enough fuel to isolate the model's Proxy dispatch limit.
+  let world := { world with proxyBudget := { getDepth := 5 } }
   let run := fun depth =>
     let read := Expr.get (nestedProxy depth) (.str "answer")
     Machine.run 4096 (.expr ⟨[], .undef, none⟩ read, []) (initialState world 0 [])
-  match run proxyGetDispatchLimit with
+  match run 5 with
   | .ok (.val (.num n)) _ => unless n == 42 do throw (IO.userError "lost the inherited data property")
   | _ => throw (IO.userError "Proxy get exhausted its budget before the final ordinary read")
-  match run (proxyGetDispatchLimit + 1) with
-  | .unknown (.model "Proxy get dispatch limit exceeded") _ => pure ()
+  match run 6 with
+  | .unknown (.resource ⟨.proxyGet, 5, none⟩) _ => pure ()
   | _ => throw (IO.userError "Proxy get did not report the nested dispatch limit")
 
 def main : IO Unit := do

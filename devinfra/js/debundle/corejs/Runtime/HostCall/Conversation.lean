@@ -76,7 +76,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
   | .prim .globalObject _ => unknown "global object record requires identifier resolution"
   | .prim p args => do
     pure (.value (← toW (← prim call p (← args.mapM fromW))))
-  | .done _ | .throw _ | .unknown _ => unknown "model: an ending is not a request"
+  | .done _ | .throw _ | .unknown _ | .resource _ => unknown "model: an ending is not a request"
 
 /-- How the world is told what a request ended with. -/
 def toldOf : Except Val Told → M W Told
@@ -95,6 +95,7 @@ abbrev conversationStep {m : Type → Type} [Monad m] (sync : {α : Type} → M 
   | .throw v =>
     do
       sync (throwVal (← sync (fromW v)))
+  | .resource bound => sync (resourceLimit bound)
   | .unknown why =>
     sync (worldUnknown why)
   | req =>

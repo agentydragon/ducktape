@@ -88,7 +88,10 @@ def allocate (memory : Memory) (kind : Kind) (target : WVal) (source : Nat ⊕ L
   if size > 9007199254740991 then
     (.throw (.error .range "typed-array byte length is out of range"), memory)
   else if size > memory.maxBufferBytes then
-    (.unknown s!"typed-array allocation needs {size} bytes, exceeding the {memory.maxBufferBytes}-byte buffer budget", memory)
+    let operation := match source with
+      | .inl _ => ResourceOperation.typedArrayAllocate
+      | .inr _ => ResourceOperation.typedArrayCopy
+    (.resource ⟨operation, memory.maxBufferBytes, some size⟩, memory)
   else
     let bytes : Buffer := match source with
       | .inl _ => .zeroed size {}

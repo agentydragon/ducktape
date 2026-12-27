@@ -151,6 +151,7 @@ private def sourceBlocker {ps p d w} (run : ReferenceRun ps p d w referenceFuel)
   | .threw .. => "source_throw"
   | .stopped stop .. | .drain stop =>
     match stop with
+    | .unknown (.resource _) => "resource_limit"
     | .unknown (.model _) => "missing_semantics"
     | .unknown (.world _) | .unknown (.unansweredHostRef _) | .unknown (.unansweredTypeof _) => "reference_world"
     | .fuel => "machine_fuel"

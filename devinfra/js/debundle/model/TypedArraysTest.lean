@@ -159,11 +159,11 @@ private def checkAllocationBudget : IO Unit := do
   let some (TypedArrays.Buffer.zeroed 4 writes) := cleared.buffers[0]?
     | throw (IO.userError "lost cleared storage")
   unless writes.isEmpty do throw (IO.userError "a cleared byte still occupies space")
-  let (.unknown _, refused) := TypedArrays.construct memory .uint16 target [.prim (.num 3)]
+  let (.resource ⟨.typedArrayAllocate, 4, some 6⟩, refused) := TypedArrays.construct memory .uint16 target [.prim (.num 3)]
     | throw (IO.userError "over-budget length should stop without a JavaScript exception")
   let (.numericArray _, pending) := TypedArrays.construct refused .uint16 target [.handle 1]
     | throw (IO.userError "expected a numeric snapshot request")
-  let some (.unknown _, final) := TypedArrays.talk (.numbers [1, 2, 3]) pending
+  let some (.resource ⟨.typedArrayCopy, 4, some 6⟩, final) := TypedArrays.talk (.numbers [1, 2, 3]) pending
     | throw (IO.userError "copy bypassed the byte budget")
   unless final.buffers.isEmpty && final.views.isEmpty && final.pendingCopy.isNone do
     throw (IO.userError "refused allocation committed a buffer, view or pending copy")
