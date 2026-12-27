@@ -14,13 +14,14 @@ const operations = [
   ["division", () => 42n / 0n, "RangeError", "Division by zero"],
   ["remainder", () => 42n % 0n, "RangeError", "Division by zero"],
   ["negative exponent", () => 2n ** -1n, "RangeError", "undefined must be positive"],
+  ["unsigned right shift", () => 42n >>> 0n, "TypeError", "BigInts have no unsigned right shift, use >> instead"],
 ];
 const native = operations.map(([name, fail, errorName, message]) => {
   const first = capture(fail);
   const second = capture(fail);
   assert.notEqual(first, second, `${name} should allocate a fresh error per failure`);
-  assert.equal(Object.getPrototypeOf(first), RangeError.prototype);
-  assert.equal(first instanceof RangeError, true);
+  assert.equal(Object.getPrototypeOf(first), globalThis[errorName].prototype);
+  assert.equal(first instanceof globalThis[errorName], true);
   assert.equal(first.name, errorName, name);
   assert.equal(first.message, message, name);
   const descriptor = Object.getOwnPropertyDescriptor(first, "message");
