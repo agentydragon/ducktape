@@ -867,6 +867,12 @@ cli_test(
 cli_test(
     name = "icon_exception_order_test",
     src = "tests/scheduling/icon_exception_order_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
+)
+
+cli_test(
+    name = "icon_jsx_footprint_test",
+    src = "tests/scheduling/icon_jsx_footprint_test.mjs",
     data = [
         "tests/scheduling/icon_jsx_fixture.mjs",
         "tests/scheduling/yaml_spec_helpers.mjs",
