@@ -2579,7 +2579,7 @@ flowchart LR
     ENVIRONMENT_RECORD_GRANULARITY[Unscheduled: reconsider the Environment record's granularity]
     ENVIRONMENT_ATTACHMENT_AUTH[Authenticate the Environment attachment, not a Kubernetes owner]
     WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN[Decision: certificates and revocation instead of a per-request lookup?]
-    WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN -. URI contents .-> ENVIRONMENT_ATTACHMENT_AUTH
+    WORKLOAD_ACTIVATION_DESIGN[Decision: activate at issue or after accepting a workload?] --> ENVIRONMENT_ATTACHMENT_AUTH
     POLICY_WATCH_FRESHNESS -. partition behavior .-> WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN
     ENVIRONMENT_RECORD_GRANULARITY -. record shape to declare .-> ENVIRONMENT_DECLARATIONS
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
@@ -2700,31 +2700,36 @@ Share the compute resource type and Identity binding across
 Keep workspace and harness storage independently manageable.
 Decide whether Session hosting needs a separate lifetime and what depends on it.
 
+### `WORKLOAD_ACTIVATION_DESIGN` — when may a workload use its credential?
+
+**Open operator decision.** May the provisioner request an active credential before
+the workload exists, or must it explicitly activate a pending credential? Prefer
+issuing active only if a [failed launch](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
+can be recovered by launch attempt, even after a lost issuance reply and before a
+Pod UID exists. Decide who tracks replacement, retires the old credential and supplies
+Pod evidence to current consumers. Require that delayed cleanup cannot revoke a successor.
+
 ### `ENVIRONMENT_ATTACHMENT_AUTH` — authenticate the Environment attachment, not a Kubernetes owner
 
-**Decided in direction (operator, 2026-12-04).** On the proposal to "authenticate the Environment
-attachment instead, keyed by Environment UID and credential ID, and drop the namespace and
-OwnerReference. That is what lets a local process attach.", the operator answered "Yes this sounds
-good". Registrations resolve to the Environment's current Identity. This changes the SPIFFE URI
-contract, Certificate admission and the receivers that require a Sandbox owner (History ingress,
-Dispatcher mailbox). Receivers accept the new form before issuers write it. The URI's contents and
-how revocation reaches receivers remain open (`WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN`). Its
-prerequisite, workload registrations in PostgreSQL, landed on 2026-12-05.
+**Direction confirmed; lifecycle pending `WORKLOAD_ACTIVATION_DESIGN`.** Check the exact
+Environment and credential IDs. Follow the [certificate preference and rollout gates](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin).
+Before issuance, prove credential ID uniqueness and non-reuse, extension support, reader
+and writer scope enforcement, Certificate admission and receiver compatibility. Cover
+standing workloads and rollback. Test that a rebind invalidates the old credential and
+that a different Runtime acting as the same Identity cannot take over.
 
-Exercise [local process attachment](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment)
-with the real Runtime and no Kubernetes API. Use the same startup path for an operator
-running an Environment on a separate machine and for tests of command delivery and reconnect.
+Exercise local process attachment with the real Runtime and no Kubernetes API,
+including command delivery and reconnect. Keep the live PolicyService check for this
+path. Local verification is a separate decision.
 
 ### `WORKLOAD_CREDENTIAL_VERIFICATION_DESIGN` — decide whether certificates and revocation replace the per-request credential lookup
 
-**Open operator decision.** Receivers either keep calling `ResolveWorkloadCredential` on every
-request, or verify the facts carried in the SPIFFE ID (Environment UID, credential ID, Identity
-UID) and consult a pushed revocation watch keyed by credential ID. Also decide whether SPIRE
-issues the certificates and whether receivers accept JWT-SVIDs alongside X.509.
-**Recommendation, not decided:** the SPIFFE ID plus a revocation watch, adopted with
-`ENVIRONMENT_ATTACHMENT_AUTH`; settle behavior while the watch is partitioned under
-`POLICY_WATCH_FRESHNESS`.
-[Review question](service_and_storage_boundaries.md#can-certificates-and-revocation-replace-the-per-request-lookup)
+**Open operator decision.** Keep `ResolveWorkloadCredential` on every request or verify
+signed binding fields locally with a pushed revocation watch keyed by credential ID?
+[Recommendation](service_and_storage_boundaries.md#can-certificates-and-revocation-replace-the-per-request-lookup):
+retain the lookup initially. Before switching, settle catch-up after restart, stream cutoff
+and partition behavior under `POLICY_WATCH_FRESHNESS`. Evaluate SPIRE issuance and JWT-SVID
+support separately.
 
 ### `IDENTITY_SUBJECT_AUDIT` — find operations that assume a Sandbox caller
 

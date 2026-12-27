@@ -1416,16 +1416,57 @@ new and open traffic and [credential revocations](#can-certificates-and-revocati
 
 ## Where does workload registration end and provisioning begin?
 
-**Decided December 4.** Key registrations by Environment UID and credential ID,
-resolving to the current acting Identity. Drop Kubernetes namespace, name and owner
-reference from the SPIFFE ID so a local Runtime can attach without a cluster.
+**Direction (December 4, clarified December 27).** Authenticate an attachment by the
+Environment UID and credential ID so a local Runtime can attach without a cluster.
+The receiver must check both values, but the certificate URI need only identify the
+credential. The acting Identity UID determines whose grants apply.
+
+- A registration UID identifies a management record. One registration can issue
+  successive credentials. A credential ID identifies one revocable binding. Certificate
+  renewal and key rotation can keep that ID. Changing the acting Identity or moving to
+  another Environment requires a fresh credential. Revoking the old credential must
+  never give it the successor's rights.
+- [Today](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer), PolicyService
+  follows an issued URI to the registration UID, checks the current credential ID and
+  resolves the Identity by UID ([#28542](https://github.com/agentydragon/ducktape/pull/28542),
+  [#28569](https://github.com/agentydragon/ducktape/pull/28569)). The issuance ledger reserves
+  the full URI. It does not guarantee uniqueness of the credential ID alone.
+
+**Operator preference, December 27.** Use a short SPIFFE ID such as
+`spiffe://agentplane/workload/<credential-id>`. Put `actingIdentityUID` and, for an
+Environment workload, `environmentUID` in a typed X.509 extension. An X.509-SVID's single
+URI does not have to encode every signed attribute. These fields describe issuance;
+permissions and revocation can change afterwards.
+
+Before switching formats, reserve credential IDs globally against reuse, including
+across revocation. Verify that the [issuer](../identity/credentials/issuer/certificate.go)
+can request the extension and the CA preserves it. Specify its encoding and require
+receivers to reject missing, duplicate or inconsistent fields for the new format.
+Preserve the old URI lookup through overlap. Keep the live check initially; the
+[verification decision](#can-certificates-and-revocation-replace-the-per-request-lookup)
+can proceed independently.
+
+**Proposal: keep Pod and VM instance UIDs with the provisioner.** It delivers the
+credential, recognizes replacement and revokes the exact old ID. The gateway checks
+the credential expected for the target Environment. Two Environments with the same
+Identity must not accept each other's Runtime. Decide what replaces the
+[accepted Pod check in egress](../egress/internal/identity/svid.go) and where to get
+Pod provenance for operations that still require it.
+
+**Open: when does the credential become usable?** A Pod spec needs a Secret reference
+before the Pod has a UID. Today PolicyService waits for an accepted binding. Issuing
+an active credential could avoid a separate activation step if the provisioner records
+the launch attempt durably before issuance. Lose the issuance reply and crash before
+Pod creation: can recovery find and revoke the orphan without a Pod UID? If not, keep
+explicit activation. Test that delayed cleanup for A cannot revoke replacement B.
+
 [Rollout task](task_dag.md#environment_attachment_auth--authenticate-the-environment-attachment-not-a-kubernetes-owner)
 
 - Preserve SPIFFE access to central egress without a Sandbox or Session (operator,
   November 30). [Standing workloads](../docs/workload_authentication.md#standing-workloads)
   include `haku-gitlab-ci-egress`. That in-cluster relay provides no evidence of
   [off-cluster issuance](../docs/workload_authentication.md#future-callers).
-  Set a separate registration key for standing workloads. Decide what replaces
+  Keep a distinct standing holder without an Environment UID. Decide what replaces
   [reader scopes](../../cluster/cdk8s/agentplane/test_policy_controller_rbac.py).
   Preserve the distinction between egress access to `haku-sandbox` and `haku-gitlab-ci`,
   Actions access to `haku-sandbox` and receivers restricted to `agentplane-staging`.
@@ -1449,14 +1490,12 @@ with renewal eight hours before expiry.
    ([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662)) over mTLS: the verifier asks the
    authority about each credential. A revoked registration fails on the next request. Open
    streams stay open.
-2. **Carry the facts in the SPIFFE ID and push revocations.** The URI names the Environment UID,
-   the credential ID and the Identity UID, so a receiver can authorize without a call. An
-   X.509-SVID carries exactly one URI, so these go in its path. PolicyService streams revoked
-   credential IDs to receivers, which keep each entry until that certificate expires, at most
-   24 hours. A receiver closes open streams when their credential is revoked. When an
-   Environment's acting Identity changes, PolicyService revokes the credential and the issuer
-   issues a new one. The Identity check stays on the existing Identity watch. The OpenID Shared
-   Signals Framework and its CAEP profile standardize this push pattern between organizations.
+2. **Verify the signed binding locally and push revocations.** PolicyService streams
+   revoked credential IDs to receivers. Retain each revocation until every certificate
+   for that ID expires, including renewals. Close affected streams on revocation.
+   Keep the Identity and grant watches. Specify how a restarting verifier catches up
+   before it accepts a credential. The OpenID Shared Signals Framework and its CAEP
+   profile standardize this push pattern between organizations.
 3. **Issue with SPIRE.** SPIRE is the reference SPIFFE implementation. It attests workloads and
    issues short-lived SVIDs, one hour by default. It has no per-SVID revocation and relies on
    expiry. The [earlier issuer review](../docs/workload_authentication.md#why-one-issuer) rejected
@@ -1476,16 +1515,13 @@ fetching a list or calling a responder, which is today's lookup in another proto
 - **Partition.** Today a receiver that cannot reach PolicyService refuses new requests at once.
   Under option 2 it keeps admitting from its last revocation list. How long it may do so is the
   [policy freshness question](#proxy-revocation-requirement); one answer should cover both.
-- **Lock-in.** If revocation is keyed by credential ID and the SPIFFE ID is the receiver
-  contract, the credential can be an X.509 certificate or a JWT-SVID, and the issuer can be
-  cert-manager or SPIRE, without changing receivers.
+- **Issuer and token support.** A different issuer must preserve the binding fields.
+  A JWT-SVID with the same URI alone would need a lookup or equivalent verified claims.
 - **What stays Agentplane's.** Which Identity an Environment acts as, and whether that binding is
   current, is Agentplane state that no standard issuer knows. Option 2 moves that check from every
   request to issuance and the revocation watch.
 
-**Proposal.** Adopt option 2 together with the
-[attachment key](#where-does-workload-registration-end-and-provisioning-begin), since both change
-the URI contract and the Certificate admission policy. Keep the issuer behind the registration API
-so SPIRE could replace cert-manager without changing receivers. Decide the partition behavior
-together with policy watch freshness.
+**Recommendation.** Keep option 1 for the attachment rollout. Before switching to
+option 2, decide the freshness bound for new requests and open streams during partitions.
+Keep the issuer behind the registration API.
 [Decision task](task_dag.md#workload_credential_verification_design--decide-whether-certificates-and-revocation-replace-the-per-request-credential-lookup)
