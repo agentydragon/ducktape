@@ -346,6 +346,18 @@ spec:
       name: home-assistant
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/crossplane-provider-homeassistant/**"
+          to: "@artifact/cluster/generated/crossplane-provider-homeassistant/"
+        - from: "@repo/cluster/k8s/crossplane-provider-homeassistant-image-pins/**"
+          to: "@artifact/cluster/k8s/crossplane-provider-homeassistant-image-pins/"
+      name: crossplane-provider-homeassistant
+      originRevision: "@repo"
+    - copy:
+        - from: "@repo/cluster/generated/home-assistant-installation/**"
+          to: "@artifact/cluster/generated/home-assistant-installation/"
+      name: home-assistant-installation
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/k8s/litellm/**"
           to: "@artifact/cluster/k8s/litellm/"
       name: litellm
