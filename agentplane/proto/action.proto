@@ -25,7 +25,7 @@ extend google.protobuf.MethodOptions {
   // Only explicitly annotated unary methods are Actions.
   Action action = 51003;
   // Agent-facing RPC help. Required for Actions; setting it alone does not expose a method.
-  string agent_description = 51006;
+  string agent_action_description = 51006;
 }
 
 extend google.protobuf.FieldOptions {

@@ -21,7 +21,7 @@ service HistoryService {
 
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse) {
     option (agentplane.proto.action) = { effect: EFFECT_READ };
-    option (agentplane.proto.agent_description) = "Read retained events for a Session. Choose at most one window. Keep cursors as decimal strings. On a full page continue after the last returned entry; a short page is complete through last_cursor.";
+    option (agentplane.proto.agent_action_description) = "Read retained events for a Session. Choose at most one window. Keep cursors as decimal strings. On a full page continue after the last returned entry; a short page is complete through last_cursor.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Reads committed raw entries, optionally continuing as new entries commit.
@@ -30,7 +30,7 @@ service HistoryService {
   }
   rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse) {
     option (agentplane.proto.action) = { effect: EFFECT_READ };
-    option (agentplane.proto.agent_description) = "The Session's turns, newest first, with their cursors, status and entry counts by kind.";
+    option (agentplane.proto.agent_action_description) = "The Session's turns, newest first, with their cursors, status and entry counts by kind.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Whole or further text of bodies a view cut, from one snapshot.
@@ -42,7 +42,7 @@ service HistoryService {
   }
   rpc GetSessionSummary(GetSessionSummaryRequest) returns (GetSessionSummaryResponse) {
     option (agentplane.proto.action) = { effect: EFFECT_READ };
-    option (agentplane.proto.agent_description) = "Get one Session summary. NOT_FOUND can mean the Session is absent or outside your visibility.";
+    option (agentplane.proto.agent_action_description) = "Get one Session summary. NOT_FOUND can mean the Session is absent or outside your visibility.";
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // The named Sessions' summaries, in no particular order; a Session with no history is left out.

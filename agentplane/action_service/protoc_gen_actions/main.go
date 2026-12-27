@@ -75,9 +75,9 @@ func generate(g *protogen.GeneratedFile, file *protogen.File, svc *protogen.Serv
 			return fmt.Errorf("duplicate action %s", name)
 		}
 		seen[name] = true
-		description := strings.TrimSpace(proto.GetExtension(m.Desc.Options(), actionpb.E_AgentDescription).(string))
+		description := strings.TrimSpace(proto.GetExtension(m.Desc.Options(), actionpb.E_AgentActionDescription).(string))
 		if description == "" {
-			return fmt.Errorf("%s: missing agent_description", m.Desc.FullName())
+			return fmt.Errorf("%s: missing agent_action_description", m.Desc.FullName())
 		}
 		schema, err := inputSchema(m.Input, 0)
 		if err != nil {
