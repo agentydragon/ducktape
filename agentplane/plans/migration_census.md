@@ -9,7 +9,7 @@ At 05:15 UTC on 2026-12-26 the staging primary (`postgres-1`) ran Environments G
 and Dispatcher Goose 61. Sessions and Actions each had two ready replicas on `ab127cb`.
 Actions started with `orchestration_v1` and no `hidden_actions` entry after
 [the validator cleanup](https://github.com/agentydragon/ducktape/pull/28138).
-The [Action result storage decision](#actions-actions) remains paused.
+See [Action result storage](#actions-actions) for the upgrade sequence.
 
 At 06:50 UTC on 2026-12-26, all four EnvironmentTemplates were Ready and Synced at
 their current generations. Their saved UIDs and image references matched the declarations.
@@ -196,31 +196,17 @@ authorize a live connection. Recheck deleted targets separately from live ones.
 
 ## Actions (actions)
 
-**Paused by the operator on 2026-12-25 (Pacific time).** The [storage decision](task_dag.md#action-result-storage)
-is open. Use these counts for inventory only.
+[Action results](task_dag.md#action-result-storage) retain the JSON returned at completion.
+To upgrade a populated database through the binary result retirement:
 
-On 2026-12-26 at 03:28 UTC, staging (Actions Goose 29) had 802 JSON results across
-four service groups. History had 310, Sessions 305, Environments 187 and Threads zero.
-The Threads [backfill](https://github.com/agentydragon/ducktape/pull/27331) finished on 2026-12-22.
-The query also lists opaque tool results, which are outside this decision.
-
-```sql
-BEGIN READ ONLY;
-SET LOCAL statement_timeout = '10s';
-SELECT max(version_id) FROM action_service_goose_version WHERE is_applied;
-SELECT r.action_group, r.action_name, count(e.result) AS json_results,
-       count(e.result_proto) AS binary_results,
-       max(e.created_at) FILTER (WHERE e.result IS NOT NULL) AS latest_json
-FROM action_execution e JOIN action_request r ON r.id = e.request_id
-GROUP BY r.action_group, r.action_name ORDER BY 1, 2;
-ROLLBACK;
-```
-
-If conversion resumes, verify replay against each historical RPC type and field selection,
-including methods with no recent calls. Bound batches by bytes and rows because History
-can return large event lists.
-
-If Thread JSON reappears after a rollback or writer change, the query above counts it.
+1. Deploy the [JSON writer](https://github.com/agentydragon/ducktape/pull/28520) everywhere.
+2. Run Actions at Goose 31 until System shows `action_result_json` finished. Before the next
+   release, check for late writes with `SELECT count(*) FROM action_execution WHERE result_proto IS NOT NULL`.
+   If any remain, stop and schedule a repair pass.
+3. Deploy through Goose 34. This release requires completion, rejects new binary results,
+   validates existing rows and stops reading the binary columns.
+4. Wait until every replica and rollback candidate uses the JSON-only reader. Goose 35
+   retires the job and Goose 36 removes both obsolete columns.
 
 ## Other retained data
 

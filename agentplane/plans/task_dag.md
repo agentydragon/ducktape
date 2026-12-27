@@ -3080,10 +3080,8 @@ Store the public Action result as JSON once at completion, including any respons
 Retries and history read that document even after RPC schemas change. Do not migrate historical
 JSON to match a new schema. Typed RPC messages remain the service interface.
 
-After all writers switch to JSON, convert the remaining binary results in a background job.
-Preserve historical fields and verify each round trip before replacing the binary. Require
-completion before removing the binary reader, then wait for the reader rollout before dropping
-the old columns. See the [staging inventory](migration_census.md#actions-actions).
+The binary result backfill is retired. Follow the [upgrade sequence](migration_census.md#actions-actions)
+before bringing an older populated database through Goose 36.
 
 ### Existing Go layout work
 
