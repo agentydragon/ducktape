@@ -26,14 +26,15 @@ private def identity (method : String) : String := s!"Storage.prototype.{method}
 /-- A Window exposing both storage objects and their shared method identities. -/
 def premises : HostPremises where
   typeofBindings := HostPremises.types .object owners
-  typeofIdentities := HostPremises.types .object owners ++ HostPremises.types .function (methods.map identity)
+  typeofIdentities := HostPremises.types .object (owners.map HostIdentity.embedder) ++
+    HostPremises.types .function (methods.map fun m => HostIdentity.embedder (identity m))
   refs := owners.flatMap fun owner =>
-    [(.binding owner, .identity owner), (.property "window" owner, .identity owner)] ++
-      (methods.map fun method => (.property owner method, .identity (identity method)))
+    [(.binding owner, .identity (.embedder owner)), (.property (.embedder "window") owner, .identity (.embedder owner))] ++
+      (methods.map fun method => (.property (.embedder owner) method, .identity (.embedder (identity method))))
 
 def objectIdentity (name : String) : Option HostObjectIdentity := do
   guard (owners.contains name || methods.any fun method => identity method == name)
-  return { identity := name }
+  return { identity := .embedder name }
 
 private def asString (value : WVal) : Option JSString :=
   match value with
@@ -43,11 +44,11 @@ private def asString (value : WVal) : Option JSString :=
 /-- Handle Storage calls in a host conversation. Other requests belong to the
 surrounding world. -/
 def talk (message : Told) (state : State) : Option (Request × State) := do
-  let .host name receiver args construct := message | none
+  let .host (.embedder name) receiver args construct := message | none
   let method ← methods.find? fun method => identity method == name
   if construct then
     return (.throw (.error .type "Storage methods are not constructors"), state)
-  let .host owner := receiver | return (.throw (.error .type "incompatible Storage receiver"), state)
+  let .host (.embedder owner) := receiver | return (.throw (.error .type "incompatible Storage receiver"), state)
   unless owners.contains owner do
     return (.unknown "unsupported Storage receiver", state)
   let isLocal := owner == "localStorage"

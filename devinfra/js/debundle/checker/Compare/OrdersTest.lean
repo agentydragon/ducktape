@@ -9,7 +9,7 @@ private def arrow (params : List Name) (body : List Stmt) : Expr :=
 
 private def const (x : Name) (e : Expr) : Stmt := .decl .const x e
 private def call (f : Name) (args : List Expr := []) : Expr := .call (.var f) args
-private def host (args : List Expr := []) : Expr := .call (.host "external") args
+private def host (args : List Expr := []) : Expr := .call (.host (.embedder "external")) args
 private def record (n : Float) : Expr := .obj [.init (.str "v") (.num n)]
 private def read (x : Name) : Expr := .get (.var x) (.str "v")
 private def run (e : Expr) : Stmt := .expr e
@@ -64,11 +64,21 @@ public def main : IO Unit := do
   check "last write differs" .memory [counter, set "calls" (.num 1), set "calls" (.num 2)] [0, 2, 1]
   -- Both sides wrote the same binding before an unrelated opaque step.
   -- Report the reordered writes, not a nonexistent move across the stop.
-  let .error conflict ← result [] [counter, set "calls" (.num 1), set "calls" (.num 2), start] [0, 2, 1, 3]
+  let stop := const "stop" (host [.prim (.globalRef "Object") []])
+  let .error conflict ← result [.ecmascript] [counter, set "calls" (.num 1), set "calls" (.num 2), stop] [0, 2, 1, 3]
     | throw (IO.userError "accepted writes reversed before a common stop")
   unless conflict.swapped == some (1, 2) && conflict.left.map (·.id) == some 3 &&
-      (conflict.explain toString).contains "runs 2 before 1" do
+      (conflict.explain toString).contains "runs 2 before 1" &&
+      (conflict.explain toString).contains "host function external" do
     throw (IO.userError (conflict.explain toString))
+  -- Do not run past a primitive world call to explain a later read in
+  -- the same statement using the host answers from before the call.
+  let random := Expr.call (.host IntrinsicName.mathRandom) []
+  let nested := const "stop" (host [random, .prim (.globalRef "Object") []])
+  let .error stopped ← result [.ecmascript] [counter, set "calls" (.num 1), set "calls" (.num 2), nested] [0, 2, 1, 3]
+    | throw (IO.userError "accepted reordered writes before a primitive call")
+  unless stopped.left.any (fun s => s.obstacle matches .unknown (.world "host function %Math.random% is called") true) do
+    throw (IO.userError (stopped.explain toString))
   check "read before the write" .memory [counter, set "calls" (.num 1), const "seen" (.var "calls")] [0, 2, 1]
   let bound := Stmt.decl .const "n" (.num 2)
   let index := Stmt.decl .var "i" (.num 5)
@@ -190,7 +200,7 @@ public def main : IO Unit := do
   -- A refusal names the statement that moved, the one it cannot pass, and where memory differs.
   match ← result [] [start, two, one] [1, 0, 2] with
   | .error r =>
-    let stopped (s : Option Stop) := s.any fun s => s.id == 0 && s.obstacle matches .unknown _
+    let stopped (s : Option Stop) := s.any fun s => s.id == 0 && s.obstacle matches .unknown _ false
     unless r.onlyLeft == [] && r.onlyRight == [1] && stopped r.left && stopped r.right && r.name == some "two" do
       wrong.modify (·.push "refusal names other statements")
   | .ok _ => wrong.modify (·.push "refusal expected")
@@ -233,7 +243,11 @@ public def main : IO Unit := do
   let min := const "min" (.get (.prim (.globalRef "Math") []) (.str "min"))
   check "promised read" .withPromise [min, one] [1, 0] [.ecmascript]
   check "read without a promise" .memory [min, one] [1, 0]
-  check "promised read after the host" .memory [start, min, one] [0, 2, 1] [.ecmascript]
+  let .error afterHost ← result [.ecmascript] [start, min, one] [0, 2, 1]
+    | throw (IO.userError "accepted a promised read after the host")
+  unless (afterHost.why matches .memory _) && afterHost.left.any (fun s =>
+      s.obstacle matches .unknown (.unansweredHostRef (.binding "Math")) false) do
+    throw (IO.userError (afterHost.explain toString))
   -- Shapes from real refusals, with invented names. Most need a later stage.
   -- The stored prototype chain establishes the absence of On without a host promise.
   let make (x : String) (args : List Expr := []) := Expr.new (.prim (.globalRef x) []) args
@@ -241,5 +255,5 @@ public def main : IO Unit := do
   check "enum initializer" .equal [one, enum] [1, 0]
   check "map cache" .withPromise [one, const "cache" (make "Map")] [1, 0] [.ecmascript]
   check "error constructor" .memory [one, const "reason" (make "Error" [.str "aborted"])] [1, 0] [.ecmascript]
-  check "vendor call" .memory [const "make" (.host "vendor"), const "id" (call "make" [.num 8]), one] [0, 2, 1]
+  check "vendor call" .memory [const "make" (.host (.embedder "vendor")), const "id" (call "make" [.num 8]), one] [0, 2, 1]
   unless (← wrong.get).isEmpty do throw (IO.userError ("\n".intercalate (← wrong.get).toList))

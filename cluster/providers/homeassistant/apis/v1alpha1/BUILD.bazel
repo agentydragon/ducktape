@@ -1,0 +1,90 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
+load("//devinfra/go:controller_gen.bzl", "controller_crds")
+load("//devinfra/go:crossplane_codegen.bzl", "provider_codegen")
+
+go_library(
+    name = "inputs",
+    srcs = [
+        "doc.go",
+        "installation_types.go",
+        "long_lived_access_token_types.go",
+        "register.go",
+        "types.go",
+        "user_types.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1",
+    deps = [
+        "@homeassistant_controller_runtime//pkg/scheme",
+        "@homeassistant_crossplane_apis//core/v2:core",
+        "@homeassistant_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@homeassistant_k8s_apimachinery//pkg/runtime/schema",
+    ],
+)
+
+go_path(
+    name = "gopath",
+    mode = "copy",
+    deps = [":inputs"],
+)
+
+provider_codegen(
+    name = "generated",
+    angryjet = "@homeassistant_crossplane_tools//cmd/angryjet",
+    controller_gen = "@homeassistant_controller_tools//cmd/controller-gen",
+    gopath = ":gopath",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1",
+    provider_config = True,
+)
+
+controller_crds(
+    name = "crds",
+    gopath = ":gopath",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "long_lived_access_token_crd",
+    srcs = [":crds"],
+    outs = ["longlivedaccesstokens.homeassistant.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/homeassistant.m.allegedly.works_longlivedaccesstokens.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "user_crd",
+    srcs = [":crds"],
+    outs = ["users.homeassistant.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/homeassistant.m.allegedly.works_users.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "installation_crd",
+    srcs = [":crds"],
+    outs = ["installations.homeassistant.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/homeassistant.m.allegedly.works_installations.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "providerconfig_crd",
+    srcs = [":crds"],
+    outs = ["providerconfigs.homeassistant.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/homeassistant.m.allegedly.works_providerconfigs.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+go_library(
+    name = "v1alpha1",
+    srcs = [
+        "scheme.go",
+        ":generated",
+    ],
+    embed = [":inputs"],
+    visibility = ["//cluster/providers/homeassistant:__subpackages__"],
+    deps = [
+        "@homeassistant_crossplane_runtime//pkg/resource",
+        "@homeassistant_k8s_apimachinery//pkg/runtime",
+    ],
+)

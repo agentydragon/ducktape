@@ -69,7 +69,10 @@ lean_library(
     srcs = ["Compare/Refusal.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:machine"],
+    private_deps = [
+        "//devinfra/js/debundle/corejs:machine",
+        "//devinfra/js/debundle/corejs:modules_link_world",
+    ],
     deps = [
         ":footprint_edit",
         "//devinfra/js/debundle/corejs:modules_program_link",
@@ -170,10 +173,21 @@ lean_library(
     deps = [
         ":graph_identity",
         ":graph_module",
+        "//devinfra/js/debundle/corejs:modules_host_module",
         "//devinfra/js/debundle/corejs:modules_linked_input",
         "//devinfra/js/debundle/corejs:opaque_stand_in",
         "//devinfra/js/debundle/estree:stand_in_summary",
-        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "graph_input_test",
+    src = "Graph/InputTest.lean",
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [
+        ":graph_input",
+        "//devinfra/js/debundle/corejs:modules_program_link",
     ],
 )
 

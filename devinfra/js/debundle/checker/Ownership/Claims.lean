@@ -508,7 +508,7 @@ def carries (source : Checked input) (pin : Pin) (move : Move) : Bool :=
     | [i] => move.operation.source == source.chunk.file &&
         move.operation.target == moduleTarget source.chunk.file source.chunk.chunk pin.owner &&
         move.operation.units.contains i &&
-        ((move.members.lookup i).getD []).contains (pin.binding, pin.readable)
+        move.hasClaim i pin.binding pin.readable
     | _ => false
   else true
 
@@ -547,7 +547,7 @@ theorem Published.selected {sources : List (Checked input)} {run : Selection ini
       move.operation.source = source.chunk.file ∧
       move.operation.target = moduleTarget source.chunk.file source.chunk.chunk pin.owner ∧
       i ∈ move.operation.units ∧
-      (pin.binding, pin.readable) ∈ (move.members.lookup i).getD [] ∧
+      (⟨pin.binding, pin.readable⟩ : Resolved.MemberClaim) ∈ move.claimsFor i ∧
       requested (sources.map (·.chunk)) run.moves =
         .ok ((run.moves.map (·.operation)).map PlacementIntent.selection) ∧
       PlacementIntent.Verified initial.before input.widths (run.moves.map (·.operation)) actual := by
@@ -555,8 +555,14 @@ theorem Published.selected {sources : List (Checked input)} {run : Selection ini
   have carriesMove := List.all_eq_true.mp (List.all_eq_true.mp
     (List.all_eq_true.mp proof.accepted source present) pin direct) move accepted
   simp [carries, chunk, owner, source.indexed, unique] at carriesMove
+  have hasClaim : ({ source := pin.binding, readable := pin.readable } : Resolved.MemberClaim) ∈
+      move.claimsFor i := by
+    obtain ⟨claim, present, same⟩ := List.any_eq_true.mp carriesMove.2
+    simp only [Bool.and_eq_true, beq_iff_eq] at same
+    cases claim with
+    | mk source readable => simp_all
   exact ⟨i, unique, placed, named, carriesMove.1.1.1, carriesMove.1.1.2, carriesMove.1.2,
-    carriesMove.2, proof.graph.exactSelections.rows, proof.graph.selected⟩
+    hasClaim, proof.graph.exactSelections.rows, proof.graph.selected⟩
 
 end Debundle.Checker.SelectorResolution
 

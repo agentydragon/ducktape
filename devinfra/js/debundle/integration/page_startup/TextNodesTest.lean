@@ -8,7 +8,7 @@ public section
 open CoreJS
 
 private def world := PageStartup.page "https://example.test" {}
-private def document : Val := .host "document"
+private def document : Val := .host (.embedder "document")
 
 private def roundTrip : M world (List Val) := do
   let call := Machine.call 100
@@ -25,7 +25,7 @@ private def roundTrip : M world (List Val) := do
 private def wrongReceiver : M world Val := do
   let call := Machine.call 100
   let method ← getProp call document (.str "createTextNode")
-  call method (.host "window") [.str "ignored"]
+  call method (.host (.embedder "window")) [.str "ignored"]
 
 def main : IO Unit := do
   let initial := initialState world 1 []

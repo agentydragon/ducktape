@@ -33,21 +33,21 @@ def State.ownsObserver (s : State) (name : String) : Bool :=
 
 def State.ref (s : State) (owner key : String) : Option HostValue := do
   guard (key == "observe" && s.ownsObserver owner)
-  return .identity observe
+  return .identity (.embedder observe)
 
 def start (isNode : String → Bool) (message : Told) (s : State) : Option Next :=
   match message with
-  | .host identity (.host identity) args true =>
+  | .host (.embedder identity) (.host (.embedder identity)) args true =>
     let callback := args.headD (.prim .undef)
     some (.prim .valueTypeof [callback], some (.callback callback), s)
-  | .host observe (.host observer)
-      (.host target :: options@(.handle _) :: _) false =>
+  | .host (.embedder observe) (.host (.embedder observer))
+      (.host (.embedder target) :: options@(.handle _) :: _) false =>
     if s.ownsObserver observer && isNode target then
       let keys := ["attributeOldValue", "attributes", "characterData", "characterDataOldValue", "childList", "subtree"]
       some (.get options (.prim (.str "attributeFilter")),
         some (.option observer target options "attributeFilter" keys), s)
     else some (.unknown "MutationObserver.observe requires a modeled observer and DOM node", none, s)
-  | .host observe _ _ _ =>
+  | .host (.embedder observe) _ _ _ =>
     some (.unknown "unsupported MutationObserver.observe arguments", none, s)
   | _ => none
 
@@ -56,7 +56,7 @@ def resume (pending : Pending) (value : WVal) (s : State) : Next :=
   | .callback callback =>
     match value with
     | .prim (.str "function") =>
-      (.done (.host (observerName s.callbacks.size)), none, {s with callbacks := s.callbacks.push callback})
+      (.done (.host (.embedder (observerName s.callbacks.size))), none, {s with callbacks := s.callbacks.push callback})
     | _ => (.throw (.error .type "MutationObserver callback is not a function"), none, s)
   | .option observer target options key keys =>
     let supported := match key, value with

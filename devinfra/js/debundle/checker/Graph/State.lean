@@ -205,12 +205,12 @@ def LinkedGraph.init (promises : List HostPromise) (entry : String) (input : Gra
     nodes := nodes ++ file.nodes
   let before : Program := ⟨entry, parts.toList.flatMap (·.modules)⟩
   checkGraph before
-  let ⟨_⟩ ← PlacementIntent.check before input.widths [] before
+  PlacementIntent.checkSources before input.widths
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
   let link ← (checkLink installed).mapError ("original linker: " ++ ·)
-  let ⟨_⟩ ← Relational.Certified.unchanged (worlds := fun _ => True) link
+  let .ok _ := EntryExports.resolve installed.entry link.linked | throw "unresolved entry exports"
   return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, widths := input.widths
            usedBaseUrl := input.usedBaseUrl || uses.targets.any (·.usedBaseUrl)
            originalLink := link

@@ -2,6 +2,7 @@ module
 
 public import CoreJS.Modules.DeploymentPlacement
 public import CoreJS.Modules.EntryExports
+import CoreJS.Modules.HostModule
 public import CoreJS.Lowering.FromESTree
 import CoreJS.Opaque.Context
 public import CoreJS.Modules.LinkedDeployment
@@ -736,6 +737,14 @@ sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
     (profile : HostProfile := .openWorldReferences) (sourceNodes : Option OriginalUnits := none)
     (pinned := false) (sharedMeta : List SharedMeta := []) (staticResolve := false) : Except String Module := do
+  if SplitPlan.hostModuleName name then
+    let [id] := ids | throw s!"{name}: expected one host module unit"
+    let some original := sourceNodes | throw s!"{name}: missing host module source rows"
+    let m ← HostModule.decode name id nodes
+    for (node, i) in nodes.zipIdx do
+      unless original.paths[id + i]? == some name && original.nodes[id + i]? == some node do
+        throw s!"{name}: host module differs from original at unit {id + i}"
+    return m
   let (location, shared) := ModuleLocation.ofModule sharedMeta name staticResolve nodes
   let format := if sourceNodes.isSome then BodyFormat.operations location pinned shared else .linked
   let parsed ←
@@ -940,6 +949,7 @@ pins units with nonrelocatable `import()` or `import.meta` uses (see `BodyFormat
 The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) (sharedMeta : List SharedMeta)
     (staticResolve := false) (profile : HostProfile := .openWorldReferences) : Except String (Module × List TemplateSite) := do
+  if SplitPlan.hostModuleName name then return (← HostModule.decode name base nodes, [])
   let (location, shared) := ModuleLocation.ofModule sharedMeta name staticResolve nodes
   let parsed ← (parse (.operations location true shared) profile name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)

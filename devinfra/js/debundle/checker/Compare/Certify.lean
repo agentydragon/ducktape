@@ -32,13 +32,6 @@ theorem Certified.mono {ws : World → Prop} (same : Certified worlds p q) (sub 
     Certified ws p q :=
   ⟨same.exported, fun w hw => same.before w (sub w hw)⟩
 
-/-- A program that is not split has only its exports to check. -/
-def Certified.unchanged (link : CheckedLink p World.probe []) :
-    Except String (PLift (Certified worlds p p)) := do
-  if resolved : exportsMatchFrom link link = true then
-    return ⟨(⟨link, link⟩ : CheckedProbePair p p).sameExports resolved, fun _ _ _ _ => .rfl⟩
-  else throw "unresolved entry exports"
-
 /-- Compare a program with one that runs the same statements in another
 order. The flag says whether the result relies on a host promise. -/
 def certify (ps : List HostPromise) (pair : CheckedProbePair p q) :

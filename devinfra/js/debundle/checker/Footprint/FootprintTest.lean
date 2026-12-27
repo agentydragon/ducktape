@@ -9,7 +9,7 @@ private def arrow (params : List Name) (body : List Stmt) : Expr :=
 
 private def const (x : Name) (e : Expr) : Stmt := .decl .const x e
 private def call (f : Name) (args : List Expr := []) : Expr := .call (.var f) args
-private def host (args : List Expr := []) : Expr := .call (.host "external") args
+private def host (args : List Expr := []) : Expr := .call (.host (.embedder "external")) args
 private def record (n : Float) : Expr := .obj [.init (.str "v") (.num n)]
 private def read (x : Name) : Expr := .get (.var x) (.str "v")
 
@@ -113,7 +113,7 @@ private def checkDescriptorBudget : IO Unit := do
 
 private def checkIntegerViewWrites : IO Unit := do
   let initial := { initialState World.probe 1 [] with region := 1 }
-  let .ok view s := alloc { proto := none, props := [], kind := .integerView ⟨"bytes", 1, .uint8⟩ } initial
+  let .ok view s := alloc { proto := none, props := [], kind := .integerView ⟨.embedder "bytes", 1, .uint8⟩ } initial
     | throw (IO.userError "cannot allocate typed array")
   let .ok child t := alloc { proto := some view, props := [] } s
     | throw (IO.userError "cannot allocate receiver")
@@ -150,16 +150,16 @@ private def checkSymbolIdentity : IO Unit := do
   let hostName := "\x00.4.2.7"
   let replacement := Val.obj ⟨9, 3⟩
   let valuation : Footprint.Valuation := fun _ => replacement
-  unless Footprint.fillVal valuation (.host hostName) == .host hostName do
+  unless Footprint.fillVal valuation (.host (.embedder hostName)) == .host (.embedder hostName) do
     throw (IO.userError "a host identity was mistaken for a checker symbol")
   unless Footprint.fillVal valuation (.checkerSymbol id.step id.binding) == replacement do
     throw (IO.userError "a checker symbol did not use its typed valuation")
-  unless Footprint.closedVal (.host hostName) && !Footprint.closedVal (.checkerSymbol id.step id.binding) do
+  unless Footprint.closedVal (.host (.embedder hostName)) && !Footprint.closedVal (.checkerSymbol id.step id.binding) do
     throw (IO.userError "host and checker symbol closedness was conflated")
 
 public def main : IO Unit := do
-  checkFinally
   checkSymbolIdentity
+  checkFinally
   checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource
@@ -254,7 +254,7 @@ public def main : IO Unit := do
     Stmt.loop [] test .undef (.block [assign 1, .brk]) post
   check "false loop test skips the write" .swap [counter, turn (.bool false), seen]
   check "true loop test enters the body" .keep [counter, turn (.bool true), seen]
-  check "loop test cannot inspect a host value" .opaque [counter, turn (.host "external"), seen]
+  check "loop test cannot inspect a host value" .opaque [counter, turn (.host (.embedder "external")), seen]
   check "post-test runs its update before the next turn" .keep
     [counter, .loop [] (.binary .lt (.var "calls") (.num 1)) (.assign (.var "calls") (.num 1)) (.block []) true, seen]
   let getter (last : Stmt) := const "source" (.obj [.getter (.str "v")
@@ -627,13 +627,13 @@ public def main : IO Unit := do
   check "pointers to two allocations" .keep (after [.expr (.assign (.var "shared") (.obj [])),
     .expr (.assign (.var "shared") (.obj []))])
   -- A promised answer counts only while the host is still in its first state.
-  let min := HostRef.property "%Math%" "min"
+  let min := HostRef.property (.intrinsic .«%Math%») "min"
   let promises := [HostPromise.ecmascript, .importMetaAbsent "env"]
   let answers (ps : List HostPromise) (before : List Stmt) (needs : List Footprint.Point) := do
     let (ready, units) ← linkUnits before
     let k := (Footprint.Known.start ps ready).extend units
     return if k.covers needs then some (k.uses needs) else none
-  let native := Footprint.Point.answer (.read min (.identity "%Math.min%"))
+  let native := Footprint.Point.answer (.read min (.identity (.intrinsic .«%Math.min%»)))
   let env := Footprint.Point.answer (.read (.importMeta "env") .undef)
   for (name, ps, before, needs, expected) in [
       ("no promise", [], [box], [native], none),
@@ -675,13 +675,13 @@ public def main : IO Unit := do
     check s!"{owner}.{key} after overwrite" .opaque [write, choose, label] (ps := [.ecmascript])
     let both := const "both" (.logical .and (member owner key) (host []))
     check s!"{owner}.{key} evaluates right operand of &&" .opaque [both, label] (ps := [.ecmascript])
-  check "opaque host function" .opaque [fallback (.host "external"), label]
-  check "HTMLDDA" .opaque [fallback (.host "document.all"), label]
+  check "opaque host function" .opaque [fallback (.host (.embedder "external")), label]
+  check "HTMLDDA" .opaque [fallback (.host (.embedder "document.all")), label]
   let realm := const "realm" (global "Math")
   check "promised read through an alias" .swap [realm, const "seen" (.get (.var "realm") (.str "min")), label]
     (ps := promises)
   check "unlisted member" .opaque [const "seen" (member "Math" "unlisted"), label] (ps := promises)
-  check "constant without a promise" .swap [const "seen" (.get (.host "%Math%") (.str "PI")), label]
+  check "constant without a promise" .swap [const "seen" (.get (.host (.intrinsic .«%Math%»)) (.str "PI")), label]
   -- [[Call]] on an intrinsic that the evaluator answers itself.
   let members := promises ++ [.observations "more-members" { refs := [
     (.property IntrinsicName.symbol "keyFor", .identity IntrinsicName.symbolKeyFor),
@@ -738,7 +738,7 @@ public def main : IO Unit := do
   -- A collection reads its iterable, and the host makes a date.
   for (name, look) in [("set of an array", make "Set" [.arr [.num 1]]), ("map of an array", make "Map" [.arr []]),
       ("invalid length", make "Array" [.num (-1)]), ("date", make "Date"), ("object", make "Object"),
-      ("host function", .new (.host "external") []), ("number", .new (.num 1) [])] do
+      ("host function", .new (.host (.embedder "external")) []), ("number", .new (.num 1) [])] do
     check s!"refused {name} construction" .opaque [const "seen" look, label] (ps := members)
   -- However the program replaces the method, no later read may use the promise.
   let replace (target : Expr) (key : Expr := .str "min") := Expr.assign (.member target key) (.num 1)

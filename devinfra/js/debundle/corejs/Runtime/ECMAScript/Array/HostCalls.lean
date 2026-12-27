@@ -25,9 +25,9 @@ inductive Pending where
 
 abbrev Next := Request × Option Pending
 
-def includesIdentity : String := IntrinsicName.arrayPrototypeIncludes
+def includesIdentity : HostIdentity := IntrinsicName.arrayPrototypeIncludes
 
-def recognizes (fn : String) : Bool :=
+def recognizes (fn : HostIdentity) : Bool :=
   fn == includesIdentity || fn == IntrinsicName.arrayPrototypeConcat || fn == IntrinsicName.arrayPrototypePush ||
     (ArrayCallbacks.method? fn).isSome ||
     [IntrinsicName.arrayPrototypeFlat, IntrinsicName.arrayPrototypeSlice, IntrinsicName.arrayPrototypeJoin,
@@ -36,7 +36,7 @@ def recognizes (fn : String) : Bool :=
 private def wrap (tag : α → Pending) (next : Request × Option α) : Next :=
   (next.1, next.2.map tag)
 
-def start (fn : String) (receiver : WVal) (args : List WVal) : Option Next :=
+def start (fn : HostIdentity) (receiver : WVal) (args : List WVal) : Option Next :=
   if fn == includesIdentity then some (wrap .includes (ArrayIncludes.start receiver args))
   else if let some next := ArrayCallbacks.start fn receiver args then some (wrap .callbacks next)
   else if let some next := ArrayConcat.start fn receiver args then some (wrap .concat next)

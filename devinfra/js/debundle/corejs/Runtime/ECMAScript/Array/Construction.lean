@@ -48,6 +48,7 @@ def arrayBrand : Nat → Addr → M W Val
 layers constructible in CoreJS. Opaque proxies belong to the host. -/
 def arrayIsArray : Val → M W Val
   | .obj a => arrayBrand 2 a
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 

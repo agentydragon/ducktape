@@ -45,7 +45,7 @@ abbrev Next := Request × Option Pending
 inductive Method where
   | filter | map | reduce | forEach | some | every
 
-def method? : String → Option Method
+def method? : HostIdentity → Option Method
   | IntrinsicName.arrayPrototypeFilter => some .filter
   | IntrinsicName.arrayPrototypeMap => some .map
   | IntrinsicName.arrayPrototypeReduce => some .reduce
@@ -54,7 +54,7 @@ def method? : String → Option Method
   | IntrinsicName.arrayPrototypeEvery => some .every
   | _ => none
 
-def start (fn : String) (array : WVal) (args : List WVal) : Option Next := do
+def start (fn : HostIdentity) (array : WVal) (args : List WVal) : Option Next := do
   let method ← method? fn
   let callback := args.headD (.prim .undef)
   let thisArg := args[1]?.getD (.prim .undef)

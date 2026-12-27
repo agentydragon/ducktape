@@ -32,12 +32,13 @@ private def CandidateVisit.toJson (visit : CandidateVisit) : Lean.Json :=
       Lean.Json.mkObj [("index", Lean.toJson index), ("module", .str name)]).toArray)]
 
 private def Relational.Stop.toJson (stop : Relational.Stop) : Lean.Json :=
-  let detail := match stop.obstacle with
-    | .unknown (.resource bound) => [("resource", bound.toJson)]
-    | _ => []
-  Lean.Json.mkObj <| [("unit", Lean.toJson stop.id), ("obstacle", .str (match stop.obstacle with
-    | .unknown reason => toString reason
-    | .unsummarized => "unsummarized"))] ++ detail
+  Lean.Json.mkObj <| ("unit", Lean.toJson stop.id) :: match stop.obstacle with
+    | .unsummarized => [("obstacle", .str "unsummarized")]
+    | .unknown why promised =>
+      let probe := Lean.Json.mkObj [("hostPromises", .bool promised), ("reason", .str (toString why))]
+      ("probe", probe) :: match why with
+        | .resource bound => [("resource", bound.toJson)]
+        | _ => []
 
 /-- Statements are named by the `id` of a row in `units`. A `null` statement
 means that this order had ended. `swapped` gives two statements that change

@@ -40,7 +40,7 @@ def hostCode : Nat := 0
 /-- A call of a host value: a synchronous operation for a call `dispatchHost` handles, else a conversation in which the world is
 handed the receiver and the arguments. -/
 abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
-    (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : String) (this : Val) (args : List Val) : m Val :=
+    (opaqueBody : Nat → List (Option Addr) → Told → m Val) (name : HostIdentity) (this : Val) (args : List Val) : m Val :=
   if name == Object.getOwnPropertyDescriptorsHandle then
     sync (getOwnPropertyDescriptors (args.headD .undef))
   else if name == Object.hasOwnHandle then
@@ -61,7 +61,7 @@ identify the spec intrinsic (the ambient heritage link has the same code).
 The caller compares addresses before handing a derived target to the world.
 All arguments have run, even when the first is returned unchanged. -/
 def constructDirectObject (callee : Addr) (args : List Val) : M W Val :=
-  if callee != SpecRealm.addr IntrinsicName.object then
+  if callee != SpecRealm.addr "%Object%" then
     unknown "direct Object construction requires the intrinsic heap constructor"
   else
     let value := args.headD .undef
@@ -72,7 +72,7 @@ def constructDirectObject (callee : Addr) (args : List Val) : M W Val :=
 /-- An explicit Error realm exposes its intrinsic constructor as a heap object.
 Preserve that exact identity on the return trip to native construction; an
 arbitrary handed object cannot be distinguished from it by handle number. -/
-def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target : Val) : Val :=
+def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : HostIdentity) (target : Val) : Val :=
   if snapshot.isSome &&
       ((name == Error.identity && target == .obj (snapshotConstructor snapshot chromiumErrorConstructor)) ||
        NativeErrorKind.all.any (fun k => name == k.identity &&
@@ -82,7 +82,7 @@ def hostNewTarget (snapshot : Option ErrorRealmSnapshot) (name : String) (target
 
 /-- `new` of the host value `name`: a conversation in which the world is handed the new target as `this`, and the
 arguments. -/
-abbrev hostNew (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : String) (newTarget : Val)
+abbrev hostNew (opaqueBody : Nat → List (Option Addr) → Told → M W Val) (name : HostIdentity) (newTarget : Val)
     (args : List Val) : M W Val := do
   hostConstructed name (← opaqueBody hostCode [] (.host name
     (← toW (hostNewTarget W.errorRealm name newTarget)) (← args.mapM toW) true))

@@ -13,11 +13,16 @@ UPDATE sandbox_activity_watch SET stream_epoch = sqlc.narg(stream_epoch) WHERE h
 
 -- name: CentralActivityCandidates :many
 SELECT session_id, spec, native_continuation, activity, activity_epoch
-FROM session ORDER BY session_id;
+FROM session
+WHERE sqlc.arg(full_scope)::boolean OR session_id = ANY(sqlc.arg(session_ids)::varchar[])
+ORDER BY session_id;
 
 -- name: SandboxActivityCandidates :many
 SELECT session_id, spec, native_continuation, activity, activity_epoch
-FROM session WHERE sandbox_uid = $1 ORDER BY session_id;
+FROM session
+WHERE sandbox_uid = sqlc.arg(sandbox_uid)::uuid
+    AND (sqlc.arg(full_scope)::boolean OR session_id = ANY(sqlc.arg(session_ids)::varchar[]))
+ORDER BY session_id;
 
 -- name: SetNativeContinuation :exec
 UPDATE session SET native_continuation = sqlc.arg(native_continuation), harness_store_uid = sqlc.arg(harness_store_uid)::uuid

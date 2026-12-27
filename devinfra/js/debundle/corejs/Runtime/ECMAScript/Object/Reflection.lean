@@ -46,7 +46,7 @@ abbrev reflectedGetWith {m : Type → Type} [Monad m] (sync : {α : Type} → M 
 inductive OwnKeyKind where
   | all | names | symbols
 
-def OwnKeyKind.ofIntrinsic? : String → Option OwnKeyKind
+def OwnKeyKind.ofIntrinsic? : HostIdentity → Option OwnKeyKind
   | IntrinsicName.reflectOwnKeys => some .all
   | Object.getOwnPropertyNamesHandle => some .names
   | Object.getOwnPropertySymbolsHandle => some .symbols
@@ -122,6 +122,7 @@ def getOwnPropertyDescriptor (receiver key : Val) : M W Val := do
   | .str s =>
     let k ← toKey key
     fromPropertyDescriptor (← readStringOwnProperty s k)
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name =>
     let _ ← toKey key
     unknown s!"host value {name} is inspected"
@@ -139,6 +140,7 @@ def hasOwnProperty (receiver key : Val) : M W Val := do
   | .obj a =>
     return .bool (← getOwnProperty a k).isSome
   | .str s => return .bool (stringOwn s k).isSome
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"
   | _ => pure (.bool false)
@@ -171,6 +173,7 @@ def ownDescriptors : Val → M W (List (PropertyKey × Property))
     let keys := (List.range s.length).map (fun i => PropertyKey.str (toString i)) ++ [.str "length"]
     ownDescriptorEntries (readStringOwnProperty s) keys
   | .undef | .null => Error.nullishToObject
+  | .checkerSymbol _ _ => unknown probeInspection
   | .host name => unknown s!"host value {name} is inspected"
   | .error .. => unknown "an engine error is inspected"
   | _ => pure []

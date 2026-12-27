@@ -1,0 +1,43 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "controller",
+    srcs = [
+        "client.go",
+        "config.go",
+        "installation.go",
+        "tokens.go",
+        "user.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/homeassistant/internal/controller",
+    visibility = ["//cluster/providers/homeassistant:__subpackages__"],
+    deps = [
+        "//cluster/providers/homeassistant/apis/v1alpha1",
+        "//cluster/providers/homeassistant/internal/haws",
+        "@com_github_coder_websocket//:websocket",
+        "@homeassistant_controller_runtime//:controller-runtime",
+        "@homeassistant_controller_runtime//pkg/client",
+        "@homeassistant_crossplane_apis//core/v2:core",
+        "@homeassistant_crossplane_runtime//pkg/controller",
+        "@homeassistant_crossplane_runtime//pkg/event",
+        "@homeassistant_crossplane_runtime//pkg/ratelimiter",
+        "@homeassistant_crossplane_runtime//pkg/reconciler/managed",
+        "@homeassistant_crossplane_runtime//pkg/reconciler/providerconfig",
+        "@homeassistant_crossplane_runtime//pkg/resource",
+        "@homeassistant_k8s_api//core/v1:core",
+        "@homeassistant_k8s_apimachinery//pkg/api/errors",
+        "@homeassistant_k8s_apimachinery//pkg/runtime/schema",
+        "@homeassistant_k8s_apimachinery//pkg/types",
+    ],
+)
+
+go_test(
+    name = "installation_test",
+    srcs = ["installation_test.go"],
+    embed = [":controller"],
+    deps = [
+        "//cluster/providers/homeassistant/apis/v1alpha1",
+        "@com_github_coder_websocket//:websocket",
+        "@com_github_coder_websocket//wsjson",
+    ],
+)

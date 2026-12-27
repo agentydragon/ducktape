@@ -76,7 +76,7 @@ private def symbolMember? (answers : Answers) (k : String) : Search (Run s (fun 
   | some sym => do
     let value : Run s (fun w => (if sym.inEveryRealm then pure (.symbol (.wellKnown sym))
         else do
-          if (← readHostRef (.property IntrinsicName.symbol k)) == .host sym.identity then
+          if (← readHostRef (.property IntrinsicName.symbol k)) == .host (.intrinsic (.ofHandle sym.identity)) then
             pure (.symbol (.wellKnown sym))
           else unknown s!"ambient {sym.description} has an unsupported identity" : M w Val)) ←
       Run.branch (fun _ => return .ret _) fun _ => do
@@ -87,18 +87,18 @@ private def symbolMember? (answers : Answers) (k : String) : Search (Run s (fun 
         else unknown "a property of host value %Symbol%" : M w Val)) ← Run.ofBlind fun _ => blind_check _ _ _
     return value.cast fun _ _ _ _ => by simp only [symbolMember, found]
 
-private def prototype? (answers : Answers) (constructor owner handle : String) (prototype : Addr) :
+private def prototype? (answers : Answers) (constructor : String) (owner handle : HostIdentity) (prototype : Addr) :
     Search (Run s (fun w => (readIntrinsicPrototype constructor owner handle prototype : M w Val))) := do
   (← hostRef? answers (.property owner "prototype")).then_ fun _ _ => blind_check _ _ _
 
 /-- The fixed `prototype` of `Map` and `Set`, or the host's own answer. -/
-private def fixedMember? (answers : Answers) (name k : String) : Search (Run s (fun w =>
+private def fixedMember? (answers : Answers) (name : HostIdentity) (k : String) : Search (Run s (fun w =>
     (if name == CollectionKind.map.identity && k == "prototype" then pure (.obj (collectionProto .map))
       else if name == CollectionKind.set.identity && k == "prototype" then pure (.obj (collectionProto .set))
       else readObservedRef (.property name k) : M w Val))) :=
   Run.branch (fun _ => return .ret _) fun _ => Run.branch (fun _ => return .ret _) fun _ => observedRef? answers _
 
-private def inheritedMember? (answers : Answers) (name k : String) : Search (Run s (fun w =>
+private def inheritedMember? (answers : Answers) (name : HostIdentity) (k : String) : Search (Run s (fun w =>
     (if let some expected := HostPremises.inheritedFunctionMethod? name k then readInheritedHostMethod name k expected
       else if name == CollectionKind.map.identity && k == "prototype" then pure (.obj (collectionProto .map))
       else if name == CollectionKind.set.identity && k == "prototype" then pure (.obj (collectionProto .set))
@@ -107,7 +107,7 @@ private def inheritedMember? (answers : Answers) (name k : String) : Search (Run
   | some _ => failure
   | none => do return (← fixedMember? answers name k).cast fun _ _ _ _ => by simp only [found]
 
-private def constantMember? (answers : Answers) (name k : String) : Search (Run s (fun w =>
+private def constantMember? (answers : Answers) (name : HostIdentity) (k : String) : Search (Run s (fun w =>
     (intrinsicHostMember name k : M w Val))) := by
   unfold intrinsicHostMember
   exact match intrinsicConstant? name k with
@@ -122,12 +122,12 @@ private def constantMember? (answers : Answers) (name k : String) : Search (Run 
 /-- [[Get]] with a string key on a host object: an intrinsic, a namespace or
 the page. A method inherited from `Function.prototype` also depends on that
 object, and has no footprint yet. -/
-def hostMember? (answers : Answers) (name k : String) : Search (Run s (fun w => (hostMember name k : M w Val))) :=
+def hostMember? (answers : Answers) (name : HostIdentity) (k : String) : Search (Run s (fun w => (hostMember name k : M w Val))) :=
   Run.branch (fun _ => observedRef? answers _) fun _ =>
   Run.branch (fun _ => symbolMember? answers k) fun _ => constantMember? answers name k
 
 /-- [[Get]] on a host object. -/
-def getHost? (answers : Answers) (n : Nat) (name : String) (key : Val) :
+def getHost? (answers : Answers) (n : Nat) (name : HostIdentity) (key : Val) :
     Search (Run s (fun w => (getProp (Machine.call n) (.host name) key : M w Val))) :=
   match key with
   | .str text =>

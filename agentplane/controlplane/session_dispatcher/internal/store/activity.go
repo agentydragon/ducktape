@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/placement"
@@ -147,13 +149,19 @@ func (s *Store) RecordEnvironmentDown(ctx context.Context, owner ActivityOwner, 
 }
 
 func writeHostActivity(ctx context.Context, q *sqlcdb.Queries, owner ActivityOwner, updates map[string]*harnesshostpb.Session, unknown dispatcherpb.SessionActivity_Unknown_Reason, down *dispatcherpb.SessionActivity_EnvironmentDown_Cause, preserveUnobserved bool) error {
+	// Only stream invalidation and EnvironmentDown affect Sessions absent from the batch.
+	fullScope := unknown != 0 || down != nil
+	if !fullScope && len(updates) == 0 {
+		return nil
+	}
+	ids := slices.Collect(maps.Keys(updates))
 	var rows []sqlcdb.CentralActivityCandidatesRow
 	var err error
 	if owner.Central {
-		rows, err = q.CentralActivityCandidates(ctx)
+		rows, err = q.CentralActivityCandidates(ctx, fullScope, ids)
 	} else {
 		var environmentRows []sqlcdb.SandboxActivityCandidatesRow
-		environmentRows, err = q.SandboxActivityCandidates(ctx, owner.lease.Key[0].(string))
+		environmentRows, err = q.SandboxActivityCandidates(ctx, owner.lease.Key[0].(string), fullScope, ids)
 		for _, row := range environmentRows {
 			rows = append(rows, sqlcdb.CentralActivityCandidatesRow(row))
 		}
