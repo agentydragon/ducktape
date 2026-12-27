@@ -99,13 +99,24 @@ Cleanup removes Environment-owned bindings and sets only after EnvironmentServic
 the exact UID absent and the transaction confirms the same record UID and revision.
 An unavailable service or a deletion in progress leaves the grant in place.
 
-Roll out the readers before switching launcher writes or converting any stored owners.
-Until every PolicyService replica, cleanup controller and rollback image understands typed
-ownership, keep legacy writes. An old replica could treat a typed grant or credential as
-unowned. Upgrade the UI and watch consumers before serving typed bindings. Leave historical
-records readable and convert only unambiguous owners. Workload credential verification
-already requests exact typed proof and keeps the legacy reply for older verifiers. Pod,
-VMI, Certificate and Secret coordinates retain their Kubernetes meaning.
+`PutSandboxLauncherGrant` writes the Environment UID in `environment_owner` on each new
+launcher PolicySet and PolicyBinding. It leaves `controller_managed` false and preserves
+the binding's separate launcher Identity pin and ownership label. A matching retry leaves
+each existing record and revision untouched, including legacy owners. If only the binding
+was revoked, reissuing the grant pins the new binding to the original set UID. A same-named
+Environment with a different UID cannot adopt the old grant. It must wait for cleanup
+before creating its own records.
+
+**Deployment gate.** The first new launcher grant can write typed ownership as soon as
+one upgraded writer serves traffic. Before deploying it, verify that every PolicyService
+replica, cleanup controller, watch consumer and UI understands both owner formats. Check
+rollback images too. An older service could treat a typed grant as unowned and allow a
+subject change or revocation through the Identity operation. After the first typed write,
+roll back only to a release that reads both formats. No historical records are converted.
+
+Workload credential verification already requests exact typed proof and keeps the legacy
+reply for older verifiers. Pod, VMI, Certificate and Secret coordinates retain their
+Kubernetes meaning.
 
 `RevokeIdentityPolicyBinding` removes an Identity-owned grant, after checking the live Identity UID,
 the observed binding UID and revision, its subject and ownership. It refuses Flux-managed records

@@ -76,12 +76,10 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	subject.Identity.Uid = identityUID.String()
 
 	name := environment.name + ".launcher"
-	owners := []*kubernetespb.OwnerReference{{
-		ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: environment.name, Uid: ownerUID.String(),
-	}}
-	set := &recordspb.PolicySet{Generation: 1, OwnerReferences: owners, Spec: spec}
+	owner := &policypb.PolicyEnvironmentOwner{Uid: ownerUID.String()}
+	set := &recordspb.PolicySet{Generation: 1, EnvironmentOwner: owner, Spec: spec}
 	binding := &recordspb.PolicyBinding{
-		Generation: 1, OwnerReferences: owners, Labels: map[string]string{resolution.IdentityUIDLabel: identityUID.String()},
+		Generation: 1, EnvironmentOwner: owner, Labels: map[string]string{resolution.IdentityUIDLabel: identityUID.String()},
 		Spec: &resourcepb.PolicyBindingSpec{Subject: subject, PolicySetRefs: []*resourcepb.SetReference{{Name: name}}},
 	}
 	if err := s.storeLauncherGrant(ctx, name, set, binding, ownerUID, identityUID); err != nil {
