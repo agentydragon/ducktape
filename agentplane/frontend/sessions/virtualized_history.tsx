@@ -20,7 +20,10 @@ export interface VirtualizedHistoryProps {
   projectedProgress?: ReadonlyMap<string, JSX.Element | null>;
   running: boolean;
   activeTurn: string | null;
-  history: Pick<ThreadWindow, "olderAvailable" | "loadingOlderSince" | "loadOlder" | "connection">;
+  history: Pick<
+    ThreadWindow,
+    "olderAvailable" | "loadingOlderSince" | "loadOlder" | "connection" | "position" | "previous"
+  >;
 }
 
 export function VirtualizedHistory({
@@ -42,9 +45,10 @@ export function VirtualizedHistory({
     <History
       scopeId={threadId}
       label="Session history"
-      showJumpToLatest={running}
+      position={history.previous?.rows ? undefined : history.position}
+      showJumpToLatest={!history.previous?.rows && (running || !!history.position)}
       earlier={{
-        available: history.olderAvailable,
+        available: !history.previous?.rows && history.olderAvailable,
         loading: history.loadingOlderSince !== null,
         load: history.loadOlder,
         placeholder: (

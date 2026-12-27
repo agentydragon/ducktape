@@ -11,6 +11,10 @@ type Anchor = {
   readonly target: HTMLElement | null;
   readonly targetKey: string | null;
 };
+/** A reading position without references to the previous viewport's DOM. */
+export interface ReadingPosition {
+  anchor?: Omit<Anchor, "target">;
+}
 type Intent =
   | { readonly kind: "following" }
   | { readonly kind: "reading"; readonly anchor: Anchor }
@@ -68,8 +72,11 @@ export class HistoryViewport {
     private readonly geometry: HistoryGeometry,
     private readonly render: (synchronous: boolean) => void,
     private readonly loadOlder: () => void,
-    private readonly diagnostics: HistoryDiagnostics | undefined
-  ) {}
+    private readonly diagnostics: HistoryDiagnostics | undefined,
+    private readonly position: ReadingPosition | undefined = undefined
+  ) {
+    if (position?.anchor) this.intent = { kind: "reading", anchor: { ...position.anchor, target: null } };
+  }
 
   mount(element: HTMLDivElement, content: HTMLDivElement, tail: HTMLDivElement): void {
     this.disposed = false;
@@ -613,6 +620,13 @@ export class HistoryViewport {
 
   private publish(): void {
     if (!this.element) return;
+    if (this.position) {
+      if (this.intent.kind === "following") delete this.position.anchor;
+      else {
+        const { box, offset, inset, targetKey } = this.intent.anchor;
+        this.position.anchor = { box, offset, inset, targetKey };
+      }
+    }
     this.element.dataset.scrollMode = this.intent.kind === "following" ? "following" : "reading";
     this.element.dataset.layoutSettled = String(this.settled);
   }

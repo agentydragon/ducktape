@@ -351,7 +351,9 @@ async def navigation(
         yield threads, sources, ingress
 
 
-async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigation: Navigation) -> None:
+async def test_switching_threads_opens_at_tail_then_restores_reading_position(
+    page: Page, navigation: Navigation
+) -> None:
     threads, _, ingress = navigation
     await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
     await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
@@ -368,7 +370,8 @@ async def test_switching_threads_starts_at_each_threads_tail(page: Page, navigat
         await expect(page.get_by_role("textbox", name="Session name", exact=True)).to_have_value(
             f"Test navigation thread {number}"
         )
-        await page.get_by_text(f"Thread {number} message 129", exact=True).wait_for(state="visible")
+        expected = 129 if number == 1 else 40
+        await expect(page.get_by_text(f"Thread {number} message {expected}", exact=True)).to_be_in_viewport()
     await page.screenshot(path=undeclared_outputs_dir() / "thread-navigation.png")
 
 
@@ -556,12 +559,14 @@ async def test_returning_to_a_thread_reads_only_what_changed_while_the_reader_wa
     catchup = page.locator("[data-thread-catchup]")
     try:
         await expect(catchup).to_be_attached()
-        await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
+        await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_in_viewport()
         await page.screenshot(path=undeclared_outputs_dir() / "thread-return-catching-up.png")
     finally:
         resume.set()
     await expect(catchup).to_have_count(0)
-    await expect(page.get_by_text("Thread 0 message while away", exact=True)).to_be_visible(timeout=30_000)
+    await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_in_viewport()
+    await region.get_by_role("button", name="Jump to latest").click()
+    await expect(page.get_by_text("Thread 0 message while away", exact=True)).to_be_in_viewport(timeout=30_000)
     await page.screenshot(path=undeclared_outputs_dir() / "thread-returned-to.png")
     # Nothing held is read again: the thread is followed on from where the reader left it.
     returned = of(threads[0], mark)

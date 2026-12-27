@@ -448,8 +448,10 @@ function ConversationBody({
   const dismissedExecutionIds = new Set(
     executionNotices.filter((notice) => executionAttention.acknowledged(notice)).map((notice) => notice.commandId)
   );
+  const previous = history.previous;
+  const browsing = previous?.rows != null;
   const rows = historyRows(
-    entities
+    (previous?.rows ?? entities)
       .filter(
         (row) =>
           row.entity.case === "item" ||
@@ -555,7 +557,8 @@ function ConversationBody({
       rows={rows}
       inputEchoes={inputEchoes}
       onInputEchoLoaded={onInputEchoLoaded}
-      tail={commandTail}
+      key={browsing ? "previous" : "current"}
+      tail={browsing ? null : commandTail}
       projectedProgress={projectedProgress}
       running={running}
       activeTurn={activeTurn}
@@ -570,6 +573,18 @@ function ConversationBody({
         data-projection-cursor={view?.revisionCursor.toString()}
         data-thread-catchup={history.caughtUp || history.error ? undefined : "true"}
       >
+        {previous && (
+          <Group justify="center" gap="xs">
+            {browsing && (
+              <Text size="xs" c="dimmed">
+                Earlier snapshot
+              </Text>
+            )}
+            <Button size="compact-xs" variant="subtle" onClick={previous.toggle}>
+              {browsing ? "Jump to latest" : "Jump to where I left off"}
+            </Button>
+          </Group>
+        )}
         {/* With no rows yet, the history is its placeholder, and nothing in it was seen. */}
         {stream === null || entities.length === 0 ? (
           historyView
