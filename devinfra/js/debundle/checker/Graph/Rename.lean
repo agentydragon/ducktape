@@ -5,7 +5,7 @@ public import CoreJS.Modules.ModuleInput
 public import ESTree.ClassSelf
 public import ESTree.Map
 public import ESTree.Node
-public import ESTree.PatternBindings
+public import NativeJS.Resolve
 public import SplitPlan.Emit
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -100,12 +100,8 @@ theorem Renames.restore_reuse (x y tmp : String) (distinct : x ≠ y)
 structure RenameFacts where
   /-- Module and import identities and globals, reserved across all split files. -/
   resolved : Std.HashSet String := {}
-  /-- Units with capture-sensitive occurrences, including class self references.
-  The outer name of a top-level function declaration is outside its own
-  parameters and body. References there still count. -/
-  occurrences : Std.HashMap String (List Nat) := {}
-  /-- Nested spellings are local to one original top-level unit. -/
-  nested : Std.HashMap String (Std.HashSet Nat) := {}
+  /-- Each reference, and each var declaration in an intervening lexical scope. -/
+  occurrences : Std.HashMap String (List NativeJS.RenameSite) := {}
   /-- The units that declare each module-scope binding (not an import). -/
   declaring : Std.HashMap String (List Nat) := {}
   /-- Bindings whose spelling becomes a function's or class's `name` at module level, outside any function or
@@ -163,15 +159,24 @@ theorem RenameFacts.omitted_shorthand_preserved {facts : RenameFacts} {self : Op
     simp [SplitPlan.Emit.displayIdentifier, distinct localId.1.1, notSelf]
   · simp at omitted
 
-/-- A nested scope never spans two module items. Within one item, err
-on the side of refusal even for sibling scopes. Track the original identity
-so moving an item or changing an intermediate display cannot hide a use. -/
+/-- Test the proposed spelling only in environments where the binding is used.
+The original identity remains the key after intermediate display changes. -/
 def RenameFacts.capture (facts : RenameFacts) (x shown : String) : Bool :=
-  let sites := facts.nested.getD shown {}
-  (facts.occurrences.getD x []).any sites.contains
+  (facts.occurrences.getD x []).any (·.captures shown)
+
+def RenameFacts.recordSite (facts : RenameFacts) (site : NativeJS.RenameSite) : RenameFacts :=
+  { facts with
+    occurrences := facts.occurrences.insert site.name (site :: facts.occurrences.getD site.name [])
+    catchWrites := if site.writesCatch then facts.catchWrites.insert site.name else facts.catchWrites }
+
+/-- A use makes the destination unavailable exactly when its own lexical environment
+would capture the reference or some previous site already ruled it out. -/
+theorem scan_module_use (facts : RenameFacts) (site : NativeJS.RenameSite) (dest : String) :
+    (facts.recordSite site).capture site.name dest = (site.captures dest || facts.capture site.name dest) := by
+  simp [RenameFacts.recordSite, RenameFacts.capture]
 
 def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
-    (facts : RenameFacts) (node : Node) (outerFunction : Option String := none) : RenameFacts :=
+    (facts : RenameFacts) (node : Node) : RenameFacts :=
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
   let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
@@ -187,16 +192,8 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
       let facts :=
         match id.binding with
         | none => facts
-        | some .nested =>
-          { facts with nested := facts.nested.insert id.name ((facts.nested.getD id.name {}).insert unit) }
+        | some .nested => facts
         | some _ => { facts with resolved := facts.resolved.insert id.name }
-      let facts :=
-        if (id.binding == some .module && !(id.declares && outerFunction == some id.name)) ||
-            ClassSelf.references self id then
-          let seen := facts.occurrences.getD id.name []
-          if seen.head? == some unit then facts
-          else { facts with occurrences := facts.occurrences.insert id.name (unit :: seen) }
-        else facts
       if id.declares then
         { facts with
           declaring := facts.declaring.insert id.name (unit :: (facts.declaring.getD id.name []))
@@ -241,53 +238,19 @@ theorem scan_default_arrow (self : Option ClassSelf.Binding) (unit : Nat) (expor
   · intro facts
     simp [scanNode, anonymousDefinition, resolved, show (Resolution.module == Resolution.module) = true from rfl]
 
-/-- Even in the declaring function's own unit, a module use in a
-parameter default or closure must still participate in capture checking. -/
-theorem scan_module_use (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
-    (facts : RenameFacts) (id : Identifier) (outer : Option String)
-    (resolved : id.binding = some .module) (use : id.declares = false) :
-    unit ∈ (scanNode self unit exported inBody facts (.identifier id) outer).occurrences.getD id.name [] := by
-  simp [scanNode, resolved, use, show (Resolution.module == Resolution.module) = true from rfl]
-  split
-  · cases h : facts.occurrences.getD id.name [] <;> simp_all
-  · simp
-
-/-- A `var` declares in the variable environment but ResolveBinding for its
-write starts in the lexical environment. ForIn/OfBodyEvaluation writes even
-without an initializer. `declares` excludes locals in functions and static blocks. -/
-def RenameFacts.recordCatchWrites (facts : RenameFacts) (params : List String)
-    (d : VariableDeclaration) (iteration : Bool) : RenameFacts :=
-  if params.isEmpty || d.kind != .var then facts else
-  d.declarations.foldl (init := facts) fun facts v =>
-    if !iteration && v.init.isNone then facts else
-    v.id.bindingIds.foldl (init := facts) fun facts id =>
-      if id.declares && params.contains id.name then
-        { facts with catchWrites := facts.catchWrites.insert id.name }
-      else facts
-
-partial def scan (self : Option ClassSelf.Binding) (outer : Option String) (unit : Nat) (exported inBody : Bool)
-    (catchParams : List String)
+partial def scan (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
     (facts : RenameFacts) (node : Node) : RenameFacts :=
-  let catchParams := match node with
-    | .catchClause { param := some (.identifier id), .. } => id.name :: catchParams
-    | _ => catchParams
-  let facts := match node with
-    | .stmt (.declaration (.variable d)) => facts.recordCatchWrites catchParams d false
-    | .stmt (.forIn (.variable d) ..) | .stmt (.forOf _ (.variable d) ..) =>
-      facts.recordCatchWrites catchParams d true
-    | _ => facts
-  node.children.foldl (scan self outer unit exported (inBody || opensBody node) catchParams)
-    (scanNode self unit exported inBody facts node outer)
+  node.children.foldl (scan self unit exported (inBody || opensBody node))
+    (scanNode self unit exported inBody facts node)
 
 def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
-  nodes.zipIdx.foldl (init := {}) fun facts (node, i) =>
-    let exported := node.item matches .exportNamed { declaration := some _, .. }
-    -- Only declaration names resolved in the enclosing module are eligible.
-    -- A named function expression or class can introduce its own scope.
-    let outer := match node.item with
-      | .statement (.declaration (.function_ f)) => f.id.map (·.name)
-      | _ => none
-    scan (ClassSelf.ofItem node.item) outer i exported false [] facts (Node.ofModuleItem node.item)
+  -- Do not make declarations eligible without complete lexical evidence.
+  match NativeJS.renameSites nodes with
+  | .error _ => {}
+  | .ok sites =>
+    nodes.zipIdx.foldl (init := sites.foldl recordSite {}) fun facts (node, i) =>
+      let exported := node.item matches .exportNamed { declaration := some _, .. }
+      scan (ClassSelf.ofItem node.item) i exported false facts (Node.ofModuleItem node.item)
 
 /-- Once renamed, a binding no longer answers to its original name.
 No other identity may already own that spelling in the incoming table. -/
@@ -433,18 +396,18 @@ theorem Renames.Separated.restore_display {r : Renames} {facts : RenameFacts}
       have same := separated.2 p (List.mem_of_find?_eq_some found) _ owner matchName
       simpa [found] using same
 
-/-- Even after a sequence of display changes, every unit with a capture-sensitive
-occurrence of a respelled identity is clear of nested bindings of its final spelling. -/
+/-- Even after a sequence of display changes, no lexical environment at a
+recorded site captures the final spelling. -/
 theorem Renames.Separated.no_capture {r : Renames} {facts : RenameFacts} (safe : r.Separated facts)
-    {x : String} {unit : Nat} (changed : r.display x ≠ x) (site : unit ∈ facts.occurrences.getD x []) :
-    (facts.nested.getD (r.display x) {}).contains unit = false := by
+    {x : String} {use : NativeJS.RenameSite} (changed : r.display x ≠ x)
+    (site : use ∈ facts.occurrences.getD x []) : use.captures (r.display x) = false := by
   unfold Renames.display at *
   cases h : r.lookup x with
   | none => simp [h] at changed
   | some shown =>
     have clear := (safe.1 _ (lookup_mem h)).2
     simp [RenameFacts.capture] at clear
-    simpa using clear unit site
+    simpa using clear use site
 
 theorem _root_.Debundle.Request.RenameOperation.check_separated {op : RenameOperation} {facts : RenameFacts}
     {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}

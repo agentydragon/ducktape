@@ -17,7 +17,6 @@ Paths are relative to `devinfra/js/debundle/`.
 
 - Inline exports (`export const a`): print `const b = …; export { b as a }`. That needs an export-list unit without a source ordinal.
 - Shorthand properties and patterns: print `{ a: b }`.
-- Capture: the checker separates nested spellings by original unit. Check per reference site to distinguish sibling scopes within a unit.
 - Import bindings (`import { a }` → `import { a as b }`).
 
 ## Local and parameter bindings

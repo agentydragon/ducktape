@@ -32,6 +32,7 @@ private inductive BindingKind where
   | parameter
   | separateParameter
   | simpleCatchParameter
+  | moduleClassSelf
   | imported
   | arguments
   deriving BEq
@@ -81,7 +82,15 @@ private def Captures.add (captures : Captures) (name : String) : Captures :=
   if captures.seen.contains name then captures
   else ⟨captures.seen.insert name, captures.names.push name⟩
 
+/-- Each use retains its own enclosing scopes. A var declaration can also conflict
+with intervening lexical declarations even when it performs no write. -/
+structure RenameSite where
+  name : String
+  captures : String → Bool
+  writesCatch : Bool := false
+
 private structure ResolveState where
+  renameSites : Option (Array RenameSite) := none
   nextSerial : Nat := 0
   binderNumbers : Std.HashMap Nat Nat := {}
   captures : Array Captures := #[]
@@ -273,13 +282,24 @@ private def declare (scope : Scope) (id : Identifier) : Resolver Identifier :=
   | some binding => annotate id binding true
   | none => throw s!"missing declaration in JavaScript scope: {id.name}"
 
-private def declareVar (env : Environment) (id : Identifier) : Resolver Identifier := do
+private def recordSite (site : RenameSite) : Resolver Unit :=
+  modify fun state => { state with renameSites := state.renameSites.map (·.push site) }
+
+private def declareVar (env : Environment) (writes : Bool) (id : Identifier) : Resolver Identifier := do
   for scope in env.scopes.take env.variableScopeDistance do
     if let some binding := scope[id.name]? then
       -- JavaScript permits a var to repeat the name of a simple catch parameter.
       if binding.kind != .simpleCatchParameter then
         throw s!"var declaration conflicts with lexical binding: {id.name}"
-  declare env.variableScope id
+  let declared ← declare env.variableScope id
+  if declared.declares && env.variableScopeDistance > 0 && (← get).renameSites.isSome then
+    let scopes := env.scopes.take env.variableScopeDistance
+    recordSite {
+      name := id.name
+      captures := fun dest => scopes.any fun scope =>
+        scope[dest]?.any fun b => writes || b.kind != .simpleCatchParameter
+      writesCatch := writes && scopes.any (·.contains id.name) }
+  return declared
 
 private def reference (env : Environment) (write : Bool) (id : Identifier) :
     Resolver Identifier := do
@@ -288,6 +308,8 @@ private def reference (env : Environment) (write : Bool) (id : Identifier) :
   match env.lookup id.name with
   | none => return { id with binding := some .global, binder := none, declares := false }
   | some binding =>
+    if (binding.resolution == .module || binding.kind == .moduleClassSelf) && (← get).renameSites.isSome then
+      recordSite { name := id.name, captures := fun dest => (env.lookup dest).any (·.resolution == .nested) }
     modify fun state =>
       let captures := (List.range' binding.functionDepth (state.captures.size - binding.functionDepth)).foldl
         (fun captures i => captures.modify i (·.add id.name)) state.captures
@@ -325,7 +347,7 @@ private def classPrivateScope (body : Array ClassMember) : Resolver PrivateScope
 
 private inductive PatternRole where
   | declaration (scope : Scope)
-  | varDeclaration
+  | varDeclaration (writes : Bool)
   | assignment
 
 private inductive FunctionRole where
@@ -483,7 +505,8 @@ private partial def function (env : Environment) (role : FunctionRole) (f : Func
 
 private partial def class_ (env : Environment) (isDeclaration : Bool) (c : Class) :
     Resolver Class := do
-  let scope ← reserveName .nested .lexical {} c.id
+  let kind := if isDeclaration && env.scopes.length == 1 then BindingKind.moduleClassSelf else .lexical
+  let scope ← reserveName .nested kind {} c.id
   let id ← c.id.mapM (declare (if isDeclaration then env.current else scope))
   let env := env.enter scope
   let superClass ← c.superClass.mapM (expr env)
@@ -506,7 +529,7 @@ private partial def classMember (env : Environment) : ClassMember → Resolver C
 private partial def pattern (env : Environment) (role : PatternRole) : Pattern → Resolver Pattern
   | .identifier id => .identifier <$> match role with
     | .declaration scope => declare scope id
-    | .varDeclaration => declareVar env id
+    | .varDeclaration writes => declareVar env writes id
     | .assignment => reference env true id
   | .object properties => .object <$> properties.mapM fun
     | .property key value shorthand => do
@@ -519,13 +542,13 @@ private partial def pattern (env : Environment) (role : PatternRole) : Pattern �
     let left ← pattern env role left
     return .assign left (← expr env right)
   | .member m => match role with
-    | .declaration _ | .varDeclaration => throw "member access cannot introduce a binding"
+    | .declaration _ | .varDeclaration _ => throw "member access cannot introduce a binding"
     | .assignment => .member <$> member env m
 
-private partial def variableDeclaration (env : Environment) (d : VariableDeclaration) :
-    Resolver VariableDeclaration := do
-  let role := if d.kind == .var then .varDeclaration else .declaration env.current
+private partial def variableDeclaration (env : Environment) (d : VariableDeclaration)
+    (iteration := false) : Resolver VariableDeclaration := do
   let declarations ← d.declarations.mapM fun v => do
+    let role := if d.kind == .var then .varDeclaration (iteration || v.init.isSome) else .declaration env.current
     let id ← pattern env role v.id
     return { v with id, init := ← v.init.mapM (expr env) }
   return { d with declarations }
@@ -606,7 +629,7 @@ private partial def forIteration (env : Environment) (build : ForLeft → Expr �
   let (env, left) ← match left with
     | .variable d => do
       let env ← loopEnvironment env d
-      pure (env, .variable (← variableDeclaration env d))
+      pure (env, .variable (← variableDeclaration env d true))
     | .pattern p => pure (env, .pattern (← pattern env .assignment p))
   let right ← expr env right
   return build left right (← stmt env body)
@@ -649,6 +672,17 @@ private def moduleItem (env : Environment) : ModuleItem → Resolver ModuleItem
   | .exportDefault (.expression e) => do
     return .exportDefault (.expression (← expr env e))
   | .exportAll d => pure (.exportAll d)
+
+/-- Collect capture checks on demand, using the same scope walk as the parser.
+The sites share immutable scope maps rather than copying all visible names per use. -/
+def renameSites (nodes : Array TopLevel) : Except String (Array RenameSite) := do
+  let action : Resolver Unit := do
+    let scope ← moduleScope nodes
+    let env : Environment := { scopes := [scope], variableScope := scope }
+    for top in nodes do
+      discard <| moduleItem env top.item
+  let (_, state) ← action.run { renameSites := some #[] }
+  return state.renameSites.getD #[]
 
 /-- Resolve references in an unannotated JavaScript module. -/
 def resolve (program : Program) : Except String ResolvedProgram := do

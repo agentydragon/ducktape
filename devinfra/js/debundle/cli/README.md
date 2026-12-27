@@ -390,7 +390,7 @@ One refused rename refuses the whole run. A rename is refused if
 - a `var` declaration would [redirect a write](ALGORITHM.md#refusals) from a catch parameter to the module binding;
 - `to` is reserved, or already names a top-level binding, import, global or alias of the original module, wherever its
   parts are now;
-- `to` names a nested binding in a unit that declares or uses the renamed binding; or
+- `to` would capture a reference or conflict with a declaration (a sibling scope is fine); or
 - syntax that the frontend does not model mentions either name.
 
 [Remaining work](../plans/binding_identities.md)

@@ -280,7 +280,7 @@ lean_library(
         "//devinfra/js/debundle/estree:class_self",
         "//devinfra/js/debundle/estree:map",
         "//devinfra/js/debundle/estree:node",
-        "//devinfra/js/debundle/estree:pattern_bindings",
+        "//devinfra/js/debundle/native_js:resolve",
         "//devinfra/js/debundle/split_plan:emit",
     ],
 )
