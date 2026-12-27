@@ -281,7 +281,7 @@ lean_library(
         "//devinfra/js/debundle/estree:class_self",
         "//devinfra/js/debundle/estree:map",
         "//devinfra/js/debundle/estree:node",
-        "//devinfra/js/debundle/estree:pattern_bindings",
+        "//devinfra/js/debundle/native_js:resolve",
         "//devinfra/js/debundle/split_plan:emit",
     ],
 )
@@ -927,6 +927,7 @@ executable_test(
         ":graph_rename",
         ":graph_transition",
         "//devinfra/js/debundle/corejs:modules_constructed_output",
+        "//devinfra/js/debundle/estree:map",
         "//devinfra/js/debundle/estree:output_check",
         "//devinfra/js/debundle/estree:print",
         "//devinfra/js/debundle/native_js:input",

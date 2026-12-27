@@ -2170,6 +2170,17 @@ lean_library(
 )
 
 lean_library(
+    name = "lowering_locals",
+    srcs = ["Lowering/Locals.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":lowering_estree_name",
+        "//devinfra/js/debundle/estree:class_self",
+    ],
+)
+
+lean_library(
     name = "lowering_from_estree",
     srcs = ["Lowering/FromESTree.lean"],
     import_prefix = "CoreJS",
@@ -2177,6 +2188,7 @@ lean_library(
     deps = [
         ":host_contract_profile",
         ":lowering_estree_name",
+        ":lowering_locals",
         ":modules_module_input",
         ":opaque_context",
         ":opaque_structural_refusal",

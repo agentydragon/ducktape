@@ -81,6 +81,7 @@ test("a use-site match keeps the decorator helper with its selected class layout
 for (const [entry, result] of [
   ["safe.mjs", "undefined"],
   ["parameter.mjs", "B"],
+  ["siblings.mjs", "AB"],
 ]) {
   test(`the shadowing local in ${entry} permits the outer rename`, async () => {
     const {
@@ -104,16 +105,18 @@ for (const [entry, result] of [
   });
 }
 
-test("a reference to the outer binding would be captured by the parameter", async () => {
-  const { entry, verdict } = runSpec("emission_rename_capture", {
-    entry: "capture.mjs",
-    config: "safe.yaml",
-    flags: ["--renames=on"],
-    expected: 1,
+for (const entry of ["capture.mjs", "nested.mjs"]) {
+  test(`a reference to the outer binding in ${entry} would be captured by the parameter`, async () => {
+    const { entry: original, verdict } = runSpec("emission_rename_capture", {
+      entry,
+      config: "safe.yaml",
+      flags: ["--renames=on"],
+      expected: 1,
+    });
+    assert.equal((await import(original)).read("B"), "AB");
+    assert.match(verdict.reason, /`taken_name` already names/);
   });
-  assert.equal((await import(entry)).read("B"), "AB");
-  assert.match(verdict.reason, /`taken_name` already names/);
-});
+}
 
 test("a rename cannot capture a sibling binding", async () => {
   const { entry, verdict } = runSpec("emission_rename_capture", {

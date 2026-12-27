@@ -17,17 +17,24 @@ Paths are relative to `devinfra/js/debundle/`.
 
 - Inline exports (`export const a`): print `const b = …; export { b as a }`. That needs an export-list unit without a source ordinal.
 - Shorthand properties and patterns: print `{ a: b }`.
-- Capture: the checker separates nested spellings by original unit. Check per reference site to distinguish sibling scopes within a unit.
 - Import bindings (`import { a }` → `import { a as b }`).
 
 ## Local and parameter bindings
 
-Local and parameter renames require changes to both evaluation and emission.
-The frontend annotates nested identifiers with a scope binding number
-(`Identifier.binder`).
-`FromESTree.localBinding` lowers them to their source spelling. The Debundle
-identity table and `restoreProgram` cover only module bindings. A local rename
-therefore has no identity-bearing CoreJS environment or output check today.
+The resolver assigns nested identifiers a file-local `Identifier.binder`.
+[Lowering](../corejs/Lowering/Locals.lean) numbers the partition of those
+sites by first occurrence within each original unit. A lexical cell key
+includes the graph-wide source unit, canonical binder number and original
+spelling. Reordering units therefore preserves the key, including for
+deferred closures. Local inferred names and TDZ diagnostics expose the
+spelling, never the internal key. A module class's inner binding uses the
+outer declaration's display for its function name.
+
+The display table and `restoreProgram` still support edits only to module
+bindings. Nested spellings stay fixed. The rename checker asks the resolver
+which lexical bindings surround each affected reference. It also checks
+hoisted declarations against intervening scopes, distinguishing a bare
+`var` from initialization or an iteration write.
 
 The two synthetic runtime witnesses in
 [`fixtures/binding_rename_witnesses/`](../cli/fixtures/binding_rename_witnesses/)
@@ -50,11 +57,9 @@ show concrete failures a new operation must prevent:
 
 Before adding a local rename operation, land these proof and emitter contracts:
 
-1. Give each source binding a stable identity derived from the authenticated
-   module and unit plus its scope binding number. Carry that identity through
-   lowering, lexical frames, closure capture, inferred function/class names,
-   and TDZ errors. The evaluator must distinguish identity from display
-   spelling; changing only a source edit is not a proof.
+1. Extend the presentation to nested identities. Local keys currently carry
+   their original spelling; a local edit would need to restore it from the
+   checked output and consult the presentation for observable names and errors.
 2. Emit edits from resolved declaration/reference sites, including parameters,
    destructuring, block and catch bindings, and class self-bindings. Reparse
    the output and verify every reference resolves to its original binding
@@ -75,7 +80,7 @@ Before adding a local rename operation, land these proof and emitter contracts:
    not escape or expose source, contain no direct eval or opaque step, infer
    no changed name, and cannot read an uninitialized binding. A parameter
    with a simple identifier pattern is a plausible starting shape. The
-   current direct-eval gate, string-keyed local environment, and source
+   current direct-eval gate, fixed local spellings, and source
    model need the same proof before admitting this subset.
 
 Gate the first operation on checkable facts for each premise and a Lean

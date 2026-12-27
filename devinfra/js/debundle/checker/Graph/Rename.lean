@@ -5,7 +5,7 @@ public import CoreJS.Modules.ModuleInput
 public import ESTree.ClassSelf
 public import ESTree.Map
 public import ESTree.Node
-public import ESTree.PatternBindings
+public import NativeJS.Resolve
 public import SplitPlan.Emit
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -96,16 +96,20 @@ theorem Renames.restore_reuse (x y tmp : String) (distinct : x ≠ y)
   simp [distinct, Renames.set, Renames.display, Renames.restore,
     beq_eq_false_iff_ne.mpr freshY, beq_eq_false_iff_ne.mpr (Ne.symm freshX)]
 
+structure RenameSites where
+  /-- Each reference, and each var declaration in an intervening lexical scope. -/
+  occurrences : Std.HashMap String (List NativeJS.RenameSite) := {}
+  /-- A module `var` whose declaration also writes a simple catch parameter. -/
+  catchWrites : Std.HashSet String := {}
+  failure : Option String := none
+
 /-- What a rename needs to know about the original module's syntax. -/
 structure RenameFacts where
   /-- Module and import identities and globals, reserved across all split files. -/
   resolved : Std.HashSet String := {}
-  /-- Units with capture-sensitive occurrences, including class self references.
-  The outer name of a top-level function declaration is outside its own
-  parameters and body. References there still count. -/
-  occurrences : Std.HashMap String (List Nat) := {}
-  /-- Nested spellings are local to one original top-level unit. -/
-  nested : Std.HashMap String (Std.HashSet Nat) := {}
+  /-- Readback uses declaration facts even without renames. Resolve capture
+  sites once, only if a rename is actually requested. -/
+  sites : Thunk RenameSites := Thunk.mk fun _ => {}
   /-- The units that declare each module-scope binding (not an import). -/
   declaring : Std.HashMap String (List Nat) := {}
   /-- Bindings whose spelling becomes a function's or class's `name` at module level, outside any function or
@@ -114,8 +118,6 @@ structure RenameFacts where
   /-- Module-scope bindings that code inside a function or class body assigns an anonymous function or class to.
   That body may be opaque, and opaque code names the function itself. -/
   namedInBody : Std.HashSet String := {}
-  /-- A module `var` whose declaration also writes a simple catch parameter. -/
-  catchWrites : Std.HashSet String := {}
   /-- Spellings that are also a property key in a shorthand property or pattern. -/
   shorthand : Std.HashSet String := {}
   /-- Spellings under syntax the model and printer do not represent. -/
@@ -163,15 +165,24 @@ theorem RenameFacts.omitted_shorthand_preserved {facts : RenameFacts} {self : Op
     simp [SplitPlan.Emit.displayIdentifier, distinct localId.1.1, notSelf]
   · simp at omitted
 
-/-- A nested scope never spans two module items. Within one item, err
-on the side of refusal even for sibling scopes. Track the original identity
-so moving an item or changing an intermediate display cannot hide a use. -/
-def RenameFacts.capture (facts : RenameFacts) (x shown : String) : Bool :=
-  let sites := facts.nested.getD shown {}
-  (facts.occurrences.getD x []).any sites.contains
+/-- Test the proposed spelling only in environments where the binding is used.
+The original identity remains the key after intermediate display changes. -/
+def RenameSites.capture (facts : RenameSites) (x shown : String) : Bool :=
+  (facts.occurrences.getD x []).any (·.captures shown)
+
+def RenameSites.recordSite (facts : RenameSites) (site : NativeJS.RenameSite) : RenameSites :=
+  { facts with
+    occurrences := facts.occurrences.insert site.name (site :: facts.occurrences.getD site.name [])
+    catchWrites := if site.writesCatch then facts.catchWrites.insert site.name else facts.catchWrites }
+
+/-- A use makes the destination unavailable exactly when its own lexical environment
+would capture the reference or some previous site already ruled it out. -/
+theorem scan_module_use (facts : RenameSites) (site : NativeJS.RenameSite) (dest : String) :
+    (facts.recordSite site).capture site.name dest = (site.captures dest || facts.capture site.name dest) := by
+  simp [RenameSites.recordSite, RenameSites.capture]
 
 def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
-    (facts : RenameFacts) (node : Node) (outerFunction : Option String := none) : RenameFacts :=
+    (facts : RenameFacts) (node : Node) : RenameFacts :=
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
   let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
@@ -187,16 +198,8 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
       let facts :=
         match id.binding with
         | none => facts
-        | some .nested =>
-          { facts with nested := facts.nested.insert id.name ((facts.nested.getD id.name {}).insert unit) }
+        | some .nested => facts
         | some _ => { facts with resolved := facts.resolved.insert id.name }
-      let facts :=
-        if (id.binding == some .module && !(id.declares && outerFunction == some id.name)) ||
-            ClassSelf.references self id then
-          let seen := facts.occurrences.getD id.name []
-          if seen.head? == some unit then facts
-          else { facts with occurrences := facts.occurrences.insert id.name (unit :: seen) }
-        else facts
       if id.declares then
         { facts with
           declaring := facts.declaring.insert id.name (unit :: (facts.declaring.getD id.name []))
@@ -241,53 +244,18 @@ theorem scan_default_arrow (self : Option ClassSelf.Binding) (unit : Nat) (expor
   · intro facts
     simp [scanNode, anonymousDefinition, resolved, show (Resolution.module == Resolution.module) = true from rfl]
 
-/-- Even in the declaring function's own unit, a module use in a
-parameter default or closure must still participate in capture checking. -/
-theorem scan_module_use (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
-    (facts : RenameFacts) (id : Identifier) (outer : Option String)
-    (resolved : id.binding = some .module) (use : id.declares = false) :
-    unit ∈ (scanNode self unit exported inBody facts (.identifier id) outer).occurrences.getD id.name [] := by
-  simp [scanNode, resolved, use, show (Resolution.module == Resolution.module) = true from rfl]
-  split
-  · cases h : facts.occurrences.getD id.name [] <;> simp_all
-  · simp
-
-/-- A `var` declares in the variable environment but ResolveBinding for its
-write starts in the lexical environment. ForIn/OfBodyEvaluation writes even
-without an initializer. `declares` excludes locals in functions and static blocks. -/
-def RenameFacts.recordCatchWrites (facts : RenameFacts) (params : List String)
-    (d : VariableDeclaration) (iteration : Bool) : RenameFacts :=
-  if params.isEmpty || d.kind != .var then facts else
-  d.declarations.foldl (init := facts) fun facts v =>
-    if !iteration && v.init.isNone then facts else
-    v.id.bindingIds.foldl (init := facts) fun facts id =>
-      if id.declares && params.contains id.name then
-        { facts with catchWrites := facts.catchWrites.insert id.name }
-      else facts
-
-partial def scan (self : Option ClassSelf.Binding) (outer : Option String) (unit : Nat) (exported inBody : Bool)
-    (catchParams : List String)
+partial def scan (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
     (facts : RenameFacts) (node : Node) : RenameFacts :=
-  let catchParams := match node with
-    | .catchClause { param := some (.identifier id), .. } => id.name :: catchParams
-    | _ => catchParams
-  let facts := match node with
-    | .stmt (.declaration (.variable d)) => facts.recordCatchWrites catchParams d false
-    | .stmt (.forIn (.variable d) ..) | .stmt (.forOf _ (.variable d) ..) =>
-      facts.recordCatchWrites catchParams d true
-    | _ => facts
-  node.children.foldl (scan self outer unit exported (inBody || opensBody node) catchParams)
-    (scanNode self unit exported inBody facts node outer)
+  node.children.foldl (scan self unit exported (inBody || opensBody node))
+    (scanNode self unit exported inBody facts node)
 
 def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
-  nodes.zipIdx.foldl (init := {}) fun facts (node, i) =>
+  let sites := Thunk.mk fun _ => match NativeJS.renameSites nodes with
+    | .error reason => { failure := some reason : RenameSites }
+    | .ok uses => uses.foldl RenameSites.recordSite {}
+  nodes.zipIdx.foldl (init := { sites }) fun facts (node, i) =>
     let exported := node.item matches .exportNamed { declaration := some _, .. }
-    -- Only declaration names resolved in the enclosing module are eligible.
-    -- A named function expression or class can introduce its own scope.
-    let outer := match node.item with
-      | .statement (.declaration (.function_ f)) => f.id.map (·.name)
-      | _ => none
-    scan (ClassSelf.ofItem node.item) outer i exported false [] facts (Node.ofModuleItem node.item)
+    scan (ClassSelf.ofItem node.item) i exported false facts (Node.ofModuleItem node.item)
 
 /-- Once renamed, a binding no longer answers to its original name.
 No other identity may already own that spelling in the incoming table. -/
@@ -349,7 +317,7 @@ A new chain link may take a resolved spelling only after its owner moved
 away. Do not close a cycle through an intermediate name. -/
 def RenameFacts.collision (facts : RenameFacts) (r : Renames) (x dest : String) : Bool :=
   let reserved := facts.resolved.contains dest && (!r.any (·.1 == dest) || r.any (·.1 == x))
-  r.any (·.2 == dest) || (dest != x && (reserved || facts.capture x dest))
+  r.any (·.2 == dest) || (dest != x && (reserved || facts.sites.get.capture x dest))
 
 /-- The identity a rename gives the new spelling `to`, after the checks.
 `holds unit` says whether the named module currently holds the source unit.
@@ -381,7 +349,9 @@ def _root_.Debundle.Request.RenameOperation.check (op : RenameOperation) (facts 
     refuse .shorthandProperty s!"`{op.binding}` appears in a shorthand property, whose key would change"
   if facts.unknown.contains x || facts.unknown.contains op.to then
     refuse .unknownSyntax s!"`{op.binding}` or `{op.to}` appears in syntax the printer cannot rename"
-  if facts.catchWrites.contains x then
+  if let some why := facts.sites.get.failure then
+    refuse .unknownSyntax s!"cannot resolve rename sites for `{op.module}`: {why}"
+  if facts.sites.get.catchWrites.contains x then
     refuse .catchWrite s!"renaming `{op.binding}` would redirect a `var` write from a catch parameter to the module binding"
   if facts.collision renames x op.to then
     refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
@@ -392,7 +362,7 @@ original owner has moved away. It avoids nested names at every use and
 has a unique owner. -/
 def Renames.Separated (r : Renames) (facts : RenameFacts) : Prop :=
   (∀ p ∈ r, (facts.resolved.contains p.2 → ∃ q ∈ r, q.1 = p.2) ∧
-    facts.capture p.1 p.2 = false) ∧
+    facts.sites.get.capture p.1 p.2 = false) ∧
   ∀ p ∈ r, ∀ q ∈ r, p.2 = q.2 → p.1 = q.1
 
 theorem Renames.separated_empty (facts : RenameFacts) : Separated [] facts := by
@@ -433,32 +403,32 @@ theorem Renames.Separated.restore_display {r : Renames} {facts : RenameFacts}
       have same := separated.2 p (List.mem_of_find?_eq_some found) _ owner matchName
       simpa [found] using same
 
-/-- Even after a sequence of display changes, every unit with a capture-sensitive
-occurrence of a respelled identity is clear of nested bindings of its final spelling. -/
+/-- Even after a sequence of display changes, no lexical environment at a
+recorded site captures the final spelling. -/
 theorem Renames.Separated.no_capture {r : Renames} {facts : RenameFacts} (safe : r.Separated facts)
-    {x : String} {unit : Nat} (changed : r.display x ≠ x) (site : unit ∈ facts.occurrences.getD x []) :
-    (facts.nested.getD (r.display x) {}).contains unit = false := by
+    {x : String} {use : NativeJS.RenameSite} (changed : r.display x ≠ x)
+    (site : use ∈ facts.sites.get.occurrences.getD x []) : use.captures (r.display x) = false := by
   unfold Renames.display at *
   cases h : r.lookup x with
   | none => simp [h] at changed
   | some shown =>
     have clear := (safe.1 _ (lookup_mem h)).2
-    simp [RenameFacts.capture] at clear
-    simpa using clear unit site
+    simp [RenameSites.capture] at clear
+    simpa using clear use site
 
 theorem _root_.Debundle.Request.RenameOperation.check_separated {op : RenameOperation} {facts : RenameFacts}
     {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
     (before : r.Separated facts) (accepted : op.check facts r holds opaqueCode = .ok x) :
     (r.set x op.to).Separated facts := by
   have fresh : (∀ p ∈ r, p.2 ≠ op.to) ∧ (op.to = x ∨
-      ((facts.resolved.contains op.to → ∃ q ∈ r, q.1 = op.to) ∧ facts.capture x op.to = false)) := by
+      ((facts.resolved.contains op.to → ∃ q ∈ r, q.1 = op.to) ∧ facts.sites.get.capture x op.to = false)) := by
     cases found : r.identity? op.binding with
     | none => simp only [RenameOperation.check, found] at accepted; contradiction
     | some original =>
       have refusal (reason : RenameRefusal) :
           (throw reason : Except RenameRefusal Unit) = .error reason := rfl
       simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
-      have passed : facts.collision r x op.to = false := by grind
+      have passed : facts.collision r x op.to = false := by grind (splits := 12)
       simp [RenameFacts.collision] at passed
       grind
   unfold Renames.Separated at *
@@ -482,7 +452,7 @@ theorem _root_.Debundle.Request.RenameOperation.check_preserves_body_name {op : 
       have refusal (reason : RenameRefusal) :
           (throw reason : Except RenameRefusal Unit) = .error reason := rfl
       simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
-      grind
+      grind (splits := 12)
   · rfl
 
 /-- At a body assignment `task = () => ...`, the resolved module target
@@ -513,7 +483,7 @@ theorem _root_.Debundle.Request.RenameOperation.emits_target {op : RenameOperati
     have refusal (reason : RenameRefusal) :
         (throw reason : Except RenameRefusal Unit) = .error reason := rfl
     simp only [RenameOperation.check, selected, refusal, bind, Except.bind, pure, Except.pure] at accepted
-    grind
+    grind (splits := 12)
   simp [SplitPlan.Emit.displayIdentifier, resolved, Renames.display_set, same,
     show (Resolution.module == Resolution.module) = true from rfl]
 

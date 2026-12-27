@@ -200,7 +200,7 @@ private def enterExpr? (n : Nat) (env : Env) (e : Expr) (s : Probe) :
     return (← (← alloc? (regexpObject data)).then_ (g := fun w a => (give (.val (.obj a)) : M w Next))
       fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
   | cls name self ctor members => exact do
-    return (← (← selfScope? env self name.spelling).bind (g := fun w env => (do
+    return (← (← selfScope? env self name.cell).bind (g := fun w env => (do
         let (proto, c, closed) ← Machine.baseClassStart env name ctor members
         pure (.members env proto c members, [.baseClassMembers env name self ctor members c closed]) : M w Next))
       fun env => do
@@ -208,7 +208,7 @@ private def enterExpr? (n : Nat) (env : Env) (e : Expr) (s : Probe) :
           (pure (.members env proto c members, [.baseClassMembers env name self ctor members c closed]) : M w Next))
           fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
   | derived name self parent members ctor => exact do
-    return (← (← selfScope? env self name.spelling).then_
+    return (← (← selfScope? env self name.cell).then_
       (g := fun w env => (pure (.expr env parent, [.derivedParent env name self members ctor]) : M w Next))
       fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
   | _ => independent
