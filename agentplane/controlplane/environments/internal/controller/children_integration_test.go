@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -356,7 +357,9 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		return objects.Get(ctx, launchKey, &launch) == nil && slices.Equal(launch.BinaryData[LaunchFile], wantLaunch) && launch.Data["unrelated"] == "keep"
 	})
 	version := launch.ResourceVersion
-	if blocked, err := r.Kube.ensureLaunch(ctx, environment); blocked != nil || err != nil {
+	id := pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
+	issued := requester.Issued{ID: id, URI: "spiffe://agentplane/" + ns + "/" + key.Name + "/" + id}
+	if blocked, err := r.Kube.ensureLaunch(ctx, environment, issued); blocked != nil || err != nil {
 		t.Fatalf("unchanged launch apply: %v, %v", blocked, err)
 	}
 	if err := objects.Get(ctx, launchKey, &launch); err != nil || launch.ResourceVersion != version {
