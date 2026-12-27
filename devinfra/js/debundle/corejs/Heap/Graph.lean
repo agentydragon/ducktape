@@ -30,6 +30,7 @@ def Ref.nodes : Ref → List HeapNode
 
 def IteratorCursor.nodes : IteratorCursor → List HeapNode
   | .array source _ => [.obj source]
+  | .string _ => []
   | .object receiver next => .obj receiver :: next.nodes
 
 /-- What a paused activation's frame references. -/

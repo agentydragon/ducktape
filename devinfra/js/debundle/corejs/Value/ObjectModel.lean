@@ -170,6 +170,7 @@ inductive Ref where
 /-- A position in a synchronous iteration. -/
 inductive IteratorCursor where
   | array (source : Addr) (index : Nat)
+  | string (remaining : List JSString)
   | object (receiver : Addr) (next : Val)
 
 namespace Machine

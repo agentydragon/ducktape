@@ -42,6 +42,10 @@ private def captures (body : List Stmt) (kind : DeclKind) (first second outer : 
   expectResult (start ++ [.throw (.var "i")]) outer
 
 private def checkForOf : IO Unit := do
+  expectResult [.decl .let_ "n" (.num 0),
+    .forOf .const (.name "x") (.str "𝄞x")
+      (.expr (.assign (.var "n") (.binary .add (.var "n") (.num 1)))),
+    .throw (.var "n")] 2
   let loop := Stmt.forOf .const (.name "x") (.arr [.num 0, .num 1]) (.expr
     (.assign (.member (.var "readers") (.var "x"))
       (.func (.mk (.fixed "") .normal false [] [.ret (.var "x")]))))
