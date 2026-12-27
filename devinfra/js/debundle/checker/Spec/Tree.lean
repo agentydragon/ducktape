@@ -34,19 +34,20 @@ structure Tree extends TreeData where
 
 /-- Explicit roots must be normalized, non-overlapping relative directories. An
 empty root is the parser's representation of an omitted root map. -/
-def validateRoots (roots : Array (String × String)) : Except String Unit := do
-  for (root, chunk) in roots do
-    if chunk.isEmpty then throw "module root names an empty chunk"
-    if root.isEmpty then
+def validateRoots (roots : Array ModuleRoot) : Except String Unit := do
+  for root in roots do
+    if root.chunkId.isEmpty then throw "module root names an empty chunk"
+    if root.rootPath.isEmpty then
       unless roots.size == 1 do throw "empty module root overlaps another root"
     else
-      let parts := root.splitOn "/"
+      let parts := root.rootPath.splitOn "/"
       if parts.any (fun part => part.isEmpty || part == "." || part == "..") then
-        throw s!"module root is not a normalized relative path: {root}"
-  for (root, _) in roots do
-    for (other, _) in roots do
-      if root != other && (root.isEmpty || other.startsWith (root ++ "/")) then
-        throw s!"overlapping module roots: {root}, {other}"
+        throw s!"module root is not a normalized relative path: {root.rootPath}"
+  for root in roots do
+    for other in roots do
+      if root.rootPath != other.rootPath &&
+          (root.rootPath.isEmpty || other.rootPath.startsWith (root.rootPath ++ "/")) then
+        throw s!"overlapping module roots: {root.rootPath}, {other.rootPath}"
 
 private partial def yamlFiles (chunk : String) (dir : System.FilePath) (parentPath : String) : IO (Array (String × System.FilePath)) := do
   let mut files := #[]
@@ -84,16 +85,16 @@ private def moduleFiles (config : AuthoringConfig) (modulesRoot : System.FilePat
       let name := (file.drop base.length).toString
       unless file.startsWith base && !(name.splitOn "/").any (fun p => p.isEmpty || p == "." || p == "..") do
         throw (IO.userError s!"{file}: selector outside modules root {modulesRoot}")
-      let some (root, chunk) := config.moduleRoots.find? (fun (root, _) =>
-        root.isEmpty || name.startsWith (root ++ "/"))
+      let some root := config.moduleRoots.find? (fun root =>
+        root.rootPath.isEmpty || name.startsWith (root.rootPath ++ "/"))
         | throw (IO.userError s!"{file}: selector outside configured module_roots")
-      let relative := if root.isEmpty then name else (name.drop (root.length + 1)).toString
-      return { chunk, relative, file }
+      let relative := if root.rootPath.isEmpty then name else (name.drop (root.rootPath.length + 1)).toString
+      return { chunk := root.chunkId, relative, file }
   let mut files := #[]
-  for (root, chunk) in config.moduleRoots do
-    let directory := if root.isEmpty then modulesRoot else modulesRoot / root
-    for (relative, file) in ← yamlFiles chunk directory "" do
-      files := files.push { chunk, relative, file }
+  for root in config.moduleRoots do
+    let directory := if root.rootPath.isEmpty then modulesRoot else modulesRoot / root.rootPath
+    for (relative, file) in ← yamlFiles root.chunkId directory "" do
+      files := files.push { chunk := root.chunkId, relative, file }
   return files
 
 /-- Retain the equation from the actual parse, without running the parser twice. -/

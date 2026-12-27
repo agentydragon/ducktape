@@ -13,7 +13,7 @@ private def moves : List MoveOperation :=
   [⟨entry, "a.mjs", [0], []⟩, ⟨entry, "b.mjs", [1], []⟩]
 
 private def layout (imports : List String) : Layout :=
-  { moves, imports := [(entry, imports)] }
+  { moves, imports := [{ module := entry, requests := imports }] }
 
 /-- The source's side-effect import remains required, while a moved module
 without name dependencies is imported only when the layout declares it. -/
@@ -27,13 +27,13 @@ private def authoredEffects : IO Unit := do
   let state ← IO.ofExcept (LinkedGraph.init [] entry input)
   let moved : MoveOperation := ⟨entry, "worker.mjs", [1], []⟩
   let missing ← match LinkedGraph.applyLayout state
-      { moves := [moved], imports := [(entry, [])] } [] with
+      { moves := [moved], imports := [{ module := entry, requests := [] }] } [] with
     | .ok _ => throw (IO.userError "accepted omission of an original side-effect import")
     | .error why => pure why
   unless missing.reason.contains "missing side.mjs (a side-effect import of the original module)" do
     throw (IO.userError missing.reason)
   let accepted ← IO.ofExcept ((LinkedGraph.applyLayout state
-      { moves := [moved], imports := [(entry, ["side.mjs", "worker.mjs"])] } []).mapError (·.reason))
+      { moves := [moved], imports := [{ module := entry, requests := ["side.mjs", "worker.mjs"] }] } []).mapError (·.reason))
   let some root := accepted.layout.installed.find entry | throw (IO.userError "missing entry")
   unless root.imports.map (·.source) == ["side.mjs", "worker.mjs"] &&
       root.imports.all (·.names.isEmpty) &&
@@ -67,7 +67,8 @@ public def main : IO Unit := do
         throw (IO.userError s!"unexpected refusal: {why.reason}")
     | _, _ => throw (IO.userError "wrong motion verdict")
   let .error duplicate := LinkedGraph.applyLayout state
-      { moves, imports := [(entry, ["a.mjs", "b.mjs"]), (entry, [])] } []
+      { moves, imports := [
+        { module := entry, requests := ["a.mjs", "b.mjs"] }, { module := entry, requests := [] }] } []
     | throw (IO.userError "accepted two rows for the entry")
   unless duplicate.reason == "entry.mjs: duplicate imports row" do throw (IO.userError duplicate.reason)
   let .error absent := LinkedGraph.applyLayout state { moves, imports := [] } []

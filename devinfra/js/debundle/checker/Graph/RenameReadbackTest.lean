@@ -23,7 +23,8 @@ private def check : Except String Unit := do
   let input ← ({} : GraphInput).push file
   let initial ← LinkedGraph.init [] file.name input
   let moved ← (LinkedGraph.applyLayout initial
-    { moves := [⟨file.name, "cells.mjs", [0, 1], []⟩], imports := [(file.name, ["cells.mjs"])] } []).mapError (·.reason)
+    { moves := [⟨file.name, "cells.mjs", [0, 1], []⟩],
+      imports := [{ module := file.name, requests := ["cells.mjs"] }] } []).mapError (·.reason)
   let requests : List RenameOperation :=
     [⟨"cells.mjs", "left", "temp"⟩, ⟨"cells.mjs", "temp", "current"⟩, ⟨"cells.mjs", "right", "other"⟩]
   let state ← requests.foldlM (fun s op => (s.rename (RenameFacts.ofNodes ·.nodes) op).mapError (·.reason)) moved

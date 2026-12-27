@@ -17,7 +17,8 @@ private def add (input : GraphInput) (name text : String) : Except String GraphI
   input.push (← GraphModule.fromAST name parsed.program)
 
 private def move (graph : LinkedGraph) (request : MoveOperation) : IO GraphState :=
-  IO.ofExcept ((LinkedGraph.applyLayout graph { moves := [request], imports := [(request.source, [request.target])] } []).mapError (·.reason))
+  IO.ofExcept ((LinkedGraph.applyLayout graph
+    { moves := [request], imports := [{ module := request.source, requests := [request.target] }] } []).mapError (·.reason))
 
 private def entry := "entry.mjs"
 private def valuesFile := "values.mjs"
@@ -33,7 +34,8 @@ private def interleaved : IO Unit := do
   let first : MoveOperation := ⟨lib, valuesFile, [0], []⟩
   let second : MoveOperation := ⟨lib, "last.mjs", [2], []⟩
   let final ← IO.ofExcept ((LinkedGraph.applyLayout graph
-    { moves := [first, second], imports := [(entry, [lib]), (lib, [valuesFile, "last.mjs"])] } []).mapError (·.reason))
+    { moves := [first, second], imports := [
+      { module := entry, requests := [lib] }, { module := lib, requests := [valuesFile, "last.mjs"] }] } []).mapError (·.reason))
   let verify := check graph.before [2, 4]
   let _ ← IO.ofExcept (verify [first, second] final.checked.program)
   for bad in [{ second with units := [0] }, { second with source := valuesFile }] do
@@ -50,10 +52,11 @@ private def wrongOwner : IO Unit := do
     let intended : MoveOperation := ⟨entry, valuesFile, [0], []⟩
     let other := { intended with units := [0, 1] }
     let .error _ := LinkedGraph.applyLayout graph
-        { moves := [other, intended], imports := [(entry, [valuesFile])] } [] |
+        { moves := [other, intended], imports := [{ module := entry, requests := [valuesFile] }] } [] |
       throw (IO.userError "accepted two moves to the same target")
     let requested ← move graph intended
-    match accepted : LinkedGraph.applyLayout graph { moves := [other], imports := [(entry, [valuesFile])] } [] with
+    match accepted : LinkedGraph.applyLayout graph
+        { moves := [other], imports := [{ module := entry, requests := [valuesFile] }] } [] with
     | .error why => throw (IO.userError why.reason)
     | .ok substituted =>
       let verify := check graph.before [3]

@@ -30,8 +30,9 @@ public def main : IO Unit := do
   check (tree.modules.map (fun m => (m.chunk, m.path, m.canonicalPath)) == #[
     ("main", "nested/a", "nested/a"), ("other", "MiXeD/Name", "mixed/name"), ("other", "b", "b")])
     "module roots, authored/canonical paths, or logical ordering differ"
-  check (failed (validateRoots #[("a", "main"), ("a/b", "other")])) "overlapping roots accepted"
-  check (failed (validateRoots #[("../outside", "main")])) "parent path accepted"
+  check (failed (validateRoots #[{ rootPath := "a", chunkId := "main" },
+    { rootPath := "a/b", chunkId := "other" }])) "overlapping roots accepted"
+  check (failed (validateRoots #[{ rootPath := "../outside", chunkId := "main" }])) "parent path accepted"
   IO.FS.writeFile (root / "config.yaml")
     "main_chunk_id: main\ninputs: {root: src, js_list_path: list}\nchunks: {main: {module_roots: [left, right]}}\n"
   IO.FS.createDirAll (root / "modules" / "right" / "nested")

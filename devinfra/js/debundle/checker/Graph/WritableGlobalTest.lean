@@ -33,7 +33,7 @@ public def main (args : List String) : IO Unit := do
   let move (id : Nat) : MoveOperation :=
     { source := "entry.mjs", target := "main/saved.mjs", units := [id], importOrder := [] }
   let moved ← IO.ofExcept ((LinkedGraph.applyLayout state
-    { moves := [move 0], imports := [("entry.mjs", ["main/saved.mjs"])] } []).mapError (·.reason))
+    { moves := [move 0], imports := [{ module := "entry.mjs", requests := ["main/saved.mjs"] }] } []).mapError (·.reason))
   unless (moved.checked.program.find "main/saved.mjs").map (fun m => m.body.map Prod.fst) == some [0] do
     throw (IO.userError "the saved constructor did not move")
   let files ← readOutput out
@@ -50,7 +50,8 @@ public def main (args : List String) : IO Unit := do
     let link ← IO.ofExcept (checkLink program)
     let run := ReferenceRun.of link []
     discard <| IO.ofExcept run.certificate
-  let .error refusal := LinkedGraph.applyLayout state { moves := [move 4], imports := [("entry.mjs", ["main/saved.mjs"])] } []
+  let .error refusal := LinkedGraph.applyLayout state
+      { moves := [move 4], imports := [{ module := "entry.mjs", requests := ["main/saved.mjs"] }] } []
     | throw (IO.userError "accepted a fresh lookup ahead of the callback")
   let some failure := refusal.scheduleFailure | throw (IO.userError refusal.reason)
   unless failure.units.any (·.id == 4) do
