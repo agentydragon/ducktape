@@ -1,5 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { acorn } from "../frontend/parser.mjs";
+import * as acorn from "acorn";
 
 // Acorn owns the Unicode version; keep ECMAScript's ZWNJ/ZWJ handling in Lean.
 function ranges(predicate) {
@@ -44,25 +43,6 @@ function aliases(pattern) {
   return [...new Set(match[1].split("|"))];
 }
 
-function syncTables(file, tables, render, mode) {
-  const original = readFileSync(file, "utf8");
-  let generated = original;
-  for (const [name, values] of Object.entries(tables)) {
-    const declaration = new RegExp(`^(?:private )?def ${name} : [^\n]+ := #?\\[\n[\\s\\S]*?^\\]`, "m");
-    if (!declaration.test(generated)) throw new Error(`cannot find ${name} in ${file}`);
-    generated = generated.replace(declaration, () => render(name, values));
-  }
-  if (mode === "--write") writeFileSync(file, generated);
-  else if (original !== generated) throw new Error(`${file} Unicode tables differ from pinned Acorn; regenerate them`);
-}
-
-const [mode, unicodeFile, regexpFile] = process.env.UNICODE_FILE
-  ? ["--check", process.env.UNICODE_FILE, process.env.REGEXP_FILE]
-  : process.argv.slice(2);
-if (!["--check", "--write"].includes(mode) || !unicodeFile || !regexpFile) {
-  throw new Error("usage: unicode_tables.mjs (--check|--write) path/to/Unicode.lean path/to/RegExp.lean");
-}
-
 const isStart = (cp) => acorn.isIdentifierStart(cp, true);
 const startRanges = ranges(isStart);
 const extraContinueRanges = ranges(
@@ -81,5 +61,25 @@ const regexTables = {
   stringProperties: aliases(binaryOfStrings),
 };
 
-syncTables(unicodeFile, { startRanges, extraContinueRanges }, renderRanges, mode);
-syncTables(regexpFile, regexTables, renderAliases, mode);
+process.stdout.write(`module
+
+@[expose] public section
+
+namespace NativeJS.Unicode
+
+${renderRanges("startRanges", startRanges)}
+
+${renderRanges("extraContinueRanges", extraContinueRanges)}
+
+end NativeJS.Unicode
+
+namespace NativeJS.RegExp
+
+${Object.entries(regexTables)
+  .map(([name, values]) => renderAliases(name, values))
+  .join("\n\n")}
+
+end NativeJS.RegExp
+
+end
+`);
