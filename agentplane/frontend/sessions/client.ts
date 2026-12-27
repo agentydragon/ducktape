@@ -352,7 +352,7 @@ export async function findThread(threadId: string, signal?: AbortSignal): Promis
       required((await historyServiceClient.getSessionSummary({ sessionId: threadId }, { signal })).summary, "summary")
     ),
   ]);
-  if (!metadata || !summary || !summary.environmentName) return null;
+  if (!metadata || !summary || (!summary.environmentUid && !summary.environmentName)) return null;
   validateThread(metadata, summary);
   return { metadata: { ...metadata, archived: false }, summary };
 }

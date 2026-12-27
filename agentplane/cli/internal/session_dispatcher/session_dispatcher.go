@@ -60,12 +60,12 @@ func (a *commands) createSessionCommand() *cobra.Command {
 	var environment, environmentUID, identity, identityUID, specSource, additionalInstructions, setupScript string
 	var setupScriptSet bool
 	command := &cobra.Command{
-		Use:   "create SESSION_ID --sandbox NAME --spec JSON|@FILE|- [--sandbox-uid UID] --identity-uid UID [--identity NAME] [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
+		Use:   "create SESSION_ID [--sandbox NAME] --spec JSON|@FILE|- [--sandbox-uid UID] --identity-uid UID [--identity NAME] [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
 		Short: "Create a Session in an existing Sandbox",
 		Long: `Calls SessionDispatcherService.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
 --spec is a SessionSpec in ProtoJSON and chooses the placement kind. The CLI fills in missing
 placement values from EnvironmentService. An existing placement UID or
---sandbox-uid pins the Sandbox. Always pass --identity-uid UID, even for your own Identity.
+--sandbox-uid pins the Sandbox. Omit --sandbox when using a UID. Always pass --identity-uid UID, even for your own Identity.
 The Dispatcher checks both UIDs under the current caller's authority.
 --additional-instructions appends standing context to spec.instructions, separated by a blank line.
 Send model input separately with submit-input. A setup script may execute during materialization.
@@ -111,6 +111,9 @@ The command prints the Session resource and materialization status reported by D
 			}
 			if uid == "" {
 				uid = environmentUID
+			}
+			if environment != "" && uid != "" {
+				return invocation.UsageFailure("omit --sandbox when specifying a Sandbox UID")
 			}
 			if environment == "" && uid == "" {
 				return invocation.UsageFailure("sandbox UID or name is required")

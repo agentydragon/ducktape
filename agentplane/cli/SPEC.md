@@ -97,7 +97,7 @@ command ID.
 acting Identity. Include a placement kind in the spec, such as
 `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`. Supply the rest of the spec for
 the selected harness and model. An existing UID in the spec or `--sandbox-uid` pins the exact
-Sandbox. `--identity-uid UID` pins the Identity. Names are optional checks when you supply the UIDs. If you provide both exact UIDs, the CLI only calls the Dispatcher. The Dispatcher checks
+Sandbox. `--identity-uid UID` pins the Identity. Omit `--sandbox` when supplying a Sandbox UID. If you provide both exact UIDs, the CLI only calls the Dispatcher. The Dispatcher checks
 placement and Identity under current caller authority. The CLI shows the UIDs it resolved. If you
 retry a create after reconciling an uncertain reply, reuse the original UIDs and Session ID.
 Send model input separately. For Session reads and turn waits, use

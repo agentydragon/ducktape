@@ -117,7 +117,7 @@ func TestCreateSessionSendsTheNamedIdentity(t *testing.T) {
 	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, fixture)}
 	spec := `{"placement":{"environmentHosted":{"environmentUid":"test-sandbox-uid"}}}`
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-		"--sandbox", "test-sandbox", "--sandbox-uid", "test-sandbox-uid",
+		"--sandbox-uid", "test-sandbox-uid",
 		"--identity", "test-agent", "--identity-uid", "test-identity-uid", "--spec", spec)
 	if code != 0 {
 		t.Fatalf("create: exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -153,7 +153,12 @@ func TestCreateSessionNeverFollowsNameForAPinnedPlacement(t *testing.T) {
 	sessions := &createSessionFixture{createErr: status.Error(codes.NotFound, "environment not found")}
 	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, sessions)}
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-		"--sandbox", "sandbox-one", "--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"old-uid"}}}`)
+		"--sandbox", "different", "--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"old-uid"}}}`)
+	if code != invocation.ExitUsage || !strings.Contains(stderr, "omit --sandbox") {
+		t.Fatalf("mixed selectors: %d %s %s", code, stdout, stderr)
+	}
+	code, stdout, stderr = invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
+		"--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironmentUid":"old-uid"}}}`)
 	if code != invocation.ExitNotFound || stdout != "" {
 		t.Fatalf("create with stale placement: exit %d, stdout %q, stderr %q; want NotFound", code, stdout, stderr)
 	}
