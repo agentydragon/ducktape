@@ -132,8 +132,8 @@ requests namespace cleanup. A later allocation may reclaim an expired capacity L
 only after all of its namespaces are absent; terminating namespaces continue to hold
 capacity. Partial or ambiguous allocation failures are not automatically retried.
 
-These are trusted setup primitives. The application deployment adapter, image delivery,
-storage reclamation proof and credential transport into the Firecracker driver remain
+These are trusted setup primitives. The application deployment adapter, image delivery
+and storage reclamation proof remain
 integration work. Live TTL deletion and the actual VM runtime still need verification
 before the suspended cluster is activated.
 

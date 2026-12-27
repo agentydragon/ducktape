@@ -164,7 +164,7 @@ async def test_threads(view: VisualPage, app: AgentplaneFixture) -> None:
 async def test_threads_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     """A phone opens on the landing page's Sandboxes and Threads, not behind the drawer."""
     await app.mount_app("/")
-    home = view.page.get_by_role("region", name="Sandboxes and threads")
+    home = view.page.get_by_role("region", name="Sandboxes and sessions")
     await expect(home.locator(".agentplane-thread-list-row-detail time").first).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
@@ -202,8 +202,8 @@ async def test_thread_list_waiting(view: VisualPage, app: AgentplaneFixture) -> 
     await app.set_flag(Flag.THREADS_WAITING)
     await app.age_outage(6000)
     await app.mount_app("/")
-    thread_list = view.page.get_by_role("region", name="Sandboxes and threads")
-    await expect(thread_list.get_by_text(re.compile(r"^Waiting for Threads · \d+ s$"))).to_be_visible()
+    thread_list = view.page.get_by_role("region", name="Sandboxes and sessions")
+    await expect(thread_list.get_by_text(re.compile(r"^Waiting for Sessions · \d+ s$"))).to_be_visible()
     await view.capture(target=thread_list)
 
 
@@ -212,8 +212,8 @@ async def test_sandbox_threads_waiting(view: VisualPage, app: AgentplaneFixture)
     await app.set_flag(Flag.THREADS_WAITING)
     await app.age_outage(6000)
     await app.mount_app("/sandboxes/ready-sandbox")
-    panel = view.page.get_by_role("tabpanel", name="Threads")
-    await expect(panel.get_by_text(re.compile(r"^Waiting for Threads · \d+ s$"))).to_be_visible()
+    panel = view.page.get_by_role("tabpanel", name="Sessions")
+    await expect(panel.get_by_text(re.compile(r"^Waiting for Sessions · \d+ s$"))).to_be_visible()
     await view.capture(target=panel)
 
 
@@ -221,7 +221,7 @@ async def test_thread_list_waits_for_sandboxes(view: VisualPage, app: Agentplane
     await app.set_flag(Flag.INVENTORY_WAITING)
     await app.age_outage(6000)
     await app.mount_app("/")
-    thread_list = view.page.get_by_role("region", name="Sandboxes and threads")
+    thread_list = view.page.get_by_role("region", name="Sandboxes and sessions")
     await expect(thread_list.get_by_role("status", name="Waiting for Sandboxes").first).to_be_visible()
     await expect(thread_list.get_by_text("Idle thread", exact=True)).to_be_visible()
     await view.capture(target=thread_list)
@@ -242,7 +242,7 @@ async def test_sandboxes_waiting(view: VisualPage, app: AgentplaneFixture) -> No
 
 
 def _thread_list_rows(page: Page) -> Locator:
-    return page.get_by_role("region", name="Sandboxes and threads").locator(".agentplane-thread-list-row")
+    return page.get_by_role("region", name="Sandboxes and sessions").locator(".agentplane-thread-list-row")
 
 
 def _table_rows(header: str) -> Callable[[Page], Locator]:
@@ -262,7 +262,7 @@ async def _row_heights(rows: Locator) -> list[float]:
 @pytest.mark.parametrize(
     ("viewport", "flag", "route", "waiting_for", "rows"),
     [
-        pytest.param(DESKTOP, Flag.THREADS_WAITING, "/", "Threads", _thread_list_rows, id="thread-list"),
+        pytest.param(DESKTOP, Flag.THREADS_WAITING, "/", "Sessions", _thread_list_rows, id="thread-list"),
         pytest.param(DESKTOP, Flag.INVENTORY_WAITING, "/sandboxes", "Sandboxes", _table_rows("Name"), id="sandboxes"),
         pytest.param(
             MOBILE, Flag.INVENTORY_WAITING, "/sandboxes", "Sandboxes", _table_rows("Name"), id="sandboxes-mobile"
@@ -351,15 +351,15 @@ async def test_create_thread_disabled_tooltip(
             "name => sessionStorage.setItem(`agentplane:pending-create:${name}`, 'unconfirmed-session')", sandbox
         )
     await app.mount_app(f"/sandboxes/{sandbox}")
-    await page.get_by_role("button", name="New thread", exact=True).click()
+    await page.get_by_role("button", name="New session", exact=True).click()
     await expect(page.get_by_role("combobox", name="Model")).not_to_have_value("")
-    button = page.get_by_role("button", name="Create thread", exact=True)
+    button = page.get_by_role("button", name="Create session", exact=True)
     await expect(button).to_be_disabled()
     if pending:
         await expect(
             page.get_by_role("button", name="Forget attempt; Session creation may still complete")
         ).to_be_visible()
-    inline_reason = page.get_by_role("group", name="New thread").get_by_role("status").filter(has_text=reason)
+    inline_reason = page.get_by_role("group", name="New session").get_by_role("status").filter(has_text=reason)
     if page.viewport_size and page.viewport_size["width"] < 768:
         await expect(inline_reason).to_be_visible()
         await button.scroll_into_view_if_needed()
@@ -385,10 +385,10 @@ async def test_create_thread_disabled_tooltip(
 async def test_sandbox_create_thread_suspended(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
     await app.mount_app("/sandboxes/idle-suspended-sandbox")
-    await expect(view.page.get_by_text("Creating a thread will wake the Sandbox.", exact=False)).to_be_visible()
-    await view.page.get_by_role("button", name="New thread", exact=True).click()
+    await expect(view.page.get_by_text("Creating a session will wake the Sandbox.", exact=False)).to_be_visible()
+    await view.page.get_by_role("button", name="New session", exact=True).click()
     await expect(view.page.get_by_role("combobox", name="Model")).not_to_have_value("")
-    await expect(view.page.get_by_role("button", name="Create thread")).to_be_enabled()
+    await expect(view.page.get_by_role("button", name="Create session")).to_be_enabled()
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -522,16 +522,16 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await view.capture(name="sandbox_trace_menu")
     await page.get_by_role("button", name="More Sandbox actions").click()
     await page.get_by_role("button", name=f"More actions for {IDLE_THREAD}").click()
-    await expect(page.get_by_role("menuitem", name="Thread traces Grafana")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Session traces Grafana")).to_be_visible()
     await view.capture(name="thread_trace_menu")
 
-    await page.get_by_role("button", name="New thread", exact=True).click()
+    await page.get_by_role("button", name="New session", exact=True).click()
     await expect(page.get_by_role("combobox", name="Model")).not_to_have_value("")
-    await expect(page.get_by_role("button", name="Create thread")).to_be_enabled()
+    await expect(page.get_by_role("button", name="Create session")).to_be_enabled()
     await view.capture(target=page.locator("#app"), name="new_thread")
     for label, checkpoint in (
         ("Standing instructions", "standing_instructions"),
-        ("Thread setup script", "thread_setup_script"),
+        ("Session setup script", "thread_setup_script"),
     ):
         toggle = page.get_by_role("button", name=label, exact=True)
         await expect(toggle).to_be_visible()
@@ -553,7 +553,7 @@ async def test_route_groups(view: VisualPage, app: AgentplaneFixture, existing: 
         await app.mount_thread(IDLE_THREAD)
     else:
         await app.mount_app("/sandboxes/ready-sandbox")
-        await page.get_by_role("button", name="New thread", exact=True).click()
+        await page.get_by_role("button", name="New session", exact=True).click()
         await page.get_by_role("combobox", name="Harness", exact=True).click()
         await page.get_by_role("option", name="Claude", exact=True).click()
     picker = page.get_by_role("combobox", name="Model", exact=True)
@@ -572,13 +572,13 @@ async def test_central_sampler_launch(view: VisualPage, app: AgentplaneFixture) 
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
     await app.mount_app("/sandboxes/ready-sandbox")
     page = view.page
-    await page.get_by_role("button", name="New thread", exact=True).click()
+    await page.get_by_role("button", name="New session", exact=True).click()
     await page.get_by_role("combobox", name="Harness", exact=True).click()
     await page.get_by_role("option", name="Central sampler").click()
     await expect(page.get_by_role("combobox", name="Model")).not_to_have_value("")
-    await expect(page.get_by_role("button", name="Create thread")).to_be_enabled()
-    await page.get_by_role("button", name="Thread setup script", exact=True).click()
-    script = page.get_by_role("textbox", name="Thread setup script")
+    await expect(page.get_by_role("button", name="Create session")).to_be_enabled()
+    await page.get_by_role("button", name="Session setup script", exact=True).click()
+    script = page.get_by_role("textbox", name="Session setup script")
     await expect(script).to_be_visible()
     await script.fill("printf 'workspace ready\\n' > setup-marker.txt")
     await _focus(page, script)
@@ -1084,7 +1084,7 @@ async def test_session_streaming_interleaved(view: VisualPage, app: AgentplaneFi
     await app.build(Scene.STREAMING_INTERLEAVED)
     await app.mount_thread(RUNNING_THREAD)
     await view.page.wait_for_selector('.ui-streaming-cursor[aria-label="Streaming"]', state="attached")
-    await view.page.wait_for_selector('[aria-label="Thread history"][data-layout-settled="true"]', state="attached")
+    await view.page.wait_for_selector('[aria-label="Session history"][data-layout-settled="true"]', state="attached")
     await view.capture(target=view.page.locator(".agentplane-shell-main-content"))
 
 
@@ -1201,8 +1201,8 @@ async def test_session_catching_up(view: VisualPage, app: AgentplaneFixture) -> 
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[data-thread-catchup="true"]', state="attached")
     await expect(
-        view.page.get_by_role("status", name="Waiting for Thread", exact=True).filter(
-            has_text="Waiting for Thread · 6 s"
+        view.page.get_by_role("status", name="Waiting for Session", exact=True).filter(
+            has_text="Waiting for Session · 6 s"
         )
     ).to_be_visible()
     await view.capture(target=view.page.locator("#app"))

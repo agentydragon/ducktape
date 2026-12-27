@@ -55,7 +55,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
@@ -113,7 +112,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	// Each replica holds a store of its own over the one database.
 	stores, _ := recordstoretesting.Replicas(t, 2)
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: sandboxName},
+		Namespace: servingTestNamespace, Name: sandboxName,
 		Spec: sandboxapi.SandboxSpec{
 			Template: "test-template", Running: true, WakeGeneration: initialGeneration,
 			Identity: &sandboxapi.IdentityRef{Name: identityName, UID: created.UID},
@@ -135,7 +134,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 	read := func() *sandboxapi.Sandbox {
 		t.Helper()
-		current, err := stores[0].Get(t.Context(), client.ObjectKeyFromObject(sandbox))
+		current, err := stores[0].Get(t.Context(), sandbox.Key())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -453,7 +452,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
 	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
-		ObjectMeta: workload.Environment,
+		Namespace: workload.Environment.Namespace, Name: workload.Environment.Name, UID: workload.Environment.UID,
 		Spec: sandboxapi.SandboxSpec{
 			Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
 		},
@@ -691,9 +690,7 @@ func runtimeProxyEnvironmentCaller(method string) string {
 	switch method {
 	case environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:
 		return peertls.AppURI
-	case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName,
-		environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName,
-		environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:
+	case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:
 		return peertls.SandboxControllerURI
 	case environmentruntimepb.EnvironmentRuntime_WatchState_FullMethodName:
 		return ""
@@ -917,7 +914,7 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 func TestSandboxOwnerTakeover(t *testing.T) {
 	ctx := t.Context()
 	rows, db := recordstoretesting.Listening(t)
-	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}}
+	sb := &sandboxapi.Sandbox{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}
 	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, Admission: sandboxapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", ExpectedPeerURI: "spiffe://agentplane/runtime"}
 	sb.Status.QuiesceAttempt = &sandboxapi.QuiesceAttempt{RunnerPodUID: "pod"}
 	recordstoretesting.Record(t, db, sb)
@@ -929,7 +926,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 	}
 	claim("first", true)
 	a := &lifecycleAuthority{records: rows, namespace: sb.Namespace}
-	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.ResourceVersion, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
+	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.Revision, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
 	check := func(want codes.Code) {
 		t.Helper()
 		if _, err := a.Check(ctx, f); status.Code(err) != want {
@@ -945,7 +942,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 	check(codes.FailedPrecondition)
 	claim("second", true)
 	check(codes.FailedPrecondition)
-	f.ResourceVersion = sb.ResourceVersion
+	f.ResourceVersion = sb.Revision
 	check(codes.FailedPrecondition)
 	f.Holder = "second"
 	check(codes.OK)
@@ -955,7 +952,7 @@ func TestSandboxOwnerTakeover(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(codes.OK)
-	changed, stop, err := rows.SubscribeName(client.ObjectKeyFromObject(sb))
+	changed, stop, err := rows.SubscribeName(sb.Key())
 	if err != nil {
 		t.Fatal(err)
 	}

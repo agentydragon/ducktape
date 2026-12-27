@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -55,13 +56,12 @@ type Server struct {
 	observerQueue workqueue.TypedRateLimitingInterface[string]
 }
 
-// New builds a Server reading Sandboxes, Pods and KubeVirt objects through objects, which in production is
-// an informer cache whose health is objectsHealth (Sandboxes come from their rows when those serve reads),
-// environment names through names, and Sandbox execution Identities through identities.
+// New reads Sandbox records from rows, Identities from policy and Pods and KubeVirt
+// objects from the informer cache guarded by objectsHealth.
 func New(
 	config Config,
 	objects client.Reader,
-	names EnvironmentNames,
+	rows *recordstore.Store,
 	objectsHealth *watchhealth.Health,
 	identities auth.IdentityUIDReader,
 ) (*Server, error) {
@@ -75,7 +75,7 @@ func New(
 	if err := validateControlTiming(config.ControlTiming); err != nil {
 		return nil, err
 	}
-	sandboxes, err := newSandboxResolver(config.Namespace, objects, names, objectsHealth, identities)
+	sandboxes, err := newSandboxResolver(config.Namespace, objects, rows, objectsHealth, identities)
 	if err != nil {
 		return nil, err
 	}
@@ -97,10 +97,8 @@ func (g *Server) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	return auth.Methods{
-		environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:       callers,
-		environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:         controllerRule,
-		environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName:  controllerRule,
-		environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName: controllerRule,
+		environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName: callers,
+		environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:   controllerRule,
 	}, nil
 }
 
@@ -129,30 +127,28 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	return auth.Methods{
-		environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName:         controller,
-		environmentruntimepb.GatewayLifecycle_Observe_FullMethodName:         controller,
-		environmentruntimepb.GatewayLifecycle_PrepareSuspend_FullMethodName:  controller,
-		environmentruntimepb.GatewayLifecycle_ResumeAdmission_FullMethodName: controller,
-		harnesshostpb.HarnessHost_ListSessions_FullMethodName:                dispatcher,
-		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:              dispatcher,
-		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:              dispatcher,
-		harnesshostpb.HarnessHost_FenceSession_FullMethodName:                dispatcher,
-		harnesshostpb.HarnessHost_CreateSession_FullMethodName:               dispatcher,
-		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:                 dispatcher,
-		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:                 dispatcher,
-		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName:       dispatcher,
-		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:               dispatcher,
-		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:               dispatcher,
-		executorpb.Executor_OpenSession_FullMethodName:                       executors,
-		executorpb.Executor_StartProcess_FullMethodName:                      executors,
-		executorpb.Executor_ReadProcess_FullMethodName:                       executors,
-		executorpb.Executor_WriteProcess_FullMethodName:                      executors,
-		executorpb.Executor_SignalProcess_FullMethodName:                     executors,
-		executorpb.Executor_TerminateProcess_FullMethodName:                  executors,
-		executorpb.Executor_GetFileMetadata_FullMethodName:                   executors,
-		executorpb.Executor_OpenFile_FullMethodName:                          executors,
-		executorpb.Executor_ReadFile_FullMethodName:                          executors,
-		executorpb.Executor_CloseFile_FullMethodName:                         executors,
+		environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName:   controller,
+		environmentruntimepb.GatewayLifecycle_Observe_FullMethodName:   controller,
+		harnesshostpb.HarnessHost_ListSessions_FullMethodName:          dispatcher,
+		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:        dispatcher,
+		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:        dispatcher,
+		harnesshostpb.HarnessHost_FenceSession_FullMethodName:          dispatcher,
+		harnesshostpb.HarnessHost_CreateSession_FullMethodName:         dispatcher,
+		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:           dispatcher,
+		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:           dispatcher,
+		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName: dispatcher,
+		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:         dispatcher,
+		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:         dispatcher,
+		executorpb.Executor_OpenSession_FullMethodName:                 executors,
+		executorpb.Executor_StartProcess_FullMethodName:                executors,
+		executorpb.Executor_ReadProcess_FullMethodName:                 executors,
+		executorpb.Executor_WriteProcess_FullMethodName:                executors,
+		executorpb.Executor_SignalProcess_FullMethodName:               executors,
+		executorpb.Executor_TerminateProcess_FullMethodName:            executors,
+		executorpb.Executor_GetFileMetadata_FullMethodName:             executors,
+		executorpb.Executor_OpenFile_FullMethodName:                    executors,
+		executorpb.Executor_ReadFile_FullMethodName:                    executors,
+		executorpb.Executor_CloseFile_FullMethodName:                   executors,
 	}, nil
 }
 

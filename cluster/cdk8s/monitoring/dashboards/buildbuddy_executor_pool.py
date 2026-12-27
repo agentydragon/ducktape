@@ -445,7 +445,7 @@ def _runner_reuse() -> list[dashboard.Panel]:
             31,
             "Recycled runner hit rate",
             "Share of recycling requests in the past hour that resumed a paused runner. Covers every recycling key "
-            "on the pool (test_vm, Firecracker suites and others); per-test reuse is in each run's recycled-runner.json. "
+            "on the pool (test_vm and others); per-test reuse is in each run's recycled-runner.json. "
             "A gap means no recycling request in the hour.",
             dashboard.GridPos(h=8, w=8, y=73),
             [("Hit rate", f"100 * ({hits} or vector(0)) / sum(increase({requests}[1h]))")],

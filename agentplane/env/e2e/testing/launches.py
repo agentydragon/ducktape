@@ -128,7 +128,7 @@ def runner_command(
 ) -> list[str]:
     """The runner as its own process with a scripted control peer and real History ingress.
 
-    The Sandbox's files and Runtime volume go beside `state_dir`.
+    The Sandbox's launch and configuration files go beside `state_dir`.
     """
     if harness not in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX):
         raise ValueError(f"unsupported {harness=}")
@@ -148,7 +148,6 @@ def runner_command(
         version=3,
         environment=config_pb2.Environment(supervision="pid1"),
         state_dir=str(state_dir),
-        runtime_dir=str(state_dir.parent / "runtime"),
         control=control,
         ingress=ingress,
         model_config_target=model_config_target,
@@ -195,7 +194,6 @@ def command(
     file = config_pb2.Configuration(
         version=3,
         state_dir=str(config.state_dir),
-        runtime_dir=str(config.state_dir.parent / f"{config.state_dir.name}-runtime"),
         control=control,
         ingress=ingress,
         model_config_target=model_config_target,

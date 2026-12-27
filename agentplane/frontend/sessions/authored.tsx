@@ -8,6 +8,7 @@ import {
   Stack,
   Text,
   Textarea,
+  TextInput,
   Title,
   VisuallyHidden,
 } from "@mantine/core";
@@ -89,14 +90,19 @@ export function BackToThread({ session, id }: { session: string; id: string }): 
   );
 }
 
-export function ThreadIndex(): JSX.Element {
+export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
+  const [search, setSearch] = useState("");
+  const location = useLocation();
+  const compact = !!onNavigate;
   const [after, setAfter] = useState("");
   const [items, setItems] = useState<{ thread: Thread; preview: string }[]>([]);
   const [error, setError] = useState("");
   // When the page being read was asked for; null once it is in.
   const [waitingSince, setWaitingSince] = useState<number | null>(() => streamRegistry.now());
   useEffect(() => {
+    if (!active) return;
     let live = true;
+    setError("");
     void (async () => {
       try {
         const threads = await listThreads(after);
@@ -106,7 +112,10 @@ export function ThreadIndex(): JSX.Element {
             preview: (await readThread(thread.threadId, undefined, 1)).messages[0]?.body ?? "No messages yet",
           }))
         );
-        if (live) setItems((old) => old.concat(page));
+        if (live)
+          setItems((old) =>
+            after ? old.slice(0, old.findIndex((item) => item.thread.threadId === after) + 1).concat(page) : page
+          );
       } catch (e) {
         if (live) setError(displayableError(e));
       } finally {
@@ -116,20 +125,45 @@ export function ThreadIndex(): JSX.Element {
     return () => {
       live = false;
     };
-  }, [after]);
+  }, [after, active]);
   const last = items.at(-1)?.thread.threadId;
-  return (
-    <Stack w="100%">
-      <TopbarTitle>Authored Threads</TopbarTitle>
-      <Title order={2}>Authored Threads</Title>
-      {items.map(({ thread, preview }) => (
-        <Paper key={thread.threadId} p="md" withBorder>
-          <Anchor component={Link} to={"/t/" + thread.threadId}>
-            {thread.agent?.name} · {thread.threadId.slice(0, 8)}
-          </Anchor>
-          <Text lineClamp={2}>{preview}</Text>
-        </Paper>
-      ))}
+  const rows = (
+    <>
+      {items
+        .filter(({ thread, preview }) =>
+          [thread.threadId, thread.agent?.name, preview].join(" ").toLowerCase().includes(search.toLowerCase().trim())
+        )
+        .map(({ thread, preview }) =>
+          compact ? (
+            <Anchor
+              key={thread.threadId}
+              component={Link}
+              className={
+                "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
+              }
+              to={"/threads/" + encodeURIComponent(thread.threadId)}
+              onClick={onNavigate}
+              size="xs"
+              underline="never"
+            >
+              <span className="agentplane-thread-list-row-text">
+                <span className="agentplane-thread-list-row-name">
+                  {thread.agent?.name} · {thread.threadId.slice(0, 8)}
+                </span>
+                <Text component="span" c="dimmed" size="xs" truncate>
+                  {preview}
+                </Text>
+              </span>
+            </Anchor>
+          ) : (
+            <Paper key={thread.threadId} p="md" withBorder>
+              <Anchor component={Link} to={"/threads/" + thread.threadId}>
+                {thread.agent?.name} · {thread.threadId.slice(0, 8)}
+              </Anchor>
+              <Text lineClamp={2}>{preview}</Text>
+            </Paper>
+          )
+        )}
       {error && <Text role="alert">{error}</Text>}
       {waitingSince !== null && items.length === 0 ? (
         <Placeholder
@@ -162,6 +196,26 @@ export function ThreadIndex(): JSX.Element {
           </Button>
         )
       )}
+    </>
+  );
+  return compact ? (
+    <div className="agentplane-thread-list">
+      <div className="agentplane-thread-list-filters">
+        <TextInput
+          size="xs"
+          aria-label="Search loaded threads"
+          placeholder="Search loaded threads"
+          value={search}
+          onChange={(e) => setSearch(e.currentTarget.value)}
+        />
+      </div>
+      <div className="agentplane-thread-list-results">{rows}</div>
+    </div>
+  ) : (
+    <Stack w="100%">
+      <TopbarTitle>Authored Threads</TopbarTitle>
+      <Title order={2}>Authored Threads</Title>
+      {rows}
     </Stack>
   );
 }
@@ -346,13 +400,13 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           {linked && <ThreadStatusIndicator threadId={session} {...status} />}
           {/* The status mark waits for the subscription that links this Thread to its Session. */}
           {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
-          <Anchor size="sm" component={Link} to="/t" aria-label="Authored Threads" truncate>
+          <Anchor size="sm" component={Link} to="/threads" aria-label="Authored Threads" truncate>
             {attached?.metadata.name || thread?.agent?.name || "Thread"}
           </Anchor>
           {linked && (
             <Anchor
               component={Link}
-              to={"/threads/" + encodeURIComponent(session)}
+              to={"/sessions/" + encodeURIComponent(session)}
               state={{ fromThread: id }}
               size="sm"
               style={{ whiteSpace: "nowrap" }}

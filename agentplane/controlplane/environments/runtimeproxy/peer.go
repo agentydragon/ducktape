@@ -2,11 +2,13 @@ package runtimeproxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -106,14 +108,17 @@ func (g *Server) validateRuntimeDestination(ctx context.Context, expected runtim
 	if expected.identity.Namespace != g.config.Namespace {
 		return status.Error(codes.PermissionDenied, "Environment Runtime is outside the Environments namespace")
 	}
-	var sandbox sandboxapi.Sandbox
-	if err := g.readWorkload(ctx, expected.identity.Namespace, expected.identity.Name, &sandbox); err != nil {
+	sandbox, err := g.sandboxes.rows.Get(ctx, client.ObjectKey{Namespace: expected.identity.Namespace, Name: expected.identity.Name})
+	if errors.Is(err, recordstore.ErrNotFound) {
+		return status.Error(codes.Unavailable, "Sandbox is gone")
+	}
+	if err != nil {
 		return err
 	}
 	if string(sandbox.UID) != expected.identity.Uid {
 		return status.Error(codes.PermissionDenied, "Sandbox incarnation was replaced")
 	}
-	current, err := g.runtimeDestination(ctx, &sandbox)
+	current, err := g.runtimeDestination(ctx, sandbox)
 	if err != nil {
 		return err
 	}

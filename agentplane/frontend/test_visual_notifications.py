@@ -85,7 +85,9 @@ async def test_archived_thread_delivery_diagnostic(
         # Exercise both sides of the Thread's Environment status wiring with the same queued notice.
         await app.set_thread_archived(DELETED_SANDBOX_THREAD, True)
         await app.mount_thread(DELETED_SANDBOX_THREAD)
-        await expect(page.get_by_text("Thread archived. Showing retained thread history", exact=False)).to_be_visible()
+        await expect(
+            page.get_by_text("Session archived. Showing retained Session history", exact=False)
+        ).to_be_visible()
         notifications = page.get_by_role("button", name="Notifications", exact=True)
         if await notifications.is_visible():
             await notifications.click()
@@ -132,6 +134,10 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     ):
         await expect(row).to_be_visible()
     await expect(dispatcher_cancelled).to_have_count(0)
+    session_watch = page.get_by_text("Session 9e6262ed-2325-4574-9789-1218250775c1 · accepted")
+    await expect(session_watch).to_be_visible()
+    await session_watch.scroll_into_view_if_needed()
+    await view.capture(name="notification_session_subscription")
     # Provider status joins onto the accepted watch; the provider has not picked up the pending one.
     provider_access = page.get_by_text(
         "Shared GitHub access · repository 201 · installation 12: GitHub App access unavailable (HTTP 403)", exact=False

@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -75,19 +74,18 @@ func (s claimSync) Start(ctx context.Context) error {
 	}
 }
 
-// listBindings is every Sandbox that names a live Identity, read from the API server or the rows (not the cache,
-// which can lag a bind that registered its claim just before the write), with the Identity incarnation the view
+// listBindings is every Sandbox that names a live Identity, read from the rows with the Identity incarnation the view
 // resolves. A Sandbox whose Identity is gone has no claim. A view that is not current fails the sync rather than
 // dropping claims.
 func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding, error) {
-	var sandboxes sandboxapi.SandboxList
-	if err := r.sandboxes(r.Kube.uncached).List(ctx, &sandboxes, client.InNamespace(r.Namespace)); err != nil {
+	sandboxes, _, err := r.Rows.ListPage(ctx, r.Namespace, "", 0)
+	if err != nil {
 		return nil, fmt.Errorf("list Sandboxes: %w", err)
 	}
 	snapshot := r.Identities.Snapshot()
 	var bindings []sandboxclaims.Binding
-	for i := range sandboxes.Items {
-		sandbox := &sandboxes.Items[i]
+	for i := range sandboxes {
+		sandbox := &sandboxes[i]
 		ref := sandbox.Spec.Identity
 		if ref == nil {
 			continue
@@ -101,7 +99,7 @@ func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding,
 			return nil, err
 		}
 		if found && identity.UID == uid {
-			bindings = append(bindings, sandboxclaims.Binding{Sandbox: client.ObjectKeyFromObject(sandbox), Key: sandboxclaims.Key(sandbox), Identity: identity})
+			bindings = append(bindings, sandboxclaims.Binding{Sandbox: sandbox.Key(), Key: sandboxclaims.Key(sandbox), Identity: identity})
 		}
 	}
 	return bindings, nil

@@ -56,9 +56,7 @@ async def test_a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
     cluster: Cluster, native_trust_pod: Borrow
 ) -> None:
     async with native_trust_pod() as view:
-        await workload_trust.a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
-            cluster, view, route=workload_trust.RunnerControlRoute.PORT_FORWARD
-        )
+        await workload_trust.a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(cluster, view)
 
 
 async def test_a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(

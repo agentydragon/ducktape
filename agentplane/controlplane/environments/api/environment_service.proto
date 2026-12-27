@@ -115,14 +115,14 @@ service EnvironmentService {
   rpc DeleteEnvironmentTemplate(DeleteEnvironmentTemplateRequest) returns (DeleteEnvironmentTemplateResponse);
 }
 
-// The app resolves presets before sending this complete Environment request. The preset itself is only a label.
+// The app resolves presets before sending this complete Environment request. The preset name records the launch choice.
 message CreateEnvironmentRequest {
   string name = 1;
   string template = 2;
   reserved 7;
   reserved "bootstrap";
   string acting_identity_uid = 17;
-  // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
+  // The app's preset this Environment was made from. The controller never resolves it.
   optional string preset = 9;
   // Whether an incoming message may resume this Environment after suspension.
   bool wake_on_send = 10;
@@ -510,7 +510,8 @@ message EnvironmentDescriptor {
   string uid = 34;
   // Unique among live Environments; the UID tells an Environment from a later one of the same name.
   string name = 35;
-  agentplane.proto.ServiceAccountIdentity execution_account = 2;
+  reserved 2;
+  reserved "execution_account";
   EnvironmentConfiguration configuration = 28;
   EnvironmentObservedState observed_state = 29;
   EnvironmentActions actions = 30;
@@ -599,7 +600,7 @@ enum EnvironmentPhase {
 message EnvironmentTemplate {
   string name = 1;
   string uid = 2;
-  // A `SandboxTemplateSpec` (agentplane/controlplane/environments/templatespec) as JSON: exactly one of `pod`, `vm` and `firecracker`, its
+  // A `SandboxTemplateSpec` (agentplane/controlplane/environments/templatespec) as JSON: exactly one of `pod` or `vm`, its
   // `stateVolume`, a `runtimeVolume` (optional only for `pod`) and an optional `workspaceVolume`. Unknown fields are refused.
   google.protobuf.Struct spec = 3;
 }

@@ -2,6 +2,26 @@
 
 Use `agentplane notifications …` for these operations. The App browser facade is separate from the workload CLI.
 
+## Follow another Session
+
+Run `agentplane notifications subscribe session WATCHED_SESSION_ID` to receive status in the
+current Session's inbox. Use `--session INBOX_SESSION_ID` to choose another inbox you own.
+The two Session IDs must differ. You can follow a Session with your Identity UID automatically.
+For another Identity, you need `session_access.read` on that Identity. A read grant never lets
+you manage its inbox.
+
+Keep the subscription ID for renewal or cancellation. The default key is `session:WATCHED_SESSION_ID`.
+Retry the same command after an uncertain response. Pass a fresh `--key` after cancellation.
+The default lifetime is seven days. Use `--lifetime-days N` for one to thirty days.
+
+The `sessions` provider appends the subscription decision and an initial Session snapshot together.
+Later snapshots report current status, including setup, failure, admission, and the active turn ID.
+The payload is the same Session protobuf JSON as a Dispatcher read. It excludes History, conversation
+content and setup scripts. Closely spaced changes can coalesce. A short turn may begin and end between
+observations. An empty active turn ID alone cannot establish success, especially if activity is unknown.
+Check the current Session before acting. A revoked read grant stops new snapshots. Earlier inbox
+entries remain readable.
+
 ## Follow an Action
 
 Keep the Action's actual request ID and original submission idempotency key. If submission is

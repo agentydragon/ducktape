@@ -12,10 +12,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func create(t *testing.T, store *Store, name string) *sandboxapi.Sandbox {
@@ -29,7 +27,7 @@ func create(t *testing.T, store *Store, name string) *sandboxapi.Sandbox {
 
 func get(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) *sandboxapi.Sandbox {
 	t.Helper()
-	current, err := store.Get(t.Context(), client.ObjectKeyFromObject(sandbox))
+	current, err := store.Get(t.Context(), sandbox.Key())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +36,7 @@ func get(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) *sandboxapi.Sa
 
 func version(t *testing.T, sandbox *sandboxapi.Sandbox) uint64 {
 	t.Helper()
-	parsed, err := strconv.ParseUint(sandbox.ResourceVersion, 10, 64)
+	parsed, err := strconv.ParseUint(sandbox.Revision, 10, 64)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +59,10 @@ func TestCreateRecordsANewSandboxUnderANewUID(t *testing.T) {
 		t.Fatalf("created UID %q, want a new UUID", sandbox.UID)
 	}
 	if sandbox.Generation != 1 || sandbox.CreationTimestamp.IsZero() || sandbox.DeletionTimestamp != nil ||
-		sandbox.Status.OperatingMode != "" || sandbox.ResourceVersion == "7" || sandbox.Labels["test.example/label"] != "x" {
+		sandbox.Status.OperatingMode != "" || sandbox.Revision == "7" || sandbox.Labels["test.example/label"] != "x" {
 		t.Fatalf("created %+v, want generation 1, a creation time, a new version, the label and no status or deletion", sandbox)
 	}
-	if got := get(t, store, sandbox); got.ResourceVersion != sandbox.ResourceVersion || got.UID != sandbox.UID ||
+	if got := get(t, store, sandbox); got.Revision != sandbox.Revision || got.UID != sandbox.UID ||
 		!got.CreationTimestamp.Equal(&sandbox.CreationTimestamp) {
 		t.Fatalf("read %+v after creating %+v", got, sandbox)
 	}
@@ -219,12 +217,12 @@ func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
 		if err := write.write(ctx, otherUID.DeepCopy()); !errors.Is(err, ErrChanged) {
 			t.Errorf("%s write of another incarnation returned %v", write.name, err)
 		}
-		if err := write.write(ctx, missing.DeepCopy()); !apierrors.IsNotFound(err) {
+		if err := write.write(ctx, missing.DeepCopy()); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s write without a record returned %v", write.name, err)
 		}
 	}
-	if got := get(t, store, sandbox); got.ResourceVersion != sandbox.ResourceVersion {
-		t.Fatalf("refused writes moved the version from %s to %s", sandbox.ResourceVersion, got.ResourceVersion)
+	if got := get(t, store, sandbox); got.Revision != sandbox.Revision {
+		t.Fatalf("refused writes moved the version from %s to %s", sandbox.Revision, got.Revision)
 	}
 }
 
@@ -246,7 +244,7 @@ func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
 	}
 	got := get(t, store, sandbox)
 	if got.Spec.Running || got.Generation != 2 || len(got.Labels) != 0 || got.Status.OperatingMode != sandboxapi.OperatingModeRunning ||
-		version(t, got) <= before || got.ResourceVersion != stopped.ResourceVersion {
+		version(t, got) <= before || got.Revision != stopped.Revision {
 		t.Fatalf("after a spec change read %+v, want the spec, generation 2, the stored status and a newer version", got)
 	}
 
@@ -254,28 +252,8 @@ func TestWriteSpecKeepsTheRestOfTheRecord(t *testing.T) {
 	if err := store.WriteSpec(ctx, unchanged); err != nil {
 		t.Fatal(err)
 	}
-	if unchanged.ResourceVersion != got.ResourceVersion || unchanged.Generation != 2 {
-		t.Fatalf("a spec write that changed nothing made version %s, generation %d", unchanged.ResourceVersion, unchanged.Generation)
-	}
-}
-
-func TestFirecrackerIdleFenceSurvivesStatusRoundTrip(t *testing.T) {
-	store := openMigrated(t)
-	sandbox := create(t, store, "test-box")
-	// A Runtime fact has nanoseconds. This one rounds into the next second in PostgreSQL.
-	idleSince := time.Unix(1700000000, 999999789).UTC()
-	sandbox.Status.FirecrackerSuspension = &sandboxapi.FirecrackerSuspension{
-		Generation: 1, IdleSince: metav1.NewMicroTime(idleSince), Phase: sandboxapi.FirecrackerSuspendPreparing,
-	}
-	if err := store.WriteStatus(t.Context(), sandbox); err != nil {
-		t.Fatal(err)
-	}
-	stored := get(t, store, sandbox).Status.FirecrackerSuspension
-	if stored == nil || stored.IdleSince.UnixMicro() != idleSince.UnixMicro() {
-		t.Fatalf("stored suspension = %+v, want Runtime idle microsecond %d", stored, idleSince.UnixMicro())
-	}
-	if returned := sandbox.Status.FirecrackerSuspension; returned == nil || !returned.IdleSince.Time.Equal(stored.IdleSince.Time) {
-		t.Fatalf("returned suspension = %+v, want the same idle timestamp as %+v", returned, stored)
+	if unchanged.Revision != got.Revision || unchanged.Generation != 2 {
+		t.Fatalf("a spec write that changed nothing made version %s, generation %d", unchanged.Revision, unchanged.Generation)
 	}
 }
 
@@ -314,7 +292,7 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 	if err := store.RequestDeletion(ctx, again); err != nil {
 		t.Fatal(err)
 	}
-	if again.ResourceVersion != marked.ResourceVersion {
+	if again.Revision != marked.Revision {
 		t.Fatal("requesting the deletion again changed the record")
 	}
 	if err := store.Create(ctx, testSandbox("test-box", "", "test-template", "")); !errors.Is(err, ErrNameTaken) {
@@ -324,7 +302,7 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 	if err := store.Remove(ctx, marked); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Get(ctx, client.ObjectKeyFromObject(sandbox)); !apierrors.IsNotFound(err) {
+	if _, err := store.Get(ctx, sandbox.Key()); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a removed Sandbox read %v", err)
 	}
 	if recreated := create(t, store, "test-box"); recreated.UID == sandbox.UID {
@@ -341,7 +319,7 @@ func TestWritesMoveAVersionPastTheMirroredOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	if version(t, sandbox) <= 900000 {
-		t.Fatalf("version %s does not follow the mirrored 900000", sandbox.ResourceVersion)
+		t.Fatalf("version %s does not follow the mirrored 900000", sandbox.Revision)
 	}
 }
 
@@ -416,7 +394,7 @@ func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
 			t.Fatalf("updated with invalid pin %+v", ref)
 		}
 	}
-	if got := get(t, store, sandbox); got.Spec.Identity != nil || got.ResourceVersion != sandbox.ResourceVersion {
+	if got := get(t, store, sandbox); got.Spec.Identity != nil || got.Revision != sandbox.Revision {
 		t.Fatal("rejected spec write changed the record")
 	}
 }
@@ -462,7 +440,7 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 		t.Fatal(err)
 	}
 
-	version := sb.ResourceVersion
+	version := sb.Revision
 	conflicting := get(t, store, sb)
 	conflicting.Status.RuntimeAssignment.Host = "10.0.0.99"
 	if err := store.WriteStatus(t.Context(), conflicting); !errors.Is(err, ErrRuntimeAssignmentChanged) {
@@ -473,7 +451,7 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 	if err := store.WriteStatus(t.Context(), older); !errors.Is(err, ErrRuntimeAssignmentChanged) {
 		t.Fatalf("older assignment error = %v", err)
 	}
-	if got := get(t, store, sb); got.ResourceVersion != version || got.Status.RuntimeAssignment.Generation != 7 || got.Status.RuntimeAssignment.Host != "10.0.0.7" {
+	if got := get(t, store, sb); got.Revision != version || got.Status.RuntimeAssignment.Generation != 7 || got.Status.RuntimeAssignment.Host != "10.0.0.7" {
 		t.Fatalf("rejected writes changed JSON record: %+v", got)
 	}
 
@@ -493,19 +471,19 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 		t.Fatalf("typed withdrawal = %d, %v, %v, %v, %v, %v", generation, incarnation, host, port, peer, boot)
 	}
 
-	version = withdrawn.ResourceVersion
+	version = withdrawn.Revision
 	if err := store.WriteStatus(t.Context(), withdrawn); err != nil {
 		t.Fatal(err)
 	}
-	if withdrawn.ResourceVersion != version {
-		t.Fatalf("idempotent assignment write changed resource version from %s to %s", version, withdrawn.ResourceVersion)
+	if withdrawn.Revision != version {
+		t.Fatalf("idempotent assignment write changed resource version from %s to %s", version, withdrawn.Revision)
 	}
 }
 
 func TestRuntimeAssignmentWriteRollsBackStatusWhenAssignmentFails(t *testing.T) {
 	store := openMigrated(t)
 	sb := create(t, store, "assignment-transaction")
-	version := sb.ResourceVersion
+	version := sb.Revision
 	if _, err := store.db.ExecContext(t.Context(), `CREATE FUNCTION reject_runtime_assignment() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN RAISE EXCEPTION 'assignment write rejected'; END; $$;
 		CREATE TRIGGER reject_runtime_assignment BEFORE INSERT OR UPDATE ON runtime_assignment
@@ -517,7 +495,7 @@ func TestRuntimeAssignmentWriteRollsBackStatusWhenAssignmentFails(t *testing.T) 
 		t.Fatal("typed assignment trigger unexpectedly allowed the write")
 	}
 	got := get(t, store, sb)
-	if got.ResourceVersion != version || got.Status.RuntimeAssignment != nil {
+	if got.Revision != version || got.Status.RuntimeAssignment != nil {
 		t.Fatalf("failed assignment update committed status: %+v", got)
 	}
 	if count := postgres.Count(t, store.db, `SELECT count(*) FROM runtime_assignment WHERE environment_uid=$1`, sb.UID); count != 0 {
@@ -554,7 +532,7 @@ func TestWakeDebitCommitsOnlyWithGeneration(t *testing.T) {
 	if err := store.WriteStatus(ctx, box); err != nil {
 		t.Fatal(err)
 	}
-	if err := writer.WriteSpec(ctx, stale, change); !apierrors.IsConflict(err) {
+	if err := writer.WriteSpec(ctx, stale, change); !errors.Is(err, ErrChanged) {
 		t.Fatalf("stale version: %v", err)
 	}
 	if got := get(t, store, box); got.Spec.WakeGeneration != next-1 {

@@ -12,7 +12,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resourcemetrics"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -54,7 +53,6 @@ type Result struct {
 	EnvironmentUID  string
 	Readings        []*environmentpb.ResourceReading
 	WorkloadRunning bool
-	Firecracker     bool
 }
 
 type Provider struct {
@@ -109,7 +107,6 @@ func (p *Provider) ReadBatch(ctx context.Context, targets []Target) ([]Result, e
 			err := p.objects.Get(ctx, types.NamespacedName{Namespace: target.Namespace, Name: target.Incarnation.Name}, &pod)
 			if err == nil && string(pod.UID) == target.Incarnation.UID && pod.DeletionTimestamp == nil && pod.Status.Phase == corev1.PodRunning {
 				result.WorkloadRunning = true
-				_, result.Firecracker = pod.Annotations[sandboxapi.FirecrackerRunningAnnotation]
 				result.Readings = append(result.Readings, containerReadings(&pod, series)...)
 			} else if err != nil && !apierrors.IsNotFound(err) {
 				slog.WarnContext(ctx, "Kubernetes workload resource lookup failed", "namespace", target.Namespace, "pod", target.Incarnation.Name, "error", err)

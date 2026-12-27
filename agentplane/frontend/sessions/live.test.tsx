@@ -177,7 +177,7 @@ it("keeps a summary group's rows until its reconnect catches up", async () => {
   expect(probe.textContent).toBe("missing");
 });
 
-it("keeps the last Thread names through a reconnect's replay until its caughtUp", async () => {
+it("keeps the last Session names through a reconnect's replay until its caughtUp", async () => {
   const { probe, metadata, value } = await liveThread((live) => live.snapshot?.threads[0]?.metadata.name ?? "unnamed");
   const upsert = (name: string) =>
     metadata.onFrame(

@@ -12,7 +12,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -25,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -68,9 +66,6 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
 	}
-	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		return err
-	}
 	if err := kubevirtv1.AddToScheme(scheme); err != nil {
 		return err
 	}
@@ -95,10 +90,6 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		ctrl.Log.WithName("sandbox-controller").Info("KubeVirt's API is not served: VM Sandboxes stay unready")
 	}
 	byObject, err := sandboxcontroller.CacheByObject(kubeVirt)
-	if err != nil {
-		return err
-	}
-	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return err
 	}
@@ -164,9 +155,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, timeout: writerTimeout}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
 		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
 		Quiescer:  gateway, States: states, Credentials: credentials, RegistrationWatch: policyClient, Identities: identities, Claims: claims, Now: time.Now,
-		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
-		Suspender:         gateway,
-		Templates:         records, Rows: records,
+		Templates: records, Rows: records,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err

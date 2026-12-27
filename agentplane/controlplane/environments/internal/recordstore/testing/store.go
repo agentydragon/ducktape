@@ -100,7 +100,7 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid
 		WHERE sandbox_record.uid = EXCLUDED.uid
 		RETURNING resource_version::text`,
-		sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID).Scan(&sandbox.ResourceVersion); err != nil {
+		sandbox.UID, sandbox.Namespace, sandbox.Name, sandbox.Revision, sandbox.Spec.TemplateUID, identityName, identityUID).Scan(&sandbox.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := recordstore.ReplaceFields(t.Context(), tx, sandbox); err != nil {
@@ -197,7 +197,7 @@ func ChangeWithLostNotice(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := tx.QueryRowContext(t.Context(), `UPDATE sandbox_record SET resource_version = nextval('sandbox_record_version')
-		WHERE uid = $1 RETURNING resource_version::text`, sandbox.UID).Scan(&sandbox.ResourceVersion); err != nil {
+		WHERE uid = $1 RETURNING resource_version::text`, sandbox.UID).Scan(&sandbox.Revision); err != nil {
 		t.Fatal(err)
 	}
 	if err := recordstore.ReplaceFields(t.Context(), tx, sandbox); err != nil {

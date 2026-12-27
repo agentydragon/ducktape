@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
@@ -25,7 +27,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -58,7 +59,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped,
 				SuspendedBy: &idle, SuspendedAtWakeGeneration: proto.Int64(3),
 			}
-			objects := readerWithObjects(t, sandbox)
+			objects := readerWithSandboxes(t, sandbox)
 			policy := newPolicy(t)
 			identity := policy.CreateIdentityAndWait(t, "test-owner")
 			sandbox.Spec.Identity.UID = identity.UID
@@ -157,7 +158,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 // Managers create directly; only launchers may attach an Action launch origin. Both roles
 // must reach the handler over mTLS without acquiring one another's authority.
 func TestServiceManagerCreateAdmission(t *testing.T) {
-	objects := readerWithObjects(t)
+	objects := readerWithSandboxes(t)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "owner")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
@@ -203,7 +204,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 			}
 			stored, readErr := objects.rows.Get(t.Context(), types.NamespacedName{Namespace: discoveryNamespace, Name: tc.name})
 			if tc.code != codes.OK {
-				if !apierrors.IsNotFound(readErr) {
+				if !errors.Is(readErr, recordstore.ErrNotFound) {
 					t.Fatalf("denied create wrote a Sandbox: %v", readErr)
 				}
 				return

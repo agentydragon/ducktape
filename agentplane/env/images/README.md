@@ -5,26 +5,12 @@
 [`vm_guest_contract.json`](vm_guest_contract.json) records the KubeVirt disk serials and guest
 mount paths shared by the NixOS guest and the rendered VM template. The Nix module uses it to build
 the evaluated `fileSystems` table, and a NixOS assertion checks those mounts against the contract.
-[`firecracker_guest_contract.json`](firecracker_guest_contract.json) records Firecracker's fixed
-virtio-blk device order and the same runner mount paths. The Nix guest module and rendered
-Firecracker template consume this contract; the NixOS assertion checks every mount against it.
 
 The executable erofs disk keeps the KubeVirt serial `agentplane-runner` and mounts at
 `/run/agentplane/environment`. The config disk contains `environment-runtime.json` and
 `environment-runtime.env`; the launch disk mounts at `/run/agentplane/sandbox`. The Runtime TLS
 Secret stays behind a root-only private virtiofs directory, with the public Runtime path exposed as
 a symlink. The trust-manager bundle mounts separately as public trust data.
-
-The Firecracker contract assigns `vda` to the raw ext4 NixOS root and `vdb` through `vdh` to the
-runner erofs, persistent state, workspace, config, launch, egress trust and Runtime volume disks.
-The launcher creates the state, Runtime and workspace ext4 filesystems; the guest does not
-auto-format them.
-The root guest agent repairs time through guest-management gRPC on privileged vsock port 52 and
-subscribes to the host's SPIFFE Workload API over a separate connection on privileged port 53.
-It serves credentials on a root-only local Unix socket, which Runtime consumes with go-spiffe's
-in-memory `X509Source`. Cold boot and thaw require a fresh subscription before network admission;
-normal rotations flow over the stream without restarting Runtime. `systemd-networkd` waits for
-the first synchronization acknowledgement before configuring the fixed guest addresses.
 
 ## Release and image inputs
 
@@ -38,12 +24,22 @@ companion or CLI change therefore republishes the runner disk image but not the 
 image. The `agentplane-cli` artifact pin still feeds the Action sandbox images, which rebuild on
 any pin bump.
 
-`nix build .#agentplane-environment-firecracker-image` builds the native NixOS Firecracker guest as
-an OCI archive whose root contains `vmlinux`, a partitionless raw ext4 `rootfs.ext4`, and a text
-`init` file holding the NixOS init store path. The launcher mounts the image at `/images/boot`; the
-full NixOS closure is copied into the guest root, while the replaceable runner remains on its own
-read-only erofs disk. Firecracker resume/snapshot lifecycle belongs to the host launcher; the guest
-thaw service updates time and TLS material without restarting Runtime or its harnesses.
+### Removing the writable Runtime claim
+
+Publish the runner disk and the NixOS guest before switching templates. Verify the image
+references in the rendered workloads. The new runner ignores an old `runtime_dir` setting.
+Older runners require that setting, and older guests require the `runtime` virtiofs tag at
+`/runtime` during boot. A Pod restart or a VM replacement can expose a mismatched pair.
+
+Before resuming existing environments, check the saved template and its image pins against
+the mounted configuration. Check that the controller and template schema accept only the
+intended state and workspace bindings. Verify that both claims keep their UIDs across a
+replacement and that a Session can continue. Inventory old claims and their contents before
+any cleanup. Removing a mount does not authorize deleting a claim.
+
+To roll back, restore the previous template schema, controller bindings, mounts and settings
+before using an older runner or guest. Verify the original claim identities and Runtime
+readiness after reconciliation.
 
 ## KubeVirt VM workspace disk
 

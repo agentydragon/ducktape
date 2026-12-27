@@ -109,7 +109,7 @@ _DEMAND_FLOOR = f"({_DESIRED_REPLICAS} unless ({_REPORTING_WORKERS} == {_DESIRED
 _DEMAND_QUERY = (
     f"(clamp_min(({_OBSERVED_DEMAND}), scalar({_DEMAND_FLOOR})) and {_DESIRED_REPLICAS}) or {_DESIRED_REPLICAS}"
 )
-# Both hardware suites request 5 GiB. The executor advertises 7 GiB and
+# The KubeVirt suite requests 5 GiB. The executor advertises 7 GiB and
 # limits paused runners to 2 GiB, leaving 1 GiB for the guest OS.
 _MEMORY = Size.gibibytes(8)
 _NESTED_VIRT_FEATURES = ("svm", "vmx")
@@ -188,12 +188,11 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
         return f"(({expression}) or vector(0))"
 
     def suite_coverage(metric_name: str) -> str:
-        metric = f'{metric_name}{{{observer_pool},suite=~"firecracker|kubevirt"}}'
+        metric = f'{metric_name}{{{observer_pool},suite="kubevirt"}}'
         from_active_observer = (
             f"{_fresh(metric, observer_fresh_seconds)} and on ({observer_identity}) ({last_success_recent})"
         )
-        per_suite = f"count by (pool, suite) ({from_active_observer})"
-        return scalar_or_zero(f"sum(({per_suite}) == bool 1)")
+        return scalar_or_zero(f"count({from_active_observer})")
 
     last_success_count = scalar_or_zero(f"count({last_success})")
     last_success_recent_count = scalar_or_zero(f"count({last_success_recent})")
@@ -206,7 +205,7 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
     observer_valid = (
         f"({last_success_count} == bool 1) * ({last_success_recent_count} == bool 1) "
         f"* ({scan_count} == bool 1) * ({scan_sum} == bool 1)"
-        + "".join(f" * ({coverage} == bool 2)" for coverage in coverage_checks)
+        + "".join(f" * ({coverage} == bool 1)" for coverage in coverage_checks)
     )
     observer_valid_metric = "buildbuddy_kvm:observer_snapshot_valid"
     observer_demand_metric = "buildbuddy_kvm:observer_distinct_demand"
@@ -214,7 +213,7 @@ def _shadow_scaling_rules() -> PrometheusRuleSpecGroups:
     valid_snapshot = f"{observer_valid_metric} == 1"
 
     def observer_total(metric_name: str) -> str:
-        metric = f'{metric_name}{{{observer_pool},suite=~"firecracker|kubevirt"}}'
+        metric = f'{metric_name}{{{observer_pool},suite="kubevirt"}}'
         from_active_observer = (
             f"{_fresh(metric, observer_fresh_seconds)} and on ({observer_identity}) ({last_success_recent})"
         )

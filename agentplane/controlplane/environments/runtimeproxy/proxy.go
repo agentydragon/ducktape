@@ -38,30 +38,6 @@ func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimep
 	})
 }
 
-func (p *gatewayLifecycle) PrepareSuspend(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.GatewayLifecyclePrepareSuspendResponse, error) {
-	if f.GetSuspensionGeneration() <= 0 || !f.GetIfIdleSince().IsValid() {
-		return nil, status.Error(codes.InvalidArgument, "PrepareSuspend requires generation and idle guard")
-	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_PREPARE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecyclePrepareSuspendResponse, error) {
-		if _, err := c.PrepareSuspend(ctx, &environmentruntimepb.PrepareSuspendRequest{Generation: f.SuspensionGeneration, IfIdleSince: f.IfIdleSince}); err != nil {
-			return nil, err
-		}
-		return &environmentruntimepb.GatewayLifecyclePrepareSuspendResponse{}, nil
-	})
-}
-
-func (p *gatewayLifecycle) ResumeAdmission(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*environmentruntimepb.GatewayLifecycleResumeAdmissionResponse, error) {
-	if f.GetSuspensionGeneration() <= 0 || f.IfIdleSince != nil {
-		return nil, status.Error(codes.InvalidArgument, "ResumeAdmission requires a generation only")
-	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_RESUME, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecycleResumeAdmissionResponse, error) {
-		if _, err := c.ResumeAdmission(ctx, &environmentruntimepb.ResumeAdmissionRequest{Generation: f.SuspensionGeneration}); err != nil {
-			return nil, err
-		}
-		return &environmentruntimepb.GatewayLifecycleResumeAdmissionResponse{}, nil
-	})
-}
-
 func forwardLifecycle[T any](ctx context.Context, p *gatewayLifecycle, f *environmentruntimepb.LifecycleFence, operation environmentruntimepb.LifecycleFence_Operation, call func(context.Context, environmentruntimepb.EnvironmentRuntimeClient) (*T, error)) (*T, error) {
 	if f.GetOperation() != operation || f.EnvironmentUid == "" || f.IncarnationUid == "" || f.AcceptedBootId == "" || f.AssignmentGeneration == 0 {
 		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle assignment or wrong operation")
@@ -175,22 +151,6 @@ func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionp
 		return nil, err
 	}
 	return connection.runtime.Quiesce(ctx, request)
-}
-
-func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*environmentruntimepb.PrepareSuspendResponse, error) {
-	connection, err := p.server.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.runtime.PrepareSuspend(ctx, request)
-}
-
-func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*environmentruntimepb.ResumeAdmissionResponse, error) {
-	connection, err := p.server.connection(ctx, true)
-	if err != nil {
-		return nil, err
-	}
-	return connection.runtime.ResumeAdmission(ctx, request)
 }
 
 var _ environmentruntimepb.EnvironmentRuntimeServer = (*environmentRuntimeProxy)(nil)

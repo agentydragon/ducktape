@@ -2,11 +2,13 @@ package runtimeproxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
@@ -40,33 +42,25 @@ type sandboxView struct {
 	incarnation *sandboxapi.Incarnation
 }
 
-// EnvironmentNames resolves an environment UID to the name its record is stored under; in production the
-// Environments record store. A Kubernetes NotFound means no such environment.
-type EnvironmentNames interface {
-	NameByUID(ctx context.Context, namespace, uid string) (string, error)
-}
-
-// sandboxResolver names the Sandbox and Environment Runtime Pod a request is for, and admits it only while the Pod serves it.
-// It reads objects, in production the informer cache, with Sandboxes from their rows when those serve reads, and
-// admits nothing while health says the cache may not be acted on. names resolves the environment UID a request
-// carries; identities resolves the live incarnation of each Sandbox's execution Identity.
+// sandboxResolver reads current Sandbox records and checks the corresponding
+// workloads only while the Kubernetes informer cache is healthy.
 type sandboxResolver struct {
 	namespace string
-	names     EnvironmentNames
+	rows      *recordstore.Store
 	sandboxes *sandboxreader.Reader
 	objects   client.Reader
 	health    *watchhealth.Health
 }
 
-func newSandboxResolver(namespace string, objects client.Reader, names EnvironmentNames, health *watchhealth.Health, identities auth.IdentityUIDReader) (*sandboxResolver, error) {
-	if health == nil || names == nil {
-		return nil, fmt.Errorf("Kubernetes cache health and environment names are required")
+func newSandboxResolver(namespace string, objects client.Reader, rows *recordstore.Store, health *watchhealth.Health, identities auth.IdentityUIDReader) (*sandboxResolver, error) {
+	if health == nil || rows == nil || objects == nil {
+		return nil, fmt.Errorf("Kubernetes cache, health and Sandbox records are required")
 	}
-	sandboxes, err := sandboxreader.New(namespace, objects, identities)
+	sandboxes, err := sandboxreader.New(namespace, rows, identities)
 	if err != nil {
 		return nil, err
 	}
-	return &sandboxResolver{namespace: namespace, names: names, sandboxes: sandboxes, objects: objects, health: health}, nil
+	return &sandboxResolver{namespace: namespace, rows: rows, sandboxes: sandboxes, objects: objects, health: health}, nil
 }
 
 func routingView(view sandboxreader.View) sandboxView {
@@ -156,18 +150,14 @@ func (r *sandboxResolver) destination(ctx context.Context, environmentUID string
 	if !r.health.Available() {
 		return sandboxView{}, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
 	}
-	name, err := r.names.NameByUID(ctx, r.namespace, environmentUID)
-	if apierrors.IsNotFound(err) {
+	record, err := r.rows.GetByUID(ctx, r.namespace, environmentUID)
+	if errors.Is(err, recordstore.ErrNotFound) {
 		return sandboxView{}, status.Error(codes.NotFound, "environment not found")
 	}
 	if err != nil {
 		return sandboxView{}, fmt.Errorf("resolve environment UID: %w", err)
 	}
-	incarnation, err := r.sandboxes.Incarnation(ctx, name, environmentUID)
-	if err != nil {
-		return sandboxView{}, err
-	}
-	view := routingView(incarnation)
+	view := routingView(sandboxreader.View{Identity: &sandboxreader.Identity{Namespace: record.Namespace, Name: record.Name, Uid: string(record.UID)}, Resource: record})
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(
 		attribute.String("sandbox.phase", view.phase),

@@ -14,7 +14,7 @@ The Kubernetes Gateway shares one hostname between the two Services:
 | Exact `/`, `/index.html`, `/main.js`, `/main.css`, `/sw.js`, `/favicon.svg`; prefix `/chunks/` | `frontend` |
 | All remaining paths, including auth and streams                                                | `app`      |
 
-The UI uses hash routing, so `/#/threads/...` loads the root document. Existing API URLs and OIDC
+The UI uses hash routing, so `/#/sessions/...` loads the root document. Existing API URLs and OIDC
 callbacks stay intact. nginx serves files only and has no API proxy, runtime credentials, Kubernetes
 token or outbound network access. The API owns authentication and CSRF protection.
 

@@ -59,7 +59,7 @@ function sandboxComposerPlaceholder(sandbox: EnvironmentDescriptor | undefined, 
 function sandboxNotice(sandbox: EnvironmentDescriptor | undefined, inventoryFresh: boolean): string | null {
   if (sandbox === undefined) {
     return inventoryFresh
-      ? "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable."
+      ? "Sandbox no longer exists. Showing retained Session history; sending and runtime controls are unavailable."
       : "Sandbox absent from last inventory snapshot. Current availability unknown; sending and runtime controls are unavailable.";
   }
   if (sandboxReady(sandbox)) return null;
@@ -68,7 +68,7 @@ function sandboxNotice(sandbox: EnvironmentDescriptor | undefined, inventoryFres
   if (inventoryFresh && sandboxStarting(sandbox)) {
     return "Sandbox is starting. Submitted commands will queue until it is ready.";
   }
-  return `Last observed Sandbox and Pod: ${summary.label}. Showing retained Thread history; sending and runtime controls are unavailable.`;
+  return `Last observed Sandbox and Pod: ${summary.label}. Showing retained Session history; sending and runtime controls are unavailable.`;
 }
 
 export interface ThreadPageProps {
@@ -254,7 +254,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             {thread && (
               <Text size="xs" c="dimmed" className="agentplane-thread-heading-sandbox">
                 {thread.historical
-                  ? "Historical Thread · read only"
+                  ? "Historical transcript · read only"
                   : `${target?.name ?? ""} · ${harnessLabel(harness)}`}
               </Text>
             )}
@@ -283,13 +283,13 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
         )}
         {thread?.historical ? (
           <Text role="status" c="dimmed">
-            Historical Thread. Showing retained history in read-only mode; archive status can still be changed from the
-            list.
+            Historical transcript. Showing retained history in read-only mode; archive status can still be changed from
+            the list.
           </Text>
         ) : (
           thread?.metadata.archived && (
             <Text role="status" c="dimmed">
-              Thread archived. Showing retained thread history; sending and runtime controls are unavailable.
+              Session archived. Showing retained Session history; sending and runtime controls are unavailable.
             </Text>
           )
         )}

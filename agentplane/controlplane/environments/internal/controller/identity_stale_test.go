@@ -2,11 +2,12 @@ package sandboxcontroller
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -219,7 +220,7 @@ func TestAStaleViewStillDeletesARunningSandbox(t *testing.T) {
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present after its finalizer's work under a stale view: %v", err)
 	}
 }

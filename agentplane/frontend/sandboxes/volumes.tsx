@@ -212,7 +212,7 @@ function VolumeTable({
                             display="block"
                             size="xs"
                             component={Link}
-                            to={"/threads/" + encodeURIComponent(id)}
+                            to={"/sessions/" + encodeURIComponent(id)}
                           >
                             Session {id.slice(0, 8)}
                           </Anchor>

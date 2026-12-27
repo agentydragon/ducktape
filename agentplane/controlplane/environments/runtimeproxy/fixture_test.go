@@ -100,8 +100,8 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	}
 	f.rows, f.db = recordstoretesting.Listening(t)
 	f.sandbox = &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Name: testSandbox, Namespace: f.namespace},
-		Spec:       sandboxapi.SandboxSpec{Template: "test-template"},
+		Name: testSandbox, Namespace: f.namespace,
+		Spec: sandboxapi.SandboxSpec{Template: "test-template"},
 	}
 	if err := f.rows.Create(ctx, f.sandbox); err != nil {
 		t.Fatal(err)
@@ -175,12 +175,7 @@ func (f *sandboxFixture) newServer(t *testing.T) *Server {
 	t.Helper()
 	health := watchhealth.New()
 	health.MarkSynced()
-	return f.newServerReading(t, f.reader(f.objects), health)
-}
-
-// reader reads the Sandbox's row, and every other kind from objects.
-func (f *sandboxFixture) reader(objects client.Reader) client.Reader {
-	return recordstore.Reader{Store: f.rows, Objects: objects}
+	return f.newServerReading(t, f.objects, health)
 }
 
 func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, health *watchhealth.Health) *Server {

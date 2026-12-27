@@ -63,7 +63,7 @@ Start with `environments__list` (or `agentplane environments list`). Its MCP inp
 Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
 bound to your exact Identity or covered by an Environment `read` grant. Follow each returned continuation with the same caller and profile.
 An empty final page means you have exhausted that view. A known Sandbox may belong to another
-Identity. Identity descriptors return `identity_name` and omit `execution_account`.
+Identity. The descriptor identifies the binding with `identity_name` and `identity_uid`.
 
 For `environments__list`, pass the response's `next_page_token` as `page_token` on the next call.
 At cutover from the previous input schema, resubmit in-flight reads with the same opaque cursor value

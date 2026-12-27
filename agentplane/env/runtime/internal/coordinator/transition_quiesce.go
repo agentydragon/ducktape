@@ -30,10 +30,6 @@ func (r *Runtime) runQuiesce(ctx, engineCtx context.Context, request *runtimeTra
 		return status.Error(codes.Aborted, "the Sandbox is busy or its idle_since differs")
 	}
 	r.admissionOpen = false
-	// Teardown supersedes a RAM-preserving suspend. Retire its separate gate
-	// only after lifecycle admission is closed under this same lock; native
-	// cleanup may now use the ordinary Quiesce path without opening new work.
-	r.suspension.idleSinceMicros = nil
 	if err := r.state.EnterLameduck(); err != nil {
 		r.mu.Unlock()
 		r.fail(err)

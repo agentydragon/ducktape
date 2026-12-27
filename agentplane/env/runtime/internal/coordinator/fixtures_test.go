@@ -62,7 +62,7 @@ func lifecycleConfig(t *testing.T, workspace string, binary string) runtimeTestC
 	root := t.TempDir()
 	launch := &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}}
 	config := Config{
-		StateDir: root, RuntimeDir: t.TempDir(), Launch: launch, Supervision: "pid1", Control: insecureControl(),
+		StateDir: root, Launch: launch, Supervision: "pid1", Control: insecureControl(),
 		WorkspaceRoot:     workspace,
 		Claude:            &harness.LaunchConfig{Binary: binary, BaseURL: "http://unused.invalid", Token: "test"},
 		ModelConfigClient: fixtureModelConfig{},
@@ -241,10 +241,8 @@ func newTestRuntime(t *testing.T, config Config, injected state.State, deps runt
 	if injected == nil {
 		return newRuntime(config, nil, deps)
 	}
-	for _, dir := range []string{config.StateDir, config.RuntimeDir} {
-		if err := retained.EnsureDirectory(dir); err != nil {
-			return nil, err
-		}
+	if err := retained.EnsureDirectory(config.StateDir); err != nil {
+		return nil, err
 	}
 	_, backing, err := cosistate.Open(lifecycle.Namespace, sessionStore(config.StateDir))
 	if err != nil {

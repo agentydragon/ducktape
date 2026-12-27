@@ -45,7 +45,7 @@ FIXTURE_IMAGE_REPOSITORIES = (
     "git.allegedly.works/ducktape-ci/",
 )
 # A kept image store shares the worker's work disk with a file cache that grows toward its cap. Below this
-# much free space an action has too little room for its image imports and one RAM checkpoint, so the
+# much free space an action has too little room for its image imports, so the
 # store is dropped. Not the scheduler's `EstimatedFreeDiskBytes`: a full cache would then keep the store from ever being kept.
 RETAINED_IMAGE_STORE_MIN_FREE_BYTES = 20 * 10**9
 _IMAGE_STORE_MARKER = Path("agent/containerd/.stack-state.json")
@@ -234,7 +234,6 @@ class K3s:
         self.kubeconfig = work / "kubeconfig"
         self.data_dir = _data_directory()
         self.node_ip = node_ip()
-        self._database_cleanup = contextlib.ExitStack()
         # CRI publishes an imported image's config-ID alias before its pinned tag.
         self._fixture_image_ids: set[str] = set()
         self._image_store_binary_digest: str | None = None
@@ -359,7 +358,6 @@ class K3s:
         *,
         layers_in_memory: bool,
         preserve_image_store: bool = True,
-        database_in_memory: bool = False,
         metadata_in_memory: bool = False,
         detached: bool = False,
         preserve_server: bool = False,
@@ -371,12 +369,6 @@ class K3s:
         # Bootstrap must wait for this server to write its own kubeconfig before probing.
         self.kubeconfig.unlink(missing_ok=True)
         _shadow_kernel_sysctls()
-        if database_in_memory:
-            # Control-plane commits must not share the bulk guest-disk write queue.
-            database = self.data_dir / "server/db"
-            database.mkdir(parents=True)
-            run("mount", "-t", "tmpfs", "-o", "size=256m", "tmpfs", str(database))
-            self._database_cleanup.callback(run, "umount", str(database))
         self._prepare_image_store(
             preserve=preserve_image_store, layers_in_memory=layers_in_memory, metadata_in_memory=metadata_in_memory
         )
@@ -416,7 +408,6 @@ class K3s:
                 process.kill()
                 process.wait()
             self._preserve_containerd_log()
-            self._database_cleanup.close()
             if preserve_server and isinstance(error, Exception):
                 # No new API may start until this process and any restored shims are gone.
                 if (self.data_dir / "agent/etc/containerd/config.toml").is_file():
@@ -848,7 +839,6 @@ class K3s:
         k3s instead would block containerd. Preserve its separate log before the cleanup process starts."""
         process.terminate()
         process.wait(timeout=STOP_TIMEOUT_SECONDS)
-        self._database_cleanup.close()
         self.cleanup_stopped()
         if self._image_store_binary_digest is not None:
             self._write_image_store_state("clean")

@@ -14,7 +14,32 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+// decodeLegacySandbox is confined to migrations from the former JSON object column.
+func decodeLegacySandbox(raw []byte, dst *sandboxapi.Sandbox) error {
+	var old struct {
+		Metadata metav1.ObjectMeta        `json:"metadata"`
+		Spec     sandboxapi.SandboxSpec   `json:"spec"`
+		Status   sandboxapi.SandboxStatus `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &old); err != nil {
+		return err
+	}
+	m := old.Metadata
+	*dst = sandboxapi.Sandbox{
+		Namespace: m.Namespace, Name: m.Name, UID: m.UID, Revision: m.ResourceVersion, Generation: m.Generation,
+		CreationTimestamp: m.CreationTimestamp, DeletionTimestamp: m.DeletionTimestamp,
+		Labels: m.Labels, Annotations: m.Annotations, Spec: old.Spec, Status: old.Status,
+	}
+	const legacyPreset = "agentplane.allegedly.works/preset"
+	if preset, ok := dst.Labels[legacyPreset]; ok {
+		dst.Preset = &preset
+		delete(dst.Labels, legacyPreset)
+	}
+	return nil
+}
 
 // Migrate the small live inventory, never a history of past Environments.
 // Lock each parent before reading its object. Close the cursor before issuing
@@ -27,7 +52,7 @@ func backfillEnvironments(ctx context.Context, tx *sql.Tx) error {
 	}
 	for _, row := range rows {
 		var s sandboxapi.Sandbox
-		if err := json.Unmarshal(row.Object, &s); err != nil {
+		if err := decodeLegacySandbox(row.Object, &s); err != nil {
 			return fmt.Errorf("environment %s: %w", row.UID, err)
 		}
 		if string(s.UID) != row.UID {
@@ -88,7 +113,7 @@ func catchUpEnvironments(ctx context.Context, tx *sql.Tx) error {
 			return fmt.Errorf("environment %s: missing lifecycle", row.UID)
 		}
 		var s sandboxapi.Sandbox
-		if err := json.Unmarshal(row.Object, &s); err != nil {
+		if err := decodeLegacySandbox(row.Object, &s); err != nil {
 			return fmt.Errorf("environment %s: %w", row.UID, err)
 		}
 		if string(s.UID) != row.UID {
@@ -128,7 +153,7 @@ func removeCreateAnnotations(ctx context.Context, tx *sql.Tx) error {
 	}
 	for _, row := range rows {
 		var s sandboxapi.Sandbox
-		if err := json.Unmarshal(row.Object, &s); err != nil {
+		if err := decodeLegacySandbox(row.Object, &s); err != nil {
 			return fmt.Errorf("environment %s: %w", row.UID, err)
 		}
 		if _, ok := s.Annotations[sandboxapi.CreateIntentAnnotation]; !ok {

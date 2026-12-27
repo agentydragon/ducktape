@@ -44,7 +44,7 @@ var (
 func (a *commands) notificationsCommand() *cobra.Command {
 	return invocation.Group("notifications", "Follow events, subscriptions and inboxes", notificationsHelp,
 		invocation.Group("subscribe", "Subscribe to a source", "Creates a subscription for this Session's inbox.",
-			a.subscribeRequestCommand(),
+			a.subscribeRequestCommand(), a.subscribeSessionCommand(),
 			invocation.Group("github", "Subscribe to GitHub activity", "Follow pull requests, branches and commits.",
 				a.subscribePullRequestCommand(), a.subscribeBranchCommand(), a.subscribeCommitCommand())),
 		a.inboxCommand(), a.subscriptionsCommand(), a.subscriptionCommand(), a.renewCommand(), a.cancelSubscriptionCommand(),
@@ -247,16 +247,42 @@ func addGitHubSubscriptionFlags(command *cobra.Command, events *[]string, checks
 }
 
 func (a *commands) createGitHubSubscription(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, source *notificationspb.GitHubSource, key, sessionFlag string, lifetime optionalInt) error {
+	if key == "" {
+		key = subscriptionKey(source)
+	}
+	return a.createSubscription(ctx, svc, &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: source}}, key, sessionFlag, lifetime)
+}
+
+func (a *commands) subscribeSessionCommand() *cobra.Command {
+	var key, recipient string
+	var lifetime optionalInt
+	command := &cobra.Command{
+		Use:   "session SESSION_ID [--session INBOX_SESSION_ID] [--key KEY] [--lifetime-days N]",
+		Short: "Follow another Session's current status in your inbox",
+		Long: `Receive an initial Session snapshot and coalesced status changes, including active turn,
+setup, failures and admission. Short turns may be missed. Requires read access to the watched
+Session and ownership of a different receiving Session. No History or conversation content is sent.`,
+		Args: cobra.ExactArgs(1),
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+			if key == "" {
+				key = "session:" + args[0]
+			}
+			source := &notificationspb.Source{Provider: &notificationspb.Source_Session{Session: &notificationspb.SessionSource{SessionId: args[0]}}}
+			return a.createSubscription(ctx, svc, source, key, recipient, lifetime)
+		}),
+	}
+	command.Flags().Var(&lifetime, "lifetime-days", "subscription lifetime in days (service default 7)")
+	command.Flags().StringVar(&key, "key", "", "idempotency key (default session:SESSION_ID)")
+	command.Flags().StringVar(&recipient, "session", "", "receiving Session ID (default AGENTPLANE_SESSION_ID)")
+	return command
+}
+
+func (a *commands) createSubscription(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, source *notificationspb.Source, key, sessionFlag string, lifetime optionalInt) error {
 	sessionID, err := a.notificationSessionID(sessionFlag)
 	if err != nil {
 		return err
 	}
-	body := &notificationspb.CreateSubscriptionRequest{SessionId: sessionID, LifetimeDays: lifetime.value}
-	body.IdempotencyKey = key
-	if body.IdempotencyKey == "" {
-		body.IdempotencyKey = subscriptionKey(source)
-	}
-	body.Source = &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: source}}
+	body := &notificationspb.CreateSubscriptionRequest{SessionId: sessionID, LifetimeDays: lifetime.value, IdempotencyKey: key, Source: source}
 	response, err := svc.CreateSubscription(ctx, body)
 	if err != nil {
 		return invocation.GRPCFailure(ctx, err)
@@ -596,6 +622,8 @@ func githubHealth(name string, s interface {
 
 func sourceLabel(source *notificationspb.Source) string {
 	switch provider := source.GetProvider().(type) {
+	case *notificationspb.Source_Session:
+		return "session " + provider.Session.GetSessionId()
 	case *notificationspb.Source_Actions:
 		return "actions " + provider.Actions.GetRequestId()
 	case *notificationspb.Source_Github:

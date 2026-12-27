@@ -9,8 +9,8 @@ state and the workspace, or refuse the change before starting an incompatible wo
 
 `stateVolume` holds runner journals, native harness persistence and the Session records a
 successor Environment needs; a HarnessStore Volume can fill it and move between Environments.
-`runtimeVolume` holds the Runtime's own records and, for Firecracker, the launcher's checkpoints.
-KubeVirt and Firecracker require this Sandbox-owned claim. A native Pod can omit `runtimeVolume`
+`runtimeVolume` holds the Runtime's own records.
+KubeVirt requires this Sandbox-owned claim. A native Pod can omit `runtimeVolume`
 and the corresponding mounts when its Runtime needs no retained storage. The controller then skips
 the claim through launch, suspension and final quiesce. Removing the declaration leaves a previous
 claim and its UID binding intact. Redeclaring it reuses the same claim after validation.
@@ -37,7 +37,7 @@ the checked-in runner guest currently expects a disk workspace, so a VM director
 also needs suitable guest configuration before activation.
 
 Declared state and Runtime volumes require an explicit `layout: {type: DirectoryTree}` on a
-`Filesystem` claim, or an ext4 `RawDiskImage` for Firecracker: a Pod mounts each PVC and a VM
+`Filesystem` claim: a Pod mounts each PVC and a VM
 mounts them through virtiofs at `/state` and `/runtime`. The controller records the layout on each
 PVC and pins its name, UID and layout in `Sandbox.status.volumes.{state,runtime}` before attaching
 it.
@@ -64,7 +64,6 @@ mounts the workspace there without mounting the state or Runtime claim.
 | ------------------------------------------------------------------ | -------------------------------- | ----------------------------- |
 | [Pod](../../../../cluster/cdk8s/agentplane/environment_sandbox.py) | `/home/runner`, 5 GiB `emptyDir` | 20 GiB `emptyDir` on the node |
 | [KubeVirt](../../../env/images/vm.nix)                             | `/state/home`                    | 1 GiB tmpfs                   |
-| [Firecracker](../../../env/images/firecracker-image.nix)           | `/state/home`                    | Guest root filesystem         |
 
 See [guest mounts](../../../env/images/README.md#vm-guest-mount-contracts) and
 [guest harness settings](../../../../cluster/cdk8s/agentplane/environment_guest.py).

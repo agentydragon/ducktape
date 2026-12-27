@@ -14,8 +14,8 @@ const namespace = "test-sandboxes"
 
 func testSandbox(name string, mode sandboxapi.OperatingMode) *sandboxapi.Sandbox {
 	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, UID: "sandbox-uid"},
-		Status:     sandboxapi.SandboxStatus{OperatingMode: mode},
+		Namespace: namespace, Name: name, UID: "sandbox-uid",
+		Status: sandboxapi.SandboxStatus{OperatingMode: mode},
 	}
 }
 

@@ -147,8 +147,8 @@ CloudNativePG cluster still lack a shared transaction.
   continuation and the [sampler outbox](#minimal-sampler-retention).
 - **Runtime and executors.** Separate [placement and routing](#which-deployment-routes-a-session)
   from observed backend state. Check which Runtime, journal, harness and workspace data
-  must stay local or survive suspension. Compare Pod companions, guest services and
-  Firecracker helpers by process and disk access.
+  must stay local or survive suspension. Compare Pod companions and guest services
+  by process and disk access.
 - **Proxy and relays.** Decide which duties stay beside a workload or outside the guest
   for Pod sidecars, VM launchers and `haku-gitlab-ci-egress`. [Gateway options](../egress/plans/gateway.md)
 - **App, frontend and CLI.** Keep the [app a client](../docs/service_boundaries.md#the-integration-app-is-a-client).
@@ -518,8 +518,8 @@ The answers inform the API, table layout and owning service.
 Prefer **Environment** in the design and phase out “Sandbox” as terminology permits.
 
 **Decided, 2026-12-14.** Persistent storage has its own lifetime. Operators can provision,
-keep and delete storage without attaching compute. Releasing a Pod, VM or Firecracker
-microVM leaves the workspace and any persistent harness state intact.
+keep and delete storage without attaching compute. Releasing a Pod or VM
+leaves the workspace and any persistent harness state intact.
 
 **Selected direction: Environment as a composition.** Keep the named Environment.
 It brings together an Identity, compute configuration and references to independently
@@ -815,7 +815,7 @@ HarnessStore Volumes ([independent Volumes](../controlplane/environments/interna
 `CreateEnvironment` requires a template and may attach a `workspace_volume_uid` and
 `harness_store_uid`, each matching its template slot; staging allocates a new retained Volume for
 each omitted slot. The Runtime volume is always a template-owned claim. A template-free create
-needs the request to carry what a template supplies: the Pod, VM or Firecracker workload, the
+needs the request to carry what a template supplies: the Pod or VM workload, the
 Runtime volume and each slot's layout. Volumes outlive their Environment. The operator, 2026-12-26:
 "I think I might want at this point to not have agents deleting volumes they create or own
 automatically since there might be, say, info I might care about in there". So disposing of a
@@ -828,8 +828,6 @@ retained volumes ([template schema](../controlplane/environments/templatespec/ty
 [durable state](../env/runtime/SPEC.md#durable-state-and-recovery)):
 
 - **Runtime volume:** always the Environment's own claim, deleted with it.
-  A Firecracker launcher
-  keeps its staged images and checkpoints there.
 - **State volume:** `session-resources.db` (Session admission records, History ingress
   acknowledgements and the Environment seal, under `environments/<environment>/` when scoped);
   `sessions/<session>/journal.sqlite` and `sessions/<session>/claude/` (`CLAUDE_CONFIG_DIR`);

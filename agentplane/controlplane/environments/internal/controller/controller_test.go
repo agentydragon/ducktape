@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
@@ -158,8 +160,8 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
 	// The fixture Sandbox stores the exact Identity created through PolicyService.
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, ResourceVersion: "1"},
-		Spec:       sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
+		Namespace: namespace, Name: sandboxName, UID: sandboxUID, Generation: 1, Revision: "1",
+		Spec: sandboxapi.SandboxSpec{Template: templateName, Running: running, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
 	}
 	if template != nil {
 		sandbox.Spec.TemplateUID = template.UID.String()
@@ -198,7 +200,7 @@ func reconcileOnce(t *testing.T, r *Reconciler) {
 			t.Fatal(err)
 		}
 		sandbox, err := r.Rows.Get(context.Background(), sandboxKey)
-		if apierrors.IsNotFound(err) {
+		if errors.Is(err, recordstore.ErrNotFound) {
 			return
 		}
 		if err != nil {
@@ -423,10 +425,10 @@ func TestAutosuspendBlockersRequireTheCurrentConnectedIncarnationAndDoNotChurn(t
 	if len(sandbox.Status.IdleSuspendBlockers) != 1 || sandbox.Status.IdleSuspendBlockers[0].Reason != sandboxapi.AutosuspendBlockerAdmission {
 		t.Fatalf("blockers = %+v while the current Environment Runtime is connected during admission", sandbox.Status.IdleSuspendBlockers)
 	}
-	resourceVersion := sandbox.ResourceVersion
+	resourceVersion := sandbox.Revision
 	reconcileOnce(t, r)
-	if unchanged := getSandbox(t, r); unchanged.ResourceVersion != resourceVersion {
-		t.Fatalf("identical blockers caused status churn: resourceVersion %q -> %q", resourceVersion, unchanged.ResourceVersion)
+	if unchanged := getSandbox(t, r); unchanged.Revision != resourceVersion {
+		t.Fatalf("identical blockers caused status churn: resourceVersion %q -> %q", resourceVersion, unchanged.Revision)
 	}
 
 	publishSnapshot(t, r, "uid-earlier-incarnation", facts)
@@ -455,12 +457,12 @@ func TestAutosuspendBlockersRequireTheCurrentConnectedIncarnationAndDoNotChurn(t
 	if got := getSandbox(t, r).Status.IdleSuspendBlockers; len(got) != 0 {
 		t.Fatalf("disabled autosuspend published blockers: %+v", got)
 	}
-	resourceVersion = getSandbox(t, r).ResourceVersion
+	resourceVersion = getSandbox(t, r).Revision
 	r.Now = func() time.Time { return testNow }
 	facts.AutosuspendBlockers = []sandboxapi.AutosuspendBlocker{{Reason: sandboxapi.AutosuspendBlockerAdmission}}
 	publishSnapshot(t, r, "uid-pod", facts)
 	reconcileOnce(t, r)
-	if written := getSandbox(t, r).ResourceVersion; written != resourceVersion {
+	if written := getSandbox(t, r).Revision; written != resourceVersion {
 		t.Fatalf("a blocker-only change wrote the Sandbox record while autosuspend was disabled: resourceVersion %q -> %q", resourceVersion, written)
 	}
 }
@@ -697,7 +699,7 @@ func TestPodWithoutRuntimeVolume(t *testing.T) {
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) || getPVC(t, c) != nil ||
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) || getPVC(t, c) != nil ||
 		getRuntimePVC(t, c) != nil || getWorkspacePVC(t, c) != nil || getPod(t, c) != nil {
 		t.Fatalf("teardown incomplete: %v", err)
 	}
@@ -934,8 +936,6 @@ func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
 	noRuntimeContainer.Spec.Pod.Spec.Containers[0].Name = "not-the-runner"
 	vmWithoutRuntime := testVMTemplate("test-guest:v1")
 	vmWithoutRuntime.Spec.RuntimeVolume = nil
-	firecrackerWithoutRuntime := firecrackerTemplate()
-	firecrackerWithoutRuntime.Spec.RuntimeVolume = nil
 	bothKinds := testVMTemplate("test-guest:v1")
 	bothKinds.Spec.Pod = testTemplate("test-image:v1").Spec.Pod
 	workspaceVolumeDefined := testWorkspaceVMTemplate("test-guest:v1")
@@ -964,7 +964,6 @@ func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
 		}},
 		{name: "TemplateWithoutAnEnvironmentRuntimeContainerIsRefused", reason: "TemplateInvalid", template: noRuntimeContainer},
 		{name: "VMRequiresRuntimeVolume", reason: "VolumeLayoutMismatch", template: vmWithoutRuntime, noStatePVC: true},
-		{name: "FirecrackerRequiresRuntimeVolume", reason: "VolumeLayoutMismatch", template: firecrackerWithoutRuntime, noStatePVC: true},
 		{name: "TemplateWithBothKindsIsRefused", reason: "TemplateInvalid", template: bothKinds, noStatePVC: true},
 		{name: "VMTemplateWithoutKubeVirtStaysUnreadyWithoutStartingWorkload", reason: "KubeVirtMissing", template: testVMTemplate("test-guest:v1"), noKubeVirt: true},
 		{name: "WorkspaceVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "VolumeLayoutMismatch", template: testWorkspaceVMTemplate("test-guest:v1"), objects: []client.Object{
@@ -1032,7 +1031,7 @@ func publishSnapshot(t *testing.T, r *Reconciler, runtimeUID string, facts Envir
 		pod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sandbox.Namespace, Name: sandbox.Name}}
 	}
 	pod.UID = types.UID(runtimeUID)
-	key := client.ObjectKeyFromObject(sandbox)
+	key := sandbox.Key()
 	r.States.mu.Lock()
 	current := r.States.active[key]
 	generation := uint64(0)
@@ -1158,7 +1157,7 @@ func TestDeletionChecksLiveChildrenBeforeReleasingRecord(t *testing.T) {
 		t.Fatal("live children survived teardown")
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("expected teardown to finish: %v", err)
 	}
 }
@@ -1173,7 +1172,7 @@ func TestDeletionWithUnresolvedTemplate(t *testing.T) {
 		t.Fatal("launch ConfigMap survived teardown")
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("unresolved reference prevented deletion: %v", err)
 	}
 }
@@ -1218,7 +1217,7 @@ func TestDeletionSealsThenRemovesPodThenStateVolume(t *testing.T) {
 		t.Errorf("stopStage = %q before the Sandbox saw its volumes go, want Deleting", stage)
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present after its finalizer's work: %v", err)
 	}
 	if registered(t, r, sandboxKey) {
@@ -1250,7 +1249,7 @@ func TestTeardownPreservesReplacementsOfPinnedClaims(t *testing.T) {
 	deleteSandbox(t, r)
 	reconcileOnce(t, r)
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("replacements blocked Sandbox deletion: %v", err)
 	}
 	for _, pvc := range claims {
@@ -1288,7 +1287,7 @@ func TestTeardownWaitsForEveryChildCarryingTheUIDLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r)
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("Sandbox still present once its labelled PVC was gone: %v", err)
 	}
 	if getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKeyFromObject(foreign)) == nil {
@@ -1339,7 +1338,7 @@ func TestDeletionLeavesAStateVolumeTheSandboxDoesNotOwn(t *testing.T) {
 	if getPod(t, c) != nil {
 		t.Error("a Sandbox that never ran was started to seal")
 	}
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("a Sandbox with nothing to seal or delete is still present: %v", err)
 	}
 }
@@ -1981,60 +1980,8 @@ func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
 		t.Fatal("delayed create was not cleaned up")
 	}
 	reconcileOnce(t, successor)
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("not removed: %v", err)
-	}
-}
-
-func TestLauncherReceiptSurvivesFirstStatusConflict(t *testing.T) {
-	t.Parallel()
-	r, c := newReconciler(t, true, firecrackerTemplate())
-	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{Create: func(ctx context.Context, api client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-		if err := api.Create(ctx, obj, opts...); err != nil {
-			return err
-		}
-		if _, ok := obj.(*corev1.Pod); ok {
-			changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.WakeGeneration++ })
-		}
-		return nil
-	}})
-	conflicted := false
-	for range 5 {
-		issueCredential(t, r, sandboxKey)
-		_, err := r.Reconcile(t.Context(), request)
-		if errors.Is(err, recordstore.ErrChanged) {
-			conflicted = true
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	pod := getPod(t, c)
-	if pod == nil || !conflicted {
-		t.Fatal("expected created launcher and failed write")
-	}
-	pending, err := r.Rows.PendingChildCreate(t.Context(), getSandbox(t, r).UID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pending == nil {
-		t.Fatal("lost create receipt before launcher UID was durable")
-	}
-	restart := restartController(r, c, &fakeQuiescer{})
-	if err := restart.Kube.recoverCreate(t.Context(), getSandbox(t, r)); err != nil {
-		t.Fatal(err)
-	}
-	bound := getSandbox(t, r).Status.RunnerCredential
-	if bound == nil || bound.PodUID != string(pod.UID) {
-		t.Fatal("recovery did not pin launcher")
-	}
-	if err := c.Delete(t.Context(), pod); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, restart)
-	if getPod(t, c) != nil || runningReason(t, r) != "FirecrackerLauncherLost" {
-		t.Fatal("restarted after launcher loss")
 	}
 }
 
@@ -2064,32 +2011,27 @@ func TestThrottleDoesNotStrandCreate(t *testing.T) {
 	}
 }
 
-func TestCheckpointWithMismatchedIdentityCannotWake(t *testing.T) {
-	t.Parallel()
-	r, c := newReconciler(t, true, firecrackerTemplate())
-	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "uid-pod", Phase: "running"}}
-	r.FirecrackerStatus = status
-	reconcileOnce(t, r)
-	setRunning(t, r, false)
-	reconcileOnce(t, r)
-	status.state.Phase = "suspended"
-	reconcileOnce(t, r)
-	if getSandbox(t, r).Status.StopStage != observedstate.StopStageStopped {
-		t.Fatal("expected stopped checkpoint")
+// racingBind is a Lifecycle that runs race once an Ensure has bound the record to a new Pod.
+type racingBind struct {
+	requester.Lifecycle
+	race func(context.Context) error
+}
+
+func (r racingBind) Ensure(ctx context.Context, request requester.Request) (requester.Credential, error) {
+	before, err := r.Inspect(ctx, request.Owner)
+	if err != nil {
+		return nil, err
 	}
-	next := policyOf(t, r).CreateIdentityAndWait(t, "new-actor")
-	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
-		spec.Identity = &sandboxapi.IdentityRef{Name: next.Name, UID: next.UID}
-	})
-	setRunning(t, r, true)
-	for range 3 {
-		reconcileOnce(t, r)
+	credential, err := r.Lifecycle.Ensure(ctx, request)
+	if err != nil {
+		return nil, err
 	}
-	p := getPod(t, c)
-	if p == nil || p.Annotations[FirecrackerRunningAnnotation] != "false" {
-		t.Errorf("credential mismatch did not block wake: status=%s", runningReason(t, r))
+	after, err := r.Inspect(ctx, request.Owner)
+	if err != nil {
+		return nil, err
 	}
-	if runningReason(t, r) != "RunnerCredentialMismatch" {
-		t.Fatal(runningReason(t, r))
+	if before != nil && after != nil && after.RequestedPodUID != "" && after.RequestedPodUID != before.RequestedPodUID {
+		return credential, r.race(ctx)
 	}
+	return credential, nil
 }

@@ -74,7 +74,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 func (r *Reconciler) ensureRuntimeVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, w *workload) (*unready, error) {
 	// An existing Pod must be able to seal using its rendered volumes even after a template
 	// change or deletion. A binding from an earlier incarnation can outlive its attachment.
-	if w.pod != nil && !isFirecrackerPod(w.pod) && !slices.ContainsFunc(w.pod.Spec.Volumes, func(v corev1.Volume) bool {
+	if w.pod != nil && !slices.ContainsFunc(w.pod.Spec.Volumes, func(v corev1.Volume) bool {
 		return v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == RuntimeVolumeName(sandbox.Name)
 	}) {
 		return nil, nil

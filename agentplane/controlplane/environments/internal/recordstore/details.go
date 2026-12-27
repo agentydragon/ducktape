@@ -3,12 +3,10 @@ package recordstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	detailspb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/details"
 	legacy "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/legacy"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sqlcdb"
@@ -41,13 +39,9 @@ func projectCurrent(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbo
 }
 
 func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sandbox) error {
-	// Strip fields with authoritative columns before encoding the remaining
-	// Kubernetes metadata using its generated protobuf codec.
-	m := s.ObjectMeta.DeepCopy()
-	m.Name, m.Namespace, m.UID, m.ResourceVersion = "", "", "", ""
-	m.Generation, m.CreationTimestamp, m.DeletionTimestamp = 0, metav1.Time{}, nil
-	m.ManagedFields = nil
-	delete(m.Labels, "agentplane.allegedly.works/preset")
+	// The existing details column stores labels and annotations in Kubernetes
+	// protobuf format. Keep the codec at the storage boundary for rolling upgrades.
+	m := metav1.ObjectMeta{Labels: s.Labels, Annotations: s.Annotations}
 	data, err := m.Marshal()
 	if err != nil {
 		return err
@@ -115,22 +109,18 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 		return nil, err
 	}
 	var s sandboxapi.Sandbox
-	if err := s.ObjectMeta.Unmarshal(d.ObjectMetaProto); err != nil {
+	var metadata metav1.ObjectMeta
+	if err := metadata.Unmarshal(d.ObjectMetaProto); err != nil {
 		return nil, err
 	}
-	s.SetGroupVersionKind(sandboxapi.GroupVersion.WithKind(reference.SandboxKind))
+	s.Labels, s.Annotations = metadata.Labels, metadata.Annotations
 	s.UID, s.Name, s.Namespace = types.UID(row.UID), row.Name, row.Namespace
-	s.ResourceVersion, s.Generation = row.ResourceVersion, row.SpecGeneration.Int64
+	s.Revision, s.Generation = row.ResourceVersion, row.SpecGeneration.Int64
 	if t := timestamp(row.CreatedAt); t != nil {
 		s.CreationTimestamp = *t
 	}
 	s.DeletionTimestamp = timestamp(row.DeleteRequestedAt)
-	if row.Preset != nil {
-		if s.Labels == nil {
-			s.Labels = make(map[string]string)
-		}
-		s.Labels["agentplane.allegedly.works/preset"] = *row.Preset
-	}
+	s.Preset = row.Preset
 	s.Spec = sandboxapi.SandboxSpec{
 		Template: optionalText(row.TemplateName), TemplateUID: row.TemplateUID,
 		Running: row.DesiredRunning.Bool, WakeOnSend: row.WakeOnSend.Bool,
@@ -187,9 +177,6 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 		}
 		st.RunnerCredential = &sandboxapi.RunnerCredential{Kind: kind, PodUID: optionalText(row.PodUID), LastVMIUID: optionalText(row.LastVmiUID)}
 	}
-	if row.SuspendGeneration.Valid {
-		st.FirecrackerSuspension = &sandboxapi.FirecrackerSuspension{Generation: row.SuspendGeneration.Int64, IdleSince: metav1.NewMicroTime(*row.IdleSince), Phase: sandboxapi.FirecrackerSuspensionPhase(row.SuspendStep)}
-	}
 	for _, data := range d.ConditionProto {
 		var c metav1.Condition
 		if err := c.Unmarshal(data); err != nil {
@@ -235,7 +222,7 @@ func checkInventory(ctx context.Context, tx *sql.Tx, backfill bool) error {
 	}
 	for _, row := range rows {
 		var old sandboxapi.Sandbox
-		if err := json.Unmarshal(row.Object, &old); err != nil {
+		if err := decodeLegacySandbox(row.Object, &old); err != nil {
 			return err
 		}
 		if string(old.UID) != row.UID {

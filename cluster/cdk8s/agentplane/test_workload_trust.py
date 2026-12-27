@@ -302,11 +302,11 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
 
 
 def _template_pods(documents: list[Body]) -> Iterator[tuple[str, Body]]:
-    """Every Sandbox Pod shape: Pod and Firecracker Environments templates, and the command boxes' PodTemplates."""
+    """Every Sandbox Pod shape: Environment Pod templates, and the command boxes' PodTemplates."""
     for doc in documents:
         if doc["kind"] == "EnvironmentTemplate":
             spec = doc["spec"]["forProvider"]
-            pod = spec.get("pod") or spec.get("firecracker", {}).get("pod")
+            pod = spec.get("pod")
             if pod is not None:
                 yield doc["metadata"]["name"], pod["spec"]
         elif doc["kind"] == "PodTemplate":
@@ -340,7 +340,7 @@ def test_every_egress_sidecar_verifies_server_svids_against_the_workload_ca_alon
             volumes = {volume["name"]: volume for volume in pod["volumes"]}
             mounts = {PurePosixPath(m["mountPath"]): volumes[m["name"]] for m in sidecar.get("volumeMounts", [])}
             sidecars[name] = _bundle(mounts[PurePosixPath(ca_file).parent], PurePosixPath(ca_file).name)
-    # The Pod and Firecracker runners, through the controller's projection, and the command boxes.
+    # The Pod runners, through the controller's projection, and the command boxes.
     assert {"environment-tools", "sandbox"} <= sidecars.keys()
     assert {
         name: trust

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
@@ -54,8 +53,8 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			sandbox := &sandboxapi.Sandbox{
-				ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: "test-vm", UID: "00000000-0000-4000-8000-00000000000d"},
-				Status:     sandboxapi.SandboxStatus{Incarnation: &sandboxapi.Incarnation{Name: "launcher", UID: "launcher-uid"}},
+				Name: "runner", Namespace: "test-vm", UID: "00000000-0000-4000-8000-00000000000d",
+				Status: sandboxapi.SandboxStatus{Incarnation: &sandboxapi.Incarnation{Name: "launcher", UID: "launcher-uid"}},
 			}
 			vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{
 				Name: sandbox.Name, Namespace: sandbox.Namespace, UID: "vm-uid",
@@ -79,8 +78,8 @@ func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 			rows, db := recordstoretesting.Listening(t)
 			recordstoretesting.Record(t, db, sandbox)
 			g := &Server{
-				config:  Config{Namespace: sandbox.Namespace, RunnerSecurity: peertls.Security{Mode: mode}},
-				objects: recordstore.Reader{Store: rows, Objects: fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(vmi, vm, pod).Build()},
+				config:    Config{Namespace: sandbox.Namespace, RunnerSecurity: peertls.Security{Mode: mode}},
+				sandboxes: &sandboxResolver{rows: rows}, objects: fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(vmi, vm, pod).Build(),
 			}
 			uri, err := workloadid.ID{Namespace: sandbox.Namespace, Name: sandbox.Name, CredentialID: "current-credential"}.URI()
 			if err != nil {

@@ -64,7 +64,7 @@ func (Standing) isHolder()    {}
 // Binding is the incarnation a holder accepts: a Pod or a VMI.
 type Binding interface{ Incarnation() Incarnation }
 
-// Pod binds a Pod incarnation, including a Firecracker launcher Pod; it is also the caller's Pod.
+// Pod binds a Pod incarnation; it is also the caller's Pod.
 type Pod struct {
 	Name string
 	UID  types.UID

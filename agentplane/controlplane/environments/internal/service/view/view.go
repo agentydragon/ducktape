@@ -18,8 +18,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-const PresetLabel = "agentplane.allegedly.works/preset"
-
 func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	configuration := &environmentpb.EnvironmentConfiguration{
 		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
@@ -63,9 +61,7 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 	if resource.DeletionTimestamp != nil {
 		observedState.DeletionRequestedAt = timestamppb.New(resource.DeletionTimestamp.Time)
 	}
-	if preset, ok := resource.Labels[PresetLabel]; ok {
-		configuration.Preset = &preset
-	}
+	configuration.Preset = resource.Preset
 	if resource.Status.OperatingMode != "" {
 		switch resource.Status.OperatingMode {
 		case sandboxapi.OperatingModeRunning:
