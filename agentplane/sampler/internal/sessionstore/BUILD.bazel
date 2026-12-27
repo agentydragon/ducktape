@@ -132,6 +132,7 @@ go_test(
     race = "on",
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/history_service/api/journalproof",
         "//agentplane/history_service/testing:integration_migrations",

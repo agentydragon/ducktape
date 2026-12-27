@@ -218,7 +218,8 @@ public def main : IO Unit := do
     throw (IO.userError "assignment must return the RHS and leave the inherited setter visible")
   check "inherited setter writes before throwing" .keep
     [counter, setter [capture, .throw (.num 7)], .tryCatch (put 2) none (.block []), seen]
-  check "inherited getter without setter" .opaque [counter, inheritedRead, put 2, label]
+  unless (← lastSummary [counter, inheritedRead, put 2]) matches some (some true) do
+    throw (IO.userError "inherited getter-only assignment must throw")
   let getV := PropDef.getter (.str "v") (.mk (.fixed "get v") .method false [] [.throw .undef] none)
   let ownSetter := const "box" (.obj [getV, setV store, .init (.str "own") (.num 0)])
   check "own setter beside a literal" .swap [counter, ownSetter, put 2, label]
@@ -234,9 +235,20 @@ public def main : IO Unit := do
     throw (IO.userError "own setter throw must propagate")
   check "own setter writes before throwing" .keep
     [counter, throwingSetter, .tryCatch (put 2) none (.block []), seen]
-  check "own getter blocks inherited setter" .opaque
-    [counter, const "box" (.obj [.proto (.obj [setV store]), getV]), put 2, label]
+  let shadow := const "box" (.obj [.proto (.obj [setV store]), getV])
+  unless (← lastSummary [counter, shadow, put 2]) matches some (some true) do
+    throw (IO.userError "own getter must block the inherited setter")
   check "own setter reaching the host" .opaque [const "box" (.obj [setV [.expr (host)]]), put 2, label]
+  let parent := const "parent" (record 1)
+  let receiver := const "box" (.obj [.proto (.var "parent")])
+  check "shadowing leaves the prototype value alone" .swap
+    [parent, receiver, put 2, const "seen" (read "parent")]
+  check "shadowing changes reads through aliases" .keep
+    [parent, receiver, const "alias" (.var "box"), put 2, const "seen" (read "alias")]
+  unless (← lastSummary [parent, receiver, .block [put 2, expect (read "box") (.num 2),
+      expect (read "parent") (.num 1), .expr (.delete (.var "box") (.str "v")),
+      expect (read "box") (.num 1)]]) matches some (some false) do
+    throw (IO.userError "deleting the shadow must reveal the original prototype value")
   let numeric := PropDef.setter (.str "0") (.mk (.fixed "set 0") .method false ["x"] store none)
   let writeIndex := Expr.assign (.member (.var "box") (.str "0")) (.num 2)
   for (kind, prop) in [("own", numeric), ("inherited", PropDef.proto (.obj [numeric]))] do
@@ -246,7 +258,26 @@ public def main : IO Unit := do
         expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2)]])
         matches some (some false) do
       throw (IO.userError s!"{kind} numeric setter must receive the original receiver and RHS")
-  check "fresh numeric property remains unsupported" .opaque [box, .expr writeIndex, label]
+  check "fresh numeric property" .swap [box, .expr writeIndex, label]
+  let numericWrite := Stmt.expr (.assign (.member (.var "box") (.num 0)) (.num 3))
+  let first := Expr.get (.var "box") (.str "0")
+  check "number and string address the same property" .keep [box, numericWrite, const "seen" first]
+  unless (← lastSummary [box, .block [numericWrite, expect first (.num 3),
+      .expr (.assign (.member (.var "box") (.str "-0")) (.num 4)), expect first (.num 3),
+      expect (.get (.var "box") (.str "-0")) (.num 4)]]) matches some (some false) do
+    throw (IO.userError "ordinary numeric keys must preserve spelling and numeric conversion")
+  let arrayBox := const "box" (.arr [.num 1])
+  let length := Expr.get (.var "box") (.str "length")
+  let grow := Stmt.expr (.assign (.member (.var "box") (.num 3)) (.num 7))
+  check "sparse write changes length" .keep [arrayBox, grow, const "size" length]
+  unless (← lastSummary [arrayBox, .block [numericWrite, expect first (.num 3), grow,
+      expect length (.num 4), expect (.get (.var "box") (.str "3")) (.num 7),
+      expect (.get (.var "box") (.str "1")) .undef,
+      .expr (.assign (.member (.var "box") (.num 1)) (.num 5)),
+      expect (.get (.var "box") (.str "1")) (.num 5), expect length (.num 4)]]) matches some (some false) do
+    throw (IO.userError "indexed writes must update elements, grow sparsely and preserve length when filling holes")
+  check "explicit array length remains unsupported" .opaque
+    [arrayBox, .expr (.assign (.member (.var "box") (.str "length")) (.num 0)), label]
   let prevent := Stmt.expr (.callMethod (.prim (.globalRef "Object") []) (.str "preventExtensions") [.var "box"])
   for (kind, receiver) in [("own", ownSetter), ("inherited", localSetter)] do
     check s!"non-extensible receiver: {kind} setter writes a captured cell" .keep
@@ -257,10 +288,23 @@ public def main : IO Unit := do
       throw (IO.userError s!"{kind} setter must update the non-extensible receiver")
   check "inherited setter writes before throwing on a non-extensible receiver" .keep
     [counter, setter [capture, .throw (.num 7)], prevent, .tryCatch (put 2) none (.block []), seen] (ps := [.ecmascript])
-  check "non-extensible receiver blocks creation" .opaque
-    [const "box" (.obj [.proto (.obj [])]), prevent, put 2, label] (ps := [.ecmascript])
-  check "non-extensible receiver with a getter only" .opaque
-    [counter, inheritedRead, prevent, put 2, label] (ps := [.ecmascript])
+  let empty := const "box" (.obj [.proto (.obj [])])
+  let readOnly := Stmt.expr (.prim .defineProperty [.var "parent", .str "v",
+    .obj [.init (.str "writable") (.bool false)]])
+  for (kind, prefixStmts) in [("non-extensible", [empty, prevent]),
+      ("non-extensible shadow", [parent, receiver, prevent]),
+      ("closed getter", [counter, inheritedRead, prevent]),
+      ("own read-only", [parent, readOnly, const "box" (.var "parent")]),
+      ("inherited read-only", [parent, readOnly, receiver])] do
+    unless (← lastSummary (prefixStmts ++ [put 2]) [.ecmascript]) matches some (some true) do
+      throw (IO.userError s!"{kind} assignment must throw")
+  let rhs := Stmt.expr (.assign (.member (.var "box") (.str "v")) (.assign (.var "calls") (.num 2)))
+  let caught := Stmt.tryCatch rhs none (.block [])
+  check "read-only rejection keeps RHS effects" .keep
+    [counter, parent, readOnly, receiver, caught, seen] (ps := [.ecmascript])
+  unless (← lastSummary [counter, parent, readOnly, receiver, .block [caught,
+      expect (read "box") (.num 1), expect (.var "calls") (.num 2)]] [.ecmascript]) matches some (some false) do
+    throw (IO.userError "catch must see the RHS write without a new own property")
   check "fresh write after prototype miss" .swap [const "box" (.obj [.proto (.obj [])]), put 2, label]
   let inherited := const "box" (.obj [.proto (.obj [.setter (.str "v")
     (.mk (.fixed "set v") .method false ["x"] [.expr (host)] none)])])

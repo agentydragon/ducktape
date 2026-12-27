@@ -12,7 +12,7 @@ private def earlyRefusals : IO Unit := do
   let s ← IO.ofExcept earlyState
   for declared in [false, true] do
     let rows := if declared then [("counter-entry.mjs", ["producer.mjs"])] else []
-    let .error why := GraphState.applyLayout s { moves := earlyMoves, imports := rows } []
+    let .error why := LinkedGraph.applyLayout s { moves := earlyMoves, imports := rows } []
       | throw (IO.userError "early refusal exposed a pair")
     if declared then
       unless why.kind == .publicExports && why.backEdges.any (·.binding == "seed") do throw (IO.userError why.reason)
@@ -22,7 +22,7 @@ private def earlyRefusals : IO Unit := do
   -- The target reads seed from the original module. An explicit empty list
   -- must fail before the order check, identifying the uncovered source.
   let noSeed := earlyMoves.map fun m => { m with importOrder := [] }
-  let .error missing := GraphState.applyLayout s
+  let .error missing := LinkedGraph.applyLayout s
       { moves := noSeed, imports := [("counter-entry.mjs", ["producer.mjs"])] } [] |
     throw (IO.userError "an empty target row supplied a missing provider")
   unless missing.reason.contains "producer.mjs: imports: missing counter-entry.mjs" do
@@ -36,12 +36,12 @@ private def originalOrdinals : IO Unit := do
   let last := "last.mjs"
   let input ← IO.ofExcept (add {} entry
     "export const a = 1; export const b = 2; export const c = 3;")
-  let s ← IO.ofExcept (GraphState.init [] entry input)
+  let s ← IO.ofExcept (LinkedGraph.init [] entry input)
   let make : MoveOperation := ⟨entry, first, [0], []⟩
   let forward : MoveOperation := ⟨entry, last, [2], []⟩
   let listed := [last,first]
   let rows := [(entry, listed)]
-  let next ← IO.ofExcept ((GraphState.applyLayout s
+  let next ← IO.ofExcept ((LinkedGraph.applyLayout s
     { moves := [make, forward], imports := rows } []).mapError (·.reason))
   let program := next.checked.program
   unless (program.find entry).map (fun m => (m.imports.map (·.source)).eraseDups) == some listed &&
@@ -49,13 +49,13 @@ private def originalOrdinals : IO Unit := do
       (program.find last).map (fun m => m.body.map Prod.fst) == some [2] do
     throw (IO.userError "the layout lost the authored order or original ordinal")
   let stale := { forward with source := first }
-  let .error wrong := GraphState.applyLayout s { moves := [make, stale], imports := rows } [] |
+  let .error wrong := LinkedGraph.applyLayout s { moves := [make, stale], imports := rows } [] |
     throw (IO.userError "a new owner was accepted as a move source")
   unless wrong.reason.contains "source `pair.mjs`" &&
       wrong.implicated == some [2] do
     throw (IO.userError wrong.reason)
   let conflicting := [(entry, [first,last]), (entry, listed)]
-  let .error repeated := GraphState.applyLayout s { moves := [make, forward], imports := conflicting } [] |
+  let .error repeated := LinkedGraph.applyLayout s { moves := [make, forward], imports := conflicting } [] |
     throw (IO.userError "a duplicate source row replaced the first order")
   unless repeated.reason == "forward.mjs: duplicate imports row" do throw (IO.userError repeated.reason)
 

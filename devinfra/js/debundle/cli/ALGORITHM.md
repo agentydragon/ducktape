@@ -66,9 +66,9 @@ The checker follows the loop's test, body and update in execution order. It copi
 bindings into fresh cells before the first test and before each update. Closures can therefore keep a previous
 iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
-Top-level `for-in` loops with a simple `let` or `const` head and no hoisted body declarations can
-use the same lowering as function bodies. The head shadows the outer name while evaluating the
-source and supplies a fresh binding for each iteration. A simple `var` head instead writes the
+Top-level `for-in` loops with a `let` or `const` head shadow all names in the binding pattern while
+evaluating the source. Each iteration binds the enumerated string in fresh cells, evaluating
+computed keys and defaults at that point. A `var` head instead writes the
 hoisted module binding once per key, so closures share that binding and an empty enumeration
 leaves its value alone. An identifier assignment head (`for (k in obj)`) can target an existing
 module declaration. The source is evaluated once before
@@ -77,7 +77,16 @@ For a member target (`for (obj[key] in src)`), each iteration evaluates the rece
 property expression before assigning the enumerated name and entering the body. Empty enumeration
 skips both expressions.
 
-With a `var` or assignment head, a direct `var` declaration in the body block can share a module
+Synchronous top-level `for-of` uses the iterator protocol. A lexical head shadows outer bindings
+while evaluating the iterable and has fresh cells for each value. A `var` head shares the module
+binding. Identifier and member assignment targets are evaluated after each iterator step.
+An early exit closes an unfinished iterator. `for await` remains unsupported.
+
+Flat assignment patterns in either loop can write existing module identifiers. Array targets
+use iterator assignment, including elisions. Nonempty object patterns read static fields in
+order. Nested targets, defaults and rest in assignment heads stay on the opaque path.
+
+For classical `for`, `for-in` and `for-of`, a direct `var` declaration in the body block shares a module
 binding across iterations. The binding exists even when there are no keys. As in standalone
 blocks, nested `var` declarations, destructuring and initializers that infer a function or class
 name stay on the opaque path.
@@ -107,15 +116,22 @@ all conversions succeed does it define the properties in that same order, bypass
 A conversion throw leaves getter effects but installs no definitions. A later rejected definition can
 leave earlier writes in place; the checker declines the summary when the error depends on the realm.
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
-once and follows the right-hand side and write only if the operator requires them. Creating a property by
-assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.
+once and follows the right-hand side and write only if the operator requires them. An extensible ordinary
+receiver can shadow an inherited writable data property. Assignment creates a writable, enumerable,
+configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss can also
+create a property. For canonical numeric strings, a bounded walk first rules out a typed array that
+would absorb the write. Numeric references use the runtime's number-to-string conversion.
+For arrays, the checker uses the runtime's index update: writing beyond the last element grows
+`length` without filling skipped indices. An explicit write to `length` still prevents a summary.
 For an ordinary receiver, an own or inherited local setter can also handle a numeric string key
-such as `"0"`, even when the receiver is non-extensible. The checker declines canonical numeric
-misses and lookups through typed arrays. The setter receives the original receiver as `this` and the
+such as `"0"`, even when the receiver is non-extensible. The checker declines lookups through typed arrays.
+The setter receives the original receiver as `this` and the
 assigned value as its argument. The checker tracks its effects, including writes before a throw.
 On success the assignment yields the assigned value without replacing the accessor or creating a
 data property. A getter-only descriptor blocks assignment even if a setter exists farther up the
-chain. The checker declines these assignments and calls it cannot summarize.
+chain. For read-only data, missing setters and attempts to create properties on non-extensible
+objects, the checker tracks the strict assignment TypeError and preserves preceding effects.
+A setter call it cannot follow still prevents a summary.
 
 Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
 enumerability again before reading each key: a previous getter can have changed it. Array patterns and

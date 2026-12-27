@@ -20,8 +20,8 @@ private def check : Except String Unit := do
   let parsed ← NativeJS.resolveSource source
   let file ← GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList)
   let input ← ({} : GraphInput).push file
-  let initial ← GraphState.init [] file.name input
-  let moved ← (GraphState.applyLayout initial
+  let initial ← LinkedGraph.init [] file.name input
+  let moved ← (LinkedGraph.applyLayout initial
     { moves := [⟨file.name, "cells.mjs", [0, 1], []⟩], imports := [(file.name, ["cells.mjs"])] } []).mapError (·.reason)
   let requests : List RenameOperation :=
     [⟨"cells.mjs", "left", "temp"⟩, ⟨"cells.mjs", "temp", "current"⟩, ⟨"cells.mjs", "right", "other"⟩]

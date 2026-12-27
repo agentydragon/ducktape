@@ -14,6 +14,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -62,6 +64,97 @@ func protectionTestClient(t *testing.T, receiver protectionServer) ingresspb.Sam
 
 var protectionOptions = JournalProtectionOptions{
 	MaxEntries: 3, LockBudget: JournalLockBudget{Wait: 5 * time.Second, Hold: time.Second},
+}
+
+func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
+	historical, current := samplerAdmissions(t)
+	for _, tc := range []struct {
+		name      string
+		admission *sessionconfig.Configuration
+	}{{"namespace_owner", historical}, {"uid_only", current}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, dsn := newTestStoreWithDSN(t)
+			session, err := openStoreSession(t, store, tc.admission, "fixture-account", protocol.APIStyleResponses)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := claim(t, store, session)
+			executor := tc.admission.Executor
+			if err := store.BindInitialExecutorSession(ctx, owner, executor.Target.Uid, "incarnation", "native-session", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FailExecution(ctx, owner, session.ID, nil, &protocol.KnownFailureError{Message: "fixture rejection"}); err != nil {
+				t.Fatal(err)
+			}
+			if conversation, err := store.Read(ctx, owner); err != nil || !conversation.Stopped {
+				t.Fatalf("expected a stopped conversation before restart: %v", err)
+			}
+			if err := store.Release(ctx, owner); err != nil {
+				t.Fatal(err)
+			}
+
+			want := &ingresspb.SamplerJournalBinding{
+				SessionId: session.ID, SourceId: session.SourceID,
+				ExecutionIdentity: tc.admission.ExecutionIdentity, Executor: executor.Target,
+			}
+			history := &reclaimHistory{storeID: uuid.New(), wantBinding: want}
+			protect := func() []byte {
+				t.Helper()
+				snapshot, err := store.ExportSnapshot(ctx, session.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !proto.Equal(snapshot.Description.GetExecutor(), executor) || snapshot.Description.GetExpectedIncarnationUid() != "incarnation" {
+					t.Fatalf("changed executor or incarnation: %v", snapshot.Description)
+				}
+				after := history.protected
+				history.lastCursor = snapshot.Cursor
+				if err := store.CommitCheckpoint(ctx, session.ID, "history", snapshot.Cursor); err != nil {
+					t.Fatal(err)
+				}
+				options := protectionOptions
+				options.MaxEntries = MaxJournalProtectionEntries
+				result, err := store.ProtectJournalPrefix(ctx, history, session.ID, "history", options)
+				if err != nil || result.After != after || result.VerifiedThrough <= after || result.VerifiedThrough != snapshot.Cursor {
+					t.Fatalf("protect after %d through %d: %+v, %v", after, snapshot.Cursor, result, err)
+				}
+				state, err := readJournalProtectionState(ctx, store.DB(), session.ID, "history")
+				if err != nil {
+					t.Fatal(err)
+				}
+				var pin ingresspb.SamplerJournalBinding
+				if err := proto.Unmarshal(state.pinnedBinding, &pin); err != nil || !proto.Equal(&pin, want) {
+					t.Fatalf("stored History binding = %v, want %v, err=%v", &pin, want, err)
+				}
+				if state.storeID.UUID != history.storeID || state.verified != snapshot.Cursor || history.protected != snapshot.Cursor {
+					t.Fatalf("History store %v verified through %d, want %v through %d", state.storeID, state.verified, history.storeID, snapshot.Cursor)
+				}
+				return state.pinnedBinding
+			}
+			before := protect()
+
+			store = reopenProviderAttemptStore(t, store, dsn)
+			reopened, err := openStoreSession(t, store, current, session.OwnerKey, protocol.APIStyleResponses)
+			if err != nil || reopened.ConversationID != session.ConversationID || reopened.SourceID != session.SourceID {
+				t.Fatalf("UID-only retry did not reopen the original conversation and source: %v", err)
+			}
+			owner = claim(t, store, reopened)
+			if conversation, err := store.Read(ctx, owner); err != nil || !conversation.Stopped {
+				t.Fatalf("expected a stopped conversation after reopen: %v", err)
+			}
+			admitInput(t, store, reopened.ID, "resume", "continue")
+			if cmd, err := store.NextCommand(ctx, owner, reopened.ID); err != nil || cmd == nil || cmd.ID != "resume" {
+				t.Fatalf("resume command = %v, %v", cmd, err)
+			}
+			if conversation, err := store.Read(ctx, owner); err != nil || conversation.Stopped {
+				t.Fatalf("new input did not resume the conversation: %v", err)
+			}
+			if !bytes.Equal(before, protect()) {
+				t.Fatal("resuming rewrote the retained History binding")
+			}
+		})
+	}
 }
 
 func TestProtectJournalRetriesLostReplyAndCommitsOnlyVerifiedPage(t *testing.T) {

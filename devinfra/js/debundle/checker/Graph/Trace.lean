@@ -98,7 +98,7 @@ structure TraceUnitReport where
 
 /-- Only rows of the installed, model-only provider use a template site as
 their source location. An unmapped ordinary unit is still an error. -/
-private def GraphState.templateLocations (state : GraphState) :
+private def GraphView.templateLocations (state : GraphView) :
     Except String (Std.HashMap Nat LinkedInput.TemplateSite) := do
   let some provider := state.installed.find templateProviderName | return {}
   let sites := Std.HashMap.ofList (state.templates.map fun site => (site.binding, site))
@@ -109,7 +109,7 @@ private def GraphState.templateLocations (state : GraphState) :
     locations := locations.insert id site
   return locations
 
-private def GraphState.traceUnitReport (state : GraphState) (sites : Std.HashMap Nat LinkedInput.TemplateSite)
+private def GraphView.traceUnitReport (state : GraphView) (sites : Std.HashMap Nat LinkedInput.TemplateSite)
     (unit : LinkedUnit) : Except String TraceUnitReport := do
   let site := sites[unit.id]?
   let source ← state.locateUnitSource (GraphUnitId.ofNat ((site.map (·.unit)).getD unit.id))
@@ -132,7 +132,7 @@ def GraphTraceReport.count (report : GraphTraceReport) : Nat :=
   report.completed.size
 
 /-- Resolve the successful prefix and the first failing unit of a trace. -/
-def GraphState.reportTrace (state : GraphState) (units : List LinkedUnit) (trace : GraphTrace w) :
+def GraphView.reportTrace (state : GraphView) (units : List LinkedUnit) (trace : GraphTrace w) :
     Except String GraphTraceReport := do
   let (count, failedUnit) := match trace with
     | .normal count _ => (count, none)

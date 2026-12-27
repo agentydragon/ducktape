@@ -22,7 +22,7 @@ or retaining requests for another attempt. Refuse the split without
 publication if any required fact is missing.
 
 Resolve the selected moves and module declarations together in
-`Resolved.ChunkPlan.layout`. `GraphState.applyLayout` checks that complete
+`Resolved.ChunkPlan.layout`. `LinkedGraph.applyLayout` checks that complete
 layout against the original graph. Apply readable renames as an ordered suffix
 after placement; a rename does not create another placement or acceptance
 step. The JSON verdict reports the resolved moves, rename suffix, checks, and

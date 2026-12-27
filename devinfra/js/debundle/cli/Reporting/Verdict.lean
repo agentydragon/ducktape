@@ -66,7 +66,6 @@ private def RunReport.fields (result : RunReport) (fields : List (String × Json
   let fields := if host.resolveByPath then fields ++ [("importMetaResolve", .str "by_path")] else fields
   let fields := if host.modules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson host.modules)]
   let fields := fields ++ host.rootUrl.toList.map fun url => ("rootUrl", .str url)
-  let checked := result.progress.history
   let refusalField (name : String) (refused : Option IndexedRefusal) : List (String × Json) :=
     (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
   let fields := fields ++ refusalField "refusal" result.progress.refusal
@@ -74,7 +73,8 @@ private def RunReport.fields (result : RunReport) (fields : List (String × Json
     | none => []
     | some diagnostics => [("selectorFailure", diagnostics)]
   let fields := fields ++ selectorFailureFields
-  let fields := fields ++ checked.fields
+  let fields := fields ++ result.progress.layoutDecisions.toList.map (fun d => ("layoutDecisions", d))
+  let fields := fields ++ result.progress.outcome.fields
   let fields := fields ++ [("renameMembers", .bool (flagged.renames.getD false))]
   let fields := match result.startup with
     | none => fields

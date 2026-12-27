@@ -511,7 +511,7 @@ def carries (source : Checked input) (pin : Pin) (move : Move) : Bool :=
 def retained (sources : List (Checked input)) (moves : List Move) : Bool :=
   sources.all fun source => (pins source.modules).all fun pin => moves.all (carries source pin)
 
-variable {initial : GraphState} {existing : List String}
+variable {initial : LinkedGraph} {existing : List String}
   {facts : Facts} {claims : RenameClaims}
 
 structure Published (sources : List (Checked input)) (run : Selection initial existing)
@@ -520,7 +520,7 @@ structure Published (sources : List (Checked input)) (run : Selection initial ex
   accepted : retained sources run.moves = true
 
 theorem published {ps entry actual} {sources : List (Checked input)}
-    (initialized : GraphState.init ps entry input = .ok initial)
+    (initialized : LinkedGraph.init ps entry input = .ok initial)
     (run : Selection initial existing) (edits : Names run.state facts claims)
     (agree : Agrees (sources.map (·.chunk)) run.moves (ChunkPlan.layout run.steps.toList).moves edits.state)
     (kept : retained (input := input) sources run.moves = true)

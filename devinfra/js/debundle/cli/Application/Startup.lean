@@ -45,7 +45,7 @@ private def _root_.Debundle.Checker.GraphState.unitIds (state : GraphState) : Mo
         (GraphUnitId.forOrdinal base (FileUnitOrdinal.ofNat unit)).toNat
     | none => []
 
-private def _root_.Debundle.Checker.GraphState.locate (state : GraphState) (id : Nat) : Option ReferenceLocation :=
+private def _root_.Debundle.Checker.GraphView.locate (state : GraphView) (id : Nat) : Option ReferenceLocation :=
   (state.locateUnit (GraphUnitId.ofNat id)).map fun (source, ordinal) =>
     ⟨source, ordinal.toNat, unitRange state.nodes id⟩
 
@@ -117,7 +117,7 @@ def ReportSink.emitFinding (sink : ReportSink) (kind : String) (claims : Json) :
   sink.finding kind claims
 
 /-- Say at which statement the comparison drops the host promises. -/
-def ReportSink.warnLapse (sink : ReportSink) (initial : GraphState) : IO Unit := do
+def ReportSink.warnLapse (sink : ReportSink) (initial : LinkedGraph) : IO Unit := do
   if let some lapse := initial.promiseLapse? then
     let place := match initial.locate lapse.unit.toNat with
       | some { module, ordinal, range } => [("module", Json.str module), ("unit", Lean.toJson ordinal)] ++

@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy/testing/policyservice"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	corev1 "k8s.io/api/core/v1"
@@ -497,6 +498,61 @@ func TestRetiredLaunchFieldOnlyRecoversAnExactReceipt(t *testing.T) {
 	}
 	if _, err := access.Create(t.Context(), request); !isConflict(err) {
 		t.Fatalf("adopted a different launch: %v", err)
+	}
+}
+
+func TestCreateRetryPreservesStorageReservations(t *testing.T) {
+	ctx := t.Context()
+	access, rows := newAccess(t)
+	layout := templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
+	spec := &templatespec.EnvironmentTemplateSpec{
+		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
+			Name: "runner", VolumeMounts: []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}},
+		}}}},
+		StateVolume:     templatespec.StateVolume{Name: "state", Layout: layout},
+		WorkspaceVolume: &templatespec.WorkspaceVolume{Name: "workspace", Layout: layout},
+	}
+	if _, err := rows.store.CreateTemplate(ctx, "storage", spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	volume := func(purpose recordstore.VolumePurpose) uuid.UUID {
+		t.Helper()
+		v := recordstore.Volume{UID: uuid.New(), Purpose: purpose, Layout: layout, StorageClass: "fast", CapacityBytes: 1 << 30}
+		if _, err := rows.store.CreateVolume(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+		pin := recordstore.ClaimPin{Namespace: namespace, Name: "claim-" + v.UID.String(), UID: uuid.NewString()}
+		if err := rows.store.PinClaim(ctx, v.UID, pin); err != nil {
+			t.Fatal(err)
+		}
+		return v.UID
+	}
+	workspace, harness := volume(recordstore.Workspace), volume(recordstore.HarnessStore)
+	req := &environmentpb.CreateEnvironmentRequest{
+		Name: "reserved", Template: "storage", WorkspaceVolumeUid: workspace.String(), HarnessStoreUid: harness.String(),
+	}
+	setCreateIdentityUID(t, access, req)
+	created, err := access.Create(ctx, proto.CloneOf(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := proto.CloneOf(req)
+	changed.WorkspaceVolumeUid = volume(recordstore.Workspace).String()
+	if _, err := access.Create(ctx, changed); !isConflict(err) {
+		t.Fatalf("changed workspace: got %v, want conflict", err)
+	}
+	changed = proto.CloneOf(req)
+	changed.HarnessStoreUid = volume(recordstore.HarnessStore).String()
+	if _, err := access.Create(ctx, changed); !isConflict(err) {
+		t.Fatalf("changed HarnessStore: got %v, want conflict", err)
+	}
+	if retry, err := access.Create(ctx, req); err != nil || !proto.Equal(retry, created) {
+		t.Fatalf("exact retry = %v, %v; want %v", retry, err, created)
+	}
+	for _, uid := range []uuid.UUID{workspace, harness} {
+		if err := rows.store.BeginVolumeDeletion(ctx, uid); !errors.Is(err, recordstore.ErrVolumeConflict) {
+			t.Fatalf("deleting reserved Volume %s: got %v, want conflict", uid, err)
+		}
 	}
 }
 

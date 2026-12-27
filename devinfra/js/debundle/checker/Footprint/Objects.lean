@@ -95,20 +95,27 @@ def readProperty? (n : Nat) (call : Invoke n) (a : Addr) (key : Val) :
 
 private def createOnReceiver (n : Nat) {a : Addr} {o : Obj} (name : String) (v : Val)
     (found : s.objAt a = some o) (field : o.props.lookup (.str name) = none)
-    (own : a.region ≠ 0) (plain : o.proxy = none) (ordinary : o.array = false)
-    (view : o.integerView = none) (extensible : o.extensible = true) :
+    (own : a.region ≠ 0) (plain : o.proxy = none)
+    (ordinary : (o.array && ((.str name : PropertyKey) == .str "length")) = false)
+    (view : o.integerView = none) {growth : Option Nat} (index : ownIndexWrite o (.str name) = some growth) :
     Run s (fun w => (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome)) :=
-  let f := Obj.withWrite (Obj.replaceData name v true true)
-  ⟨[.object a], [.replace a (f o)], .ok .applied, fun w t _ agree => by
-    have here := (agree.object (a := a) (by simp)).trans ((s.state_objAt a).trans found)
-    refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
-    rw [setOnReceiverWithOutcome_fresh name v _ here plain ordinary view extensible field]
-    rw [M.bind_apply, writeObj_of_region own, modifyObj_at here]
-    rfl⟩
+  if extensible : o.extensible = true then
+    let f := Obj.withWrite (Obj.replaceData growth name v true true)
+    ⟨[.object a], [.replace a (f o)], .ok .applied, fun w t _ agree => by
+      have here := (agree.object (a := a) (by simp)).trans ((s.state_objAt a).trans found)
+      refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
+      rw [setOnReceiverWithOutcome_fresh name v _ here plain ordinary view index field, ite_eq_left extensible,
+        M.bind_apply, writeObj_of_region own, modifyObj_at here]
+      rfl⟩
+  else
+    ⟨[.object a], [], .ok (.rejected "cannot add property to a non-extensible object"), fun w t _ agree => by
+      have here := (agree.object (a := a) (by simp)).trans ((s.state_objAt a).trans found)
+      exact ⟨trivial, fun _ => by
+        rw [setOnReceiverWithOutcome_fresh name v _ here plain ordinary view index field, ite_eq_right extensible]; rfl⟩⟩
 
 /-- Own and inherited setters both get the original receiver and RHS.
-Only a complete miss can create a property on the receiver. -/
-private def setterOrFresh? (n : Nat) (call : Invoke n) {a : Addr} (name : String) (v : Val) (info : Lookup s a (.str name))
+A miss or inherited writable data can create an own property. -/
+private def ordinaryWrite? (n : Nat) (call : Invoke n) {a : Addr} (name : String) (v : Val) (info : Lookup s a (.str name))
     (create : Search (Run s (fun w =>
       (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome)))) :
     AfterLookup info (fun w => (ordinarySetOutcome (Machine.call n) a (.obj a) (.str name) v
@@ -118,46 +125,42 @@ private def setterOrFresh? (n : Nat) (call : Invoke n) {a : Addr} (name : String
   cases p with
   | some descriptor =>
     exact match descriptor with
+    | .data _ true .. | .named _ true .. => create
+    | .data _ false .. | .named _ false .. | .accessor _ .undef .. => pure (.ret _)
     | .accessor _ (.obj setter) .. => by
       refine compose (do return (← call s (.obj setter) (.obj a) [v]).run) (fun _ {_} => ?_)
       exact pure (.ret SetOutcome.applied)
     | _ => failure
   | none =>
-    -- A typed array on the path can absorb a canonical numeric miss.
-    by_cases nonIndex : (integerIndex (.str name)).isCanonical = false
-    case neg => exact failure
-    let missing : Run s (fun w => (inspectMissingIntegerIndex a (.str name) : M w (Option Addr))) :=
-      ⟨[], [], .ok none, fun _ _ _ _ => ⟨trivial, fun _ => by
-        simp [inspectMissingIntegerIndex, missingIntegerIndexOwner, nonIndex]; rfl⟩⟩
-    refine missing.bind (fun owner => ?_)
+    refine composeMissingIndex a (.str name) (fun owner => ?_)
     cases owner with
     | none => exact create
     | some => exact failure
 
 /-- Keep the own-data fast path. For accessors and misses, share the lookup
 evidence between proxy exclusion and OrdinarySet. -/
-def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
+private def setString? (n : Nat) (call : Invoke n) (base key v : Val) :
     Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
   match base, key with
   | .obj a, .str text =>
     match text.toString?, found : s.objAt a with
     | some name, some o =>
       match field : o.props.lookup (.str name) with
-      | some (.data ..) => setOwn? n (.obj a) (.str text) v
+      | some (.data _ true ..) => setOwn? n (.obj a) (.str text) v
       | prop =>
-        if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
-            o.integerView = none then do
+        if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧
+            (o.array && ((.str name : PropertyKey) == .str "length")) = false ∧ o.integerView = none then do
           let result ← lookup? s a (.str name)
           let ⟨_, own, plain, ordinary, view⟩ := ok
-          let step := setterOrFresh? n call name v result <|
-            if fresh : prop = none ∧ o.extensible = true then
-              pure (createOnReceiver n name v found (field.trans fresh.1) own plain ordinary view fresh.2)
-            else failure
+          let step := ordinaryWrite? n call name v result <|
+            match prop, index : ownIndexWrite o (.str name) with
+            | none, some _ => pure (createOnReceiver n name v found field own plain ordinary view index)
+            | _, _ => failure
           let write ← compose step.run
             (g := fun w outcome => (outcome.requireSuccess : M w Unit)) fun outcome {_} =>
               match outcome with
               | .applied => pure (.ret ())
-              | .rejected _ => failure
+              | .rejected _ => Run.ofBlind fun _ => blind_throw _
           return ⟨merge (merge result.reads [.object a]) write.reads, write.edits, write.outcome,
             fun w t region agree => by
               have guards := agree.mono (ps := merge result.reads [.object a]) fun _ mem => mem_merge.mpr (.inl mem)
@@ -171,6 +174,14 @@ def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
         else failure
     | _, _ => failure
   | _, _ => failure
+
+/-- Numeric references use the same key as the runtime's ToString. -/
+def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
+    Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
+  match base, key with
+  | .obj a, .num x => do
+    return (← setString? n call (.obj a) (.str (Num.toString x)) v).cast fun _ _ _ _ => rfl
+  | b, k => setString? n call b k v
 
 private def readOwnProperty? (source : Addr) (k : PropertyKey) :
     Search (Run s (fun w => (readOwnProperty source k : M w (Option Property)))) := do

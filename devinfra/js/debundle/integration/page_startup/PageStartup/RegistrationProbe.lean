@@ -54,7 +54,7 @@ private def registry {origin slot location} (s : State (world origin slot locati
 /-- Run the first actual source unit after linker-created template setup. This
 diagnostic has no certificate path. The second trace reports the next frontier
 without offering another unit the first one's frame. -/
-def probe (base slot : String) (graph : GraphState) : IO Json := do
+def probe (base slot : String) (graph : LinkedGraph) : IO Json := do
   unless base.endsWith "/" do throw (IO.userError "expected a deployment URL ending in /")
   let basic := page base {}
   if (basic.observeRef (.property "window" slot) basic.init).isSome then

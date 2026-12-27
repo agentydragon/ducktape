@@ -57,7 +57,7 @@ structure Site where
   deriving Repr
 
 /-- A recovered coordinate has witnesses on both sides of name restoration. -/
-def Located (initial final : GraphState) (owner : String) (physical logical : Array ESTree.TopLevel)
+def Located (initial : LinkedGraph) (final : GraphState) (owner : String) (physical logical : Array ESTree.TopLevel)
     (slots : Array Nat) (id rank : Nat) (site : Site) : Prop :=
   initial.locateUnit (.ofNat id) = some (site.source, site.ordinal) ∧
   final.locateUnit (.ofNat id) = some (site.source, site.ordinal) ∧
@@ -69,7 +69,7 @@ def Located (initial final : GraphState) (owner : String) (physical logical : Ar
     LinkedInput.sameSiteSyntax (displayed final original) shown.item site.source owner (initial.parts.any (·.staticResolve)) = true ∧
     LinkedInput.sameSiteSyntax original.node.item restored.item site.source owner (initial.parts.any (·.staticResolve)) = true
 
-def locate (initial final : GraphState) (owner : String) (physical logical : Array ESTree.TopLevel)
+def locate (initial : LinkedGraph) (final : GraphState) (owner : String) (physical logical : Array ESTree.TopLevel)
     (slots : Array Nat) (id rank : Nat) :
     Except String { site : Site // Located initial final owner physical logical slots id rank site } := do
   match origin : initial.locateUnitSource (.ofNat id) with
@@ -121,7 +121,7 @@ private def spawnEach {α : Type} {p : α → Prop} (f : ∀ a, Except String (P
 
 /-- Slot recovery uses the executable indices of the actual, still renamed
 file. Restoration must leave those indices intact. -/
-def Scanned (initial final : GraphState) (tree : Readback) (m : CoreJS.Module) : Prop :=
+def Scanned (initial : LinkedGraph) (final : GraphState) (tree : Readback) (m : CoreJS.Module) : Prop :=
   ∃ raw physical logical, tree.files.get? m.name = some raw ∧
     ESTree.Units.nodes raw = .ok physical ∧
     ESTree.Units.nodes (restore final m.name raw) = .ok logical ∧
@@ -130,7 +130,7 @@ def Scanned (initial final : GraphState) (tree : Readback) (m : CoreJS.Module) :
     ∀ pair ∈ m.body.zipIdx, ∃ site,
       Located initial final m.name physical logical (LinkedInput.executableSlots physical) pair.1.1 pair.2 site
 
-private def scan (initial final : GraphState) (tree : Readback) (m : CoreJS.Module) :
+private def scan (initial : LinkedGraph) (final : GraphState) (tree : Readback) (m : CoreJS.Module) :
     Except String (PLift (Scanned initial final tree m)) := do
   match present : tree.files.get? m.name with
   | none => throw s!"missing physical file {m.name}"
@@ -150,7 +150,7 @@ private def scan (initial final : GraphState) (tree : Readback) (m : CoreJS.Modu
             return ⟨⟨site, evidence⟩⟩) m.body.zipIdx
       return ⟨⟨raw, physical, logical, present, read, restored, same, count, sites⟩⟩
 
-structure Checked (input : GraphInput) (initial final : GraphState) (tree : Readback) : Prop where
+structure Checked (input : GraphInput) (initial : LinkedGraph) (final : GraphState) (tree : Readback) : Prop where
   decoded : decode input final tree = .ok final.checked.program
   writes : ConstructedOutput.NoWrittenImports tree.writtenImports
   sites : ∀ m ∈ final.checked.program.modules, Scanned initial final tree m
@@ -174,13 +174,13 @@ abbrev FullDecode (input : GraphInput) (final : GraphState) (tree : Readback) (a
 
 /-- Only physical sites and printed spelling remain after the staged decoder.
 The decoded program and write certificate must belong to this exact tree. -/
-def checkSites (input : GraphInput) (initial final : GraphState) (tree : Readback)
+def checkSites (input : GraphInput) (initial : LinkedGraph) (final : GraphState) (tree : Readback)
     (_full : input.standIns = []) {actual} (read : FullDecode input final tree actual) :
     Except String (PLift (Checked input initial final tree)) := do
   let ⟨sites⟩ ← (spawnEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules).get
   return ⟨⟨read.source.symm.trans read.accepted, read.writes, sites⟩⟩
 
-def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
+def check (input : GraphInput) (initial : LinkedGraph) (final : GraphState) (tree : Readback) :
     Except String (PLift (Checked input initial final tree)) := do
   if full : input.standIns = [] then
     let ⟨_, read⟩ ← verifyDecode tree (decode input final tree) final.checked.program
@@ -189,7 +189,7 @@ def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
 
 /-- Placement, physical locations and reinstallation all concern one
 decoder result and the exact moves retained from this run. -/
-structure Realized (input : GraphInput) (initial final : GraphState) (accepted : List MoveOperation)
+structure Realized (input : GraphInput) (initial : LinkedGraph) (final : GraphState) (accepted : List MoveOperation)
     (tree : Readback) : Prop extends Checked input initial final tree where
   placement : PlacementIntent.Realizes initial.before input.widths
     accepted final.checked.program

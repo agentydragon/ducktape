@@ -22,7 +22,7 @@ namespace Debundle.Cli
 module's public exports, and start up like the original in every world that
 meets the assumptions in the `host` section. Without `placementOnly` they
 also start up normally. -/
-structure Publication (placementOnly : Bool) (input : GraphInput) (initial final : GraphState)
+structure Publication (placementOnly : Bool) (input : GraphInput) (initial : LinkedGraph) (final : GraphState)
     (accepted : List MoveOperation) (tree : ModuleFiles.Readback) (actual : Except String CoreJS.Program) : Prop where
   full : input.standIns = []
   decoded : actual = GraphRealization.decode input final tree
@@ -76,7 +76,7 @@ private structure StageEvidence (state : GraphState) (placementOnly : Bool)
 publication gate. -/
 def publishGraph (sink : ReportSink) (checked : ReportedGraph sink.toCheckContext) (input : GraphInput)
     (out work : System.FilePath) (maxImportDepth : Option Nat) (parsed : Std.HashMap String (Task (Except String NativeJS.ResolvedProgram)) := {})
-    (initial : GraphState) (accepted : List MoveOperation)
+    (initial : LinkedGraph) (accepted : List MoveOperation)
     (selection : ModuleFiles.Readback → Except String CoreJS.Program → Prop)
     (selected : ∀ tree actual, actual = .ok checked.val.checked.program →
       (input.standIns = [] → GraphRealization.FullDecode input checked.val tree actual) → GraphReport sink.toCheckContext checked.val →

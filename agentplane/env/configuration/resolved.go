@@ -61,16 +61,25 @@ func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, envir
 	return ValidateControlURI(environment, identity)
 }
 
-// ValidateControlURI binds both file-based and Workload API identities to the
-// launch. Old launch files pinned only the registration's namespace and name.
-func ValidateControlURI(environment *envconfig.Sandbox, identity string) error {
-	workload, err := workloadid.Parse(identity)
+// launchControlID validates the pin even when a test uses plaintext control.
+func launchControlID(environment *envconfig.Sandbox) (workloadid.ID, error) {
+	id, err := workloadid.Parse(environment.GetControlUri())
 	if err != nil {
-		return fmt.Errorf("Environment Runtime control certificate: %w", err)
+		return workloadid.ID{}, fmt.Errorf("invalid launch control_uri: %w", err)
 	}
-	pin, legacy := environment.GetControlUri(), environment.GetNamespace()
-	if workload.Name != environment.GetName() || (pin == "" && legacy == "") ||
-		(pin != "" && pin != identity) || (legacy != "" && legacy != workload.Namespace) {
+	if id.Name != environment.GetName() {
+		return workloadid.ID{}, errors.New("launch control_uri does not match the Environment name")
+	}
+	return id, nil
+}
+
+// ValidateControlURI binds both file-based and Workload API identities to the
+// complete launch pin, including the credential ID.
+func ValidateControlURI(environment *envconfig.Sandbox, identity string) error {
+	if _, err := launchControlID(environment); err != nil {
+		return err
+	}
+	if identity != environment.GetControlUri() {
 		return errors.New("Environment Runtime control certificate does not match the launch")
 	}
 	return nil
@@ -79,12 +88,9 @@ func ValidateControlURI(environment *envconfig.Sandbox, identity string) error {
 // LegacyExecutionNamespace checks destinations from pre-upgrade samplers
 // against the launch credential, never against a caller-selected scope.
 func LegacyExecutionNamespace(environment *envconfig.Sandbox) string {
-	if pin := environment.GetControlUri(); pin != "" {
-		id, err := workloadid.Parse(pin)
-		if err != nil {
-			return ""
-		}
-		return id.Namespace
+	id, err := launchControlID(environment)
+	if err != nil {
+		return ""
 	}
-	return environment.GetNamespace()
+	return id.Namespace
 }

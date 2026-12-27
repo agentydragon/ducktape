@@ -125,14 +125,14 @@ def unitRange (nodes : Array ESTree.TopLevel) (id : Nat) : Option (Nat × Nat) :
   span.map fun s => (s.start, s.stop)
 
 /-- One settled attempt. Its link says nothing yet about the order of its statements. -/
-private structure PreparedLayout (state : GraphState) where
+private structure PreparedLayout (state : LinkedGraph) where
   parts : Array GraphPart
   program : Program
   moves : List MoveOperation
   candidate : Program
   pair : CheckedProbePair state.installed candidate
 
-private def GraphState.beforeMotion (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
+private def LinkedGraph.beforeMotion (state : LinkedGraph) (parts : Array GraphPart) (moves : List MoveOperation) :
     Except Refused (PreparedLayout state) := do
   let after := state.together parts
   named (checkGraph after)
@@ -143,7 +143,7 @@ private def GraphState.beforeMotion (state : GraphState) (parts : Array GraphPar
     ⟨state.originalLink, ← named ((checkLinkCached candidate state.bindings.get).mapError ("candidate linker: " ++ ·))⟩
   return ⟨parts, after, moves, candidate, pair⟩
 
-private def PreparedLayout.checkExports {state : GraphState} (prep : PreparedLayout state)
+private def PreparedLayout.checkExports {state : LinkedGraph} (prep : PreparedLayout state)
     (entryExports : SameExports state.installed prep.candidate) :
     Except Refused (PLift (PreservesPublicExports state.before.modules state.installed prep.candidate)) := do
   let candidate := prep.candidate
@@ -172,7 +172,7 @@ private def PreparedLayout.checkExports {state : GraphState} (prep : PreparedLay
     cases resolved
     exact ⟨b, hb, same⟩⟩
 
-private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout state) :
+private def PreparedLayout.finish {state : LinkedGraph} (prep : PreparedLayout state) :
     Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
   let pair := prep.pair
   let ⟨promised, ⟨same⟩⟩ ← (Relational.certify state.promises pair).mapError fun refusal =>
@@ -198,31 +198,31 @@ private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout st
 
 /-- Check the layout `parts` against the original graph: how both start up
 and every original module's public live cells. A refusal names graph-wide units. -/
-private def GraphState.check (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
+private def LinkedGraph.check (state : LinkedGraph) (parts : Array GraphPart) (moves : List MoveOperation) :
     Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
   let prep ← state.beforeMotion parts moves
   prep.finish
 
-private theorem GraphState.beforeMotion_checked {state : GraphState} {parts moves prep}
+private theorem LinkedGraph.beforeMotion_checked {state : LinkedGraph} {parts moves prep}
     (prepared : state.beforeMotion parts moves = .ok prep) :
     LinkedInput.installTemplates (state.together parts) state.templates = .ok prep.candidate ∧
     PlacementIntent.Realizes state.before state.widths prep.moves (state.together parts) ∧
     prep.moves = moves ∧ prep.parts = parts ∧ prep.program = state.together parts := by
-  simp only [GraphState.beforeMotion, named, bind, Except.bind, pure, Except.pure] at prepared
+  simp only [LinkedGraph.beforeMotion, named, bind, Except.bind, pure, Except.pure] at prepared
   repeat' first | contradiction | split at prepared
   cases prepared
   refine ⟨?_, ‹PLift (PlacementIntent.Realizes ..)›.down, rfl, rfl, rfl⟩
   apply of_mapError_ok
   assumption
 
-private theorem GraphState.check_installed {state : GraphState} {parts moves layout}
+private theorem LinkedGraph.check_installed {state : LinkedGraph} {parts moves layout}
     (accepted : state.check parts moves = .ok layout) :
-    ({ state with parts, layout } : GraphState).Installed ∧ layout.moves = moves := by
+    ({ toGraphView := { state.toGraphView with parts }, layout } : GraphState).Installed ∧ layout.moves = moves := by
   cases h : state.beforeMotion parts moves with
-  | error => simp [GraphState.check, h, bind, Except.bind] at accepted
+  | error => simp [LinkedGraph.check, h, bind, Except.bind] at accepted
   | ok prep =>
     obtain ⟨installed, placed, requested, _⟩ := beforeMotion_checked h
-    simp only [GraphState.check, h, PreparedLayout.finish, bind, Except.bind, pure, Except.pure] at accepted
+    simp only [LinkedGraph.check, h, PreparedLayout.finish, bind, Except.bind, pure, Except.pure] at accepted
     repeat' first | contradiction | split at accepted
     cases accepted
     exact ⟨⟨installed, placed⟩, requested⟩
@@ -231,7 +231,7 @@ private theorem GraphState.check_installed {state : GraphState} {parts moves lay
 private def inFile (part : GraphPart) (request : MoveOperation) (why : String) : String :=
   if part.file.name == request.source then why else s!"{part.file.name}: {why}"
 
-private def GraphState.validateTarget (state : GraphState) (existing : List String)
+private def LinkedGraph.validateTarget (state : LinkedGraph) (existing : List String)
     (taken : String → Bool) (request : MoveOperation) : Except String Unit := do
   SplitPlan.validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
@@ -250,8 +250,8 @@ private def declare (parts : Array GraphPart) (imports : List (String × List St
 /-- Build each declared module's imports from its list, in order, a bare import for each entry
 it does not read. Refuse, never repair, a list that does not fit the layout: one that omits a
 dependency, repeats an entry, lists the module itself, or names no current module. Runs on
-the planned layout before `GraphState.check`; inside a batch, a list may name a later target. -/
-private def GraphState.settle (state : GraphState) (parts : Array GraphPart) :
+the planned layout before `LinkedGraph.check`; inside a batch, a list may name a later target. -/
+private def LinkedGraph.settle (state : LinkedGraph) (parts : Array GraphPart) :
     Except Refused (Array GraphPart) := do
   let names := Std.HashSet.ofList ((state.together parts).modules.map (·.name))
   parts.mapM fun part => do
@@ -308,7 +308,7 @@ private def planningError (k : Nat) (why : String) : Refusal :=
 
 /-- Validate in authored creation order, then construct each touched file in
 source order. An import can refer to a later target in this layout. -/
-private def GraphState.planDeclared (state : GraphState) (parts : Array GraphPart)
+private def LinkedGraph.planDeclared (state : LinkedGraph) (parts : Array GraphPart)
     (existing : List String) (moves : List MoveOperation) : Except Refusal BatchPlan := do
   let owners := Std.HashMap.ofList (parts.toList.map fun part => (part.file.name, part))
   let mut taken := Std.HashSet.ofList owners.keys
@@ -346,7 +346,7 @@ private def checkRows (imports : List (String × List String)) : Except Refusal 
 
 /-- Select original ordinals from each input, then build each
 affected file once and check its final request lists. -/
-private def GraphState.planBatch (state : GraphState) (parts : Array GraphPart) (existing : List String)
+private def LinkedGraph.planBatch (state : LinkedGraph) (parts : Array GraphPart) (existing : List String)
     (moves : List MoveOperation) (imports : List (String × List String)) :
     Except Refusal BatchPlan := do
   checkRows imports
@@ -356,11 +356,11 @@ private def GraphState.planBatch (state : GraphState) (parts : Array GraphPart) 
   return (settled, selected)
 
 /-- Check the single layout after all imports have been settled. -/
-def GraphState.applyLayout (state : GraphState) (layout : Layout) (existing : List String) :
+def LinkedGraph.applyLayout (state : LinkedGraph) (layout : Layout) (existing : List String) :
     Except Refusal GraphState := do
   let (parts, selected) ← state.planBatch state.parts existing layout.moves layout.imports
   let checked ← (state.check parts layout.moves).mapError (batchRefusal selected .other)
-  return { state with parts, layout := checked }
+  return { toGraphView := { state.toGraphView with parts }, layout := checked }
 
 private theorem mapM_sources {ε : Type} {f : GraphPart → Except ε GraphPart} {parts output : Array GraphPart}
     (done : parts.mapM f = .ok output)
@@ -381,9 +381,9 @@ private theorem mapM_sources {ε : Type} {f : GraphPart → Except ε GraphPart}
       · cases result
         simp only [List.map_cons, same x y h, ih _ rest]
 
-private theorem GraphState.settle_sources {state : GraphState} {parts output}
+private theorem LinkedGraph.settle_sources {state : LinkedGraph} {parts output}
     (settled : state.settle parts = .ok output) : sourceRows output = sourceRows parts := by
-  unfold GraphState.settle at settled
+  unfold LinkedGraph.settle at settled
   refine mapM_sources settled ?_
   intro p q h
   simp only [bind, Except.bind, pure, Except.pure] at h
@@ -411,10 +411,10 @@ private theorem declare_sources {parts result imports} (done : declare parts imp
       simpa [Array.modify, Array.modifyM, Array.set!, Array.setIfInBounds, bound] using same
     · simp [Array.modify, Array.modifyM, bound]
 
-private theorem GraphState.planDeclared_sources {state : GraphState} {parts existing moves planned}
+private theorem LinkedGraph.planDeclared_sources {state : LinkedGraph} {parts existing moves planned}
     (done : state.planDeclared parts existing moves = .ok planned) :
     sourceRows planned.1 = sourceRows parts := by
-  simp only [GraphState.planDeclared, bind, Except.bind, pure, Except.pure] at done
+  simp only [LinkedGraph.planDeclared, bind, Except.bind, pure, Except.pure] at done
   repeat' first | contradiction | split at done
   cases done
   apply mapM_sources (by assumption)
@@ -424,18 +424,18 @@ private theorem GraphState.planDeclared_sources {state : GraphState} {parts exis
   · cases h; rfl
 
 
-private theorem GraphState.planBatch_sources {state : GraphState} {parts existing moves imports plan}
+private theorem LinkedGraph.planBatch_sources {state : LinkedGraph} {parts existing moves imports plan}
     (done : state.planBatch parts existing moves imports = .ok plan) :
     sourceRows plan.1 = sourceRows parts := by
-  simp only [GraphState.planBatch, bind, Except.bind, pure, Except.pure] at done
+  simp only [LinkedGraph.planBatch, bind, Except.bind, pure, Except.pure] at done
   repeat' first | contradiction | split at done
   cases done
   exact (settle_sources (of_mapError_ok (by assumption))).trans
     ((planDeclared_sources (by assumption)).trans (declare_sources (of_mapError_ok (by assumption))))
 
-variable {state next : GraphState} {layout : Layout} {existing : List String}
+variable {state : LinkedGraph} {next : GraphState} {layout : Layout} {existing : List String}
 
-private theorem GraphState.applied (accepted : state.applyLayout layout existing = .ok next) :
+private theorem LinkedGraph.applied (accepted : state.applyLayout layout existing = .ok next) :
     state.TransitionInvariant next ∧ next.Installed ∧ next.layout.moves = layout.moves ∧
       next.widths = state.widths := by
   cases h : state.planBatch state.parts existing layout.moves layout.imports with
@@ -450,32 +450,32 @@ private theorem GraphState.applied (accepted : state.applyLayout layout existing
     · exact (check_installed (of_mapError_ok (by assumption))).1
     · exact (check_installed (state := state) (parts := parts) (of_mapError_ok (by assumption))).2
 
-theorem GraphState.applyLayout_invariant (accepted : state.applyLayout layout existing = .ok next) :
+theorem LinkedGraph.applyLayout_invariant (accepted : state.applyLayout layout existing = .ok next) :
     state.TransitionInvariant next :=
   (applied accepted).1
 
-theorem GraphState.applyLayout_context (accepted : state.applyLayout layout existing = .ok next) :
+theorem LinkedGraph.applyLayout_context (accepted : state.applyLayout layout existing = .ok next) :
     next.installed = state.installed ∧ next.before = state.before ∧ next.promises = state.promises :=
   let frame := applyLayout_invariant accepted
   ⟨frame.installed, frame.baseline, frame.promises⟩
 
-theorem GraphState.applyLayout_preservesPublicExports (accepted : state.applyLayout layout existing = .ok next) :
+theorem LinkedGraph.applyLayout_preservesPublicExports (accepted : state.applyLayout layout existing = .ok next) :
     PreservesPublicExports state.before.modules state.installed next.layout.installed := by
   obtain ⟨baseline, original, _⟩ := applyLayout_context accepted
   rw [← baseline, ← original]
   exact next.preservesPublicExports
 
-theorem GraphState.applyLayout_installation (accepted : state.applyLayout layout existing = .ok next) :
+theorem LinkedGraph.applyLayout_installation (accepted : state.applyLayout layout existing = .ok next) :
     LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed :=
   (applied accepted).2.1.1
 
-theorem GraphState.applyLayout_placement {ps entry input}
-    (initialized : GraphState.init ps entry input = .ok state)
+theorem LinkedGraph.applyLayout_placement {ps entry input}
+    (initialized : LinkedGraph.init ps entry input = .ok state)
     (accepted : state.applyLayout layout existing = .ok next) :
     PlacementIntent.Realizes state.before input.widths layout.moves next.checked.program := by
   obtain ⟨frame, installed, moves, widths⟩ := applied accepted
   have placed := installed.2
-  rwa [moves, widths, (init_installed initialized).2.2.1, frame.baseline] at placed
+  rwa [moves, widths, (LinkedGraph.init_installed initialized).1, frame.baseline] at placed
 
 end Debundle.Checker
 

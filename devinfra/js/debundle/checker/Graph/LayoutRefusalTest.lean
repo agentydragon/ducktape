@@ -17,7 +17,7 @@ public def main : IO Unit := do
     for reversed in [false, true] do
       let requests := [(library, if reversed then [right, left] else [left, right])]
       match exportHidden, reversed,
-          GraphState.applyLayout state { moves, imports := requests } [] with
+          LinkedGraph.applyLayout state { moves, imports := requests } [] with
       | true, false, .ok _ => pure ()
       | false, false, .error why => checkExportRefusal why
       -- With both faults, the refusal reports the schedule.

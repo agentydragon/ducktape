@@ -52,11 +52,6 @@ theorem linkedScopes_eq {p : Program} {w : World} {display : Display}
   simp only [Res.ok.injEq] at same
   exact same.1
 
-private theorem preservesPublicExports_refl (originals : List CoreJS.Module) (program : Program) :
-    PreservesPublicExports originals program program := by
-  intro w display before after original _ cells resolved
-  exact ⟨cells, by rwa [linkedScopes_eq after before], .refl _⟩
-
 /-- A checked layout of the graph, with the proof that it starts up like
 `baseline`. Both programs include the template objects' provider. -/
 structure CheckedLayout (promises : List HostPromise) (baseline : Program)
@@ -75,25 +70,30 @@ theorem CheckedLayout.certified {ps baseline originals} (layout : CheckedLayout 
     Relational.Certified (HostPromise.Worlds ps) baseline layout.installed :=
   layout.same.mono fun _ admitted _ => admitted
 
-/-- The input graph and its checked layout. The initial layout is the
-identity. Placement compares the declared layout against the original
-program; display edits preserve that comparison. -/
-structure GraphState where
+/-- Source context and the parts as seen before or after placement. -/
+structure GraphView where
   /-- The host promises that the layout check assumes. -/
   promises : List HostPromise
   entry : String
   nodes : Array ESTree.TopLevel
   parts : Array GraphPart
   templates : List LinkedInput.TemplateSite
-  uses : LocationUses
   usedBaseUrl : Bool
   before : Program
   widths : List Nat
   installed : Program
   /-- The link of `installed`, shared by every check: each links the same program. -/
   originalLink : CheckedLink installed World.probe []
+
+/-- The reusable input of each proposal. Only this type can plan a layout. -/
+structure LinkedGraph extends GraphView where
+  uses : LocationUses
   /-- Source declarations shared by candidate links. Each link allocates its own cells. -/
   bindings : Thunk BindingCache
+
+/-- A complete placement, with its proof against the original program.
+Display edits preserve the comparison. -/
+structure GraphState extends GraphView where
   layout : CheckedLayout promises installed before.modules
 
 /-- Reinstall the model-only provider on the decoded files. A decoder
@@ -109,18 +109,18 @@ structure GraphUnitSource where
   ordinal : FileUnitOrdinal
   node : ESTree.TopLevel
 
-private def GraphState.locatePartUnit (state : GraphState) (unit : GraphUnitId) :
+private def GraphView.locatePartUnit (state : GraphView) (unit : GraphUnitId) :
     Option (GraphPart × FileUnitOrdinal) :=
   state.parts.findSome? fun part =>
     (unit.localOrdinal part.base part.file.nodes.size).map fun ordinal => (part, ordinal)
 
 /-- The source file and its local ordinal for a graph-wide unit. -/
-def GraphState.locateUnit (state : GraphState) (unit : GraphUnitId) : Option (String × FileUnitOrdinal) :=
+def GraphView.locateUnit (state : GraphView) (unit : GraphUnitId) : Option (String × FileUnitOrdinal) :=
   (state.locatePartUnit unit).map fun (part, ordinal) => (part.file.name, ordinal)
 
 /-- Resolve the source node for a graph-wide unit, using the same bounded
 module scan as `locateUnit`. -/
-def GraphState.locateUnitSource (state : GraphState) (unit : GraphUnitId) : Except String GraphUnitSource := do
+def GraphView.locateUnitSource (state : GraphView) (unit : GraphUnitId) : Except String GraphUnitSource := do
   let some (part, ordinal) := state.locatePartUnit unit
     | throw s!"no source for scheduled unit {unit.toNat}"
   let some node := part.file.nodes[ordinal.toNat]?
@@ -128,7 +128,7 @@ def GraphState.locateUnitSource (state : GraphState) (unit : GraphUnitId) : Exce
   return { module := part.file.name, ordinal, node }
 
 /-- A statement as a refusal names it: by its bindings and its place in the source. -/
-def GraphState.describeUnit (state : GraphState) (id : Nat) : String :=
+def GraphView.describeUnit (state : GraphView) (id : Nat) : String :=
   match state.locateUnitSource (GraphUnitId.ofNat id) with
   | .error _ => s!"template object {id}"
   | .ok source =>
@@ -143,7 +143,7 @@ theorem GraphState.preservesPublicExports (state : GraphState) :
     PreservesPublicExports state.before.modules state.installed state.layout.installed :=
   state.layout.publicExports
 
-@[expose] def GraphState.together (state : GraphState) (parts : Array GraphPart) : Program :=
+@[expose] def GraphView.together (state : GraphView) (parts : Array GraphPart) : Program :=
   ⟨state.entry, parts.toList.flatMap (·.modules)⟩
 
 @[expose] def GraphState.checked (state : GraphState) : CheckedGraph :=
@@ -151,7 +151,7 @@ theorem GraphState.preservesPublicExports (state : GraphState) :
 
 theorem GraphState.checked_program (state : GraphState) :
     state.checked.program = ⟨state.entry, state.parts.toList.flatMap (·.modules)⟩ := by
-  simp only [checked, together]
+  simp only [checked, GraphView.together]
 
 theorem GraphState.checked_parts (state : GraphState) : state.checked.parts = state.parts.toList := by
   simp [GraphState.checked]
@@ -175,8 +175,8 @@ theorem GraphState.noStandIns_iff (state : GraphState) :
 def GraphInput.widths (input : GraphInput) : List Nat :=
   input.files.toList.map fun (file, _, _) => file.nodes.size
 
-def GraphState.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
-    Except String GraphState := do
+def LinkedGraph.init (promises : List HostPromise) (entry : String) (input : GraphInput) :
+    Except String LinkedGraph := do
   -- The modules decoded with `input.sharedMeta`; the move checks assume exactly those promises.
   unless input.sharedMeta.filter (·.key?.isSome) == HostPromise.sharedMeta promises do
     throw "the graph was decoded under other import.meta promises than the checks assume"
@@ -207,29 +207,26 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
   let link ← (checkLink installed).mapError ("original linker: " ++ ·)
-  let ⟨same⟩ ← Relational.Certified.unchanged link
+  let ⟨_⟩ ← Relational.Certified.unchanged (worlds := fun _ => True) link
   return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, widths := input.widths
            usedBaseUrl := input.usedBaseUrl || uses.targets.any (·.usedBaseUrl)
            originalLink := link
-           bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, link, promised := false, same
-                       publicExports := preservesPublicExports_refl before.modules installed } }
+           bindings := Thunk.mk fun _ => BindingCache.ofProgram before }
 
-theorem GraphState.init_installed {ps entry input state}
-    (initialized : GraphState.init ps entry input = .ok state) :
-    state.Installed ∧ state.layout.moves = [] ∧ state.widths = input.widths ∧
+theorem LinkedGraph.init_installed {ps entry input state}
+    (initialized : LinkedGraph.init ps entry input = .ok state) :
+    state.widths = input.widths ∧
       LinkedInput.installTemplates state.before state.templates = .ok state.installed := by
-  simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
+  simp only [LinkedGraph.init, bind, Except.bind, pure, Except.pure] at initialized
   repeat' first | contradiction | split at initialized
   cases initialized
-  have installed := ‹LinkedInput.installTemplates _ _ = .ok _›
-  exact ⟨⟨installed, ‹PLift _›.down⟩, rfl, rfl, installed⟩
+  exact ⟨rfl, by assumption⟩
 
 /-- The original link uses the input graph with its registered templates installed. -/
-theorem GraphState.init_installation {ps entry input state}
-    (initialized : GraphState.init ps entry input = .ok state) :
+theorem LinkedGraph.init_installation {ps entry input state}
+    (initialized : LinkedGraph.init ps entry input = .ok state) :
     LinkedInput.installTemplates state.before state.templates = .ok state.installed :=
-  (init_installed initialized).2.2.2
+  (init_installed initialized).2
 
 theorem of_mapError_ok {x : Except ε α} {f : ε → δ} {v : α}
     (h : x.mapError f = .ok v) : x = .ok v := by
@@ -252,11 +249,11 @@ private theorem collectRows {α β γ : Type} {files : Array α} {initial final 
 
 /-- Every file, including a selectively lowered helper, gets the flag
 computed from its discovery name. Keep the exact original module too. -/
-theorem GraphState.init_sources {ps entry input state}
-    (initialized : GraphState.init ps entry input = .ok state) :
+theorem LinkedGraph.init_sources {ps entry input state}
+    (initialized : LinkedGraph.init ps entry input = .ok state) :
     state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) =
       input.files.toList.map (fun x => (x.1.name, x.2.1, input.standIns.contains x.1.name)) := by
-  simp only [GraphState.init, bind, Except.bind, pure, Except.pure] at initialized
+  simp only [LinkedGraph.init, bind, Except.bind, pure, Except.pure] at initialized
   repeat' first | contradiction | split at initialized
   cases initialized
   rename_i loop _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -318,11 +315,11 @@ private theorem GraphInput.pushMany_keeps {input next : GraphInput} {files : Lis
       rw [added]
       exact Array.mem_push.mpr (.inl mem)
 
-private theorem GraphState.init_provider {input discovered : GraphInput} {ps entry state}
+private theorem LinkedGraph.init_provider {input discovered : GraphInput} {ps entry state}
     {files : List GraphModule} {file original sites}
     (present : (file, original, sites) ∈ input.files)
     (rest : files.foldlM GraphInput.push input = .ok discovered)
-    (initialized : GraphState.init ps entry discovered = .ok state) :
+    (initialized : LinkedGraph.init ps entry discovered = .ok state) :
     (file.name, original, input.standIns.contains file.name) ∈
       state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
   obtain ⟨same, kept⟩ := GraphInput.pushMany_keeps rest
@@ -331,11 +328,11 @@ private theorem GraphState.init_provider {input discovered : GraphInput} {ps ent
 
 /-- A summarized provider stays marked after later full decodes, even
 when every selected declaration is concrete. -/
-theorem GraphState.init_standIn {input preview discovered : GraphInput} {name summary deps}
+theorem LinkedGraph.init_standIn {input preview discovered : GraphInput} {name summary deps}
     {files : List GraphModule} {ps entry state}
     (added : input.pushStandIn name summary = .ok (preview, deps))
     (rest : files.foldlM GraphInput.push preview = .ok discovered)
-    (initialized : GraphState.init ps entry discovered = .ok state) :
+    (initialized : LinkedGraph.init ps entry discovered = .ok state) :
     ∃ part ∈ state.parts, part.file.name = name ∧ part.standIn = true := by
   obtain ⟨flags, file, original, appended, named⟩ := GraphInput.pushStandIn_sources added
   have row := init_provider (file := file) (original := original) (sites := [])
@@ -347,12 +344,12 @@ theorem GraphState.init_standIn {input preview discovered : GraphInput} {name su
 
 /-- A fully decoded file keeps its original module and unmarked status.
 Discovery must not have already summarized the same name. -/
-theorem GraphState.init_decoded {input full discovered : GraphInput} {file : GraphModule}
+theorem LinkedGraph.init_decoded {input full discovered : GraphInput} {file : GraphModule}
     {files : List GraphModule} {ps entry state}
     (fresh : input.standIns.contains file.name = false)
     (added : input.push file = .ok full)
     (rest : files.foldlM GraphInput.push full = .ok discovered)
-    (initialized : GraphState.init ps entry discovered = .ok state) :
+    (initialized : LinkedGraph.init ps entry discovered = .ok state) :
     ∃ original sites, full.files = input.files.push (file, original, sites) ∧
       (file.name, original, false) ∈ state.parts.toList.map (fun p => (p.file.name, p.original, p.standIn)) := by
   obtain ⟨flags, original, sites, appended⟩ := GraphInput.push_sources added
@@ -363,9 +360,9 @@ theorem GraphState.init_decoded {input full discovered : GraphInput} {file : Gra
 
 /-- Initialization records exactly the promise profile used to decode and
 check the graph. -/
-theorem GraphState.init_promises {ps entry input state}
-    (initialized : GraphState.init ps entry input = .ok state) : state.promises = ps := by
-  simp only [GraphState.init, bind, Except.bind] at initialized
+theorem LinkedGraph.init_promises {ps entry input state}
+    (initialized : LinkedGraph.init ps entry input = .ok state) : state.promises = ps := by
+  simp only [LinkedGraph.init, bind, Except.bind] at initialized
   repeat' first | contradiction | split at initialized
   cases initialized
   rfl
@@ -386,7 +383,7 @@ theorem sourceRows_set {parts : Array GraphPart} {old part : GraphPart} {i : Nat
   · simp [sourceRows, Array.set!, h]
 
 /-- The context shared by placement and renaming. -/
-structure GraphState.TransitionInvariant (state next : GraphState) : Prop where
+structure GraphView.TransitionInvariant (state : GraphView) (next : GraphState) : Prop where
   installed : next.installed = state.installed
   baseline : next.before = state.before
   promises : next.promises = state.promises

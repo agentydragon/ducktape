@@ -435,24 +435,25 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
     let simpleControl := located.isNone && (match j with
       | .block _ => simpleBlockVars j
       | .if_ _ yes no => simpleBlockVars yes && no.all simpleBlockVars
-      -- Both loops write the hoisted module cell. The for-in lowering checks
-      -- for a single uninitialized identifier and assigns it only on a key.
-      | .for_ (some (.variable { kind := .var, .. })) _ _ body
-      | .forIn (.variable { kind := .var, .. }) _ body => simpleBlockVars body
+      -- The head and body use separate binders. A lexical head gets a
+      -- fresh cell even when a direct body var belongs to the module.
+      | .for_ _ _ _ body
+      | .forIn (.variable _) _ body
+      | .forOf false (.variable _) _ body => simpleBlockVars body
       -- An assignment head declares nothing. Require a local module binding
       -- before lowering its per-key assignment, even if no keys are visited.
-      | .forIn (.pattern (.identifier id)) _ body =>
+      | .forIn (.pattern (.identifier id)) _ body
+      | .forOf false (.pattern (.identifier id)) _ body =>
           id.binding == some .module && declaring.contains id.name && simpleBlockVars body
-      | .forIn (.pattern (.member _)) _ body => simpleBlockVars body
+      -- Lowering validates each destination of a destructuring assignment.
+      | .forIn (.pattern _) _ body
+      | .forOf false (.pattern _) _ body => simpleBlockVars body
       -- Module vars declared directly in the protected block have the same
       -- binder as in a standalone block. In particular do not admit a var
       -- initializer inside a catch: its parameter can shadow the hoisted name.
       | .try_ stmts handler cleanup => simpleBlockVars (.block stmts) &&
           handler.all (fun h => (ESTree.Scan.varNames (.block h.body)).isEmpty) &&
           cleanup.all (fun block => (ESTree.Scan.varNames (.block block)).isEmpty)
-      -- A lexical for-in head has a fresh cell per iteration. Keep hoisted
-      -- vars in its body on the retained path.
-      | .for_ .. | .forIn (.variable _) .. => (ESTree.Scan.topDefs (.statement j)).isEmpty
       | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.shared

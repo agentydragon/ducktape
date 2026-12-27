@@ -27,7 +27,7 @@ private def stage (root : System.FilePath) (label : String) (author : GraphState
 /-- Invoke the production callback with a successful logical-program
 comparison. The physical checker must still validate the staged files. -/
 private def gate {ps input initial existing}
-    (initialized : GraphState.init ps entry input = .ok initial)
+    (initialized : LinkedGraph.init ps entry input = .ok initial)
     (chosen : SelectorResolution.Checked input)
     (run : Selection initial existing)
     (plan : Plan run facts true) (tree : Readback) : Except String Unit := do
@@ -67,7 +67,7 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
     let .error why := checkSingle extra | throw (IO.userError "accepted an extra alias on a claimed unit")
     unless why.contains "resolved members" do throw (IO.userError why)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
-  match initialized : GraphState.init [] entry input with
+  match initialized : LinkedGraph.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))
@@ -92,7 +92,7 @@ private def suite (root : System.FilePath) : IO Unit := do
   let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [])
-  match initialized : GraphState.init [] entry input with
+  match initialized : LinkedGraph.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
     let run ← IO.ofExcept ((execute initial [] steps).mapError (·.refusal.reason))

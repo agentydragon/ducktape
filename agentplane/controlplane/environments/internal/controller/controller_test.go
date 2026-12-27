@@ -859,12 +859,15 @@ func TestSuspendedThenResumedPodRunsTheCurrentTemplateAndRecordsItsSpec(t *testi
 	setRunning(t, r, false)
 	quiesceSessions(t, r)
 	reconcileOnce(t, r)
+	seedNamespaceLaunch(t, c)
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	after := getPod(t, c)
 	if after == nil || after.Spec.Containers[0].Image != "test-image:v2" {
 		t.Fatalf("the resumed Pod does not run the current template's image: %v", after)
 	}
+	_, launch := getLaunch(t, c)
+	checkLaunchPin(t, launch, after.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
 	if after.Annotations[RenderedSpecAnnotation] == before.Annotations[RenderedSpecAnnotation] {
 		t.Error("the rendered spec was not recorded afresh for the new incarnation")
 	}
@@ -1253,6 +1256,7 @@ func TestDeletingAStoppedEnvironmentRunsItOnceMoreToQuiesce(t *testing.T) {
 	if incarnation := getEnvironment(t, r).Status.Incarnation; incarnation == nil || incarnation.UID != string(pod.UID) {
 		t.Fatalf("lost Pod discarded its unsealed incarnation: %v", incarnation)
 	}
+	seedNamespaceLaunch(t, c)
 	deleteEnvironment(t, r)
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {

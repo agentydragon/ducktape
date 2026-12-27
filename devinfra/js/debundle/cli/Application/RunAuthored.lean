@@ -110,7 +110,7 @@ private def layoutDecisions {loaded files} (sources : List (CertifiedChunk loade
 
 /-- One publication contract for the staged files and their decoder. -/
 private structure AuthoredPublication
-    {files : GraphInput} {init : GraphState} {existing : List String}
+    {files : GraphInput} {init : LinkedGraph} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
     (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
@@ -127,13 +127,13 @@ private structure AuthoredPublication
 
 /-- Check intent before emission and close the certificate on the staged bytes. -/
 private def verifyAuthored {ps entry}
-    {files : GraphInput} {init : GraphState} {existing : List String}
+    {files : GraphInput} {init : LinkedGraph} {existing : List String}
     {facts : SelectorReadback.Facts} {enabled : Bool}
     (guarantees : ReportSink) (loaded : AuthoredSpec.Tree)
     (sources : List (CertifiedChunk loaded files)) (bindings : List Resolved.ChunkModule)
     (layout : Resolved.CompleteLayout) {run : SelectorReadback.Selection init existing}
     (plan : SelectorRealization.Plan run facts enabled)
-    (initialized : GraphState.init ps entry files = .ok init) :
+    (initialized : LinkedGraph.init ps entry files = .ok init) :
     IO (∀ tree actual, actual = .ok plan.names.state.checked.program →
       (files.standIns = [] → GraphRealization.FullDecode files plan.names.state tree actual) →
       GraphReport guarantees.toCheckContext plan.names.state →
@@ -186,7 +186,7 @@ structure SelectionInput where
 
 /-- Full trials also share the original link. Its proof is tied to this graph. -/
 structure TrialInput extends SelectionInput where
-  initial : Task (Except String { s // GraphState.init promises name files = .ok s })
+  initial : Task (Except String { s // LinkedGraph.init promises name files = .ok s })
 
 /-- The index distinguishes paths that can publish from trials. -/
 inductive AuthoredMode : Bool → Type where
@@ -219,9 +219,10 @@ private def finishLayout {context : CheckContext} (trial : Bool) (publish : IO (
   | true => pure .provisional
   | false => AuthoredResult.published <$> publish
 
-/-- Retain the last completed check if a later operation fails. -/
+/-- Retain the layout outcome even if a later stage refuses the proposal. -/
 structure RunProgress where
-  history : Receipt.History := {}
+  layoutDecisions : Option Json := none
+  outcome : Receipt.Outcome := .notChecked
   refusal : Option IndexedRefusal := none
   selectorFailure : Option SelectorOutput.SelectorRefusal := none
 
@@ -233,7 +234,7 @@ def RunProgress.refuse (progress : IO.Ref RunProgress) (r : IndexedRefusal) : IO
 def SelectionInput.startLink (input : SelectionInput) : IO TrialInput :=
   timedStage "schedule_link" fun _ => do
     return { toSelectionInput := input
-             initial := Task.spawn fun _ => match GraphState.init input.promises input.name input.files with
+             initial := Task.spawn fun _ => match LinkedGraph.init input.promises input.name input.files with
                | .error why => Except.error why
                | .ok init => .ok ⟨init, rfl⟩ }
 
@@ -247,10 +248,8 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
     (progress : IO.Ref RunProgress)
     (guarantees : ReportSink) (trial : Bool) : IO (AuthoredResult guarantees.toCheckContext trial) := do
   let files := input.files
-  let decisions := layoutDecisions sources
-  let record (history : Receipt.History) :=
-    progress.modify fun p => { p with history := { history with layoutDecisions := some decisions } }
-  record {}
+  progress.modify fun p => { p with layoutDecisions := some (layoutDecisions sources) }
+  let record (outcome : Receipt.Outcome) := progress.modify fun p => { p with outcome }
   let authored := sources.map (·.origin.checked)
   let chunks := authored.map (·.chunk)
   let layout ← IO.ofExcept (Resolved.complete chunks chunkModules)
@@ -303,13 +302,13 @@ private def applyResolved (input : TrialInput) (root out work : System.FilePath)
       return .error { r with refusal := why }
   let result ← timedStage "execute" fun _ => IO.ofExcept (explainLayout (SelectorReadback.execute init existing steps))
   if let .error _ := result then
-    record { moves := batch.moves, rejected := some batch.check }
+    record (.refused batch)
   let run ← ofCheck (RunProgress.refuse progress) guarantees.finding result
-  record batch.history
+  record (.accepted batch [])
   -- Renames are numbered after all owners and import-only requests.
   let plan ← ofCheck (RunProgress.refuse progress) guarantees.finding ((SelectorRealization.planEdits run facts renameMembers).mapError
     fun (i, why) => { operation := batch.count + i, refusal := Refusal.ofReason why.reason })
-  record (batch.history plan.names.kept.toList)
+  record (.accepted batch plan.names.kept.toList)
   finishLayout trial (publish run plan)
 
 /-- Prepare the input graph independently of any one layout. A REPL can load

@@ -444,11 +444,14 @@ func TestStartRendersAHaltedVMFromTheTemplateAsItIsThen(t *testing.T) {
 	setRunning(t, r, false)
 	reconcileOnce(t, r)
 	before := getVM(t, c)
+	seedNamespaceLaunch(t, c)
 
 	replaceTemplate(t, r, testVMTemplate("test-guest:v2"))
 	setRunning(t, r, true)
 	reconcileOnce(t, r)
 	vm := getVM(t, c)
+	_, launch := getLaunch(t, c)
+	checkLaunchPin(t, launch, vm.Annotations[environmentapi.EnvironmentRuntimeCredentialMetadataKey])
 	if vm.UID != before.UID {
 		t.Fatal("start replaced the halted VM, and with it its disks")
 	}

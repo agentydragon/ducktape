@@ -37,7 +37,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 	directory := t.TempDir()
 	configPath, launchPath := filepath.Join(directory, "environment-runtime.json"), filepath.Join(directory, "launch.pb")
 	writeLaunchFixture(t, launchPath, &envconfig.Launch{
-		Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")},
+		Sandbox: &envconfig.Sandbox{ControlUri: proto.String("spiffe://agentplane/test/sandbox/current"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")},
 	})
 	value := map[string]any{
 		"environment": map[string]any{"supervision": "pid1"},
@@ -720,7 +720,7 @@ func TestConfigurationRequiresEnvironmentUID(t *testing.T) {
 	value, path, launchPath := configurationFixture(t)
 	writeJSONFixture(t, path, value)
 	writeLaunchFixture(t, launchPath, &envconfig.Launch{
-		Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox")},
+		Sandbox: &envconfig.Sandbox{ControlUri: proto.String("spiffe://agentplane/test/sandbox/current"), Name: proto.String("sandbox")},
 	})
 	if _, _, _, err := load(path, launchPath); err == nil {
 		t.Fatal("accepted a launch without a Sandbox UID")
@@ -937,36 +937,61 @@ func TestLaunchRequiresBinaryPayload(t *testing.T) {
 	}
 }
 
+func TestLaunchRequiresControlURI(t *testing.T) {
+	_, _, path := configurationFixture(t)
+	const uri = "spiffe://agentplane/test/sandbox/current"
+	for _, tc := range []struct {
+		name    string
+		pin     *string
+		unknown []byte
+		want    bool
+	}{
+		{name: "missing"},
+		{name: "empty", pin: proto.String("")},
+		{name: "malformed", pin: proto.String("spiffe://agentplane/sessions")},
+		{name: "wrong name", pin: proto.String("spiffe://agentplane/test/other/current")},
+		// Retired Sandbox field 1 encoded the registration namespace.
+		{name: "namespace only", unknown: []byte("\x0a\x04test")},
+		{name: "redundant namespace", pin: proto.String(uri), unknown: []byte("\x0a\x04test")},
+		{name: "conflicting namespace", pin: proto.String(uri), unknown: []byte("\x0a\x05other")},
+		{name: "future field", pin: proto.String(uri), unknown: []byte("\x2a\x01x"), want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sandbox := &envconfig.Sandbox{Name: proto.String("sandbox"), Uid: proto.String("uid"), ControlUri: tc.pin}
+			sandbox.ProtoReflect().SetUnknown(tc.unknown)
+			writeLaunchFixture(t, path, &envconfig.Launch{Sandbox: sandbox})
+			var launch envconfig.Launch
+			if err := loadLaunch(path, &launch); (err == nil) != tc.want {
+				t.Fatalf("loadLaunch() = %v, want success %t", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestLaunchPinsControlCredential(t *testing.T) {
 	const uri = "spiffe://agentplane/backend/runner/current"
 	for _, tc := range []struct {
-		name, legacy, pin, actual string
-		want                      bool
+		name, pin, actual string
+		want              bool
 	}{
-		{"exact", "", uri, uri, true},
-		{"legacy", "backend", "", uri, true},
-		{"both agree", "backend", uri, uri, true},
-		{"missing pin", "", "", uri, false},
-		{"conflicting legacy", "other", uri, uri, false},
-		{"different registration", "", uri, "spiffe://agentplane/other/runner/current", false},
-		{"rotated credential", "", uri, "spiffe://agentplane/backend/runner/replaced", false},
-		{"wrong launch name", "", "spiffe://agentplane/backend/another/current", "spiffe://agentplane/backend/another/current", false},
-		{"non-workload", "", "spiffe://agentplane/sessions", "spiffe://agentplane/sessions", false},
+		{"exact", uri, uri, true},
+		{"missing pin", "", uri, false},
+		{"different registration", uri, "spiffe://agentplane/other/runner/current", false},
+		{"rotated credential", uri, "spiffe://agentplane/backend/runner/replaced", false},
+		{"wrong launch name", "spiffe://agentplane/backend/another/current", "spiffe://agentplane/backend/another/current", false},
+		{"non-workload", "spiffe://agentplane/sessions", "spiffe://agentplane/sessions", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			launch := &envconfig.Sandbox{Name: proto.String("runner"), Uid: proto.String("uid")}
-			if tc.pin != "" {
-				launch.ControlUri = proto.String(tc.pin)
-			}
-			if tc.legacy != "" {
-				launch.Namespace = proto.String(tc.legacy)
-			}
-			err := ValidateControlURI(launch, tc.actual)
-			if (err == nil) != tc.want {
+			launch := &envconfig.Sandbox{Name: proto.String("runner"), Uid: proto.String("uid"), ControlUri: proto.String(tc.pin)}
+			if err := ValidateControlURI(launch, tc.actual); (err == nil) != tc.want {
 				t.Fatalf("ValidateControlURI() = %v, want success %t", err, tc.want)
 			}
-			if tc.want && LegacyExecutionNamespace(launch) != "backend" {
-				t.Fatal("legacy scope lost")
+			wantNamespace := ""
+			if tc.pin == uri {
+				wantNamespace = "backend"
+			}
+			if got := LegacyExecutionNamespace(launch); got != wantNamespace {
+				t.Fatalf("legacy scope = %q, want %q", got, wantNamespace)
 			}
 		})
 	}

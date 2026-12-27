@@ -17,7 +17,7 @@ open Debundle.Request
 # Move requests
 
 A move extracts units of a source module, named by their original statement
-ordinals, into a new module. `GraphState.applyLayout` checks all moves together.
+ordinals, into a new module. `LinkedGraph.applyLayout` checks all moves together.
 -/
 
 namespace Debundle.Checker

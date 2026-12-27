@@ -80,7 +80,131 @@ test("each iteration captures its own loop and body cells", () => {
   );
 });
 
+test("for-of binds a fresh destructured value and shares the last body var", () => {
+  check(
+    `const x = 9;
+     const readers = [];
+     for (const { item: [x = 4] } of [{item: []}, {item: [5]}]) {
+       var last = x;
+       readers.push(() => [x, last]);
+     }
+     export const result = [readers[0](), readers[1](), x];`,
+    ["x"],
+    { result: [[4, 5], [5, 5], 9] }
+  );
+});
+
+test("for-of hoists a shared var and does not assign it on an empty turn", () => {
+  check(
+    `const readers = [];
+     const before = x === undefined;
+     for (var x of [1, 2]) readers.push(() => x);
+     for (x of []) throw 1;
+     export const result = [before, readers[0](), readers[1](), x];`,
+    ["readers"],
+    { result: [true, 2, 2, 2] }
+  );
+});
+
+test("loop assignment patterns write existing cells in field and element order", () => {
+  check(
+    `const trace = [];
+     let left, right;
+     for ({a: left, b: right} of [{a: 1, get b() { return left + 1; }}]) trace.push(left, right);
+     for ([left, , right] of [[3, 4, 5]]) trace.push(left, right);
+     for ({length: left} in {abc: 1}) trace.push(left);
+     export { trace };`,
+    ["trace"],
+    { trace: [1, 2, 3, 5, 3] }
+  );
+});
+
+for (const [head, source, expected] of [
+  ["[x = 1]", "[[]]", 1],
+  ["[...x]", "[[2, 3]]", [2, 3]],
+  ["[[x]]", "[[[2]]]", 2],
+]) {
+  test(`retain an unsupported for-of assignment to ${head}`, () => {
+    const staged = stage(`const src = ${source}; let x; for (${head} of src) {} export {x};`, ["src"]);
+    assert.deepEqual(observeModule(staged.entry).exports, { x: expected });
+    assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
+  });
+}
+
+test("for-of shadows its head before acquiring the iterator", () => {
+  const staged = stage("const x = [1]; for (let x of x) {} export { x };", ["x"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
+});
+
+test("for-of reads the value before assignment and closes the iterator on break", () => {
+  const staged = stageSelectorSpec(
+    `const trace = [];
+     const box = {};
+     const src = { [Symbol.iterator]() {
+       trace.push("open");
+       return {
+         next() { trace.push("next"); return { get value() { trace.push("value"); return 7; } }; },
+         return() { trace.push("close"); return {}; }
+       };
+     } };
+     for (box[(trace.push("key"), "x")] of src) { trace.push(box.x); break; }
+     export { trace };`,
+    [{ id: "state", members: ["trace"] }],
+    { host: { builtins: ["ecmascript"] } }
+  );
+  const original = observeModule(staged.entry);
+  assert.deepEqual(original.exports, { trace: ["open", "next", "value", "key", 7, "close"] });
+  certifyStartup(staged.args);
+  assert.deepEqual(observeModule(path.join(staged.out, "entry.mjs")), original);
+});
+
+test("a destructured for initializer is copied before update while body vars stay shared", () => {
+  check(
+    `const trace = [];
+     const readers = [];
+     const i = 9;
+     const before = last === undefined;
+     for (let { start: i = 0 } = {}; (trace.push("test"), i < 3); trace.push("update"), i++) {
+       var last = i;
+       readers.push(() => [i, last]);
+       if (!i) continue;
+       break;
+     }
+     export const result = [before, readers[0](), readers[1](), i, trace];`,
+    ["trace"],
+    { result: [true, [0, 1], [1, 1], 9, ["test", "update", "test"]] }
+  );
+});
+
+test("a skipped for without an initializer hoists its body var without assigning it", () => {
+  check(
+    `const run = false;
+     for (; run;) { var result = 1; }
+     export const skipped = result === undefined;`,
+    ["run"],
+    { skipped: true }
+  );
+});
+
 for (const kind of ["const", "let"]) {
+  test(`a for-in ${kind} key stays fresh while the body var is shared across continue and break`, () => {
+    check(
+      `const key = "outer";
+       const readers = [];
+       const before = last === undefined;
+       for (${kind} key in { a: 1, b: 2, c: 3 }) {
+         var last = key;
+         readers.push(() => [key, last]);
+         if (key === "a") continue;
+         break;
+       }
+       export const result = [before, readers[0](), readers[1](), readers.length, key];`,
+      ["key"],
+      { result: [true, ["a", "b"], ["b", "b"], 2, "outer"] }
+    );
+  });
+
   test(`top-level for-in captures each ${kind} key separately and preserves the outer binding`, () => {
     check(
       `const key = "outer";
@@ -99,6 +223,31 @@ for (const kind of ["const", "let"]) {
     assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
   });
 }
+
+test("for-in binds each string key after evaluating the source", () => {
+  check(
+    `const trace = [];
+     const readers = [];
+     for (const { [(trace.push("key"), "length")]: size, 0: first } in (trace.push("source"), {a: 1, bc: 2})) {
+       readers.push(() => [first, size]);
+     }
+     export const result = [trace, readers[0](), readers[1]()];`,
+    ["trace"],
+    {
+      result: [
+        ["source", "key", "key"],
+        ["a", 1],
+        ["b", 2],
+      ],
+    }
+  );
+});
+
+test("all names in a for-in pattern shadow the source before the first key", () => {
+  const staged = stage("const src = {}; for (let {0: x, length: src} in src) {} export {src};", ["src"]);
+  assert.deepEqual(observeModule(staged.entry), { output: "", error: "ReferenceError" });
+  assert.equal(strictRefusal(staged.args).reference.cause, "engine_error");
+});
 
 test("a moved for-in shares one hoisted var with earlier and later readers", () => {
   check(
@@ -191,7 +340,7 @@ test("for-in writes the outer member before the body shadows its receiver", () =
        seen.push(read(), obj.key);
      }
      export { seen, obj };`,
-    [0],
+    ["obj"],
     { seen: ["a", "inner", "b", "inner"], obj: { key: "b" } }
   );
 });
@@ -208,7 +357,7 @@ test("for-in evaluates the source once and the receiver and property in order pe
          trace.push(obj.key);
        }
        export { trace };`,
-      [0],
+      ["trace"],
       { trace }
     );
   }
@@ -228,7 +377,7 @@ for (const target of ["key", "box.key"]) {
          readers.push(() => [last, current]);
        }
        export const result = [readers[0](), readers[1](), last, current];`,
-      [0],
+      ["readers"],
       { result: [["b", "a"], ["b", "b"], "b", "outer"] }
     );
   });
@@ -241,23 +390,23 @@ for (const target of ["key", "box.key"]) {
        const before = last === undefined;
        for (${target} in src) { var last = "visited"; }
        export const result = [before, last === undefined];`,
-      [0],
+      ["src"],
       { result: [true, true] }
     );
   });
 }
 
 test("retain a member for-in with a nested var writing a catch parameter", () => {
-  const args = stage(
+  const staged = stage(
     `const obj = {};
      for (obj.key in { a: 1 }) {
        try { throw 1; } catch (x) { var x = obj.key; obj.caught = x; }
      }
      export { obj };`,
-    [0]
+    ["obj"]
   );
-  assert.deepEqual(observeModule(args[0]).exports, { obj: { key: "a", caught: "a" } });
-  assert.equal(strictRefusal(args).reference.reason, "opaque code");
+  assert.deepEqual(observeModule(staged.entry).exports, { obj: { key: "a", caught: "a" } });
+  assert.equal(strictRefusal(staged.args).reference.reason, "opaque code");
 });
 
 test("a for-in key can be reassigned only with a mutable binding", () => {

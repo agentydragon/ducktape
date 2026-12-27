@@ -477,6 +477,28 @@ private def linkedTarget (cx : Lowering) (scope : LinkedExprScope) (lower : ESTr
   | .member m => linkedMemberTarget cx lower m
   | p => throw s!"unsupported linked assignment target {patternType p}"
 
+/-- A loop can assign a flat pattern to existing module cells. In particular
+the value being destructured must survive writes to any of its source names. -/
+private def linkedLoopPattern (cx : Lowering) (pattern : ESTree.Pattern) (value : Expr) :
+    Except LoweringError Stmt := do
+  let target := fun p => do
+    let name ← linkedPatternIdentifier moduleBinding p
+    unless cx.declaring.contains name && !cx.imports.contains name do
+      throw "expected a declared module target in loop assignment"
+    return Target.var name
+  match pattern with
+  | .array elements =>
+    let targets ← liftStringError (elements.toList.mapM fun elem => elem.mapM target)
+    return .expr (.assignArray targets value)
+  | .object props =>
+    -- Static fields and identifier targets only. linkedObjectPattern rejects
+    -- an empty pattern, so a nullish value always fails on the first read.
+    let fields ← liftStringError (linkedObjectPattern props target)
+    let saved := ":iteration:value"
+    return .block (.decl .const saved value :: fields.map fun (key, dest) =>
+      .expr (.assign dest (.get (.var saved) (.str key))))
+  | _ => throw "unsupported loop assignment pattern"
+
 /-- The operand of `++` or `--`. -/
 private def linkedUpdateTarget (cx : Lowering) (scope : LinkedExprScope)
     (lower : ESTree.Expr → Except LoweringError Expr) : ESTree.Expr → Except LoweringError Target
@@ -1864,12 +1886,17 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
           let #[d] := declaration.declarations | throw "expected one for-in binding"
           unless d.init.isNone do
             throw "expected an uninitialized for-in declarator"
-          let name ← liftStringError (patternIdentifier d.id >>= scope.varBinder declaration.kind)
-          -- The lexical binding shadows an outer name while evaluating the RHS.
+          let pattern ← linkedBindingPattern (linkedExpr cx true) (scope.varBinder declaration.kind) cx.bindingName d.id
+          -- Shadow every lexical name while evaluating the source, without
+          -- running computed keys or defaults until a key is actually bound.
           let head := if kind == .var then [.decl .const source value]
             else [.decl .let_ source .undef,
-              .breakScope (.block [.expr (.assign (.var source) value), .brk, .decl .let_ name .undef])]
-          pure (head, .decl kind name key)
+              .breakScope (.block ([.expr (.assign (.var source) value), .brk] ++
+                pattern.names.map fun name => .decl .let_ name .undef))]
+          let bindKey := match pattern with
+            | .name name => Stmt.decl kind name key
+            | _ => .bind kind pattern key
+          pure (head, bindKey)
         | .pattern (.identifier id) =>
           let target ← linkedIdentifierTarget cx ⟨true, false⟩ id
           pure ([.decl .const source value], .expr (.assign target key))
@@ -1877,7 +1904,7 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
           -- Keep both expressions in the per-key assignment, outside the body's lexical scope.
           let (base, property) ← linkedMember cx.privates (linkedExpr cx true (.fixed "")) m
           pure ([.decl .const source value], .expr (.assign (.member base property) key))
-        | .pattern _ => throw "unsupported for-in assignment target"
+        | .pattern p => pure ([.decl .const source value], ← linkedLoopPattern cx p key)
       let body ← linkedStatement cx blockScope body
       let nextKey := Expr.seq (.prim .checkForInKeys [.var source, .var table])
         (.binary .lt (.var index) (.get (.var table) (.str "length")))
@@ -1909,9 +1936,13 @@ private partial def linkedStatement (cx : Lowering) (scope : LinkedScope) (s : E
       let body ← linkedStatement cx blockScope body
       match left with
       | .pattern p =>
-        let target ← linkedTarget cx ⟨true, false⟩ (lower (.fixed "")) p
         let slot := ":for-of"
-        return .forOf .const (.name slot) source (.block [.expr (.assign target (.var slot)), body])
+        let assign ← match p with
+          | .array _ | .object _ => linkedLoopPattern cx p (.var slot)
+          | _ => do
+            let target ← linkedTarget cx ⟨true, false⟩ (lower (.fixed "")) p
+            pure (.expr (.assign target (.var slot)))
+        return .forOf .const (.name slot) source (.block [assign, body])
       | .variable declaration =>
         let #[d] := declaration.declarations | throw "expected one for-of binding declarator"
         unless d.init.isNone do

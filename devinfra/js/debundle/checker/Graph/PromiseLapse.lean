@@ -44,7 +44,7 @@ structure PromiseLapse where
   unit : GraphUnitId
   reason : String
 
-def GraphState.promiseLapse? (state : GraphState) : Option PromiseLapse := do
+def LinkedGraph.promiseLapse? (state : LinkedGraph) : Option PromiseLapse := do
   guard !state.promises.isEmpty
   let units := (unitsOf state.originalLink.linked).filter fun u => !u.stmt.inert
   let u ← lapse? state.promises (.of state.originalLink.ready) units
