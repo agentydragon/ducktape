@@ -4,6 +4,8 @@ syntax = "proto3";
 
 package agentplane.runner_gateway.dispatcher;
 
+import "agentplane/proto/action.proto";
+import "buf/validate/validate.proto";
 import "agentplane/harness_host/harness_host.proto";
 import "agentplane/subscriptions/api/notifications.proto";
 import "agentplane/proto/command.proto";
@@ -15,12 +17,16 @@ import "agentplane/proto/browser_access.proto";
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/empty.proto";
 
+option go_package = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb";
+
 // One RPC per command, mirroring the runner's. Each stores the command durably and answers with its
 // `Dispatch` in `DELIVERY_STATE_QUEUED_IN_DISPATCHER`, or fail `NOT_FOUND` for a Sandbox that does not exist;
 // none waits for delivery. `command_id` is the
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
 service SessionDispatcher {
+  option (agentplane.proto.action_group) = "sessions";
+
   // The destination Session determines ownership. Source authorization happens
   // asynchronously at the provider. A successful create can still be pending.
   rpc CreateSubscription(agentplane.notification_service.CreateSubscriptionRequest) returns (MailboxSubscription) {}
@@ -43,16 +49,32 @@ service SessionDispatcher {
   }
 
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
+    option (agentplane.proto.action) = {
+      effect: WRITE
+      description: "Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the turn with `history__wait_for_turn` or read the command's History entries with `history__read_session_events`; this Action never replays the submission."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse) {
+    option (agentplane.proto.action) = {
+      effect: WRITE
+      description: "Queue a model change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse) {
+    option (agentplane.proto.action) = {
+      effect: WRITE
+      description: "Queue a reasoning-effort change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The exact turn is checked at Runtime admission, including after delayed delivery.
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
+    option (agentplane.proto.action) = {
+      effect: WRITE
+      description: "Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The app or an Identity with control access can close admission. A closed Session
@@ -91,11 +113,19 @@ service SessionDispatcher {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
+    option (agentplane.proto.action) = {
+      effect: READ
+      description: "Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Discovers current Sessions, including waiting and failed materialization.
   // Uses retained owner authority and does not contact the environment or History.
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
+    option (agentplane.proto.action) = {
+      effect: READ
+      description: "List one page of Session Dispatcher records visible to the selected authority. Records include waiting and failed Sessions. Continue with next_page_token as page_token under the same authority. History has a separate retained inventory."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Current Sessions, then changed current records; the scope is ListSessions' retained owner scope.
@@ -118,6 +148,10 @@ service SessionDispatcher {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
+    option (agentplane.proto.action) = {
+      effect: READ
+      description: "Recover the Session Dispatcher's receipt for a command ID, including its current delivery state. Use the original command ID after an uncertain submission. Not found can mean absent or outside the selected Identity's scope."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Ordered full receipts for 1-16 command IDs in one authorized retained Session.
@@ -237,11 +271,11 @@ message Dispatch {
 }
 
 message SubmitInputRequest {
-  string command_id = 1;
-  string session_id = 2;
+  string command_id = 1 [(buf.validate.field).string.uuid = true];
+  string session_id = 2 [(buf.validate.field).string.uuid = true];
   reserved 3;
   reserved "sandbox", "sandbox_uid";
-  string text = 4;
+  string text = 4 [(buf.validate.field).string.min_len = 1];
   reserved 5;
   reserved "expected_sandbox_uid";
 }
@@ -251,11 +285,11 @@ message SubmitInputResponse {
 }
 
 message ChangeModelRequest {
-  string command_id = 1;
-  string session_id = 2;
+  string command_id = 1 [(buf.validate.field).string.uuid = true];
+  string session_id = 2 [(buf.validate.field).string.uuid = true];
   reserved 3;
   reserved "sandbox", "sandbox_uid";
-  string model = 4;
+  string model = 4 [(buf.validate.field).string.min_len = 1];
   reserved 5;
   reserved "expected_sandbox_uid";
 }
@@ -265,11 +299,11 @@ message ChangeModelResponse {
 }
 
 message ChangeReasoningEffortRequest {
-  string command_id = 1;
-  string session_id = 2;
+  string command_id = 1 [(buf.validate.field).string.uuid = true];
+  string session_id = 2 [(buf.validate.field).string.uuid = true];
   reserved 3;
   reserved "sandbox", "sandbox_uid";
-  string effort = 4;
+  string effort = 4 [(buf.validate.field).string.min_len = 1];
   reserved 5;
   reserved "expected_sandbox_uid";
 }
@@ -279,11 +313,11 @@ message ChangeReasoningEffortResponse {
 }
 
 message InterruptTurnRequest {
-  string command_id = 1;
-  string session_id = 2;
+  string command_id = 1 [(buf.validate.field).string.uuid = true];
+  string session_id = 2 [(buf.validate.field).string.uuid = true];
   reserved 3;
   reserved "sandbox", "sandbox_uid";
-  string turn_id = 4;
+  string turn_id = 4 [(buf.validate.field).string.min_len = 1];
   reserved 5;
   reserved "expected_sandbox_uid";
 }
@@ -292,7 +326,7 @@ message InterruptTurnResponse {
   Dispatch dispatch = 1;
 }
 message GetDispatchRequest {
-  string command_id = 1;
+  string command_id = 1 [(buf.validate.field).string.min_len = 1];
 }
 
 message GetDispatchResponse {
@@ -616,7 +650,7 @@ message AttachSessionResponse {
 }
 
 message GetSessionRequest {
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
 }
 
 message GetSessionResponse {
@@ -625,7 +659,7 @@ message GetSessionResponse {
 
 message ListSessionsRequest {
   // Maximum returned Sessions, 1-100; zero selects 50.
-  uint32 limit = 1;
+  uint32 limit = 1 [(buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE];
   // Opaque continuation from a previous page. Carries no authority.
   string page_token = 2;
 }

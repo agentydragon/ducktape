@@ -2,9 +2,6 @@ package contract
 
 import (
 	"encoding/json"
-	"maps"
-	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -20,27 +17,12 @@ func TestSessionInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 	if GroupSessions != "sessions" {
 		t.Fatalf("session group = %q", GroupSessions)
 	}
-	actions := inputs.SessionActions()
-	if got, want := slices.Sorted(maps.Keys(actions)), []string{"attach", "cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_github_watch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("session actions = %v, want %v", got, want)
-	}
 	attachFields := []string{"environment_name", "environment_uid", "expected_generation", "session_id"}
 	executortest.AssertProperties(t, inputs.AttachSession.Definition().InputSchema, attachFields, []string{"environment_uid", "expected_generation", "session_id"})
 	executortest.AssertProperties(t, inputs.CreateSession.Definition().InputSchema,
 		[]string{"additional_instructions", "execution_identity", "session_id", "setup_script", "spec", "target"},
 		[]string{"session_id", "spec", "target"})
-	executortest.AssertProperties(t, inputs.SubmitInput.Definition().InputSchema,
-		[]string{"command_id", "session_id", "text"}, []string{"command_id", "session_id", "text"})
-	executortest.AssertProperties(t, inputs.DispatcherSession.Definition().InputSchema, []string{"session_id"}, []string{"session_id"})
-	executortest.AssertProperties(t, inputs.ListSessions.Definition().InputSchema, []string{"limit", "page_token"}, nil)
-	executortest.AssertProperties(t, inputs.GetDispatch.Definition().InputSchema, []string{"command_id"}, []string{"command_id"})
 	executortest.AssertProperties(t, inputs.CancelInput.Definition().InputSchema, []string{"command_id", "session_id"}, []string{"command_id", "session_id"})
-	executortest.AssertProperties(t, inputs.InterruptTurn.Definition().InputSchema,
-		[]string{"command_id", "session_id", "turn_id"}, []string{"command_id", "session_id", "turn_id"})
-	executortest.AssertProperties(t, inputs.ChangeModel.Definition().InputSchema,
-		[]string{"command_id", "model", "session_id"}, []string{"command_id", "model", "session_id"})
-	executortest.AssertProperties(t, inputs.ChangeEffort.Definition().InputSchema,
-		[]string{"command_id", "effort", "session_id"}, []string{"command_id", "effort", "session_id"})
 }
 
 func TestSessionInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {

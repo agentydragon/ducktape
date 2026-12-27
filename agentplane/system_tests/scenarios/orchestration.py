@@ -183,8 +183,10 @@ async def launcher_drives_only_the_sandbox_it_launched(
                 revoked = await launcher.submit(
                     "history", "get_session_summary", session, title="Check revoked History read", wait=True
                 )
-                assert revoked.state == action_service_pb2.ACTION_STATE_FAILED, revoked
-                assert revoked.execution.error.kind == action_service_pb2.EXECUTION_ERROR_KIND_TARGET_NOT_FOUND
+                assert revoked.state == action_service_pb2.ACTION_STATE_SUCCEEDED, revoked
+                assert (
+                    json_format.MessageToDict(revoked.execution.result).get("rpc_error", {}).get("code") == "NOT_FOUND"
+                )
     finally:
         if not deleted:
             await suspend_and_delete(cluster, client, name, target["uid"])

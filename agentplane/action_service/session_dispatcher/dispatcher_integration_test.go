@@ -1,4 +1,4 @@
-package sessiondispatcher
+package sessions
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
@@ -146,7 +147,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := grpc.NewServer(append(served.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	server := grpc.NewServer(append(served.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	dispatcherpb.RegisterSessionDispatcherServer(server, recording)
 	serverAddr := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
@@ -238,7 +239,11 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	if record.GetSession().GetSessionId() != owned || record.GetSession().GetStatus() == nil {
 		t.Fatalf("Dispatcher Session record = %v", record)
 	}
-	if hidden, _ := run(contract.ActionDispatcherSession, map[string]any{"session_id": foreign}); hidden.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
+	notFound := func(out store.ExecutionOutcome) bool {
+		var result actionstatus.Result
+		return out.State == store.ExecutionSucceeded && json.Unmarshal(out.Result, &result) == nil && result.RPCError.Code == "NOT_FOUND"
+	}
+	if hidden, _ := run(contract.ActionDispatcherSession, map[string]any{"session_id": foreign}); !notFound(hidden) {
 		t.Fatalf("foreign Session lookup = %+v", hidden)
 	}
 	dispatch := &dispatcherpb.GetDispatchResponse{}
@@ -264,7 +269,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatalf("visible Session IDs = %v, final token = %v", visible, args["page_token"])
 	}
 
-	if refused, _ := run(contract.ActionSubmitInput, map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); refused.State != store.ExecutionFailed || refused.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
+	if refused, _ := run(contract.ActionSubmitInput, map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); !notFound(refused) {
 		t.Fatalf("submit_input for another Identity's Session: %+v", refused)
 	}
 	if refused, _ := run(contract.ActionCreateSession, map[string]any{

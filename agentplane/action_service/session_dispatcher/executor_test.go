@@ -1,4 +1,4 @@
-package sessiondispatcher_test
+package sessions_test
 
 import (
 	"context"
@@ -19,8 +19,9 @@ import (
 	envcontract "github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
-	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
+	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	serviceexectest "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -368,7 +369,19 @@ func TestExecutorOffersOnlySessionActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := slices.Sorted(maps.Keys(executor.Actions()))
+	actions := executor.Actions()
+	executortest.AssertProperties(t, actions[contract.ActionSubmitInput].InputSchema,
+		[]string{"command_id", "session_id", "text"}, []string{"command_id", "session_id", "text"})
+	executortest.AssertProperties(t, actions[contract.ActionDispatcherSession].InputSchema, []string{"session_id"}, []string{"session_id"})
+	executortest.AssertProperties(t, actions[contract.ActionListSessions].InputSchema, []string{"limit", "page_token"}, nil)
+	executortest.AssertProperties(t, actions[contract.ActionGetDispatch].InputSchema, []string{"command_id"}, []string{"command_id"})
+	executortest.AssertProperties(t, actions[contract.ActionInterruptTurn].InputSchema,
+		[]string{"command_id", "session_id", "turn_id"}, []string{"command_id", "session_id", "turn_id"})
+	executortest.AssertProperties(t, actions[contract.ActionChangeModel].InputSchema,
+		[]string{"command_id", "model", "session_id"}, []string{"command_id", "model", "session_id"})
+	executortest.AssertProperties(t, actions[contract.ActionChangeEffort].InputSchema,
+		[]string{"command_id", "effort", "session_id"}, []string{"command_id", "effort", "session_id"})
+	got := slices.Sorted(maps.Keys(actions))
 	if want := []string{"attach", "cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_github_watch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}

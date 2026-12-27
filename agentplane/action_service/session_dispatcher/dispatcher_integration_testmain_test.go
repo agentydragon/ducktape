@@ -1,4 +1,4 @@
-package sessiondispatcher
+package sessions
 
 import (
 	"os"

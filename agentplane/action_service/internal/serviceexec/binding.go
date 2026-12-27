@@ -3,6 +3,7 @@ package serviceexec
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -54,18 +55,29 @@ func Bind[C, M any, Req interface {
 // NewBound compiles the group's schemas once. The selector receives only the
 // peers chosen for this request's admitted execution profile.
 func NewBound[C any](delegated, service Peers, budget time.Duration, requirements func(string) ServicePeerRequirements, bindings map[string]Binding[C], client func(SelectedPeers) C) (*Executor, error) {
-	defs := make(map[string]catalog.ActionDefinition, len(bindings))
+	return AddBindings(New(delegated, service, requirements, make(map[string]catalog.ActionDefinition, len(bindings)), nil), budget, bindings, client)
+}
+
+// AddBindings combines direct RPCs with an executor's handwritten composite Actions at startup.
+func AddBindings[C any](e *Executor, budget time.Duration, bindings map[string]Binding[C], client func(SelectedPeers) C) (*Executor, error) {
+	defs, fallback := e.actions, e.dispatch
 	for name, b := range bindings {
+		if _, exists := defs[name]; exists {
+			return nil, fmt.Errorf("duplicate action %q", name)
+		}
 		def, err := b.Definition(budget)
 		if err != nil {
 			return nil, err
 		}
 		defs[name] = def
 	}
-	dispatch := func(ctx context.Context, r store.ExecutionRequest, p SelectedPeers) (any, error) {
+	e.dispatch = func(ctx context.Context, r store.ExecutionRequest, p SelectedPeers) (any, error) {
 		name := r.Action.Name
 		b, ok := bindings[name]
 		if !ok {
+			if fallback != nil {
+				return fallback(ctx, r, p)
+			}
 			return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
 		}
 		c := client(p)
@@ -77,5 +89,5 @@ func NewBound[C any](delegated, service Peers, budget time.Duration, requirement
 		}
 		return b.Invoke(ctx, c, r.Arguments)
 	}
-	return New(delegated, service, requirements, defs, dispatch), nil
+	return e, nil
 }

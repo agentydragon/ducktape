@@ -20,6 +20,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/dispatcher/wake",
         "//agentplane/controlplane/session_dispatcher/internal/environmentinventory",
         "//agentplane/controlplane/session_dispatcher/internal/store",
+        "//agentplane/grpc/actionstatus",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",
         "//agentplane/history_service/api:session_ingress_go_proto",

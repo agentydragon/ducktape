@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/wake"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/environmentinventory"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
@@ -252,7 +253,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	healthServer, dispatcherReady := api.SharedHealth()
 	admit := make(chan struct{})
 	serverOptions := append(methods.ServerOptions(0), startupOptions(admit)...)
-	serverOptions = append(serverOptions, api.WatchOption())
+	serverOptions = append(serverOptions, api.WatchOption(), grpc.ChainUnaryInterceptor(actionstatus.Mark))
 	if rpcCredentials != nil {
 		serverOptions = append(serverOptions, grpc.Creds(rpcCredentials))
 	}

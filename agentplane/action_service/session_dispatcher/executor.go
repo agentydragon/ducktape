@@ -1,4 +1,4 @@
-package sessiondispatcher
+package sessions
 
 import (
 	"context"
@@ -31,10 +31,14 @@ func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Durati
 		return nil, err
 	}
 	e := executor{inputs: inputs}
-	return serviceexec.New(delegated, service, RequiredServicePeers, inputs.SessionActions(), e.dispatch), nil
+	base := serviceexec.New(delegated, service, RequiredServicePeers, inputs.SessionActions(), e.dispatch)
+	return serviceexec.AddBindings(base, patternBudget, bindings, func(p serviceexec.SelectedPeers) dispatcherpb.SessionDispatcherClient { return p.Dispatcher })
 }
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
+	if _, ok := bindings[action]; ok {
+		return serviceexec.ServicePeerRequirements{Dispatcher: true}
+	}
 	switch action {
 	case contract.ActionGitHubWatch:
 		return serviceexec.ServicePeerRequirements{CallerOnly: true}
@@ -42,9 +46,7 @@ func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
 	case contract.ActionAttachSession:
 		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true}
-	case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
-		return serviceexec.ServicePeerRequirements{Dispatcher: true}
-	case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
+	case contract.ActionCancelInput:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	}
 	return serviceexec.ServicePeerRequirements{}
@@ -105,45 +107,14 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
 		}
 		return serviceexec.ProtoEnvelope("session", response.GetSession())
-	case contract.ActionSubmitInput:
-		args, err := e.inputs.SubmitInput.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		response, err := peers.Dispatcher.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Text: args.Text,
-		})
-		if err != nil {
-			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
-		}
-		return serviceexec.ProtoEnvelope("dispatch", response.GetDispatch())
-	case contract.ActionDispatcherSession:
-		args, err := e.inputs.DispatcherSession.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		response, err := peers.Dispatcher.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: args.SessionID})
-		return serviceexec.RPCReadResult("Session Dispatcher", response, err)
-	case contract.ActionListSessions:
-		args, err := e.inputs.ListSessions.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		response, err := peers.Dispatcher.ListSessions(ctx, &dispatcherpb.ListSessionsRequest{Limit: args.Limit, PageToken: args.PageToken})
-		return serviceexec.RPCReadResult("Session Dispatcher", response, err)
+
 	case contract.ActionGitHubWatch:
 		args, err := e.inputs.GitHubWatch.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
 		return githubWatch(ctx, peers, args)
-	case contract.ActionGetDispatch:
-		args, err := e.inputs.GetDispatch.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		response, err := peers.Dispatcher.GetDispatch(ctx, &dispatcherpb.GetDispatchRequest{CommandId: args.CommandID})
-		return serviceexec.RPCReadResult("Session Dispatcher", response, err)
+
 	case contract.ActionCancelInput:
 		args, err := e.inputs.CancelInput.Decode(ctx, request.Arguments)
 		if err != nil {
@@ -168,42 +139,7 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
 		}
 		return serviceexec.ProtoEnvelope("dispatch", cancelled.GetDispatch())
-	case contract.ActionInterruptTurn:
-		args, err := e.inputs.InterruptTurn.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		response, err := peers.Dispatcher.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), TurnId: args.TurnID,
-		})
-		if err != nil {
-			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
-		}
-		return serviceexec.ProtoEnvelope("dispatch", response.GetDispatch())
-	case contract.ActionChangeModel:
-		args, err := e.inputs.ChangeModel.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		response, err := peers.Dispatcher.ChangeModel(ctx, &dispatcherpb.ChangeModelRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Model: args.Model,
-		})
-		if err != nil {
-			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
-		}
-		return serviceexec.ProtoEnvelope("dispatch", response.GetDispatch())
-	case contract.ActionChangeEffort:
-		args, err := e.inputs.ChangeEffort.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		response, err := peers.Dispatcher.ChangeReasoningEffort(ctx, &dispatcherpb.ChangeReasoningEffortRequest{
-			CommandId: args.CommandID.String(), SessionId: args.SessionID.String(), Effort: args.Effort,
-		})
-		if err != nil {
-			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
-		}
-		return serviceexec.ProtoEnvelope("dispatch", response.GetDispatch())
+
 	default:
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 	}

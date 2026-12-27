@@ -78,32 +78,9 @@ type AttachSessionArgs struct {
 	UID        uuid.UUID `json:"environment_uid"`
 }
 
-type SessionCommand struct {
-	SessionID uuid.UUID `json:"session_id"`
-	CommandID uuid.UUID `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command."`
-}
-
-type SubmitInputArgs struct {
-	SessionCommand
-	Text string `json:"text" jsonschema:"minLength=1"`
-}
-
-type DispatcherSessionArgs struct {
-	SessionID string `json:"session_id" jsonschema:"minLength=1"`
-}
-
 type GitHubWatchArgs struct {
 	SessionID      string    `json:"session_id" jsonschema:"minLength=1,maxLength=200"`
 	SubscriptionID uuid.UUID `json:"subscription_id"`
-}
-
-type GetDispatchArgs struct {
-	CommandID string `json:"command_id" jsonschema:"minLength=1"`
-}
-
-type ListSessionsArgs struct {
-	Limit     uint32 `json:"limit,omitempty" jsonschema:"maximum=100" jsonschema_description:"Page size; zero or omission selects the Dispatcher default of 50."`
-	PageToken string `json:"page_token,omitempty" jsonschema_description:"Opaque next_page_token from the previous Dispatcher page."`
 }
 
 type CancelInputArgs struct {
@@ -111,33 +88,11 @@ type CancelInputArgs struct {
 	CommandID uuid.UUID `json:"command_id"`
 }
 
-type InterruptTurnArgs struct {
-	SessionCommand
-	TurnID string `json:"turn_id" jsonschema_description:"The exact active turn returned by a Session observation." jsonschema:"minLength=1"`
-}
-
-type ChangeModelArgs struct {
-	SessionCommand
-	Model string `json:"model" jsonschema:"minLength=1"`
-}
-
-type ChangeReasoningEffortArgs struct {
-	SessionCommand
-	Effort string `json:"effort" jsonschema:"minLength=1"`
-}
-
 type Inputs struct {
-	AttachSession     catalog.Input[AttachSessionArgs]
-	CreateSession     catalog.Input[CreateSessionArgs]
-	SubmitInput       catalog.Input[SubmitInputArgs]
-	DispatcherSession catalog.Input[DispatcherSessionArgs]
-	ListSessions      catalog.Input[ListSessionsArgs]
-	GitHubWatch       catalog.Input[GitHubWatchArgs]
-	GetDispatch       catalog.Input[GetDispatchArgs]
-	CancelInput       catalog.Input[CancelInputArgs]
-	InterruptTurn     catalog.Input[InterruptTurnArgs]
-	ChangeModel       catalog.Input[ChangeModelArgs]
-	ChangeEffort      catalog.Input[ChangeReasoningEffortArgs]
+	AttachSession catalog.Input[AttachSessionArgs]
+	CreateSession catalog.Input[CreateSessionArgs]
+	GitHubWatch   catalog.Input[GitHubWatchArgs]
+	CancelInput   catalog.Input[CancelInputArgs]
 }
 
 // patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
@@ -154,30 +109,10 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		"Attach native Session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.SubmitInput, err = catalog.NewServiceInput[SubmitInputArgs](patternBudget, ActionSubmitInput,
-		"Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the turn with `history__wait_for_turn` or read the command's History entries with `history__read_session_events`; this Action never replays the submission.",
-		"Submit session input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
-		return Inputs{}, err
-	}
 	readOnly := &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}
-	if inputs.DispatcherSession, err = catalog.NewServiceInput[DispatcherSessionArgs](patternBudget, ActionDispatcherSession,
-		"Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope.",
-		"Get Dispatcher Session", readOnly); err != nil {
-		return Inputs{}, err
-	}
 	if inputs.GitHubWatch, err = catalog.NewServiceInput[GitHubWatchArgs](patternBudget, ActionGitHubWatch,
 		"Read the last observed branch head or PR state, mergeability, checks and reviews from an active GitHub subscription owned by your Identity. Use the Session ID and subscription ID from notifications. Check each freshness timestamp; missing or stale data is advisory. Does not refresh GitHub.",
 		"Read GitHub watch", readOnly); err != nil {
-		return Inputs{}, err
-	}
-	if inputs.GetDispatch, err = catalog.NewServiceInput[GetDispatchArgs](patternBudget, ActionGetDispatch,
-		"Recover the Session Dispatcher's receipt for a command ID, including its current delivery state. Use the original command ID after an uncertain submission. Not found can mean absent or outside the selected Identity's scope.",
-		"Get Session dispatch", readOnly); err != nil {
-		return Inputs{}, err
-	}
-	if inputs.ListSessions, err = catalog.NewServiceInput[ListSessionsArgs](patternBudget, ActionListSessions,
-		"List one page of Session Dispatcher records visible to the selected authority. Records include waiting and failed Sessions. Continue with next_page_token as page_token under the same authority. History has a separate retained inventory.",
-		"List Dispatcher Sessions", readOnly); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.CancelInput, err = catalog.NewServiceInput[CancelInputArgs](patternBudget, ActionCancelInput,
@@ -185,36 +120,14 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 		"Cancel queued input", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
-	if inputs.InterruptTurn, err = catalog.NewServiceInput[InterruptTurnArgs](patternBudget, ActionInterruptTurn,
-		"Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`.",
-		"Interrupt session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(true), IdempotentHint: new(true)}); err != nil {
-		return Inputs{}, err
-	}
-	if inputs.ChangeModel, err = catalog.NewServiceInput[ChangeModelArgs](patternBudget, ActionChangeModel,
-		"Queue a model change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied.",
-		"Change session model", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
-		return Inputs{}, err
-	}
-	if inputs.ChangeEffort, err = catalog.NewServiceInput[ChangeReasoningEffortArgs](patternBudget, ActionChangeEffort,
-		"Queue a reasoning-effort change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied.",
-		"Change session reasoning effort", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
-		return Inputs{}, err
-	}
 	return inputs, nil
 }
 
 func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
-		inputs.AttachSession.Name():     inputs.AttachSession.Definition(),
-		inputs.CreateSession.Name():     inputs.CreateSession.Definition(),
-		inputs.SubmitInput.Name():       inputs.SubmitInput.Definition(),
-		inputs.DispatcherSession.Name(): inputs.DispatcherSession.Definition(),
-		inputs.ListSessions.Name():      inputs.ListSessions.Definition(),
-		inputs.GitHubWatch.Name():       inputs.GitHubWatch.Definition(),
-		inputs.GetDispatch.Name():       inputs.GetDispatch.Definition(),
-		inputs.CancelInput.Name():       inputs.CancelInput.Definition(),
-		inputs.InterruptTurn.Name():     inputs.InterruptTurn.Definition(),
-		inputs.ChangeModel.Name():       inputs.ChangeModel.Definition(),
-		inputs.ChangeEffort.Name():      inputs.ChangeEffort.Definition(),
+		inputs.AttachSession.Name(): inputs.AttachSession.Definition(),
+		inputs.CreateSession.Name(): inputs.CreateSession.Definition(),
+		inputs.GitHubWatch.Name():   inputs.GitHubWatch.Definition(),
+		inputs.CancelInput.Name():   inputs.CancelInput.Definition(),
 	}
 }

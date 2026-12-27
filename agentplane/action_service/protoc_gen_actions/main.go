@@ -28,10 +28,19 @@ func main() {
 			if !file.Generate {
 				continue
 			}
-			if len(file.Services) != 1 {
-				return fmt.Errorf("expected one service per file")
+			var selected *protogen.Service
+			for _, svc := range file.Services {
+				if proto.HasExtension(svc.Desc.Options(), actionpb.E_ActionGroup) {
+					if selected != nil {
+						return fmt.Errorf("multiple action groups in %s", file.Desc.Path())
+					}
+					selected = svc
+				}
 			}
-			return generate(p.NewGeneratedFile(*output, ""), file, file.Services[0])
+			if selected == nil {
+				return fmt.Errorf("missing action_group")
+			}
+			return generate(p.NewGeneratedFile(*output, ""), file, selected)
 		}
 		return fmt.Errorf("no input")
 	})
@@ -158,7 +167,11 @@ func inputSchema(input *protogen.Message, depth int) (object, error) {
 			if r != nil && proto.Size(r) == 0 {
 				rules.ClearUint32()
 			}
-			required = append(required, name)
+			if !rules.HasIgnore() {
+				required = append(required, name)
+			} else {
+				rules.ClearIgnore()
+			}
 		case protoreflect.StringKind:
 			prop["type"] = "string"
 			r := rules.GetString()
