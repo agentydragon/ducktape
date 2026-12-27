@@ -51,7 +51,7 @@ They differ in everything else:
 | Runtime   | Environment Runtime; commands through its Executor         | none; commands arrive by `pods/exec`         |
 | Storage   | retained Runtime and state volumes                         | none beyond the Pod (an emptyDir build home) |
 | Lifecycle | suspend, resume, quiesce; seal every Session before delete | create, exec, dispose                        |
-| Backends  | Pod, KubeVirt VM, Firecracker                              | Pod                                          |
+| Backends  | Pod, KubeVirt VM                                           | Pod                                          |
 
 ## Decision
 

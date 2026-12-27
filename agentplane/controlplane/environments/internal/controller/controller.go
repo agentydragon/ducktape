@@ -9,6 +9,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/sethvargo/go-retry"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/kubeobserve"
@@ -21,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
-	"github.com/sethvargo/go-retry"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -81,10 +82,6 @@ type Reconciler struct {
 	Claims *sandboxclaims.Owner
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
-	// FirecrackerStatus reads the launcher supervisor through the Kubernetes Pod proxy.
-	FirecrackerStatus FirecrackerStatusReader
-	// Suspender closes Runtime admission without sealing RAM-preserved Sessions.
-	Suspender RuntimeSuspender
 	// Rows holds the Sandbox records (records.go); required, listening, and with Namespace.
 	Rows *recordstore.Store
 	// Templates holds the templates Sandboxes name; required.
@@ -176,9 +173,6 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 		}
 		return r.updateStatus(ctx, sandbox, w, blocked, nil)
 	}
-	if w.pod == nil && sandbox.HasRetainedLauncher() {
-		return r.updateStatus(ctx, sandbox, w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery", retryAfter: 5 * time.Second}, nil)
-	}
 	if changed, err := r.bindDefaults(ctx, sandbox); changed || err != nil {
 		return ctrl.Result{}, err
 	}
@@ -221,7 +215,7 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 			return ctrl.Result{}, err
 		}
 	}
-	if blocked == nil && (idle.lameduck || !sandboxRunning(sandbox) || sandboxQuiescing(sandbox)) && !isFirecrackerPod(w.pod) {
+	if blocked == nil && (idle.lameduck || !sandboxRunning(sandbox) || sandboxQuiescing(sandbox)) {
 		if blocked, err = r.quiesceBeforeStop(ctx, sandbox, w); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -251,9 +245,6 @@ func (r *KubernetesBackend) workload(ctx context.Context, sandbox *sandboxapi.Sa
 // Sandbox go. Each step's watch event runs the next. It returns why
 // the Sandbox is still there, or nil once its record is released.
 func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (workload, *unready, error) {
-	if w.pod == nil && !sandboxSessionsQuiesced(sandbox) && sandbox.HasRetainedLauncher() {
-		return w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving checkpoint during deletion", retryAfter: 5 * time.Second}, nil
-	}
 	pvc, err := r.Kube.stateVolume(ctx, sandbox)
 	if err != nil {
 		return w, nil, err
@@ -288,17 +279,9 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		if err != nil {
 			return w, nil, err
 		}
-		if isFirecrackerPod(w.pod) && credentialGate != nil {
-			return w, credentialGate, nil
-		}
 		w, blocked, err = r.reconcileCompute(ctx, sandbox, w, true, credentialGate)
 		if err != nil || blocked != nil {
 			return w, blocked, err
-		}
-		if isFirecrackerPod(w.pod) {
-			if ready := r.firecrackerQuiesceReady(sandbox, w.pod); ready != nil {
-				return w, ready, nil
-			}
 		}
 		if pod := w.incarnation(); pod != nil && string(pod.UID) != runtimeUID {
 			if !w.runtimeIncarnationPublished && credentialGate != nil {
@@ -352,7 +335,7 @@ func (r *Reconciler) trackRuntime(sandbox *sandboxapi.Sandbox, w workload) {
 		return
 	}
 	pod := w.incarnation()
-	if !previouslyPublishedRuntimeIncarnation(sandbox, w) || (isFirecrackerPod(pod) && pod.Annotations[FirecrackerRunningAnnotation] != "true") {
+	if !previouslyPublishedRuntimeIncarnation(sandbox, w) {
 		pod = nil
 	}
 	credentialID := ""
@@ -600,12 +583,7 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
-	var podTemplate *corev1.PodTemplateSpec
-	if template.Spec.Firecracker != nil {
-		podTemplate = &template.Spec.Firecracker.Pod
-	} else {
-		podTemplate = template.Spec.Pod
-	}
+	podTemplate := template.Spec.Pod
 	spec := podTemplate.Spec.DeepCopy()
 	volume, runtimeVolume := template.Spec.StateVolume.Name, template.Spec.RuntimeVolume.Name
 	for _, name := range []string{volume, runtimeVolume} {
@@ -620,11 +598,6 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	}
 	if blocked := withEnvironmentRuntimeTLS(template, spec, credential.SecretName); blocked != nil {
 		return nil, blocked
-	}
-	if template.Spec.Firecracker != nil {
-		if blocked := withFirecracker(sandbox, template, spec); blocked != nil {
-			return nil, blocked
-		}
 	}
 	spec.Volumes = append(spec.Volumes, corev1.Volume{
 		Name: volume,
@@ -651,10 +624,6 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 	}
 	annotations[RenderedSpecAnnotation] = renderedSpec(spec)
 	labels := withSandboxLabels(podTemplate.Labels, sandbox)
-	if template.Spec.Firecracker != nil {
-		annotations[FirecrackerRunningAnnotation] = "true"
-		labels[EnvironmentBackendLabel] = "firecracker"
-	}
 	labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = credential.ID
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -709,8 +678,6 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 	} else if sandbox.Status.Incarnation != nil && !sandboxQuiescedIncarnation(sandbox, sandbox.Status.Incarnation.UID) {
 		// Keep the last unsealed published UID when its Pod is gone. A later delete
 		// must recover the retained journals rather than infer an empty history.
-		status.Incarnation = sandbox.Status.Incarnation
-	} else if blocked != nil && blocked.reason == "FirecrackerLauncherLost" {
 		status.Incarnation = sandbox.Status.Incarnation
 	}
 	condition := metav1.Condition{Type: sandboxapi.ConditionRunning, Status: metav1.ConditionFalse, ObservedGeneration: sandbox.Generation}

@@ -1,17 +1,10 @@
-# The retained and cold targets share the source through firecracker_test.
-# gazelle:exclude test_firecracker.py
 # gazelle:exclude test_vm.py
-load("//agentplane/system_tests/firecracker:defs.bzl", "firecracker_test")
 load(
     "//agentplane/system_tests/k3s:defs.bzl",
     "APP_IMAGES",
     "BACKEND_SERVICE_IMAGES",
     "DELETION_TEST_DISK_IMAGE",
     "ENVIRONMENT_TOOLS_REFERENCE",
-    "FIRECRACKER_GUEST_IMAGES",
-    "FIRECRACKER_RUNNER_DISK_IMAGE",
-    "GENERIC_DEVICE_PLUGIN_IMAGE",
-    "GITHUB_OBSERVER_IMAGE",
     "HARNESSES_IMAGES",
     "K3S_EXEC_PROPERTIES",
     "K3S_PERSISTENCE_PROPERTIES",
@@ -40,7 +33,6 @@ package(
 
 # Manual hardware and fixture-lifetime comparisons run the same scenario bodies.
 exports_files([
-    "test_firecracker.py",
     "test_vm.py",
 ])
 
@@ -100,19 +92,6 @@ image_manifest(
     guest = VM_GUEST_BOOT_IMAGE | VM_GUEST_ROOT_PROFILE_IMAGE,
     pki = PKI_IMAGES,
     vm = VM_IMAGES,
-)
-
-image_manifest(
-    name = "firecracker_image_manifest",
-    testonly = True,
-    fixture = {
-        label: reference
-        for label, reference in BACKEND_SERVICE_IMAGES.items()
-        if label != GITHUB_OBSERVER_IMAGE
-    } | FIRECRACKER_RUNNER_DISK_IMAGE,
-    guest = FIRECRACKER_GUEST_IMAGES,
-    pki = PKI_IMAGES,
-    vm = GENERIC_DEVICE_PLUGIN_IMAGE,
 )
 
 image_manifest(
@@ -226,19 +205,6 @@ py_test(
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
     ],
-)
-
-# Reuse only K3s/PKI; each action recreates workloads, credentials and the device plugin.
-firecracker_test(
-    name = "test_firecracker",
-    recycle = True,
-)
-
-# Scheduled acceptance retains startup coverage without rebuilding on every PR.
-firecracker_test(
-    name = "test_firecracker_cold",
-    recycle = False,
-    tags = ["manual"],
 )
 
 # App scenarios share a bounded case batch; platform cases own a separate native stack.
@@ -533,7 +499,6 @@ genrule(
     name = "suite_manifests",
     outs = [
         "dispatcher_manifests.json",
-        "firecracker_manifests.json",
         "history_manifests.json",
         "pod_native_manifests.json",
         "pod_manifests.json",
@@ -704,14 +669,6 @@ py_test(
         "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
     ],
-)
-
-# Disposable NixOS worker qualification uses the same cold acceptance recipe.
-firecracker_test(
-    name = "test_firecracker_nixos_spike",
-    pool = "kvm-vm-nixos-spike",
-    recycle = False,
-    tags = ["manual"],
 )
 
 py_library(

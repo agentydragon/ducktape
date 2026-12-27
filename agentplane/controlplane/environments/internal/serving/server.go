@@ -352,18 +352,6 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 		return nil, status.Error(codes.FailedPrecondition, "Runtime binding changed")
 	}
 	switch f.Operation {
-	case environmentruntimepb.LifecycleFence_PREPARE, environmentruntimepb.LifecycleFence_RESUME:
-		attempt := sb.Status.FirecrackerSuspension
-		if attempt == nil || f.SuspensionGeneration <= 0 || attempt.Generation != f.SuspensionGeneration {
-			return nil, status.Error(codes.FailedPrecondition, "checkpoint generation changed")
-		}
-		if f.Operation == environmentruntimepb.LifecycleFence_PREPARE {
-			if attempt.Phase != sandboxapi.FirecrackerSuspendPreparing || !f.IfIdleSince.IsValid() || !attempt.IdleSince.Time.Equal(f.IfIdleSince.AsTime()) {
-				return nil, status.Error(codes.FailedPrecondition, "checkpoint preparation changed")
-			}
-		} else if attempt.Phase != sandboxapi.FirecrackerSuspendResuming || f.IfIdleSince != nil {
-			return nil, status.Error(codes.FailedPrecondition, "checkpoint not resuming")
-		}
 	case environmentruntimepb.LifecycleFence_QUIESCE:
 		if attempt := sb.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != route.IncarnationUID {
 			return nil, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")

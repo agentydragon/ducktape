@@ -14,7 +14,7 @@ flowchart TB
     Q[Resource queries and warnings]
     DB[(Shared PostgreSQL via repositories)]
     subgraph K[Kubernetes backend in process]
-      C[Compute: Pod, KubeVirt, Firecracker]
+      C[Compute: Pod, KubeVirt]
       P[Storage: PVCs and attachment evidence]
       M[Host metrics attribution]
     end
@@ -40,7 +40,6 @@ flowchart TB
     M --> P
   end
   C --> API[Kubernetes API and KubeVirt]
-  C --> FC[Firecracker supervisor]
   P --> API
   M -->|Prometheus instant query| MM[Mimir]
   Alloy[Node Alloy: kubelet and cAdvisor] --> MM
@@ -58,15 +57,15 @@ Keep [per-Sandbox reconciliation](../controlplane/environments/README.md#reconci
 
 Isolate Kubernetes types from lifecycle decisions, API reads and credential state.
 
-| Component                     | Keep or grow                                                                                                                        | Move out                                                                                                              |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Dispatcher                    | Session identity, command receipts, queue, continuation and delivery leases                                                         | Resolve an eligible Environment and route through control-plane services; never inspect a VMI                         |
-| Environment API and placement | Authorization, registrations, profiles, requirements, placement, desired generation                                                 | Delegate backend template validation and rendering; keep existing API representations at the edges                    |
-| Lifecycle                     | Admission, wake budget, idle policy, shutdown barriers, desired versus observed state                                               | Move Pod phase, VM run strategy, launcher selection, child cleanup and checkpoint mechanics to the Kubernetes package |
-| Kubernetes compute            | Combine `kubeobserve`, rendering, concrete workload decisions, watches, VM credential annotations and Firecracker supervisor access | Return typed facts and requests for authorization; receive no Session store, Runtime client or SQL handle             |
-| Volume manager                | Volume purpose, layout, exclusive reservation, durable allocation token, pin and retention                                          | Move claim I/O and interpretation to Kubernetes storage. Keep the transactional parts of `recordstore` here           |
-| Runtime authority             | Select the accepted identity, issue route revisions, consume authenticated facts, decide when to admit work                         | Move per-replica connectivity, streaming and transport from `runtimecontrol` and `runtimeproxy` to the gateway        |
-| Resource service              | Exact-target authorization, per-source freshness, warnings and API formatting                                                       | Keep Kubernetes joins in the read-only `hostresources` provider                                                       |
+| Component                     | Keep or grow                                                                                                | Move out                                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Dispatcher                    | Session identity, command receipts, queue, continuation and delivery leases                                 | Resolve an eligible Environment and route through control-plane services; never inspect a VMI                  |
+| Environment API and placement | Authorization, registrations, profiles, requirements, placement, desired generation                         | Delegate backend template validation and rendering; keep existing API representations at the edges             |
+| Lifecycle                     | Admission, wake budget, idle policy, shutdown barriers, desired versus observed state                       | Move Pod phase, VM run strategy, launcher selection and child cleanup to the Kubernetes package                |
+| Kubernetes compute            | Combine `kubeobserve`, rendering, concrete workload decisions, watches and VM credential annotations        | Return typed facts and requests for authorization; receive no Session store, Runtime client or SQL handle      |
+| Volume manager                | Volume purpose, layout, exclusive reservation, durable allocation token, pin and retention                  | Move claim I/O and interpretation to Kubernetes storage. Keep the transactional parts of `recordstore` here    |
+| Runtime authority             | Select the accepted identity, issue route revisions, consume authenticated facts, decide when to admit work | Move per-replica connectivity, streaming and transport from `runtimecontrol` and `runtimeproxy` to the gateway |
+| Resource service              | Exact-target authorization, per-source freshness, warnings and API formatting                               | Keep Kubernetes joins in the read-only `hostresources` provider                                                |
 
 Start with consumer-owned Go interfaces in Environment management. Put small shared value
 types in a leaf package. The composition root registers implementations by installation.
@@ -95,7 +94,7 @@ type Compute interface {
 }
 
 // Explicit volumes survive a cold restart through Storage. Compute describes
-// what else must survive suspend and resume. Firecracker preserves both.
+// what else must survive suspend and resume.
 type Continuity struct {
     WritableFilesystem bool // writes outside explicitly attached volumes
     LiveProcesses      bool // running processes and their memory
@@ -161,23 +160,22 @@ retired assignments until late effects have been reconciled.
 ## Kubernetes workload types
 
 Kubernetes is one backend. Each installation explicitly enables the workload types
-it accepts for new placements. For example, a cluster supporting all three would use:
+it accepts for new placements. For example, a cluster supporting both types would use:
 
 ```yaml
 kubernetes:
-  enabled_workload_types: [POD, KUBEVIRT_VM, FIRECRACKER]
+  enabled_workload_types: [POD, KUBEVIRT_VM]
 ```
 
 Default new installations to Pod only. Generate the allowlist and templates from the
-same chart settings, mapping `vm_sandboxes` and `firecracker_sandboxes` to their
-respective types. Preserve existing opt-ins on upgrade. Enforce the allowlist inside
+same chart settings, mapping `vm_sandboxes` to `KUBEVIRT_VM`. Preserve existing opt-ins on upgrade. Enforce the allowlist inside
 the backend even for templates submitted directly through the API.
 
 Discovery checks availability; it never enables a type. For example, installing the
 KubeVirt CRDs must not enable VM placement. If an enabled type lacks a prerequisite
 (such as the VM or VMI API), report a readiness error for that type and reject new
 placements with a specific reason. Keep other types available. Advertise capabilities
-per profile so a Firecracker checkpoint guarantee cannot satisfy a Pod request.
+per profile so a VM guarantee cannot satisfy a Pod request.
 Generic lifecycle code checks continuity, storage and placement requirements without
 branching on Kubernetes workload types.
 
@@ -190,11 +188,10 @@ with a suspended guest.
 
 ## Compute and Runtime identity
 
-| Driver      | Identity and authority                                                                                                                                                                      | Suspend and resume                                                                                                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pod         | Match owner labels and Pod UID. Check resource version too before deleting an unscheduled launcher.                                                                                         | Seal the current Runtime, delete that Pod and wait for removal. Recreate on pinned storage with a fresh credential.                                                                       |
-| KubeVirt    | VM UID identifies retained compute. VMI UID identifies an execution; require a unique live launcher controlled by that VMI. The launcher Pod UID remains the current transport incarnation. | Halt the VM, retain disks and wait for the VMI to disappear. Reissue credentials before starting it. A running VM may replace its VMI independently.                                      |
-| Firecracker | Pin launcher Pod UID, supervisor phase and authenticated guest boot separately. A running launcher can contain a suspended guest.                                                           | Prepare suspend admission, request checkpoint and confirm suspension before thaw. Resume admission only after guest recovery. A lost launcher requires recovery; preserve the checkpoint. |
+| Driver   | Identity and authority                                                                                                                                                                      | Suspend and resume                                                                                                                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pod      | Match owner labels and Pod UID. Check resource version too before deleting an unscheduled launcher.                                                                                         | Seal the current Runtime, delete that Pod and wait for removal. Recreate on pinned storage with a fresh credential.                                  |
+| KubeVirt | VM UID identifies retained compute. VMI UID identifies an execution; require a unique live launcher controlled by that VMI. The launcher Pod UID remains the current transport incarnation. | Halt the VM, retain disks and wait for the VMI to disappear. Reissue credentials before starting it. A running VM may replace its VMI independently. |
 
 A stopping VMI can outlive its VM. Track it for teardown without authorizing a new route.
 Distinguish a VM's DataVolume disks from managed workspace PVCs. Block a template change
@@ -233,7 +230,7 @@ If cross-replica diagnostics need reports again, first decide which observations
 A new boot invalidates old calls and idle evidence. Preserve terminal bootstrap failure
 for the incarnation. Reconnect must not replay a possibly delivered command.
 `BeginStop` closes admission for the whole affected host, drains calls and collects
-the matching Quiesce or PrepareSuspend receipt. Persist the barrier across retries.
+the matching Quiesce receipt. Persist the barrier across retries.
 A permit binds the assignment, desired generation, incarnation, boot and operation;
 invalidate it on replacement. A lost connection is not a receipt. An already absent
 workload needs explicit absence and recovery handling, not a fabricated receipt.
@@ -293,5 +290,5 @@ replaced claims, old guest boots, unsupported CSI statistics and Mimir outages.
 Use [active Session checks](../controlplane/README.md#rollout-with-active-sessions) when rolling out a boundary change.
 
 - Exercise lifecycle with a fake [compute driver](../controlplane/environments/internal/compute/) and storage provider, real PostgreSQL and a local Runtime. Queue work on a suspended host, lose a start reply and replace the boot during reconnect. Require one wake, one delivery and no storage release. Repeat with real Kubernetes watches in isolation.
-- Verify Pod, VM and Firecracker parity for [observations](../controlplane/environments/internal/kubeobserve/), [lifecycle](../controlplane/environments/internal/lifecycle/) and [claim handling](../controlplane/environments/internal/volumebacking/). A failed read cannot establish absence.
+- Verify Pod and VM parity for [observations](../controlplane/environments/internal/kubeobserve/), [lifecycle](../controlplane/environments/internal/lifecycle/) and [claim handling](../controlplane/environments/internal/volumebacking/). A failed read cannot establish absence.
 - Check [host attribution](../controlplane/environments/internal/hostresources/) independently of guest readings. Test monitoring egress and namespace RBAC. Admit approved templates and deny unauthorized ServiceAccounts, Secret mounts and privileged workloads.

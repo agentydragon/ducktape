@@ -97,10 +97,8 @@ func (g *Server) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	return auth.Methods{
-		environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:       callers,
-		environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:         controllerRule,
-		environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName:  controllerRule,
-		environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName: controllerRule,
+		environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName: callers,
+		environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:   controllerRule,
 	}, nil
 }
 
@@ -129,30 +127,28 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	return auth.Methods{
-		environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName:         controller,
-		environmentruntimepb.GatewayLifecycle_Observe_FullMethodName:         controller,
-		environmentruntimepb.GatewayLifecycle_PrepareSuspend_FullMethodName:  controller,
-		environmentruntimepb.GatewayLifecycle_ResumeAdmission_FullMethodName: controller,
-		harnesshostpb.HarnessHost_ListSessions_FullMethodName:                dispatcher,
-		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:              dispatcher,
-		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:              dispatcher,
-		harnesshostpb.HarnessHost_FenceSession_FullMethodName:                dispatcher,
-		harnesshostpb.HarnessHost_CreateSession_FullMethodName:               dispatcher,
-		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:                 dispatcher,
-		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:                 dispatcher,
-		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName:       dispatcher,
-		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:               dispatcher,
-		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:               dispatcher,
-		executorpb.Executor_OpenSession_FullMethodName:                       executors,
-		executorpb.Executor_StartProcess_FullMethodName:                      executors,
-		executorpb.Executor_ReadProcess_FullMethodName:                       executors,
-		executorpb.Executor_WriteProcess_FullMethodName:                      executors,
-		executorpb.Executor_SignalProcess_FullMethodName:                     executors,
-		executorpb.Executor_TerminateProcess_FullMethodName:                  executors,
-		executorpb.Executor_GetFileMetadata_FullMethodName:                   executors,
-		executorpb.Executor_OpenFile_FullMethodName:                          executors,
-		executorpb.Executor_ReadFile_FullMethodName:                          executors,
-		executorpb.Executor_CloseFile_FullMethodName:                         executors,
+		environmentruntimepb.GatewayLifecycle_Quiesce_FullMethodName:   controller,
+		environmentruntimepb.GatewayLifecycle_Observe_FullMethodName:   controller,
+		harnesshostpb.HarnessHost_ListSessions_FullMethodName:          dispatcher,
+		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:        dispatcher,
+		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:        dispatcher,
+		harnesshostpb.HarnessHost_FenceSession_FullMethodName:          dispatcher,
+		harnesshostpb.HarnessHost_CreateSession_FullMethodName:         dispatcher,
+		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:           dispatcher,
+		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:           dispatcher,
+		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName: dispatcher,
+		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:         dispatcher,
+		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:         dispatcher,
+		executorpb.Executor_OpenSession_FullMethodName:                 executors,
+		executorpb.Executor_StartProcess_FullMethodName:                executors,
+		executorpb.Executor_ReadProcess_FullMethodName:                 executors,
+		executorpb.Executor_WriteProcess_FullMethodName:                executors,
+		executorpb.Executor_SignalProcess_FullMethodName:               executors,
+		executorpb.Executor_TerminateProcess_FullMethodName:            executors,
+		executorpb.Executor_GetFileMetadata_FullMethodName:             executors,
+		executorpb.Executor_OpenFile_FullMethodName:                    executors,
+		executorpb.Executor_ReadFile_FullMethodName:                    executors,
+		executorpb.Executor_CloseFile_FullMethodName:                   executors,
 	}, nil
 }
 

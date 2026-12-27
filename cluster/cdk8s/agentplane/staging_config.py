@@ -95,7 +95,6 @@ def config(
     namespace: str,
     sandbox_template: str,
     ssd_sandbox_template: str,
-    firecracker_template: str,
     action_federation: config_pb2.ActionFederation,
     connection_service_url: HttpEndpointUrl,
     runtime: catalog_pb2.Catalog,
@@ -273,19 +272,6 @@ def config(
             inbox_preset = sandbox_preset_named(cfg, name)
             inbox_preset.inbox_tags[:] = [group]
             inbox_preset.policy_sets.append(send_to(group))
-    cfg.thread_presets["firecracker-codex"].CopyFrom(
-        thread_preset(
-            title="Firecracker / Codex",
-            harness=session_pb2.HARNESS_CODEX,
-            model=GPT6_LUNA_RESPONSES.id,
-            reasoning_effort="medium",
-        )
-    )
-    cfg.sandbox_preset_list.append(
-        sandbox_preset(
-            name="firecracker", title="Firecracker", template=firecracker_template, thread_preset="firecracker-codex"
-        )
-    )
     # Every preset grants the defaults itself, so a preset shows all a launch of it grants: the
     # baseline sets and the shared diagnostics account (operator, 2026-11-12).
     defaults = [*DEFAULT_POLICIES, kubernetes_account_ref.shared_diagnostics(namespace).credential_name]

@@ -82,6 +82,19 @@ def test_sandbox_harnesses_inherit_runtime_timezone(staging_manifests: list[dict
         assert "TZDIR" in inherited_environment
 
 
+def test_staging_catalog_and_presets_use_rendered_templates(staging_manifests: list[dict[str, Any]]) -> None:
+    rendered = {
+        doc["metadata"]["name"]
+        for doc in staging_manifests
+        if workload_kind(doc) == ("agentplane.m.allegedly.works", "EnvironmentTemplate")
+    }
+    env = staging.ENV
+    assert env.runtime_catalog is not None
+    assert set(env.runtime_catalog.templates) == rendered
+    assert env.app is not None
+    assert {preset.template for preset in env.app.config.sandbox_preset_list} <= rendered
+
+
 def test_staging_pod_templates_offer_local_ssd_for_new_claims(staging_manifests: list[dict[str, Any]]) -> None:
     hdd = find_resource(staging_manifests, "EnvironmentTemplate", staging.POD_TEMPLATE)["spec"]["forProvider"]
     ssd = find_resource(staging_manifests, "EnvironmentTemplate", staging.SSD_POD_TEMPLATE)["spec"]["forProvider"]

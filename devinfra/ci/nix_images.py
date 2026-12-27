@@ -118,7 +118,7 @@ def wait_for_build(repository: str, sha: str, max_wait: datetime.timedelta) -> N
     nix-attic-push calls this so it substitutes the closure this workflow is building rather than
     building it again alongside. Both runs are created when the push is processed, before either job
     starts, so no run here means this workflow was not triggered. `max_wait` bounds the wait for a
-    cold build whose long tail (the firecracker kernel) nothing else shares.
+    cold build.
     """
     deadline = datetime.datetime.now(datetime.UTC) + max_wait
     for run in _gh_api(f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?head_sha={sha}&event=push")[

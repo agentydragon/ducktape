@@ -1,4 +1,4 @@
-"""Runtime configuration shared by KubeVirt and Firecracker guests."""
+"""Runtime configuration for KubeVirt guests."""
 
 from __future__ import annotations
 
@@ -12,10 +12,17 @@ from agentplane.env.config import CA_BUNDLE, JAVA_TRUST_STORE
 from agentplane.net.peertls import config_pb2 as peertls_config
 from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.session_instructions.platform_instructions import SessionRuntime
-from cluster.cdk8s.agentplane import history_service, llm_ingress, platform_routes, sandbox_pod, telemetry
+from cluster.cdk8s.agentplane import (
+    history_service,
+    launcher_relay,
+    llm_ingress,
+    platform_routes,
+    sandbox_pod,
+    telemetry,
+)
 from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.guest_contract import GuestContract
+from cluster.cdk8s.agentplane.guest_contract import KUBEVIRT
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
 from cluster.cdk8s.config_format import compact_json_config
 
@@ -25,9 +32,6 @@ _ENVIRONMENT_RUNTIME_PORT = 9090
 def guest_config_data(
     env: Environment,
     *,
-    gateway: str,
-    guest_contract: GuestContract,
-    workload_api_socket: str | None = None,
     session_reconcile_concurrency: int | None = None,
     codex_readiness: config_pb2.CodexReadiness | None = None,
     codex_config_values: Mapping[str, CodexConfigValue],
@@ -36,12 +40,13 @@ def guest_config_data(
     if resources is None:
         raise ValueError("VM Sandboxes require vm_resources")
     namespace = env.namespace
-    disks = guest_contract["disks"]
-    state = guest_contract["state"] if "state" in guest_contract else disks["state"]
-    runtime_volume = guest_contract["runtime_volume"] if "runtime_volume" in guest_contract else disks["runtime_volume"]
-    runtime_tls = guest_contract["environment_runtime_tls"]
-    runtime_trust = guest_contract["environment_runtime_trust"]
-    files = guest_contract["files"]
+    gateway = launcher_relay.GUEST_GATEWAY
+    disks = KUBEVIRT["disks"]
+    state = KUBEVIRT["state"]
+    runtime_volume = KUBEVIRT["runtime_volume"]
+    runtime_tls = KUBEVIRT["environment_runtime_tls"]
+    runtime_trust = KUBEVIRT["environment_runtime_trust"]
+    files = KUBEVIRT["files"]
 
     def guest_address(port: int) -> str:
         return f"{gateway}:{port}"
@@ -65,15 +70,13 @@ def guest_config_data(
         control=config_pb2.EnvironmentRuntimeControl(
             listen_address=f"0.0.0.0:{_ENVIRONMENT_RUNTIME_PORT}",
             security=peertls_config.Security(
-                mtls=peertls_config.TLS(workload_api_socket=workload_api_socket)
-                if workload_api_socket
-                else peertls_config.TLS(
+                mtls=peertls_config.TLS(
                     cert_file=f"{runtime_tls['runtime_path']}/tls.crt",
                     key_file=f"{runtime_tls['runtime_path']}/tls.key",
                     ca_file=f"{runtime_trust['mount']}/{runtime_trust['key']}",
                     client_ca_file=(
-                        f"{guest_contract['environment_runtime_workload_trust']['mount']}/"
-                        f"{guest_contract['environment_runtime_workload_trust']['key']}"
+                        f"{KUBEVIRT['environment_runtime_workload_trust']['mount']}/"
+                        f"{KUBEVIRT['environment_runtime_workload_trust']['key']}"
                     ),
                 )
             ),

@@ -2,27 +2,15 @@ package peertls_test
 
 import (
 	"context"
-	"crypto/tls"
 	"crypto/x509"
-	"encoding/pem"
 	"fmt"
-	"net"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-
-	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
-	"google.golang.org/grpc/status"
 )
 
 func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testing.T) {
@@ -32,12 +20,10 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 	rotated := ca.Issue(t, runnerURI)
 	otherURI := workloadURI(t, "other-credential")
 	changedIdentity := ca.Issue(t, otherURI)
-	rootDER := readCertificateDER(t, ca.RootFile)
-
-	workloadServer := newWorkloadAPITestServer(t, workloadX509SVID(t, initial, runnerURI, rootDER), rootDER)
+	workloadServer := environmentruntimetransporttesting.NewWorkloadAPI(t, initial, runnerURI)
 	security := peertls.Security{
 		Mode: peertls.MutualTLS,
-		TLS:  &peertls.Config{WorkloadAPISocket: workloadServer.endpoint},
+		TLS:  &peertls.Config{WorkloadAPISocket: workloadServer.Endpoint},
 	}
 	opened, err := security.Open(context.Background())
 	if err != nil {
@@ -65,7 +51,7 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := peerLeaf(t, initialInfo); string(got.Raw) != string(readCertificateDER(t, initial.CertFile)) {
+	if got := peerLeaf(t, initialInfo); string(got.Raw) != string(environmentruntimetransporttesting.ReadCertificateDER(t, initial.CertFile)) {
 		t.Fatal("initial Workload API handshake did not present the initial SVID")
 	}
 
@@ -74,7 +60,7 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 		defer close(rotationDone)
 		for range 64 {
 			select {
-			case workloadServer.updates <- workloadX509SVID(t, rotated, runnerURI, rootDER):
+			case workloadServer.Updates <- workloadServer.SVID(t, rotated, runnerURI):
 			case <-t.Context().Done():
 				return
 			}
@@ -88,7 +74,7 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 		}
 	}
 	<-rotationDone
-	rotatedDER := readCertificateDER(t, rotated.CertFile)
+	rotatedDER := environmentruntimetransporttesting.ReadCertificateDER(t, rotated.CertFile)
 	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		clientInfo, _, err := handshake(t, clientCredentials, serverCredentials)
 		if err != nil {
@@ -97,7 +83,7 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 		return string(peerLeaf(t, clientInfo).Raw) == string(rotatedDER), "Workload API source did not rotate the presented certificate"
 	})
 
-	workloadServer.updates <- workloadX509SVID(t, changedIdentity, otherURI, rootDER)
+	workloadServer.Updates <- workloadServer.SVID(t, changedIdentity, otherURI)
 	eventually.Within(t, 5*time.Second, func() (bool, string) {
 		_, _, err := handshake(t, clientCredentials, serverCredentials)
 		return err != nil && strings.Contains(err.Error(), "identity changed"),
@@ -107,7 +93,7 @@ func TestOpenedSecurityUsesWorkloadAPIStreamForHandshakeAndPinsIdentity(t *testi
 	if err := opened.Close(); err != nil {
 		t.Fatal(err)
 	}
-	workloadServer.waitForStreamsToClose(t)
+	workloadServer.WaitForStreamsToClose(t)
 }
 
 func TestWorkloadAPIConfigurationRequiresOneCanonicalUnixSocket(t *testing.T) {
@@ -140,137 +126,5 @@ func TestWorkloadAPIConfigurationRequiresOneCanonicalUnixSocket(t *testing.T) {
 	}
 	if _, err := config.TLS.ServerCredentials(peertls.RuntimeProxyURI); err == nil || !strings.Contains(err.Error(), "Security.Open(ctx)") {
 		t.Fatalf("file-only Config.ServerCredentials() error = %v, want explicit Open(ctx) error", err)
-	}
-}
-
-type workloadAPITestServer struct {
-	workload.UnimplementedSpiffeWorkloadAPIServer
-
-	endpoint    string
-	initial     *workload.X509SVID
-	bundle      []byte
-	updates     chan *workload.X509SVID
-	streamStart chan string
-	streamDone  chan struct{}
-}
-
-func newWorkloadAPITestServer(t *testing.T, initial *workload.X509SVID, bundle []byte) *workloadAPITestServer {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "workload.sock")
-	listener, err := net.Listen("unix", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer()
-	api := &workloadAPITestServer{
-		endpoint: "unix://" + path, initial: initial, bundle: bundle,
-		updates: make(chan *workload.X509SVID, 4), streamStart: make(chan string, 2),
-		streamDone: make(chan struct{}, 2),
-	}
-	workload.RegisterSpiffeWorkloadAPIServer(server, api)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(func() {
-		server.Stop()
-		_ = listener.Close()
-	})
-	return api
-}
-
-func (s *workloadAPITestServer) FetchX509SVID(_ *workload.X509SVIDRequest, stream workload.SpiffeWorkloadAPI_FetchX509SVIDServer) error {
-	defer func() { s.streamDone <- struct{}{} }()
-	if err := requireWorkloadAPIMetadata(stream.Context()); err != nil {
-		return err
-	}
-	s.streamStart <- "svid"
-	if err := stream.Send(&workload.X509SVIDResponse{Svids: []*workload.X509SVID{s.initial}}); err != nil {
-		return err
-	}
-	for {
-		select {
-		case update := <-s.updates:
-			if err := stream.Send(&workload.X509SVIDResponse{Svids: []*workload.X509SVID{update}}); err != nil {
-				return err
-			}
-		case <-stream.Context().Done():
-			return stream.Context().Err()
-		}
-	}
-}
-
-func (s *workloadAPITestServer) FetchX509Bundles(_ *workload.X509BundlesRequest, stream workload.SpiffeWorkloadAPI_FetchX509BundlesServer) error {
-	defer func() { s.streamDone <- struct{}{} }()
-	if err := requireWorkloadAPIMetadata(stream.Context()); err != nil {
-		return err
-	}
-	s.streamStart <- "bundles"
-	if err := stream.Send(&workload.X509BundlesResponse{Bundles: map[string][]byte{"spiffe://agentplane": s.bundle}}); err != nil {
-		return err
-	}
-	<-stream.Context().Done()
-	return stream.Context().Err()
-}
-
-func requireWorkloadAPIMetadata(ctx context.Context) error {
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok || len(md.Get("workload.spiffe.io")) != 1 || md.Get("workload.spiffe.io")[0] != "true" {
-		return status.Error(codes.PermissionDenied, "workload.spiffe.io: true is required")
-	}
-	return nil
-}
-
-func (s *workloadAPITestServer) waitForStreamsToClose(t *testing.T) {
-	t.Helper()
-	seen := map[string]bool{}
-	quiet := time.NewTimer(100 * time.Millisecond)
-	defer quiet.Stop()
-	for {
-		select {
-		case stream := <-s.streamStart:
-			seen[stream] = true
-			if !quiet.Stop() {
-				select {
-				case <-quiet.C:
-				default:
-				}
-			}
-			quiet.Reset(100 * time.Millisecond)
-		case <-quiet.C:
-			if !seen["svid"] {
-				t.Fatal("Workload API source did not open the X.509 SVID stream")
-			}
-			goto streamsStarted
-		}
-	}
-streamsStarted:
-	for range seen {
-		channeltest.ReceiveWithin(t, time.Second, s.streamDone, "Workload API stream shutdown")
-	}
-}
-
-func workloadX509SVID(t *testing.T, config peertls.Config, identity string, bundle []byte) *workload.X509SVID {
-	t.Helper()
-	certificatePEM, err := os.ReadFile(config.CertFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var certificates []byte
-	for len(certificatePEM) != 0 {
-		block, rest := pem.Decode(certificatePEM)
-		if block == nil {
-			break
-		}
-		certificates = append(certificates, block.Bytes...)
-		certificatePEM = rest
-	}
-	keyPair, err := tls.LoadX509KeyPair(config.CertFile, config.KeyFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	privateKey, err := x509.MarshalPKCS8PrivateKey(keyPair.PrivateKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &workload.X509SVID{
-		SpiffeId: identity, X509Svid: certificates, X509SvidKey: privateKey, Bundle: bundle,
 	}
 }

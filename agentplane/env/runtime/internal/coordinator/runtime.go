@@ -127,7 +127,6 @@ type Runtime struct {
 	bootID                 string
 	supervisor             *supervision.Supervisor
 	admissionOpen          bool
-	suspension             suspensionAdmission
 	executorProxy          executorpb.ExecutorServer
 	executionOwner         *executionLifetime
 	activeAdmissions       uint64

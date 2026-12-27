@@ -82,8 +82,6 @@ type idleCheck struct {
 // the following write, using the wake generation read before the call. A concurrent wake makes
 // that write fail on the stale resource version; the next reconcile finds the Runtime in lameduck
 // and replaces it rather than leaving the wake unanswered.
-// Firecracker instead persists an attempt before convergence conditionally fences Runtime admission
-// and checkpoints RAM, preserving Sessions through the matching resume.
 func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (idleCheck, error) {
 	key := client.ObjectKeyFromObject(sandbox)
 	pod := w.incarnation()
@@ -95,26 +93,6 @@ func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sand
 	if !snapshot.fresh(r.Now()) {
 		r.idle.forget(key)
 		return idleCheck{}, nil
-	}
-	if isFirecrackerPod(w.pod) {
-		if firecrackerSuspending(sandbox) {
-			return idleCheck{}, nil
-		}
-		// The supervisor must confirm the guest is running before observed idle facts
-		// can start a new suspension timer after restore.
-		if w.pod.Annotations[FirecrackerRunningAnnotation] != "true" {
-			r.idle.forget(key)
-			return idleCheck{}, nil
-		}
-		if r.FirecrackerStatus == nil {
-			r.idle.forget(key)
-			return idleCheck{}, nil
-		}
-		state, err := r.FirecrackerStatus.Read(ctx, w.pod)
-		if err != nil || state.PodUID != string(w.pod.UID) || state.Phase != "running" {
-			r.idle.forget(key)
-			return idleCheck{}, nil
-		}
 	}
 	facts := snapshot.Facts
 	if facts.Stage != QuiesceNone {
@@ -135,9 +113,6 @@ func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sand
 	if remaining := due.Sub(now); remaining > 0 {
 		deadline := idleSuspendStatusTime(due)
 		return idleCheck{recheck: remaining, suspendAt: &deadline}, nil
-	}
-	if isFirecrackerPod(w.pod) {
-		return idleCheck{}, r.beginFirecrackerSuspend(ctx, sandbox, *facts.IdleSince)
 	}
 	logger := ctrl.LoggerFrom(ctx)
 	if attempt := sandbox.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == string(pod.UID) {

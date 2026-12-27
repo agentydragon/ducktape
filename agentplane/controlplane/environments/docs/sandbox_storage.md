@@ -9,7 +9,7 @@ state and the workspace, or refuse the change before starting an incompatible wo
 
 `stateVolume` holds runner journals, native harness persistence and the Session records a
 successor Environment needs; a HarnessStore Volume can fill it and move between Environments.
-`runtimeVolume` holds the Runtime's own records and, for Firecracker, the launcher's checkpoints; it
+`runtimeVolume` holds the Runtime's own records; it
 is always the Sandbox's own claim. `workspaceVolume` holds the agent's working files independently
 of that state. The Sandbox owns each of these PVCs that it created; stopping or replacing an
 incarnation never deletes them. Deleting the Sandbox removes its owned PVCs after quiesce.
@@ -33,7 +33,7 @@ the checked-in runner guest currently expects a disk workspace, so a VM director
 also needs suitable guest configuration before activation.
 
 The state and Runtime volumes require an explicit `layout: {type: DirectoryTree}` on a
-`Filesystem` claim, or an ext4 `RawDiskImage` for Firecracker: a Pod mounts each PVC and a VM
+`Filesystem` claim: a Pod mounts each PVC and a VM
 mounts them through virtiofs at `/state` and `/runtime`. The controller records the layout on each
 PVC and pins its name, UID and layout in `Sandbox.status.volumes.{state,runtime}` before attaching
 it.
@@ -60,7 +60,6 @@ mounts the workspace there without mounting the state or Runtime claim.
 | ------------------------------------------------------------------ | -------------------------------- | ----------------------------- |
 | [Pod](../../../../cluster/cdk8s/agentplane/environment_sandbox.py) | `/home/runner`, 5 GiB `emptyDir` | 20 GiB `emptyDir` on the node |
 | [KubeVirt](../../../env/images/vm.nix)                             | `/state/home`                    | 1 GiB tmpfs                   |
-| [Firecracker](../../../env/images/firecracker-image.nix)           | `/state/home`                    | Guest root filesystem         |
 
 See [guest mounts](../../../env/images/README.md#vm-guest-mount-contracts) and
 [guest harness settings](../../../../cluster/cdk8s/agentplane/environment_guest.py).

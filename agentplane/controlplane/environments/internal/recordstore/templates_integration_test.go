@@ -194,14 +194,9 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 	vm := templateSpec("vm-state")
 	vm.Pod = nil
 	vm.VM = &kubevirtv1.VirtualMachineSpec{Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{}}
-	fc := templateSpec("fc-state")
-	fc.Pod = nil
-	fc.Firecracker = &templatespec.FirecrackerTemplate{Pod: *pod.Pod, BootImage: "boot", RunnerImage: "runner", VCPUCount: 4, MemoryMiB: 4096}
-	fc.StateVolume.Layout = templatespec.VolumeLayout{Type: templatespec.RawDiskImage, Filesystem: "ext4"}
-	fc.WorkspaceVolume = &templatespec.WorkspaceVolume{Name: "workspace", Layout: fc.StateVolume.Layout, Claim: pod.StateVolume.Claim}
-	specs := map[string]*templatespec.SandboxTemplateSpec{"pod": pod, "vm": vm, "fc": fc}
+	specs := map[string]*templatespec.SandboxTemplateSpec{"pod": pod, "vm": vm}
 	ids := map[string]uuid.UUID{}
-	specs["legacy"] = fc
+	specs["legacy"] = vm
 	for name, spec := range specs {
 		ids[name] = uuid.New()
 		raw, err := json.Marshal(spec)
@@ -215,7 +210,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A previous replica replaces a Firecracker template during the writer rollout.
+	// A previous replica replaces a VM template during the writer rollout.
 	migratetest.UpTo(t, db, schema, 30)
 	raw, err := json.Marshal(pod)
 	if err != nil {
@@ -237,7 +232,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 	}
 	defer store.Close()
 	// Earlier templates get a Runtime volume claimed like their state volume.
-	for _, spec := range []*templatespec.SandboxTemplateSpec{pod, vm, fc} {
+	for _, spec := range []*templatespec.SandboxTemplateSpec{pod, vm} {
 		spec.RuntimeVolume = templatespec.StateVolume{Name: "runtime", Claim: spec.StateVolume.Claim, Layout: spec.StateVolume.Layout}
 	}
 	for name, spec := range specs {

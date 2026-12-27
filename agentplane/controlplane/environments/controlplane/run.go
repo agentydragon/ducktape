@@ -12,7 +12,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/discovery"
-	"k8s.io/client-go/kubernetes"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -98,10 +97,6 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	if err != nil {
 		return err
 	}
-	clientset, err := kubernetes.NewForConfig(restConfig)
-	if err != nil {
-		return err
-	}
 	// Use a fresh identity per process, including restarts in the same Pod.
 	owner := "sessions-" + rand.Text()
 	writerTimeout := s.GetEnvironmentService().GetSandboxWriterTimeout().AsDuration()
@@ -164,9 +159,7 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 		WithWriter: (&writerGate{namespace: s.GetNamespace(), locks: locks, timeout: writerTimeout}).run, Workers: workers, RepairInterval: claims.SyncInterval(),
 		Ownership: sandboxcontroller.Ownership{Holder: owner, Duration: ownership.AsDuration()},
 		Quiescer:  gateway, States: states, Credentials: credentials, RegistrationWatch: policyClient, Identities: identities, Claims: claims, Now: time.Now,
-		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
-		Suspender:         gateway,
-		Templates:         records, Rows: records,
+		Templates: records, Rows: records,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err

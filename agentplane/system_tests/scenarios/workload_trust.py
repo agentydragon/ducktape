@@ -16,8 +16,7 @@ import contextlib
 import json
 import ssl
 import tempfile
-from collections.abc import AsyncIterator, Sequence
-from enum import StrEnum
+from collections.abc import Sequence
 from pathlib import Path
 from uuid import uuid4
 
@@ -189,34 +188,15 @@ async def _answers_http2(target: str, *, roots: bytes, certificate: tuple[bytes,
             await writer.wait_closed()
 
 
-class RunnerControlRoute(StrEnum):
-    """How a probe reaches a runner's control listener."""
-
-    # kubectl port-forward to the Pod's loopback, where a Pod runner's Runtime listens.
-    PORT_FORWARD = "port-forward"
-    # The Pod IP: a Firecracker launcher forwards only Pod-IP traffic into its guest, and
-    # port-forward's loopback connection bypasses that forwarding.
-    POD_IP = "pod-ip"
-
-
-@contextlib.asynccontextmanager
-async def _runner_control_target(cluster: Cluster, pod: str, route: RunnerControlRoute) -> AsyncIterator[str]:
-    match route:
-        case RunnerControlRoute.PORT_FORWARD:
-            async with forward(cluster, f"pod/{pod}", remote_port=_RUNNER_CONTROL_PORT) as target:
-                yield target
-        case RunnerControlRoute.POD_IP:
-            address = (await cluster.get_object("pod", pod))["status"]["podIP"]
-            yield f"{address}:{_RUNNER_CONTROL_PORT}"
-
-
 async def a_cluster_ca_leaf_naming_the_proxy_is_refused_by_the_runner(
-    cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor, *, route: RunnerControlRoute
+    cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
     impostor = await _cluster_ca_leaf(cluster, _RUNTIME_PROXY_URI)
     proxy = await _secret_pem(cluster, cluster.namespace, _RUNTIME_PROXY_SECRET)
     roots = await service_root_certificates(cluster)
-    async with _runner_control_target(cluster, view.kubernetes_diagnostics.pod.name, route) as target:
+    async with forward(
+        cluster, f"pod/{view.kubernetes_diagnostics.pod.name}", remote_port=_RUNNER_CONTROL_PORT
+    ) as target:
         assert await _answers_http2(target, roots=roots, certificate=proxy), "the proxy's own SVID was refused"
         assert not await _answers_http2(target, roots=roots, certificate=impostor), (
             f"a cluster-internal-ca leaf naming {_RUNTIME_PROXY_URI} authenticated to a runner's control listener"

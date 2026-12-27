@@ -27,26 +27,18 @@ func ClaimMode(spec corev1.PersistentVolumeClaimSpec) corev1.PersistentVolumeMod
 	return *spec.VolumeMode
 }
 
-// ValidateTemplateSpec checks what a template must hold to start a Sandbox: exactly one of Pod, VM and Firecracker,
+// ValidateTemplateSpec checks what a template must hold to start a Sandbox: exactly one of Pod or VM,
 // and state, Runtime and workspace volumes whose layouts that kind can attach. It returns a TemplateInvalidError or a
 // VolumeLayoutError.
 func ValidateTemplateSpec(spec *SandboxTemplateSpec) error {
 	kinds := 0
-	for _, set := range []bool{spec.Pod != nil, spec.VM != nil, spec.Firecracker != nil} {
+	for _, set := range []bool{spec.Pod != nil, spec.VM != nil} {
 		if set {
 			kinds++
 		}
 	}
 	if kinds != 1 {
-		return &TemplateInvalidError{Message: "must set exactly one of pod, vm and firecracker"}
-	}
-	if f := spec.Firecracker; f != nil {
-		if f.BootImage == "" || f.RunnerImage == "" {
-			return &TemplateInvalidError{Message: "firecracker needs a boot image and a runner image"}
-		}
-		if f.VCPUCount < 1 || f.VCPUCount > 32 || f.MemoryMiB < 128 {
-			return &TemplateInvalidError{Message: "firecracker needs 1 to 32 vCPUs and at least 128 MiB"}
-		}
+		return &TemplateInvalidError{Message: "must set exactly one of pod or vm"}
 	}
 	for _, v := range []struct {
 		role   string
@@ -70,11 +62,7 @@ func validateRetainedVolume(spec *SandboxTemplateSpec, role string, volume State
 	if ClaimMode(volume.Claim) != corev1.PersistentVolumeFilesystem {
 		return layoutMismatch(role + " volume requires a Filesystem claim")
 	}
-	if spec.Firecracker != nil {
-		if layout.Type != RawDiskImage || layout.Filesystem != "ext4" {
-			return layoutMismatch("Firecracker " + role + " volume requires an ext4 RawDiskImage")
-		}
-	} else if layout.Type != DirectoryTree || layout.Filesystem != "" {
+	if layout.Type != DirectoryTree || layout.Filesystem != "" {
 		return layoutMismatch("Pod and VM " + role + " volumes require DirectoryTree")
 	}
 	return nil
@@ -83,9 +71,6 @@ func validateRetainedVolume(spec *SandboxTemplateSpec, role string, volume State
 func validateWorkspace(spec *SandboxTemplateSpec) error {
 	w := spec.WorkspaceVolume
 	if w == nil {
-		if spec.Firecracker != nil {
-			return layoutMismatch("Firecracker requires a workspace volume")
-		}
 		return nil
 	}
 	if w.Name == "" || w.Name == spec.StateVolume.Name || w.Name == spec.RuntimeVolume.Name {
@@ -93,9 +78,6 @@ func validateWorkspace(spec *SandboxTemplateSpec) error {
 	}
 	switch w.Layout.Type {
 	case DirectoryTree:
-		if spec.Firecracker != nil {
-			return layoutMismatch("Firecracker workspaces cannot use DirectoryTree")
-		}
 		if w.Layout.Filesystem != "" || ClaimMode(w.Claim) != corev1.PersistentVolumeFilesystem {
 			return layoutMismatch("DirectoryTree requires a Filesystem claim and no filesystem field")
 		}
@@ -126,19 +108,6 @@ func validateWorkspace(spec *SandboxTemplateSpec) error {
 		}
 		if !mounted {
 			return layoutMismatch("Pod workspace has no volume mount of its declared name")
-		}
-		return nil
-	}
-	if spec.Firecracker != nil {
-		pod := &spec.Firecracker.Pod.Spec
-		if slices.ContainsFunc(pod.Volumes, func(v corev1.Volume) bool { return v.Name == w.Name }) {
-			return layoutMismatch("Firecracker template defines the managed workspace volume itself")
-		}
-		for _, container := range append(slices.Clone(pod.Containers), pod.InitContainers...) {
-			if slices.ContainsFunc(container.VolumeMounts, func(v corev1.VolumeMount) bool { return v.Name == w.Name }) ||
-				slices.ContainsFunc(container.VolumeDevices, func(v corev1.VolumeDevice) bool { return v.Name == w.Name }) {
-				return layoutMismatch("Firecracker template defines the managed workspace attachment itself")
-			}
 		}
 		return nil
 	}

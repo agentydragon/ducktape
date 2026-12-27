@@ -190,7 +190,7 @@ func (s *Service) finishEnvironmentResources(ctx context.Context, target *identi
 	observed := snapshot.status
 	credential := observed.RunnerCredential
 	if host.WorkloadRunning && observed.OperatingMode == sandboxapi.OperatingModeRunning &&
-		(host.Firecracker || (credential != nil && credential.Kind == sandboxapi.RunnerCredentialKindVM)) {
+		credential != nil && credential.Kind == sandboxapi.RunnerCredentialKindVM {
 		result.Readings = append(result.Readings, s.guestReadings(target, observed.Incarnation.UID)...)
 	}
 	for _, reading := range result.Readings {

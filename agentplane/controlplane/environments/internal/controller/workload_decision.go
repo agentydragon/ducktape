@@ -30,7 +30,7 @@ type workloadDecision struct {
 }
 
 // decideWorkload requests a template only when the current incarnation needs
-// replacement, storage validation or a check for a lost Firecracker checkpoint.
+// replacement or storage validation.
 func decideWorkload(sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready, template *recordstore.Template, kubeVirt bool) workloadDecision {
 	if !running {
 		return workloadDecision{action: stopWorkload}
@@ -42,15 +42,10 @@ func decideWorkload(sandbox *sandboxapi.Sandbox, w workload, running bool, gate 
 		return workloadDecision{status: gate}
 	}
 
-	// A cold boot after launcher loss could repeat external effects.
-	missingPod := w.pod == nil && (sandbox.Status.Incarnation != nil || (sandbox.Status.RunnerCredential != nil && sandbox.Status.RunnerCredential.PodUID != ""))
 	vmRunning := runtimecredentials.VMRunning(w.vm)
 	checkWorkspace := gate == nil && (sealed || ended || (w.pod == nil && !vmRunning && w.vmi == nil))
-	if template == nil && (missingPod || checkWorkspace) {
+	if template == nil && checkWorkspace {
 		return workloadDecision{action: loadTemplate}
-	}
-	if missingPod && template.Spec.Firecracker != nil {
-		return workloadDecision{status: &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery"}}
 	}
 
 	d := workloadDecision{checkWorkspace: checkWorkspace}

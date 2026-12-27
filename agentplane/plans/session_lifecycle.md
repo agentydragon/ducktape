@@ -102,10 +102,6 @@ settlement by each owner. Keep the [managed deletion fence](../controlplane/envi
    on retry. A stale Suspended report cannot authorize deletion after wake. A current idle
    suspension can still have `spec.running` set. Keep the stricter stopped-spec alternative
    open (operator, 2026-12-05).
-5. **Checkpointed.** Contrast cold Pod and KubeVirt stops with
-   [Firecracker RAM suspension](../controlplane/environments/docs/firecracker_sandboxes.md#control-and-ram-suspension).
-   Preserve its admission barrier and process state. A suspended launcher can represent
-   either a never-booted guest or a completed checkpoint.
 
 ## Stop and start versus Crossplane reconciliation
 

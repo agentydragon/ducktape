@@ -434,7 +434,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         (
             "nix/nixos/modules/base.nix",
             [
-                "agentplane-environment-firecracker-image",
                 "agentplane-environment-vm-container-disk",
                 "buildbuddy-kvm-worker-spike-container-disk",
                 "cpap-gateway-container-disk",

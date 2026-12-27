@@ -48,7 +48,6 @@ def main() -> None:
         include_app=False,
         guest_root_host_disk=True,
     )
-    render("firecracker_manifests.json", runtime=SandboxRuntime.FIRECRACKER, include_app=False)
     render("recovery_manifests.json", include_app=False, include_central_sampler=True)
     render("history_manifests.json", include_app=True, include_mcp_edge=True, include_central_sampler=True)
 

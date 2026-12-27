@@ -26,14 +26,12 @@ from cluster.cdk8s.agentplane import (
     database,
     docs,
     egress,
-    environment_firecracker,
     environment_guest,
     environment_sandbox,
     environment_service,
     environment_vm,
     frontend,
     github_observer,
-    guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
@@ -197,12 +195,7 @@ def environment_chart(
             runner_scope,
             "environment-vm-config",
             metadata=ApiObjectMetadata(name=f"{environment_vm.NAME}-config", namespace=env.namespace),
-            data=environment_guest.guest_config_data(
-                env,
-                gateway=launcher_relay.GUEST_GATEWAY,
-                guest_contract=guest_contract.KUBEVIRT,
-                codex_config_values=PRODUCTION_CONFIG,
-            ),
+            data=environment_guest.guest_config_data(env, codex_config_values=PRODUCTION_CONFIG),
         )
         environment_vm.EnvironmentVmTemplate(
             runner_scope,
@@ -214,17 +207,6 @@ def environment_chart(
             labels=environment_sandbox.ENVIRONMENT_RUNTIME_LABELS,
             state_storage_class=storage_class,
             workspace_storage_class=storage_class,
-        )
-    if env.firecracker_sandboxes:
-        environment_firecracker.EnvironmentFirecrackerTemplate(
-            runner_scope,
-            "firecracker-template",
-            env,
-            labels=environment_sandbox.ENVIRONMENT_RUNTIME_LABELS,
-            storage_class=env.vm_storage_class or runner_template.storage_class,
-            runner_image=environment_vm.RUNNER_DISK_IMAGE,
-            image_pull_secret_names=sandbox_pod.PULL_SECRETS,
-            codex_config_values=PRODUCTION_CONFIG,
         )
     runner_template.add_platform_resources(runner_scope)
     sandbox_controller.ControllerResources(

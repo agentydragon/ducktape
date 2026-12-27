@@ -60,11 +60,10 @@ new pool and report a KVM API version of 12 plus VM/vCPU creation.
 kubectl get vmpool,vm,vmi,pod -n buildbuddy-executor \
   -l app.kubernetes.io/name=buildbuddy-kvm-worker-nixos-spike -o wide
 bbr test //devinfra/buildbuddy/kvm:kvm_vm_nixos_spike_test --nocache_test_results
-bbr test //agentplane/system_tests/suites:test_firecracker_nixos_spike --nocache_test_results
 bbr test //agentplane/system_tests/x/vm_kvm:test_vm_nixos_spike --nocache_test_results
 ```
 
-The three manual targets run the production KVM smoke, cold Firecracker and VM
+The two manual targets run the production KVM smoke and VM
 recipes with `test.Pool=kvm-vm-nixos-spike`. Keep each BuildBuddy invocation URL and target
 result with the candidate digest. A locally successful build does not prove
 guest boot, BuildBuddy registration, nested KVM, or the real harnesses.

@@ -10,8 +10,7 @@ requires the matching `environment_service.runtime_proxy.runner_security.mode`. 
 requires a `tls` block with absolute `cert_file`, `key_file` and `ca_file` paths, or a local
 `workload_api_socket` Unix URI. A file-backed block may add `client_ca_file`, which then alone
 verifies the client certificates this side serves; `ca_file` keeps verifying its own chain and the
-servers it dials. Firecracker Runtime selects the Workload API; the proxy uses
-projected files. Source forms cannot be mixed. `insecure` rejects a TLS block. Missing/unknown modes and partial or contradictory configuration fail startup.
+servers it dials. Source forms cannot be mixed. `insecure` rejects a TLS block. Missing/unknown modes and partial or contradictory configuration fail startup.
 The service definitions are `env/api/environment_runtime.proto`, `harness_host/harness_host.proto` and `env/api/executor.proto`;
 `proto/environment_runtime_state.proto` defines the facts published by `EnvironmentRuntime.WatchState`.
 
@@ -109,13 +108,12 @@ An old credential ID never authorizes a replacement workload. Names and addresse
 are not identity evidence.
 
 Both ends trust the [workload CA](workload_authentication.md#the-workload-ca) alone.
-A leaf signed by the cluster internal CA fails even with the expected URI. This also applies
-to the Firecracker guest's Workload API bundle. [Runtime](../env/runtime/control/server.go)
+A leaf signed by the cluster internal CA fails even with the expected URI.
+[Runtime](../env/runtime/control/server.go)
 limits the Controller SVID to observation and requires the Runtime proxy SVID for commands.
-Pods use projected credential files; KubeVirt guests use a mounted Secret filesystem. Firecracker
-launchers stream the same material through the host-initiated vsock Workload API to the root guest
-agent, which serves Runtime through its restricted Unix socket. Runtime retains pinned credential
-snapshots shared by its control server and History client until joined shutdown. Both ends verify
+Pods use projected credential files; KubeVirt guests use a mounted Secret filesystem.
+Runtime retains pinned credential snapshots shared by its control server and History client
+until joined shutdown. Both ends verify
 the peer with go-spiffe against their current roots and authorize exactly the expected SPIFFE ID
 and EKU. Replaced files and streamed updates provide credentials for subsequent TLS handshakes. Every control call
 and observation snapshot rechecks the peer leaf's validity period. Established gRPC connections close
@@ -165,9 +163,7 @@ For the standard runner Pod, the controller mounts one projected Secret, the clu
 (`ca.crt`) and the workload CA (`workload-ca.crt`) into the Environment Runtime and egress sidecar; workload and executor containers do not mount it.
 Custom runtime-only templates remain supported and receive the projection only in Runtime. For KubeVirt, the guest Runtime reads the same
 Secret from its existing root-only virtiofs mount and each bundle from its own virtiofs mount, while the launcher relay gets a projection of that
-Secret into its own sidecar mount. For Firecracker, the launcher and relay receive the projection;
-the guest Runtime receives the streamed Workload API source, and workload programs cannot read
-either the host projection or the root-only guest socket.
+Secret into its own sidecar mount.
 Kyverno checks the VM's accepted-credential annotations against the current VMI UID and credential
 label before injection. It reads the VM and VMI, not the Sandbox record or Secret. A missing accepted credential
 fails mutation, so KubeVirt retries after the binding is recorded instead of admitting a Pod with

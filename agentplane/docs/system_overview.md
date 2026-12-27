@@ -256,13 +256,6 @@ and sampler. Environments uses `spiffe://agentplane/runtime-proxy` for outbound 
 independent of the Controller's binding observer. The Sessions-to-Environments hop has its own
 network and method grants.
 
-Firecracker Sandboxes use a controller-owned launcher Pod, a separate SVID-authenticated relay and a
-NixOS guest. Their supervisor checkpoints RAM and all disks, then restores the same Runtime and
-processes in the same Pod. Its launcher serves SPIFFE Workload API credentials over vsock to the
-root guest agent, which serves a restricted Unix endpoint consumed by Runtime. Guest management
-uses a separate gRPC connection for boot/thaw readiness. See [Firecracker Sandboxes](../controlplane/environments/docs/firecracker_sandboxes.md) for the control,
-credential and network boundaries.
-
 A VM guest runs Environment Runtime with Session components and Execution; its relay is in the separate KubeVirt launcher Pod. The Git index is
 standalone, with no dependency on the backend services or the app: it polls a configured Git remote,
 embeds files through an embedding endpoint and owns its own PostgreSQL database
@@ -396,7 +389,7 @@ The opt-in Session tools also forward the effective caller to Dispatcher command
 History reads. Those receivers enforce their own same-principal checks; the existing
 `orchestration_v1` broker path retains its separate authority.
 
-Managed Pod, VM and Firecracker CLIs also receive `AGENTPLANE_HISTORY_URL`, set to the shared local
+Managed Pod and VM CLIs also receive `AGENTPLANE_HISTORY_URL`, set to the shared local
 platform gRPC listener at `http://<local gateway>:3130`. Its History method route connects to
 `history-service.<namespace>.svc.cluster.local:8080` with TLS. The sidecar presents the Sandbox
 Workload SVID and verifies `HISTORY_SERVICE_URI`; the central proxy carries that TLS connection

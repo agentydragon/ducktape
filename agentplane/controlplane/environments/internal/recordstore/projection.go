@@ -82,13 +82,6 @@ func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sa
 			return err
 		}
 	}
-	if f := status.FirecrackerSuspension; f != nil {
-		if err := q.ProjectFirecrackerSuspend(ctx, sqlcdb.ProjectFirecrackerSuspendParams{
-			EnvironmentUID: uid, Generation: f.Generation, IdleSince: f.IdleSince.Time, Step: sqlcdb.FirecrackerSuspendStep(f.Phase),
-		}); err != nil {
-			return err
-		}
-	}
 	for _, b := range status.IdleSuspendBlockers {
 		if err := q.ProjectIdleBlocker(ctx, uid, string(b.Reason), b.SessionID); err != nil {
 			return err

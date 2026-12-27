@@ -5,7 +5,6 @@ go_library(
     srcs = [
         "observer.go",
         "quiescer.go",
-        "suspender.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol",
     visibility = [

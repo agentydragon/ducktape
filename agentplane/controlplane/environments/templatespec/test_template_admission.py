@@ -21,7 +21,7 @@ _ENVIRONMENT_TEMPLATE_CRD = (
 )
 
 
-def _template_spec(*, pod: bool = False, vm: bool = True, firecracker: bool = False) -> dict[str, Any]:
+def _template_spec(*, pod: bool = False, vm: bool = True) -> dict[str, Any]:
     spec: dict[str, Any] = {
         "stateVolume": {"name": "state", "claim": {}, "layout": {"type": "DirectoryTree"}},
         "runtimeVolume": {"name": "runtime", "claim": {}, "layout": {"type": "DirectoryTree"}},
@@ -30,21 +30,6 @@ def _template_spec(*, pod: bool = False, vm: bool = True, firecracker: bool = Fa
         spec["pod"] = {}
     if vm:
         spec["vm"] = {}
-    if firecracker:
-        spec["firecracker"] = {
-            "pod": {"metadata": {"labels": {"retained": "yes"}}},
-            "bootImage": "example.invalid/boot:v1",
-            "runnerImage": "example.invalid/runner:v1",
-            "vcpuCount": 2,
-            "memoryMiB": 2048,
-        }
-        spec["stateVolume"]["layout"] = {"type": "RawDiskImage", "filesystem": "ext4"}
-        spec["runtimeVolume"]["layout"] = {"type": "RawDiskImage", "filesystem": "ext4"}
-        spec["workspaceVolume"] = {
-            "name": "workspace",
-            "claim": {"volumeMode": "Filesystem"},
-            "layout": {"type": "RawDiskImage", "filesystem": "ext4"},
-        }
     return spec
 
 
@@ -86,50 +71,9 @@ async def test_template_cel_relationships_and_opaque_fields(environment_template
                 "environmenttemplates", "EnvironmentTemplate", group=environment_template_crd["spec"]["group"]
             )
         )
-        for index, (pod, vm, firecracker) in enumerate(
-            [
-                (False, False, False),
-                (True, False, False),
-                (False, True, False),
-                (False, False, True),
-                (True, True, False),
-                (True, False, True),
-                (False, True, True),
-                (True, True, True),
-            ]
-        ):
-            spec = _template_spec(pod=pod, vm=vm, firecracker=firecracker)
-            created = await templates.check(f"kind-{index}", spec, sum((pod, vm, firecracker)) == 1)
-            if firecracker and created is not None:
-                assert created["firecracker"]["pod"] == spec["firecracker"]["pod"]
-
-        for index, (state, fc_workspace_layout, valid) in enumerate(
-            [
-                ({"type": "DirectoryTree"}, None, False),
-                ({"type": "RawDiskImage", "filesystem": "ext4"}, {"type": "DirectoryTree"}, False),
-                ({"type": "RawDiskImage", "filesystem": "ext4"}, {"type": "RawDiskImage", "filesystem": "ext4"}, True),
-                (
-                    {"type": "RawDiskImage", "filesystem": "ext4"},
-                    {"type": "BlockFilesystem", "filesystem": "ext4"},
-                    True,
-                ),
-            ]
-        ):
-            spec = _template_spec(vm=False, firecracker=True)
-            spec["stateVolume"]["layout"] = state
-            if fc_workspace_layout is not None:
-                fc_mode = "Block" if fc_workspace_layout["type"] == "BlockFilesystem" else "Filesystem"
-                spec["workspaceVolume"] = {
-                    "name": "workspace",
-                    "claim": {"volumeMode": fc_mode},
-                    "layout": fc_workspace_layout,
-                }
-            await templates.check(f"firecracker-layout-{index}", spec, valid)
-
-        no_workspace = _template_spec(vm=False, firecracker=True)
-        del no_workspace["workspaceVolume"]
-        await templates.check("firecracker-no-workspace", no_workspace, False)
-
+        for index, (pod, vm) in enumerate([(False, False), (True, False), (False, True), (True, True)]):
+            spec = _template_spec(pod=pod, vm=vm)
+            await templates.check(f"kind-{index}", spec, sum((pod, vm)) == 1)
         workspace_cases: list[tuple[dict[str, str], str | None, bool]] = [
             ({"type": "DirectoryTree"}, None, True),
             ({"type": "DirectoryTree"}, "Filesystem", True),
@@ -161,10 +105,6 @@ async def test_template_cel_relationships_and_opaque_fields(environment_template
                 spec = _template_spec()
                 spec[role]["layout"] = layout
                 await templates.check(f"{role.lower()}-{index}", spec, valid)
-
-        firecracker_runtime = _template_spec(vm=False, firecracker=True)
-        firecracker_runtime["runtimeVolume"]["layout"] = {"type": "DirectoryTree"}
-        await templates.check("firecracker-runtime-directory", firecracker_runtime, False)
 
         for index, (role, name) in enumerate(
             [("runtimeVolume", "state"), ("workspaceVolume", "state"), ("workspaceVolume", "runtime")]

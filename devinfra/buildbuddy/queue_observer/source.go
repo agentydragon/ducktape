@@ -23,8 +23,7 @@ const (
 )
 
 var targets = map[string]string{
-	"//agentplane/system_tests/suites:test_firecracker": "firecracker",
-	"//agentplane/system_tests/suites:test_vm":          "kubevirt",
+	"//agentplane/system_tests/suites:test_vm": "kubevirt",
 }
 
 type source struct {

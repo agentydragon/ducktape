@@ -142,11 +142,7 @@ func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandbo
 	}
 }
 
-// A Firecracker launcher keeps its checkpoint for the operator to recover.
 func (r *Reconciler) replaceStalePod(ctx context.Context, w workload, message string) (workload, *unready, error) {
-	if isFirecrackerPod(w.pod) {
-		return w, &unready{reason: "RunnerCredentialMismatch", message: message + "; preserving the Firecracker launcher and its checkpoint"}, nil
-	}
 	if err := r.Kube.deleteIfLive(ctx, w.pod); err != nil {
 		return w, nil, err
 	}

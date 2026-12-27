@@ -81,17 +81,6 @@ type QuiesceAttempt struct {
 	AttemptedAt  metav1.Time `json:"attemptedAt"`
 }
 
-const FirecrackerRunningAnnotation = "agentplane.allegedly.works/firecracker-running"
-
-// HasRetainedLauncher reports durable evidence of a Firecracker guest.
-// A stopped checkpoint keeps both its launcher and its original credentials.
-func (s *Sandbox) HasRetainedLauncher() bool {
-	v := s.Status.Volumes
-	c := s.Status.RunnerCredential
-	return v != nil && v.State != nil && v.State.Layout.Type == templatespec.RawDiskImage &&
-		(s.Status.Incarnation != nil || (c != nil && c.PodUID != ""))
-}
-
 // RunnerCredentialKind is the workload kind a runner credential generation was issued for.
 type RunnerCredentialKind string
 
@@ -214,9 +203,6 @@ type SandboxStatus struct {
 	RuntimeAssignment *RuntimeAssignment `json:"runtimeAssignment,omitempty"`
 	Volumes           *SandboxVolumes    `json:"volumes,omitempty"`
 	Incarnation       *Incarnation       `json:"incarnation,omitempty"`
-	// FirecrackerSuspension retains the admission barrier across controller retries,
-	// checkpoint and thaw. Released keeps the generation for the next attempt.
-	FirecrackerSuspension *FirecrackerSuspension `json:"firecrackerSuspension,omitempty"`
 	// IdleSuspendAt is the controller's next attempt to suspend an idle Sandbox, when one is scheduled.
 	IdleSuspendAt *metav1.Time `json:"idleSuspendAt,omitempty"`
 	// IdleSuspendBlockers are the live runner facts keeping autosuspend from suspending this Sandbox.
@@ -240,21 +226,6 @@ type SandboxStatus struct {
 	StopStage  observedstate.StopStage `json:"stopStage,omitempty"`
 	Conditions []metav1.Condition      `json:"conditions,omitempty"`
 }
-
-type FirecrackerSuspension struct {
-	Generation int64                      `json:"generation"`
-	IdleSince  metav1.MicroTime           `json:"idleSince"`
-	Phase      FirecrackerSuspensionPhase `json:"phase"`
-}
-
-type FirecrackerSuspensionPhase string
-
-const (
-	FirecrackerSuspendPreparing     FirecrackerSuspensionPhase = "Preparing"
-	FirecrackerSuspendCheckpointing FirecrackerSuspensionPhase = "Checkpointing"
-	FirecrackerSuspendResuming      FirecrackerSuspensionPhase = "Resuming"
-	FirecrackerSuspendReleased      FirecrackerSuspensionPhase = "Released"
-)
 
 // WorkspaceBinding projects the creation record and pins the claim's identity.
 type WorkspaceBinding struct {

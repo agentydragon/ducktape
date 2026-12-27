@@ -36,8 +36,7 @@ const (
 
 func (c *controllerCompute) Capabilities(context.Context, compute.ProfileRevision) (compute.Capabilities, error) {
 	return compute.Capabilities{
-		Managed:    true,
-		Continuity: checkpointContinuity(c.sandbox, c.workload),
+		Managed: true,
 		StorageLayouts: []string{
 			string(templatespec.DirectoryTree), string(templatespec.RawDiskImage), string(templatespec.BlockFilesystem),
 		},
@@ -144,18 +143,8 @@ func (r *Reconciler) validateCompute(ctx context.Context, sandbox *sandboxapi.Sa
 	return nil, err
 }
 
-// Firecracker checkpoints the writable guest disk together with memory.
-// Cold Pod and VM restarts retain only explicitly attached volumes.
-func checkpointContinuity(sandbox *sandboxapi.Sandbox, w workload) compute.Continuity {
-	volumes := sandbox.Status.Volumes
-	if isFirecrackerPod(w.pod) || (volumes != nil && volumes.State != nil && volumes.State.Layout.Type == templatespec.RawDiskImage) {
-		return compute.Continuity{WritableFilesystem: true, LiveProcesses: true}
-	}
-	return compute.Continuity{}
-}
-
 func computeRequirements(sandbox *sandboxapi.Sandbox, w workload) compute.Requirements {
-	requirements := compute.Requirements{Control: compute.ControlManaged, Continuity: checkpointContinuity(sandbox, w)}
+	requirements := compute.Requirements{Control: compute.ControlManaged}
 	if volumes := sandbox.Status.Volumes; volumes != nil && volumes.State != nil {
 		requirements.NeedsStorage = true
 		requirements.StorageLayout = string(volumes.State.Layout.Type)
@@ -164,15 +153,6 @@ func computeRequirements(sandbox *sandboxapi.Sandbox, w workload) compute.Requir
 }
 
 func (k *KubernetesBackend) reconcileWorkload(ctx context.Context, r *Reconciler, sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
-	if isFirecrackerPod(w.pod) {
-		// A wake restores the old guest, including its in-memory credentials.
-		// A missing Identity or mismatched credential must keep it checkpointed.
-		if running && gate != nil && w.pod.Annotations[FirecrackerRunningAnnotation] != "true" {
-			return w, gate, nil
-		}
-		blocked, err := r.convergeFirecracker(ctx, sandbox, w.pod, running)
-		return w, blocked, err
-	}
 	return r.converge(ctx, sandbox, w, running, gate)
 }
 

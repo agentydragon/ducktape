@@ -44,7 +44,6 @@ class SandboxRuntime(StrEnum):
 
     POD = "pod"
     KUBEVIRT = "kubevirt"
-    FIRECRACKER = "firecracker"
 
 
 @dataclass(frozen=True)

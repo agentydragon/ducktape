@@ -1,6 +1,6 @@
 # BuildBuddy KVM queue observer
 
-This service estimates how many Firecracker and KubeVirt test actions are waiting for the
+This service estimates how many KubeVirt test actions are waiting for the
 shared `kvm-vm` pool. It only reads BuildBuddy. It has no scaling or Kubernetes client.
 The [week study](../debug/kvm_pool_week/README.md) describes the worker-side reservation
 duplicates and the historical comparison.
@@ -8,7 +8,7 @@ duplicates and the historical comparison.
 ## What the numbers mean
 
 - Every 30 seconds, discover active Ducktape `test` invocations updated within a day,
-  including developer and agent builds. Every 15 seconds, request just the two suite labels
+  including developer and agent builds. Every 15 seconds, request the VM suite label
   and keep TestRunner actions. Deduplicate by execution ID across all invocation links.
   Labels approximate routing. A platform override can route a test elsewhere. Experiments,
   manual actions and other repositories using the same pool can be invisible.

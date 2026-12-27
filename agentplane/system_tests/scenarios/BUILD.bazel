@@ -8,35 +8,7 @@ package(
     default_visibility = [
         "//agentplane/system_tests:__pkg__",
         "//agentplane/system_tests/suites:__subpackages__",
-        "//agentplane/system_tests/x/firecracker:__pkg__",
         "//agentplane/system_tests/x/vm_kvm:__pkg__",
-    ],
-)
-
-py_library(
-    name = "firecracker",
-    srcs = ["firecracker.py"],
-    deps = [
-        "//agentplane/controlplane/environments/api:environment_service_pb2",
-        "//agentplane/grpc:calls",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:environment_transport",
-        "//agentplane/system_tests/driver:identity",
-        "//agentplane/system_tests/driver:native_platform",
-        "//agentplane/system_tests/driver:native_sandbox",
-        "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/driver:scripted_turn",
-        "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:session",
-        "//agentplane/system_tests/driver:session_spec",
-        "//agentplane/system_tests/driver:workload_registrations",
-        "//agentplane/testing:retry",
-        "//devinfra/testing:undeclared_outputs",
-        "@pypi//cryptography",
-        "@pypi//grpcio",
-        "@pypi//protobuf",
-        "@pypi//tenacity",
     ],
 )
 
