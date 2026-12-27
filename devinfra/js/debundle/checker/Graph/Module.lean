@@ -52,6 +52,19 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     | _ => pure ()
   return deps.toList
 
+/-- A local file URL can load an output file just like an absolute path.
+Extract only the path for reservation; leave the actual specifier and the
+module cache key alone. A nonlocal authority is not a local path. -/
+private def localFilePath? (request : String) : Option String := do
+  let text := String.ofList (((request.toList.dropWhile (·.toNat ≤ 32)).filter
+    fun c => c != '\t' && c != '\n' && c != '\r').map fun c => if c == '\\' then '/' else c)
+  guard ((text.take 6).toString.toLower == "file:/")
+  let path := (text.drop 5).toString
+  let some rest := path.dropPrefix? "//" | return path
+  let host := (rest.takeWhile (· != '/')).toString.toLower
+  guard (host.isEmpty || host == "localhost")
+  return "/" ++ ((rest.drop host.length).dropWhile (· == '/')).toString
+
 private def hexDigit (b : UInt8) : Except String UInt8 :=
   if 48 ≤ b && b ≤ 57 then .ok (b - 48)
   else if 65 ≤ b && b ≤ 70 then .ok (b - 55)
@@ -98,6 +111,7 @@ def dynamicResource (importer request : String) : Except String String := do
 /-- Resolve against the served importer before testing graph membership: `..` can
 leave the graph and a later segment can enter it again. -/
 def reservedResource? (baseUrl : Option String) (importer request : String) : Except String (Option String) := do
+  let request := (localFilePath? request).getD request
   let relative := request.startsWith "./" || request.startsWith "../"
   let some root := baseUrl |
     if relative then return some (← dynamicResource importer request) else return none
