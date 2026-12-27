@@ -138,24 +138,20 @@ private def initSelf? (env : Env) (self : Bool) (name : Name) (v : Val) :
     Search (Run s (fun w => (initSelf env self name v : M w Unit))) :=
   Run.branch (fun _ => initVar? env name v) (fun _ => return .ret ())
 
--- Both class forms use the same operations. Follow their binds in CoreJS,
--- including the derived constructor's conditional code update.
-local macro "finishClass" n:ident eval:ident c:ident own:ident : tactic => `(tactic|
-  repeat' first
-    | refine compose (modifyObj? $c _) (fun _ {_} => ?_)
-    | refine compose (initSelf? _ _ _ _) (fun _ {_} => ?_)
-    | exact do (← statics? $n $eval _ $c $own _ _).then_ fun _ _ => blind_pure _
-    | refine compose (statics? $n $eval _ $c $own _ _) (fun _ {_} => ?_)
-    | refine compose (Run.branch (fun _ => pure (.ret ())) (fun _ => modifyObj? $c _)) (fun _ {_} => ?_)
-    | exact pure (.ret _))
-
+-- The constructor update differs by class form. After it, follow CoreJS's
+-- binds to pick the order of self-binding and static initialization.
 def baseClassFinish? (n : Nat) (eval : Evals n) (env : Env) (name : DisplayName) (self : Bool) (ctor : Func)
     (members : List ClassMember) (c : Addr) (closed : Env) (keys : List (Bool × PropertyKey)) :
     Search (Run s (fun w => (Machine.baseClassFinish (Machine.hooks w n).expr env name self ctor members c closed
       keys : M w Val))) :=
   if own : c.region ≠ 0 then by
     unfold Machine.baseClassFinish
-    finishClass n eval c own
+    refine compose (modifyObj? c _) (fun _ {_} => ?_)
+    repeat' first
+      | refine compose (initSelf? _ _ _ _) (fun _ {_} => ?_)
+      | exact do (← statics? n eval _ c own _ _).then_ fun _ _ => blind_pure _
+      | refine compose (statics? n eval _ c own _ _) (fun _ {_} => ?_)
+      | exact pure (.ret _)
   else failure
 
 def derivedClassFinish? (n : Nat) (eval : Evals n) (env : Env) (name : DisplayName) (self : Bool)
@@ -165,7 +161,12 @@ def derivedClassFinish? (n : Nat) (eval : Evals n) (env : Env) (name : DisplayNa
       keys : M w Val))) :=
   if own : c.region ≠ 0 then by
     unfold Machine.derivedClassFinish finishDerivedMembers
-    finishClass n eval c own
+    refine compose (Run.branch (fun _ => pure (.ret ())) (fun _ => modifyObj? c _)) (fun _ {_} => ?_)
+    repeat' first
+      | refine compose (initSelf? _ _ _ _) (fun _ {_} => ?_)
+      | exact do (← statics? n eval _ c own _ _).then_ fun _ _ => blind_pure _
+      | refine compose (statics? n eval _ c own _ _) (fun _ {_} => ?_)
+      | exact pure (.ret _)
   else failure
 
 end Debundle.Checker.Footprint
