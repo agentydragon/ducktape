@@ -250,8 +250,11 @@ def enter (h : Hooks W) : Control → M W Next
             (.run code 0 (.prim .undef) (← toW env.this) [] false)
       give (.flow .normal)
     | .opaque code decls funs free (.closures fns) => do
-      initClosures code (opaqueCells env decls funs free) env decls fns (funs.length + 1)
-      give (.flow .normal)
+      if decls.length != fns.length then
+        unknown "model: opaque function count differs from declaration count"
+      else
+        initClosures code (opaqueCells env decls funs free) env decls fns (funs.length + 1)
+        give (.flow .normal)
   | .stmts _ [] => give (.flow .normal)
   | .stmts env (s :: ss) => pure (.stmt env s, [.stmtsRest env ss])
   | .loop env fresh test update body postTest =>

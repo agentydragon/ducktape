@@ -577,11 +577,11 @@ private partial def superTree? : List ESTree.Stmt → Option SuperTree
         | .call before args after => .call (stmt :: before) args after
         | .branch before test yes no after => .branch (stmt :: before) test yes no after
 
-private def ordinarySourceSite (f : ESTree.Function) (kind : FuncKind) : Option (Nat × Nat) := do
+private def ordinarySourceSite (f : ESTree.Function) (kind : FuncKind) : Option SourceSite := do
   guard (kind == .normal)
   let site ← f.site
   guard site.ranged
-  return (site.unit, site.part)
+  return { unit := site.unit, lexicalPart := site.part }
 
 /-- LinkedInput numbers each callable by its original unit and lexical site and checks emitted syntax.
 The scope resolver supplies references to cells outside the retained callable. `newTarget` and `derived` say
@@ -1472,7 +1472,7 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
     let mut brands := #[]
     let mut staticBrands := #[]
     -- Each private accessor: its name, whether it is static, and its getter and setter.
-    let mut accessors : Array (String × Bool × Option Func × Option Func) := #[]
+    let mut accessors : Array Accessor := #[]
     for member in c.body do
       let (keyNode, static, value, methodKind) ←
         match member with
@@ -1499,12 +1499,15 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
             let prefix_ := if kind == .get then "get" else "set"
             let f ← linkedFunction cxm .method (.fixed (prefix_ ++ " " ++ label)) false fn
             let (getter, setter) :=
-              match accessors.find? (·.1 == spelling) with
-              | some (_, _, getter, setter) => (getter, setter)
+              match accessors.find? (fun accessor => accessor.key == spelling && accessor.isStatic == static) with
+              | some accessor => (accessor.getter, accessor.setter)
               | none => (none, none)
             let entry :=
-              if kind == .get then (spelling, static, some f, setter) else (spelling, static, getter, some f)
-            accessors := (accessors.filter (·.1 != spelling)).push entry
+              if kind == .get then
+                { key := spelling, isStatic := static, getter := some f, setter }
+              else
+                { key := spelling, isStatic := static, getter, setter := some f }
+            accessors := Accessor.upsert accessors entry
             continue
           let f ← linkedFunction cxm .method (.fixed label) false fn
           if static then
@@ -1567,7 +1570,11 @@ private partial def linkedDerivedConstructor (cx : Lowering) (name : DisplayName
             members.push (.setter static keyExpr (← linkedFunction cxm .method (.fixed ("set " ++ key)) false fn))
       | some _, _ =>
         throw "expected a method function"
-    for (spelling, static, getter, setter) in accessors do
+    for accessor in accessors do
+      let spelling := accessor.key
+      let static := accessor.isStatic
+      let getter := accessor.getter
+      let setter := accessor.setter
       let table := Expr.var (privateTable spelling)
       let half (f : Option Func) := (f.map Expr.func).getD .undef
       if static then
