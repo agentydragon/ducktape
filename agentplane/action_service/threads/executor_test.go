@@ -151,8 +151,8 @@ func TestReflectedActions(t *testing.T) {
 		}
 	}
 	post := map[string]any{"thread_id": id, "idempotency_key": "k", "body": strings.Repeat("é", 16385)}
-	if err := defs["post_message"].CheckArguments(t.Context(), post); err != nil {
-		t.Fatalf("byte limit belongs to the recipient: %v", err)
+	if err := defs["post_message"].CheckArguments(t.Context(), post); err == nil {
+		t.Fatal("admitted body exceeding the protovalidate byte limit")
 	}
 	out, err := ex.Attempt(t.Context(), test.RequestForGroup("threads", "read_thread", map[string]any{"thread_id": id, "after_change": "0"}))
 	if err != nil || out.RPCResult == nil || !strings.Contains(string(out.Result), id) {

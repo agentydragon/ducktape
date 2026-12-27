@@ -357,6 +357,7 @@ func TestExecutorOffersOnlyHistoryActions(t *testing.T) {
 	for _, invalid := range []string{
 		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":18446744073709551615,"limit":1}`,
 		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"01","limit":1}`,
+		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"18446744073709551616","limit":1}`,
 		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"0","limit":0}`,
 		`{"session_id":"11111111-1111-4111-8111-111111111111","after_cursor":"0","limit":1001}`,
 		`{"session_id":"11111111-1111-4111-8111-111111111111","kinds":["EVENT_KIND_UNSPECIFIED"],"limit":1}`,

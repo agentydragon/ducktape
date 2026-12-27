@@ -225,15 +225,25 @@ func (t *tools) callDirect(ctx context.Context, group *pb.ActionGroup, action po
 		submission.ExecutionProfileId = &action.executionProfileID
 	}
 	submitted, err := t.core.SubmitActionRequest(ctx, submission)
-	if status.Code(err) == codes.PermissionDenied {
-		return undecidedResult(action.actionIdentity, status.Convert(err).Message())
-	}
 	if err != nil {
-		return nil, submitError(err)
+		// The core reports this refusal before storage. Other UNAVAILABLE
+		// replies can mean that only the response was lost.
+		if status.Code(err) == codes.Unavailable && status.Convert(err).Message() == string(groupUnavailable) {
+			return nil, groupUnavailable
+		}
+		switch status.Code(err) {
+		case codes.PermissionDenied:
+			return undecidedResult(action.actionIdentity, status.Convert(err).Message())
+		case codes.InvalidArgument, codes.NotFound, codes.Unauthenticated:
+			return nil, submitError(err)
+		default:
+			return nil, toolError(fmt.Sprintf("Submission outcome unknown. Check get_action_request(idempotency_key=%q) to reconcile. Do not repeat the direct call.", submission.IdempotencyKey))
+		}
 	}
-	request, err := t.read(ctx, submitted.GetActionRequest().GetId(), waitOptions{WaitSeconds: t.directWaitSeconds, WaitUntil: "terminal"})
+	id := submitted.GetActionRequest().GetId()
+	request, err := t.read(ctx, id, waitOptions{WaitSeconds: t.directWaitSeconds, WaitUntil: "terminal"})
 	if err != nil {
-		return nil, err
+		return nil, toolError(fmt.Sprintf("Action submitted but wait failed. Call get_action_result(request_id=%q) to recover. Do not repeat the direct call.", id))
 	}
 	return actionresult.Result(request, group.GetExecutorKind(), t.maxWaitSeconds)
 }

@@ -101,8 +101,9 @@ leave earlier writes in place; the checker declines the summary when the error d
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. Creating a property by
 assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.
-For the same receiver and key, an own or inherited local setter runs with the original receiver as `this` and
-the assigned value as its argument. The checker tracks its effects, including writes before a throw.
+For an ordinary receiver and a non-index key, an own or inherited local setter runs even if the
+receiver is non-extensible. It receives the original receiver as `this` and the assigned value as its
+argument. The checker tracks its effects, including writes before a throw.
 On success the assignment yields the assigned value without replacing the accessor or creating a
 data property. A getter-only descriptor blocks assignment even if a setter exists farther up the
 chain. The checker declines these assignments and calls it cannot summarize.

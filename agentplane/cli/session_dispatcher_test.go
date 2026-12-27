@@ -230,6 +230,11 @@ func TestReflectedDispatcher(t *testing.T) {
 	if !watch {
 		t.Fatal("missing streaming method in service descriptor")
 	}
+	code, out, errout = invoke(env, "rpc", "sessions", "--type", ".agentplane.proto.SessionSpec")
+	var spec descriptorpb.DescriptorProto
+	if err := protojson.Unmarshal([]byte(out), &spec); code != 0 || err != nil || spec.GetName() != "SessionSpec" || len(spec.Field) == 0 {
+		t.Fatalf("imported type descriptor: %d %v %s", code, err, errout)
+	}
 	code, out, errout = invoke(env, "--json", "rpc", "sessions", "GetDispatch")
 	var info struct {
 		Method struct {
