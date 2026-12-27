@@ -66,6 +66,8 @@ from new-message drafts.
 
 Session rows on Home, the sidebar and Sandbox pages open the inspector at `/sessions/:sessionId`.
 A Thread row opens the messenger. Inspect Session and Back to Thread switch between the linked views.
+Opening a Thread URL in a fresh tab also shows Inspect Session for each current subscription
+to that Thread, even if the Thread is outside the loaded list.
 The inspector hides direct message input while checking subscriptions. With a current or pending
 Thread attachment, only checking **Send directly to Session** reveals the input. If lookup fails,
 the inspector uses the link from Inspect Session or pending setup, leaving standalone input available.

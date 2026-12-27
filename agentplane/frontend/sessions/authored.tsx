@@ -174,7 +174,10 @@ function useIndexDetails() {
         : (previews[i]?.data ?? (previews[i]?.error ? "Preview unavailable" : "")),
   }));
 
-  const identities = new Set(items.map(({ thread }) => thread.agent?.uid).filter(Boolean));
+  // A direct URL may open a Thread outside the loaded index pages.
+  const [openIdentity, setOpenIdentity] = useState<string>();
+  const identities = new Set(active ? items.map(({ thread }) => thread.agent?.uid).filter(Boolean) : []);
+  if (openIdentity) identities.add(openIdentity);
   const sessions = useSessionInventory();
   const candidates = (sessions?.sessions ?? []).filter((s) => identities.has(s.identity?.uid));
   const [subscriptions, setSubscriptions] = useState(new Map<string, MailboxSubscription[]>());
@@ -186,7 +189,15 @@ function useIndexDetails() {
       return next;
     });
   }, []);
-  return { subscribe, active, candidates, items, subscriptions, report, pending: previews.some((p) => p.isFetching) };
+  return {
+    subscribe,
+    setOpenIdentity,
+    candidates,
+    items,
+    subscriptions,
+    report,
+    pending: previews.some((p) => p.isFetching),
+  };
 }
 
 function previewReader() {
@@ -210,11 +221,12 @@ const IndexDetails = createContext<ReturnType<typeof useIndexDetails> | null>(nu
 
 export function ThreadIndexProvider({ children }: { children: ReactNode }): JSX.Element {
   const details = useIndexDetails();
-  const { active, candidates, report } = details;
+  const { candidates, report } = details;
   return (
     <IndexDetails.Provider value={details}>
-      {active &&
-        candidates.map(({ sessionId }) => <SessionLinks key={sessionId} session={sessionId} report={report} />)}
+      {candidates.map(({ sessionId }) => (
+        <SessionLinks key={sessionId} session={sessionId} report={report} />
+      ))}
       {children}
     </IndexDetails.Provider>
   );
@@ -434,6 +446,58 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
       {filter}
       {results}
     </Stack>
+  );
+}
+
+function InspectLink({
+  session,
+  id,
+  label = "Inspect Session",
+}: {
+  session: string;
+  id: string;
+  label?: string;
+}): JSX.Element {
+  return (
+    <Anchor
+      component={Link}
+      to={"/sessions/" + encodeURIComponent(session)}
+      state={{ fromThread: id }}
+      size="sm"
+      style={{ whiteSpace: "nowrap" }}
+    >
+      {label}
+    </Anchor>
+  );
+}
+
+function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element {
+  const details = useContext(IndexDetails);
+  const setOpenIdentity = details?.setOpenIdentity;
+  useEffect(() => {
+    setOpenIdentity?.(uid);
+    return () => setOpenIdentity?.(undefined);
+  }, [uid, setOpenIdentity]);
+  if (!details) return <></>;
+  const { candidates, subscriptions } = details;
+  const current = candidates.filter(
+    ({ sessionId, identity }) =>
+      identity?.uid === uid &&
+      subscriptions
+        .get(sessionId)
+        ?.some((sub) => attachedID(sub) === id && !deliveryStopped(sub) && sub.accepted !== false)
+  );
+  return (
+    <>
+      {current.map(({ sessionId }) => (
+        <InspectLink
+          key={sessionId}
+          session={sessionId}
+          id={id}
+          label={current.length > 1 ? "Inspect " + sessionId.slice(0, 8) : undefined}
+        />
+      ))}
+    </>
   );
 }
 
@@ -712,16 +776,10 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
             onCommit={(name) => rename.mutate(name)}
           />
           <ReadProgress id={id} />
-          {linked && (
-            <Anchor
-              component={Link}
-              to={"/sessions/" + encodeURIComponent(session)}
-              state={{ fromThread: id }}
-              size="sm"
-              style={{ whiteSpace: "nowrap" }}
-            >
-              Inspect Session
-            </Anchor>
+          {linked ? (
+            <InspectLink session={session} id={id} />
+          ) : (
+            thread?.agent?.uid && <DiscoverSessions id={id} uid={thread.agent.uid} />
           )}
         </Group>
       </TopbarTitle>

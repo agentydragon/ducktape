@@ -833,6 +833,17 @@ async def test_authored_launch(view: VisualPage, app: AgentplaneFixture) -> None
     await expect(checkbox).not_to_be_checked()
 
 
+async def test_authored_direct_thread_inspect(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app("/threads/demo")
+    page = view.page
+    inspect = page.get_by_role("link", name="Inspect Session")
+    await expect(inspect).to_have_attribute("href", re.compile(f"/sessions/{IDLE_THREAD}$"))
+    await view.capture(target=page.locator(".agentplane-topbar"))
+    await inspect.click()
+    await expect(page.get_by_role("link", name="Back to Thread")).to_be_visible()
+
+
 async def test_authored_inspector(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.mount_thread(IDLE_THREAD)
