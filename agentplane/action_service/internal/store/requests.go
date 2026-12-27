@@ -135,8 +135,12 @@ func decodeRequest(row sqlcdb.ActionRequest) (requestRow, error) {
 	switch {
 	case row.CallerNamespace != nil && row.CallerName != nil:
 		r.Caller = ServiceAccountCaller{Account: ServiceAccount{Namespace: *row.CallerNamespace, Name: *row.CallerName}, UID: row.CallerUID}
-	case row.CallerIdentityName != nil && row.CallerIdentityUID != nil:
-		r.Caller = IdentityCaller{Identity: Identity{Name: *row.CallerIdentityName, UID: *row.CallerIdentityUID}}
+	case row.CallerIdentityUID != nil:
+		caller := IdentityCaller{Identity: Identity{UID: *row.CallerIdentityUID}}
+		if row.CallerIdentityName != nil {
+			caller.Identity.Name = *row.CallerIdentityName
+		}
+		r.Caller = caller
 	default:
 		r.Caller = UnknownCaller{}
 	}
@@ -425,7 +429,10 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 		if err := owner.Identity.validate(); err != nil {
 			return ActionRequest{}, invalid("%s", err)
 		}
-		identityName, identityUID = &owner.Identity.Name, &owner.Identity.UID
+		identityUID = &owner.Identity.UID
+		if owner.Identity.Name != "" {
+			identityName = &owner.Identity.Name
+		}
 
 	default:
 		panic(fmt.Sprintf("unknown owner %T", owner))
@@ -460,7 +467,7 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 		q := sqlcdb.New(tx)
 		var saved sqlcdb.ActionRequest
 		var err error
-		if identityName != nil {
+		if identityUID != nil {
 			saved, err = q.SubmitIdentity(ctx, sqlcdb.SubmitIdentityParams(params))
 		} else {
 			saved, err = q.SubmitAccount(ctx, params)

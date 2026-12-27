@@ -43,8 +43,11 @@ func (p *svidAdmissionProbe) check(ctx context.Context) error {
 		return err
 	}
 	identity, ok := admission.(auth.IdentityAdmission)
-	if !ok || identity.Caller != p.identity {
-		p.t.Errorf("admitted caller = %+v, want Identity subject %+v", admission, p.identity)
+	want := auth.IdentityPrincipal{Identity: p.identity.Identity, Workload: auth.Workload{
+		CredentialURI: p.identity.Workload.CredentialURI, Environment: auth.Environment{UID: p.identity.Workload.Environment.UID},
+	}}
+	if !ok || identity.Caller != want {
+		p.t.Errorf("admitted caller = %+v, want Identity subject %+v", admission, want)
 	}
 	p.calls++
 	return nil
