@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 func TestCreateSessionRequiresCanonicalUUIDBeforeConnecting(t *testing.T) {
@@ -210,12 +212,32 @@ func TestReflectedDispatcher(t *testing.T) {
 		}
 	}
 	code, out, errout := invoke(env, "rpc", "sessions")
-	if code != 0 || !strings.Contains(out, "List one page of Session Dispatcher") || strings.Contains(out, "WatchSessions") {
-		t.Fatalf("discovery: %d %s %s", code, out, errout)
+	var svc descriptorpb.ServiceDescriptorProto
+	if err := protojson.Unmarshal([]byte(out), &svc); code != 0 || err != nil || svc.GetName() != "SessionDispatcherService" {
+		t.Fatalf("service descriptor: %d %v %s", code, err, errout)
 	}
-	code, out, errout = invoke(env, "rpc", "sessions", "ListSessions")
-	if code != 0 || !strings.Contains(out, "pageToken") {
-		t.Fatalf("request help: %d %s %s", code, out, errout)
+	var watch bool
+	for _, method := range svc.GetMethod() {
+		if method.GetName() == "WatchSessions" {
+			watch = method.GetServerStreaming()
+		}
+	}
+	if !watch {
+		t.Fatal("missing streaming method in service descriptor")
+	}
+	code, out, errout = invoke(env, "--json", "rpc", "sessions", "GetDispatch")
+	var info struct {
+		Method struct {
+			Name    string
+			Options map[string]json.RawMessage
+		}
+		Input  struct{ Field []struct{ JSONName string } }
+		Output struct{ Name string }
+	}
+	if err := json.Unmarshal([]byte(out), &info); code != 0 || err != nil || info.Method.Name != "GetDispatch" ||
+		info.Method.Options["[agentplane.proto.action]"] == nil || len(info.Input.Field) != 1 ||
+		info.Input.Field[0].JSONName != "commandId" || info.Output.Name != "GetDispatchResponse" {
+		t.Fatalf("method descriptors: %d %v %s %s", code, err, out, errout)
 	}
 	code, out, errout = invoke(env, "rpc", "sessions", "ListSessions", `{"limit":3,"pageToken":"abc"}`)
 	if code != 0 {

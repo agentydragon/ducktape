@@ -1,15 +1,16 @@
 package cli
 
 import (
-	"fmt"
+	"encoding/json"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
-	"github.com/agentydragon/ducktape/agentplane/proto/actionpb"
+	_ "github.com/agentydragon/ducktape/agentplane/proto/actionpb" // Register Action options for descriptor JSON.
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
@@ -18,24 +19,16 @@ func (a *app) rpcCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "rpc SERVICE [METHOD [JSON|@FILE|-]]",
 		Short: "Discover and call unary RPCs",
-		Long:  "Choose actions, egress, environments, history, sessions or threads to list unary RPCs, add a method for its request fields, or supply a ProtoJSON request ({} for empty) to invoke it. Calls print the full ProtoJSON response. Uses the configured service credentials.",
-		Args:  cobra.RangeArgs(1, 3),
+		Long: `Choose actions, egress, environments, history, sessions or threads.
+SERVICE prints a ServiceDescriptorProto in ProtoJSON. Add METHOD for its method
+(MethodDescriptorProto), input and output (DescriptorProto) schemas.
+See google/protobuf/descriptor.proto. Supply a ProtoJSON request ({} for empty)
+to invoke a unary method and print its full response.`,
+		Args: cobra.RangeArgs(1, 3),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return a.runRPC(args)
 		},
 	}
-}
-
-func methodHelp(m protoreflect.MethodDescriptor) string {
-	opt := proto.GetExtension(m.Options(), actionpb.E_Action).(*actionpb.Action)
-	return helpLine(string(m.Name()), opt.GetDescription())
-}
-
-func helpLine(label, help string) string {
-	if help == "" {
-		return label
-	}
-	return label + "  " + help
 }
 
 func (a *app) runRPC(args []string) error {
@@ -71,37 +64,29 @@ func (a *app) runRPC(args []string) error {
 	}
 	methods := svc.Methods()
 	if len(args) == 1 {
-		var lines []string
-		for i := 0; i < methods.Len(); i++ {
-			m := methods.Get(i)
-			if !m.IsStreamingClient() && !m.IsStreamingServer() {
-				lines = append(lines, methodHelp(m))
-			}
-		}
-		return a.ShowValue(lines, strings.Join(lines, "\n")+"\n")
+		return a.showRPCProto(protodesc.ToServiceDescriptorProto(svc))
 	}
 	m := methods.ByName(protoreflect.Name(args[1]))
-	if m == nil || m.IsStreamingClient() || m.IsStreamingServer() {
-		return invocation.UsageFailure("unknown unary method %s on %s", args[1], name)
+	if m == nil {
+		return invocation.UsageFailure("unknown method %s on %s", args[1], name)
 	}
 	if len(args) == 2 {
-		lines := []string{methodHelp(m)}
-		fields := m.Input().Fields()
-		for i := 0; i < fields.Len(); i++ {
-			field := fields.Get(i)
-			kind := field.Kind().String()
-			if field.Message() != nil {
-				kind = string(field.Message().FullName())
+		descriptors := make(map[string]json.RawMessage)
+		for key, message := range map[string]proto.Message{
+			"method": protodesc.ToMethodDescriptorProto(m),
+			"input":  protodesc.ToDescriptorProto(m.Input()),
+			"output": protodesc.ToDescriptorProto(m.Output()),
+		} {
+			raw, err := invocation.ProtoJSON(message)
+			if err != nil {
+				return err
 			}
-			if field.IsMap() {
-				kind = "map"
-			} else if field.IsList() {
-				kind = "repeated " + kind
-			}
-			help := proto.GetExtension(field.Options(), actionpb.E_AgentFieldDescription).(string)
-			lines = append(lines, helpLine(fmt.Sprintf("%s (%s)", field.JSONName(), kind), help))
+			descriptors[key] = raw
 		}
-		return a.ShowValue(lines, strings.Join(lines, "\n")+"\n")
+		return a.ShowJSON(descriptors)
+	}
+	if m.IsStreamingClient() || m.IsStreamingServer() {
+		return invocation.UsageFailure("cannot invoke streaming method %s", m.Name())
 	}
 	raw, err := a.ReadValue("request", args[2])
 	if err != nil {
@@ -114,8 +99,13 @@ func (a *app) runRPC(args []string) error {
 	if err := cc.Invoke(ctx, "/"+string(name)+"/"+string(m.Name()), in, out); err != nil {
 		return invocation.GRPCFailure(ctx, err)
 	}
-	return invocation.ShowProto(a.Invocation, []*dynamicpb.Message{out}, func(msg *dynamicpb.Message) (string, error) {
-		raw, err := invocation.ProtoJSON(msg)
-		return string(raw), err
-	}, protojson.MarshalOptions{})
+	return a.showRPCProto(out)
+}
+
+func (a *app) showRPCProto(message proto.Message) error {
+	raw, err := invocation.ProtoJSON(message)
+	if err != nil {
+		return err
+	}
+	return a.ShowJSON(json.RawMessage(raw))
 }
