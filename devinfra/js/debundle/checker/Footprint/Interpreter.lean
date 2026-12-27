@@ -541,6 +541,10 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
         · split <;> first | exact blind_pure _ | exact blind_throw _
         · exact blind_pure _
       return (← give? value).cast fun _ _ _ _ => rfl
+    | .primArgs .forInKeys, .vals [.obj a] => do
+      return (← give? (← forInKeys? a)).cast fun _ _ _ _ => rfl
+    | .primArgs .checkForInKeys, .vals [.obj a, .obj table] => do
+      return (← give? (← checkForInKeys? a table)).cast fun _ _ _ _ => rfl
     | .primArgs p, .vals vs => do
       return (← give? (← hostPrim? answers (fun _ => Machine.call n) p vs)).cast fun _ _ _ _ => rfl
     | _, _ => failure

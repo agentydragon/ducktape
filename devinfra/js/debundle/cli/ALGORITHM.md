@@ -66,6 +66,10 @@ The checker follows the loop's test, body and update in execution order. It copi
 bindings into fresh cells before the first test and before each update. Closures can therefore keep a previous
 iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
+A modeled `for-in` loop snapshots ordered enumerable names along the prototype chain, including shadowing
+by non-enumerable keys. The checker tracks the runtime's revision watches on every visited object.
+A changed revision before the next key prevents a summary, even if the original keys were restored.
+
 ### Property reads and binding
 
 An own data property supplies its value. Otherwise the checker follows the prototype chain, recording each

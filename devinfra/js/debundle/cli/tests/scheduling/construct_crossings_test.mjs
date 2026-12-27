@@ -124,3 +124,11 @@ test("source reads the current receiver, including a shadowing property", () => 
     standardBuiltins
   );
 });
+
+test("for-in visits inherited keys in order and observes shadowing", () => {
+  const setup = ["const src = { __proto__: { a: 0, b: 1 }, a: 2, c: 3 };", 'const seen = { keys: "" };'];
+  const loop = "(() => { for (var k in src) seen.keys += k; })();";
+  const expected = value(1, "acb");
+  compare(setup, loop, "1", "seen.keys", expected, expected, true);
+  compare(setup, loop, "delete src.a", "seen.keys", value(true, "acb"), value(true, "cab"));
+});

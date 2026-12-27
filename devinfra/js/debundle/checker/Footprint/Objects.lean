@@ -129,15 +129,45 @@ private def copySpreadKeys? (n : Nat) (call : Invoke n) (target source : Addr) (
           (← createData? target k v own).bind fun _ => copySpreadKeys? n call target source own keys)
         fun _ => copySpreadKeys? n call target source own keys
 
+private def keyOrder? (source : Addr) (loop : Bool) :
+    Search (Run s (fun w => (getForKeyOrder source loop : M w Obj))) := do
+  (← object? source).bind fun o =>
+    Run.branch (fun _ => failure) fun _ =>
+      Run.branch (fun _ => failure) fun _ => return .ret o
+
+private def startWatch? (watch : Bool) (a : Addr) (o : Obj) :
+    Search (Run s (fun w => (startForInWatch watch a o : M w Unit))) :=
+  Run.branch (fun _ => modifyObj? a _) fun _ => return .ret ()
+
+/-- The runtime decides the enumeration order and which inherited keys are
+shadowed. Track every level, including the writes that start revision watches. -/
+private def levels? (watch : Bool) : (n : Nat) → (a : Addr) → {s : Probe} →
+    Search (Run s (fun w => (forInLevels watch n a : M w (List ForInLevel))))
+  | 0, _, _ => failure
+  | n+1, a, _ => do
+    tick
+    (← keyOrder? a true).bind fun o =>
+      Run.branch (fun _ => failure) fun _ => do
+        (← startWatch? watch a o).bind fun _ => by
+          cases h : o.proto with
+          | none => exact pure (.ret _)
+          | some b => exact do (← levels? watch n b).then_ fun _ _ => blind_pure _
+
+def forInKeys? (a : Addr) : Search (Run s (fun w => (forInKeys (.obj a) : M w Val))) := do
+  (← levels? true 32 a).bind fun levels => do
+    (← alloc? (forInKeyTable levels)).then_ fun _ _ => blind_pure _
+
+def checkForInKeys? (a table : Addr) :
+    Search (Run s (fun w => (checkForInKeys (.obj a) (.obj table) : M w Val))) := do
+  (← object? table).bind fun _ => do
+    (← levels? false 32 a).bind fun _ => Run.branch (fun _ => return .ret Val.undef) fun _ => failure
+
 def copySpread? (n : Nat) (call : Invoke n) (target : Addr) (excluded : List Name) (v : Val) :
     Search (Run s (fun w => (copySpread (Machine.call n) target excluded v : M w Unit))) :=
   match v with
   | .obj source => do
     if own : target.region ≠ 0 then
-      let order : Run s (fun w => (getForKeyOrder source : M w Obj)) ←
-        (← object? source).bind fun o =>
-          Run.branch (fun _ => failure) fun _ =>
-            Run.branch (fun _ => failure) fun _ => return .ret o
+      let order ← keyOrder? source false
       let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
         order.bind fun o => return .ret (Obj.orderedOwnKeys o)
       keys.bind fun ks => copySpreadKeys? n call target source own (ks.filter fun k => !k.string?.any excluded.contains)
