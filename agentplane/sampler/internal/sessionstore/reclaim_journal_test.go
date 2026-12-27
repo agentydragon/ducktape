@@ -23,6 +23,7 @@ import (
 type reclaimHistory struct {
 	ingresspb.SamplerJournalRetentionServiceClient
 	storeID     uuid.UUID
+	wantBinding *ingresspb.SamplerJournalBinding
 	lastCursor  uint64
 	protected   uint64
 	beforeReply func()
@@ -34,6 +35,9 @@ func (h *reclaimHistory) GetProtection(_ context.Context, request *ingresspb.Get
 	if h.offline {
 		return nil, status.Error(codes.Unavailable, "History offline")
 	}
+	if h.wantBinding != nil && !proto.Equal(request.GetBinding(), h.wantBinding) {
+		return nil, status.Error(codes.FailedPrecondition, "History binding changed")
+	}
 	lastCursor := h.lastCursor
 	if lastCursor == 0 {
 		lastCursor = 8
@@ -42,8 +46,9 @@ func (h *reclaimHistory) GetProtection(_ context.Context, request *ingresspb.Get
 }
 
 func (h *reclaimHistory) ProtectPrefix(ctx context.Context, req *ingresspb.ProtectPrefixRequest, _ ...grpc.CallOption) (*ingresspb.ProtectPrefixResponse, error) {
-	if h.offline {
-		return nil, status.Error(codes.Unavailable, "History offline")
+	p, err := h.GetProtection(ctx, &ingresspb.GetProtectionRequest{Binding: req.GetBinding()})
+	if err != nil {
+		return nil, err
 	}
 	if h.beforeReply != nil {
 		h.beforeReply()
@@ -53,7 +58,7 @@ func (h *reclaimHistory) ProtectPrefix(ctx context.Context, req *ingresspb.Prote
 		verified--
 	}
 	h.protected = max(h.protected, verified)
-	p, _ := h.GetProtection(ctx, &ingresspb.GetProtectionRequest{Binding: req.GetBinding()})
+	p.Protection.ProtectedThrough = h.protected
 	return &ingresspb.ProtectPrefixResponse{After: req.GetAfter(), VerifiedThrough: verified, Protection: p.GetProtection()}, nil
 }
 
