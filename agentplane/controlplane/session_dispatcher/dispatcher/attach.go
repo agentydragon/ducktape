@@ -41,11 +41,11 @@ type NativeHistory = ingress.NativeJournalPlacementServiceClient
 
 func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, destination *sessionpb.ExactEnvironment) (harnessHostTarget, error) {
 	var zero harnessHostTarget
-	current, err := s.environment(ctx, destination.Name)
+	current, err := s.environmentByUID(ctx, destination.Uid)
 	if err != nil {
 		return zero, err
 	}
-	if current.UID != destination.Uid {
+	if destination.Name != "" && current.Name != destination.Name {
 		return zero, status.Error(codes.NotFound, "destination not found")
 	}
 	if c, ok := caller.(store.IdentityCaller); ok {
@@ -68,6 +68,8 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 	if current.Deleting || current.Blocker != "" {
 		return zero, status.Error(codes.FailedPrecondition, "destination is not ready")
 	}
+	// Retain the legacy destination on the reservation and both outbound RPCs.
+	destination.Name = current.Name
 	return s.Host.proxyTarget(current)
 }
 
@@ -101,13 +103,12 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 		}
 		var d *sessionpb.ExactEnvironment
 		if h != nil {
+			if h.PreviousUID != row.EnvironmentUID || h.Destination.Name == "" {
+				return nil, conflict
+			}
 			d = h.Destination
 		} else {
-			name, err := s.environmentName(ctx, uid)
-			if err != nil {
-				return nil, err
-			}
-			d = &sessionpb.ExactEnvironment{Name: name, Uid: uid}
+			d = &sessionpb.ExactEnvironment{Uid: uid}
 		}
 		target, err := s.attachTarget(ctx, caller, row, d)
 		if err != nil {

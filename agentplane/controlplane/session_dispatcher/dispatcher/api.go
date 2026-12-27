@@ -45,6 +45,12 @@ type EnvironmentSnapshotReader interface {
 	GetEnvironmentSnapshot(context.Context, string) (EnvironmentSnapshot, bool, error)
 }
 
+// EnvironmentUIDReader supplies the authoritative name for UID-only placement.
+// Keep the watch-backed, name-keyed catalog for existing consumers.
+type EnvironmentUIDReader interface {
+	GetEnvironmentByUID(context.Context, string) (EnvironmentSnapshot, bool, error)
+}
+
 // ExecutionIdentityReader resolves the exact Identity the live Sandbox names. Its UID is live
 // delivery/write authority; retained reads use the UID recorded in the Session.
 type ExecutionIdentityReader interface {
@@ -395,21 +401,19 @@ func required(values ...string) error {
 	return nil
 }
 
-func (s *Service) environmentName(ctx context.Context, uid string) (string, error) {
-	catalog, ok := s.Environments.(EnvironmentCatalog)
+func (s *Service) environmentByUID(ctx context.Context, uid string) (EnvironmentSnapshot, error) {
+	reader, ok := s.Environments.(EnvironmentUIDReader)
 	if !ok {
-		return "", status.Error(codes.Unavailable, "sandbox catalog unavailable")
+		return EnvironmentSnapshot{}, status.Error(codes.Unavailable, "sandbox UID lookup unavailable")
 	}
-	items, err := catalog.ListEnvironments(ctx)
+	current, found, err := reader.GetEnvironmentByUID(ctx, uid)
 	if err != nil {
-		return "", rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
+		return EnvironmentSnapshot{}, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
 	}
-	for _, item := range items {
-		if item.UID == uid && item.Name != "" {
-			return item.Name, nil
-		}
+	if !found || current.UID != uid || current.Name == "" {
+		return EnvironmentSnapshot{}, status.Error(codes.NotFound, "sandbox not found")
 	}
-	return "", status.Error(codes.NotFound, "sandbox not found")
+	return current, nil
 }
 
 func (s *Service) environment(ctx context.Context, name string) (EnvironmentSnapshot, error) {
@@ -506,11 +510,13 @@ func (s *Service) ChangeReasoningEffort(ctx context.Context, request *dispatcher
 func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.CreateSessionRequest) (response *dispatcherpb.CreateSessionResponse, resultErr error) {
 	request = proto.CloneOf(request)
 	target := sessionplacement.Target(request.GetSpec().GetPlacement())
+	uid := sessionplacement.TargetUID(request.GetSpec().GetPlacement())
 	ctx, span := observability.Start(
 		ctx, "Dispatcher CreateSession",
 		trace.WithAttributes(
 			attribute.String("session.id", request.GetSessionId()),
 			attribute.String("sandbox.name", target.GetName()),
+			attribute.String("sandbox.uid", uid),
 		),
 	)
 	defer func() { observability.End(span, resultErr) }()
@@ -535,12 +541,6 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err := row.AuthorizeCreateRetry(caller); err != nil {
 			return nil, apiError(err)
 		}
-		if target != nil && target.Name == "" {
-			target.Name, err = row.CreationEnvironmentName()
-			if err != nil {
-				return nil, apiError(err)
-			}
-		}
 		if named.Name == "" {
 			named.Name = row.ExecutionIdentity.GetName()
 		}
@@ -548,7 +548,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err != nil {
 			return nil, apiError(store.ErrSessionConflict)
 		}
-		if err := row.MatchRequest(target.GetName(), target.GetUid(), sessionPlacement, named, request.GetSpec(), request.SetupScript); err != nil {
+		if err := row.MatchRequest(sessionPlacement, named, request.GetSpec(), request.SetupScript); err != nil {
 			return nil, apiError(err)
 		}
 		session, err := DescribeSession(row)
@@ -560,26 +560,32 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, apiError(err)
 	}
-	if target.GetName() == "" && target.GetUid() != "" {
-		target.Name, err = s.environmentName(ctx, target.Uid)
-		if err != nil {
-			return nil, err
-		}
-	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
 	if err != nil {
 		return nil, err
 	}
 	identityCaller, isIdentityCaller := caller.(store.IdentityCaller)
-	current, err := s.environment(ctx, target.GetName())
+	targetName := target.GetName()
+	lookup := func(ctx context.Context) (EnvironmentSnapshot, error) {
+		if targetName == "" {
+			return s.environmentByUID(ctx, uid)
+		}
+		return s.environment(ctx, targetName)
+	}
+	current, err := lookup(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if current.UID != target.GetUid() {
+	if current.UID != uid || (targetName != "" && current.Name != targetName) {
 		if isIdentityCaller {
 			return nil, status.Error(codes.NotFound, "sandbox not found")
 		}
 		return nil, status.Error(codes.FailedPrecondition, "sandbox identity changed")
+	}
+	// Legacy callers could omit the name and pin just the UID. Resolve
+	// that shorthand before the store's exact projection check.
+	if target != nil && targetName == "" {
+		target.Name = current.Name
 	}
 	if err := ValidateRuntime(sessionPlacement, request.SetupScript, s.CentralTarget); err != nil {
 		return nil, err
@@ -614,16 +620,16 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
 	}
 	commit := func(ctx context.Context) (*store.Session, error) {
-		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), target.GetName(), current.UID, sessionPlacement,
+		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), current.Name, current.UID, sessionPlacement,
 			request.GetSpec(), request.SetupScript, execution, caller, func(ctx context.Context) error {
 				if isIdentityCaller {
 					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
 				}
-				latest, err := s.environment(ctx, target.GetName())
+				latest, err := lookup(ctx)
 				if err != nil {
 					return err
 				}
-				if latest.UID != current.UID {
+				if latest.UID != current.UID || latest.Name != current.Name {
 					return status.Error(codes.FailedPrecondition, "sandbox identity changed")
 				}
 				identityNow, found, err := s.executionIdentity(ctx, latest)

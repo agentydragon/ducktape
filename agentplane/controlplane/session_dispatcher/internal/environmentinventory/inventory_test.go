@@ -91,3 +91,30 @@ func TestFollowOpensFromUpsertsAndKeepsChangesThroughACheckpoint(t *testing.T) {
 		t.Fatalf("inventory holds %v, want uid-a and uid-b", got)
 	}
 }
+
+type exactSource struct {
+	Source
+	result *environmentpb.EnvironmentDescriptor
+}
+
+func (s exactSource) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
+	if request.GetEnvironmentUid() != environmentTestUID {
+		return nil, errors.New("wrong UID lookup")
+	}
+	return s.result, nil
+}
+
+func TestResolvePlacementByUIDRequiresExactLiveResponse(t *testing.T) {
+	live := idleSuspended()
+	inventory := &Inventory{namespace: "test-namespace", environments: exactSource{result: live}}
+	view, found, err := inventory.GetEnvironmentByUID(t.Context(), live.Uid)
+	if err != nil || !found || view.UID != live.Uid || view.Name != live.Name || view.Namespace != inventory.namespace {
+		t.Fatalf("live UID lookup: %+v, %v, %v", view, found, err)
+	}
+	for _, wrong := range []*environmentpb.EnvironmentDescriptor{nil, {Name: live.Name, Uid: "replacement"}, {Uid: live.Uid}} {
+		inventory.environments = exactSource{result: wrong}
+		if _, found, err := inventory.GetEnvironmentByUID(t.Context(), live.Uid); err == nil || found {
+			t.Fatalf("accepted response %v", wrong)
+		}
+	}
+}
