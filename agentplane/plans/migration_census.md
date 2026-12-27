@@ -162,7 +162,9 @@ fences, journal cursors or seals. On isolated fixtures retry the original create
 handoff, reject a changed UID, and verify a stopped sampler can reopen with its original
 executor and History protection binding. Check retained Action arguments and results,
 Runtime storage, launch files, checkpoints and restartable images separately. Do not
-rewrite receipts, executor bytes or journal pins to clear a count.
+rewrite receipts, executor bytes or journal pins to clear a count. Before sampler Goose 78,
+follow the [executor migration checks](../sampler/README.md#running). The sampler census
+does not inspect `sampler_journal_protection.binding` or verify external routing labels.
 
 ## Actions (actions)
 

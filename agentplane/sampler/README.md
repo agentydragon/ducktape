@@ -85,8 +85,31 @@ rolls back the batch and records `last_error` without advancing the cursor.
 
 After completion, repeat the [retained-data census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).
 Investigate any remaining nested rows before retiring a reader. A rollback to a nested writer
-requires a new pass after it drains. A namespace and owner on the retained executor are expected
-even after this migration finishes.
+requires a new pass after it drains. This pass alone leaves legacy executor addresses intact.
+
+Goose 78 enqueues `session_executor_uids`. The runner finishes the placement pass first.
+**Before starting this release**, drain writers of named executors and their open execution
+streams. Runtime compares the full scope of a live connection when resuming it.
+Verify UID-only executor support (#28425 or
+equivalent) in serving, restart and rollback copies of the sampler, History ingress, gateway
+and Runtime, including suspended Environments and restore images. Check retained names and
+namespaces against the authoritative Environment and credential for each UID, and compare
+existing History journal pins by Session and source. Hold the upgrade on discrepancies or
+unverifiable addresses. The sampler database alone cannot verify external labels. Never
+resolve an old name to a new UID.
+
+The job locks the Conversation and Session, skips live owners and revisits busy rows.
+It checks the original executor against the placement and any local History protection
+binding, then removes the legacy routing fields from both in one transaction. It preserves
+the incarnation, execution Identity, source, destination, writer, store and cursors. History
+already checks UID-only requests against the same journal. Its data stays intact. If a proof
+crosses the commit, retry from the last locally verified cursor. An invalid configuration
+or pin stops the batch without advancing its cursor.
+
+Keep both readers through rollout and rollback. A rollback must tolerate already converted
+rows. After completion, repeat the census and check for both `namespace_owner` and
+`named_executor`. If old writers returned, drain them and enqueue a repair pass. A later
+release must require completion before relying on UID-only storage.
 
 Migration 0050 requires the original admission source ID and timestamp on every command.
 Before upgrading a restored database, check for missing values with the following query.

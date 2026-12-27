@@ -10,5 +10,6 @@ var Background = background.Set{
 		background.New("response_summary_blocks", responseSummaryBlocks(8)),
 		background.New("response_summary_intents", responseSummaryIntents(64)),
 		background.New(placementUIDsName, placementUIDs(32)),
+		background.New(executorUIDsName, executorUIDs(16)),
 	},
 }

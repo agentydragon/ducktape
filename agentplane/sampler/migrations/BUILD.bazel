@@ -5,6 +5,7 @@ go_library(
     name = "migrations",
     srcs = [
         "background.go",
+        "executor_uids.go",
         "migrations.go",
         "response_summaries.go",
         "session_placements.go",
@@ -17,8 +18,10 @@ go_library(
     ],
     deps = [
         "//agentplane/canonicaluuid",
+        "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/journal/eventblock",
         "//agentplane/journal/responsesummary",
+        "//agentplane/net/peertls",
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
         "//agentplane/proto:event_log_go_proto",
@@ -38,13 +41,16 @@ go_test(
     size = "medium",
     srcs = [
         "baseline_integration_test.go",
+        "executor_uids_integration_test.go",
         "response_summaries_integration_test.go",
         "session_placements_integration_test.go",
     ],
     embed = [":migrations"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/history_service/api:session_ingress_go_proto",
         "//agentplane/journal/eventblock",
+        "//agentplane/net/peertls",
         "//agentplane/postgres/background",
         "//agentplane/proto:event_go_proto",
         "//agentplane/proto:event_log_go_proto",

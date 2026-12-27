@@ -1,0 +1,212 @@
+package migrations
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+	"testing"
+
+	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
+)
+
+func oldExecutor(id string) *sessionconfig.Configuration {
+	c := placementConfiguration(id)
+	c.Spec.Placement = sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, executorUID)
+	c.Executor.Target.Namespace = "legacy"
+	c.Executor.Owner = &identitypb.ServiceAccount{Namespace: "legacy", Name: c.Executor.Target.Name}
+	return c
+}
+
+func executorPin(t *testing.T, c *sessionconfig.Configuration) []byte {
+	t.Helper()
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(&ingresspb.SamplerJournalBinding{
+		SessionId: c.SessionId, SourceId: "source", ExecutionIdentity: c.ExecutionIdentity, Executor: c.Executor.Target,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func insertExecutorPin(t *testing.T, db *sql.DB, id string, data []byte) {
+	t.Helper()
+	postgres.Exec(t, db, `INSERT INTO sampler_journal_protection
+		(session_id,destination,store_id,verified_through,reclaimed_through,writer_service_uri,binding)
+		VALUES ($1,'history','11111111-1111-4111-8111-111111111112',4,2,$2,$3)`, id, peertls.CentralSamplerURI, data)
+}
+
+func TestExecutorUIDsRevisitBusySessionsAndPins(t *testing.T) {
+	db := migratedDB(t)
+	ctx := t.Context()
+	for _, id := range []string{"a", "b", "c", "d"} {
+		insertSession(t, db, id)
+		c := oldExecutor(id)
+		if id == "d" {
+			c.Executor.Owner, c.Executor.Target.Namespace = nil, "" // named, never pinned
+		} else {
+			insertExecutorPin(t, db, id, executorPin(t, c))
+		}
+		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+	}
+	postgres.Exec(t, db, `UPDATE sampler_conversation SET owner=gen_random_uuid(),lease_until=now()+interval '1 hour'
+		WHERE id=(SELECT conversation_id FROM sampler_session WHERE id='a')`)
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	b := oldExecutor("b")
+	b.ExpectedIncarnationUid = "replacement"
+	if _, err := tx.ExecContext(ctx, "UPDATE sampler_session SET configuration=$1 WHERE id='b'", placementWire(t, b)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, "SELECT 1 FROM sampler_journal_protection WHERE session_id='c' FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	pass := func() background.Step[string] {
+		t.Helper()
+		return runBatch(t, db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
+			return executorUIDs(4)(ctx, tx, nil)
+		})
+	}
+	if step := pass(); step.Next == nil || *step.Next != "d" || step.Rows != 1 || step.Skipped != 3 {
+		t.Fatalf("expected only the idle unpinned Session to change: %+v", step)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, "UPDATE sampler_conversation SET owner=NULL,lease_until=NULL")
+	if step := pass(); step.Rows != 3 || step.Skipped != 0 {
+		t.Fatalf("expected three revisited Sessions: %+v", step)
+	}
+	if step := pass(); step.Rows != 0 || step.Skipped != 0 {
+		t.Fatalf("repeat was not a no-op: %+v", step)
+	}
+	for _, id := range []string{"a", "b", "c", "d"} {
+		c := oldExecutor(id)
+		if id == "b" {
+			c = b
+		}
+		c.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: executorUID}}
+		if postgres.Count(t, db, "SELECT count(*) FROM sampler_session WHERE id=$1 AND configuration=$2", id, placementWire(t, c)) != 1 {
+			t.Fatalf("unexpected configuration after migration for %s", id)
+		}
+		if id != "d" && postgres.Count(t, db, `SELECT count(*) FROM sampler_journal_protection
+			WHERE session_id=$1 AND binding=$2 AND destination='history' AND writer_service_uri=$3
+			AND store_id='11111111-1111-4111-8111-111111111112' AND verified_through=4 AND reclaimed_through=2`,
+			id, executorPin(t, c), peertls.CentralSamplerURI) != 1 {
+			t.Fatalf("unexpected History pin or cursor for %s", id)
+		}
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM sampler_journal_protection") != 3 {
+		t.Fatal("migration invented a pin")
+	}
+}
+
+func TestExecutorUIDsResumeAfterLargeConfiguration(t *testing.T) {
+	db := migratedDB(t)
+	for _, id := range []string{"a", "b"} {
+		insertSession(t, db, id)
+		c := oldExecutor(id)
+		if id == "a" {
+			c.Spec.Instructions = strings.Repeat("x", 2<<20)
+		}
+		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+	}
+	page := func(after *string) background.Step[string] {
+		t.Helper()
+		return runBatch(t, db, func(ctx context.Context, tx *sql.Tx) (background.Step[string], error) {
+			return executorUIDs(2)(ctx, tx, after)
+		})
+	}
+	first := page(nil)
+	if first.Next == nil || *first.Next != "a" || first.Rows != 1 {
+		t.Fatalf("expected page to stop after the large configuration: %+v", first)
+	}
+	if next := page(first.Next); next.Next == nil || *next.Next != "b" || next.Rows != 1 || page(next.Next).Next != nil {
+		t.Fatalf("unprocessed suffix lost: %+v", next)
+	}
+}
+
+func TestExecutorUIDsRejectAmbiguousInput(t *testing.T) {
+	c := oldExecutor("a")
+	pin := executorPin(t, c)
+	valid := placementWire(t, c)
+	for name, u := range map[string]executorChange{
+		"unfinished placement": {id: "a", before: placementWire(t, placementConfiguration("a"))},
+		"duplicate pin fields": {id: "a", before: valid, pin: append(pin, pin...)},
+		"invalid pin":          {id: "a", before: valid, pin: []byte{0xff}},
+	} {
+		if err := u.prepare("source", peertls.CentralSamplerURI); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+}
+
+func TestExecutorUIDsRequireExactOriginalPin(t *testing.T) {
+	db := migratedDB(t)
+	ctx := t.Context()
+	for _, id := range []string{"a", "b"} {
+		insertSession(t, db, id)
+		c := oldExecutor(id)
+		postgres.Exec(t, db, "UPDATE sampler_session SET configuration=$2 WHERE id=$1", id, placementWire(t, c))
+		insertExecutorPin(t, db, id, executorPin(t, c))
+	}
+	c := oldExecutor("b")
+	pin := executorPin(t, c)
+	finish := Background.RequireFinished(executorUIDsName, testOptions)
+	for name, edit := range map[string]func(*ingresspb.SamplerJournalBinding){
+		"session":          func(b *ingresspb.SamplerJournalBinding) { b.SessionId = "a" },
+		"source":           func(b *ingresspb.SamplerJournalBinding) { b.SourceId = "other" },
+		"identity":         func(b *ingresspb.SamplerJournalBinding) { b.ExecutionIdentity.Uid = "other" },
+		"identity name":    func(b *ingresspb.SamplerJournalBinding) { b.ExecutionIdentity.Name = "other" },
+		"executor":         func(b *ingresspb.SamplerJournalBinding) { b.Executor.Uid = "other" },
+		"name":             func(b *ingresspb.SamplerJournalBinding) { b.Executor.Name = "other" },
+		"namespace":        func(b *ingresspb.SamplerJournalBinding) { b.Executor.Namespace = "other" },
+		"already stripped": func(b *ingresspb.SamplerJournalBinding) { b.Executor.Namespace, b.Executor.Name = "", "" },
+		"unknown":          func(b *ingresspb.SamplerJournalBinding) { b.ProtoReflect().SetUnknown([]byte{0x28, 1}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var binding ingresspb.SamplerJournalBinding
+			if err := proto.Unmarshal(pin, &binding); err != nil {
+				t.Fatal(err)
+			}
+			edit(&binding)
+			bad, err := proto.Marshal(&binding)
+			if err != nil {
+				t.Fatal(err)
+			}
+			postgres.Exec(t, db, "UPDATE sampler_journal_protection SET binding=$1 WHERE session_id='b'", bad)
+			if err := finish(ctx, db); err == nil {
+				t.Fatal("accepted a conflicting binding")
+			}
+			if postgres.Count(t, db, "SELECT count(*) FROM sampler_journal_protection WHERE session_id='b' AND binding=$1", bad) != 1 {
+				t.Fatal("repaired a conflicting pin")
+			}
+		})
+	}
+	postgres.Exec(t, db, "UPDATE sampler_journal_protection SET binding=$1, writer_service_uri='other' WHERE session_id='b'", pin)
+	if err := finish(ctx, db); err == nil {
+		t.Fatal("accepted a conflicting writer")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_background_migration
+		WHERE name=$1 AND cursor IS NULL AND rows_done=0 AND last_error IS NOT NULL AND finished_at IS NULL`, executorUIDsName) != 1 ||
+		postgres.Count(t, db, "SELECT count(*) FROM sampler_session WHERE id='a' AND configuration=$1", placementWire(t, oldExecutor("a"))) != 1 {
+		t.Fatal("advanced past a conflicting pin")
+	}
+	postgres.Exec(t, db, "UPDATE sampler_journal_protection SET writer_service_uri=$1 WHERE session_id='b'", peertls.CentralSamplerURI)
+	if err := finish(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM central_sampler_background_migration WHERE name=$1 AND finished_at IS NOT NULL AND rows_done=2", executorUIDsName) != 1 {
+		t.Fatal("incorrect completion after repair")
+	}
+}

@@ -71,13 +71,14 @@ var protectionOptions = JournalProtectionOptions{
 func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	historical, current := samplerAdmissions(t)
 	for _, tc := range []struct {
-		name      string
-		admission *sessionconfig.Configuration
-		migrate   bool
+		name                   string
+		admission              *sessionconfig.Configuration
+		placement, executorUID bool
 	}{
-		{"namespace_owner", historical, false},
-		{"migrated_namespace_owner", historical, true},
-		{"uid_only", current, true},
+		{"namespace_owner", historical, false, false},
+		{"migrated_namespace_owner", historical, true, false},
+		{"migrated_executor", historical, true, true},
+		{"uid_only", current, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -140,10 +141,21 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 				return state.pinnedBinding
 			}
 			before := protect()
-			if tc.migrate {
+			if tc.placement {
 				options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
 				if err := migrations.Background.RequireFinished("session_placement_uids", options)(ctx, store.DB()); err != nil {
 					t.Fatal(err)
+				}
+				if tc.executorUID {
+					if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
+						t.Fatal(err)
+					}
+					executor = current.Executor
+					want.Executor = executor.Target
+					before, err = proto.MarshalOptions{Deterministic: true}.Marshal(want)
+					if err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 
@@ -152,9 +164,10 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 			if err != nil || reopened.ConversationID != session.ConversationID || reopened.SourceID != session.SourceID {
 				t.Fatalf("UID-only retry did not reopen the original conversation and source: %v", err)
 			}
-			if tc.migrate {
+			if tc.placement {
 				want := proto.CloneOf(tc.admission)
 				want.Spec.Placement = current.Spec.Placement
+				want.Executor = executor
 				want.ExpectedIncarnationUid = "incarnation"
 				var stored sessionconfig.Configuration
 				if err := proto.Unmarshal(reopened.Configuration, &stored); err != nil || !proto.Equal(&stored, want) {
@@ -185,6 +198,50 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 				t.Fatal("resuming rewrote the retained History binding")
 			}
 		})
+	}
+}
+
+func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	original, current := samplerAdmissions(t)
+	session, err := openStoreSession(t, store, original, "fixture-account", protocol.APIStyleResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+	if err := migrations.Background.RequireFinished("session_placement_uids", options)(ctx, store.DB()); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := store.ExportSnapshot(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CommitCheckpoint(ctx, session.ID, "history", snapshot.Cursor); err != nil {
+		t.Fatal(err)
+	}
+	history := &reclaimHistory{
+		storeID: uuid.New(), lastCursor: snapshot.Cursor,
+		wantBinding: &ingresspb.SamplerJournalBinding{
+			SessionId: session.ID, SourceId: session.SourceID,
+			ExecutionIdentity: original.ExecutionIdentity, Executor: original.Executor.Target,
+		},
+		beforeReply: func() {
+			if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	result, err := store.ProtectJournalPrefix(ctx, history, session.ID, "history", protectionOptions)
+	if !errors.Is(err, ErrJournalBatchChanged) || result.VerifiedThrough != 0 || history.protected == 0 {
+		t.Fatalf("expected stale proof to be fenced: %+v, %v", result, err)
+	}
+	history.beforeReply = nil
+	history.wantBinding.Executor = current.Executor.Target
+	through := history.protected
+	result, err = store.ProtectJournalPrefix(ctx, history, session.ID, "history", protectionOptions)
+	if err != nil || result.After != 0 || result.VerifiedThrough != through || result.StoreID != history.storeID {
+		t.Fatalf("expected re-verification of the original page: %+v, %v", result, err)
 	}
 }
 

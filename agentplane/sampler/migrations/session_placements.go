@@ -83,9 +83,9 @@ func placementUIDs(limit int) background.Batch[string] {
 	}
 }
 
-// migratePlacement returns nil for an already current configuration. Errors go
-// into the migration status, so never include authored data or decoder errors.
-func migratePlacement(id string, stored []byte) ([]byte, error) {
+// checkedConfiguration verifies the complete retained admission before either
+// backfill edits it. Errors reach migration status, so omit authored values.
+func checkedConfiguration(id string, stored []byte) (*sessionconfig.Configuration, error) {
 	var c sessionconfig.Configuration
 	if err := proto.Unmarshal(stored, &c); err != nil || id == "" || c.SessionId != id {
 		return nil, errors.New("invalid sampler configuration or Session key")
@@ -128,11 +128,17 @@ func migratePlacement(id string, stored []byte) ([]byte, error) {
 	if err != nil || !bytes.Equal(original, stored) {
 		return nil, errors.New("sampler configuration does not round-trip exactly")
 	}
-	if central.ExecutorEnvironmentUid != "" {
-		return nil, nil
+	return &c, nil
+}
+
+// migratePlacement returns nil for an already current configuration.
+func migratePlacement(id string, stored []byte) ([]byte, error) {
+	c, err := checkedConfiguration(id, stored)
+	if err != nil || c.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != "" {
+		return nil, err
 	}
-	if !sessionplacement.SetTargetUID(p, uid) {
+	if !sessionplacement.SetTargetUID(c.Spec.Placement, c.Executor.Target.Uid) {
 		return nil, errors.New("cannot normalize central placement")
 	}
-	return encoder.Marshal(&c)
+	return proto.MarshalOptions{Deterministic: true}.Marshal(c)
 }
