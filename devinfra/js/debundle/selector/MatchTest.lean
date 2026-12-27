@@ -41,6 +41,12 @@ def main : IO Unit := do
     "regex predicate accepted a different string"
   check ((matchTree (.stringRegex regex) (.literal (.number "42")) .alpha {}).toOption == some none)
     "regex predicate accepted a non-string literal"
+  -- Nullable nested repetitions can exhaust a search even on an empty
+  -- literal. Do not quietly discard that candidate as a non-match.
+  let costly ← IO.ofExcept (Debundle.SelectorRegex.compile "((a?){1024}){1024}")
+  match matchTree (.stringRegex costly) (.literal (.string "")) .alpha {} with
+  | .error "regex match exceeded the matcher work budget" => pure ()
+  | _ => throw (IO.userError "selector did not propagate regex exhaustion")
   let actual := Subject.identifier .reference "actual" (anchorEligible := true)
   let reference := Subject.node .expression "call" [] #[actual]
   let .ok (some referenced) := matchTree (.containsBinding .expression "Anchor" "actual") reference
