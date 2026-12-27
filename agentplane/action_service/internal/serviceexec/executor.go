@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/client/actionresult"
-
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
@@ -122,11 +120,7 @@ func Attempt[Backend any](
 	case err != nil:
 		return store.ExecutionOutcome{}, err
 	default:
-		outcome, err := worker.Succeeded(result, nil)
-		if typed, ok := result.(*actionresult.RPCResult); ok && err == nil {
-			outcome.RPCResult = typed
-		}
-		return outcome, err
+		return worker.Succeeded(result, nil)
 	}
 }
 

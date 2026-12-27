@@ -197,16 +197,23 @@ authorize a live connection. Recheck deleted targets separately from live ones.
 ## Actions (actions)
 
 [Action results](task_dag.md#action-result-storage) retain the JSON returned at completion.
+On 2026-12-27 at 23:13 UTC the staging primary had applied Goose 35 and 36. Both Actions
+replicas ran `4b6228e`. The backfill record and the `result_field` and `result_proto`
+columns were gone; 57,517 executions had a JSON result.
+
 To upgrade a populated database through the binary result retirement:
 
 1. Deploy the [JSON writer](https://github.com/agentydragon/ducktape/pull/28520) everywhere.
-2. Run Actions at Goose 31 until System shows `action_result_json` finished. Before the next
+2. Run the [Goose 31 backfill](https://github.com/agentydragon/ducktape/pull/28522)
+   until System shows `action_result_json` finished. Before the next
    release, check for late writes with `SELECT count(*) FROM action_execution WHERE result_proto IS NOT NULL`.
    If any remain, stop and schedule a repair pass.
-3. Deploy through Goose 34. This release requires completion, rejects new binary results,
+3. Deploy the [Goose 34 reader](https://github.com/agentydragon/ducktape/pull/28531).
+   This release requires completion, rejects new binary results,
    validates existing rows and stops reading the binary columns.
-4. Wait until every replica and rollback candidate uses the JSON-only reader. Goose 35
-   retires the job and Goose 36 removes both obsolete columns.
+4. Wait until every replica and rollback candidate uses the JSON-only reader. Then deploy
+   [Goose 35 and 36](https://github.com/agentydragon/ducktape/pull/28543) to retire the
+   job and remove both obsolete columns. Keep the Goose 34 reader as the oldest rollback target.
 
 ## Other retained data
 

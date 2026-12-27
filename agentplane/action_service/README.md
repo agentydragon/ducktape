@@ -588,9 +588,10 @@ CNPG cluster `postgres` (`cluster/k8s/agentplane-staging/agentplane-staging.k8s.
 separate from the integration app's database. Schema versions, adoption and rollback:
 [SPEC.md § Durable storage](SPEC.md#durable-storage).
 
-Goose 30 retires the Threads result backfill. Threads executions use binary replies;
-other groups can still have JSON results. See the [upgrade instructions](../postgres/background/README.md#squashes)
-for databases that predate the cutover.
+Actions stores the public JSON result at completion for every group, including Threads.
+Retries and history reads return that document even if the backend RPC schema changes.
+For populated databases older than Goose 36, follow the
+[staged upgrade](../plans/migration_census.md#actions-actions).
 
 ### Service certificate admission
 

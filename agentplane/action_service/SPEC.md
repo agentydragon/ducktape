@@ -45,14 +45,17 @@ The service owns the `actions` database. Action identity and lookup fields use S
 immutable event actors and decision policy evidence use the canonical `Principal` and
 `PolicyEvidence` protobuf messages as binary snapshots. Arguments, execution profiles, results and
 errors use PostgreSQL `json` to preserve opaque values, including escaped NUL and lone surrogates.
+Service executors serialize RPC replies with protobuf field names and include any public
+response wrapper. Store that JSON once. Replay never decodes it against the current RPC schema.
 
 The service applies Goose migrations before opening listeners or starting workers. Replicas use
 the environment's rolling deployment profile, and a startup probe waits for migration and service
 initialization before normal health checks begin. Goose serializes concurrent starts with its
 PostgreSQL session lock. Schema changes must remain compatible with old and new replicas during a
-roll. The version 23 baseline creates the schema on an empty database. Staging already records
-version 23, so Goose leaves its receipts and history untouched. Complete older installations
-with the previous image before upgrading.
+roll. Empty databases start at the version 23 baseline and run the remaining migrations.
+Populated databases must complete the [result migration](../plans/migration_census.md#actions-actions)
+before the cleanup release. After Goose 36, roll back only to a JSON-only reader (Goose 34
+or later). Older readers query columns that no longer exist.
 
 Nullable delegated actor snapshots and typed Session or Connection/grant UUID columns record
 attribution. Absence denotes a direct call or an admitting writer that predates attribution
