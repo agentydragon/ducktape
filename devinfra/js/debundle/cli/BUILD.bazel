@@ -393,6 +393,12 @@ cli_test(
 )
 
 cli_test(
+    name = "corpus_saved_closure_test",
+    src = "tests/corpus/corpus_saved_closure_test.mjs",
+    fixtures = ["saved_closure"],
+)
+
+cli_test(
     name = "static_import_meta_resolve_test",
     src = "tests/corpus/corpus_static_import_meta_resolve_test.mjs",
     fixtures = ["static_import_meta_resolve*"],
