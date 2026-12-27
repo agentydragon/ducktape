@@ -75,6 +75,11 @@ func (s Set) Runner(db *sql.DB, options Options) (*Runner, error) {
 
 // Run drives migrations until ctx ends. It logs failures and retries them after Poll.
 func (r *Runner) Run(ctx context.Context) {
+	// The registry is fixed for this binary. Other replicas may know jobs we cannot drive.
+	if len(r.set.Migrations) == 0 {
+		<-ctx.Done()
+		return
+	}
 	for {
 		progressed, err := r.runNext(ctx)
 		if ctx.Err() != nil {

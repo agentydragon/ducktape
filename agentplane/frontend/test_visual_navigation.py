@@ -460,6 +460,7 @@ async def test_system_status_page(view: VisualPage, app: AgentplaneFixture, view
     sampler = page.get_by_role("region", name="Sampler")
     await expect(sampler).to_contain_text("1.5 KiB on disk")
     await expect(sampler.get_by_role("table", name="Sampler background migrations")).to_contain_text("running_rewrite")
+    await expect(sampler.get_by_text("Selected batch finished")).to_be_visible()
     history = page.get_by_role("region", name="History Service")
     await expect(history.get_by_role("table", name="History background migrations")).to_contain_text("running_backfill")
     await expect(history.get_by_text("Last seen 10 s ago")).to_be_visible()

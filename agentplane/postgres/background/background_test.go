@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -425,6 +427,30 @@ func TestRepeatedCursorRollsBackAndRecordsError(t *testing.T) {
 	}
 }
 
+func TestEmptyRunnerWaitsForCancellationWithoutDatabase(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner, err := testSet().Runner(nil, testOptions)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runner.Run(ctx)
+		}()
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("empty runner exited before shutdown")
+		default:
+		}
+		cancel()
+		<-done
+	})
+}
+
 func TestRetire(t *testing.T) {
 	admin, _ := clone(t)
 	retire := func() error {
@@ -440,12 +466,12 @@ func TestRetire(t *testing.T) {
 		t.Fatal("accepted retained data without completion records")
 	}
 	testpostgres.Exec(t, admin, "INSERT INTO "+testTable+" (name, finished_at) VALUES ('first',now()),('other',now())")
-	if err := retire(); err == nil {
-		t.Fatal("accepted a missing migration")
+	if err := retire(); err == nil || !strings.Contains(err.Error(), "missing completion records: [second]") {
+		t.Fatalf("want only second missing, got %v", err)
 	}
 	testpostgres.Exec(t, admin, "INSERT INTO "+testTable+" (name) VALUES ('second')")
-	if err := retire(); err == nil {
-		t.Fatal("accepted an unfinished migration")
+	if err := retire(); err == nil || !strings.Contains(err.Error(), "unfinished migrations: [second]") {
+		t.Fatalf("want only second unfinished, got %v", err)
 	}
 	testpostgres.Exec(t, admin, "UPDATE "+testTable+" SET finished_at=now() WHERE name='second'")
 	if err := retire(); err != nil {
