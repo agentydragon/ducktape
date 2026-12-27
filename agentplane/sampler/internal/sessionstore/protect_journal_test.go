@@ -70,15 +70,16 @@ var protectionOptions = JournalProtectionOptions{
 
 func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	historical, current := samplerAdmissions(t)
+	migrated := proto.CloneOf(historical)
+	migrated.Spec.Placement = current.Spec.Placement
 	for _, tc := range []struct {
-		name                   string
-		admission              *sessionconfig.Configuration
-		placement, executorUID bool
+		name      string
+		admission *sessionconfig.Configuration
+		migrate   bool
 	}{
-		{"namespace_owner", historical, false, false},
-		{"migrated_namespace_owner", historical, true, false},
-		{"migrated_executor", historical, true, true},
-		{"uid_only", current, true, true},
+		{"namespace_owner", historical, false},
+		{"migrated_executor", migrated, true},
+		{"uid_only", current, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -141,21 +142,16 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 				return state.pinnedBinding
 			}
 			before := protect()
-			if tc.placement {
+			if tc.migrate {
 				options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
-				if err := migrations.Background.RequireFinished("session_placement_uids", options)(ctx, store.DB()); err != nil {
+				if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
 					t.Fatal(err)
 				}
-				if tc.executorUID {
-					if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
-						t.Fatal(err)
-					}
-					executor = current.Executor
-					want.Executor = executor.Target
-					before, err = proto.MarshalOptions{Deterministic: true}.Marshal(want)
-					if err != nil {
-						t.Fatal(err)
-					}
+				executor = current.Executor
+				want.Executor = executor.Target
+				before, err = proto.MarshalOptions{Deterministic: true}.Marshal(want)
+				if err != nil {
+					t.Fatal(err)
 				}
 			}
 
@@ -164,7 +160,7 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 			if err != nil || reopened.ConversationID != session.ConversationID || reopened.SourceID != session.SourceID {
 				t.Fatalf("UID-only retry did not reopen the original conversation and source: %v", err)
 			}
-			if tc.placement {
+			if tc.migrate {
 				want := proto.CloneOf(tc.admission)
 				want.Spec.Placement = current.Spec.Placement
 				want.Executor = executor
@@ -205,14 +201,12 @@ func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
 	ctx := t.Context()
 	store := newTestStore(t)
 	original, current := samplerAdmissions(t)
+	original.Spec.Placement = current.Spec.Placement
 	session, err := openStoreSession(t, store, original, "fixture-account", protocol.APIStyleResponses)
 	if err != nil {
 		t.Fatal(err)
 	}
 	options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
-	if err := migrations.Background.RequireFinished("session_placement_uids", options)(ctx, store.DB()); err != nil {
-		t.Fatal(err)
-	}
 	snapshot, err := store.ExportSnapshot(ctx, session.ID)
 	if err != nil {
 		t.Fatal(err)

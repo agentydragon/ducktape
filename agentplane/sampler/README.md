@@ -75,19 +75,8 @@ Once serving, every replica runs the database's [background migrations](../postg
 (`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
 reports them and the Goose schema version to the App only.
 
-Goose 77 enqueues `session_placement_uids`. Before upgrading, confirm all serving and rollback
-images read both placement formats and write UID-only placements on admission (#28425).
-A nested writer can insert behind the scan cursor. The job visits stopped and active Sessions
-and changes only `configuration.spec.placement` when the nested name and UID match the retained
-executor. The executor, incarnation and History protection binding stay intact. Busy rows get
-another pass. An invalid binding, unknown field or configuration that cannot round-trip exactly
-rolls back the batch and records `last_error` without advancing the cursor.
-
-After completion, repeat the [retained-data census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).
-Investigate any remaining nested rows before retiring a reader. A rollback to a nested writer
-requires a new pass after it drains. This pass alone leaves legacy executor addresses intact.
-
-Goose 78 enqueues `session_executor_uids`. The runner finishes the placement pass first.
+Goose 78 retires the completed placement and response summary jobs. Goose 79
+enqueues `session_executor_uids` and requires UID placements.
 **Before starting this release**, drain writers of named executors and their open execution
 streams. Runtime compares the full scope of a live connection when resuming it.
 Verify UID-only executor support (#28425 or

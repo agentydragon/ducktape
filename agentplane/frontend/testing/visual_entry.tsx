@@ -555,6 +555,21 @@ registerRoutes(
           ),
     "history"
   ),
+  ...(["actions", "dispatcher"] as const).map((backend) =>
+    rpcRoute(
+      MigrationService.method.watchMigrations,
+      (_input, signal) => {
+        const version = backend === "actions" ? 30n : 65n;
+        return liveRpcWatch(
+          MigrationService.method.watchMigrations,
+          [{ schemaVersion: version, knownSchemaVersion: version }],
+          () => [],
+          signal
+        );
+      },
+      backend
+    )
+  ),
   // Sampler answers: its watch stays live with one running migration.
   rpcRoute(
     MigrationService.method.watchMigrations,

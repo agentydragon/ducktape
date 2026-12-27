@@ -24,6 +24,27 @@ open Lean (Json)
 
 namespace Debundle.Cli
 
+/-- A CLI refusal position; the checker itself never assigns operation IDs. -/
+inductive RefusalPosition where
+  | layout
+  | rename (preceding position : Nat)
+  deriving Inhabited, Repr, DecidableEq
+
+structure IndexedRefusal where
+  position : RefusalPosition
+  refusal : Refusal
+
+/-- Convert a stage position to the stable operation ID used in diagnostics. -/
+def IndexedRefusal.operationId (r : IndexedRefusal) : Nat :=
+  match r.position with
+  | .layout => 1
+  | .rename preceding position => preceding + position
+
+/-- Preserve the command-line refusal text while keeping operation IDs out of
+the checker result itself. -/
+instance : ToString IndexedRefusal := ⟨fun r =>
+  s!"operation {r.operationId}: {r.refusal.reason}"⟩
+
 /-- Record a refused layout check in `refusal` before failing. -/
 def ofCheck (refusal : IndexedRefusal → IO Unit) (finding : String → Json → IO Unit := fun _ _ => pure ()) :
     Except IndexedRefusal α → IO α
@@ -151,6 +172,7 @@ private def sourceBlocker {ps p d w} (run : ReferenceRun ps p d w referenceFuel)
   | .threw .. => "source_throw"
   | .stopped stop .. | .drain stop =>
     match stop with
+    | .unknown (.resource _) => "resource_limit"
     | .unknown (.model _) => "missing_semantics"
     | .unknown (.world _) | .unknown (.unansweredHostRef _) | .unknown (.unansweredTypeof _) => "reference_world"
     | .fuel => "machine_fuel"

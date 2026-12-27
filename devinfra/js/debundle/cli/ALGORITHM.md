@@ -60,6 +60,25 @@ Both `b, a, start(a), c` and the original order reach `start(a)` with the same t
 though nobody knows what `start` does. Moving `c` ahead of `start(a)` is refused. If `start` throws, `c` is set in one
 program and not in the other.
 
+### Lexical cells
+
+[Lowering](../corejs/Lowering/Locals.lean) uses the original source unit and a canonical
+binder number for each nested binding. A parameter initializer that reads an outer variable
+therefore reaches that cell even when the function body declares a variable of the same name.
+The two halves of a derived constructor share these keys. Opaque calls still receive captured
+cells in the resolver's order. On readback, the staged syntax check compares the partition of
+identifier sites into binders; the independent CoreJS decode reconstructs the keys using the
+original unit ordinals.
+
+### Following a machine step
+
+The [interpreter](../checker/Footprint/Interpreter.lean) uses the [machine](../corejs/Machine/Basic.lean)
+equations for entering a control, resuming a frame and unwinding a throw. For a step that only moves
+control, Lean proves at build time that the result is independent of the state and world. The checker
+runs that equation once and records no reads or edits. For example, entering a `finally` during unwind
+just saves the pending throw. Catching it in a named binding instead needs a rule for allocating the
+binding. If a step needs an operation the checker cannot follow, the statement gets no summary.
+
 ### Loops
 
 The checker follows the loop's test, body and update in execution order. It copies the initializer's `let`
@@ -80,9 +99,10 @@ skips both expressions.
 Synchronous top-level `for-of` uses the iterator protocol. A lexical head shadows outer bindings
 while evaluating the iterable and has fresh cells for each value. A `var` head shares the module
 binding. Identifier and member assignment targets are evaluated after each iterator step.
-An early exit closes an unfinished iterator. The footprint checker follows the live native array
-cursor, including binding defaults, rest, calls in the body and writes before a throw. It checks
-the iterator's return method on early exit. `for await` remains unsupported.
+An early exit closes an unfinished iterator. The footprint checker follows live arrays, primitive
+strings (one code point per step) and local iterator objects. It caches `next` on acquisition,
+reads `done` before `value`, and looks up `return` on early exit. Cleanup writes survive even if
+the body threw. In that case the original throw wins over a cleanup throw. `for await` remains unsupported.
 
 Flat assignment patterns in either loop can write existing module identifiers. Array targets
 use iterator assignment, including elisions. Nonempty object patterns read static fields in
@@ -140,7 +160,7 @@ A setter call it cannot follow still prevents a summary.
 Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
 enumerability again before reading each key: a previous getter can have changed it. Array patterns and
 spread follow the native iterator, checking its method and cached `next`, reading the live length and elements,
-and checking `return` on early close. Custom iterators, proxies and calls the checker cannot follow still stop it.
+and checking `return` on early close. Host iterators, proxies and calls the checker cannot follow still stop it.
 
 ### Classes
 
@@ -150,7 +170,7 @@ run at class definition time. All these operations contribute their reads and wr
 statement, including writes to captured bindings.
 
 Array bindings, array destructuring assignments and spreads share the machine's iterator operations. The checker
-follows native array iteration when it can verify the methods and data reads. In `[box[key()]] = items`, it
+follows native array and string iteration when it can verify the methods and data reads. In `[box[key()]] = items`, it
 evaluates the target before advancing the iterator. A throw from the target or the write closes a live iterator;
 a throw from the step itself does not. The assignment returns `items`.
 
@@ -193,7 +213,12 @@ selector position and its ordinal among the module's claims. Only named targets 
 After checking the resolved layout, the CLI enforces the optional
 [import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
 
-Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
+The [rename check](../checker/Graph/Rename.lean) tests the proposed name in the lexical environment of
+each module reference, including writes, references in parameter defaults and references to a class
+declaration's inner name. A sibling scope cannot capture a reference. For a hoisted `var`, an
+intervening lexical declaration can also make the new declaration invalid.
+
+Before publication, the check rejects a module `var` whose declaration
 writes a catch parameter. In `catch (x) { var x = 5; }`, the declaration belongs to the module but
 `ResolveBinding` finds the catch parameter for the write. Renaming only the declaration redirects that write.
 This also applies to destructuring and `for-in`/`for-of` heads. A bare `var x;` performs no write.
@@ -214,6 +239,12 @@ A refusal means that the checker cannot prove the orders equal. They may still b
 The verdict puts this in `refusal.scheduleFailure`: `why`, `binding`, the two `swapped` statements, and for `original` and
 `candidate` the statement reached and its `obstacle`. `onlyOriginal` and `onlyCandidate` list the statements that one
 order has already run. `units` maps every ID to its source, and `candidateOrder` is the whole order that was checked.
+
+When the diagnostic run of a statement reaches a local [evaluation budget](STARTUP.md#evaluation-budgets),
+the corresponding stop also has `resource`. The stop's `unit` identifies the source site in `units`.
+This explains the obstacle; it does not change the comparison's `why`. In particular, `work`
+is reserved for the checker's own bound. The [reference run](STARTUP.md#reference-run) uses the same
+resource details when a local limit prevents a startup certificate.
 
 What to do about one:
 

@@ -276,6 +276,25 @@ test("an unanswered lookup in a chained reaction prevents publication even with 
   assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "property", receiver: "%Math%", key: "imul" });
 });
 
+test("a local limit during the job drain has no executing source unit", () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      Promise.resolve(marker).then(n => new Uint32Array(1048576 + n)).catch(() => 0);`,
+  };
+  const { root, verdict } = runSplit(files, binding("marker"), standardBuiltins, 1);
+  assert.equal(existsSync(path.join(root, "out")), false);
+  assert.equal(verdict.startupBlocker, "resource_limit");
+  assert.equal(verdict.reference.cause, "resource_limit");
+  assert.equal(verdict.reference.phase, "jobs");
+  assert.equal(verdict.reference.module, undefined);
+  assert.equal(verdict.reference.range, undefined);
+  assert.deepEqual(verdict.reference.resource, {
+    operation: "typed_array_allocate",
+    limit: 4194304,
+    requested: 4194308,
+  });
+});
+
 test("thenable job stops on an unsupported opaque resolution", () => {
   const files = {
     "entry.mjs": `const marker = 1;

@@ -104,12 +104,12 @@ compare(
   true
 );
 
-for (const [result, reason] of [
-  ["{ length: { valueOf() { return 0; } } }", "unsupported Proxy ownKeys length conversion"],
-  ["{ length: 1025 }", "Proxy ownKeys result exceeds the modeled key limit"],
-]) {
-  const program = `Reflect.ownKeys(new Proxy({}, { ownKeys() { return ${result}; } }));`;
-  const model = run(program);
+function refusedKeys(length) {
+  const model = run(`Reflect.ownKeys(new Proxy({}, { ownKeys() { return { length: ${length} }; } }));`);
   assert.equal(model.end, "unknown");
-  assert.equal(model.detail, reason);
+  return model;
 }
+const conversion = refusedKeys("{ valueOf() { return 0; } }");
+assert.equal(conversion.detail, "unsupported Proxy ownKeys length conversion");
+assert.equal(conversion.resource, undefined);
+assert.deepEqual(refusedKeys("1025").resource, { operation: "proxy_own_keys", limit: 1024, requested: 1025 });

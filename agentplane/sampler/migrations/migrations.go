@@ -5,9 +5,16 @@ import (
 	"database/sql"
 	"embed"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/pressly/goose/v3"
 )
+
+// Background tracks resumable migrations for this database.
+var Background = background.Set{
+	Table:      "central_sampler_background_migration",
+	Migrations: []background.Migration{background.New(executorUIDsName, executorUIDs(16))},
+}
 
 //go:embed *.sql
 var migrationFiles embed.FS
@@ -15,11 +22,11 @@ var migrationFiles embed.FS
 var schema = migrate.Schema{
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(73, &goose.GoFunc{RunTx: Background.CreateTable}, nil),
-		goose.NewGoMigration(74, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_events")}, nil),
-		goose.NewGoMigration(75, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_blocks")}, nil),
-		goose.NewGoMigration(76, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_intents")}, nil),
-		goose.NewGoMigration(77, &goose.GoFunc{RunTx: Background.Enqueue(placementUIDsName)}, nil),
-		goose.NewGoMigration(78, &goose.GoFunc{RunTx: Background.Enqueue(executorUIDsName)}, nil),
+		goose.NewGoMigration(78, &goose.GoFunc{RunTx: Background.Retire(
+			[]string{"sampler_session", "sampler_intent", "sampler_event", "sampler_event_block"},
+			"response_summary_events", "response_summary_blocks", "response_summary_intents", "session_placement_uids",
+		)}, nil),
+		goose.NewGoMigration(79, &goose.GoFunc{RunTx: Background.Enqueue(executorUIDsName)}, nil),
 	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }

@@ -424,3 +424,35 @@ func TestRepeatedCursorRollsBackAndRecordsError(t *testing.T) {
 		t.Fatal("missing cursor error")
 	}
 }
+
+func TestRetire(t *testing.T) {
+	admin, _ := clone(t)
+	retire := func() error {
+		return postgres.Transaction(t.Context(), admin, sql.TxOptions{}, func(tx *sql.Tx) error {
+			return testSet().Retire([]string{"test_item"}, "first", "second")(t.Context(), tx)
+		})
+	}
+	if err := retire(); err != nil {
+		t.Fatalf("empty bootstrap: %v", err)
+	}
+	insertItems(t, admin, 1)
+	if err := retire(); err == nil {
+		t.Fatal("accepted retained data without completion records")
+	}
+	testpostgres.Exec(t, admin, "INSERT INTO "+testTable+" (name, finished_at) VALUES ('first',now()),('other',now())")
+	if err := retire(); err == nil {
+		t.Fatal("accepted a missing migration")
+	}
+	testpostgres.Exec(t, admin, "INSERT INTO "+testTable+" (name) VALUES ('second')")
+	if err := retire(); err == nil {
+		t.Fatal("accepted an unfinished migration")
+	}
+	testpostgres.Exec(t, admin, "UPDATE "+testTable+" SET finished_at=now() WHERE name='second'")
+	if err := retire(); err != nil {
+		t.Fatal(err)
+	}
+	if testpostgres.Count(t, admin, "SELECT count(*) FROM "+testTable+" WHERE name != 'other'") != 0 ||
+		testpostgres.Count(t, admin, "SELECT count(*) FROM "+testTable+" WHERE name = 'other'") != 1 {
+		t.Fatal("retirement must remove only the named rows")
+	}
+}

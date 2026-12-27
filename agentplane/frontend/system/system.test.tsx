@@ -41,7 +41,20 @@ beforeEach(() => {
   const stats = rpcWatchRoute(AppService.method.watchJournalStats, (w) => w.send(journal));
   const history = rpcWatchRoute(MigrationService.method.watchMigrations, undefined, "history");
   const sampler = rpcWatchRoute(MigrationService.method.watchMigrations, undefined, "sampler");
-  vi.stubGlobal("fetch", rpcFetch([history.route, sampler.route, checks.route, stats.route]));
+  const actions = rpcWatchRoute(
+    MigrationService.method.watchMigrations,
+    (w) => w.send({ schemaVersion: 30n, knownSchemaVersion: 30n }),
+    "actions"
+  );
+  const dispatcher = rpcWatchRoute(
+    MigrationService.method.watchMigrations,
+    (w) => w.send({ schemaVersion: 65n, knownSchemaVersion: 65n }),
+    "dispatcher"
+  );
+  vi.stubGlobal(
+    "fetch",
+    rpcFetch([actions.route, dispatcher.route, history.route, sampler.route, checks.route, stats.route])
+  );
   migrationWatches = history.served;
   samplerMigrationWatches = sampler.served;
 });
@@ -168,6 +181,12 @@ function migrationsOf(container: HTMLElement, service = HISTORY.name): HTMLEleme
   if (!(heading?.parentElement instanceof HTMLElement)) throw new Error("no Migrations section");
   return heading.parentElement;
 }
+
+it("shows independent migration watches for services without journals", async () => {
+  const view = await render();
+  expect(migrationsOf(view, "Action Service").textContent).toContain("30");
+  expect(migrationsOf(view, "Session Dispatcher").textContent).toContain("65");
+});
 
 it("shows History's schema version, why batches wait, and each migration's state", async () => {
   answer([HISTORY]);

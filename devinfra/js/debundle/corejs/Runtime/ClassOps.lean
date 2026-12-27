@@ -96,7 +96,7 @@ captured receiver cell in its dead zone, so a superclass cannot read it via an
 arrow before returning. The synthetic declaration is never executed. -/
 def derivedScope (before : List Stmt) (args : SuperCall) (body : Func) (captured : Bool) : Func :=
   -- super arguments share the constructor activation with both statement lists.
-  let implicitUses := [newTargetName, "arguments"].filter (freeSuperArgs args).contains
+  let implicitUses := (freeSuperArgs args).filter fun x => x == newTargetName || isArgumentsCell x
   let statements := before ++ body.body ++ implicitUses.map (fun name => .expr (.var name))
   let statements :=
     if captured then .decl .let_ derivedReceiverName .undef :: statements else statements
@@ -114,7 +114,7 @@ def derivedScope (before : List Stmt) (args : SuperCall) (body : Func) (captured
   (if fields.isEmpty then pure ()
       else modifyObj c fun o => { o with code := some (derivedCtorCode ctorEnv ctor fields).1 }) >>=
       fun _ => do
-      initSelf env self name.spelling (.obj c)
+      initSelf env self name.cell (.obj c)
       initStatic
       pure (.obj c)
 
@@ -288,7 +288,7 @@ def baseClassFinish (eval : Env → Expr → M W Val) (env : Env) (name : Displa
   let perInstance :=
     fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
   modifyObj c fun o => { o with code := some (.closure ctor closed perInstance) }
-  initSelf env self name.spelling (.obj c)
+  initSelf env self name.cell (.obj c)
   evalStaticInitializers
       (eval
         { env with

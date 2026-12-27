@@ -90,13 +90,6 @@ def Refusal.primaryCause (refusal : Refusal) : PrimaryCause :=
 
 def Refusal.ofReason (reason : String) : Refusal := { reason }
 
-/-- A refused operation and its number (from 1) in the log. -/
-structure IndexedRefusal where
-  operation : Nat
-  refusal : Refusal
-
-instance : ToString IndexedRefusal := ⟨fun r => s!"operation {r.operation}: {r.refusal.reason}"⟩
-
 end Debundle.Checker
 
 end

@@ -75,6 +75,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/servicecmd"
@@ -813,6 +815,12 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		grpcOptions = append(grpcOptions, grpc.Creds(transport))
 	}
 	grpcServer := grpc.NewServer(grpcOptions...)
+	schemaVersions, err := migrations.Provider(migrationDB)
+	if err != nil {
+		return fmt.Errorf("configure migration status: %w", err)
+	}
+	migrationspb.RegisterMigrationServiceServer(grpcServer, migrationstatus.New(migrationDB, schemaVersions,
+		migrations.Background, c.settings.GetBackgroundMigrations(), ctx.Done()))
 	healthpb.RegisterHealthServer(grpcServer, health)
 	actionAPI := rpc.NewService(requests, hub, c.actionGroups, admission, policy, rpc.Submissions{
 		Executors: actions, Provider: policies.NewProvider(visibility),

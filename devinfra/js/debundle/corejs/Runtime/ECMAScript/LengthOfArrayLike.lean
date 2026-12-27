@@ -37,6 +37,7 @@ def converted (done : Nat → Next α) : WVal → Next α
     match toLength p with
     | .ok length => done length
     | .error (.error kind message) => (.throw (.error kind message), none)
+    | .error (.resource bound) => (.resource bound, none)
     | .error (.unknown reason) => (.unknown reason, none)
   | .wellKnownSymbol _ => (.throw (.error .type "cannot convert a symbol to a number"), none)
   | _ => (.unknown "unsupported array-like length conversion", none)

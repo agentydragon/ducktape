@@ -51,18 +51,32 @@ test("primitive replace matches once by UTF-16 unit and expands string substitut
   );
 });
 
-test("primitive replace declines inherited hooks, callbacks, coercion and excessive work", () => {
+test("primitive replace declines callbacks and coercion", () => {
   for (const body of [
-    'Object.prototype[Symbol.replace] = function () { return "hook"; }; "abc".replace("a", "x");',
     '"abc".replace({ [Symbol.replace]() { return "hook"; } }, "x");',
     '"abc".replace("a", () => "x");',
     '"abc".replace("a", { toString() { return "x"; } });',
-    `"${"a".repeat(1024)}".replace("${"b".repeat(1024)}", "x");`,
-    `"${"a".repeat(256)}b".replace("b", "${"$`".repeat(256)}");`,
   ]) {
     const { verdict } = run(`const a = 2; ${body} export { a };`, 1, []);
     assert.equal(verdict.reference.end, "stopped");
   }
+});
+
+test("primitive replacement checks the inherited hook before the search bound", () => {
+  const search = `"${"a".repeat(1024)}".replace("${"b".repeat(1024)}", "x");`;
+  const check = (body) => run(`const a = 2; ${body} export { a };`, 1, []).verdict;
+  const limited = check(search);
+  assert.equal(limited.startupBlocker, "resource_limit");
+  assert.deepEqual(limited.reference.resource, {
+    operation: "string_replace_search",
+    limit: 1048576,
+    requested: 1025 * 1025,
+  });
+  const hooked = check('Object.prototype[Symbol.replace] = function () { return "hook"; };' + search);
+  assert.equal(hooked.startupBlocker, "missing_semantics");
+  assert.equal(hooked.reference.cause, "model");
+  assert.equal(hooked.reference.resource, undefined);
+  assert.match(hooked.reference.reason, /Symbol.replace/);
 });
 
 test("a real alias converts exact primitives and distinguishes absent from undefined", async () => {

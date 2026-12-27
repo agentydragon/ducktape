@@ -39,16 +39,12 @@ Reduce the first difference to a public regression and block the affected path u
 2. **Make selector failures actionable.** Extend the bounded
    [first mismatch hint](SPEC.md#outcomes) to windows with multiple top-level
    statement gaps. Keep the interactive budget.
-3. **Identify exhausted resources.** Carry the source site, operation and
-   limit through the [verdict](cli/STARTUP.md).
-   Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).
-   Distinguish exhaustion, unsupported semantics and a real throw.
-4. **Measure scaling on changed orders.** Vary shared prefix length, crossings
+3. **Measure scaling on changed orders.** Vary shared prefix length, crossings
    and live objects independently. Include a late refusal. Measure time and
    peak memory on [complete entries](debug/operations_perf/README.md#compare-two-builds).
    Optimize the dominant stage with identical verdicts and output.
    [CLI experiments to try](plans/performance.md) · [Profiling](debug/operations_perf/README.md)
-5. **Check later loads in the deployed app.** Pick a public
+4. **Check later loads in the deployed app.** Pick a public
    app that loads a chunk on demand (the [Kanban client](integration/kanban/README.md)
    does not). Trigger one such load. Compare the resolved URL, loaded module and
    visible result on both deployments.
@@ -90,15 +86,6 @@ scope), held to the interactive budget in <docs/selector_resolution.md>
    premises with domain reductions before attributing a smaller conflict.
    Assumption-core localization remains rejected for its measured cost
    (<docs/selector_resolution.md> § Rejected: finding the smallest conflicting set).
-
-## Implementation limits that can block a certificate
-
-These bounds come from the implementation, not ECMAScript. Reaching a model bound gives no evidence about how the JavaScript would finish. Keep that outcome distinct from a JavaScript exception or a successful comparison.
-
-- [String replacement](corejs/Runtime/ECMAScript/String/Replace.lean): report expansion work separately from a missing `Symbol.replace` assumption. Preserve the operation and source site through the CLI.
-- [Proxy property access](corejs/Runtime/Property/Basic.lean): `proxyGetDispatchLimit` and `proxySetDispatchLimit` each allow 32 Proxy dispatches. A longer chain can be valid. Replace the fixed depth with an explicit evaluation budget and test exhaustion separately from exceptions thrown by a trap.
-- [Typed array allocation](corejs/Runtime/ECMAScript/TypedArrays/Operations.lean) now checks `maxBufferBytes`. Keep [allocation and copy](model/TypedArraysTest.lean) distinct from invalid lengths when surfacing the budget through the verdict. [Apply](corejs/Runtime/ECMAScript/Function/Apply.lean) already meters visited indices; keep the [early getter and fuel controls](cli/tests/reporting/resource_limits_test.mjs).
-- [Comparing orders](checker/Compare/Certify.lean): a refusal with `why: "work"` means the checker's own bound ran out, not that the orders differ.
 
 ## Other work
 

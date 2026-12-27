@@ -103,6 +103,38 @@ func (s Set) CreateTable(ctx context.Context, tx *sql.Tx) error {
 	return err
 }
 
+// Retire is a transactional Goose step for a squash that removes the corresponding
+// enqueue steps and batches. A fresh database has neither progress nor source data.
+// On upgrade, require proof of completion for every name before forgetting any.
+func (s Set) Retire(sources []string, names ...string) func(context.Context, *sql.Tx) error {
+	return func(ctx context.Context, tx *sql.Tx) error {
+		table := pq.QuoteIdentifier(s.Table)
+		var recorded, finished int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*), count(finished_at) FROM "+table+" WHERE name = ANY($1)", pq.Array(names)).Scan(&recorded, &finished); err != nil {
+			return err
+		}
+		if finished == len(names) {
+			_, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE name = ANY($1) AND finished_at IS NOT NULL", pq.Array(names))
+			return err
+		}
+		if recorded == 0 && len(sources) > 0 {
+			empty := true
+			for _, source := range sources {
+				if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT FROM "+pq.QuoteIdentifier(source)+")").Scan(&empty); err != nil {
+					return err
+				}
+				if !empty {
+					break
+				}
+			}
+			if empty {
+				return nil
+			}
+		}
+		return fmt.Errorf("%s: %d of %d migrations finished; run the previous release until %v complete before upgrading", s.Table, finished, len(names), names)
+	}
+}
+
 // Enqueue returns the Goose migration that queues name for the Runner. Enqueue it in the release whose writers
 // already produce the new shape, or later if the batch's correctness needs every older writer gone.
 func (s Set) Enqueue(name string) func(context.Context, *sql.Tx) error {

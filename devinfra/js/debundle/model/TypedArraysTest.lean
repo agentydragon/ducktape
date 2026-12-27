@@ -42,6 +42,7 @@ private def write (memory : TypedArrays.Memory) (receiver key : String) (value :
   | .error _ message => throw s!"typed-array write failed: {message}"
   | .throw _ => throw "typed-array write threw"
   | .unknown reason => throw s!"typed-array write stopped: {reason}"
+  | .resource bound => throw (UnknownReason.resource bound).message
   | .ret _ => throw "typed-array write returned an unexpected value"
 
 private def rangeError (memory : TypedArrays.Memory) (kind : IntegerViewKind) (args : List WVal) : Bool :=
@@ -159,11 +160,11 @@ private def checkAllocationBudget : IO Unit := do
   let some (TypedArrays.Buffer.zeroed 4 writes) := cleared.buffers[0]?
     | throw (IO.userError "lost cleared storage")
   unless writes.isEmpty do throw (IO.userError "a cleared byte still occupies space")
-  let (.unknown _, refused) := TypedArrays.construct memory .uint16 target [.prim (.num 3)]
+  let (.resource ⟨.typedArrayAllocate, 4, some 6⟩, refused) := TypedArrays.construct memory .uint16 target [.prim (.num 3)]
     | throw (IO.userError "over-budget length should stop without a JavaScript exception")
   let (.numericArray _, pending) := TypedArrays.construct refused .uint16 target [.handle 1]
     | throw (IO.userError "expected a numeric snapshot request")
-  let some (.unknown _, final) := TypedArrays.talk (.numbers [1, 2, 3]) pending
+  let some (.resource ⟨.typedArrayCopy, 4, some 6⟩, final) := TypedArrays.talk (.numbers [1, 2, 3]) pending
     | throw (IO.userError "copy bypassed the byte budget")
   unless final.buffers.isEmpty && final.views.isEmpty && final.pendingCopy.isNone do
     throw (IO.userError "refused allocation committed a buffer, view or pending copy")

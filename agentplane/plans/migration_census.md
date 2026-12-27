@@ -162,13 +162,13 @@ fences, journal cursors or seals. On isolated fixtures retry the original create
 handoff, reject a changed UID, and verify a stopped sampler can reopen with its original
 executor and History protection binding. Check retained Action arguments and results,
 Runtime storage, launch files, checkpoints and restartable images separately. Do not
-rewrite receipts, executor bytes or journal pins to clear a count. Before sampler Goose 78,
+rewrite receipts, executor bytes or journal pins to clear a count. Before sampler Goose 79,
 follow the [executor migration checks](../sampler/README.md#running). The sampler census
 does not inspect `sampler_journal_protection.binding` or verify external routing labels.
 
 ### Deleted executor checks
 
-Before sampler Goose 78, compare read-only snapshots by UID. Keep payloads inside the
+Before sampler Goose 79, compare read-only snapshots by UID. Keep payloads inside the
 authorized environment and report aggregate counts. Repeat after draining named writers
 and open streams: a sampler lease alone does not establish whether a stream is open.
 

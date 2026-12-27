@@ -39,7 +39,14 @@ partial def binders (name : String) (node : Node) (found : Std.HashSet Nat × St
     | .identifier id =>
       if id.name == name && id.binding == some .nested then (id.binder.map refs.insert).getD refs else refs
     | _ => refs
-  node.children.foldl (init := (refs, decls)) fun found child => binders name child found
+  -- A nested declaration binds both its outer lexical name and its own
+  -- implicit inner name. Neither is a reference to the enclosing class.
+  let shadows := match node with
+    | .stmt (.declaration (.class_ { id := some id, .. })) | .expr (.class_ { id := some id, .. }) =>
+      id.name == name
+    | _ => false
+  if shadows then (refs, decls) else
+    node.children.foldl (init := (refs, decls)) fun found child => binders name child found
 
 def declaredClass : ModuleItem → Option Class
   | .statement (.declaration (.class_ c)) | .exportNamed { declaration := some (.class_ c), .. }
@@ -54,13 +61,22 @@ structure Binding where
 
 /-- Materialize the binder sets once per unit. Returning an identifier predicate here would let
 Lean defer the class walk until each predicate application. -/
-def ofItem (item : ModuleItem) : Option Binding :=
-  match declaredClass item with
-  | some { id := some self, superClass, body, .. } =>
+def ofClass (c : Class) : Option Binding :=
+  match c with
+  | { id := some self, superClass, body, .. } =>
     let nodes := #[Node.classBody body] ++ superClass.toArray.map Node.ofExpr
     let (refs, decls) := nodes.foldl (init := ({}, {})) fun found node => binders self.name node found
     some ⟨self.name, refs, decls⟩
   | _ => none
+
+def ofItem (item : ModuleItem) : Option Binding :=
+  (declaredClass item).bind ofClass
+
+/-- Inner binding of a declaration, if referenced. A named class expression
+also has its own identifier as a definition of that same binding. -/
+def inner? (c : Class) : Option Nat := do
+  let self ← ofClass c
+  self.refs.toList.find? (!self.decls.contains ·)
 
 /-- Whether `id` refers to that class's inner binding. -/
 def references (binding : Option Binding) (id : Identifier) : Bool :=

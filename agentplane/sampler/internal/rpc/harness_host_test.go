@@ -267,6 +267,27 @@ func hostWatchBatch(t *testing.T, stream *hostWatchStream) []*harnesshostpb.Sess
 	}
 }
 
+func TestHarnessHostWatchSkipsUnchangedWakeups(t *testing.T) {
+	idle := &harnesshostpb.Session{SessionId: "a"}
+	previous := map[string]*harnesshostpb.Session{idle.SessionId: idle}
+	var frames []*harnesshostpb.WatchSessionsResponse
+	send := func(frame *harnesshostpb.WatchSessionsResponse) error {
+		frames = append(frames, frame)
+		return nil
+	}
+	if err := sendSessionChanges(previous, []*harnesshostpb.Session{proto.CloneOf(idle)}, send); err != nil {
+		t.Fatal(err)
+	}
+	busy := proto.CloneOf(idle)
+	busy.ActiveTurnId = "turn"
+	if err := sendSessionChanges(previous, []*harnesshostpb.Session{busy}, send); err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 2 || !proto.Equal(frames[0].GetUpsert(), busy) || frames[1].GetCaughtUp() == nil {
+		t.Fatalf("want just the turn update and its checkpoint, got %v", frames)
+	}
+}
+
 func TestHarnessHostWatchSnapshotChangesAndReconnect(t *testing.T) {
 	h, _ := newHostFixture(t)
 	ctx := serviceContext(t, peertls.SessionsURI)
@@ -289,28 +310,14 @@ func TestHarnessHostWatchSnapshotChangesAndReconnect(t *testing.T) {
 	if _, err := h.CreateSession(ctx, created); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		batch := hostWatchBatch(t, stream)
-		if len(batch) == 0 {
-			continue
-		} // coalesced wakeups may include an unchanged batch
-		if len(batch) != 1 || batch[0].SessionId != created.SessionId {
-			t.Fatalf("new session batch=%v", batch)
-		}
-		break
+	if batch := hostWatchBatch(t, stream); len(batch) != 1 || batch[0].SessionId != created.SessionId {
+		t.Fatalf("new session batch=%v", batch)
 	}
 	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: original.SessionId, CommandId: "queued", Text: "hello"}); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		batch := hostWatchBatch(t, stream)
-		if len(batch) == 0 {
-			continue
-		}
-		if len(batch) != 1 || batch[0].SessionId != original.SessionId || batch[0].PendingCommands != 1 {
-			t.Fatalf("changed batch=%v", batch)
-		}
-		break
+	if batch := hostWatchBatch(t, stream); len(batch) != 1 || batch[0].SessionId != original.SessionId || batch[0].PendingCommands != 1 {
+		t.Fatalf("changed batch=%v", batch)
 	}
 	cancel()
 	if err := <-done; status.Code(err) != codes.Canceled {

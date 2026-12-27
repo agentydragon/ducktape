@@ -65,6 +65,16 @@ private def checkIteratorGuards : IO Unit := do
   check "Symbol.iterator" arrayProto (.symbol (.wellKnown .iterator)) false
   check "next" arrayIteratorProto (.str "next") false
   check "return" iteratorProto (.str "return") true
+  let chars (body : Stmt) := Stmt.forOf .const (.name "x") (.str "ab") body
+  let (ready, units) ← linkUnits [chars .cont, chars .brk]
+  let [drain, stop] := units | throw (IO.userError "expected two string loops")
+  let .ok () patched := modifyObj SpecRealm.stringIteratorPrototype (fun o =>
+    { o with props := setOwn o.props (.str "return") (.data (.num 0) true false true) }) ready
+    | throw (IO.userError "cannot patch string iterator")
+  let k := Footprint.Known.start [] patched
+  unless (Footprint.summary? k.answers k.state drain).isSome &&
+      (Footprint.summary? k.answers k.state stop).isNone do
+    throw (IO.userError "only early exit should consult string iterator return")
 
 /-- The installed getter reads the receiver, but a replacement on the
 prototype takes precedence over the matcher slot. -/
@@ -122,7 +132,21 @@ private def checkIntegerViewWrites : IO Unit := do
       (write view (.num 1) (.obj child)).isSome then
     throw (IO.userError "backing writes, typed prototypes and unknown conversions must remain unsupported")
 
+/-- A normal finalizer resumes the saved throw. These nine transitions only
+move control; observing the completed result takes one more unit of fuel. -/
+private def checkFinally : IO Unit := do
+  let s := Footprint.Probe.of (initialState World.probe 1 [])
+  let stmt := Stmt.tryFinally (.throw (.str "reason")) (.expr .undef)
+  let run := fun fuel => Footprint.statement? {} fuel { vars := [], this := .undef } stmt s
+  let some short := (run 9).run' 9 | throw (IO.userError "missing bounded finalizer summary")
+  unless short.outcome matches .fuel do throw (IO.userError "premature finalizer result")
+  if ((run 10).run' 8).isSome then throw (IO.userError "skipped a finalizer step")
+  let some result := (run 10).run' 9 | throw (IO.userError "missing finalizer result")
+  unless result.reads.isEmpty && result.edits.isEmpty && (result.outcome matches .throw (.str "reason")) do
+    throw (IO.userError "expected the original throw without store effects")
+
 public def main : IO Unit := do
+  checkFinally
   checkIntegerViewWrites
   checkDescriptorBudget
   checkRegExpSource
@@ -155,6 +179,13 @@ public def main : IO Unit := do
   let seen := const "seen" (.var "calls")
   let each (body : Stmt) := Stmt.forOf .const (.name "item") (.arr [.num 1, .num 2, .num 3]) body
   let saveItem := Stmt.expr (.assign (.var "calls") (.var "item"))
+  let chars := Stmt.forOf .const (.name "item") (.str "𝄞x") (.block [saveItem, .brk])
+  check "string loop beside literal" .swap [counter, chars, label]
+  check "string loop writes cell" .keep [counter, chars, seen]
+  unless (← lastSummary [counter, .block [chars,
+      .ite (.binary .strictEq (.var "calls") (.str "𝄞")) (.block []) (.throw .undef)]])
+      matches some (some false) do
+    throw (IO.userError "string cursor split a code point")
   check "for-of and independent literal" .swap [counter, each saveItem, label]
   check "for-of writes a captured cell" .keep [counter, each saveItem, seen]
   check "for-of closes on a caught throw" .keep
@@ -168,6 +199,44 @@ public def main : IO Unit := do
   check "for-of binding default and rest" .keep
     [counter, .forOf .const head (.arr [.arr [.undef, .num 4]])
       (.expr (.assign (.var "calls") (.get (.var "tail") (.str "0")))), seen]
+  let method (key : Expr) (body : List Stmt) :=
+    PropDef.method key (.mk (.fixed "") .method false [] body none)
+  let iterator := method (.get (.prim (.globalRef "Symbol") []) (.str "iterator")) [.ret .this]
+  let custom (cleanup : List Stmt) := const "cursor" (.obj [iterator,
+    method (.str "next") [.ret (.obj [.init (.str "value") (.num 1)])],
+    method (.str "return") cleanup])
+  let use (body : Stmt) := Stmt.forOf .const (.name "item") (.var "cursor") body
+  let closing := custom [assign 1, .ret (.obj [])]
+  check "break observes iterator return" .keep [counter, closing, use .brk, seen] (ps := [.ecmascript])
+  check "local iterator beside independent literal" .swap [counter, closing, use .brk, label] (ps := [.ecmascript])
+  check "return reaching host" .opaque [custom [.expr (host)], use .brk, label] (ps := [.ecmascript])
+  let badClose := custom [assign 1, .throw (.num 7)]
+  for (body, expected) in [(Stmt.brk, 7.0), (.throw (.num 9), 9.0)] do
+    let caught := Stmt.tryCatch (use body) (some "e")
+      (.ite (.binary .strictEq (.var "e") (.num expected)) (.block []) (.throw .undef))
+    unless (← lastSummary [counter, badClose, .block [caught,
+        .ite (.binary .strictEq (.var "calls") (.num 1)) (.block []) (.throw .undef)]] [.ecmascript])
+        matches some (some false) do
+      throw (IO.userError "return effects and iterator close exception precedence")
+  -- An abrupt pattern closes the inner iterator before the enclosing loop.
+  let stream (name : Name) (value : Expr) (cleanup : Stmt) := const name (.obj [iterator,
+    method (.str "next") [.ret (.obj [.init (.str "value") value])],
+    method (.str "return") [cleanup, .ret (.obj [])]])
+  let inner := stream "inner" .undef (assign 1)
+  let outer := stream "outer" (.var "inner")
+    (.expr (.assign (.var "calls") (.binary .add (.var "calls") (.num 1))))
+  let abort := const "abort" (arrow [] [.throw (.num 9)])
+  let binding := Stmt.forOf .const (.array [some (.defaultValue (.name "x") (call "abort"))] none)
+    (.var "outer") .brk
+  let target := Stmt.forOf .const (.name "row") (.var "outer")
+    (.expr (.assignArray [some (.member (.var "box") (call "abort"))] (.var "row")))
+  for loop in [binding, target] do
+    let caught := Stmt.tryCatch loop (some "e")
+      (.ite (.binary .strictEq (.var "e") (.num 9)) (.block []) (.throw .undef))
+    unless (← lastSummary [counter, box, abort, inner, outer, .block [caught,
+        .ite (.binary .strictEq (.var "calls") (.num 2)) (.block []) (.throw .undef)]] [.ecmascript])
+        matches some (some false) do
+      throw (IO.userError "pattern throw must close both iterators in order")
   let turn (test : Expr) (post := false) :=
     Stmt.loop [] test .undef (.block [assign 1, .brk]) post
   check "false loop test skips the write" .swap [counter, turn (.bool false), seen]
@@ -475,6 +544,17 @@ public def main : IO Unit := do
   let interrupted := Stmt.bind .const (.array [some abrupt] none) (.arr [.undef, .num 2])
   unless (← lastSummary [fail, interrupted]) matches some (some true) do
     throw (IO.userError "expected the throwing default to propagate through iterator close")
+  -- Although nullish destructuring would throw without reading memory, the
+  -- checker declines it. The same empty pattern accepts a non-nullish value.
+  let destructure := fun v => Stmt.bind .const (.object []) v
+  unless (← lastSummary [destructure (.num 1)]) matches some (some false) do
+    throw (IO.userError "expected the empty object pattern to accept a number")
+  unless (← lastSummary [destructure .null]) matches some none do
+    throw (IO.userError "summarized nullish object destructuring")
+  let recover := Stmt.tryCatch (.tryFinally (.throw .undef) (.throw (.num 2))) (some "e")
+    (.ite (.binary .strictEq (.var "e") (.num 2)) (.expr .undef) (.throw .undef))
+  unless (← lastSummary [recover]) matches some (some false) do
+    throw (IO.userError "expected the catch parameter to receive the finalizer's throw")
   let threw ← lastSummary [box, .throw (read "box")]
   unless threw matches some (some true) do throw (IO.userError "expected a summary that throws")
   let opaqueCall ← lastSummary [start]

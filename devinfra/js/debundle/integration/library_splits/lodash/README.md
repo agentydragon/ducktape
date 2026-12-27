@@ -26,6 +26,13 @@ on private helpers. Emitted paths use lowercase names. This is partial recovery:
 the bundle draws on 602 sources. Eager initialization, aliases, prototype
 assignments and closures that need private entry bindings remain in the entry.
 
-A normal run requires support for the source inspection in that same
-realm. Later obstacles, including clock reads, remain untested on this
-path.
+A separate startup check selects `node_isolated_vm` with measured sources,
+tags and method lookups from the entry's own context. It uses a temporary
+copy of the spec with the three absences above and checks that `exports`,
+`module` and `require` are absent too. This gets past the intrinsic but stops
+at a second source request on an object handle. Native observations cannot
+supply program text. The minimal implicit conversion case in
+[`native_source_test.mjs`](../native_source_test.mjs) checks that even a
+comment changes the result. To run that step the evaluator would need to
+associate the live receiver with verified source bytes. Later obstacles,
+including clock reads, remain untested on this path.

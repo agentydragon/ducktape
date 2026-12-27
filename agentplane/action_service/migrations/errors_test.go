@@ -103,9 +103,7 @@ func TestConvertExecutionErrors(t *testing.T) {
 		seed(t, db)
 		postgres.Exec(t, db, `INSERT INTO action_execution(id,request_id,state,created_at,error)
  SELECT '00000000-0000-0000-0000-000000000002',id,'failed',now(),$1 FROM action_request`, raw)
-		if err := Up(t.Context(), db); err != nil {
-			t.Fatal(err)
-		}
+		migratetest.UpTo(t, db, schema, 26)
 		var stored []byte
 		if err := db.QueryRowContext(t.Context(), "SELECT error FROM action_execution").Scan(&stored); err != nil {
 			t.Fatal(err)

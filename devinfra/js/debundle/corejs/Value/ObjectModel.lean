@@ -117,7 +117,8 @@ def Display.render (d : Display) (key : DisplayKey) : String :=
 
 /-- The `name` property `SetFunctionName` gives. -/
 def DisplayName.property : DisplayName → Property
-  | .binding key => .named key false false true
+  | .binding key | .scoped _ (some key) => .named key false false true
+  | .scoped cell none => .data (.str (bindingSpelling cell)) false false true
   | .fixed text => .data (.str text) false false true
 
 /-- Names to bindings, innermost first, and the receiver and home object for member access. -/
@@ -170,6 +171,7 @@ inductive Ref where
 /-- A position in a synchronous iteration. -/
 inductive IteratorCursor where
   | array (source : Addr) (index : Nat)
+  | string (remaining : List JSString)
   | object (receiver : Addr) (next : Val)
 
 namespace Machine

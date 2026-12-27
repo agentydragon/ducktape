@@ -72,15 +72,13 @@ structure ResolvedOwnership where
 
 /-- Check ownership against the actual entry and source-unit census. -/
 def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String) (unitCount : Nat) :
-    Except PlacementError ModuleAssignment := do
+    Except PlacementError (Std.HashMap String (List Nat)) := do
   unless placement.chunk == chunk do
     field "chunk_id" (invalid "resolved placement chunk ID differs")
   let owners := placement.owners
   field "import_order" (PlacementError.lift (validateModulePaths owners))
-  let order := owners.map (· ++ ".mjs")
-  let names := entry :: order
   unless graphModuleName entry do PlacementError.lift (validateModulePaths [entry])
-  unless names.Nodup do
+  unless owners.Nodup && !owners.any (fun owner => owner ++ ".mjs" == entry) do
     field "import_order" (invalid "duplicate module in resolved placement")
   let mut groups : Std.HashMap String (List Nat) := {}
   unless placement.units.size == unitCount do
@@ -89,16 +87,15 @@ def resolvedOwnershipSpec (placement : ResolvedOwnership) (chunk entry : String)
   for (unit, i) in placement.units.zipIdx do
     unless unit.ordinal == i do
       field "units" <| index i <| field "ordinal" <| invalid "expected consecutive source-unit ordinals"
-    let dest ← match unit.owner with
-      | none => pure entry
+    match unit.owner with
+      | none => pure ()
       | some owner => do
         unless allowed.contains owner do
           field "units" <| index i <| field "owner" <| invalid s!"resolved owner {owner} absent from import priority"
-        pure (owner ++ ".mjs")
-    groups := groups.insert dest (i :: groups.getD dest [])
-  unless order.all groups.contains do
+        groups := groups.insert owner (i :: groups.getD owner [])
+  unless owners.all groups.contains do
     field "import_order" (invalid "resolved import priority includes an owner with no units")
-  return { entry, modules := names.map fun name => (name, (groups.getD name []).reverse), order }
+  return groups.map fun _ ordinals => ordinals.reverse
 
 end SplitPlan
 

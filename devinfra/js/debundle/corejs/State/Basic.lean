@@ -91,6 +91,9 @@ structure State (W : World) where
   display : Display
 
 def UnknownReason.message : UnknownReason → String
+  | .resource bound =>
+    let size := bound.requested.map (s!" (requested {·})")
+    s!"{bound.operation.label} exceeded the evaluation limit of {bound.limit}{size.getD ""}"
   | .model message | .world message => message
   | .unansweredHostRef ref =>
     let name := match ref with
@@ -184,6 +187,8 @@ def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
 
 def unknown {α : Type} (why : String) : M W α := fun s => .unknown (.model why) s
 
+def resourceLimit {α : Type} (bound : ResourceLimit) : M W α := fun s => .unknown (.resource bound) s
+
 def worldUnknown {α : Type} (why : String) : M W α := fun s => .unknown (.world why) s
 
 def outOfFuel {α : Type} : M W α := fun _ => .fuel
@@ -192,6 +197,7 @@ def violate {α : Type} (promise : String) : M W α := fun _ => .violated promis
 
 /-- Why an operation on values does not give a value. -/
 inductive Abort where
+  | resource (bound : ResourceLimit)
   | error (kind : ErrorKind) (msg : String)
   | unknown (why : String)
 
@@ -200,6 +206,7 @@ def lift {α : Type} : Except Abort α → M W α
   | .ok a => pure a
   | .error (.error kind msg) => throwErr kind msg
   | .error (.unknown why) => unknown why
+  | .error (.resource bound) => resourceLimit bound
 
 /-! ## The heap and the bindings -/
 
@@ -441,24 +448,24 @@ def declare (env : Env) (bs : List (Name × Binding)) : M W Env := do
 def readVar (env : Env) (x : Name) : M W Val := do
   match env.vars.lookup x with
   | none =>
-    throwErr .reference s!"{x} is not defined"
+    throwErr .reference s!"{bindingSpelling x} is not defined"
   | some a =>
     match (← getState).cellAt a with
     | some { value := some v, .. } =>
       pure v
     | some { value := none, .. } =>
-      Error.raiseNative .reference s!"cannot access '{x}' before initialization"
+      Error.raiseNative .reference s!"cannot access '{bindingSpelling x}' before initialization"
     | none =>
       -- A dangling address is not a TDZ. Preserve the old diagnostic in opaque worlds.
       match W.errorRealm with
-      | none => throwErr .reference s!"cannot access '{x}' before initialization"
+      | none => throwErr .reference s!"cannot access '{bindingSpelling x}' before initialization"
       | some _ => unknown "model: missing binding cell"
 
 /-- An assignment to a name. In strict code one that does not resolve throws. -/
 def writeVar (env : Env) (x : Name) (v : Val) : M W Unit := do
   match env.vars.lookup x with
   | none =>
-    throwErr .reference s!"{x} is not defined"
+    throwErr .reference s!"{bindingSpelling x} is not defined"
   | some a =>
     match (← getState).cellAt a with
     | some { value := some _, mutable := true } =>
@@ -466,7 +473,7 @@ def writeVar (env : Env) (x : Name) (v : Val) : M W Unit := do
     | some { value := some _, mutable := false } =>
       throwErr .type "assignment to constant variable"
     | _ =>
-      throwErr .reference s!"cannot access '{x}' before initialization"
+      throwErr .reference s!"cannot access '{bindingSpelling x}' before initialization"
 
 /-- The declaration of a name gives it its first value. -/
 def initVar (env : Env) (x : Name) (v : Val) : M W Unit :=

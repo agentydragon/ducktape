@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres/background"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
@@ -146,6 +148,37 @@ type executorChange struct {
 	pin, replacement []byte
 }
 
+func checkedConfiguration(id string, stored []byte) (*sessionconfig.Configuration, error) {
+	var c sessionconfig.Configuration
+	if err := proto.Unmarshal(stored, &c); err != nil || id == "" || c.SessionId != id {
+		return nil, errors.New("invalid sampler configuration or Session key")
+	}
+	p := c.GetSpec().GetPlacement()
+	central := p.GetCentralSamplerV1()
+	uid := central.GetExecutorEnvironmentUid()
+	target := c.GetExecutor().GetTarget()
+	if central == nil || !canonicaluuid.Valid(uid) || !sessionplacement.ValidExecutor(c.Executor) || uid != target.GetUid() {
+		return nil, errors.New("invalid central placement or conflicting executor")
+	}
+	if c.GetExecutionIdentity().GetName() == "" || c.GetExecutionIdentity().GetUid() == "" {
+		return nil, errors.New("missing sampler execution Identity")
+	}
+	for _, m := range []proto.Message{&c, c.Spec, p, central, c.Executor, target, c.Executor.Owner, c.ExecutionIdentity} {
+		if len(m.ProtoReflect().GetUnknown()) != 0 {
+			return nil, errors.New("unknown sampler configuration fields")
+		}
+	}
+
+	// Require a lossless round trip through the sampler's writer before any
+	// edit. Unmarshal alone can merge repeated fields or hide a second oneof.
+	encoder := proto.MarshalOptions{Deterministic: true}
+	original, err := encoder.Marshal(&c)
+	if err != nil || !bytes.Equal(original, stored) {
+		return nil, errors.New("sampler configuration does not round-trip exactly")
+	}
+	return &c, nil
+}
+
 func executorBinding(c *sessionconfig.Configuration, source string) *ingresspb.SamplerJournalBinding {
 	return &ingresspb.SamplerJournalBinding{
 		SessionId: c.SessionId, SourceId: source, ExecutionIdentity: c.ExecutionIdentity, Executor: c.Executor.Target,
@@ -157,8 +190,8 @@ func (u executorChange) validate(source, writer string) (*sessionconfig.Configur
 	if err != nil {
 		return nil, err
 	}
-	if source == "" || c.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid == "" {
-		return nil, errors.New("missing journal source or unfinished sampler placement migration")
+	if source == "" {
+		return nil, errors.New("missing journal source")
 	}
 	if u.pin != nil {
 		var binding ingresspb.SamplerJournalBinding

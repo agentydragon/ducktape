@@ -247,6 +247,8 @@ no token crosses a browser login lifetime. Disconnection retains the last view w
 
 Titles remain App metadata. Archive state and current activity come from Dispatcher Session
 observations: attached, dormant, active turn, pending commands, setup, Unknown and EnvironmentDown.
+Unknown activity uses an amber question mark in the list, header and favicon. An amber dot
+means a command is pending, the harness is starting or setup is in progress.
 A closed admission adds a closed box to the Thread mark without hiding activity; the title and favicon also
 show the closure. Last-seen closure is display-only.
 Running marks and active-turn controls follow those observations independently of History and
@@ -542,6 +544,7 @@ its own section, headed by its name and status, holding that service's tables. H
 Sampler's sections each show the service's journal storage (Session count, PostgreSQL's estimate of
 its blocks and the block table's size on disk), its Goose schema version, why
 background migrations pause, and each background migration's state, rows updated and cursor. The
+Action Service and Session Dispatcher sections also show migrations, without journal storage. The
 migration data comes from that service's own `MigrationService.WatchMigrations` through the App's
 operator-only plain proxy.
 Health checks, journal storage and migrations each wait and go stale as § Waiting and stale content says.

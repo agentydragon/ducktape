@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+	"time"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -14,8 +15,86 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
+
+var testOptions = background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+
+const executorUID = "11111111-1111-4111-8111-111111111111"
+
+func placementConfiguration(id string) *sessionconfig.Configuration {
+	p := sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "")
+	p.GetCentralSamplerV1().ProtoReflect().SetUnknown(nestedExecutor("worker", executorUID, nil))
+	return &sessionconfig.Configuration{
+		SessionId: id, Spec: &sessionpb.SessionSpec{Placement: p, Cwd: "/workspace", Instructions: "retain exactly\n"},
+		Executor:               &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "worker", Uid: executorUID}},
+		ExecutionIdentity:      &identitypb.Identity{Name: "agent", Uid: "identity-uid"},
+		ExpectedIncarnationUid: "first", SetupScript: proto.String(""),
+	}
+}
+
+func nestedExecutor(name, uid string, extra []byte) []byte {
+	target := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), name)
+	target = protowire.AppendString(protowire.AppendTag(target, 2, protowire.BytesType), uid)
+	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), append(target, extra...))
+}
+
+func placementWire(t *testing.T, c *sessionconfig.Configuration) []byte {
+	t.Helper()
+	wire, err := proto.MarshalOptions{Deterministic: true}.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wire
+}
+
+func migratedDB(t *testing.T) *sql.DB {
+	t.Helper()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+func insertSession(t *testing.T, db *sql.DB, session string) string {
+	t.Helper()
+	var conversation string
+	if err := db.QueryRowContext(t.Context(), `WITH c AS (
+		INSERT INTO sampler_conversation(id,api) VALUES(gen_random_uuid(),'responses') RETURNING id
+	) INSERT INTO sampler_session(id,conversation_id,account_uid,configuration,model,effort,source_id,cursor)
+	SELECT $1,id,'owner','','model','medium','source',5 FROM c RETURNING conversation_id`, session).Scan(&conversation); err != nil {
+		t.Fatal(err)
+	}
+	return conversation
+}
+
+func runBatch[C any](t *testing.T, db *sql.DB, batch func(context.Context, *sql.Tx) (background.Step[C], error)) background.Step[C] {
+	t.Helper()
+	step, err := postgresBatch(t.Context(), db, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return step
+}
+
+// postgresBatch commits one batch with a short lock timeout, as the Runner sets one.
+func postgresBatch[C any](ctx context.Context, db *sql.DB, batch func(context.Context, *sql.Tx) (background.Step[C], error)) (background.Step[C], error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return background.Step[C]{}, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '100ms'`); err != nil {
+		return background.Step[C]{}, err
+	}
+	step, err := batch(ctx, tx)
+	if err != nil {
+		return step, err
+	}
+	return step, tx.Commit()
+}
 
 func oldExecutor(id string) *sessionconfig.Configuration {
 	c := placementConfiguration(id)

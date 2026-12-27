@@ -278,15 +278,17 @@ Each line becomes one or more promises, the hypotheses of the proof
 - `hostEntries`: every line, with `used: false` if the check would have gone the same way without it. A
   `host_lines_unused` warning names those. Without `--equivalence-only`, `builtins` and `globals` always count as used.
 
-**`ecmascript` is about the start.** No code that ran before the program, such as a polyfill or a browser extension,
-may have changed the built-in objects or the global names bound to them. The checker uses a promise only
+**`ecmascript` currently requires more than a standard starting realm.** When the proof uses host promises, it
+requires the [promised reads](../corejs/HostContract/Premises.lean) to return the same results in every host state.
+If the program replaces a promised method and a later lookup would see the replacement, the guarantee does not
+cover that run. The checker uses a promise only
 [up to the first statement that it cannot follow](ALGORITHM.md#host-promises). If statements come after that one, a
-warning names it. Up to there the checker treats the promised reads as fixed, so it refuses or stops at a program's own
-write to one. It should follow the write instead: see [patches to built-ins](../plans/checker_steps.md#patches-to-built-ins) and the
+warning names it. The warning does not narrow the proof's assumptions. The goal is to require the standard realm
+only at entry and follow subsequent writes: see [patches to built-ins](../plans/checker_steps.md#patches-to-built-ins) and the
 [example](fixtures/writable_intrinsic/README.md).
 
-Some facts need no promise, because ECMAScript fixes them: `Math.PI` is constant, and `Symbol.for` returns one symbol
-per key.
+The intrinsic Math object's `PI` property is non-writable and non-configurable. The global `Math` binding itself
+is writable, so a fresh lookup can reach a different object.
 
 ### Host modules
 
@@ -390,7 +392,7 @@ One refused rename refuses the whole run. A rename is refused if
 - a `var` declaration would [redirect a write](ALGORITHM.md#refusals) from a catch parameter to the module binding;
 - `to` is reserved, or already names a top-level binding, import, global or alias of the original module, wherever its
   parts are now;
-- `to` names a nested binding in a unit that declares or uses the renamed binding; or
+- `to` would capture a reference or conflict with a declaration (a sibling scope is fine); or
 - syntax that the frontend does not model mentions either name.
 
 [Remaining work](../plans/binding_identities.md)

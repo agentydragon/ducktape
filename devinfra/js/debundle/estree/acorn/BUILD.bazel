@@ -21,13 +21,13 @@ js_library(
 )
 
 js_test(
-    name = "annotated_snapshot_test",
+    name = "annotated_estree_test",
     data = [
         ":annotated_estree",
         ":parser",
         ":scope_metadata",
     ],
-    entry_point = "annotated_snapshot_test.mjs",
+    entry_point = "annotated_estree_test.mjs",
 )
 
 js_binary(

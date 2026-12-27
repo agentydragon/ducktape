@@ -5,6 +5,7 @@
  */
 import type { ComponentType } from "react";
 import {
+  BoldQuestionMark,
   IconAlertTriangle,
   IconArchive,
   IconCircleCheck,
@@ -48,7 +49,7 @@ export interface StatusMark {
 }
 
 /** What the favicon hand-draws for a thread's status; thread_favicon.ts owns the art. */
-export type FaviconShape = "dot" | "chevrons" | "alert" | "power" | "pause" | "archive";
+export type FaviconShape = "dot" | "chevrons" | "alert" | "power" | "pause" | "archive" | "question";
 
 // Mantine default-palette shades. Blue means live and waiting, for a thread and a Sandbox alike, and
 // reads apart from both green (a turn running) and gray (switched off or gone).
@@ -88,7 +89,7 @@ export const THREAD_STATUS_MARKS: Record<ThreadStatusKind, ThreadStatusMark> = {
   // there.
   archived: { icon: IconArchive, color: GRAY, favicon: "archive", glyph: "↧" },
   unobserved: { icon: StatusDot, color: GRAY, favicon: "dot", glyph: "·" },
-  unknown: { icon: StatusDot, color: YELLOW, favicon: "dot", glyph: "?" },
+  unknown: { icon: BoldQuestionMark, color: YELLOW, favicon: "question", glyph: "?" },
   environment_down: { icon: StatusDot, color: GRAY, favicon: "dot", glyph: "○" },
   pending: { icon: StatusDot, color: YELLOW, favicon: "dot", glyph: "◷" },
   setting_up: { icon: StatusDot, color: YELLOW, favicon: "dot", glyph: "◷" },
