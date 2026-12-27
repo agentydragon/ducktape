@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -10,8 +11,15 @@ from python.runfiles import runfiles
 from devinfra.js.debundle.cli.materialize import main
 
 
+@dataclass(frozen=True)
+class Artifacts:
+    entry: Path
+    output: Path
+    report: Path
+
+
 @pytest.fixture
-def authored_materialization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
+def artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Artifacts:
     entry = tmp_path / "main.js"
     config = tmp_path / "config.yaml"
     modules = tmp_path / "modules"
@@ -72,37 +80,33 @@ members:
             "off",
         ],
     )
-    return entry, out, report
+    return Artifacts(entry=entry, output=out, report=report)
 
 
-def test_bazel_tree_placeholder(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    entry, out, report = authored_materialization
-    entry.write_text("const answer = 42; export { answer };")
+def test_bazel_tree_placeholder(artifacts: Artifacts, monkeypatch: pytest.MonkeyPatch) -> None:
+    artifacts.entry.write_text("const answer = 42; export { answer };")
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--bazel-tree-artifact"])
-    out.mkdir()
+    artifacts.output.mkdir()
     main()
-    published = out / "main" / "answer.mjs"
+    published = artifacts.output / "main" / "answer.mjs"
     original = published.read_bytes()
     with pytest.raises(OSError, match="not empty"):
         main()
     assert published.read_bytes() == original
-    assert not report.exists()
+    assert not artifacts.report.exists()
 
 
-def test_materialize_certified_program(authored_materialization: tuple[Path, Path, Path]) -> None:
-    entry, out, report = authored_materialization
-    entry.write_text("const answer = 42; export { answer };")
+def test_materialize_certified_program(artifacts: Artifacts) -> None:
+    artifacts.entry.write_text("const answer = 42; export { answer };")
     # An adjacent file not in the action inputs must not affect the split.
-    (entry.parent / "modules/main/undeclared.yaml").write_text("invalid: [")
+    (artifacts.entry.parent / "modules/main/undeclared.yaml").write_text("invalid: [")
     main()
-    verdict = json.loads(report.read_bytes())
+    verdict = json.loads(artifacts.report.read_bytes())
     assert verdict["status"] == "accepted"
     assert verdict["guarantee"] == "all_outcomes"
     assert verdict["reference"]["end"] == "normal"
-    assert (out / "main.js").is_file()
-    assert (out / "main" / "answer.mjs").is_file()
+    assert (artifacts.output / "main.js").is_file()
+    assert (artifacts.output / "main" / "answer.mjs").is_file()
 
 
 @pytest.mark.parametrize(
@@ -114,19 +118,16 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
         ([], "import_order names a missing selector module"),
     ],
 )
-def test_rejects_unconsumed_selectors(
-    authored_materialization: tuple[Path, Path, Path], selectors: list[str], reason: str
-) -> None:
-    entry, out, report = authored_materialization
-    entry.write_text("const answer = 42; export { answer };")
-    original = entry.parent / "modules/main/answer.yaml"
+def test_rejects_unconsumed_selectors(artifacts: Artifacts, selectors: list[str], reason: str) -> None:
+    artifacts.entry.write_text("const answer = 42; export { answer };")
+    original = artifacts.entry.parent / "modules/main/answer.yaml"
     contents = original.read_bytes()
-    files = [entry.parent / selector for selector in selectors]
+    files = [artifacts.entry.parent / selector for selector in selectors]
     for file in files:
         file.parent.mkdir(parents=True, exist_ok=True)
         if file != original:
             file.write_bytes(contents)
-    entry.with_name("modules.json").write_text(json.dumps([str(file) for file in files]))
+    artifacts.entry.with_name("modules.json").write_text(json.dumps([str(file) for file in files]))
     with pytest.raises(RuntimeError, match="Debundle exited 1") as exc:
         main()
     verdict = json.loads(str(exc.value).partition("\n")[2])
@@ -134,33 +135,28 @@ def test_rejects_unconsumed_selectors(
     assert reason in verdict["reason"]
     if files:
         assert str(files[-1]) in verdict["reason"]
-    assert not out.exists()
-    assert not report.exists()
+    assert not artifacts.output.exists()
+    assert not artifacts.report.exists()
 
 
-def test_entry_imports_without_selectors(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    entry, out, report = authored_materialization
-    entry.write_text('import { answer } from "./dep.js"; export { answer };')
-    entry.with_name("dep.js").write_text("export const answer = 42;")
-    config = entry.with_name("config.yaml")
+def test_entry_imports_without_selectors(artifacts: Artifacts, monkeypatch: pytest.MonkeyPatch) -> None:
+    artifacts.entry.write_text('import { answer } from "./dep.js"; export { answer };')
+    artifacts.entry.with_name("dep.js").write_text("export const answer = 42;")
+    config = artifacts.entry.with_name("config.yaml")
     config.write_text(
         "main_chunk_id: main\ninputs: { root: ., js_list_path: js-files.txt }\n"
         "chunks: { main: { imports: [{chunk: dep}] } }\n"
     )
-    entry.with_name("modules.json").write_text("[]")
+    artifacts.entry.with_name("modules.json").write_text("[]")
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--chunk", "dep", "dep.js"])
     main()
-    assert json.loads(report.read_bytes())["certificateStartup"]["candidateCertifiedNormal"]
-    assert set(out.iterdir()) == {out / "main.js", out / "dep.js"}
-    assert "./dep.js" in (out / "main.js").read_text()
+    assert json.loads(artifacts.report.read_bytes())["certificateStartup"]["candidateCertifiedNormal"]
+    assert set(artifacts.output.iterdir()) == {artifacts.output / "main.js", artifacts.output / "dep.js"}
+    assert "./dep.js" in (artifacts.output / "main.js").read_text()
 
 
-def test_entry_below_the_graph_root(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    main_js, out, report = authored_materialization
+def test_entry_below_the_graph_root(artifacts: Artifacts, monkeypatch: pytest.MonkeyPatch) -> None:
+    main_js = artifacts.entry
     root = main_js.parent
     (root / "workers").mkdir()
     entry = root / "workers" / "main.js"
@@ -171,56 +167,53 @@ def test_entry_below_the_graph_root(
     argv = [{str(main_js): str(entry), "main.js": "workers/main.js"}.get(arg, arg) for arg in sys.argv]
     monkeypatch.setattr(sys, "argv", [*argv, "--chunk", "offset", "offset.js"])
     main()
-    assert json.loads(report.read_bytes())["entry"] == "workers/main.js"
-    assert (out / "workers" / "main" / "answer.mjs").is_file()
-    assert (out / "offset.js").is_file()
+    assert json.loads(artifacts.report.read_bytes())["entry"] == "workers/main.js"
+    assert (artifacts.output / "workers" / "main" / "answer.mjs").is_file()
+    assert (artifacts.output / "offset.js").is_file()
 
 
-def test_failed_retry_invalidates_previous_verdict(authored_materialization: tuple[Path, Path, Path]) -> None:
-    entry, out, report = authored_materialization
-    entry.write_text("const answer = 42; export { answer };")
+def test_failed_retry_invalidates_previous_verdict(artifacts: Artifacts) -> None:
+    artifacts.entry.write_text("const answer = 42; export { answer };")
     main()
-    assert json.loads(report.read_bytes())["status"] == "accepted"
-    published = (out / "main" / "answer.mjs").read_bytes()
+    assert json.loads(artifacts.report.read_bytes())["status"] == "accepted"
+    published = (artifacts.output / "main" / "answer.mjs").read_bytes()
 
     # The new program passes startup, but cannot replace the nonempty output directory.
-    entry.write_text("const answer = 43; export { answer };")
+    artifacts.entry.write_text("const answer = 43; export { answer };")
     with pytest.raises(RuntimeError, match="Debundle exited 1") as exc:
         main()
     verdict = json.loads(str(exc.value).partition("\n")[2])
     assert verdict["status"] == "rejected"
     assert verdict["reference"]["end"] == "normal"
     assert "without replacing an existing path" in verdict["reason"]
-    assert (out / "main" / "answer.mjs").read_bytes() == published
-    assert not report.exists()
+    assert (artifacts.output / "main" / "answer.mjs").read_bytes() == published
+    assert not artifacts.report.exists()
 
 
-def test_materialize_reads_window_deployment(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    entry, out, report = authored_materialization
-    entry.write_text('const answer = 42; if (navigator.userAgent !== "Test Agent") throw 0; export { answer };')
+def test_materialize_reads_window_deployment(artifacts: Artifacts, monkeypatch: pytest.MonkeyPatch) -> None:
+    artifacts.entry.write_text(
+        'const answer = 42; if (navigator.userAgent !== "Test Agent") throw 0; export { answer };'
+    )
     deployment = {"version": 1, "profile": "window", "navigator": {"userAgent": "Test Agent"}}
-    config = entry.with_name("deployment.json")
+    config = artifacts.entry.with_name("deployment.json")
     config.write_text(json.dumps(deployment))
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--deployment", str(config)])
     main()
-    verdict = json.loads(report.read_bytes())
+    verdict = json.loads(artifacts.report.read_bytes())
     assert verdict["guarantee"] == "all_outcomes"
     assert verdict["deployment"] == deployment
     assert verdict["certificateStartup"]["world"] == "deployment"
-    assert (out / "main" / "answer.mjs").is_file()
+    assert (artifacts.output / "main" / "answer.mjs").is_file()
 
 
 def test_materialize_checks_sort_observations_before_placement(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+    artifacts: Artifacts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    entry, out, report = authored_materialization
-    entry.write_text(
+    artifacts.entry.write_text(
         'const answer = 42; const rows = [{rank: "b"}, {rank: "a"}];'
         'rows.sort((a, b) => a.rank > b.rank ? 1 : -1); if (rows[0].rank !== "a") throw 1; export { answer };'
     )
-    config = entry.with_name("deployment.json")
+    config = artifacts.entry.with_name("deployment.json")
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--deployment", str(config)])
     sort = {"property": "rank", "keys": [[98], [97]], "order": [1, 0]}
     deployment = {"version": 1, "profile": "window"}
@@ -233,23 +226,20 @@ def test_materialize_checks_sort_observations_before_placement(
     assert "startup.arraySorts[0].ordr" in verdict["reason"]
     assert "reference" not in verdict
     assert "moves" not in verdict
-    assert not out.exists()
-    assert not report.exists()
+    assert not artifacts.output.exists()
+    assert not artifacts.report.exists()
 
     valid = {**deployment, "startup": {"arraySorts": [sort]}}
     config.write_text(json.dumps(valid))
     main()
-    receipt = json.loads(report.read_bytes())
+    receipt = json.loads(artifacts.report.read_bytes())
     assert receipt["certificateStartup"]["arraySortsConsumed"] == 1
     assert receipt["deployment"] == valid
-    assert (out / "main" / "answer.mjs").is_file()
+    assert (artifacts.output / "main" / "answer.mjs").is_file()
 
 
-def test_materialize_refuses_an_exact_split_with_incomplete_execution(
-    authored_materialization: tuple[Path, Path, Path],
-) -> None:
-    entry, out, report = authored_materialization
-    entry.write_text("const answer = 42; typeof unmodeledGlobal; export { answer };")
+def test_materialize_refuses_an_exact_split_with_incomplete_execution(artifacts: Artifacts) -> None:
+    artifacts.entry.write_text("const answer = 42; typeof unmodeledGlobal; export { answer };")
     with pytest.raises(RuntimeError, match="Debundle exited 1") as exc:
         main()
     _, _, output = str(exc.value).partition("\n")
@@ -258,8 +248,8 @@ def test_materialize_refuses_an_exact_split_with_incomplete_execution(
     assert verdict["guarantee"] == "all_outcomes"
     assert verdict["reference"]["end"] == "stopped"
     assert verdict["reference"]["ordinal"] == 1
-    assert not out.exists()
-    assert not report.exists()
+    assert not artifacts.output.exists()
+    assert not artifacts.report.exists()
 
 
 if __name__ == "__main__":
