@@ -1282,6 +1282,7 @@ lean_library(
     import_prefix = "Cli",
     module_system = True,
     private_deps = [
+        ":application_publish",
         ":application_run_authored",
         ":application_run_log",
         ":args",

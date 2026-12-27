@@ -25,9 +25,9 @@ private partial def deepestImportChain (program : CoreJS.Program) : List String 
       visit dep stack
   ((visit program.entry []).run ({}, [])).2.2.reverse
 
-/-- Refuse an output whose import depth exceeds `limit` (`--max-import-depth`). An emit-time
-check outside the proof: it states a host requirement, not a modeled behavior. -/
-private def checkImportDepth (program : CoreJS.Program) : Option Nat → Except String Unit
+/-- Check the final graph against `--max-import-depth` in both AST and file mode.
+This is a host requirement outside the proof. -/
+def checkImportDepth (program : CoreJS.Program) : Option Nat → Except String Unit
   | none => pure ()
   | some limit =>
     let chain := deepestImportChain program

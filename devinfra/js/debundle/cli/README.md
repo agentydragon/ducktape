@@ -382,7 +382,8 @@ entry's list `[b, a]` enters at `b`, whose first import is `a`, so `a` runs firs
 on the linker's stack at once. A cycle of N modules in a chosen order
 [needs depth N or more](../docs/import_cycles.md#depth).
 
-`--max-import-depth N` refuses a deeper output and names the deepest chain. It is off by default. Measured for a cyclic
+`--max-import-depth N` checks the final graph in both file and annotated AST mode. It refuses a deeper graph
+and names the deepest chain. It is off by default. Measured for a cyclic
 chain ([probe](../debug/module_depth/)):
 
 | Host                         | Passes | Throws `RangeError` |
