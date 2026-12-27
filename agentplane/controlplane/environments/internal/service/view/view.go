@@ -48,6 +48,7 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 		observedState.Readiness.Reason = "ReadyConditionUnavailable"
 	}
 	if resource.Status.Incarnation != nil {
+		observedState.RuntimeIncarnationName = resource.Status.Incarnation.Name
 		observedState.RuntimeIncarnationUid = resource.Status.Incarnation.UID
 	}
 	for _, blocker := range resource.Status.IdleSuspendBlockers {
@@ -80,22 +81,34 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 	if resource.Spec.IdleSuspendAfter != nil {
 		configuration.IdleSuspendAfter = durationpb.New(resource.Spec.IdleSuspendAfter.Duration)
 	}
-	statusValue, err := jsonValue(resource.Status)
-	if err != nil {
-		return nil, fmt.Errorf("marshal Sandbox status: %w", err)
+	observedState.QuiescedIncarnationUid = resource.Status.QuiescedIncarnation
+	observedState.SuspendedAtWakeGeneration = resource.Status.SuspendedAtWakeGeneration
+	if credential := resource.Status.RunnerCredential; credential != nil {
+		kind := string(credential.Kind)
+		observedState.RunnerCredentialKind = &kind
 	}
-	if _, ok := statusValue["conditions"]; !ok {
-		statusValue["conditions"] = []any{}
+	if volumes := resource.Status.Volumes; volumes != nil && volumes.Workspace != nil {
+		workspace := volumes.Workspace
+		observedState.WorkspaceBinding = &environmentpb.WorkspaceBinding{
+			Name: workspace.Name, Uid: workspace.UID, LayoutType: string(workspace.Layout.Type), Filesystem: workspace.Layout.Filesystem,
+		}
 	}
-	diagnostics.RecordStatus, err = structpb.NewStruct(statusValue)
-	if err != nil {
-		return nil, fmt.Errorf("encode Environment record status: %w", err)
+	for _, condition := range resource.Status.Conditions {
+		fact := &environmentpb.EnvironmentCondition{
+			Type: condition.Type, Status: string(condition.Status), Reason: condition.Reason,
+			Message: condition.Message, ObservedGeneration: condition.ObservedGeneration,
+		}
+		if !condition.LastTransitionTime.IsZero() {
+			fact.LastTransitionTime = timestamppb.New(condition.LastTransitionTime.Time)
+		}
+		observedState.Conditions = append(observedState.Conditions, fact)
 	}
 	if pod != nil && resource.Status.Incarnation != nil && string(pod.UID) == resource.Status.Incarnation.UID {
-		diagnostics.Pod, err = environmentPodView(pod)
+		projection, err := environmentPodView(pod)
 		if err != nil {
 			return nil, err
 		}
+		diagnostics.Pod = projection
 	}
 	return view, nil
 }
@@ -129,7 +142,7 @@ func environmentPodView(pod *corev1.Pod) (*environmentpb.EnvironmentPod, error) 
 			Uid: string(owner.UID), Controller: owner.Controller != nil && *owner.Controller,
 		})
 	}
-	statusValue, err := jsonValue(pod.Status)
+	statusValue, err := podStatusValue(pod.Status)
 	if err != nil {
 		return nil, fmt.Errorf("marshal Pod status: %w", err)
 	}
@@ -173,7 +186,7 @@ func environmentPhase(resource *sandboxapi.Sandbox) environmentpb.EnvironmentPha
 	}
 }
 
-func jsonValue(value any) (map[string]any, error) {
+func podStatusValue(value corev1.PodStatus) (map[string]any, error) {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return nil, err

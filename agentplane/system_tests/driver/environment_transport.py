@@ -10,7 +10,6 @@ from datetime import timedelta
 from typing import Any, Self
 
 import grpc
-from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 
 from agentplane.controlplane.environments.api import environment_service_pb2, environment_service_pb2_grpc
@@ -36,11 +35,6 @@ def is_stopped(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
         view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
         and view.observed_state.stop_stage == STOPPED_STAGE
     )
-
-
-def record_status(view: environment_service_pb2.EnvironmentDescriptor) -> dict[str, Any]:
-    """The controller's full status record, for facts the descriptor does not type."""
-    return MessageToDict(view.kubernetes_diagnostics.record_status)
 
 
 class EnvironmentServiceClient:

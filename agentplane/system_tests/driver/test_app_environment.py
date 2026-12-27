@@ -46,6 +46,23 @@ def _environment(
     return view
 
 
+def test_launch_transitions_preserve_controller_nanoseconds_and_pod_events() -> None:
+    view = _environment("worker", "uid", ready=True, pod_uid="pod-uid")
+    ready = view.observed_state.conditions.add(type="Ready", status="True")
+    ready.last_transition_time.FromNanoseconds(1_800_000_000_000_000_001)
+    view.observed_state.conditions.add(type="NoTimestamp", status="True")
+    view.observed_state.conditions.add(type="Pending", status="False").last_transition_time.FromSeconds(1)
+    view.kubernetes_diagnostics.pod.status.update(
+        {"conditions": [{"type": "Scheduled", "status": "True", "lastTransitionTime": "1970-01-01T00:00:02Z"}]}
+    )
+    span = create_autospec(trace.Span, instance=True)
+    app_environment.record_launch_transitions(span, view)
+    assert span.add_event.call_args_list == [
+        call("sandbox.Ready", timestamp=1_800_000_000_000_000_001),
+        call("pod.Scheduled", timestamp=2_000_000_000),
+    ]
+
+
 async def _inventory(
     *snapshots: list[environment_service_pb2.EnvironmentDescriptor],
 ) -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
@@ -54,7 +71,7 @@ async def _inventory(
 
 
 def _bind_runner_kind(view: environment_service_pb2.EnvironmentDescriptor, kind: RunnerCredentialKind) -> None:
-    view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": str(kind)}})
+    view.observed_state.runner_credential_kind = str(kind)
 
 
 def _target(name: str, uid: str) -> identity_pb2.EnvironmentTarget:
@@ -587,11 +604,11 @@ async def test_scope_rejects_malformed_ready_runner_binding(cluster: Cluster, mo
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "malformed-ready")
     view = _environment(created.name, created.uid, ready=True)
-    view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": 42}})
+    view.observed_state.runner_credential_kind = "unsupported"
     monkeypatch.setattr(app_environment, "wait_until_running", AsyncMock(return_value=view))
     monkeypatch.setattr(app_environment, "suspend_and_delete", AsyncMock())
 
-    with pytest.raises(ValueError, match=r"runnerCredential\.kind must be a string"):
+    with pytest.raises(ValueError, match="unknown runner credential kind"):
         async with app_environment.environment_scope(cluster, client, trace.NoOpTracer()) as create:
             await create("malformed-ready")
 

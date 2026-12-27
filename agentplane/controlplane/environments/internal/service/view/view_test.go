@@ -127,3 +127,45 @@ func TestPhaseFollowsControllerModeIncarnationAndDeletionProgress(t *testing.T) 
 		})
 	}
 }
+
+func TestObservedStateProjectsControllerFactsWithoutALivePod(t *testing.T) {
+	resource := testSandbox("worker", sandboxapi.OperatingModeSuspended)
+	before, err := View(resource, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := before.ObservedState; s.SuspendedAtWakeGeneration != nil || s.RunnerCredentialKind != nil || s.QuiescedIncarnationUid != nil || s.WorkspaceBinding != nil || len(s.Conditions) != 0 {
+		t.Fatalf("unexpected facts before binding: %v", s)
+	}
+	now := metav1.Now()
+	const generation int64 = 1<<54 + 1
+	uid := "pod-uid"
+	resource.Status.SuspendedAtWakeGeneration = new(int64)
+	resource.Status.QuiescedIncarnation = &uid
+	resource.Status.RunnerCredential = &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindVM}
+	workspace := &sandboxapi.WorkspaceBinding{Name: "claim", UID: "claim-uid"}
+	workspace.Layout.Type = "BlockFilesystem"
+	workspace.Layout.Filesystem = "ext4"
+	resource.Status.Volumes = &sandboxapi.SandboxVolumes{Workspace: workspace}
+	resource.Status.Conditions = []metav1.Condition{
+		{Type: "Ready", Status: metav1.ConditionUnknown, Reason: "Waiting", Message: "no heartbeat", ObservedGeneration: generation, LastTransitionTime: now},
+		{Type: "Quiesced", Status: metav1.ConditionTrue},
+	}
+	snapshot, err := View(resource, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := snapshot.ObservedState
+	if snapshot.GetKubernetesDiagnostics().GetPod() != nil || s.SuspendedAtWakeGeneration == nil || s.GetSuspendedAtWakeGeneration() != 0 || s.GetQuiescedIncarnationUid() != uid || s.GetRunnerCredentialKind() != "VM" {
+		t.Fatalf("suspension facts = %v", s)
+	}
+	if w := s.WorkspaceBinding; w.GetName() != "claim" || w.GetUid() != "claim-uid" || w.GetLayoutType() != "BlockFilesystem" || w.GetFilesystem() != "ext4" {
+		t.Fatalf("workspace = %v", w)
+	}
+	if len(s.Conditions) != 2 || s.Conditions[1].LastTransitionTime != nil {
+		t.Fatalf("conditions = %v", s.Conditions)
+	}
+	if c := s.Conditions[0]; c.Type != "Ready" || c.Status != "Unknown" || c.Reason != "Waiting" || c.Message != "no heartbeat" || c.ObservedGeneration != generation || !c.LastTransitionTime.AsTime().Equal(now.Time) {
+		t.Fatalf("condition = %v", c)
+	}
+}

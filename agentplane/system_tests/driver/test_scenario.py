@@ -45,7 +45,7 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> list[LifecycleEvent]:
         async def create(spec: environment_service_pb2.CreateEnvironmentRequest) -> identity_pb2.EnvironmentTarget:
             assert spec.acting_identity_uid == f"identity-{spec.name}"
             view = views[spec.name] = environment_service_pb2.EnvironmentDescriptor(name=spec.name, uid=str(uuid4()))
-            view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": "Pod"}})
+            view.observed_state.runner_credential_kind = "Pod"
             client.opened_sandbox_uids.add(view.uid)
             return identity_pb2.EnvironmentTarget(name=view.name, uid=view.uid)
 
