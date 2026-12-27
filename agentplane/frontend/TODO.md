@@ -4,10 +4,13 @@ Gaps to close if a workflow needs them; none is committed.
 
 ## Authored Threads
 
-Let each operator **Archive** a Thread and **Restore** it from an **Archived** view.
-Keep Threads in the main list until that operator archives them. Archiving preserves drafts and
-leaves attached Sessions and other operators’ lists unchanged. A new reply returns the Thread to
-the operator’s main list as unread.
+Let operators **Close** and **Reopen** a Thread for everyone. Show open Threads by default
+and offer **Show closed**. Closing makes the conversation read-only immediately, even mid-turn.
+Keep history and drafts, and notify the attached Session without interrupting it.
+
+Consider using the same lifecycle for Sessions and Threads. Threads would have one Closed
+state, while Sessions track closed admission and archiving separately. For example, unarchiving
+a Session leaves admission closed. Do we need that distinction, or could both use Close and Reopen?
 
 When an operator returns to a Thread, mark where they left off and highlight messages
 posted or edited since then, including edits above the marker. Keep those cues visible even
