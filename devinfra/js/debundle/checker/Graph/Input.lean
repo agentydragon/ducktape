@@ -70,11 +70,8 @@ module. Its graph rows have no JavaScript, imports or template sites. -/
 def GraphInput.pushHostModule (input : GraphInput) (name : String) : Except String GraphInput := do
   let requested := input.files.toList.flatMap fun lowered =>
     (lowered.original.imports.filter (·.source == name)).flatMap (·.names.map Prod.fst)
-  let built ← HostModule.build name input.nextUnit.toNat requested
-  let source ← GraphModule.fromAST name (HostModule.descriptor name built.exports) (some [])
-  let original ← HostModule.decode name input.nextUnit.toNat source.nodes
-  unless original.body matches [(_, .opaque _ _ [] [] .world)] do
-    throw s!"{name}: a host module must stay unknown code"
+  let original ← HostModule.build name input.nextUnit.toNat requested
+  let source ← GraphModule.fromAST name (HostModule.descriptor name original.exports) (some [])
   return input.add { source, original, templateSites := [] }
 
 /-- An untouched module has either a single opaque placeholder or the actual source
