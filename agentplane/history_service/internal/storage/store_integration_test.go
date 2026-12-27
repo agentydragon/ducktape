@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -864,28 +865,53 @@ func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
 	appendEntries(t, store, id, entry(1))
 	incarnation := uuid.NewString()
 	seal := &sessionpb.Sealed{Cursor: 1, IncarnationUid: &incarnation}
-	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, seal), ErrConflict)
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next.UID, seal), ErrConflict)
 	attached := &sessionpb.Attached{SessionId: id.String(), LastCursor: 1, Spec: &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
-			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: old.Name, Uid: old.UID}},
+			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: old.UID},
 		}},
 	}}
-	if err := store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: attached, Sealed: seal}); err != nil {
+	legacy := proto.CloneOf(attached)
+	host := legacy.Spec.Placement.GetEnvironmentHosted()
+	host.EnvironmentUid = ""
+	target := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), old.Name)
+	target = protowire.AppendString(protowire.AppendTag(target, 2, protowire.BytesType), old.UID)
+	host.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), target))
+	if err := mergeFeedState(&historypb.SessionFeedState{Attached: attached}, &historypb.SessionFeedState{Attached: legacy}); err != nil {
+		t.Fatalf("same-cursor upgrade: %v", err)
+	}
+	different := proto.CloneOf(attached)
+	different.Spec.Placement.GetEnvironmentHosted().EnvironmentUid = next.UID
+	assertError(t, mergeFeedState(&historypb.SessionFeedState{Attached: different}, &historypb.SessionFeedState{Attached: legacy}), ErrConflict)
+	if err := store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: legacy, Sealed: seal}); err != nil {
 		t.Fatal(err)
+	}
+	page := readPage(t, store, id, 0, 1)
+	if got := page.GetFeedState().GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); got != old.UID {
+		t.Fatalf("historical page host = %q", got)
 	}
 	bad := proto.CloneOf(seal)
 	bad.Cursor++
-	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, bad), ErrConflict)
-	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next.UID, bad), ErrConflict)
+	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next.UID, seal); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
+	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next.UID, seal); err != nil {
 		t.Fatalf("retry after lost transfer response: %v", err)
 	}
-	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, bad), ErrConflict)
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next.UID, bad), ErrConflict)
 	_, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner)
 	assertError(t, err, ErrEnvironmentMismatch)
+	checkName := func(want sql.NullString) {
+		t.Helper()
+		var name sql.NullString
+		if err := store.db.QueryRowContext(ctx, "SELECT environment_name FROM session_history WHERE id=$1", id).Scan(&name); err != nil || name != want {
+			t.Fatalf("transferred name = %v, want %v: %v", name, want, err)
+		}
+	}
+	checkName(sql.NullString{})
 	checkpoint, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, next, &owner)
+	checkName(sql.NullString{String: next.Name, Valid: true})
 	if err != nil || checkpoint.Cursor != 1 || !proto.Equal(checkpoint.Seal, seal) {
 		t.Fatalf("transferred checkpoint: %+v %v", checkpoint, err)
 	}
@@ -1007,7 +1033,7 @@ func TestAServiceWriterMayBindWithoutEnvironmentProvenance(t *testing.T) {
 	if serviceURI != serviceWriter.SPIFFEID || environmentName.Valid || environmentUID.Valid {
 		t.Fatalf("service writer=%q environment=%v/%v", serviceURI, environmentName, environmentUID)
 	}
-	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Environment{UID: "test-environment-uid"}, nil); !errors.Is(err, ErrInvalidArgument) {
+	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Environment{UID: "test-environment-uid"}, nil); err != nil {
 		t.Fatalf("environment UID without a name: %v", err)
 	}
 }

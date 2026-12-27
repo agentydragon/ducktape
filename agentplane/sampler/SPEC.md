@@ -28,11 +28,11 @@ reading Session rows, and slow sends are bounded by the RPC timeout.
 ## Identity and admission
 
 `HarnessHost.CreateSession` binds a canonical public Session UUID
-to a `SessionSpec` whose placement is `central_sampler_v1` with one exact `executor_environment`.
+to a `SessionSpec` whose placement is `central_sampler_v1` with one `executor_environment_uid`.
 The authenticated caller’s exact service SPIFFE ID is its owner key. The sampler builds its fixed
-`SandboxDestination` from the placement's executor name and UID. Existing settings files can
+`SandboxDestination` from the placement's executor UID. Existing settings files can
 still supply `environment_namespace`. It has no role in admission or routing. Retained configurations
-can carry a legacy namespace and matching owner. A retry compares the exact Environment and all
+can carry an executor name, a legacy namespace and a matching owner. A retry compares the exact Environment and all
 other admission fields without rewriting that original destination or its History journal pin.
 The public creation request carries no executor destination or expected incarnation.
 Its first fresh Executor `OpenSession` through Environments omits that precondition. Environments resolves the exact
@@ -41,7 +41,7 @@ incarnation, and returns it in the first response. Before using the execution se
 atomically stores that verified incarnation and the execution-session ID under its owner lease.
 All later calls fence on that incarnation. Retained legacy Session configurations keep their
 existing executor and incarnation binding through a separate, wire-compatible stored configuration
-message. New rows retain that wire shape so rollback images can read them. Creation retries compare
+message. Older readers need UID placement support before new writers are enabled. Creation retries compare
 immutable configuration,
 independently of changes to the stored incarnation. History announcements carry the derived
 `SandboxDestination` and repeat the placement equality check. The

@@ -10,6 +10,7 @@ import (
 	persistencepb "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate/persistentpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/cosi-project/runtime/pkg/controller"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/resource/meta/spec"
@@ -125,7 +126,7 @@ func validateRecord(r *Record) error {
 	if r.GetPlacement().GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && r.GetPlacement().GetHarness() != sessionpb.Harness_HARNESS_CODEX {
 		return fmt.Errorf("invalid persisted native harness value %d", r.GetPlacement().GetHarness())
 	}
-	if r.GetPlacement().GetEnvironment().GetName() == "" || r.GetPlacement().GetEnvironment().GetUid() == "" {
+	if sessionplacement.TargetUID(Placement(r)) == "" {
 		return errors.New("persisted native environment identity is incomplete")
 	}
 	if r.TotalContextBudgetTokens != nil {

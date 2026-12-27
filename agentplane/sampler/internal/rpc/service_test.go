@@ -118,20 +118,17 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 		{name: "explicitly empty setup", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.SetupScript = new("") }, want: codes.OK},
 		{name: "setup script", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.SetupScript = new("echo setup") }, want: codes.OK},
 		{name: "missing placement", mutate: func(r *harnesshostpb.CreateSessionRequest) { r.Spec.Placement = nil }, want: codes.InvalidArgument},
-		{name: "missing executor", mutate: func(r *harnesshostpb.CreateSessionRequest) {
-			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment = nil
-		}, want: codes.InvalidArgument},
-		{name: "missing name", mutate: func(r *harnesshostpb.CreateSessionRequest) {
-			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Name = ""
+		{name: "native placement", mutate: func(r *harnesshostpb.CreateSessionRequest) {
+			r.Spec.Placement.Kind = &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: "sandbox-uid"}}
 		}, want: codes.InvalidArgument},
 		{name: "missing UID", mutate: func(r *harnesshostpb.CreateSessionRequest) {
-			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Uid = ""
+			r.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = ""
 		}, want: codes.InvalidArgument},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := HarnessHost{Sampler: Sampler{Settings: fixtureSettings()}}
 			request := &harnesshostpb.CreateSessionRequest{
-				SessionId: "test-session", Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "executor", Uid: "sandbox-uid"}}}}},
+				SessionId: "test-session", Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "sandbox-uid"}}}},
 			}
 			if tc.mutate != nil {
 				tc.mutate(request)
@@ -149,7 +146,7 @@ func TestSessionConfigurationDerivesExecutor(t *testing.T) {
 					t.Fatalf("stored setup_script = %v, want %v", configuration, request)
 				}
 				destination := configuration.GetExecutor()
-				if destination.GetTarget().GetNamespace() != "" || destination.GetTarget().GetName() != "executor" || destination.GetTarget().GetUid() != "sandbox-uid" || destination.GetOwner() != nil || configuration.GetExpectedIncarnationUid() != "" {
+				if destination.GetTarget().GetNamespace() != "" || destination.GetTarget().GetName() != "" || destination.GetTarget().GetUid() != "sandbox-uid" || destination.GetOwner() != nil || configuration.GetExpectedIncarnationUid() != "" {
 					t.Fatalf("configuration=%v", configuration)
 				}
 			}
@@ -170,7 +167,7 @@ func TestCreateSessionReportsUnsupportedModelAndEffort(t *testing.T) {
 				SessionId: "b59b1e1b-f98e-4eef-88c4-c98bb458163a",
 				Spec: &sessionpb.SessionSpec{
 					Cwd: "/fixture", Model: tc.model, ReasoningEffort: tc.effort,
-					Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "executor", Uid: "sandbox-uid"}}}},
+					Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironmentUid: "sandbox-uid"}}},
 				},
 			}
 			_, err := host.CreateSession(serviceContext(t, peertls.SessionsURI), request)

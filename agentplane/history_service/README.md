@@ -315,8 +315,11 @@ with writes from older streams. A legacy stream cannot reclaim a converted bindi
 A failed lookup delays uploads. A successor can relay earlier entries: the origin's placement
 generation identifies who produced them, while the binding identifies who uploaded them.
 
-History serves the recorded environment as `SessionSummary.environment_{name,uid}`. It supports
-`FindSessions` by environment name or UID even after the environment is deleted. Set `limit` to 1–200
+History serves the recorded environment as `SessionSummary.environment_{name,uid}`. The UID
+identifies the Environment. New central Sessions may have no name. A sealed transfer clears the old
+name until the destination Runtime authenticates and exports. Where both sides provide a name it
+must match. Use `FindSessions` by UID for these Sessions. Name searches cover only recorded names,
+including those of deleted environments. Set `limit` to 1–200
 and repeat the filter with `after_session_id` set to the previous `next_after_session_id` until empty.
 Pages use UUID order and current visibility, not a snapshot. Without a limit, more than 200
 matches return ResourceExhausted instead of silently truncating the response. Older ServiceAccount

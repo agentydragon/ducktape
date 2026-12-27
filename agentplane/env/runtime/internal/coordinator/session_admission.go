@@ -22,11 +22,13 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/session_instructions"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -59,7 +61,8 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	spec.Instructions = sessioninstructions.Compose(r.config.PlatformInstructions, request.SessionId, spec.Instructions)
 	placement := spec.GetPlacement().GetEnvironmentHosted()
 	if placement == nil || (placement.GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && placement.GetHarness() != sessionpb.Harness_HARNESS_CODEX) ||
-		placement.GetEnvironment().GetName() != r.config.Launch.GetSandbox().GetName() || placement.GetEnvironment().GetUid() != r.config.Launch.GetSandbox().GetUid() {
+		sessionplacement.TargetUID(spec.GetPlacement()) != r.config.Launch.GetSandbox().GetUid() ||
+		!sessionplacement.SetTargetUID(spec.GetPlacement(), r.config.Launch.GetSandbox().GetUid()) {
 		return nil, status.Error(codes.InvalidArgument, "spec.environment_hosted must select this exact environment and a native harness")
 	}
 	if !filepath.IsAbs(spec.Cwd) || spec.Model == "" {
@@ -236,7 +239,7 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 		if err != nil {
 			return nil, rpcError(err)
 		}
-		if record.AdmissionFenced || !proto.Equal(handoff, record.GetHandoff()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
+		if record.AdmissionFenced || !sameHandoff(handoff, record.GetHandoff(), r.config.Launch.GetSandbox().GetName(), r.config.Launch.GetSandbox().GetUid()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
 			return nil, status.Error(codes.AlreadyExists, "Session already has a different reservation")
 		}
 		if _, err := r.sessions.Wait(ctx, id); err != nil {
@@ -290,6 +293,25 @@ func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.Res
 	return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: next.PlacementGeneration}, nil
 }
 
+// Historical handoff receipts stored the destination name and UID in field
+// 4. Compare the entire receipt using the authenticated launch name. Neither
+// the retained record nor the caller's request is rewritten.
+func sameHandoff(request, receipt *harnesshostpb.InspectHandoffRequest, name, uid string) bool {
+	if uid == "" || request.GetDestinationEnvironmentUid() != uid || receipt == nil {
+		return false
+	}
+	if receipt.GetDestinationEnvironmentUid() != "" {
+		return proto.Equal(request, receipt)
+	}
+	legacy := proto.CloneOf(request)
+	legacy.DestinationEnvironmentUid = ""
+	target := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), name)
+	target = protowire.AppendString(protowire.AppendTag(target, 2, protowire.BytesType), uid)
+	msg := legacy.ProtoReflect()
+	msg.SetUnknown(protowire.AppendBytes(protowire.AppendTag(msg.GetUnknown(), 4, protowire.BytesType), target))
+	return proto.Equal(legacy, receipt)
+}
+
 func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*retained.Record, *sessionpb.Sealed, *retained.Acknowledgement, error) {
 	if _, err := r.authorizeSession(ctx, true); err != nil {
 		return nil, nil, nil, err
@@ -298,9 +320,9 @@ func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.Inspect
 		return nil, nil, nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	launch := r.config.Launch
-	target := req.GetDestination()
+	target := req.GetDestinationEnvironmentUid()
 	if !launch.GetScopeRuntimeState() || r.config.HarnessStoreUID == "" || r.config.HarnessStoreUID != req.GetPrevious().GetContinuation().GetHarnessStoreUid() ||
-		target.GetName() != launch.GetSandbox().GetName() || target.GetUid() != launch.GetSandbox().GetUid() {
+		target == "" || target != launch.GetSandbox().GetUid() {
 		return nil, nil, nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
 	}
 	uid, err := uuid.Parse(req.GetPrevious().GetEnvironmentUid())
@@ -362,7 +384,7 @@ func validExportProgress(end uint64, legacy *sessionpb.Sealed, ack *retained.Ack
 // prepareSuccessor verifies the source records while the destination holds
 // exclusive access to the retained store. Never synthesize a new conversation
 // or event source when the former host did not seal cleanly.
-func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal, ack *retained.Acknowledgement, owner *identitypb.Identity, previous *harnesshostpb.DeliveryGuard, destination *sessionpb.ExactEnvironment) (*retained.Record, *sessionpb.Sealed, error) {
+func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal, ack *retained.Acknowledgement, owner *identitypb.Identity, previous *harnesshostpb.DeliveryGuard, destination string) (*retained.Record, *sessionpb.Sealed, error) {
 	if record == nil || envSeal.IncarnationUID == "" || (!record.PlacementExport && (ack == nil || !ack.Sealed)) {
 		return nil, nil, status.Error(codes.FailedPrecondition, "previous Environment did not seal this Session")
 	}
@@ -370,15 +392,17 @@ func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal
 		return nil, nil, status.Error(codes.FailedPrecondition, "Session execution Identity changed")
 	}
 	if previous.GetContinuation().GetNativeSessionId() == "" || previous.GetEnvironmentUid() == "" ||
-		record.EventSourceId == "" || destination.GetName() == "" || destination.GetUid() == "" ||
-		destination.GetUid() == previous.GetEnvironmentUid() {
+		record.EventSourceId == "" || destination == "" ||
+		destination == previous.GetEnvironmentUid() {
 		return nil, nil, status.Error(codes.FailedPrecondition, "incomplete native handoff")
 	}
 	if err := matchPlacement(previous, record); err != nil {
 		return nil, nil, err
 	}
 	next := proto.CloneOf(record)
-	next.Placement.Environment = proto.CloneOf(destination)
+	if !sessionplacement.SetTargetUID(retained.Placement(next), destination) {
+		return nil, nil, status.Error(codes.FailedPrecondition, "invalid native placement")
+	}
 	next.PlacementGeneration = previous.PlacementGeneration + 1
 	if next.PlacementGeneration <= 1 {
 		return nil, nil, status.Error(codes.FailedPrecondition, "placement generation exhausted")
@@ -403,7 +427,7 @@ func matchPlacement(guard *harnesshostpb.DeliveryGuard, record *retained.Record)
 		generation = 1
 	}
 	if guard.GetPlacementGeneration() != generation ||
-		guard.GetEnvironmentUid() != record.GetPlacement().GetEnvironment().GetUid() {
+		guard.GetEnvironmentUid() == "" || guard.GetEnvironmentUid() != sessionplacement.TargetUID(retained.Placement(record)) {
 		return status.Error(codes.FailedPrecondition, "Session placement changed")
 	}
 	pin := guard.GetContinuation()

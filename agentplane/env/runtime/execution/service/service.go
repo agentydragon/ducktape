@@ -257,7 +257,7 @@ func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) err
 func ValidateScopeBinding(scope *executorpb.ExecutionScope, legacyNamespace, name, environmentUID, incarnationUID string) error {
 	destination := scope.GetDestination()
 	target := destination.GetTarget()
-	if !sessionplacement.ValidExecutor(destination) || target.GetName() != name || target.GetUid() != environmentUID ||
+	if !sessionplacement.ValidExecutor(destination) || (target.GetName() != "" && target.GetName() != name) || target.GetUid() != environmentUID ||
 		(target.GetNamespace() != "" && target.GetNamespace() != legacyNamespace) {
 		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
 	}

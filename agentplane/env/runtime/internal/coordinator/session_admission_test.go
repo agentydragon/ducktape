@@ -42,17 +42,35 @@ func closeRuntimeForTest(t *testing.T, r *Runtime) error {
 	return r.Close(ctx)
 }
 
+func TestHistoricalHandoffRetry(t *testing.T) {
+	request := &harnesshostpb.InspectHandoffRequest{SessionId: "session", Previous: &harnesshostpb.DeliveryGuard{EnvironmentUid: "old", PlacementGeneration: 3}, DestinationEnvironmentUid: "new"}
+	receipt := proto.CloneOf(request)
+	receipt.DestinationEnvironmentUid = ""
+	// Field 4 contains name "host" and UID "new".
+	receipt.ProtoReflect().SetUnknown([]byte("\x22\x0b\x0a\x04host\x12\x03new"))
+	original := proto.CloneOf(receipt)
+	if !sameHandoff(request, receipt, "host", "new") || !proto.Equal(receipt, original) || request.GetDestinationEnvironmentUid() != "new" {
+		t.Fatal("historical receipt did not survive a retry")
+	}
+	if sameHandoff(request, receipt, "other", "new") || sameHandoff(request, receipt, "host", "replacement") {
+		t.Fatal("accepted different destination")
+	}
+	request.Previous.PlacementGeneration++
+	if sameHandoff(request, receipt, "host", "new") {
+		t.Fatal("accepted different generation")
+	}
+}
+
 func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	owner := &identitypb.Identity{Name: "owner", Uid: "identity"}
-	old := &sessionpb.ExactEnvironment{Name: "host", Uid: "old"}
-	next := &sessionpb.ExactEnvironment{Name: old.Name, Uid: "new"}
+	const old, next = "old", "new"
 	guard := &harnesshostpb.DeliveryGuard{
-		EnvironmentUid: old.Uid, PlacementGeneration: 1,
+		EnvironmentUid: old, PlacementGeneration: 1,
 		Continuation: &harnesshostpb.NativeContinuation{Harness: sessionpb.Harness_HARNESS_CODEX, HarnessStoreUid: "store", NativeSessionId: "conversation"},
 	}
 	record := &retained.Record{
 		ExecutionIdentity: owner, EventSourceId: "source", NativeSessionId: proto.String("conversation"),
-		HarnessStoreUid: "store", Placement: &sessionpb.EnvironmentHostedPlacement{Environment: old, Harness: sessionpb.Harness_HARNESS_CODEX},
+		HarnessStoreUid: "store", Placement: &sessionpb.EnvironmentHostedPlacement{EnvironmentUid: old, Harness: sessionpb.Harness_HARNESS_CODEX},
 	}
 	seal := cosistate.EnvironmentSeal{IncarnationUID: "sealer"}
 	ack := &retained.Acknowledgement{Cursor: 77, Sealed: true}
@@ -71,6 +89,21 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	if _, _, err := prepareSuccessor(record, seal, nil, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("missing journal acknowledgement: %v", err)
 	}
+	legacy := proto.CloneOf(record)
+	legacy.Placement.EnvironmentUid = ""
+	// Legacy host, followed by unrelated field 100.
+	legacy.Placement.ProtoReflect().SetUnknown([]byte("\x0a\x0b\x0a\x04host\x12\x03old\xa0\x06\x07"))
+	if got := retained.ReservationSpec(legacy).GetPlacement().GetEnvironmentHosted().GetEnvironmentUid(); got != old {
+		t.Fatalf("historical reservation UID = %q", got)
+	}
+	migrated, _, err := prepareSuccessor(legacy, seal, ack, owner, guard, next)
+	if err != nil || migrated.GetPlacement().GetEnvironmentUid() != next || string(migrated.GetPlacement().ProtoReflect().GetUnknown()) != "\xa0\x06\x07" {
+		t.Fatalf("historical handoff = %v, %v", migrated, err)
+	}
+	legacy.Placement.EnvironmentUid = old
+	if err := matchPlacement(guard, legacy); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("ambiguous historical placement = %v", err)
+	}
 	placed := proto.CloneOf(record)
 	placed.PlacementExport = true
 	for _, progress := range []*retained.Acknowledgement{nil, {Cursor: 480}} {
@@ -87,7 +120,7 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 	successor, proof, err := prepareSuccessor(record, seal, ack, owner, guard, next)
 	if err != nil || proof.GetCursor() != 77 || proof.GetIncarnationUid() != "sealer" ||
 		successor.EventSourceId != "source" || successor.GetNativeSessionId() != "conversation" ||
-		successor.PlacementGeneration != 2 || successor.Placement.Environment.Uid != "new" || record.Placement.Environment.Uid != "old" {
+		successor.PlacementGeneration != 2 || successor.Placement.EnvironmentUid != "new" || record.Placement.EnvironmentUid != "old" {
 		t.Fatalf("handoff: %v, %v, %v", successor, proof, err)
 	}
 }
@@ -103,7 +136,7 @@ func TestSharedStoreQuiescesWithOneUnexportedJournal(t *testing.T) {
 	ctx := t.Context()
 	for _, id := range []string{"session-1", "session-2"} {
 		req := openLifecycleSession(id, filepath.Join(workspace, "project"))
-		req.Spec.GetPlacement().GetEnvironmentHosted().Environment.Uid = host
+		req.Spec.GetPlacement().GetEnvironmentHosted().EnvironmentUid = host
 		req.Guard.EnvironmentUid = host
 		if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, ctx), req); err != nil {
 			t.Fatal(err)
@@ -350,7 +383,7 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	setupScript := fmt.Sprintf("touch %s", shellQuote(marker))
 	spec := &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: config.Launch.GetSandbox().GetName(), Uid: config.Launch.GetSandbox().GetUid()}, Harness: sessionpb.Harness_HARNESS_CLAUDE,
+			EnvironmentUid: config.Launch.GetSandbox().GetUid(), Harness: sessionpb.Harness_HARNESS_CLAUDE,
 		}}}, Cwd: filepath.Join(workspace, "project"), Model: "test-model",
 		Instructions: sessioninstructions.Compose(config.PlatformInstructions, sessionID, ""),
 	}

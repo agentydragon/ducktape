@@ -28,8 +28,8 @@ func (s *NativeJournalPlacement) TransferSealed(ctx context.Context, req *ingres
 	if _, ok := admission.(auth.ServiceAdmission); !ok {
 		return nil, status.Error(codes.PermissionDenied, "placement requires a direct service call")
 	}
-	identity, target := req.GetExecutionIdentity(), req.GetDestination()
-	for _, value := range []string{req.GetPreviousEnvironmentUid(), target.GetUid(), identity.GetUid(), req.GetSeal().GetIncarnationUid()} {
+	identity, target := req.GetExecutionIdentity(), req.GetDestinationEnvironmentUid()
+	for _, value := range []string{req.GetPreviousEnvironmentUid(), target, identity.GetUid(), req.GetSeal().GetIncarnationUid()} {
 		if id, err := uuid.Parse(value); err != nil || id == uuid.Nil || id.String() != value {
 			return nil, status.Error(codes.InvalidArgument, "placement requires canonical UUIDs")
 		}
@@ -41,7 +41,7 @@ func (s *NativeJournalPlacement) TransferSealed(ctx context.Context, req *ingres
 	ctx, cancel := context.WithTimeout(ctx, s.RequestTimeout)
 	defer cancel()
 	err = s.History.TransferSealedNative(ctx, id, storage.Identity{Name: identity.GetName(), UID: identity.GetUid()},
-		req.GetPreviousEnvironmentUid(), storage.Environment{Name: target.GetName(), UID: target.GetUid()}, req.GetSeal())
+		req.GetPreviousEnvironmentUid(), target, req.GetSeal())
 	switch {
 	case err == nil:
 		return &ingresspb.TransferSealedResponse{}, nil

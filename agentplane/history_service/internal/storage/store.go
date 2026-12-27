@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/google/uuid"
 
 	"google.golang.org/protobuf/proto"
@@ -196,6 +197,7 @@ type historyRow struct {
 	// writer is nil while no push has bound the Session.
 	writer            Writer
 	environmentUID    *string
+	environmentName   *string
 	executionIdentity *Identity
 }
 
@@ -247,6 +249,7 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	row.protectedThrough = uint64(lockHistoryRow.ProtectedThrough)
 	row.feedState = lockHistoryRow.FeedState
 	row.environmentUID = lockHistoryRow.EnvironmentUID
+	row.environmentName = lockHistoryRow.EnvironmentName
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 	}
@@ -310,7 +313,7 @@ func (s *Store) BindSamplerWriter(ctx context.Context, sessionID uuid.UUID, writ
 // BindServiceWriter retains a component's exact certificate identity and the separately authenticated
 // execution Identity. Environment attribution is optional and never establishes the Session's read scope.
 func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceWriter, environment Environment, identity *Identity) (Checkpoint, error) {
-	if writer.SPIFFEID == "" || environment.Name == "" && environment.UID != "" {
+	if writer.SPIFFEID == "" || environment.Name != "" && environment.UID == "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
 	return s.bindWriter(ctx, sessionID, writer, environment, identity)
@@ -426,12 +429,18 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 				return err
 			}
 			row.environmentUID = optionalString(environmentUID)
+			row.environmentName = environmentNameValue
 			changed = true
 		}
 		if row.writer != nil && row.writer == writer {
 			switch {
-			case row.environmentUID == nil && environmentUID != "":
-				if err := q.BindEnvironment(ctx, sessionID, &environmentUID); err != nil {
+			case row.environmentName != nil && name != "" && *row.environmentName != name:
+				return fmt.Errorf("%w: %s", ErrEnvironmentMismatch, sessionID)
+			case environmentUID != "" && (row.environmentUID == nil ||
+				(*row.environmentUID == environmentUID && row.environmentName == nil && name != "")):
+				// A sealed transfer clears the old name. Only a matching writer
+				// authenticated for the new UID may supply its replacement.
+				if err := q.BindEnvironment(ctx, sessionID, &environmentUID, environmentNameValue); err != nil {
 					return err
 				}
 				row.environmentUID = optionalString(environmentUID)
@@ -690,9 +699,9 @@ func compareReplay(stored, entry *eventlogpb.EventEntry) error {
 // TransferSealedNative changes the writer address without reopening the journal.
 // Only a trusted placement writer may call this after verifying host retirement
 // and the destination volume. A seal alone is not proof of either.
-func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Identity, previousUID string, destination Environment, seal *sessionpb.Sealed) error {
-	if !owner.valid() || previousUID == "" || destination.Name == "" || destination.UID == "" ||
-		destination.UID == previousUID || seal.GetIncarnationUid() == "" {
+func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Identity, previousUID, destinationUID string, seal *sessionpb.Sealed) error {
+	if !owner.valid() || previousUID == "" || destinationUID == "" ||
+		destinationUID == previousUID || seal.GetIncarnationUid() == "" {
 		return ErrInvalidArgument
 	}
 	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.transfer_native", func(tx *sql.Tx) error {
@@ -706,37 +715,31 @@ func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Id
 		if row.executionIdentity == nil || *row.executionIdentity != owner || row.writer != (IdentityWriter{owner}) {
 			return ErrWriterMismatch
 		}
-		if row.environmentUID == nil || (*row.environmentUID != previousUID && *row.environmentUID != destination.UID) {
+		if row.environmentUID == nil || (*row.environmentUID != previousUID && *row.environmentUID != destinationUID) {
 			return ErrEnvironmentMismatch
 		}
 		var feed historypb.SessionFeedState
 		if err := proto.Unmarshal(row.feedState, &feed); err != nil {
 			return err
 		}
-		host := feed.GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
-		if host.GetUid() != *row.environmentUID || !proto.Equal(seal, feed.GetSealed()) || seal.GetCursor() != row.lastCursor {
+		placement := feed.GetAttached().GetSpec().GetPlacement()
+		if placement.GetEnvironmentHosted() == nil || sessionplacement.TargetUID(placement) != *row.environmentUID || !proto.Equal(seal, feed.GetSealed()) || seal.GetCursor() != row.lastCursor {
 			return conflict("native journal does not end at the expected host seal")
 		}
 		// A lost reply can be retried until the successor opens the journal.
-		if *row.environmentUID == destination.UID {
-			if host.GetName() != destination.Name {
-				return ErrEnvironmentMismatch
-			}
+		if *row.environmentUID == destinationUID {
 			return nil
 		}
 		// The successor announces at the same cursor. Update only the placement
 		// in the current snapshot; prior events and the seal remain intact.
-		host.Name, host.Uid = destination.Name, destination.UID
+		if !sessionplacement.SetTargetUID(placement, destinationUID) {
+			return ErrEnvironmentMismatch
+		}
 		data, err := marshal(&feed)
 		if err != nil {
 			return err
 		}
-		if err := sqlcdb.New(tx).TransferNative(ctx, sqlcdb.TransferNativeParams{
-			ID:              id,
-			EnvironmentName: &destination.Name,
-			EnvironmentUID:  &destination.UID,
-			FeedState:       data,
-		}); err != nil {
+		if err := sqlcdb.New(tx).TransferNative(ctx, id, &destinationUID, data); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx, ChannelSessions, id); err != nil {
@@ -853,16 +856,26 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 	case next.GetAttached().GetLastCursor() < priorCursor:
 		next.Attached = proto.CloneOf(prior.GetAttached())
 	case next.GetAttached().GetLastCursor() == priorCursor && !proto.Equal(next.GetAttached(), prior.GetAttached()):
+		// Compare private copies so a legacy placement and its UID-only
+		// equivalent agree without rewriting a retained snapshot on read.
 		sameExceptHarness := proto.CloneOf(prior.GetAttached())
+		incoming := proto.CloneOf(next.GetAttached())
+		previousPlacement := sameExceptHarness.GetSpec().GetPlacement()
+		incomingPlacement := incoming.GetSpec().GetPlacement()
+		for _, placement := range []*sessionpb.SessionPlacement{previousPlacement, incomingPlacement} {
+			if placement != nil && !sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement)) {
+				return conflict("invalid attachment placement")
+			}
+		}
 		sameExceptHarness.HarnessState = next.GetAttached().GetHarnessState()
 		// A later incarnation announces again at the cursor the earlier one ended at.
 		sameExceptHarness.IncarnationUid = next.GetAttached().IncarnationUid
-		if next.GetAttached().GetExporterGeneration() > prior.GetAttached().GetExporterGeneration() && sameExceptHarness.GetSpec().GetPlacement().GetEnvironmentHosted() != nil {
+		if next.GetAttached().GetExporterGeneration() > prior.GetAttached().GetExporterGeneration() && previousPlacement.GetEnvironmentHosted() != nil && incomingPlacement.GetEnvironmentHosted() != nil {
 			sameExceptHarness.ExporterGeneration = next.GetAttached().GetExporterGeneration()
 			sameExceptHarness.HarnessStoreUid = next.GetAttached().GetHarnessStoreUid()
-			sameExceptHarness.GetSpec().GetPlacement().GetEnvironmentHosted().Environment = next.GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
+			previousPlacement.GetEnvironmentHosted().EnvironmentUid = incomingPlacement.GetEnvironmentHosted().GetEnvironmentUid()
 		}
-		if !proto.Equal(sameExceptHarness, next.GetAttached()) {
+		if !proto.Equal(sameExceptHarness, incoming) {
 			return conflict("conflicting attachment snapshots at one cursor")
 		}
 		nextState, priorState := next.GetAttached().GetHarnessState(), prior.GetAttached().GetHarnessState()
@@ -1186,7 +1199,11 @@ func (s *Store) readWindows(ctx context.Context, sessionID uuid.UUID, request pa
 		}
 		if v.FeedState != nil {
 			page.FeedState = &historypb.SessionFeedState{}
-			return proto.Unmarshal(v.FeedState, page.FeedState)
+			if err := proto.Unmarshal(v.FeedState, page.FeedState); err != nil {
+				return err
+			}
+			placement := page.FeedState.GetAttached().GetSpec().GetPlacement()
+			sessionplacement.SetTargetUID(placement, sessionplacement.TargetUID(placement))
 		}
 		return nil
 	})

@@ -175,8 +175,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		executor := sampler.GetExecutor()
 		if announce == nil || announce.GetSpec().GetPlacement().GetCentralSamplerV1() == nil ||
 			!sessionplacement.ValidExecutor(executor) ||
-			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetName() != executor.GetTarget().GetName() ||
-			announce.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != executor.GetTarget().GetUid() {
+			sessionplacement.TargetUID(announce.GetSpec().GetPlacement()) != executor.GetTarget().GetUid() {
 			return status.Error(codes.InvalidArgument, "central sampler announcement is incomplete")
 		}
 		if _, err := uuid.Parse(executor.GetTarget().GetUid()); err != nil {
@@ -235,8 +234,8 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	c.log = c.log.With("session_id", sessionID)
 	if announce.GetExporterGeneration() != 0 || announce.GetHarnessStoreUid() != "" {
-		host := announce.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
-		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || host.GetUid() != environmentUID {
+		placement := announce.GetSpec().GetPlacement()
+		if sampler != nil || executionIdentity == nil || announce.GetExporterGeneration() < 1 || announce.GetHarnessStoreUid() == "" || placement.GetEnvironmentHosted() == nil || environmentUID == "" || sessionplacement.TargetUID(placement) != environmentUID {
 			return status.Error(codes.InvalidArgument, "incomplete native exporter")
 		}
 		if c.service == nil || c.service.Placement == nil {
