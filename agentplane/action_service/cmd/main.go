@@ -136,7 +136,8 @@ func (c config) needsKubernetes() bool {
 // run serves on the configured address until ctx ends, authenticating workload and service SVIDs
 // and reading the cluster's policy objects.
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
+	up := migrations.UpWithOptions(background.OptionsFromConfig(c.settings.GetBackgroundMigrations()))
+	if err := migrate.Run(ctx, c.databaseURL, up); err != nil {
 		return fmt.Errorf("migrate Action Service database: %w", err)
 	}
 	cluster, err := inClusterDeps(c)
