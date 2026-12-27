@@ -27,6 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"github.com/coder/websocket"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -422,4 +423,72 @@ func workloadRouteSettings(upstream, serverURI string, serverOnly bool) *sidecar
 		route.ServerOnly = proto.Bool(true)
 	}
 	return route
+}
+
+// Native Codex dials its Responses WebSocket through HTTP_PROXY with CONNECT, even for ws://, and
+// a net/http client sends the same upgrade in absolute form. LLM ingress offers h2 and http/1.1.
+func TestWorkloadRouteRelaysWebSocketUpgrade(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	uri, err := workloadid.ID{Namespace: "test", Name: "sandbox-uid", CredentialID: "credential-id"}.URI()
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := ca.Issue(t, uri)
+	destination := workloadDestination(t, ca, peertls.EgressProxyURI, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity, err := peertls.PeerIdentityFromTLSState(*r.TLS, x509.ExtKeyUsageClientAuth)
+		if err != nil || identity != uri {
+			http.Error(w, "bad peer", http.StatusForbidden)
+			return
+		}
+		socket, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer socket.CloseNow()
+		for {
+			kind, message, err := socket.Read(r.Context())
+			if err != nil {
+				return
+			}
+			if err := socket.Write(r.Context(), kind, append([]byte("echo: "), message...)); err != nil {
+				return
+			}
+		}
+	}))
+	central, _ := workloadCentral(t, ca, uri, strings.TrimPrefix(destination.URL, "https://"))
+	target := "llm-ingress.test.invalid:8080"
+	proxyAddress := workloadSidecarFor(t, central, credential, target, workloadRouteSettings(strings.TrimPrefix(destination.URL, "https://"), peertls.EgressProxyURI, false))
+	proxyURL, err := url.Parse("http://" + proxyAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, transport := range map[string]*http.Transport{
+		"connect": {DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", proxyAddress)
+			if err != nil {
+				return nil, err
+			}
+			return httpconnect.Open(ctx, connection, target, nil, httpconnect.Limits{
+				HandshakeTimeout: 5 * time.Second, MaxRefusalBodyBytes: 64 * 1024,
+			})
+		}},
+		"absolute form": {Proxy: http.ProxyURL(proxyURL)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer transport.CloseIdleConnections()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			socket, _, err := websocket.Dial(ctx, "ws://"+target+"/v1/responses", &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer socket.CloseNow()
+			if err := socket.Write(ctx, websocket.MessageText, []byte("ping")); err != nil {
+				t.Fatal(err)
+			}
+			if _, message, err := socket.Read(ctx); err != nil || string(message) != "echo: ping" {
+				t.Fatalf("echo=%q err=%v", message, err)
+			}
+		})
+	}
 }

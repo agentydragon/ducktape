@@ -32,6 +32,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/tunnelconn"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/google/uuid"
@@ -245,8 +246,8 @@ func (p *Proxy) serveTunnel(conn net.Conn, buffered *bufio.Reader, authority str
 	scheme := "http"
 	// The close notification sits below TLS so the server is handed the *tls.Conn itself and
 	// negotiates h2 from its ALPN result.
-	closed := make(chan struct{})
-	var tunneled net.Conn = &closeNotifyConn{Conn: &readBufferedConn{Conn: conn, reader: buffered}, closed: closed}
+	notify := tunnelconn.NewCloseNotify(&tunnelconn.Buffered{Conn: conn, Reader: buffered})
+	var tunneled net.Conn = notify
 	if first[0] == tlsRecordHandshake {
 		scheme = "https"
 		fallbackName, _, _ := net.SplitHostPort(authority)
@@ -292,8 +293,8 @@ func (p *Proxy) serveTunnel(conn net.Conn, buffered *bufio.Reader, authority str
 	p.tunnels.serving(conn, inner)
 	// http.Server serves one accepted connection and returns when it ends, or when Drain shuts the
 	// server down; the connection itself ends later in that case, once its responses are written.
-	_ = inner.Serve(newSingleConnListener(tunneled, closed))
-	<-closed
+	_ = inner.Serve(tunnelconn.NewListener(tunneled, notify.Closed()))
+	<-notify.Closed()
 }
 
 // forward gates one proxied request (target in req.URL) and relays it only if every gate passes.

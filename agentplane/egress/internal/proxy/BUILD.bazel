@@ -26,6 +26,7 @@ go_library(
         "//agentplane/egress/internal/pgwire",
         "//agentplane/egress/internal/policy",
         "//agentplane/egress/internal/presentation",
+        "//agentplane/egress/internal/tunnelconn",
         "//agentplane/egress/internal/upstream",
         "//agentplane/egress/resources",
         "//agentplane/identity/auth",
