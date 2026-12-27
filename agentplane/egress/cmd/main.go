@@ -239,7 +239,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 			return err
 		}
 	}
-	records, err := policyservice.Records(policyClient, c.settings.GetAllowedServiceAccountNamespaces())
+	records, err := policyservice.RecordsWithLabels(policyClient, c.settings.GetAllowedServiceAccountNamespaces(), identities)
 	if err != nil {
 		return fmt.Errorf("create live WorkloadCredential resolver: %w", err)
 	}

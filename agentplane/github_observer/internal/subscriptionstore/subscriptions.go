@@ -50,7 +50,7 @@ func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source so
 func (s *Store) RefreshFollow(ctx context.Context, id uuid.UUID, owner Owner, expires time.Time) (bool, error) {
 	var found bool
 	err := s.runner.RunNamed(ctx, transaction.OperationSourceSchedule, func(tx transaction.Tx) error {
-		expired, err := tx.Queries.WatchExpired(ctx, id, owner.Identity.Name, owner.Identity.UID)
+		expired, err := tx.Queries.WatchExpired(ctx, id, owner.Identity.UID)
 		if errors.Is(err, sql.ErrNoRows) {
 			found = false
 			return nil

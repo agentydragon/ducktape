@@ -13,7 +13,7 @@ func SameIdentity(left, right *identitypb.Identity) bool {
 	if left == nil || right == nil {
 		return left == right
 	}
-	return left.GetName() == right.GetName() && left.GetUid() == right.GetUid()
+	return left.GetUid() != "" && left.GetUid() == right.GetUid()
 }
 
 type PodIdentity struct {
@@ -97,8 +97,8 @@ func ValidateCaller(caller Caller) error {
 	case ServiceCaller:
 		return validateServiceAttribution(&ServiceAttribution{ActorSPIFFEID: c.SPIFFEID})
 	case IdentityCaller:
-		if c.Identity.GetName() == "" || c.Identity.GetUid() == "" {
-			return errors.New("Identity caller requires a name and UID")
+		if c.Identity.GetUid() == "" {
+			return errors.New("Identity caller requires a UID")
 		}
 		switch proof := c.Proof.(type) {
 		case IdentitySVID:
@@ -121,8 +121,8 @@ func ValidateCaller(caller Caller) error {
 // OwnerScope is the owner filter of the generated ForCaller queries: every Session for a privileged
 // caller, otherwise Sessions executing as one of the caller's owner Identities.
 type OwnerScope struct {
-	Privileged  bool
-	Names, UIDs []string
+	Privileged bool
+	UIDs       []string
 }
 
 func ScopeOf(caller Caller) OwnerScope {
@@ -132,7 +132,9 @@ func ScopeOf(caller Caller) OwnerScope {
 	case IdentityCaller:
 		var scope OwnerScope
 		for _, owner := range append([]*identitypb.Identity{c.Identity}, c.AdditionalOwners...) {
-			scope.Names = append(scope.Names, owner.GetName())
+			if owner.GetUid() == "" {
+				continue
+			}
 			scope.UIDs = append(scope.UIDs, owner.GetUid())
 		}
 		return scope

@@ -92,6 +92,10 @@ func legacyServiceAccountEnvelope() []byte {
 
 type identityUIDReaderFunc func(context.Context, string) (string, bool, error)
 
+func (read identityUIDReaderFunc) GetIdentityName(ctx context.Context, uid string) (string, bool, error) {
+	return read(ctx, uid)
+}
+
 func (read identityUIDReaderFunc) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
 	return read(ctx, name)
 }

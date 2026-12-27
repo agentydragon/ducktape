@@ -57,6 +57,7 @@ func TestDelegationAttributionRoundTripsBesideEffectiveCaller(t *testing.T) {
 		})
 	}
 
+	owner.Identity.Name = "" // A new proof has only the UID.
 	first, _, err := f.List(t.Context(), owner, ListFilter{IdempotencyKey: new("session-service-actor"), Limit: 1})
 	if err != nil || len(first) != 1 {
 		t.Fatalf("read by effective Identity and idempotency key = %+v, %v", first, err)

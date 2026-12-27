@@ -71,7 +71,7 @@ func (s *Provider) prepareWatch(ctx context.Context, provider string, watch *pb.
 	if err != nil {
 		return nil, err
 	}
-	if owner.Identity.Name == "" || owner.Identity.UID == "" {
+	if owner.Identity.UID == "" {
 		return nil, errors.New("missing Session Identity")
 	}
 	source := sourceadapter.WrapGitHubSource(github)

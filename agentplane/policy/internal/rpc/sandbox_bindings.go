@@ -172,7 +172,7 @@ func (s *Service) environmentIdentity(ctx context.Context, uid string) (identity
 		return identitystore.Record{}, errEnvironmentNotFound
 	}
 	if environment.identityUID != "" {
-		identity, err := s.mutationIdentity(ctx, "", environment.identityUID)
+		identity, err := s.selectedIdentity(ctx, "", environment.identityUID)
 		if err != nil {
 			return identitystore.Record{}, err
 		}

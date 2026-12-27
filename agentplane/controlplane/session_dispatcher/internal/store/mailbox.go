@@ -129,9 +129,7 @@ func lockMailbox(ctx context.Context, q *sqlcdb.Queries, sessionID string, calle
 	scope := ScopeOf(caller)
 	mailbox := &Mailbox{SessionID: sessionID}
 	var err error
-	mailbox.Closed, err = q.SessionClosedForCaller(ctx, sqlcdb.SessionClosedForCallerParams{
-		SessionID: sessionID, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	mailbox.Closed, err = q.SessionClosedForCaller(ctx, sessionID, scope.Privileged, scope.UIDs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -154,9 +152,7 @@ func lockMailbox(ctx context.Context, q *sqlcdb.Queries, sessionID string, calle
 
 func (s *Store) GetMailbox(ctx context.Context, sessionID string, caller Caller) (*Mailbox, error) {
 	scope := ScopeOf(caller)
-	row, err := s.q.GetMailboxForCaller(ctx, sqlcdb.GetMailboxForCallerParams{
-		SessionID: sessionID, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	row, err := s.q.GetMailboxForCaller(ctx, sessionID, scope.Privileged, scope.UIDs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -432,10 +428,7 @@ func (s *Store) GetSentMailboxMessage(ctx context.Context, id uuid.UUID, caller 
 		row, err = s.q.GetSentMailboxMessage(ctx, mailboxMessageKind, id.String())
 	case IdentityCaller:
 		var sender sqlcdb.GetSentMailboxMessageFromSenderRow
-		sender, err = s.q.GetSentMailboxMessageFromSender(ctx, sqlcdb.GetSentMailboxMessageFromSenderParams{
-			Kind: mailboxMessageKind, MessageID: id.String(), SenderIdentityName: sql.NullString{String: c.Identity.GetName(), Valid: true},
-			SenderIdentityUID: sql.NullString{String: c.Identity.GetUid(), Valid: true},
-		})
+		sender, err = s.q.GetSentMailboxMessageFromSender(ctx, mailboxMessageKind, id.String(), sql.NullString{String: c.Identity.GetUid(), Valid: c.Identity.GetUid() != ""})
 		row = sqlcdb.GetSentMailboxMessageRow(sender)
 	default:
 		return nil, ErrNotFound

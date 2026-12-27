@@ -45,14 +45,14 @@ VALUES (sqlc.arg(id), sqlc.arg(idempotency_key), sqlc.arg(action_group), sqlc.ar
     sqlc.arg(delegation_actor_proto), sqlc.arg(provenance_session_id),
     sqlc.arg(provenance_connection_id), sqlc.arg(provenance_connection_grant_id),
     sqlc.narg(profile)::text::json, sqlc.arg(presentation_contract), sqlc.arg(presentation_binding_id))
-ON CONFLICT (caller_identity_name, caller_identity_uid, idempotency_key) DO NOTHING
+ON CONFLICT (caller_identity_uid, idempotency_key) DO NOTHING
 RETURNING *;
 
 -- name: ListRequests :many
 SELECT * FROM action_request
 WHERE (sqlc.arg(unrestricted)::boolean
     OR (caller_namespace = sqlc.narg(namespace)::text AND caller_name = sqlc.narg(account)::text)
-    OR (caller_identity_name = sqlc.narg(identity_name)::text AND caller_identity_uid = sqlc.narg(identity_uid)::text))
+    OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
 AND (cardinality(sqlc.arg(states)::text[]) = 0 OR state = ANY(sqlc.arg(states)::text[]))
 AND (sqlc.narg(key_filter)::text IS NULL OR idempotency_key = sqlc.narg(key_filter)::text)
 AND (sqlc.narg(cursor_at)::timestamptz IS NULL OR (created_at, id) < (sqlc.narg(cursor_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
@@ -63,21 +63,21 @@ LIMIT sqlc.arg(page_size)::bigint;
 SELECT id, version FROM action_request
 WHERE (sqlc.arg(unrestricted)::boolean
     OR (caller_namespace = sqlc.narg(namespace)::text AND caller_name = sqlc.narg(account)::text)
-    OR (caller_identity_name = sqlc.narg(identity_name)::text AND caller_identity_uid = sqlc.narg(identity_uid)::text))
+    OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
 AND (cardinality(sqlc.arg(states)::text[]) = 0 OR state = ANY(sqlc.arg(states)::text[]));
 
 -- name: FindRequests :many
 SELECT * FROM action_request
 WHERE (sqlc.arg(unrestricted)::boolean
     OR (caller_namespace = sqlc.narg(namespace)::text AND caller_name = sqlc.narg(account)::text)
-    OR (caller_identity_name = sqlc.narg(identity_name)::text AND caller_identity_uid = sqlc.narg(identity_uid)::text))
+    OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
 AND id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: History :many
 SELECT * FROM action_request
 WHERE (sqlc.arg(unrestricted)::boolean
     OR (caller_namespace = sqlc.narg(namespace)::text AND caller_name = sqlc.narg(account)::text)
-    OR (caller_identity_name = sqlc.narg(identity_name)::text AND caller_identity_uid = sqlc.narg(identity_uid)::text))
+    OR (caller_identity_uid = sqlc.narg(identity_uid)::text))
 AND history_at IS NOT NULL
 AND (NOT sqlc.arg(exclude_auto_allowed)::boolean OR NOT EXISTS (
     SELECT 1 FROM action_decision d WHERE d.request_id = action_request.id

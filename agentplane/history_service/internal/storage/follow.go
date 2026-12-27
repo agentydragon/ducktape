@@ -370,8 +370,8 @@ type FollowRemovals struct {
 // a follower finds it without re-reading earlier removals. A removal past through waits, with every later
 // one, until the follower has covered its cursors.
 func (s *Store) ReadFollowRemoved(ctx context.Context, sessionID uuid.UUID, position, through uint64) (FollowRemovals, error) {
-	all, names, uids := s.readScope.Bind()
-	rows, err := sqlcdb.New(s.db).FollowRemoved(ctx, sqlcdb.FollowRemovedParams{SessionID: sessionID, Position: int64(position), Unrestricted: all, Names: names, Uids: uids})
+	all, uids := s.readScope.Bind()
+	rows, err := sqlcdb.New(s.db).FollowRemoved(ctx, sqlcdb.FollowRemovedParams{SessionID: sessionID, Position: int64(position), Unrestricted: all, Uids: uids})
 	if err != nil {
 		return FollowRemovals{}, err
 	}

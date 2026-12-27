@@ -6,8 +6,7 @@
 WITH visible AS (
     SELECT o.session_id, o.sandbox_name, o.sandbox_uid FROM session o
     WHERE o.session_id = sqlc.arg(session_id)
-        AND (sqlc.arg(privileged)::bool OR (o.execution_identity_name, o.execution_identity_uid::text) IN
-            (SELECT unnest(sqlc.arg(owner_names)::text[]), unnest(sqlc.arg(owner_uids)::text[])))
+        AND (sqlc.arg(privileged)::bool OR o.execution_identity_uid::text = ANY(sqlc.arg(owner_uids)::text[]))
 ), active AS (
     SELECT d.command_id, d.operation_value, d.state_value, COALESCE(LEFT(d.reason, 256), '') AS reason,
         COALESCE(length(d.reason) > 256, false) AS reason_truncated, d.admission IS NOT NULL AS journal_admitted,

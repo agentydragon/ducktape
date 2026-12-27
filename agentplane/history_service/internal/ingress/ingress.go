@@ -116,7 +116,7 @@ func samplerServiceWriter(caller pusher) (storage.ServiceWriter, bool) {
 // newIdentityPusher requires the exact Environment proven by the live registration.
 func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 	owner := caller.Workload.Environment
-	if owner.Name == "" || owner.UID == "" {
+	if owner.UID == "" {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
 	}
 	return identityPusher{
@@ -207,18 +207,18 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	// is retained: an Identity runner running as it, a central sampler acting for it, or a
 	// configured central sampler relaying it.
 	if identity := announce.GetExecutionIdentity(); identity != nil {
-		if identity.GetName() == "" || identity.GetUid() == "" {
+		if identity.GetUid() == "" {
 			return status.Error(codes.InvalidArgument, "execution identity is incomplete")
 		}
 		announced := storage.Identity{Name: identity.GetName(), UID: identity.GetUid()}
 		switch caller := caller.(type) {
 		case identityPusher:
-			if announced != caller.writer.Identity {
+			if announced.UID != caller.writer.UID {
 				return status.Error(codes.PermissionDenied, "session execution identity does not match the runner identity")
 			}
 			executionIdentity = &announced
 		case delegatingServiceSamplerPusher:
-			if announced != caller.identity {
+			if announced.UID != caller.identity.UID {
 				return status.Error(codes.PermissionDenied, "session execution identity does not match the delegated Identity")
 			}
 			executionIdentity = &announced

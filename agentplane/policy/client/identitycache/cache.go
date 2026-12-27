@@ -247,6 +247,30 @@ func (c *Cache) Lookup(name string) (auth.Identity, bool, error) {
 	return c.Snapshot().Lookup(name)
 }
 
+// GetIdentityName checks the UID index. Like GetIdentityUID it reads through
+// a current view on a miss, never using a stale view to grant access.
+func (c *Cache) GetIdentityName(ctx context.Context, uid string) (string, bool, error) {
+	identity, ok, err := c.LookupUID(uid)
+	if err != nil || ok {
+		return identity.Name, ok, err
+	}
+	response, err := c.policy.GetIdentity(ctx, &policypb.GetIdentityRequest{Uid: uid})
+	if status.Code(err) == codes.NotFound || status.Code(err) == codes.InvalidArgument {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("identitycache: read Identity UID %q through PolicyService: %w", uid, err)
+	}
+	fresh := map[string]auth.Identity{}
+	put(fresh, response.GetIdentity())
+	for _, live := range fresh {
+		if live.UID == uid {
+			return live.Name, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // GetIdentityUID implements auth.IdentityUIDReader; a stale view returns ErrStale. A name the view lacks is read
 // through PolicyService.GetIdentity, so an Identity created moments ago resolves before its watch event arrives.
 // Hits never leave the process, and the view still decides revocation: a deleted Identity the view holds stays

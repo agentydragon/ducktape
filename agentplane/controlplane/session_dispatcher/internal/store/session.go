@@ -138,9 +138,7 @@ func getSession(ctx context.Context, q *sqlcdb.Queries, id string) (*Session, er
 // readSessionForCaller reads Session id if caller may read it, sql.ErrNoRows otherwise.
 func readSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, caller Caller) (*Session, error) {
 	scope := ScopeOf(caller)
-	row, err := q.GetSessionForCaller(ctx, sqlcdb.GetSessionForCallerParams{
-		SessionID: id, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	row, err := q.GetSessionForCaller(ctx, id, scope.Privileged, scope.UIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -150,9 +148,7 @@ func readSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, cal
 // shareSessionForCaller is readSessionForCaller holding the Session row FOR SHARE.
 func shareSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, caller Caller) (*Session, error) {
 	scope := ScopeOf(caller)
-	row, err := q.GetSessionForCallerForShare(ctx, sqlcdb.GetSessionForCallerForShareParams{
-		SessionID: id, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	row, err := q.GetSessionForCallerForShare(ctx, id, scope.Privileged, scope.UIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -162,9 +158,7 @@ func shareSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, ca
 // lockSessionForCaller is readSessionForCaller holding the Session row FOR UPDATE.
 func lockSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, caller Caller) (*Session, error) {
 	scope := ScopeOf(caller)
-	row, err := q.GetSessionForCallerForUpdate(ctx, sqlcdb.GetSessionForCallerForUpdateParams{
-		SessionID: id, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	row, err := q.GetSessionForCallerForUpdate(ctx, id, scope.Privileged, scope.UIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +388,7 @@ func (s *Store) GetSessionForCaller(ctx context.Context, id string, caller Calle
 func (s *Store) ListSessionsForCaller(ctx context.Context, after string, limit int, caller Caller) ([]*Session, error) {
 	scope := ScopeOf(caller)
 	rows, err := s.q.ListSessionsForCaller(ctx, sqlcdb.ListSessionsForCallerParams{
-		After: after, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs, RowLimit: int32(limit),
+		After: after, Privileged: scope.Privileged, OwnerUids: scope.UIDs, RowLimit: int32(limit),
 	})
 	if err != nil {
 		return nil, err

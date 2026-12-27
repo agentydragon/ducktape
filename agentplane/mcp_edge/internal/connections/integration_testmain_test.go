@@ -107,6 +107,17 @@ func (c *testIdentities) GetIdentityUID(_ context.Context, name string) (string,
 	return uid, ok, nil
 }
 
+func (c *testIdentities) GetIdentityName(_ context.Context, uid string) (string, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for name, current := range c.uids {
+		if current == uid {
+			return name, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 func (c *testIdentities) goStale() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

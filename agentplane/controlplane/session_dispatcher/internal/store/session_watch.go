@@ -2,17 +2,13 @@ package store
 
 import (
 	"context"
-
-	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sqlcdb"
 )
 
 const SessionNotifyChannel = "agentplane_dispatcher_session"
 
 func (s *Store) SessionsAfter(ctx context.Context, version int64, caller Caller) ([]*Session, error) {
 	scope := ScopeOf(caller)
-	rows, err := s.q.SessionsAfterVersion(ctx, sqlcdb.SessionsAfterVersionParams{
-		AfterVersion: version, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	rows, err := s.q.SessionsAfterVersion(ctx, version, scope.Privileged, scope.UIDs)
 	if err != nil {
 		return nil, err
 	}

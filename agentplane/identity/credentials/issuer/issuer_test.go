@@ -215,8 +215,8 @@ func (w *world) leaf(t *testing.T, name string) *x509.Certificate {
 // subjectView is the Identity lookup available to the resolver; the issuer never reads Identities.
 type subjectView struct{}
 
-func (subjectView) GetIdentityUID(_ context.Context, name string) (string, bool, error) {
-	return subjectUID, name == subjectAccount, nil
+func (subjectView) GetIdentityName(_ context.Context, uid string) (string, bool, error) {
+	return subjectAccount, uid == subjectUID, nil
 }
 
 func (w *world) resolver(t *testing.T) *resolver.Resolver {

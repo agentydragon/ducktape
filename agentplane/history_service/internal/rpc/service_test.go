@@ -475,3 +475,12 @@ func (live *liveIdentities) GetIdentityUID(_ context.Context, name string) (stri
 	uid, found := live.uids[name]
 	return uid, found, nil
 }
+
+func (live *liveIdentities) GetIdentityName(_ context.Context, uid string) (string, bool, error) {
+	for name, current := range live.uids {
+		if current == uid {
+			return name, true, nil
+		}
+	}
+	return "", false, nil
+}

@@ -146,11 +146,11 @@ including one inherited through a tunnel:
    with a binding also needs its bound incarnation to equal the accepted one, so clearing or
    replacing the binding revokes before the ID rotates. A stale certificate is refused after a name
    is reused, because the new record has a new ID.
-5. The subject names an Identity and must include its UID. The verifier looks up the live
-   Identity of that name in its PolicyService Identity view (`policy/client/identitycache`, fed by
-   `WatchIdentities`), never in the Kubernetes API. The live UID must match, so deleting an Identity
-   revokes every credential and a same-named successor inherits none. The verifier refuses a record
-   without an Identity or UID, even if a ServiceAccount has the same name.
+5. PolicyService looks up the subject by its pinned Identity UID. Revocation or deletion
+   prevents resolution; reusing the name grants nothing. Egress additionally requires a bound
+   registration to have a known Pod. The verifier requests just the Identity UID and, for
+   Environment runners, the Environment UID. It can recover labels for attribution or explicit
+   policy selectors from the live Identity directory by UID.
 
 Identity revocation follows watch propagation, not a read per request: a deleted or replaced Identity
 stops resolving once its removal reaches the verifier's view. A view with no complete snapshot, or

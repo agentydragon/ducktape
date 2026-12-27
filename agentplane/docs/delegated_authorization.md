@@ -15,7 +15,7 @@ Keep these facts separate:
 | Fact             | Source                                                                                                                 | Use                                                                                           |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | Actor            | Verified client service SVID admitted by the receiving backend                                                         | Authenticate the service making this RPC and check its permission to delegate on this method. |
-| Effective caller | Trusted delegation envelope: the exact Identity name and UID                                                           | Apply the backend's ordinary caller authorization.                                            |
+| Effective caller | Trusted delegation envelope: the exact Identity UID                                                                    | Apply the backend's ordinary caller authorization.                                            |
 | Provenance       | The actor's durable record the call serves: an Action request and execution, a Session, or an MCP Connection and grant | Correlate admissions and effects across services.                                             |
 
 A delegated call uses the effective caller's permissions. Membership of the actor in a privileged
@@ -61,8 +61,7 @@ second `oneof` of typed profiles: `action`, the Action Service's request and exe
 `session`, the central Session a sampler acts for; or `connection`, an external MCP Connection and
 its existing consented grant.
 
-All fields are required by this profile's validation: exactly one valid Identity name with a
-nonempty UID and exactly one provenance profile with valid UUIDs (a Session ID in its canonical
+The envelope requires a nonempty Identity UID and exactly one provenance profile with valid UUIDs (a Session ID in its canonical
 spelling). Neither the actor
 nor its credentials appear in this envelope. The Action execution ID is the existing execution
 record's ID, never its lease token. A Connection and grant ID identify existing authority for audit
@@ -117,8 +116,8 @@ Shared middleware in `identity/auth`, composed with the existing per-method rule
    and exact service SPIFFE ID. The certificate supplies no Identity or Pod proof.
 3. Check the actor's explicit permission to delegate on this method.
 4. Decode and validate the envelope and the actor's Identity grant. A Connection provenance profile
-   is additionally method-scoped and requires an Identity effective caller. Resolve the Identity in
-   the receiver's policy namespace and require its recorded UID to match; a deleted or replaced
+   is additionally method-scoped and requires an Identity effective caller. Resolve the recorded UID in
+   the receiver's policy namespace; a deleted or replaced
    Identity is a different caller. The method must explicitly admit service delegation for that
    actor; a direct component grant alone is insufficient.
 5. Admit a typed direct or delegated context. Keep the actor's service principal separate from the

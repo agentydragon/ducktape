@@ -53,8 +53,8 @@ func parseSessionID(sessionID string) (uuid.UUID, error) {
 }
 
 func (r *Reader) requireSession(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) error {
-	all, names, uids := r.scope.Bind()
-	_, err := sqlcdb.New(tx).VisibleCursor(ctx, sqlcdb.VisibleCursorParams{ID: sessionID, Unrestricted: all, Names: names, Uids: uids})
+	all, uids := r.scope.Bind()
+	_, err := sqlcdb.New(tx).VisibleCursor(ctx, sessionID, all, uids)
 	if errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("%w: %s", storage.ErrNotFound, sessionID)
 	}

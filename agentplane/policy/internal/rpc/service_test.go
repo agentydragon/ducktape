@@ -1155,6 +1155,11 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 				if code == codes.OK && response.GetIdentity().GetUid() != subject.UID {
 					t.Fatalf("resolved wrong Identity: %v", response.GetIdentity())
 				}
+				proof, err := peer.ResolveWorkloadCredential(testContext(t), &policypb.ResolveWorkloadCredentialRequest{Uri: uri, UidOnly: true, ExactProof: true})
+				wantCode(t, caller+" resolves UIDs for "+uri, err, code)
+				if code == codes.OK && (proof.GetIdentityUid() != subject.UID || proof.GetIdentity() != nil || proof.GetOwner() != nil || proof.GetSubject() != nil || proof.GetEnvironment() != nil || proof.GetPod() != nil || proof.GetAcceptedBinding() != nil) {
+					t.Fatalf("expected only verified UIDs: %v", proof)
+				}
 			}
 			resolve(peertls.LLMIngressURI, uri, codes.OK)
 			resolve(peertls.LLMIngressURI, registrationURI(t, *records[1]), codes.PermissionDenied)

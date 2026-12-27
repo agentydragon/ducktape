@@ -195,7 +195,7 @@ func TestSentMailboxMessageShowsOnlyTheSenderHowFarItWent(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := entry.Content.(MailboxMessage).ID
-	sender := IdentityCaller{Identity: &identitypb.Identity{Name: "sender", Uid: "00000000-0000-4000-8000-00000000b001"}, Proof: IdentitySVID{}}
+	sender := IdentityCaller{Identity: &identitypb.Identity{Uid: "00000000-0000-4000-8000-00000000b001"}, Proof: IdentitySVID{}}
 	read := func(caller Caller) (*SentMailboxMessage, error) { return store.GetSentMailboxMessage(ctx, id, caller) }
 	sent, err := read(sender)
 	if err != nil || sent.SessionID != "session-sent" || sent.IdempotencyKey != "k" || sent.Covered || sent.Acknowledged {

@@ -156,7 +156,7 @@ func (s *Service) inspectWorkloadRegistration(ctx context.Context, request *poli
 // Registration records retain the live Identity label. A legacy name is
 // an additional check on the UID and never selects a replacement Identity.
 func (s *Service) workloadIdentity(ctx context.Context, name, uid string) (registration.Identity, error) {
-	identity, err := s.mutationIdentity(ctx, "", uid)
+	identity, err := s.selectedIdentity(ctx, "", uid)
 	if err != nil && status.Code(err) != codes.NotFound {
 		return registration.Identity{}, err
 	}

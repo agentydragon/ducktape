@@ -42,7 +42,7 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		if request.GetExecutionIdentityUid() == "" || (environment.identity == "" && environment.identityUID == "") {
 			return nil, status.Error(codes.InvalidArgument, "Session grants require a launcher Identity and exact execution Identity")
 		}
-		child, err := s.mutationIdentity(ctx, "", request.GetExecutionIdentityUid())
+		child, err := s.selectedIdentity(ctx, "", request.GetExecutionIdentityUid())
 		if err != nil {
 			return nil, err
 		}

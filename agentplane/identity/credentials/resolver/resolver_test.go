@@ -333,7 +333,7 @@ func TestAStoreErrorIsUnavailableNotRefused(t *testing.T) {
 // failingIdentities is an Identity source whose lookups fail.
 type failingIdentities struct{ auth.IdentityUIDReader }
 
-func (failingIdentities) GetIdentityUID(context.Context, string) (string, bool, error) {
+func (failingIdentities) GetIdentityName(context.Context, string) (string, bool, error) {
 	return "", false, errors.New("test PolicyService outage")
 }
 

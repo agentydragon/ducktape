@@ -57,7 +57,7 @@ func (p provider) prepare(ctx context.Context, _ string, w *pb.ProviderSubscript
 	}
 	a := source.GetActions()
 	id, err := uuid.Parse(a.GetRequestId())
-	if err != nil || a.GetAfterSequence() < 0 || w.Identity.GetName() == "" || w.Identity.GetUid() == "" {
+	if err != nil || a.GetAfterSequence() < 0 || w.Identity.GetUid() == "" {
 		return nil, notificationprovider.ErrDenied
 	}
 	owner := store.IdentityPrincipal{Identity: store.Identity{Name: w.Identity.Name, UID: w.Identity.Uid}}

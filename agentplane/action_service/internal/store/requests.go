@@ -532,7 +532,7 @@ func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFi
 			after = &pagePosition{At: anchor.CreatedAt, ID: anchor.ID}
 		}
 		params := sqlcdb.ListRequestsParams{
-			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityName: scope.IdentityName, IdentityUID: scope.IdentityUID,
+			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityUID: scope.IdentityUID,
 			States: scope.States, KeyFilter: filter.IdempotencyKey, PageSize: int64(filter.Limit) + 1,
 		}
 		if after != nil {
@@ -569,9 +569,9 @@ func (s *Store) Find(ctx context.Context, principal ReadPrincipal, ids []uuid.UU
 			Unrestricted: scope.Unrestricted,
 			Namespace:    scope.Namespace,
 			Account:      scope.Account,
-			IdentityName: scope.IdentityName,
-			IdentityUID:  scope.IdentityUID,
-			Ids:          ids,
+
+			IdentityUID: scope.IdentityUID,
+			Ids:         ids,
 		}))
 		if err != nil {
 			return err
@@ -602,7 +602,9 @@ func readScope(principal ReadPrincipal) sqlcdb.VersionsParams {
 	case CallerPrincipal:
 		p.Namespace, p.Account = &principal.Account.Namespace, &principal.Account.Name
 	case IdentityPrincipal:
-		p.IdentityName, p.IdentityUID = &principal.Identity.Name, &principal.Identity.UID
+		if principal.Identity.UID != "" {
+			p.IdentityUID = &principal.Identity.UID
+		}
 	case OperatorPrincipal, ServiceReaderPrincipal, ServiceSVIDReaderPrincipal:
 		p.Unrestricted = true
 	}
@@ -638,7 +640,7 @@ func (s *Store) History(ctx context.Context, principal ReadPrincipal, page Histo
 	scope := readScope(principal)
 	return s.requestPage(ctx, page.Limit, page.Cursor, func(tx *sql.Tx, after *pagePosition) ([]sqlcdb.ActionRequest, error) {
 		params := sqlcdb.HistoryParams{
-			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityName: scope.IdentityName, IdentityUID: scope.IdentityUID,
+			Unrestricted: scope.Unrestricted, Namespace: scope.Namespace, Account: scope.Account, IdentityUID: scope.IdentityUID,
 			ExcludeAutoAllowed: page.ExcludeAutoAllowed, PageSize: int64(page.Limit) + 1,
 		}
 		if after != nil {

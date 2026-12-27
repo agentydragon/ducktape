@@ -134,7 +134,7 @@ type identityView interface {
 // once identities can answer: a workload that connected earlier would be refused as UNAVAILABLE.
 func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient policypb.PolicyServiceClient, identities identityView, resolve func(reader.Identity) sessionaccess.Scope) error {
 	ingressSettings := c.settings.GetIngress()
-	svids, err := policyservice.SVIDResolver(policyClient, ingressSettings.GetWriterNamespaces())
+	svids, err := policyservice.SVIDResolver(policyClient, ingressSettings.GetWriterNamespaces(), identities)
 	if err != nil {
 		return err
 	}

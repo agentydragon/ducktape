@@ -75,9 +75,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 
 func dispatchSessionAddress(ctx context.Context, q *sqlcdb.Queries, sessionID string, caller Caller) (name, uid string, err error) {
 	scope := ScopeOf(caller)
-	row, err := q.SessionAddressForCaller(ctx, sqlcdb.SessionAddressForCallerParams{
-		SessionID: sessionID, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
-	})
+	row, err := q.SessionAddressForCaller(ctx, sessionID, scope.Privileged, scope.UIDs)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

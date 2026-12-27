@@ -40,7 +40,7 @@ func validateServiceAttribution(a *ServiceAttribution) error {
 	if (a.Identity == nil) != (a.Action == nil) {
 		return errors.New("service delegation requires an Identity and Action together")
 	}
-	if a.Identity != nil && (a.Identity.GetName() == "" || a.Identity.GetUid() == "" || a.Action.RequestID == "" || a.Action.ExecutionID == "") {
+	if a.Identity != nil && (a.Identity.GetUid() == "" || a.Action.RequestID == "" || a.Action.ExecutionID == "") {
 		return errors.New("service delegation attribution is incomplete")
 	}
 	return nil

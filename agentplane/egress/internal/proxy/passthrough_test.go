@@ -146,6 +146,14 @@ func (r *failIdentityRead) GetIdentityUID(ctx context.Context, name string) (str
 	return r.IdentityUIDReader.GetIdentityUID(ctx, name)
 }
 
+func (r *failIdentityRead) GetIdentityName(ctx context.Context, uid string) (string, bool, error) {
+	r.remaining--
+	if r.remaining == 0 {
+		return "", false, r.err
+	}
+	return r.IdentityUIDReader.GetIdentityName(ctx, uid)
+}
+
 func TestPassthroughIdentityRefusal(t *testing.T) {
 	for _, phase := range []struct {
 		name string

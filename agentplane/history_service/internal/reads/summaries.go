@@ -97,7 +97,7 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 		}
 		p.AfterID = &after
 	}
-	p.Unrestricted, p.Names, p.Uids = r.scope.Bind()
+	p.Unrestricted, p.Uids = r.scope.Bind()
 	rows, err := sqlcdb.New(r.DB).FindSessions(ctx, p)
 	if err != nil {
 		return nil, err
@@ -123,8 +123,8 @@ func (r *Reader) FindSessions(ctx context.Context, request *historypb.FindSessio
 
 // summaries joins outer: a Session the fold has not discovered yet has neither a summary nor a checkpoint row.
 func (r *Reader) summaries(ctx context.Context, sessionIDs []uuid.UUID) ([]*historypb.SessionSummary, error) {
-	all, names, uids := r.scope.Bind()
-	rows, err := sqlcdb.New(r.DB).SessionSummaries(ctx, sqlcdb.SessionSummariesParams{SessionIds: sessionIDs, Unrestricted: all, Names: names, Uids: uids})
+	all, uids := r.scope.Bind()
+	rows, err := sqlcdb.New(r.DB).SessionSummaries(ctx, sessionIDs, all, uids)
 	if err != nil {
 		return nil, err
 	}

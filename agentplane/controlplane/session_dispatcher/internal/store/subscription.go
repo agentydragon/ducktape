@@ -145,7 +145,7 @@ func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec S
 func (s *Store) GetSubscription(ctx context.Context, session string, id uuid.UUID, caller Caller) (*Subscription, error) {
 	scope := ScopeOf(caller)
 	row, err := s.q.GetSubscriptionForCaller(ctx, sqlcdb.GetSubscriptionForCallerParams{
-		SessionID: session, SubscriptionID: id.String(), Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+		SessionID: session, SubscriptionID: id.String(), Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 	})
 	return subscriptionResult(row.MailboxSubscription, err)
 }
@@ -156,7 +156,7 @@ func (s *Store) ListSubscriptions(ctx context.Context, session string, after int
 	}
 	scope := ScopeOf(caller)
 	rows, err := s.q.ListSubscriptionsForCaller(ctx, sqlcdb.ListSubscriptionsForCallerParams{
-		SessionID: session, After: after, Privileged: scope.Privileged, OwnerNames: scope.Names, OwnerUids: scope.UIDs,
+		SessionID: session, After: after, Privileged: scope.Privileged, OwnerUids: scope.UIDs,
 	})
 	if err != nil {
 		return nil, err

@@ -72,7 +72,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 		return err
 	}
 	defer stop()
-	subjects, err := policyservice.SVIDResolver(policy, c.GetNamespaces())
+	subjects, err := policyservice.SVIDResolver(policy, c.GetNamespaces(), ids)
 	if err != nil {
 		return err
 	}

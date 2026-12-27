@@ -1075,7 +1075,7 @@ func TestAnIdentityRunSessionReadsByItsExecutionIdentityIncarnation(t *testing.T
 	}
 	successor := Identity{Name: identity.Name, UID: "test-successor-uid"}
 	if !listed(OwnedByIdentity(identity)) || listed(OwnedByIdentity(successor)) ||
-		listed(OwnedByIdentity(Identity{Name: "test-other-agent", UID: identity.UID})) {
+		!listed(OwnedByIdentity(Identity{Name: "test-other-agent", UID: identity.UID})) || !listed(OwnedByIdentity(Identity{UID: identity.UID})) {
 		t.Fatal("an Identity-run Session is read by exactly its execution Identity incarnation")
 	}
 	if listed(ReadScope{}) {

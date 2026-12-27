@@ -46,7 +46,7 @@ RETURNING sqlc.embed(session),
     COALESCE((session.sandbox_uid, session.activity_epoch) IN (SELECT w.sandbox_uid, w.stream_epoch FROM sandbox_activity_watch w WHERE w.holder IS NOT NULL AND w.expires_at > clock_timestamp())
         OR session.activity_epoch IN (SELECT w.stream_epoch FROM sandbox_activity_watch w WHERE w.central_sampler AND w.holder IS NOT NULL AND w.expires_at > clock_timestamp()), false)::bool AS activity_live,
     (SELECT p.generation FROM session_placement p WHERE p.session_id = session.session_id
-        AND p.environment_name = session.sandbox_name AND p.environment_uid = session.sandbox_uid) AS placement_generation;
+        AND p.environment_uid = session.sandbox_uid) AS placement_generation;
 
 -- name: RejectQueuedDispatches :exec
 UPDATE dispatch SET state_value = CASE WHEN delivery_attempted THEN sqlc.arg(unknown_state)::integer ELSE sqlc.arg(failed_state)::integer END,

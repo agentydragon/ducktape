@@ -488,7 +488,7 @@ func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.Poli
 		}
 	}
 	if namespaces := c.settings.GetCallerServiceAccountNamespaces(); len(namespaces) > 0 {
-		options.SVID, err = policyworkload.SVIDResolver(policyClient, namespaces)
+		options.SVID, err = policyworkload.SVIDResolver(policyClient, namespaces, identities)
 		if err != nil {
 			return nil, err
 		}
