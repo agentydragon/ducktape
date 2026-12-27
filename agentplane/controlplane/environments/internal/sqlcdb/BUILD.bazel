@@ -13,9 +13,11 @@ sqlc_go_library(
     name = "sqlcdb",
     column_types = {
         "environment_template.pod": "[]byte",
+        "environment_template.runtime_claim": "[]byte",
         "environment_template.vm": "[]byte",
         "environment_template.workspace_claim": "[]byte",
         "template_fields.pod": "[]byte",
+        "template_fields.runtime_claim": "[]byte",
         "template_fields.vm": "[]byte",
         "template_fields.workspace_claim": "[]byte",
         "session.harness_store_uid": "github.com/google/uuid.UUID",

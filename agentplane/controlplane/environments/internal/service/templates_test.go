@@ -113,6 +113,31 @@ func TestTemplateWriterManagesTemplatesByNameAndUID(t *testing.T) {
 	}
 }
 
+func TestPodTemplateCanDropAndRestoreRuntimeVolume(t *testing.T) {
+	rpc := serveTemplates(t)
+	ctx := serviceContext(t, templateWriter)
+	spec := podTemplateSpec(t, "test-image:1", nil)
+	created, err := rpc.CreateEnvironmentTemplate(ctx, &environmentpb.CreateEnvironmentTemplateRequest{Name: "test-template", Spec: spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	without := proto.CloneOf(spec)
+	delete(without.Fields, "runtimeVolume")
+	for _, next := range []*structpb.Struct{without, spec} {
+		updated, err := rpc.UpdateEnvironmentTemplate(ctx, &environmentpb.UpdateEnvironmentTemplateRequest{
+			Name: "test-template", Uid: created.GetTemplate().GetUid(), Spec: next,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := rpc.GetEnvironmentTemplate(ctx, &environmentpb.GetEnvironmentTemplateRequest{Name: "test-template"})
+		if err != nil || !proto.Equal(got.GetTemplate(), updated.GetTemplate()) ||
+			(got.GetTemplate().GetSpec().GetFields()["runtimeVolume"] != nil) != (next.Fields["runtimeVolume"] != nil) {
+			t.Fatalf("Runtime volume presence did not round trip: %v, %v", got, err)
+		}
+	}
+}
+
 func TestTemplateCreateRetryRecoversAnnotationsWithNUL(t *testing.T) {
 	rpc := serveTemplates(t)
 	ctx := serviceContext(t, templateWriter)

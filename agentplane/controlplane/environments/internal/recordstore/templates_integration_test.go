@@ -27,7 +27,7 @@ func templateSpec(stateVolume string) *templatespec.SandboxTemplateSpec {
 	return &templatespec.SandboxTemplateSpec{
 		Pod:           &corev1.PodTemplateSpec{},
 		StateVolume:   templatespec.StateVolume{Name: stateVolume, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
-		RuntimeVolume: templatespec.StateVolume{Name: "test-runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
+		RuntimeVolume: &templatespec.StateVolume{Name: "test-runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
 	}
 }
 
@@ -238,7 +238,7 @@ func TestTemplateFieldsUpgrade(t *testing.T) {
 	defer store.Close()
 	// Earlier templates get a Runtime volume claimed like their state volume.
 	for _, spec := range []*templatespec.SandboxTemplateSpec{pod, vm, fc} {
-		spec.RuntimeVolume = templatespec.StateVolume{Name: "runtime", Claim: spec.StateVolume.Claim, Layout: spec.StateVolume.Layout}
+		spec.RuntimeVolume = &templatespec.StateVolume{Name: "runtime", Claim: spec.StateVolume.Claim, Layout: spec.StateVolume.Layout}
 	}
 	for name, spec := range specs {
 		got, err := store.TemplateByUID(ctx, ids[name].String())

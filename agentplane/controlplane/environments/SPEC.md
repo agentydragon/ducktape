@@ -115,10 +115,12 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
 - By default a Sandbox gets `<sandbox>-state`, created from its template's `stateVolume` claim when
   the Sandbox is created, whether or not it is running. A HarnessStore Volume can fill this slot
   instead.
-- Every Sandbox also gets `<sandbox>-runtime` from `runtimeVolume`, always a claim of its own. Firecracker
-  keeps the launcher's staged images and checkpoints there.
-- `stateVolume.layout` and `runtimeVolume.layout` are required and accept `DirectoryTree` for Pod and
-  VM templates, or `RawDiskImage` with `ext4` for Firecracker; both use a `Filesystem` claim.
+- A declared `runtimeVolume` gives the Sandbox its own `<sandbox>-runtime` claim. KubeVirt and
+  Firecracker require it. A native Pod can omit it when no container needs retained Runtime storage.
+  Then the controller provisions and attaches no Runtime claim. A previous claim and its UID binding
+  survive the template change until Sandbox deletion. A later declaration must match that binding.
+- Each declared state or Runtime volume requires a layout and a `Filesystem` claim. Pods and KubeVirt
+  use `DirectoryTree`. Firecracker uses `RawDiskImage` with `ext4`.
   The controller records the layout on each PVC and pins the claim's name, UID and layout in
   `status.volumes.state` and `status.volumes.runtime` before attaching it. An existing PVC without a creation record is rejected, including a controller-owned claim.
   A missing or changed claim, foreign PVC, lost or unsupported record, changed layout, or changed UID blocks workload
@@ -143,7 +145,7 @@ use the separate [Runtime Gateway](../../runtime_gateway/SPEC.md).
   clears `spec.running` of an idle-suspended Sandbox replaces `Idle` with `Requested`.
   `status.suspendedAtWakeGeneration` is set exactly with `Idle`.
 - While `spec.running` is set, a Pod or Firecracker Sandbox has one Pod, named after it and controlled
-  by it, with the template's state and Runtime volumes backed by their PVCs. A plain Pod that goes away or ends while
+  by it, with the template's declared volumes backed by their PVCs. A plain Pod that goes away or ends while
   running is replaced by a new incarnation on the same PVC. A Firecracker launcher is held for
   recovery if it disappears or ends, because its retained state may contain a RAM checkpoint.
 - Clearing `spec.running` deletes a plain Pod, once its published runner incarnation has sealed every
