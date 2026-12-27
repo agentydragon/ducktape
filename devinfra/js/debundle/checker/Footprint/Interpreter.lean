@@ -532,6 +532,15 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
     | .updateTarget env inc pre, .ref ref => do
       return (← (← load? answers n call env ref).bind (g := fun _ v => updated (Machine.call n) env ref inc pre v)
         (updated? n env ref inc pre)).cast fun _ _ _ _ => rfl
+    -- Reached through ordinary descriptor lookup and the getter's closure.
+    -- Only the receiver slot remains to be read; use the runtime's result,
+    -- including the prototype special case and incompatible receiver throw.
+    | .primArgs (.regExpGet .source), .vals [.obj a] => do
+      let value ← (← object? a).then_ (g := fun w o => (regexpSlot a o.regexp none : M w Val)) fun o _ => by
+        cases o.regexp <;> simp only [regexpSlot]
+        · split <;> first | exact blind_pure _ | exact blind_throw _
+        · exact blind_pure _
+      return (← give? value).cast fun _ _ _ _ => rfl
     | .primArgs p, .vals vs => do
       return (← give? (← hostPrim? answers (fun _ => Machine.call n) p vs)).cast fun _ _ _ _ => rfl
     | _, _ => failure

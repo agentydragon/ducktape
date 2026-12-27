@@ -33,6 +33,10 @@ const node = [
   ...observe(new RegExp("[\\P{Script=Greek}\\u{1F642}]", "gu")),
   ...observe(new RegExp("(?:猫|\\p{S})", "ug")),
   ...linePatterns.flatMap(([pattern, flags]) => observe(new RegExp(pattern, flags))),
+  ...observe(new RegExp("")),
+  ...observe(RegExp()),
+  ...observe(new RegExp(undefined, "g")),
+  RegExp.prototype.source,
 ];
 const model = execFileSync(process.env.REGEXP_CONSTRUCTOR_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model.slice(0, node.length), node);

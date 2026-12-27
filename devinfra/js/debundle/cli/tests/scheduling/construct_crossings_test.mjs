@@ -3,11 +3,11 @@ import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../test_support/observe_module.mjs";
-import { movedLeaf, runDebundle, stageMove } from "../../check_move.mjs";
+import { movedLeaf, runDebundle, stageMove, standardBuiltins } from "../../check_move.mjs";
 
 // Move the prefix and the array together. Only the array crosses the statement.
 // Run each order in a fresh Node process, even when the checker publishes nothing.
-function compare(prefix, statement, element, result, before, after, mustAccept = false) {
+function compare(prefix, statement, element, result, before, after, mustAccept = false, flags = []) {
   const array = `const moved = [${element}];`;
   const expose = `export const observed = [moved, ${result}];`;
   const units = [...prefix.keys(), prefix.length + 1];
@@ -18,7 +18,7 @@ function compare(prefix, statement, element, result, before, after, mustAccept =
   assert.deepEqual(original, before);
   assert.deepEqual(observeModule(reordered), after);
 
-  const run = runDebundle(["--equivalence-only", entry, operation, out]);
+  const run = runDebundle(["--equivalence-only", ...flags, entry, operation, out]);
   const verdict = JSON.parse(run.stdout);
   if (mustAccept) assert.equal(run.status, 0, verdict.reason);
   if (run.status === 0) {
@@ -91,5 +91,36 @@ test("a queued reader observes the last write through the alias", () => {
     "src",
     value(2, { a: 2, seen: 2 }),
     value(2, { a: 3, seen: 3 })
+  );
+});
+
+test("Acorn-style RegExp reconstruction crosses an independent array", () => {
+  const lines = /\r\n?|\n|\u2028|\u2029/;
+  const expected = value(1, lines.source);
+  compare(
+    [`const lines = ${lines};`],
+    'const copy = new RegExp(lines.source, "g");',
+    "1",
+    "copy.source",
+    expected,
+    expected,
+    true,
+    standardBuiltins
+  );
+});
+
+test("source reads the current receiver, including a shadowing property", () => {
+  const setup = ["const box = { re: /a/ };"];
+  const read = 'const seen = box.re["source"];';
+  compare(setup, read, "(box.re = /b/).source", "seen", value("b", "a"), value("b", "b"));
+  compare(
+    setup,
+    read,
+    'Object.defineProperty(box.re, "source", {value:"x"}).source',
+    "seen",
+    value("x", "a"),
+    value("x", "x"),
+    false,
+    standardBuiltins
   );
 });
