@@ -557,6 +557,10 @@ abbrev Obj.proxy (o : Obj) : Option ProxySlots := o.kind.proxy?
 abbrev Obj.generator (o : Obj) : Option SuspendedStart := o.kind.generator?
 abbrev Obj.promise (o : Obj) : Option PromiseSlot := o.kind.promise?
 
+/-- ECMAScript's [[Call]]-based callable test for an allocated object. A
+proxy's callability is fixed by its slots; ordinary callable objects carry code. -/
+def Obj.isCallable (o : Obj) : Bool := o.proxy.map (·.callable) |>.getD o.code.isSome
+
 inductive IntegrityLevel where
   | sealed
   | frozen

@@ -12,7 +12,7 @@ namespace CoreJS
 variable {W : World}
 
 def isCallable (s : State W) : Val → Bool
-  | .obj a => (s.objAt a).any fun o => o.proxy.map (·.callable) |>.getD o.code.isSome
+  | .obj a => (s.objAt a).any Obj.isCallable
   | _ => false
 
 def HostValue.typeof? (hostTypeof : HostIdentity → Option String) : HostValue → Option String
