@@ -14,7 +14,7 @@ import (
 
 func TestRecordPagesAndExactReadsAreNamespaceScoped(t *testing.T) {
 	store := openMigrated(t)
-	for _, environment := range []*environmentapi.Sandbox{
+	for _, environment := range []*environmentapi.Environment{
 		testEnvironment("test-box-c", firstUID, "test-template", "5"),
 		testEnvironment("test-box-a", secondUID, "test-template", "6"),
 		testEnvironment("test-box-b", thirdUID, "test-template", "7"),

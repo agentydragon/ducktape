@@ -206,7 +206,7 @@ func TestSyncClaimsOnlyTheEnvironmentsInTheControllersNamespace(t *testing.T) {
 	t.Parallel()
 	// The controller's Role is namespaced: a Sandbox elsewhere is not its own, even if it names the same Identity.
 	r, _, fake, _ := newClaimingReconciler(t, false)
-	recordLegacyEnvironment(t, r, &environmentapi.Sandbox{
+	recordLegacyEnvironment(t, r, &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "test-other-sandboxes", Name: sandboxName},
 		Spec:       environmentapi.EnvironmentSpec{Template: templateName, Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}},
 	})

@@ -12,8 +12,8 @@ import (
 
 const namespace = "test-sandboxes"
 
-func testEnvironment(name string, mode environmentapi.OperatingMode) *environmentapi.Sandbox {
-	return &environmentapi.Sandbox{
+func testEnvironment(name string, mode environmentapi.OperatingMode) *environmentapi.Environment {
+	return &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name, UID: "sandbox-uid"},
 		Status:     environmentapi.EnvironmentStatus{OperatingMode: mode},
 	}

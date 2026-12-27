@@ -61,9 +61,9 @@ func (f fixture) identities() auth.IdentityUIDReader {
 	return f.policy.View()
 }
 
-func (f fixture) environment(name string) *environmentapi.Sandbox {
+func (f fixture) environment(name string) *environmentapi.Environment {
 	f.t.Helper()
-	resource := &environmentapi.Sandbox{
+	resource := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
 		Spec:       environmentapi.EnvironmentSpec{Template: "test-template"},
 	}
@@ -90,7 +90,7 @@ func TestGetReadsTheEnvironmentAndItsIdentity(t *testing.T) {
 // uidlessReader reads Sandboxes without their UID, which no record holds.
 type uidlessReader struct{ environmentreader.Records }
 
-func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName) (*environmentapi.Sandbox, error) {
+func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName) (*environmentapi.Environment, error) {
 	object, err := r.Records.Get(ctx, key)
 	if err == nil {
 		object.UID = ""
@@ -157,21 +157,21 @@ func TestNewRequiresANamespaceRecordsAndAnIdentityReader(t *testing.T) {
 
 func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveEnvironment(t *testing.T) {
 	f := newFixture(t)
-	named := &environmentapi.Sandbox{
+	named := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-identity"},
 		Spec:       environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
 	}
-	nameOnly := &environmentapi.Sandbox{
+	nameOnly := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "name-only-identity"},
 		Spec:       environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "present-identity"}},
 	}
-	dangling := &environmentapi.Sandbox{
+	dangling := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-missing-identity"},
 		Spec:       environmentapi.EnvironmentSpec{Template: "test-template", Identity: &environmentapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
 	named.Spec.Identity.UID = identity.UID
-	for _, environment := range []*environmentapi.Sandbox{named, nameOnly, dangling} {
+	for _, environment := range []*environmentapi.Environment{named, nameOnly, dangling} {
 		recordstoretesting.Record(f.t, f.db, environment)
 	}
 	unnamed := f.environment("names-no-identity")

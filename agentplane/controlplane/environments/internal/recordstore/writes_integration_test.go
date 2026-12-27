@@ -17,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-func create(t *testing.T, store *Store, name string) *environmentapi.Sandbox {
+func create(t *testing.T, store *Store, name string) *environmentapi.Environment {
 	t.Helper()
 	environment := testEnvironment(name, "", "test-template", "")
 	if err := store.Create(t.Context(), environment); err != nil {
@@ -26,7 +26,7 @@ func create(t *testing.T, store *Store, name string) *environmentapi.Sandbox {
 	return environment
 }
 
-func get(t *testing.T, store *Store, environment *environmentapi.Sandbox) *environmentapi.Sandbox {
+func get(t *testing.T, store *Store, environment *environmentapi.Environment) *environmentapi.Environment {
 	t.Helper()
 	current, err := store.Get(t.Context(), client.ObjectKeyFromObject(environment))
 	if err != nil {
@@ -35,7 +35,7 @@ func get(t *testing.T, store *Store, environment *environmentapi.Sandbox) *envir
 	return current
 }
 
-func version(t *testing.T, environment *environmentapi.Sandbox) uint64 {
+func version(t *testing.T, environment *environmentapi.Environment) uint64 {
 	t.Helper()
 	parsed, err := strconv.ParseUint(environment.ResourceVersion, 10, 64)
 	if err != nil {
@@ -158,7 +158,7 @@ func TestActingIdentityPinAppliesOnlyToTheSameName(t *testing.T) {
 	if err := store.Create(ctx, environment); err != nil {
 		t.Fatal(err)
 	}
-	oldWrite := func(desired *environmentapi.Sandbox) {
+	oldWrite := func(desired *environmentapi.Environment) {
 		t.Helper()
 		tx, err := store.db.BeginTx(ctx, nil)
 		if err != nil {
@@ -208,7 +208,7 @@ func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
 	missing := testEnvironment("test-box-missing", thirdUID, "test-template", "1")
 	for _, write := range []struct {
 		name  string
-		write func(context.Context, *environmentapi.Sandbox) error
+		write func(context.Context, *environmentapi.Environment) error
 	}{
 		{"spec", store.WriteSpec}, {"status", store.WriteStatus}, {"deletion request", store.RequestDeletion}, {"removal", store.Remove},
 	} {

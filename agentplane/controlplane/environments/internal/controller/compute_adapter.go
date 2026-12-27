@@ -16,7 +16,7 @@ import (
 // contract. Kubernetes observations and every workload transition pass through KubernetesBackend.
 type controllerCompute struct {
 	reconciler     *Reconciler
-	environment    *environmentapi.Sandbox
+	environment    *environmentapi.Environment
 	workload       workload
 	running        bool
 	gate           *unready
@@ -77,7 +77,7 @@ func (c *controllerCompute) Reconcile(ctx context.Context, intent compute.Intent
 	return compute.Progress{Kind: compute.ProgressSubmitted}, nil
 }
 
-func (r *Reconciler) reconcileComputeCredentials(ctx context.Context, environment *environmentapi.Sandbox, w workload, needsRuntime bool) (workload, *unready, error) {
+func (r *Reconciler) reconcileComputeCredentials(ctx context.Context, environment *environmentapi.Environment, w workload, needsRuntime bool) (workload, *unready, error) {
 	backend := &controllerCompute{reconciler: r, environment: environment, workload: w, step: computeStepCredentials, needsRuntime: needsRuntime}
 	return backend.run(ctx, computeGoal(environmentRunning(environment)))
 }
@@ -89,12 +89,12 @@ func computeGoal(running bool) compute.Goal {
 	return compute.GoalSuspended
 }
 
-func (r *Reconciler) reconcileCompute(ctx context.Context, environment *environmentapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
+func (r *Reconciler) reconcileCompute(ctx context.Context, environment *environmentapi.Environment, w workload, running bool, gate *unready) (workload, *unready, error) {
 	backend := &controllerCompute{reconciler: r, environment: environment, workload: w, gate: gate, step: computeStepWorkload}
 	return backend.run(ctx, computeGoal(running))
 }
 
-func (r *Reconciler) reconcileComputeRemoval(ctx context.Context, environment *environmentapi.Sandbox, w workload) (*unready, error) {
+func (r *Reconciler) reconcileComputeRemoval(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	// Unresolved references never bind by name. There is no profile to
 	// validate, but the controller may already have created a launch ConfigMap.
 	if environment.Spec.TemplateUID == "" {
@@ -133,7 +133,7 @@ func (c *controllerCompute) run(ctx context.Context, goal compute.Goal) (workloa
 	return c.workload, c.blocked, c.err
 }
 
-func (r *Reconciler) validateCompute(ctx context.Context, environment *environmentapi.Sandbox, w workload) (*unready, error) {
+func (r *Reconciler) validateCompute(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	backend := &controllerCompute{reconciler: r, environment: environment, workload: w}
 	err := (lifecycle.Engine{Compute: backend}).Validate(ctx,
 		compute.ProfileRevision{UID: environment.Spec.TemplateUID, Revision: environment.Spec.TemplateUID}, computeRequirements(environment, w))
@@ -143,7 +143,7 @@ func (r *Reconciler) validateCompute(ctx context.Context, environment *environme
 	return nil, err
 }
 
-func computeRequirements(environment *environmentapi.Sandbox, w workload) compute.Requirements {
+func computeRequirements(environment *environmentapi.Environment, w workload) compute.Requirements {
 	requirements := compute.Requirements{Control: compute.ControlManaged}
 	if volumes := environment.Status.Volumes; volumes != nil && volumes.State != nil {
 		requirements.NeedsStorage = true
@@ -152,7 +152,7 @@ func computeRequirements(environment *environmentapi.Sandbox, w workload) comput
 	return requirements
 }
 
-func (k *KubernetesBackend) reconcileWorkload(ctx context.Context, r *Reconciler, environment *environmentapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
+func (k *KubernetesBackend) reconcileWorkload(ctx context.Context, r *Reconciler, environment *environmentapi.Environment, w workload, running bool, gate *unready) (workload, *unready, error) {
 	return r.converge(ctx, environment, w, running, gate)
 }
 

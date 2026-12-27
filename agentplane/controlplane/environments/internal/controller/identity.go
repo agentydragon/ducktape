@@ -17,7 +17,7 @@ import (
 // Identity view cannot say. It gates only starts: a running workload is never stopped or has its
 // credential revoked for it, and a stale view is never read as the Identity being gone. With no
 // workload and no live Identity, nothing runs, which admission reads to allow binding it.
-func (r *Reconciler) identityGate(ctx context.Context, environment *environmentapi.Sandbox, w workload) (*unready, error) {
+func (r *Reconciler) identityGate(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	lookup, err := r.readIdentity(environment)
 	if err != nil {
 		return nil, err
@@ -41,7 +41,7 @@ func (r *Reconciler) identityGate(ctx context.Context, environment *environmenta
 // the Snapshot a wakeup carried: the work queue coalesces and does not carry versions, and a reconcile should act on
 // the newest state. A Snapshot that is not current answers UnknownIdentity rather than an error, so lifecycle work
 // that needs no Identity proceeds.
-func (r *Reconciler) readIdentity(environment *environmentapi.Sandbox) (runtimecredentials.IdentityLookup, error) {
+func (r *Reconciler) readIdentity(environment *environmentapi.Environment) (runtimecredentials.IdentityLookup, error) {
 	ref := environment.Spec.Identity
 	if ref == nil || ref.UID == "" {
 		return runtimecredentials.MissingIdentity{}, nil
@@ -59,6 +59,6 @@ func (r *Reconciler) readIdentity(environment *environmentapi.Sandbox) (runtimec
 }
 
 // owned is the metadata of an object named after the Sandbox and labeled with it.
-func owned(environment *environmentapi.Sandbox) metav1.ObjectMeta {
+func owned(environment *environmentapi.Environment) metav1.ObjectMeta {
 	return metav1.ObjectMeta{Name: environment.Name, Namespace: environment.Namespace, Labels: environmentLabels(environment)}
 }

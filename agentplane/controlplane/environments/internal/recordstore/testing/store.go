@@ -68,7 +68,7 @@ func Replicas(t *testing.T, n int) ([]*recordstore.Store, *sql.DB) {
 // store write does. A Sandbox without a UID gets a new one, and one without a resource version the next, as a store
 // write gives it; Record sets both on sandbox. Tests use it to record a Sandbox whose UID they chose, and to change a
 // row behind its writers' backs.
-func Record(t *testing.T, db *sql.DB, environment *environmentapi.Sandbox) {
+func Record(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 	t.Helper()
 	if environment.UID == "" {
 		environment.UID = types.UID(uuid.NewString())
@@ -189,7 +189,7 @@ func notifyAndCommit(t *testing.T, tx *sql.Tx, key string) {
 // ChangeWithLostNotice writes sandbox over its row at the next resource version, which it sets on sandbox, without the
 // notice a store write sends, then ends the LISTEN connection of the store on db, which reconnects at once. The store
 // is left as after a change committed while its listener was down: only the connection change tells it to read again.
-func ChangeWithLostNotice(t *testing.T, db *sql.DB, environment *environmentapi.Sandbox) {
+func ChangeWithLostNotice(t *testing.T, db *sql.DB, environment *environmentapi.Environment) {
 	t.Helper()
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {

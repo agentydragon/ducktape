@@ -98,7 +98,7 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 }
 
 func TestCheckpointedLauncherWithIncarnationRoutesAsSuspended(t *testing.T) {
-	environment := &environmentapi.Sandbox{}
+	environment := &environmentapi.Environment{}
 	environment.Status.OperatingMode = environmentapi.OperatingModeSuspended
 	environment.Status.StopStage = observedstate.StopStageStopped
 	environment.Status.Incarnation = &environmentapi.Incarnation{Name: "launcher", UID: "pod-uid"}

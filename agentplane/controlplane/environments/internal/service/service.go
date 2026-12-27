@@ -454,7 +454,7 @@ func (s *Service) readEnvironment(ctx context.Context, name, expectedUID string,
 	return descriptor, podName, nil
 }
 
-func deleting(object *environmentapi.Sandbox) bool {
+func deleting(object *environmentapi.Environment) bool {
 	return object.DeletionTimestamp != nil && !object.DeletionTimestamp.IsZero()
 }
 
@@ -504,7 +504,7 @@ func (s *Service) revalidateDescriptor(
 
 func (s *Service) describe(
 	ctx context.Context,
-	object *environmentapi.Sandbox,
+	object *environmentapi.Environment,
 	caller environmentCaller,
 ) (*environmentpb.EnvironmentDescriptor, error) {
 	var pod *corev1.Pod

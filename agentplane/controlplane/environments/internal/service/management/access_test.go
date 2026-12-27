@@ -49,7 +49,7 @@ type environmentRows struct {
 }
 
 // newEnvironmentRows records sandboxes.
-func newEnvironmentRows(t *testing.T, environments ...*environmentapi.Sandbox) environmentRows {
+func newEnvironmentRows(t *testing.T, environments ...*environmentapi.Environment) environmentRows {
 	t.Helper()
 	store, db := recordstoretesting.Listening(t)
 	rows := environmentRows{store: store, db: db}
@@ -60,7 +60,7 @@ func newEnvironmentRows(t *testing.T, environments ...*environmentapi.Sandbox) e
 }
 
 // record writes sandbox as its row's next version.
-func (r environmentRows) record(t *testing.T, environment *environmentapi.Sandbox) {
+func (r environmentRows) record(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
 	recorded := environment.DeepCopy()
 	recorded.ResourceVersion = ""
@@ -72,7 +72,7 @@ func (r environmentRows) records() recordstore.Records {
 }
 
 // read is the named Sandbox's row.
-func (r environmentRows) read(t *testing.T, name string) *environmentapi.Sandbox {
+func (r environmentRows) read(t *testing.T, name string) *environmentapi.Environment {
 	t.Helper()
 	environment, err := r.store.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: name})
 	if err != nil {
@@ -104,18 +104,18 @@ func (r environmentRows) replace(t *testing.T, name string) {
 // create's; beforeWriteSpec runs ahead of each spec write, and its error is the write's.
 type faultyRecords struct {
 	Records
-	afterCreate     func(ctx context.Context, environment *environmentapi.Sandbox) error
-	beforeWriteSpec func(ctx context.Context, environment *environmentapi.Sandbox) error
+	afterCreate     func(ctx context.Context, environment *environmentapi.Environment) error
+	beforeWriteSpec func(ctx context.Context, environment *environmentapi.Environment) error
 }
 
-func (r faultyRecords) CreateWithReceipt(ctx context.Context, environment *environmentapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error {
+func (r faultyRecords) CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller string, request *environmentpb.CreateEnvironmentRequest) error {
 	if err := r.Records.CreateWithReceipt(ctx, environment, caller, request); err != nil || r.afterCreate == nil {
 		return err
 	}
 	return r.afterCreate(ctx, environment)
 }
 
-func (r faultyRecords) WriteSpec(ctx context.Context, environment *environmentapi.Sandbox, change func(*environmentapi.EnvironmentSpec)) error {
+func (r faultyRecords) WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error {
 	if r.beforeWriteSpec != nil {
 		if err := r.beforeWriteSpec(ctx, environment); err != nil {
 			return err
@@ -125,7 +125,7 @@ func (r faultyRecords) WriteSpec(ctx context.Context, environment *environmentap
 }
 
 // newAccess is Access, as the app, over rows holding sandboxes.
-func newAccess(t *testing.T, environments ...*environmentapi.Sandbox) (*Access, environmentRows) {
+func newAccess(t *testing.T, environments ...*environmentapi.Environment) (*Access, environmentRows) {
 	t.Helper()
 	rows := newEnvironmentRows(t, environments...)
 	return accessOver(t, rows, rows.records(), Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}), rows
@@ -141,8 +141,8 @@ func accessOver(t *testing.T, rows environmentRows, records Records, actor Actor
 	return access
 }
 
-func testEnvironment(name, uid string, mode environmentapi.OperatingMode) *environmentapi.Sandbox {
-	return &environmentapi.Sandbox{
+func testEnvironment(name, uid string, mode environmentapi.OperatingMode) *environmentapi.Environment {
+	return &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: namespace, Name: name, UID: types.UID(uid),
 			CreationTimestamp: metav1.NewTime(time.Date(2026, 10, 20, 1, 2, 3, 0, time.UTC)),
@@ -356,7 +356,7 @@ func TestSpecWriteConflictRetriesAndRechecksUID(t *testing.T) {
 	resource := testEnvironment("replaceable", environmentUID, environmentapi.OperatingModeRunning)
 	rows := newEnvironmentRows(t, resource)
 	writes := 0
-	access := accessOver(t, rows, faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, environment *environmentapi.Sandbox) error {
+	access := accessOver(t, rows, faultyRecords{Records: rows.records(), beforeWriteSpec: func(ctx context.Context, environment *environmentapi.Environment) error {
 		writes++
 		if writes == 1 { // Another writer changes the spec after Access read it.
 			current := rows.read(t, environment.Name)
@@ -374,7 +374,7 @@ func TestSpecWriteConflictRetriesAndRechecksUID(t *testing.T) {
 
 	rows = newEnvironmentRows(t, resource)
 	replaced := false
-	access = accessOver(t, rows, faultyRecords{Records: rows.records(), beforeWriteSpec: func(context.Context, *environmentapi.Sandbox) error {
+	access = accessOver(t, rows, faultyRecords{Records: rows.records(), beforeWriteSpec: func(context.Context, *environmentapi.Environment) error {
 		if !replaced { // The Sandbox is replaced under the same name after Access read it.
 			replaced = true
 			rows.replace(t, "replaceable")
@@ -396,7 +396,7 @@ func TestIdentityWriteRetriesOnTheCurrentRecord(t *testing.T) {
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	writes := 0
-	records := bindingRace{Records: rows.records(), before: func(ctx context.Context, environment *environmentapi.Sandbox) error {
+	records := bindingRace{Records: rows.records(), before: func(ctx context.Context, environment *environmentapi.Environment) error {
 		writes++
 		if writes == 1 { // A concurrent wake policy update lands after Access read the Sandbox.
 			current := rows.read(t, environment.Name)
@@ -501,7 +501,7 @@ func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	rows := newEnvironmentRows(t)
 	// The create lands but reports a name conflict, as a retried request whose first attempt succeeded does.
-	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, environment *environmentapi.Sandbox) error {
+	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, environment *environmentapi.Environment) error {
 		return recordstore.ErrNameTaken
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{
@@ -534,7 +534,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 		t.Run(test.name, func(t *testing.T) {
 			rows := newEnvironmentRows(t)
 			created := ""
-			access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, environment *environmentapi.Sandbox) error {
+			access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, environment *environmentapi.Environment) error {
 				created = string(environment.UID)
 				if test.replace {
 					rows.replace(t, environment.Name)
@@ -565,7 +565,7 @@ func TestCreateReturnsPersistedIdentityAcrossUncertainWritesAndReplacement(t *te
 
 func TestCreateDoesNotInferPersistenceFromAnUncertainWrite(t *testing.T) {
 	rows := newEnvironmentRows(t)
-	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, environment *environmentapi.Sandbox) error {
+	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, environment *environmentapi.Environment) error {
 		recordstoretesting.Forget(t, rows.db, client.ObjectKeyFromObject(environment))
 		return context.DeadlineExceeded
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})

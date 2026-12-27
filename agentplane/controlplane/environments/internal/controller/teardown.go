@@ -27,7 +27,7 @@ type labelled struct {
 // the launch ConfigMap go only once no such Pod or VM is left, nor its VM's VMI, so no guest still writes to the
 // state PVC. A replacement for a pinned claim is foreign even if it copied the label.
 // It returns what is still being deleted, or nil once nothing is left.
-func (r *KubernetesBackend) teardown(ctx context.Context, environment *environmentapi.Sandbox, w workload) (*unready, error) {
+func (r *KubernetesBackend) teardown(ctx context.Context, environment *environmentapi.Environment, w workload) (*unready, error) {
 	var blocked *unready
 	if w.pod != nil {
 		if err := r.deleteIfLive(ctx, w.pod); err != nil {
@@ -66,7 +66,7 @@ func (r *KubernetesBackend) teardown(ctx context.Context, environment *environme
 // deleteLabelled deletes the objects of these kinds that carry the Sandbox's UID label and returns the first still
 // present, or nil when there are none. An object another controller owns, such as a VMI or its virt-launcher Pod,
 // goes with its owner, so it is waited for, not deleted.
-func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *environmentapi.Sandbox, kinds []labelled) (*unready, error) {
+func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *environmentapi.Environment, kinds []labelled) (*unready, error) {
 	var blocked *unready
 	for _, kind := range kinds {
 		// Only a live list can establish that the previous stage has drained.
@@ -94,7 +94,7 @@ func (r *KubernetesBackend) deleteLabelled(ctx context.Context, environment *env
 
 // The UID precondition on Delete only protects against replacement after the list.
 // Check the durable binding too, in case the original was already gone.
-func skipClaim(sb *environmentapi.Sandbox, pvc *corev1.PersistentVolumeClaim) bool {
+func skipClaim(sb *environmentapi.Environment, pvc *corev1.PersistentVolumeClaim) bool {
 	volumes := sb.Status.Volumes
 	if volumes == nil {
 		return false

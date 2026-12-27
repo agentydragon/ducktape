@@ -50,7 +50,7 @@ func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder st
 
 func (g *LifecycleGateway) Close() error { return g.conn.Close() }
 
-func (g *LifecycleGateway) fence(sb *environmentapi.Sandbox, op environmentruntimepb.LifecycleFence_Operation) *environmentruntimepb.LifecycleFence {
+func (g *LifecycleGateway) fence(sb *environmentapi.Environment, op environmentruntimepb.LifecycleFence_Operation) *environmentruntimepb.LifecycleFence {
 	return &environmentruntimepb.LifecycleFence{
 		IncarnationUid: sb.Status.RuntimeAssignment.IncarnationUID, AcceptedBootId: sb.Status.RuntimeAssignment.AcceptedBootID,
 		Holder: g.holder, EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID),
@@ -58,7 +58,7 @@ func (g *LifecycleGateway) fence(sb *environmentapi.Sandbox, op environmentrunti
 	}
 }
 
-func drainingAssignment(sb *environmentapi.Sandbox) (*environmentapi.RuntimeAssignment, error) {
+func drainingAssignment(sb *environmentapi.Environment) (*environmentapi.RuntimeAssignment, error) {
 	a := sb.Status.RuntimeAssignment
 	if sb.UID == "" || a == nil || a.Generation <= 0 || a.Admission != environmentapi.RuntimeDraining ||
 		a.AcceptedBootID == "" || a.IncarnationUID == "" || sb.Status.Incarnation == nil || sb.Status.Incarnation.UID != a.IncarnationUID {
@@ -67,7 +67,7 @@ func drainingAssignment(sb *environmentapi.Sandbox) (*environmentapi.RuntimeAssi
 	return a, nil
 }
 
-func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *environmentapi.Sandbox, idle *time.Time) (sandboxcontroller.QuiesceResult, error) {
+func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *environmentapi.Environment, idle *time.Time) (sandboxcontroller.QuiesceResult, error) {
 	a, err := drainingAssignment(sb)
 	if err != nil {
 		return sandboxcontroller.QuiesceResult{}, err

@@ -28,7 +28,7 @@ type Workload struct {
 }
 
 // Binding is the incarnation the Sandbox accepted, or none.
-func Binding(environment *environmentapi.Sandbox) environmentapi.RunnerCredential {
+func Binding(environment *environmentapi.Environment) environmentapi.RunnerCredential {
 	if binding := environment.Status.RunnerCredential; binding != nil {
 		return *binding
 	}
@@ -71,7 +71,7 @@ func (ReplacePod) isOutcome()    {}
 
 // Decide requests credentials and returns the child/status action for the controller. Template is
 // required only when there is no child and needsRuntime is true. Objects are never mutated.
-func (r Requests) Decide(ctx context.Context, environment *environmentapi.Sandbox, w Workload, needsRuntime bool, template *recordstore.Template) (Outcome, error) {
+func (r Requests) Decide(ctx context.Context, environment *environmentapi.Environment, w Workload, needsRuntime bool, template *recordstore.Template) (Outcome, error) {
 	switch {
 	case w.Pod != nil:
 		return r.ensurePod(ctx, environment, w)
@@ -96,7 +96,7 @@ func (r Requests) Decide(ctx context.Context, environment *environmentapi.Sandbo
 	return RecordStart{Issued: issued, Kind: kind}, nil
 }
 
-func (r Requests) ensurePod(ctx context.Context, environment *environmentapi.Sandbox, w Workload) (Outcome, error) {
+func (r Requests) ensurePod(ctx context.Context, environment *environmentapi.Environment, w Workload) (Outcome, error) {
 	pod := w.Pod
 	id := pod.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey]
 	if !ValidID(id) {
@@ -127,7 +127,7 @@ func (r Requests) ensurePod(ctx context.Context, environment *environmentapi.San
 }
 
 // The VM annotations fence the accepted VMI independently of Sandbox status publication.
-func (r Requests) ensureVM(ctx context.Context, environment *environmentapi.Sandbox, w Workload, needsRuntime bool) (Outcome, error) {
+func (r Requests) ensureVM(ctx context.Context, environment *environmentapi.Environment, w Workload, needsRuntime bool) (Outcome, error) {
 	vm := w.VM
 	if !vm.DeletionTimestamp.IsZero() {
 		return KeepPublished{}, nil

@@ -28,7 +28,7 @@ const (
 // when it names none, and left alone while the view cannot say. It is the repair path for a Sandbox written by Flux
 // or `kubectl`, which never went through the EnvironmentService. A failed bind gates the next start only (the
 // returned gate); a running workload is never stopped for it.
-func (r *Reconciler) holdClaim(ctx context.Context, environment *environmentapi.Sandbox, lookup runtimecredentials.IdentityLookup) (*unready, error) {
+func (r *Reconciler) holdClaim(ctx context.Context, environment *environmentapi.Environment, lookup runtimecredentials.IdentityLookup) (*unready, error) {
 	switch lookup := lookup.(type) {
 	case runtimecredentials.UnknownIdentity:
 		return nil, nil

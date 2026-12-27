@@ -56,7 +56,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	req := reconcile.Request{NamespacedName: key}
 	policy := policyservicetesting.New(t, key.Namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "worker")
-	sb := &environmentapi.Sandbox{
+	sb := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Generation: 1},
 		Spec: environmentapi.EnvironmentSpec{
 			Template: "runner", TemplateUID: "00000000-0000-4000-8000-000000000001",

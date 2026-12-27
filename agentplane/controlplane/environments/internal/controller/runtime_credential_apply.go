@@ -13,7 +13,7 @@ import (
 
 // runtimeCredentialRequests loads the Identity view's answer and the current registration. The
 // decision package receives these and has no reader or writer of its own.
-func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, environment *environmentapi.Sandbox) (runtimecredentials.Requests, error) {
+func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, environment *environmentapi.Environment) (runtimecredentials.Requests, error) {
 	identity, err := r.readIdentity(environment)
 	if err != nil {
 		return runtimecredentials.Requests{}, err
@@ -46,7 +46,7 @@ func credentialGate(gate *runtimecredentials.Gate) *unready {
 	return &unready{reason: gate.Reason, message: gate.Message, retryAfter: gate.RetryAfter}
 }
 
-func (r *Reconciler) ensureRuntimeCredential(ctx context.Context, environment *environmentapi.Sandbox, w workload, needsRuntime bool) (workload, *unready, error) {
+func (r *Reconciler) ensureRuntimeCredential(ctx context.Context, environment *environmentapi.Environment, w workload, needsRuntime bool) (workload, *unready, error) {
 	var template *recordstore.Template
 	if w.pod == nil && w.vm == nil && w.vmi == nil && needsRuntime {
 		var blocked *unready
@@ -69,7 +69,7 @@ func (r *Reconciler) ensureRuntimeCredential(ctx context.Context, environment *e
 
 // applyRuntimeCredential handles every variant of runtimecredentials.Outcome. Child writes precede
 // the binding staged for updateStatus; a failed status write is recovered from the child next time.
-func (r *Reconciler) applyRuntimeCredential(ctx context.Context, environment *environmentapi.Sandbox, w workload, outcome runtimecredentials.Outcome, requests runtimecredentials.Requests) (workload, *unready, error) {
+func (r *Reconciler) applyRuntimeCredential(ctx context.Context, environment *environmentapi.Environment, w workload, outcome runtimecredentials.Outcome, requests runtimecredentials.Requests) (workload, *unready, error) {
 	switch outcome := outcome.(type) {
 	case runtimecredentials.KeepPublished:
 		w.runtimeIncarnationPublished = previouslyPublishedRuntimeIncarnation(environment, w)

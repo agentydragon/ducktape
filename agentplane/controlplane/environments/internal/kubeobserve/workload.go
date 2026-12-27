@@ -25,13 +25,13 @@ type Workload struct {
 }
 
 // OwnedBy checks the Sandbox UID label on a direct child.
-func OwnedBy(obj metav1.Object, environment *environmentapi.Sandbox) bool {
+func OwnedBy(obj metav1.Object, environment *environmentapi.Environment) bool {
 	return obj.GetLabels()[reference.SandboxUIDLabel] == string(environment.UID)
 }
 
 // Read includes a stopping VMI even when the parent VM is already gone.
 // The reads are not atomic. Discard the result on error.
-func Read(ctx context.Context, r client.Reader, environment *environmentapi.Sandbox, kubeVirt bool) (Workload, error) {
+func Read(ctx context.Context, r client.Reader, environment *environmentapi.Environment, kubeVirt bool) (Workload, error) {
 	var w Workload
 	var err error
 	if w.Pod, err = readPod(ctx, r, environment); err != nil {
@@ -52,7 +52,7 @@ func Read(ctx context.Context, r client.Reader, environment *environmentapi.Sand
 	return w, nil
 }
 
-func readPod(ctx context.Context, r client.Reader, environment *environmentapi.Sandbox) (*corev1.Pod, error) {
+func readPod(ctx context.Context, r client.Reader, environment *environmentapi.Environment) (*corev1.Pod, error) {
 	var pod corev1.Pod
 	if err := r.Get(ctx, client.ObjectKeyFromObject(environment), &pod); err != nil {
 		return nil, client.IgnoreNotFound(err)
@@ -63,7 +63,7 @@ func readPod(ctx context.Context, r client.Reader, environment *environmentapi.S
 	return &pod, nil
 }
 
-func readVM(ctx context.Context, r client.Reader, environment *environmentapi.Sandbox) (*kubevirtv1.VirtualMachine, error) {
+func readVM(ctx context.Context, r client.Reader, environment *environmentapi.Environment) (*kubevirtv1.VirtualMachine, error) {
 	var vm kubevirtv1.VirtualMachine
 	if err := r.Get(ctx, client.ObjectKeyFromObject(environment), &vm); err != nil {
 		return nil, client.IgnoreNotFound(err)
@@ -74,7 +74,7 @@ func readVM(ctx context.Context, r client.Reader, environment *environmentapi.Sa
 	return &vm, nil
 }
 
-func readVMI(ctx context.Context, r client.Reader, environment *environmentapi.Sandbox) (*kubevirtv1.VirtualMachineInstance, error) {
+func readVMI(ctx context.Context, r client.Reader, environment *environmentapi.Environment) (*kubevirtv1.VirtualMachineInstance, error) {
 	var vmi kubevirtv1.VirtualMachineInstance
 	if err := r.Get(ctx, client.ObjectKeyFromObject(environment), &vmi); err != nil {
 		return nil, client.IgnoreNotFound(err)
@@ -86,7 +86,7 @@ func readVMI(ctx context.Context, r client.Reader, environment *environmentapi.S
 	return &vmi, nil
 }
 
-func readLauncher(ctx context.Context, r client.Reader, environment *environmentapi.Sandbox, vmi *kubevirtv1.VirtualMachineInstance) (*corev1.Pod, error) {
+func readLauncher(ctx context.Context, r client.Reader, environment *environmentapi.Environment, vmi *kubevirtv1.VirtualMachineInstance) (*corev1.Pod, error) {
 	if vmi == nil {
 		return nil, nil
 	}

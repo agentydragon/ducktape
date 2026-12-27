@@ -16,7 +16,7 @@ import (
 // watches hourly, so every frame after the opening comes from a change notice or a listener reconnect.
 func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 	f := newWatchFixtureWith(t, watchFixtureOptions{authInterval: time.Hour})
-	changed := func(change func(*environmentapi.Sandbox)) *environmentapi.Sandbox {
+	changed := func(change func(*environmentapi.Environment)) *environmentapi.Environment {
 		t.Helper()
 		environment := f.environment(t)
 		change(environment)
@@ -49,11 +49,11 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 		}
 	}
 
-	f.record(t, changed(func(environment *environmentapi.Sandbox) { environment.Spec.WakeOnSend = true }))
+	f.record(t, changed(func(environment *environmentapi.Environment) { environment.Spec.WakeOnSend = true }))
 	expectWakeOnSend(true, "a row change")
 
 	// Only the listener's connection change can surface a change whose notice it lost.
-	recordstoretesting.ChangeWithLostNotice(t, f.db, changed(func(environment *environmentapi.Sandbox) { environment.Spec.WakeOnSend = false }))
+	recordstoretesting.ChangeWithLostNotice(t, f.db, changed(func(environment *environmentapi.Environment) { environment.Spec.WakeOnSend = false }))
 	expectWakeOnSend(false, "a change whose notice was lost")
 
 	f.forget(t, f.environment(t))

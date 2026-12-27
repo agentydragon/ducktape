@@ -86,7 +86,7 @@ func (r *KubernetesBackend) rotateVMICredential(ctx context.Context, vm *kubevir
 
 // startVM creates the Sandbox's VM, or starts its halted one with the template as it is now, so a
 // changed image or template applies at this start; a halted VM's disks are kept.
-func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmentapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
+func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmentapi.Environment, w workload, template *recordstore.Template) (workload, *unready, error) {
 	if !runtimecredentials.ValidID(w.credential.ID) {
 		return w, &unready{reason: "RunnerCredentialMissing", message: "no Environment Runtime credential is issued for the next VMI"}, nil
 	}
@@ -117,7 +117,7 @@ func (r *KubernetesBackend) startVM(ctx context.Context, environment *environmen
 // workspace PVC as the volume of its name. The launcher's ServiceAccount is not set here: KubeVirt
 // sets it only from a serviceAccount volume, which would hand the guest the token, so the
 // namespace's launcher admission sets the Sandbox's.
-func renderVM(environment *environmentapi.Sandbox, template *recordstore.Template, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
+func renderVM(environment *environmentapi.Environment, template *recordstore.Template, credential requester.Issued) (*kubevirtv1.VirtualMachine, *unready) {
 	if blocked := validTemplate(template); blocked != nil {
 		return nil, blocked
 	}
@@ -199,7 +199,7 @@ func pvcVolume(name, claim string) kubevirtv1.Volume {
 	}
 }
 
-func vmCondition(condition *metav1.Condition, environment *environmentapi.Sandbox, w workload) {
+func vmCondition(condition *metav1.Condition, environment *environmentapi.Environment, w workload) {
 	vmi := w.vmi
 	switch {
 	case vmi == nil:

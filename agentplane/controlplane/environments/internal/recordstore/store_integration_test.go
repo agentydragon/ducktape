@@ -92,15 +92,15 @@ func TestRenewalBlockedAcrossExpiryFencesOldObservation(t *testing.T) {
 	}
 }
 
-func testEnvironment(name string, uid types.UID, template, resourceVersion string) *environmentapi.Sandbox {
-	return &environmentapi.Sandbox{
+func testEnvironment(name string, uid types.UID, template, resourceVersion string) *environmentapi.Environment {
+	return &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: name, UID: uid, ResourceVersion: resourceVersion},
 		Spec:       environmentapi.EnvironmentSpec{Template: template, Running: true},
 	}
 }
 
 // recorded is the Sandbox stored under uid, or nil without a row.
-func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Sandbox {
+func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Environment {
 	t.Helper()
 	var object []byte
 	err := db.QueryRowContext(t.Context(), `SELECT object FROM sandbox_record WHERE uid = $1`, uid).Scan(&object)
@@ -110,7 +110,7 @@ func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Sandbox {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var environment environmentapi.Sandbox
+	var environment environmentapi.Environment
 	if err := json.Unmarshal(object, &environment); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func recorded(t *testing.T, db *sql.DB, uid types.UID) *environmentapi.Sandbox {
 }
 
 // put preserves the exact UID and revision required by fencing tests.
-func put(t *testing.T, store *Store, environment *environmentapi.Sandbox) {
+func put(t *testing.T, store *Store, environment *environmentapi.Environment) {
 	t.Helper()
 	tx, err := store.db.BeginTx(t.Context(), nil)
 	if err != nil {

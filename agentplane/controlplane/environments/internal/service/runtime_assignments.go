@@ -32,7 +32,7 @@ func checkRuntimeAssignmentCaller(ctx context.Context) error {
 	return nil
 }
 
-func runtimeAssignment(environment *environmentapi.Sandbox) (*environmentpb.RuntimeAssignment, error) {
+func runtimeAssignment(environment *environmentapi.Environment) (*environmentpb.RuntimeAssignment, error) {
 	assignment := environment.Status.RuntimeAssignment
 	if assignment == nil {
 		return nil, nil

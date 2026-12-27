@@ -93,7 +93,7 @@ func runtimeAssignmentsEqual(a, b *environmentapi.RuntimeAssignment) (bool, erro
 	return *first == *second, nil
 }
 
-func (s *Store) syncRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, current, next *environmentapi.Sandbox) error {
+func (s *Store) syncRuntimeAssignment(ctx context.Context, q *sqlcdb.Queries, current, next *environmentapi.Environment) error {
 	stored := current.Status.RuntimeAssignment
 	desired := next.Status.RuntimeAssignment
 	if desired == nil && stored != nil {

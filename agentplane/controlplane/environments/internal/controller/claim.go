@@ -14,7 +14,7 @@ import (
 )
 
 // createClaim records layout with the claim, before its identity is persisted on the Sandbox.
-func (r *KubernetesBackend) createClaim(ctx context.Context, environment *environmentapi.Sandbox, name string, spec corev1.PersistentVolumeClaimSpec, annotation string, record any) (*corev1.PersistentVolumeClaim, error) {
+func (r *KubernetesBackend) createClaim(ctx context.Context, environment *environmentapi.Environment, name string, spec corev1.PersistentVolumeClaimSpec, annotation string, record any) (*corev1.PersistentVolumeClaim, error) {
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return nil, err
@@ -36,7 +36,7 @@ func (r *KubernetesBackend) createClaim(ctx context.Context, environment *enviro
 	return pvc, nil
 }
 
-func (r *KubernetesBackend) claim(ctx context.Context, environment *environmentapi.Sandbox, name string) (*corev1.PersistentVolumeClaim, error) {
+func (r *KubernetesBackend) claim(ctx context.Context, environment *environmentapi.Environment, name string) (*corev1.PersistentVolumeClaim, error) {
 	return volumebacking.ReadClaim(ctx, r.uncached, client.ObjectKey{Namespace: environment.Namespace, Name: name})
 }
 

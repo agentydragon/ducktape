@@ -243,7 +243,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 }
 
 // environment is the named Sandbox's row; the fixture's own when name is empty.
-func (f watchFixture) environment(t *testing.T) *environmentapi.Sandbox {
+func (f watchFixture) environment(t *testing.T) *environmentapi.Environment {
 	t.Helper()
 	environment, err := f.rows.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name})
 	if err != nil {
@@ -254,21 +254,21 @@ func (f watchFixture) environment(t *testing.T) *environmentapi.Sandbox {
 
 // record writes sandbox as its row's next version, as another writer would, and sets its UID and resource version
 // to the row's.
-func (f watchFixture) record(t *testing.T, environment *environmentapi.Sandbox) {
+func (f watchFixture) record(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
 	environment.ResourceVersion = ""
 	recordstoretesting.Record(t, f.db, environment)
 }
 
 // forget deletes sandbox's row, as its removal does.
-func (f watchFixture) forget(t *testing.T, environment *environmentapi.Sandbox) {
+func (f watchFixture) forget(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
 	recordstoretesting.Forget(t, f.db, client.ObjectKeyFromObject(environment))
 }
 
 // recordAndAwaitRead records sandbox, then waits until the service has read it again: until it has made more
 // Identity lookups since than one descriptor read in flight at the write can account for.
-func (f watchFixture) recordAndAwaitRead(t *testing.T, environment *environmentapi.Sandbox) {
+func (f watchFixture) recordAndAwaitRead(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
 	before := f.lookups.Load()
 	f.record(t, environment)

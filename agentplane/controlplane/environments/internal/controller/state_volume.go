@@ -29,7 +29,7 @@ type stateVolumeRecord struct {
 }
 
 // ensureStateVolume records a state PVC's layout and identity before a workload can use it.
-func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environmentapi.Sandbox, w *workload) (*unready, error) {
+func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environmentapi.Environment, w *workload) (*unready, error) {
 	var binding *environmentapi.StateBinding
 	if environment.Status.Volumes != nil {
 		binding = environment.Status.Volumes.State
@@ -71,7 +71,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, environment *environ
 
 // ensureRuntimeVolume records the Sandbox's own Runtime PVC. Unlike the state claim, it is never an
 // independent Volume: it holds what the Sandbox's Environment Runtime keeps for itself.
-func (r *Reconciler) ensureRuntimeVolume(ctx context.Context, environment *environmentapi.Sandbox, w *workload) (*unready, error) {
+func (r *Reconciler) ensureRuntimeVolume(ctx context.Context, environment *environmentapi.Environment, w *workload) (*unready, error) {
 	// An existing Pod must be able to seal using its rendered volumes even after a template
 	// change or deletion. A binding from an earlier incarnation can outlive its attachment.
 	if w.pod != nil && !slices.ContainsFunc(w.pod.Spec.Volumes, func(v corev1.Volume) bool {
@@ -116,7 +116,7 @@ type ownClaim struct {
 
 // ensureOwnClaim creates the claim if it was never recorded, then checks it against its creation record and the
 // template, and persists its identity before a workload can use it.
-func (r *Reconciler) ensureOwnClaim(ctx context.Context, environment *environmentapi.Sandbox, c ownClaim) (*unready, error) {
+func (r *Reconciler) ensureOwnClaim(ctx context.Context, environment *environmentapi.Environment, c ownClaim) (*unready, error) {
 	var binding *environmentapi.StateBinding
 	if environment.Status.Volumes != nil {
 		binding = *c.binding(environment.Status.Volumes)
@@ -177,14 +177,14 @@ func (r *Reconciler) ensureOwnClaim(ctx context.Context, environment *environmen
 	return nil, nil
 }
 
-func stateClaimName(sb *environmentapi.Sandbox) string {
+func stateClaimName(sb *environmentapi.Environment) string {
 	if sb.Spec.HarnessStoreUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.State != nil {
 		return sb.Status.Volumes.State.Name
 	}
 	return StateVolumeName(sb.Name)
 }
 
-func workspaceClaimName(sb *environmentapi.Sandbox) string {
+func workspaceClaimName(sb *environmentapi.Environment) string {
 	if sb.Spec.WorkspaceVolumeUID != "" && sb.Status.Volumes != nil && sb.Status.Volumes.Workspace != nil {
 		return sb.Status.Volumes.Workspace.Name
 	}
@@ -193,7 +193,7 @@ func workspaceClaimName(sb *environmentapi.Sandbox) string {
 
 // Bind newly reserved defaults before any workload can use them. A crash
 // between pinning a PVC and writing status replays the same pin.
-func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Sandbox) (bool, error) {
+func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Environment) (bool, error) {
 	bind := func(raw string, purpose recordstore.VolumePurpose) (recordstore.Volume, *recordstore.ClaimPin, error) {
 		id, err := uuid.Parse(raw)
 		if err != nil {

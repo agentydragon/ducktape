@@ -37,7 +37,7 @@ func (d runtimeDestination) equal(other runtimeDestination) bool {
 }
 
 // runtimeDestination derives the Sandbox identity and address from its active Environment Runtime workload.
-func (g *Server) runtimeDestination(ctx context.Context, environment *environmentapi.Sandbox) (runtimeDestination, error) {
+func (g *Server) runtimeDestination(ctx context.Context, environment *environmentapi.Environment) (runtimeDestination, error) {
 	ref := environment.Status.Incarnation
 	if ref == nil {
 		return runtimeDestination{}, status.Error(codes.Unavailable, "Sandbox has no Environment Runtime incarnation")

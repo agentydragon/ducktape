@@ -26,7 +26,7 @@ func layoutMismatch(message string) *unready {
 	return &unready{reason: "VolumeLayoutMismatch", message: message}
 }
 
-func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, environment *environmentapi.Sandbox, template *recordstore.Template) (*unready, error) {
+func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, environment *environmentapi.Environment, template *recordstore.Template) (*unready, error) {
 	workspace := template.Spec.WorkspaceVolume
 	pvc, err := r.Kube.claim(ctx, environment, workspaceClaimName(environment))
 	if err != nil {

@@ -31,7 +31,7 @@ type workloadDecision struct {
 
 // decideWorkload requests a template only when the current incarnation needs
 // replacement or storage validation.
-func decideWorkload(environment *environmentapi.Sandbox, w workload, running bool, gate *unready, template *recordstore.Template, kubeVirt bool) workloadDecision {
+func decideWorkload(environment *environmentapi.Environment, w workload, running bool, gate *unready, template *recordstore.Template, kubeVirt bool) workloadDecision {
 	if !running {
 		return workloadDecision{action: stopWorkload}
 	}

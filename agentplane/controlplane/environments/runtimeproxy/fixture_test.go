@@ -76,7 +76,7 @@ func useAPIServer(server *kubeapiserver.Server) error {
 // valid legacy tokens used to verify that bearer callers are rejected. The Sandbox is a row of rows, which db holds.
 type environmentFixture struct {
 	namespace                                              string
-	environment                                            *environmentapi.Sandbox
+	environment                                            *environmentapi.Environment
 	pod                                                    *corev1.Pod
 	objects                                                client.WithWatch
 	rows                                                   *recordstore.Store
@@ -99,7 +99,7 @@ func newEnvironmentFixture(t *testing.T) *environmentFixture {
 		t.Fatal(err)
 	}
 	f.rows, f.db = recordstoretesting.Listening(t)
-	f.environment = &environmentapi.Sandbox{
+	f.environment = &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Name: testSandbox, Namespace: f.namespace},
 		Spec:       environmentapi.EnvironmentSpec{Template: "test-template"},
 	}

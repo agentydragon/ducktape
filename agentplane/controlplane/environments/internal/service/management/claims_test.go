@@ -51,7 +51,7 @@ func TestConcurrentRebindDoesNotReleaseWinningClaim(t *testing.T) {
 	resource := rebindable(t, rows, identities["former"])
 	desired := &identitypb.Identity{Name: "next", Uid: identities["next"].UID}
 	calls := 0
-	records := bindingRace{Records: rows.records(), before: func(ctx context.Context, environment *environmentapi.Sandbox) error {
+	records := bindingRace{Records: rows.records(), before: func(ctx context.Context, environment *environmentapi.Environment) error {
 		calls++
 		if calls == 1 {
 			return winner.SetIdentity(ctx, resource.Name, string(resource.UID), desired)
@@ -164,7 +164,7 @@ func TestCreateFailsClosedAndDeletesTheEnvironmentWhenTheClaimIsRefused(t *testi
 }
 
 // rebindable records a stopped Sandbox acting as identity.
-func rebindable(t *testing.T, rows environmentRows, identity auth.Identity) *environmentapi.Sandbox {
+func rebindable(t *testing.T, rows environmentRows, identity auth.Identity) *environmentapi.Environment {
 	t.Helper()
 	resource := testEnvironment("rebind", environmentUID, environmentapi.OperatingModeSuspended)
 	resource.Status.StopStage = observedstate.StopStageStopped
@@ -304,11 +304,11 @@ func TestSetIdentityRefusesARunningEnvironment(t *testing.T) {
 
 type bindingRace struct {
 	Records
-	before func(context.Context, *environmentapi.Sandbox) error
+	before func(context.Context, *environmentapi.Environment) error
 	after  func() error
 }
 
-func (r bindingRace) WriteBinding(ctx context.Context, sb *environmentapi.Sandbox, register func(context.Context) error) error {
+func (r bindingRace) WriteBinding(ctx context.Context, sb *environmentapi.Environment, register func(context.Context) error) error {
 	if r.before != nil {
 		if err := r.before(ctx, sb); err != nil {
 			return err

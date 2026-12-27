@@ -10,12 +10,12 @@ import (
 )
 
 // Publish only accepted incarnations for the Runtime gateway to dial.
-func expectedRuntime(sb *environmentapi.Sandbox, w workload, snapshot RuntimeSnapshot, ready bool, now time.Time) *environmentapi.RuntimeAssignment {
+func expectedRuntime(sb *environmentapi.Environment, w workload, snapshot RuntimeSnapshot, ready bool, now time.Time) *environmentapi.RuntimeAssignment {
 	draining := sb.DeletionTimestamp != nil || !environmentRunning(sb) || environmentQuiescing(sb)
 	return runtimeAssignmentForMode(sb, w, snapshot, ready, draining, now)
 }
 
-func runtimeAssignmentForMode(sb *environmentapi.Sandbox, w workload, snapshot RuntimeSnapshot, ready, draining bool, now time.Time) *environmentapi.RuntimeAssignment {
+func runtimeAssignmentForMode(sb *environmentapi.Environment, w workload, snapshot RuntimeSnapshot, ready, draining bool, now time.Time) *environmentapi.RuntimeAssignment {
 	previous := sb.Status.RuntimeAssignment
 	var next environmentapi.RuntimeAssignment
 	if previous != nil {

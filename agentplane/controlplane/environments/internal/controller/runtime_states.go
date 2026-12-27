@@ -137,7 +137,7 @@ func (s *RuntimeStates) Forget(key types.NamespacedName) {
 	}
 }
 
-func (s *RuntimeStates) Snapshot(environment *environmentapi.Sandbox, podUID string) RuntimeSnapshot {
+func (s *RuntimeStates) Snapshot(environment *environmentapi.Environment, podUID string) RuntimeSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current := s.active[client.ObjectKeyFromObject(environment)]
@@ -148,7 +148,7 @@ func (s *RuntimeStates) Snapshot(environment *environmentapi.Sandbox, podUID str
 }
 
 func (s *RuntimeStates) notify(ctx context.Context, target RuntimeTarget) {
-	environment := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: target.Namespace, Name: target.Name, UID: types.UID(target.EnvironmentUID)}}
+	environment := &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: target.Namespace, Name: target.Name, UID: types.UID(target.EnvironmentUID)}}
 	select {
 	case s.Events <- event.GenericEvent{Object: environment}:
 	case <-ctx.Done():

@@ -178,7 +178,7 @@ func resumeResponse(
 
 func stateChangedResponse(
 	target *lifecycle.Target,
-	view *environmentapi.Sandbox,
+	view *environmentapi.Environment,
 	eligibility *environmentlifecyclepb.ResumeEligibility,
 	reason environmentlifecyclepb.WakeReason,
 ) *environmentpb.ResumeEnvironmentResponse {

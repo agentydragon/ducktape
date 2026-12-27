@@ -22,7 +22,7 @@ import (
 // ReplaceFields replaces a locked parent’s spec and all dependent rows in the
 // same transaction. The creation receipt and Runtime assignment belong to the
 // parent itself and survive the cascade.
-func ReplaceFields(ctx context.Context, tx *sql.Tx, s *environmentapi.Sandbox) error {
+func ReplaceFields(ctx context.Context, tx *sql.Tx, s *environmentapi.Environment) error {
 	q := sqlcdb.New(tx)
 	if err := q.ClearEnvironmentFields(ctx, string(s.UID)); err != nil {
 		return err
@@ -30,14 +30,14 @@ func ReplaceFields(ctx context.Context, tx *sql.Tx, s *environmentapi.Sandbox) e
 	return projectCurrent(ctx, q, s)
 }
 
-func projectCurrent(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Sandbox) error {
+func projectCurrent(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	if err := projectEnvironment(ctx, q, s); err != nil {
 		return err
 	}
 	return projectDetails(ctx, q, s)
 }
 
-func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Sandbox) error {
+func projectDetails(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	// Strip fields with authoritative columns before encoding the remaining
 	// Kubernetes metadata using its generated protobuf codec.
 	m := s.ObjectMeta.DeepCopy()
@@ -103,7 +103,7 @@ func timestamp(t *time.Time) *metav1.Time {
 	return &v
 }
 
-func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Sandbox, error) {
+func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environment, error) {
 	if row.DetailsProto == nil || !row.SpecGeneration.Valid || !row.StopAcknowledged.Valid {
 		return nil, fmt.Errorf("environment %s has incomplete projections", row.UID)
 	}
@@ -111,7 +111,7 @@ func typedEnvironment(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Sandbox, 
 	if err := proto.Unmarshal(row.DetailsProto, &d); err != nil {
 		return nil, err
 	}
-	var s environmentapi.Sandbox
+	var s environmentapi.Environment
 	if err := s.ObjectMeta.Unmarshal(d.ObjectMetaProto); err != nil {
 		return nil, err
 	}
@@ -228,7 +228,7 @@ func checkInventory(ctx context.Context, tx *sql.Tx, backfill bool) error {
 		return err
 	}
 	for _, row := range rows {
-		var old environmentapi.Sandbox
+		var old environmentapi.Environment
 		if err := json.Unmarshal(row.Object, &old); err != nil {
 			return err
 		}

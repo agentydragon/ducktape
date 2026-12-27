@@ -72,9 +72,9 @@ func readerWithObjects(t *testing.T, objects ...client.Object) testObjects {
 	t.Helper()
 	rows, db := recordstoretesting.Listening(t)
 	builder := clientfake.NewClientBuilder().WithScheme(testscheme.New(t))
-	var environments []*environmentapi.Sandbox
+	var environments []*environmentapi.Environment
 	for _, object := range objects {
-		if environment, ok := object.(*environmentapi.Sandbox); ok {
+		if environment, ok := object.(*environmentapi.Environment); ok {
 			environments = append(environments, environment)
 		} else {
 			builder.WithObjects(object)
@@ -89,14 +89,14 @@ func readerWithObjects(t *testing.T, objects ...client.Object) testObjects {
 
 // record writes sandbox as its row's next version, as another writer would, and sets sandbox's UID and resource
 // version to the row's.
-func (o testObjects) record(t *testing.T, environment *environmentapi.Sandbox) {
+func (o testObjects) record(t *testing.T, environment *environmentapi.Environment) {
 	t.Helper()
 	environment.ResourceVersion = ""
 	recordstoretesting.Record(t, o.db, environment)
 }
 
 // environment is the named Sandbox's row.
-func (o testObjects) environment(t *testing.T, name string) *environmentapi.Sandbox {
+func (o testObjects) environment(t *testing.T, name string) *environmentapi.Environment {
 	t.Helper()
 	environment, err := o.rows.Get(t.Context(), types.NamespacedName{Namespace: discoveryNamespace, Name: name})
 	if err != nil {
@@ -245,8 +245,8 @@ func configureDelegatedIdentity(t *testing.T, policy *policyservicetesting.Fixtu
 	return identity
 }
 
-func environmentObject(uid types.UID) *environmentapi.Sandbox {
-	return &environmentapi.Sandbox{
+func environmentObject(uid types.UID) *environmentapi.Environment {
+	return &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: environmentName, UID: uid},
 		Spec: environmentapi.EnvironmentSpec{
 			Template: "runner-vm", Running: true, ResumePolicy: &environmentapi.ResumePolicy{AllowOwnServiceAccount: true},
@@ -1067,7 +1067,7 @@ func TestGetUsesTheSameNotFoundForMissingAndUnauthorizedTargets(t *testing.T) {
 func TestGetRejectsStaleAndDeletingEnvironmentIncarnations(t *testing.T) {
 	for _, test := range []struct {
 		name        string
-		environment *environmentapi.Sandbox
+		environment *environmentapi.Environment
 		requested   string
 		wantListed  int
 		wantGet     bool
@@ -1099,7 +1099,7 @@ func TestGetRejectsStaleAndDeletingEnvironmentIncarnations(t *testing.T) {
 	}
 }
 
-func deletingEnvironment() *environmentapi.Sandbox {
+func deletingEnvironment() *environmentapi.Environment {
 	environment := environmentObject(environmentUID)
 	environment.Finalizers = []string{"test.agentplane/finalizer"}
 	deletionTime := metav1.NewTime(time.Now())

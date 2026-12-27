@@ -24,7 +24,7 @@ func TestEnvironmentRunsFromItsRow(t *testing.T) {
 	f := startController(t, ns)
 	ctx, rows := f.ctx, f.rows
 	agent := f.policy.CreateIdentityAndWait(t, "rows-agent")
-	environment := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "row-only", Namespace: ns}, Spec: environmentapi.EnvironmentSpec{
+	environment := &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Name: "row-only", Namespace: ns}, Spec: environmentapi.EnvironmentSpec{
 		Template: f.template.Name, Running: true, Identity: &environmentapi.IdentityRef{Name: agent.Name, UID: agent.UID},
 	}}
 	if err := rows.Create(ctx, environment); err != nil {

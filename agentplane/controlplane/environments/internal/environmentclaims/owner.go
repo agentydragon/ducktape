@@ -68,7 +68,7 @@ func (o *Owner) Enabled() bool { return o.claims != nil }
 func (o *Owner) SyncInterval() time.Duration { return o.interval }
 
 // Key is the claim key of one Sandbox incarnation.
-func Key(environment *environmentapi.Sandbox) string {
+func Key(environment *environmentapi.Environment) string {
 	key := fmt.Sprintf("%s/%s/%s", environment.Namespace, environment.Name, environment.UID)
 	if ref := environment.Spec.Identity; ref != nil && ref.ClaimID != "" {
 		return key + "/" + ref.ClaimID
@@ -105,7 +105,7 @@ func (o *Owner) Release(ctx context.Context, identityUID, key string) error {
 // Hold makes the claim of an existing Sandbox the one on identity, which the Identity view says is what it names. It
 // registers when the Sandbox is not already held on it and then releases the claim it held before, so a failed
 // release is retried by the next call.
-func (o *Owner) Hold(ctx context.Context, environment *environmentapi.Sandbox, identity auth.Identity) error {
+func (o *Owner) Hold(ctx context.Context, environment *environmentapi.Environment, identity auth.Identity) error {
 	if !o.Enabled() {
 		return nil
 	}

@@ -110,7 +110,7 @@ func environmentUnavailable(state executorpb.ExecutionEnvironmentFailure_State) 
 	}
 }
 
-func environmentPhase(resource *environmentapi.Sandbox) string {
+func environmentPhase(resource *environmentapi.Environment) string {
 	stage := resource.Status.StopStage
 	incarnated := resource.Status.Incarnation != nil
 	if resource.DeletionTimestamp != nil && !resource.DeletionTimestamp.IsZero() {

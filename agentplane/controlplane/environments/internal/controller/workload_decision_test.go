@@ -10,7 +10,7 @@ import (
 
 func TestReplacementRequiresStorageCheck(t *testing.T) {
 	t.Parallel()
-	sb := &environmentapi.Sandbox{}
+	sb := &environmentapi.Environment{}
 	uid := "sealed"
 	sb.Status.QuiescedIncarnation = &uid
 	pod := &corev1.Pod{}
@@ -31,7 +31,7 @@ func TestReplacementRequiresStorageCheck(t *testing.T) {
 
 func TestPodTransitionWaitsForVMIAndPreservesDisks(t *testing.T) {
 	t.Parallel()
-	sb := &environmentapi.Sandbox{}
+	sb := &environmentapi.Environment{}
 	w := workload{vm: &kubevirtv1.VirtualMachine{Spec: *testVMTemplate("guest").Spec.VM}, vmi: &kubevirtv1.VirtualMachineInstance{}}
 	if got := decideWorkload(sb, w, true, nil, nil, true); got.action != keepWorkload || got.checkWorkspace {
 		t.Fatalf("stopping VMI must finish first: %+v", got)

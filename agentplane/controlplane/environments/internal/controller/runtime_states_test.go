@@ -16,12 +16,12 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-func runtimeStateWorkload() (*environmentapi.Sandbox, *corev1.Pod) {
-	return &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"}},
+func runtimeStateWorkload() (*environmentapi.Environment, *corev1.Pod) {
+	return &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"}},
 		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "runner", UID: "pod-uid"}, Status: corev1.PodStatus{PodIP: "10.1.2.3"}}
 }
 
-func startControlledRuntimeStates(t *testing.T, environment *environmentapi.Sandbox, pod *corev1.Pod) (*RuntimeStates, *controlledRuntimeWatcher, func()) {
+func startControlledRuntimeStates(t *testing.T, environment *environmentapi.Environment, pod *corev1.Pod) (*RuntimeStates, *controlledRuntimeWatcher, func()) {
 	t.Helper()
 	watcher := &controlledRuntimeWatcher{calls: make(chan *runtimeStateWatchAttempt, 8)}
 	states := NewRuntimeStates(watcher, time.Now)
@@ -257,7 +257,7 @@ func TestRuntimeStatesAddressChangeResetsConnection(t *testing.T) {
 	})
 }
 
-func assignmentWorkload() (*environmentapi.Sandbox, workload, RuntimeSnapshot) {
+func assignmentWorkload() (*environmentapi.Environment, workload, RuntimeSnapshot) {
 	sb, pod := runtimeStateWorkload()
 	sb.Spec.Running = true
 	pod.Status.Phase = corev1.PodRunning

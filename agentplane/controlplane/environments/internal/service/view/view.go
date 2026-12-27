@@ -20,7 +20,7 @@ import (
 
 const PresetLabel = "agentplane.allegedly.works/preset"
 
-func environmentView(resource *environmentapi.Sandbox, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
+func environmentView(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	configuration := &environmentpb.EnvironmentConfiguration{
 		Template: resource.Spec.Template, WakeOnSend: resource.Spec.WakeOnSend, InboxTags: resource.Spec.InboxTags,
 		Running: resource.Spec.Running, HarnessStoreUid: resource.Spec.HarnessStoreUID,
@@ -106,7 +106,7 @@ func environmentView(resource *environmentapi.Sandbox, pod *corev1.Pod) (*enviro
 
 // View projects one Sandbox and its Pod only when the Pod is the Sandbox's currently reported
 // incarnation.
-func View(resource *environmentapi.Sandbox, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
+func View(resource *environmentapi.Environment, pod *corev1.Pod) (*environmentpb.EnvironmentDescriptor, error) {
 	if resource == nil {
 		return nil, fmt.Errorf("Sandbox is required")
 	}
@@ -144,7 +144,7 @@ func environmentPodView(pod *corev1.Pod) (*environmentpb.EnvironmentPod, error) 
 	return view, nil
 }
 
-func environmentPhase(resource *environmentapi.Sandbox) environmentpb.EnvironmentPhase {
+func environmentPhase(resource *environmentapi.Environment) environmentpb.EnvironmentPhase {
 	if resource.DeletionTimestamp != nil {
 		sealed := resource.Status.StopStage == observedstate.StopStageDeleting
 		for _, condition := range resource.Status.Conditions {

@@ -267,7 +267,7 @@ func TestRenderVMRejectsVirtiofsTagsOverQEMULimit(t *testing.T) {
 	t.Parallel()
 	template := testVMTemplate("test-guest:v1")
 	template.Spec.StateVolume.Name = strings.Repeat("s", maxVirtiofsTagBytes-1) + "é"
-	environment := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName}}
+	environment := &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName}}
 
 	vm, blocked := renderVM(environment, template, requester.Issued{ID: "0123456789abcdef0123456789abcdef", SecretName: runtimeCredentialTestSecret})
 	if vm != nil {

@@ -29,7 +29,7 @@ func nonemptyText(v string) *string {
 
 // projectEnvironment runs after the last object write, under the same row lock.
 // Existing relational ownership, assignment and volume bindings stay authoritative.
-func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Sandbox) error {
+func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	uid := string(s.UID)
 	spec, status := s.Spec, s.Status
 	fields := sqlcdb.ProjectSpecParams{

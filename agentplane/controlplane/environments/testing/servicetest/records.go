@@ -65,7 +65,7 @@ type SeedSpec struct {
 // Seed writes an Environment for a test standing in for the Sandbox Controller.
 func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *identitypb.EnvironmentTarget {
 	t.Helper()
-	environment := &environmentapi.Sandbox{
+	environment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: name.Namespace, Name: name.Name},
 		Spec: environmentapi.EnvironmentSpec{
 			Template: spec.Template, Running: spec.Running, WakeOnSend: spec.WakeOnSend,
@@ -121,7 +121,7 @@ func (r Records) CreateIntent(t *testing.T, name types.NamespacedName) (string, 
 	return actor, &request
 }
 
-func (r Records) get(t *testing.T, name types.NamespacedName) *environmentapi.Sandbox {
+func (r Records) get(t *testing.T, name types.NamespacedName) *environmentapi.Environment {
 	t.Helper()
 	environment, err := r.store.Get(t.Context(), name)
 	if err != nil {

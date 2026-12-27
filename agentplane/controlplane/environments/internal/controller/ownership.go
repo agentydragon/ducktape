@@ -83,7 +83,7 @@ func (r *Reconciler) ReleaseOwnership(ctx context.Context) error {
 	return r.Rows.ReleaseController(ctx, r.Ownership.Holder)
 }
 
-func (r *Reconciler) checkOwner(ctx context.Context, sb *environmentapi.Sandbox) error {
+func (r *Reconciler) checkOwner(ctx context.Context, sb *environmentapi.Environment) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

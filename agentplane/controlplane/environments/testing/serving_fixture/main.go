@@ -261,7 +261,7 @@ type observedQuiescer struct {
 	states *sandboxcontroller.RuntimeStates
 }
 
-func (q observedQuiescer) Quiesce(_ context.Context, sb *environmentapi.Sandbox, _ *time.Time) (sandboxcontroller.QuiesceResult, error) {
+func (q observedQuiescer) Quiesce(_ context.Context, sb *environmentapi.Environment, _ *time.Time) (sandboxcontroller.QuiesceResult, error) {
 	a := sb.Status.RuntimeAssignment
 	if a == nil {
 		return sandboxcontroller.QuiesceResult{}, nil

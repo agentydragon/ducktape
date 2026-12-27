@@ -15,7 +15,7 @@ const fieldManager = "agentplane-sandbox-controller"
 
 // applyOwned accepts fresh apply builders or explicit CRD intent, never a fetched object.
 // An exclusive create and guarded updates keep field ownership from adopting a foreign child.
-func (r *KubernetesBackend) applyOwned(ctx context.Context, environment *environmentapi.Sandbox, intent any, conflictReason string) (*unready, error) {
+func (r *KubernetesBackend) applyOwned(ctx context.Context, environment *environmentapi.Environment, intent any, conflictReason string) (*unready, error) {
 	// Normalize explicit maps too, including typed slices and integer values in CRD intent.
 	fields, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&intent)
 	if err != nil {

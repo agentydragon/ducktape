@@ -154,7 +154,7 @@ func testEnvironments(t *testing.T, names ...string) environmentLister {
 	t.Helper()
 	rows, _ := recordstoretesting.Listening(t)
 	for _, name := range names {
-		if err := rows.Create(t.Context(), &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}); err != nil {
+		if err := rows.Create(t.Context(), &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -168,7 +168,7 @@ type listCounter struct {
 	lists int
 }
 
-func (c *listCounter) ListPage(ctx context.Context, namespace, after string, limit int64) ([]environmentapi.Sandbox, string, error) {
+func (c *listCounter) ListPage(ctx context.Context, namespace, after string, limit int64) ([]environmentapi.Environment, string, error) {
 	c.mu.Lock()
 	c.lists++
 	c.mu.Unlock()
@@ -188,7 +188,7 @@ type failingLists struct {
 	failures *int
 }
 
-func (r *failingLists) ListPage(ctx context.Context, namespace, after string, limit int64) ([]environmentapi.Sandbox, string, error) {
+func (r *failingLists) ListPage(ctx context.Context, namespace, after string, limit int64) ([]environmentapi.Environment, string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if *r.failures > 0 {
@@ -296,7 +296,7 @@ func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 		t.Fatalf("enqueued %q on the view turning stale, want held", got)
 	}
 	r := &Reconciler{Identities: view.Cache}
-	lookup, err := r.readIdentity(&environmentapi.Sandbox{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
+	lookup, err := r.readIdentity(&environmentapi.Environment{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
 	if got := receive(t, changes); got != "held" {
 		t.Fatalf("enqueued %q on the view resyncing, want held", got)
 	}
-	lookup, err = r.readIdentity(&environmentapi.Sandbox{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
+	lookup, err = r.readIdentity(&environmentapi.Environment{Spec: environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity, UID: "00000000-0000-4000-8000-00000000000a"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

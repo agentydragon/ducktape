@@ -36,7 +36,7 @@ func (r *recordingRequester) Revoke(_ context.Context, owner requester.Owner) er
 // The decision boundary can accept a Pod using only snapshots and the credential requester;
 // publishing the incarnation and persisting its binding remain the controller's responsibility.
 func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
-	environment := &environmentapi.Sandbox{
+	environment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid", ResourceVersion: "7"},
 		Spec:       environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}
@@ -69,7 +69,7 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 }
 
 func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
-	environment := &environmentapi.Sandbox{
+	environment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
 		Spec:       environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "old-identity-uid"}},
 	}
@@ -132,7 +132,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 // An Identity view that cannot answer is not the Identity being gone: it never replaces a running
 // incarnation and never revokes, and only a start waits for the view.
 func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
-	environment := &environmentapi.Sandbox{
+	environment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
 		Spec:       environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "recorded-uid"}},
 	}
@@ -177,7 +177,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 // registrations moved stores, is replaced: PolicyService will not bind a registration it lacks, so
 // asking again would fail forever.
 func TestIncarnationWithoutItsRegistrationIsReplaced(t *testing.T) {
-	environment := &environmentapi.Sandbox{
+	environment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
 		Spec:       environmentapi.EnvironmentSpec{Identity: &environmentapi.IdentityRef{Name: "agent", UID: "identity-uid"}},
 	}

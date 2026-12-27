@@ -24,12 +24,12 @@ type Identity = identitypb.EnvironmentTarget
 // View is a Sandbox as read, with the identity that was checked complete.
 type View struct {
 	Identity *Identity
-	Resource *environmentapi.Sandbox
+	Resource *environmentapi.Environment
 }
 
 // Records reads current Sandbox records without an informer cache.
 type Records interface {
-	Get(context.Context, types.NamespacedName) (*environmentapi.Sandbox, error)
+	Get(context.Context, types.NamespacedName) (*environmentapi.Environment, error)
 }
 
 // Reader checks Sandbox incarnations and their policy Identity bindings.

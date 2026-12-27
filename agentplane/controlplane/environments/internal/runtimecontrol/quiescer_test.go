@@ -86,7 +86,7 @@ func TestLifecycleGatewayDoesNotReplayLostReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	sb := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{UID: "uid"}}
+	sb := &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{UID: "uid"}}
 	sb.Status.Incarnation = &environmentapi.Incarnation{UID: "pod"}
 	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: environmentapi.RuntimeDraining, AcceptedBootID: "boot"}
 	idle := time.Unix(42, 0)

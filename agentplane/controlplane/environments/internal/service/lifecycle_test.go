@@ -80,7 +80,7 @@ type faultyRecords struct {
 	faults writeFaults
 }
 
-func (r faultyRecords) WriteSpec(ctx context.Context, environment *environmentapi.Sandbox, change func(*environmentapi.EnvironmentSpec)) error {
+func (r faultyRecords) WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error {
 	if r.faults.before != nil {
 		if err := r.faults.before(ctx); err != nil {
 			return err
@@ -107,7 +107,7 @@ func (o lifecycleObjects) withFaults(before, after func(context.Context) error) 
 }
 
 // environment is the test Sandbox's row.
-func (o lifecycleObjects) environment(t *testing.T) *environmentapi.Sandbox {
+func (o lifecycleObjects) environment(t *testing.T) *environmentapi.Environment {
 	t.Helper()
 	environment, err := o.rows.Get(t.Context(), environmentKey)
 	if err != nil {
@@ -207,8 +207,8 @@ func serveEnvironmentService(
 	return connection
 }
 
-func suspendedEnvironment(policy *environmentapi.ResumePolicy, running bool, by observedstate.SuspendedBy, generation int64) *environmentapi.Sandbox {
-	environment := &environmentapi.Sandbox{
+func suspendedEnvironment(policy *environmentapi.ResumePolicy, running bool, by observedstate.SuspendedBy, generation int64) *environmentapi.Environment {
+	environment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testEnvironment, UID: types.UID(testEnvironmentUID)},
 		Spec:       environmentapi.EnvironmentSpec{Template: "runner", Running: running, WakeOnSend: true, ResumePolicy: policy, WakeGeneration: generation},
 		Status: environmentapi.EnvironmentStatus{
@@ -224,7 +224,7 @@ func suspendedEnvironment(policy *environmentapi.ResumePolicy, running bool, by 
 }
 
 // testObjects records sandbox beside its execution ServiceAccount, which has executionUID.
-func testObjects(t *testing.T, environment *environmentapi.Sandbox, executionUID string) lifecycleObjects {
+func testObjects(t *testing.T, environment *environmentapi.Environment, executionUID string) lifecycleObjects {
 	t.Helper()
 	return recordedObjects(t, environment, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{
 		Namespace: testNamespace, Name: testEnvironment, UID: types.UID(executionUID),
@@ -232,7 +232,7 @@ func testObjects(t *testing.T, environment *environmentapi.Sandbox, executionUID
 }
 
 // recordedObjects records sandbox as the test Sandbox's row beside objects.
-func recordedObjects(t *testing.T, environment *environmentapi.Sandbox, objects ...client.Object) lifecycleObjects {
+func recordedObjects(t *testing.T, environment *environmentapi.Environment, objects ...client.Object) lifecycleObjects {
 	t.Helper()
 	rows, db := recordstoretesting.Listening(t)
 	recordstoretesting.Record(t, db, environment)
@@ -241,7 +241,7 @@ func recordedObjects(t *testing.T, environment *environmentapi.Sandbox, objects 
 
 // testIdentityObjects is testObjects with the Sandbox acting as the execution Identity, which the test creates
 // through the PolicyService Fixture: newExecutionIdentity.
-func testIdentityObjects(t *testing.T, environment *environmentapi.Sandbox, executionUID string) lifecycleObjects {
+func testIdentityObjects(t *testing.T, environment *environmentapi.Environment, executionUID string) lifecycleObjects {
 	t.Helper()
 	environment.Spec.Identity = &environmentapi.IdentityRef{Name: executionIdentityName}
 	return testObjects(t, environment, executionUID)

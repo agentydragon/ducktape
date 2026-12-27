@@ -59,7 +59,7 @@ type Records interface {
 	environmentreader.Records
 	// WriteSpec applies change to the spec of sandbox as read and writes it over that record, failing with Conflict
 	// when the record changed since.
-	WriteSpec(ctx context.Context, environment *environmentapi.Sandbox, change func(*environmentapi.EnvironmentSpec)) error
+	WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error
 }
 
 // Policy holds the permission checks and optimistic Sandbox writes behind explicit resume and
@@ -203,7 +203,7 @@ func (s *Policy) applyResume(
 	return failureAssessment(codes.Aborted, "Sandbox changed during all guarded resume attempts", environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, -1)
 }
 
-func (s *Policy) automaticWakeAssessment(ctx context.Context, view *environmentapi.Sandbox, caller WakeCaller) *environmentlifecyclepb.WakeAssessment {
+func (s *Policy) automaticWakeAssessment(ctx context.Context, view *environmentapi.Environment, caller WakeCaller) *environmentlifecyclepb.WakeAssessment {
 	generation := view.Spec.WakeGeneration
 	if stopping := stoppingAssessment(view); stopping != nil {
 		return stopping
@@ -229,7 +229,7 @@ func (s *Policy) automaticWakeAssessment(ctx context.Context, view *environmenta
 	}
 }
 
-func stoppingAssessment(view *environmentapi.Sandbox) *environmentlifecyclepb.WakeAssessment {
+func stoppingAssessment(view *environmentapi.Environment) *environmentlifecyclepb.WakeAssessment {
 	generation := view.Spec.WakeGeneration
 	if view.Status.StopStage == observedstate.StopStageDeleting || view.DeletionTimestamp != nil {
 		return failureAssessment(codes.NotFound, "Sandbox is deleting", environmentlifecyclepb.WakeReason_WAKE_REASON_DELETING, generation)
@@ -243,14 +243,14 @@ func stoppingAssessment(view *environmentapi.Sandbox) *environmentlifecyclepb.Wa
 	return nil
 }
 
-func idleSuspensionAtCurrentGeneration(view *environmentapi.Sandbox) bool {
+func idleSuspensionAtCurrentGeneration(view *environmentapi.Environment) bool {
 	return view.Spec.Running && view.Status.OperatingMode == environmentapi.OperatingModeSuspended &&
 		view.IdleAtCurrentGeneration()
 }
 
 // identityWakeAssessment authorizes the Sandbox's currently bound Identity under the existing
 // resume-policy opt-in. It never resolves or falls back to the Sandbox's same-name ServiceAccount.
-func (s *Policy) identityWakeAssessment(ctx context.Context, view *environmentapi.Sandbox, caller *identitypb.Identity) *environmentlifecyclepb.WakeAssessment {
+func (s *Policy) identityWakeAssessment(ctx context.Context, view *environmentapi.Environment, caller *identitypb.Identity) *environmentlifecyclepb.WakeAssessment {
 	generation := view.Spec.WakeGeneration
 	named, found, err := s.environments.ExecutionIdentity(ctx, &environmentreader.Identity{
 		Namespace: view.Namespace, Name: view.Name, Uid: string(view.UID),
@@ -271,7 +271,7 @@ func (s *Policy) identityWakeAssessment(ctx context.Context, view *environmentap
 }
 
 // EligibilityFor evaluates explicit authority against this current Sandbox view and live principals.
-func (s *Policy) EligibilityFor(ctx context.Context, view *environmentapi.Sandbox, caller WakeCaller, operator bool) (*environmentlifecyclepb.ResumeEligibility, error) {
+func (s *Policy) EligibilityFor(ctx context.Context, view *environmentapi.Environment, caller WakeCaller, operator bool) (*environmentlifecyclepb.ResumeEligibility, error) {
 	switch caller := caller.(type) {
 	case AccountWakeCaller:
 		live, err := s.callerAccountCurrent(ctx, caller.Account)
@@ -297,7 +297,7 @@ func (s *Policy) EligibilityFor(ctx context.Context, view *environmentapi.Sandbo
 	}
 }
 
-func (s *Policy) identityEligibility(ctx context.Context, view *environmentapi.Sandbox, caller *identitypb.Identity) (*environmentlifecyclepb.ResumeEligibility, error) {
+func (s *Policy) identityEligibility(ctx context.Context, view *environmentapi.Environment, caller *identitypb.Identity) (*environmentlifecyclepb.ResumeEligibility, error) {
 	if !validIdentity(caller) {
 		return nil, status.Error(codes.Unauthenticated, errInvalidCaller.Error())
 	}
@@ -466,7 +466,7 @@ func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, call
 }
 
 // ReadTarget reads one exact live UID from the configured namespace without a cache.
-func (s *Policy) ReadTarget(ctx context.Context, target *Target) (*environmentapi.Sandbox, error) {
+func (s *Policy) ReadTarget(ctx context.Context, target *Target) (*environmentapi.Environment, error) {
 	if !ValidTarget(target) || target.Namespace != s.namespace {
 		return nil, status.Error(codes.NotFound, "Sandbox target not found")
 	}

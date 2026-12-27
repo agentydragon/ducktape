@@ -112,7 +112,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyFixture.SeedPolicies(t, policyBinding)
 	// Each replica holds a store of its own over the one database.
 	stores, _ := recordstoretesting.Replicas(t, 2)
-	environment := &environmentapi.Sandbox{
+	environment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: environmentName},
 		Spec: environmentapi.EnvironmentSpec{
 			Template: "test-template", Running: true, WakeGeneration: initialGeneration,
@@ -133,7 +133,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err := stores[0].WriteStatus(t.Context(), environment); err != nil {
 		t.Fatal(err)
 	}
-	read := func() *environmentapi.Sandbox {
+	read := func() *environmentapi.Environment {
 		t.Helper()
 		current, err := stores[0].Get(t.Context(), client.ObjectKeyFromObject(environment))
 		if err != nil {
@@ -452,7 +452,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	)
 	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
-	recordstoretesting.Record(t, db, &environmentapi.Sandbox{
+	recordstoretesting.Record(t, db, &environmentapi.Environment{
 		ObjectMeta: workload.Environment,
 		Spec: environmentapi.EnvironmentSpec{
 			Template: "test-template", Running: true, Identity: &environmentapi.IdentityRef{Name: workload.Identity.Name, UID: workload.Identity.UID},
@@ -915,7 +915,7 @@ func TestSharedAPIAuthorizesProxyMethodsAndWaitsForTheDispatcher(t *testing.T) {
 func TestEnvironmentOwnerTakeover(t *testing.T) {
 	ctx := t.Context()
 	rows, db := recordstoretesting.Listening(t)
-	sb := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}}
+	sb := &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Name: "one", Namespace: servingTestNamespace, UID: "00000000-0000-4000-8000-00000000005a"}}
 	sb.Status.RuntimeAssignment = &environmentapi.RuntimeAssignment{Generation: 1, Admission: environmentapi.RuntimeDraining, IncarnationUID: "pod", AcceptedBootID: "boot", Host: "10.1.2.3", ExpectedPeerURI: "spiffe://agentplane/runtime"}
 	sb.Status.QuiesceAttempt = &environmentapi.QuiesceAttempt{RunnerPodUID: "pod"}
 	recordstoretesting.Record(t, db, sb)

@@ -8,11 +8,11 @@ import (
 
 // environmentRunning reports whether the controller runs the Sandbox: `spec.running` holds and the Sandbox is not
 // idle-suspended at the current wake generation.
-func environmentRunning(s *environmentapi.Sandbox) bool {
+func environmentRunning(s *environmentapi.Environment) bool {
 	return s.Spec.Running && !s.IdleAtCurrentGeneration()
 }
 
-func environmentOperatingMode(s *environmentapi.Sandbox) environmentapi.OperatingMode {
+func environmentOperatingMode(s *environmentapi.Environment) environmentapi.OperatingMode {
 	if environmentRunning(s) {
 		return environmentapi.OperatingModeRunning
 	}
@@ -22,7 +22,7 @@ func environmentOperatingMode(s *environmentapi.Sandbox) environmentapi.Operatin
 // environmentSuspension is why the Sandbox is suspended and, for an idle suspension, the wake generation it holds
 // at: neither while the Sandbox runs. A requester that clears `spec.running` of an idle-suspended Sandbox
 // takes over the reason.
-func environmentSuspension(s *environmentapi.Sandbox) (*observedstate.SuspendedBy, *int64) {
+func environmentSuspension(s *environmentapi.Environment) (*observedstate.SuspendedBy, *int64) {
 	switch {
 	case environmentRunning(s):
 		return nil, nil
@@ -35,19 +35,19 @@ func environmentSuspension(s *environmentapi.Sandbox) (*observedstate.SuspendedB
 }
 
 // environmentSessionsQuiesced reports whether every Session was sealed.
-func environmentSessionsQuiesced(s *environmentapi.Sandbox) bool {
+func environmentSessionsQuiesced(s *environmentapi.Environment) bool {
 	return meta.IsStatusConditionTrue(s.Status.Conditions, environmentapi.ConditionQuiesced)
 }
 
 // environmentQuiescedIncarnation reports whether uid is the incarnation whose Environment Runtime sealed
 // every Session.
-func environmentQuiescedIncarnation(s *environmentapi.Sandbox, uid string) bool {
+func environmentQuiescedIncarnation(s *environmentapi.Environment, uid string) bool {
 	return s.Status.QuiescedIncarnation != nil && *s.Status.QuiescedIncarnation == uid
 }
 
 // environmentQuiescing reports whether the controller has begun quiescing the current incarnation's Runtime.
 // A Runtime that has entered lameduck refuses every Session for good, so a Sandbox resumed meanwhile
 // still waits for the quiesce to finish and replaces the incarnation, as for one resumed after it.
-func environmentQuiescing(s *environmentapi.Sandbox) bool {
+func environmentQuiescing(s *environmentapi.Environment) bool {
 	return s.Status.StopStage == observedstate.StopStageQuiescing
 }

@@ -40,8 +40,8 @@ func newOwner(t *testing.T) (*Owner, *counting) {
 	return owner, claims
 }
 
-func environment(name, uid string) *environmentapi.Sandbox {
-	return &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: name, UID: types.UID(uid)}}
+func environment(name, uid string) *environmentapi.Environment {
+	return &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: name, UID: types.UID(uid)}}
 }
 
 func TestHoldRegistersOnceAndMovesTheClaimWhenTheIdentityChanges(t *testing.T) {

@@ -23,7 +23,7 @@ import (
 	kubevirtv1 "kubevirt.io/api/core/v1"
 )
 
-func workspaceBinding(environment *environmentapi.Sandbox) *environmentapi.WorkspaceBinding {
+func workspaceBinding(environment *environmentapi.Environment) *environmentapi.WorkspaceBinding {
 	if environment.Status.Volumes == nil {
 		return nil
 	}

@@ -305,7 +305,7 @@ func (s *Service) collectionItem(ctx context.Context, caller environmentCaller, 
 	return item, podName, err
 }
 
-func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCaller, broad bool, resource *environmentapi.Sandbox) (*environmentpb.EnvironmentDescriptor, error) {
+func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCaller, broad bool, resource *environmentapi.Environment) (*environmentpb.EnvironmentDescriptor, error) {
 	if !broad {
 		if caller.identity == nil {
 			return nil, nil

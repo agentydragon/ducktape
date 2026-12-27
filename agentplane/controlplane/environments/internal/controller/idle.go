@@ -82,7 +82,7 @@ type idleCheck struct {
 // the following write, using the wake generation read before the call. A concurrent wake makes
 // that write fail on the stale resource version; the next reconcile finds the Runtime in lameduck
 // and replaces it rather than leaving the wake unanswered.
-func (r *Reconciler) suspendIfIdle(ctx context.Context, environment *environmentapi.Sandbox, w workload) (idleCheck, error) {
+func (r *Reconciler) suspendIfIdle(ctx context.Context, environment *environmentapi.Environment, w workload) (idleCheck, error) {
 	key := client.ObjectKeyFromObject(environment)
 	pod := w.incarnation()
 	if pod == nil {

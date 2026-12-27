@@ -34,7 +34,7 @@ func LaunchConfigMapName(environment string) string { return environment + "-lau
 
 // ensureLaunch keeps the Sandbox's launch ConfigMap. It returns why no Pod may start yet; a running
 // Pod is never stopped for it.
-func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *environmentapi.Sandbox) (*unready, error) {
+func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *environmentapi.Environment) (*unready, error) {
 	file := &envconfig.Launch{
 		Sandbox: &envconfig.Sandbox{Namespace: proto.String(environment.Namespace), Name: proto.String(environment.Name), Uid: proto.String(string(environment.UID))},
 	}
@@ -55,7 +55,7 @@ func (r *KubernetesBackend) ensureLaunch(ctx context.Context, environment *envir
 }
 
 // withLaunch mounts the Sandbox's launch ConfigMap into the template's Environment Runtime container.
-func withLaunch(environment *environmentapi.Sandbox, template *recordstore.Template, spec *corev1.PodSpec) *unready {
+func withLaunch(environment *environmentapi.Environment, template *recordstore.Template, spec *corev1.PodSpec) *unready {
 	i := slices.IndexFunc(spec.Containers, func(c corev1.Container) bool { return c.Name == EnvironmentRuntimeContainer })
 	if i < 0 {
 		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s has no %s container", template.Name, EnvironmentRuntimeContainer)}
@@ -77,7 +77,7 @@ func withLaunch(environment *environmentapi.Sandbox, template *recordstore.Templ
 
 // withLaunchDisk attaches the Sandbox's launch ConfigMap to the VM as a disk the guest finds by
 // serial.
-func withLaunchDisk(environment *environmentapi.Sandbox, template *recordstore.Template, instance *kubevirtv1.VirtualMachineInstanceSpec) *unready {
+func withLaunchDisk(environment *environmentapi.Environment, template *recordstore.Template, instance *kubevirtv1.VirtualMachineInstanceSpec) *unready {
 	if slices.ContainsFunc(instance.Volumes, func(v kubevirtv1.Volume) bool { return v.Name == launchVolume }) ||
 		slices.ContainsFunc(instance.Domain.Devices.Disks, func(d kubevirtv1.Disk) bool { return d.Name == launchVolume || d.Serial == LaunchDiskSerial }) {
 		return &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the launch volume %s itself", template.Name, launchVolume)}

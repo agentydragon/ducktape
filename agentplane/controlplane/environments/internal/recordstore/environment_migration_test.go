@@ -77,7 +77,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	migratetest.UpTo(t, db, schema, 21)
 	// Open would migrate to the latest schema before the mixed-version writes.
 	store := &Store{db: db, queries: sqlcdb.New(db)}
-	legacyCreate := func(name, receipt string) *environmentapi.Sandbox {
+	legacyCreate := func(name, receipt string) *environmentapi.Environment {
 		t.Helper()
 		s := testEnvironment(name, types.UID(uuid.NewString()), "template", "")
 		s.Annotations = map[string]string{environmentapi.CreateIntentAnnotation: receipt}
@@ -150,9 +150,9 @@ func TestEnvironmentCatchUp(t *testing.T) {
 	}
 }
 
-func seedLegacyInventory(t *testing.T, db *sql.DB, count int) *environmentapi.Sandbox {
+func seedLegacyInventory(t *testing.T, db *sql.DB, count int) *environmentapi.Environment {
 	t.Helper()
-	var first *environmentapi.Sandbox
+	var first *environmentapi.Environment
 	for i := range count {
 		s := testEnvironment(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "template", "")
 		s.Spec.InboxTags = []string{"one", "two"}
@@ -263,7 +263,7 @@ func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	if got := postgres.Count(t, store.db, `SELECT count(*) FROM pg_attribute WHERE attrelid='sandbox_record'::regclass AND attname='object' AND NOT attisdropped`); got != 0 {
 		t.Fatal("legacy object column still present")
 	}
-	check := func(got *environmentapi.Sandbox) {
+	check := func(got *environmentapi.Environment) {
 		t.Helper()
 		if ok, err := sameRecord(s, got); err != nil || !ok || got.UID != s.UID || got.ResourceVersion != s.ResourceVersion {
 			t.Fatalf("typed read: %v, %v", got, err)

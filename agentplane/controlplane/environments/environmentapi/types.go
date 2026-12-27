@@ -255,7 +255,7 @@ const (
 )
 
 // +kubebuilder:object:root=true
-type Sandbox struct {
+type Environment struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 	Spec              EnvironmentSpec   `json:"spec"`
@@ -264,20 +264,20 @@ type Sandbox struct {
 
 // IdleAtCurrentGeneration reports whether idle suspension still overrides
 // the run request. A wake advances the generation before status catches up.
-func (s *Sandbox) IdleAtCurrentGeneration() bool {
+func (s *Environment) IdleAtCurrentGeneration() bool {
 	return s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByIdle &&
 		s.Status.SuspendedAtWakeGeneration != nil && *s.Status.SuspendedAtWakeGeneration == s.Spec.WakeGeneration
 }
 
 // StopRequested reports whether an operator or the Sandbox's owner asked it to stop: it is set not to run, or it was
 // suspended on request.
-func (s *Sandbox) StopRequested() bool {
+func (s *Environment) StopRequested() bool {
 	return !s.Spec.Running || (s.Status.SuspendedBy != nil && *s.Status.SuspendedBy == observedstate.SuspendedByRequested)
 }
 
 // +kubebuilder:object:root=true
-type SandboxList struct {
+type EnvironmentList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Sandbox `json:"items"`
+	Items           []Environment `json:"items"`
 }

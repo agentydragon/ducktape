@@ -26,33 +26,33 @@ func TestVMRuntimeRequiresCurrentLauncherVMIAndEnvironmentOwnerChain(t *testing.
 
 func testVMRuntimeOwnership(t *testing.T, mode peertls.SecurityMode) {
 	t.Helper()
-	for name, change := range map[string]func(*environmentapi.Sandbox, *corev1.Pod, *kubevirtv1.VirtualMachineInstance, *kubevirtv1.VirtualMachine){
-		"current": func(*environmentapi.Sandbox, *corev1.Pod, *kubevirtv1.VirtualMachineInstance, *kubevirtv1.VirtualMachine) {
+	for name, change := range map[string]func(*environmentapi.Environment, *corev1.Pod, *kubevirtv1.VirtualMachineInstance, *kubevirtv1.VirtualMachine){
+		"current": func(*environmentapi.Environment, *corev1.Pod, *kubevirtv1.VirtualMachineInstance, *kubevirtv1.VirtualMachine) {
 		},
-		"replaced launcher": func(s *environmentapi.Sandbox, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
+		"replaced launcher": func(s *environmentapi.Environment, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
 			s.Status.Incarnation.UID = "old-launcher-uid"
 		},
-		"replaced VMI": func(_ *environmentapi.Sandbox, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
+		"replaced VMI": func(_ *environmentapi.Environment, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
 			vmi.UID = "replacement-vmi-uid"
 		},
-		"replaced VM": func(_ *environmentapi.Sandbox, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
+		"replaced VM": func(_ *environmentapi.Environment, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
 			vm.UID = "replacement-vm-uid"
 		},
-		"foreign Sandbox": func(_ *environmentapi.Sandbox, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
+		"foreign Sandbox": func(_ *environmentapi.Environment, _ *corev1.Pod, _ *kubevirtv1.VirtualMachineInstance, vm *kubevirtv1.VirtualMachine) {
 			vm.Labels[reference.SandboxUIDLabel] = "other-sandbox-uid"
 		},
-		"foreign VM group": func(_ *environmentapi.Sandbox, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
+		"foreign VM group": func(_ *environmentapi.Environment, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
 			vmi.OwnerReferences[0].APIVersion = "other.example/v1"
 		},
-		"missing credential": func(_ *environmentapi.Sandbox, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
+		"missing credential": func(_ *environmentapi.Environment, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
 			delete(vmi.Labels, environmentapi.EnvironmentRuntimeCredentialMetadataKey)
 		},
-		"stale credential": func(_ *environmentapi.Sandbox, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
+		"stale credential": func(_ *environmentapi.Environment, _ *corev1.Pod, vmi *kubevirtv1.VirtualMachineInstance, _ *kubevirtv1.VirtualMachine) {
 			vmi.Labels[environmentapi.EnvironmentRuntimeCredentialMetadataKey] = "new-credential"
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			environment := &environmentapi.Sandbox{
+			environment := &environmentapi.Environment{
 				ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: "test-vm", UID: "00000000-0000-4000-8000-00000000000d"},
 				Status:     environmentapi.EnvironmentStatus{Incarnation: &environmentapi.Incarnation{Name: "launcher", UID: "launcher-uid"}},
 			}

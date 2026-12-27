@@ -87,7 +87,7 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 		if err != nil {
 			t.Fatal(err)
 		}
-		box := &environmentapi.Sandbox{
+		box := &environmentapi.Environment{
 			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
 			Spec:       environmentapi.EnvironmentSpec{Template: "pod", Identity: &environmentapi.IdentityRef{Name: owner, UID: identityUID}},
 		}

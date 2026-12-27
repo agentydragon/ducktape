@@ -103,7 +103,7 @@ func recordSubject(t *testing.T, r *Reconciler) registration.Identity {
 
 // registerAs registers the Sandbox's workload as acting as identity, bound to binding, as an earlier start under that
 // Identity left it.
-func registerAs(t *testing.T, r *Reconciler, environment *environmentapi.Sandbox, identity auth.Identity, binding registration.Binding) {
+func registerAs(t *testing.T, r *Reconciler, environment *environmentapi.Environment, identity auth.Identity, binding registration.Binding) {
 	t.Helper()
 	if _, err := r.Credentials.Ensure(t.Context(), requester.Request{
 		Owner:   runtimecredentials.Owner(environment),

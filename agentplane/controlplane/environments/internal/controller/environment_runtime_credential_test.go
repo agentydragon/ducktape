@@ -79,7 +79,7 @@ func issueCredential(t *testing.T, r *Reconciler, environment client.ObjectKey) 
 }
 
 // requestIssued asks for the Sandbox's credential, as the controller does, and issues it.
-func requestIssued(t *testing.T, r *Reconciler, environment *environmentapi.Sandbox, binding registration.Binding) requester.Issued {
+func requestIssued(t *testing.T, r *Reconciler, environment *environmentapi.Environment, binding registration.Binding) requester.Issued {
 	t.Helper()
 	for range 2 {
 		credential, err := r.Credentials.Ensure(context.Background(), requester.Request{
@@ -111,9 +111,9 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 	rows, db := recordstoretesting.Listening(t)
 	rememberRecordDatabase(t, rows, db)
 	var others []client.Object
-	var environments []*environmentapi.Sandbox
+	var environments []*environmentapi.Environment
 	for _, object := range objects {
-		if environment, ok := object.(*environmentapi.Sandbox); ok {
+		if environment, ok := object.(*environmentapi.Environment); ok {
 			environments = append(environments, environment)
 		} else {
 			others = append(others, object)
@@ -143,12 +143,12 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 
 const credentialTestNamespace = "sandboxes"
 
-func credentialTestEnvironment() *environmentapi.Sandbox {
-	return &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: credentialTestNamespace, Name: "test", UID: environmentUID}, Spec: environmentapi.EnvironmentSpec{Running: true, Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}}}
+func credentialTestEnvironment() *environmentapi.Environment {
+	return &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: credentialTestNamespace, Name: "test", UID: environmentUID}, Spec: environmentapi.EnvironmentSpec{Running: true, Identity: &environmentapi.IdentityRef{Name: defaultTestIdentity}}}
 }
 
 // readRecord is the Sandbox's registration in r's PolicyService.
-func readRecord(t *testing.T, r *Reconciler, environment *environmentapi.Sandbox) registration.Registration {
+func readRecord(t *testing.T, r *Reconciler, environment *environmentapi.Environment) registration.Registration {
 	t.Helper()
 	return policyOf(t, r).Workload(t, environment.Namespace, environment.Name)
 }
@@ -265,7 +265,7 @@ func TestPodEnvironmentRuntimeTLSRejectsOtherContainersClaimingReservedMount(t *
 
 // credentialTestVM is the Sandbox's VM, its template carrying credential id and acceptedVMI recorded
 // as accepted for it.
-func credentialTestVM(environment *environmentapi.Sandbox, id, acceptedVMI string, strategy kubevirtv1.VirtualMachineRunStrategy) *kubevirtv1.VirtualMachine {
+func credentialTestVM(environment *environmentapi.Environment, id, acceptedVMI string, strategy kubevirtv1.VirtualMachineRunStrategy) *kubevirtv1.VirtualMachine {
 	return &kubevirtv1.VirtualMachine{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: environment.Namespace, Name: environment.Name, UID: "vm-uid",
@@ -278,7 +278,7 @@ func credentialTestVM(environment *environmentapi.Sandbox, id, acceptedVMI strin
 	}
 }
 
-func credentialTestVMI(environment *environmentapi.Sandbox, uid types.UID, id string) *kubevirtv1.VirtualMachineInstance {
+func credentialTestVMI(environment *environmentapi.Environment, uid types.UID, id string) *kubevirtv1.VirtualMachineInstance {
 	return &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
 		Namespace: environment.Namespace, Name: environment.Name, UID: uid,
 		Labels: map[string]string{environmentapi.EnvironmentRuntimeCredentialMetadataKey: id},
@@ -286,7 +286,7 @@ func credentialTestVMI(environment *environmentapi.Sandbox, uid types.UID, id st
 }
 
 // acceptVMI has the record accept vmiUID, as an earlier run of the controller would have.
-func acceptVMI(t *testing.T, r *Reconciler, environment *environmentapi.Sandbox, vmiUID types.UID) requester.Issued {
+func acceptVMI(t *testing.T, r *Reconciler, environment *environmentapi.Environment, vmiUID types.UID) requester.Issued {
 	t.Helper()
 	requestIssued(t, r, environment, nil)
 	issued := requestIssued(t, r, environment, registration.VMI{UID: vmiUID})
@@ -547,7 +547,7 @@ func runtimeCredentialTestPod(uid types.UID, id string) *corev1.Pod {
 	}}
 }
 
-func getEnvironmentObject(t *testing.T, r *Reconciler, environment *environmentapi.Sandbox) *environmentapi.Sandbox {
+func getEnvironmentObject(t *testing.T, r *Reconciler, environment *environmentapi.Environment) *environmentapi.Environment {
 	t.Helper()
 	current, err := r.Rows.Get(context.Background(), client.ObjectKeyFromObject(environment))
 	if err != nil {
@@ -556,7 +556,7 @@ func getEnvironmentObject(t *testing.T, r *Reconciler, environment *environmenta
 	return current
 }
 
-func getRuntimeCredential(t *testing.T, r *Reconciler, environment *environmentapi.Sandbox) environmentapi.RunnerCredential {
+func getRuntimeCredential(t *testing.T, r *Reconciler, environment *environmentapi.Environment) environmentapi.RunnerCredential {
 	t.Helper()
 	return runtimecredentials.Binding(getEnvironmentObject(t, r, environment))
 }

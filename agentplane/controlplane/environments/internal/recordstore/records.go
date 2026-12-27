@@ -21,7 +21,7 @@ type Records struct {
 	Store *Store
 }
 
-func (r Records) Get(ctx context.Context, key types.NamespacedName) (*environmentapi.Sandbox, error) {
+func (r Records) Get(ctx context.Context, key types.NamespacedName) (*environmentapi.Environment, error) {
 	return r.Store.Get(ctx, key)
 }
 
@@ -31,7 +31,7 @@ func IsConflict(err error) bool {
 }
 
 // CreateWithReceipt commits the launch and its immutable retry evidence together.
-func (r Records) CreateWithReceipt(ctx context.Context, environment *environmentapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error {
+func (r Records) CreateWithReceipt(ctx context.Context, environment *environmentapi.Environment, caller string, request *environmentpb.CreateEnvironmentRequest) error {
 	original := proto.CloneOf(request)
 	original.ActingIdentityUid = "" // Stored separately as the initial Identity pin.
 	wire, err := proto.Marshal(original)
@@ -44,13 +44,13 @@ func (r Records) CreateWithReceipt(ctx context.Context, environment *environment
 	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, receipt)
 }
 
-func (r Records) Create(ctx context.Context, environment *environmentapi.Sandbox) error {
+func (r Records) Create(ctx context.Context, environment *environmentapi.Environment) error {
 	return r.Store.create(ctx, environment, r.IndependentVolumeDefaults, nil)
 }
 
 // WriteSpec applies change to the spec of sandbox as read, writes the spec over that record, and sets sandbox to the
 // result.
-func (r Records) WriteSpec(ctx context.Context, environment *environmentapi.Sandbox, change func(*environmentapi.EnvironmentSpec)) error {
+func (r Records) WriteSpec(ctx context.Context, environment *environmentapi.Environment, change func(*environmentapi.EnvironmentSpec)) error {
 	change(&environment.Spec)
 	return r.Store.writeSpec(ctx, environment, r.WakeDebit)
 }
@@ -60,7 +60,7 @@ func WriterKey(namespace, name string) string { return "agentplane/sandbox/" + n
 
 // WriteBinding excludes a concurrent claim sync from the start of registration
 // until the new key is visible to its list. Independent binds can overlap.
-func (r Records) WriteBinding(ctx context.Context, environment *environmentapi.Sandbox, register func(context.Context) error) error {
+func (r Records) WriteBinding(ctx context.Context, environment *environmentapi.Environment, register func(context.Context) error) error {
 	return r.Store.writeSpec(ctx, environment, func(ctx context.Context, tx *sql.Tx) error {
 		acquired, err := r.Store.queries.WithTx(tx).TryBindingLock(ctx, WriterKey(environment.Namespace, ""))
 		if err != nil {
@@ -75,7 +75,7 @@ func (r Records) WriteBinding(ctx context.Context, environment *environmentapi.S
 
 // RequestDeletion marks the record sandbox was read as deleted. The controller tears the Sandbox down, then removes
 // it.
-func (r Records) RequestDeletion(ctx context.Context, environment *environmentapi.Sandbox) error {
+func (r Records) RequestDeletion(ctx context.Context, environment *environmentapi.Environment) error {
 	return r.Store.RequestDeletion(ctx, environment)
 }
 

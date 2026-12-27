@@ -57,11 +57,11 @@ type Requests struct {
 
 // Owner is the Sandbox as its WorkloadCredential's holder: the record takes the Sandbox's name,
 // and teardown revokes it.
-func Owner(environment *environmentapi.Sandbox) requester.Owner {
+func Owner(environment *environmentapi.Environment) requester.Owner {
 	return requester.ForEnvironment(environment.Namespace, environment.Name, environment.UID)
 }
 
-func (r Requests) observedOwner(environment *environmentapi.Sandbox) requester.Owner {
+func (r Requests) observedOwner(environment *environmentapi.Environment) requester.Owner {
 	owner := Owner(environment)
 	if r.Record != nil {
 		owner.ExpectedUID = r.Record.UID
@@ -71,7 +71,7 @@ func (r Requests) observedOwner(environment *environmentapi.Sandbox) requester.O
 }
 
 // Revoke never targets a registration created or changed after Inspect.
-func (r Requests) Revoke(ctx context.Context, environment *environmentapi.Sandbox) error {
+func (r Requests) Revoke(ctx context.Context, environment *environmentapi.Environment) error {
 	if r.Record == nil {
 		return nil
 	}
@@ -81,7 +81,7 @@ func (r Requests) Revoke(ctx context.Context, environment *environmentapi.Sandbo
 // RequestStart asks for the unbound credential the Sandbox's next incarnation starts
 // with. A record naming another subject is revoked first, since a record's subject changes only
 // with a new binding.
-func (r Requests) RequestStart(ctx context.Context, environment *environmentapi.Sandbox) (requester.Issued, *Gate, error) {
+func (r Requests) RequestStart(ctx context.Context, environment *environmentapi.Environment) (requester.Issued, *Gate, error) {
 	subject, changed, blocked := r.credentialSubject(environment, false)
 	if blocked != nil {
 		return requester.Issued{}, blocked, nil
@@ -98,7 +98,7 @@ func (r Requests) RequestStart(ctx context.Context, environment *environmentapi.
 // its recorded subject differs from the Sandbox's Identity, or its registration was replaced or is
 // gone. PolicyService binds only an existing registration, so an incarnation started before its
 // record was lost cannot recover it.
-func (r Requests) RequestIncarnation(ctx context.Context, environment *environmentapi.Sandbox, binding registration.Binding) (issued requester.Issued, changed bool, pending *Gate, err error) {
+func (r Requests) RequestIncarnation(ctx context.Context, environment *environmentapi.Environment, binding registration.Binding) (issued requester.Issued, changed bool, pending *Gate, err error) {
 	subject, changed, blocked := r.credentialSubject(environment, true)
 	if changed {
 		return requester.Issued{}, true, nil, nil
@@ -115,7 +115,7 @@ func (r Requests) RequestIncarnation(ctx context.Context, environment *environme
 
 // requestCredential asks for the credential the Sandbox's incarnation runs with: binding is the one
 // it accepts, or nil before one exists.
-func (r Requests) requestCredential(ctx context.Context, environment *environmentapi.Sandbox, subject registration.Identity, binding registration.Binding) (requester.Issued, *Gate, error) {
+func (r Requests) requestCredential(ctx context.Context, environment *environmentapi.Environment, subject registration.Identity, binding registration.Binding) (requester.Issued, *Gate, error) {
 	credential, err := r.Requester.Ensure(ctx, requester.Request{
 		Owner: r.observedOwner(environment), RequireAbsent: r.Record == nil, Subject: subject, Binding: binding,
 	})
@@ -136,7 +136,7 @@ func (r Requests) requestCredential(ctx context.Context, environment *environmen
 }
 
 // Identity returns the live subject the Sandbox names, or a gate preventing the next start.
-func Identity(environment *environmentapi.Sandbox, lookup IdentityLookup) (registration.Identity, *Gate) {
+func Identity(environment *environmentapi.Environment, lookup IdentityLookup) (registration.Identity, *Gate) {
 	ref := environment.Spec.Identity
 	if ref == nil {
 		return registration.Identity{}, &Gate{Reason: ReasonIdentityMissing, Message: "spec.identity names no Identity"}
@@ -163,7 +163,7 @@ func Identity(environment *environmentapi.Sandbox, lookup IdentityLookup) (regis
 // requested while the Identity is unknown.
 //
 // Unknown never sets changed: only a current view that lacks the Identity may replace a workload.
-func (r Requests) credentialSubject(environment *environmentapi.Sandbox, incarnation bool) (subject registration.Identity, changed bool, blocked *Gate) {
+func (r Requests) credentialSubject(environment *environmentapi.Environment, incarnation bool) (subject registration.Identity, changed bool, blocked *Gate) {
 	desired, gate := Identity(environment, r.Identity)
 	var recorded registration.Identity
 	recordExists := r.Record != nil

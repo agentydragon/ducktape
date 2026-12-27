@@ -159,7 +159,7 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
 	// The fixture Sandbox stores the exact Identity created through PolicyService.
-	environment := &environmentapi.Sandbox{
+	environment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: environmentUID, Generation: 1, ResourceVersion: "1"},
 		Spec:       environmentapi.EnvironmentSpec{Template: templateName, Running: running, Identity: &environmentapi.IdentityRef{Name: identity.Name, UID: identity.UID}},
 	}
@@ -219,7 +219,7 @@ func reconcileOnce(t *testing.T, r *Reconciler) {
 	t.Fatalf("Environment Runtime credential stayed pending after 5 fake-signer reconciles: %s", runningReason(t, r))
 }
 
-func getEnvironment(t *testing.T, r *Reconciler) *environmentapi.Sandbox {
+func getEnvironment(t *testing.T, r *Reconciler) *environmentapi.Environment {
 	t.Helper()
 	environment, err := r.Rows.Get(context.Background(), environmentKey)
 	if err != nil {
@@ -246,7 +246,7 @@ func recordLegacySpec(t *testing.T, r *Reconciler, change func(*environmentapi.E
 	recordLegacyEnvironment(t, r, environment)
 }
 
-func recordLegacyEnvironment(t *testing.T, r *Reconciler, environment *environmentapi.Sandbox) {
+func recordLegacyEnvironment(t *testing.T, r *Reconciler, environment *environmentapi.Environment) {
 	t.Helper()
 	recordstoretesting.Record(t, recordDatabase(t, r), environment)
 }
@@ -1022,7 +1022,7 @@ type fakeQuiescer struct {
 	ifIdleSince *time.Time
 }
 
-func (f *fakeQuiescer) Quiesce(_ context.Context, _ *environmentapi.Sandbox, ifIdleSince *time.Time) (QuiesceResult, error) {
+func (f *fakeQuiescer) Quiesce(_ context.Context, _ *environmentapi.Environment, ifIdleSince *time.Time) (QuiesceResult, error) {
 	f.calls++
 	f.ifIdleSince = ifIdleSince
 	if f.before != nil {
@@ -1898,7 +1898,7 @@ func TestStaleEmptyWorkloadCannotUnbindSuccessor(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	old := restartController(r, c, &fakeQuiescer{})
 	ran := false
-	var prior *environmentapi.Sandbox
+	var prior *environmentapi.Environment
 	r.Credentials = racingBind{Lifecycle: r.Credentials, race: func(ctx context.Context) error {
 		ran = true
 		_, _, err := old.ensureRuntimeCredential(ctx, prior, workload{}, true)

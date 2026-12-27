@@ -67,7 +67,7 @@ func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
 		t.Fatalf("register on a deleted incarnation = %v, want ErrIdentityGone", err)
 	}
 
-	if err := owner.Hold(t.Context(), &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "s", UID: "uid-1"}}, held); err != nil {
+	if err := owner.Hold(t.Context(), &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "s", UID: "uid-1"}}, held); err != nil {
 		t.Fatal(err)
 	}
 	if !deleteRefused(held) {

@@ -320,7 +320,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	// The helper returns once the view holds the Identity, so the Sandbox below never waits on a change signal.
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
 	acting := &environmentapi.IdentityRef{Name: agent.Name, UID: agent.UID}
-	environment := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: environmentapi.EnvironmentSpec{
+	environment := &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: environmentapi.EnvironmentSpec{
 		Template: template.Name, Running: true, Identity: acting,
 	}}
 	if err := rows.Create(ctx, environment); err != nil {
@@ -380,7 +380,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 			if err := objects.Create(ctx, test.foreign); err != nil {
 				t.Fatal(err)
 			}
-			other := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: test.name, Namespace: ns}, Spec: environmentapi.EnvironmentSpec{Template: template.Name, Running: true, Identity: acting}}
+			other := &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Name: test.name, Namespace: ns}, Spec: environmentapi.EnvironmentSpec{Template: template.Name, Running: true, Identity: acting}}
 			if err := rows.Create(ctx, other); err != nil {
 				t.Fatal(err)
 			}
@@ -403,7 +403,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		other := &environmentapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "template-watch", Namespace: ns}, Spec: environmentapi.EnvironmentSpec{Template: changed.Name, Running: true, Identity: acting}}
+		other := &environmentapi.Environment{ObjectMeta: metav1.ObjectMeta{Name: "template-watch", Namespace: ns}, Spec: environmentapi.EnvironmentSpec{Template: changed.Name, Running: true, Identity: acting}}
 		if err := rows.Create(ctx, other); err != nil {
 			t.Fatal(err)
 		}
@@ -452,7 +452,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vmEnvironment := &environmentapi.Sandbox{
+	vmEnvironment := &environmentapi.Environment{
 		ObjectMeta: metav1.ObjectMeta{Name: "vm-without-api", Namespace: ns},
 		Spec:       environmentapi.EnvironmentSpec{Template: vmTemplate.Name, Running: true, Identity: acting},
 	}
@@ -477,6 +477,6 @@ func runningReasonIs(ctx context.Context, rows *recordstore.Store, key client.Ob
 // is final at once.
 type noSessions struct{}
 
-func (noSessions) Quiesce(context.Context, *environmentapi.Sandbox, *time.Time) (QuiesceResult, error) {
+func (noSessions) Quiesce(context.Context, *environmentapi.Environment, *time.Time) (QuiesceResult, error) {
 	return QuiesceResult{}, nil
 }

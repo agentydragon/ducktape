@@ -133,17 +133,17 @@ func (s *Store) Close() error {
 }
 
 // Get returns the recorded Sandbox with this name, or ErrNotFound.
-func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*environmentapi.Sandbox, error) {
+func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*environmentapi.Environment, error) {
 	return readEnvironment(ctx, s.queries, name)
 }
 
-func readEnvironment(ctx context.Context, q *sqlcdb.Queries, name types.NamespacedName) (*environmentapi.Sandbox, error) {
+func readEnvironment(ctx context.Context, q *sqlcdb.Queries, name types.NamespacedName) (*environmentapi.Environment, error) {
 	return readOne(ctx, q, sqlcdb.ReadEnvironmentsParams{Namespace: name.Namespace, ExactName: &name.Name})
 }
 
 // GetByUID resolves an exact incarnation in one snapshot. Alternate UUID spellings
 // do not match the canonical UID exposed by the service.
-func (s *Store) GetByUID(ctx context.Context, namespace, uid string) (*environmentapi.Sandbox, error) {
+func (s *Store) GetByUID(ctx context.Context, namespace, uid string) (*environmentapi.Environment, error) {
 	id, err := uuid.Parse(uid)
 	if err != nil || id.String() != uid {
 		return nil, ErrNotFound
@@ -151,7 +151,7 @@ func (s *Store) GetByUID(ctx context.Context, namespace, uid string) (*environme
 	return readOne(ctx, s.queries, sqlcdb.ReadEnvironmentsParams{Namespace: namespace, ExactUID: &id})
 }
 
-func readOne(ctx context.Context, q *sqlcdb.Queries, params sqlcdb.ReadEnvironmentsParams) (*environmentapi.Sandbox, error) {
+func readOne(ctx context.Context, q *sqlcdb.Queries, params sqlcdb.ReadEnvironmentsParams) (*environmentapi.Environment, error) {
 	rows, err := q.ReadEnvironments(ctx, params)
 	if err != nil {
 		return nil, err
@@ -162,7 +162,7 @@ func readOne(ctx context.Context, q *sqlcdb.Queries, params sqlcdb.ReadEnvironme
 	return decodeRow(rows[0])
 }
 
-func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Sandbox, error) {
+func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Environment, error) {
 	environment, err := typedEnvironment(row)
 	if err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func decodeRow(row sqlcdb.ReadEnvironmentsRow) (*environmentapi.Sandbox, error) 
 
 // ListPage returns the namespace's recorded Sandboxes in name order: after the name after, at most limit of them when
 // limit is positive. next names the last one returned when more follow.
-func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int64) (items []environmentapi.Sandbox, next string, err error) {
+func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int64) (items []environmentapi.Environment, next string, err error) {
 	if namespace == "" {
 		return nil, "", errors.New("recorded Sandboxes are listed per namespace")
 	}
@@ -205,7 +205,7 @@ func (s *Store) ListPage(ctx context.Context, namespace, after string, limit int
 func key(namespace, name string) string { return namespace + "/" + name }
 
 // record normalizes the values for equality checks, excluding separately compared fields.
-func record(environment *environmentapi.Sandbox) ([]byte, error) {
+func record(environment *environmentapi.Environment) ([]byte, error) {
 	stored := environment.DeepCopy()
 	stored.ResourceVersion = ""
 	stored.ManagedFields = nil

@@ -20,12 +20,12 @@ type QuiesceResult struct {
 // the request conditional: an Environment Runtime that is busy, or idle since another instant,
 // refuses with `ABORTED` instead of beginning to quiesce.
 type Quiescer interface {
-	Quiesce(ctx context.Context, environment *environmentapi.Sandbox, ifIdleSince *time.Time) (QuiesceResult, error)
+	Quiesce(ctx context.Context, environment *environmentapi.Environment, ifIdleSince *time.Time) (QuiesceResult, error)
 }
 
 // Publish admission and the retry deadline in one version-checked transaction.
 // An idle probe drains the route without committing the Sandbox to suspension.
-func (r *Reconciler) recordQuiesce(ctx context.Context, sb *environmentapi.Sandbox, w workload, uid string, snapshot RuntimeSnapshot) error {
+func (r *Reconciler) recordQuiesce(ctx context.Context, sb *environmentapi.Environment, w workload, uid string, snapshot RuntimeSnapshot) error {
 	if err := r.checkOwner(ctx, sb); err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func (r *Reconciler) recordQuiesce(ctx context.Context, sb *environmentapi.Sandb
 	return r.Rows.WriteStatus(ctx, sb)
 }
 
-func (r *Reconciler) sendQuiesce(ctx context.Context, sb *environmentapi.Sandbox, idle *time.Time) (QuiesceResult, error) {
+func (r *Reconciler) sendQuiesce(ctx context.Context, sb *environmentapi.Environment, idle *time.Time) (QuiesceResult, error) {
 	if err := r.checkOwner(ctx, sb); err != nil {
 		return QuiesceResult{}, err
 	}

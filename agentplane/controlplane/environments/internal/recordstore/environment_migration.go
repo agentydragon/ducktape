@@ -26,7 +26,7 @@ func backfillEnvironments(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	for _, row := range rows {
-		var s environmentapi.Sandbox
+		var s environmentapi.Environment
 		if err := json.Unmarshal(row.Object, &s); err != nil {
 			return fmt.Errorf("environment %s: %w", row.UID, err)
 		}
@@ -45,7 +45,7 @@ func backfillEnvironments(ctx context.Context, tx *sql.Tx) error {
 
 // Only current service receipts with an exact initial Identity pin can
 // authorize retries. Leave unrecognized legacy receipts on their original row.
-func projectReceipt(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Sandbox) error {
+func projectReceipt(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment) error {
 	raw := s.Annotations[environmentapi.CreateIntentAnnotation]
 	if raw == "" {
 		return nil
@@ -87,7 +87,7 @@ func catchUpEnvironments(ctx context.Context, tx *sql.Tx) error {
 		if !ok {
 			return fmt.Errorf("environment %s: missing lifecycle", row.UID)
 		}
-		var s environmentapi.Sandbox
+		var s environmentapi.Environment
 		if err := json.Unmarshal(row.Object, &s); err != nil {
 			return fmt.Errorf("environment %s: %w", row.UID, err)
 		}
@@ -101,7 +101,7 @@ func catchUpEnvironments(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func checkReceipt(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Sandbox, backfill bool) error {
+func checkReceipt(ctx context.Context, q *sqlcdb.Queries, s *environmentapi.Environment, backfill bool) error {
 	stored, err := q.GetEnvironmentReceipt(ctx, string(s.UID))
 	if err == sql.ErrNoRows && backfill {
 		return projectReceipt(ctx, q, s)
@@ -127,7 +127,7 @@ func removeCreateAnnotations(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	for _, row := range rows {
-		var s environmentapi.Sandbox
+		var s environmentapi.Environment
 		if err := json.Unmarshal(row.Object, &s); err != nil {
 			return fmt.Errorf("environment %s: %w", row.UID, err)
 		}
