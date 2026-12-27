@@ -376,8 +376,8 @@ private def packRest? (f : Func) (args : List Val) :
   | .mk .. | .withDefaults .. | .opaque .. => return .ret _
 
 /-- FunctionDeclarationInstantiation. -/
-def enterFunction? (f : Func) (closed : Env) (this : Val) (args : List Val) :
-    Search (Run s (fun w => (enterFunction f closed this args : M w Env))) := do
+def enterFunction? (f : Func) (closed : Env) (this : Val) (args : List Val) (newTarget : Val := .undef) :
+    Search (Run s (fun w => (enterFunction f closed this args newTarget : M w Env))) := do
   let implicitArgs : Run s (fun w => (strictArgumentsBindings f args : M w (List (Name × Binding)))) ←
     Run.branch
       (fun _ => do
@@ -391,7 +391,7 @@ def enterFunction? (f : Func) (closed : Env) (this : Val) (args : List Val) :
       let vars := ((varNamesOf f.body).eraseDups.filter (!f.params.contains ·)).map fun x =>
         (x, { value := some .undef, mutable := true : Binding })
       let env ← declare { closed with this := if f.kind.isArrow then closed.this else this }
-        (((params ++ vars) ++ implicitArgs) ++ newTargetBindings f .undef)
+        (((params ++ vars) ++ implicitArgs) ++ newTargetBindings f newTarget)
       enterBlock env f.body : M w Env)) fun _ => do
     (← packRest? f args).bind fun _ => do
       (← declare? _ _).bind fun env => enterBlock? env f.body
