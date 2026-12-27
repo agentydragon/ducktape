@@ -1166,20 +1166,11 @@ exports_files([
 )
 
 # Unicode 18.0.0 identifier ranges and property value aliases for the Lean JS parser.
-ucd_base = "https://raw.githubusercontent.com/unicode-org/unicodetools/7c451e2cfe2c85990dc0f4cb3396de05e2aa599d/unicodetools/data/ucd/18.0.0/"
-
-http_file(
-    name = "ucd_derived_core",
-    downloaded_file_path = "DerivedCoreProperties.txt",
-    sha256 = "09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9",
-    urls = [ucd_base + "DerivedCoreProperties.txt"],
-)
-
-http_file(
-    name = "ucd_property_values",
-    downloaded_file_path = "PropertyValueAliases.txt",
-    sha256 = "06c4c8eaf7b0bf34abe73b113da1215bd784ac254d4c223600b90267caa4bbbd",
-    urls = [ucd_base + "PropertyValueAliases.txt"],
+http_archive(
+    name = "unicode_ucd",
+    build_file_content = 'exports_files(["DerivedCoreProperties.txt", "PropertyValueAliases.txt"])',
+    sha256 = "7b3e555514060b92290d154f53655c5eb0fa62b16eb04c03434ff72d1a66a0d8",
+    urls = ["https://www.unicode.org/Public/18.0.0/ucd/UCD.zip"],
 )
 
 # Supplement Liberation's missing symbols without changing the RBE image or primary families.

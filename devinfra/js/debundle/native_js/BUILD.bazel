@@ -9,15 +9,15 @@ genrule(
     srcs = [
         "@ecma262_spec//:table-binary-unicode-properties.html",
         "@ecma262_spec//:table-binary-unicode-properties-of-strings.html",
-        "@ucd_derived_core//file",
-        "@ucd_property_values//file",
+        "@unicode_ucd//:DerivedCoreProperties.txt",
+        "@unicode_ucd//:PropertyValueAliases.txt",
     ],
     outs = ["UnicodeTables.lean"],
     # The js_binary launcher changes directories, so pass absolute paths.
     cmd = """
       BAZEL_BINDIR=$(BINDIR) $(execpath //devinfra/js/debundle/intrinsics:unicode_tables) \
-        "$$PWD/$(location @ucd_derived_core//file)" \
-        "$$PWD/$(location @ucd_property_values//file)" \
+        "$$PWD/$(location @unicode_ucd//:DerivedCoreProperties.txt)" \
+        "$$PWD/$(location @unicode_ucd//:PropertyValueAliases.txt)" \
         "$$PWD/$(location @ecma262_spec//:table-binary-unicode-properties.html)" \
         "$$PWD/$(location @ecma262_spec//:table-binary-unicode-properties-of-strings.html)" > $@
     """,
