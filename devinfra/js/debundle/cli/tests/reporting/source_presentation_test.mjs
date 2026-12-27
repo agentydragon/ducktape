@@ -86,7 +86,10 @@ test("startup reflection still stops before publication", () => {
   const { out, verdict } = split(" Function.prototype.toString.call(read);");
   assert.equal(verdict.status, "rejected");
   assert.equal(verdict.reference.end, "stopped");
-  assert.equal(verdict.reference.reason, "unimplemented host function %Function.prototype.toString%");
+  assert.equal(
+    verdict.reference.reason,
+    "unimplemented host function %Function.prototype.toString% (receiver object handle)"
+  );
   assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });

@@ -136,11 +136,11 @@ test("an empty body still requires one primitive string", () => {
 });
 
 test("an empty function body does not supply source text for reflection", () => {
-  for (const fn of ['compile("")', "function local() {}"]) {
-    check(`const fn = ${fn}; Function.prototype.toString.call(fn);`, {
-      refusal: "unimplemented host function %Function.prototype.toString%",
-    });
-  }
+  const missing = "unimplemented host function %Function.prototype.toString%";
+  check('const fn = compile(""); Function.prototype.toString.call(fn);', { refusal: missing });
+  check("const fn = function local() {}; Function.prototype.toString.call(fn);", {
+    refusal: missing + " (receiver object handle)",
+  });
 });
 
 test("the accepted spelling selects the Function body but cannot grant compilation", () => {
