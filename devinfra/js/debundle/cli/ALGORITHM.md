@@ -124,7 +124,9 @@ would absorb the write. Numeric references use the runtime's number-to-string co
 For arrays, the checker uses the runtime's index update: writing beyond the last element grows
 `length` without filling skipped indices. An explicit write to `length` still prevents a summary.
 For an ordinary receiver, an own or inherited local setter can also handle a numeric string key
-such as `"0"`, even when the receiver is non-extensible. The checker declines lookups through typed arrays.
+such as `"0"`, even when the receiver is non-extensible. A direct write to an invalid typed-array
+index still converts the assigned value and can throw, but does not edit the backing store.
+In-bounds backing writes and lookups through typed arrays remain unsupported.
 The setter receives the original receiver as `this` and the
 assigned value as its argument. The checker tracks its effects, including writes before a throw.
 On success the assignment yields the assigned value without replacing the accessor or creating a

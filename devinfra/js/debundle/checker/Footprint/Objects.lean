@@ -137,6 +137,30 @@ private def ordinaryWrite? (n : Nat) (call : Invoke n) {a : Addr} (name : String
     | none => exact create
     | some => exact failure
 
+/-- Invalid integer indices still convert the RHS, but never write the backing store. -/
+private def invalidElement? (n : Nat) {a : Addr} {o : Obj} (name : String) (v : Val)
+    (found : s.objAt a = some o) (view : IntegerView) (slot : o.integerView = some view) :
+    Search (Run s (fun w => (setProp (Machine.call n) (.obj a) (.str name) v : M w Unit))) := do
+  let index := integerIndex (.str name)
+  if ok : o.proxy = none ∧ index.isCanonical = true ∧ view.validIntegerIndex? index = none then
+    let conversion ← compose (Run.ofBlind (m := fun w => (lift (toNumber v) : M w Float)) fun _ => blind_lift _)
+      (g := fun w _ => (pure () : M w Unit)) fun _ {_} => pure (.ret ())
+    return ⟨merge conversion.reads [.object a], conversion.edits, conversion.outcome, fun w t region agree => by
+      have here := (agree.object (a := a) (mem_merge.mpr (.inr (by simp)))).trans ((s.state_objAt a).trans found)
+      have direct : inspectProxy (.obj a) t = .ok none t := by simp [inspectProxy, State.proxyOf, here, ok.1]
+      have get : getNonProxyObj a t = .ok o t := by simp [getNonProxyObj, here, ok.1]
+      have body := conversion.runs w t region (agree.mono fun _ mem => mem_merge.mpr (.inl mem))
+      refine ⟨body.1, fun host => ?_⟩
+      have element : view.setElement index v = (lift (toNumber v) >>= fun _ => pure () : M w Unit) := by
+        simp only [IntegerView.setElement, ok.2.2]
+      have actual := body.2 (host.mono fun _ mem => mem_merge.mpr (.inl mem))
+      rw [← element] at actual
+      simp only [setProp, M.bind_apply, show toKey (.str name) t = .ok (.str name) t from rfl, direct, get, slot]
+      have canonical := ok.2.1
+      unfold index at actual canonical
+      cases h : integerIndex (.str name) <;> rw [h] at actual canonical <;> first | exact actual | contradiction⟩
+  else failure
+
 /-- Keep the own-data fast path. For accessors and misses, share the lookup
 evidence between proxy exclusion and OrdinarySet. -/
 private def setString? (n : Nat) (call : Invoke n) (base key v : Val) :
@@ -145,33 +169,40 @@ private def setString? (n : Nat) (call : Invoke n) (base key v : Val) :
   | .obj a, .str text =>
     match text.toString?, found : s.objAt a with
     | some name, some o =>
-      match field : o.props.lookup (.str name) with
-      | some (.data _ true ..) => setOwn? n (.obj a) (.str text) v
-      | prop =>
-        if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧
-            (o.array && ((.str name : PropertyKey) == .str "length")) = false ∧ o.integerView = none then do
-          let result ← lookup? s a (.str name)
-          let ⟨_, own, plain, ordinary, view⟩ := ok
-          let step := ordinaryWrite? n call name v result <|
-            match prop, index : ownIndexWrite o (.str name) with
-            | none, some _ => pure (createOnReceiver n name v found field own plain ordinary view index)
-            | _, _ => failure
-          let write ← compose step.run
-            (g := fun w outcome => (outcome.requireSuccess : M w Unit)) fun outcome {_} =>
-              match outcome with
-              | .applied => pure (.ret ())
-              | .rejected _ => Run.ofBlind fun _ => blind_throw _
-          return ⟨merge (merge result.reads [.object a]) write.reads, write.edits, write.outcome,
-            fun w t region agree => by
-              have guards := agree.mono (ps := merge result.reads [.object a]) fun _ mem => mem_merge.mpr (.inl mem)
-              have here := (guards.object (a := a) (mem_merge.mpr (.inr (by simp)))).trans ((s.state_objAt a).trans found)
-              have info := result.correct t (guards.mono fun _ mem => mem_merge.mpr (.inl mem))
-              have body := write.runs w t region (agree.mono fun _ mem => mem_merge.mpr (.inr mem))
-              refine ⟨body.1, fun host => ?_⟩
-              rw [ok.1, setProp_of_noProxy name v _ here plain view info.1, M.bind_apply, step.same w t info.2]
-              rw [← M.bind_apply]
-              exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
+      match slot : o.integerView with
+      | some view =>
+        if same : text = (name : JSString) then by
+          subst text
+          exact invalidElement? n name v found view slot
         else failure
+      | none =>
+        match field : o.props.lookup (.str name) with
+        | some (.data _ true ..) => setOwn? n (.obj a) (.str text) v
+        | prop =>
+          if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧
+              (o.array && ((.str name : PropertyKey) == .str "length")) = false then do
+            let result ← lookup? s a (.str name)
+            let ⟨_, own, plain, ordinary⟩ := ok
+            let step := ordinaryWrite? n call name v result <|
+              match prop, index : ownIndexWrite o (.str name) with
+              | none, some _ => pure (createOnReceiver n name v found field own plain ordinary slot index)
+              | _, _ => failure
+            let write ← compose step.run
+              (g := fun w outcome => (outcome.requireSuccess : M w Unit)) fun outcome {_} =>
+                match outcome with
+                | .applied => pure (.ret ())
+                | .rejected _ => Run.ofBlind fun _ => blind_throw _
+            return ⟨merge (merge result.reads [.object a]) write.reads, write.edits, write.outcome,
+              fun w t region agree => by
+                have guards := agree.mono (ps := merge result.reads [.object a]) fun _ mem => mem_merge.mpr (.inl mem)
+                have here := (guards.object (a := a) (mem_merge.mpr (.inr (by simp)))).trans ((s.state_objAt a).trans found)
+                have info := result.correct t (guards.mono fun _ mem => mem_merge.mpr (.inl mem))
+                have body := write.runs w t region (agree.mono fun _ mem => mem_merge.mpr (.inr mem))
+                refine ⟨body.1, fun host => ?_⟩
+                rw [ok.1, setProp_of_noProxy name v _ here plain slot info.1, M.bind_apply, step.same w t info.2]
+                rw [← M.bind_apply]
+                exact body.2 (host.mono fun _ mem => mem_merge.mpr (.inr mem))⟩
+          else failure
     | _, _ => failure
   | _, _ => failure
 

@@ -103,14 +103,24 @@ private def checkDescriptorBudget : IO Unit := do
 
 private def checkIntegerViewWrites : IO Unit := do
   let initial := { initialState World.probe 1 [] with region := 1 }
-  let .ok view s := alloc { proto := none, props := [], kind := .integerView ⟨"bytes", 0, .uint8⟩ } initial
+  let .ok view s := alloc { proto := none, props := [], kind := .integerView ⟨"bytes", 1, .uint8⟩ } initial
     | throw (IO.userError "cannot allocate typed array")
   let .ok child t := alloc { proto := some view, props := [] } s
     | throw (IO.userError "cannot allocate receiver")
-  for receiver in [view, child] do
-    let search := Footprint.setProperty? (s := Footprint.Probe.of t) 10 (fun _ _ _ _ => failure)
-      (.obj receiver) (.str "0") (.num 2)
-    if (search.run' 100).isSome then throw (IO.userError "typed array index must not become a fresh write")
+  let write (receiver : Addr) (key value : Val) :=
+    (Footprint.setProperty? (s := Footprint.Probe.of t) 10 (fun _ _ _ _ => failure)
+      (.obj receiver) key value).run' 100
+  for key in [Val.num 1, .str "-0", .str "-1"] do
+    let some result := write view key (.num 2) | throw (IO.userError "missing invalid index summary")
+    unless result.edits.isEmpty && (result.outcome matches .ok ()) do
+      throw (IO.userError "invalid index must not write the backing store")
+  let some conversion := write view (.str "1") (.symbol (.wellKnown .iterator))
+    | throw (IO.userError "missing symbol conversion")
+  unless conversion.outcome matches .throw (.error .type _) do
+    throw (IO.userError "invalid index must still convert the value")
+  if (write view (.num 0) (.num 2)).isSome || (write child (.num 1) (.num 2)).isSome ||
+      (write view (.num 1) (.obj child)).isSome then
+    throw (IO.userError "backing writes, typed prototypes and unknown conversions must remain unsupported")
 
 public def main : IO Unit := do
   checkIntegerViewWrites
