@@ -12,7 +12,7 @@ import {
   Title,
   VisuallyHidden,
 } from "@mantine/core";
-import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { type JSX, useState, useEffect, useRef } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
@@ -39,6 +39,7 @@ import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
 import { useComposerDrafts, type ComposerDraftState } from "./composer_drafts";
+import { useThreadInventory } from "./thread_inventory";
 import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredThreadsLive } from "./live";
 import { threadDisplayStatus, sessionActivityFresh, observedSession } from "./thread_status";
@@ -49,8 +50,6 @@ import {
   currentAttachment,
   deliveryStopped,
   followMessages,
-  listThreads,
-  THREAD_PAGE_SIZE,
   pendingThread,
   publish,
   readThread,
@@ -101,33 +100,26 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   const [search, setSearch] = useState("");
   const location = useLocation();
   const compact = !!onNavigate;
-  const client = useQueryClient();
   const [waitingSince] = useState(() => streamRegistry.now());
-  const { data, error, isFetching, hasNextPage, fetchNextPage, refetch, isFetchNextPageError } = useInfiniteQuery({
-    queryKey: ["authored-index"],
-    enabled: active,
-    staleTime: 0,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: true,
-    gcTime: 0,
-    initialPageParam: "",
-    queryFn: async ({ pageParam }) => {
-      const threads = await listThreads(pageParam);
-      return Promise.all(
-        threads.map(async (thread) => ({
-          thread,
-          preview: await client.fetchQuery({
-            queryKey: ["thread-preview", thread.threadId, thread.lastChange.toString()],
-            staleTime: Infinity,
-            queryFn: async () =>
-              (await readThread(thread.threadId, undefined, 1)).messages[0]?.body ?? "No messages yet",
-          }),
-        }))
-      );
-    },
-    getNextPageParam: (page) => (page.length === THREAD_PAGE_SIZE ? page.at(-1)?.thread.threadId : undefined),
+  const inventory = useThreadInventory();
+  const threads = inventory?.items ?? [];
+  const previews = useQueries({
+    queries: threads.map((thread) => ({
+      queryKey: ["thread-preview", thread.threadId, thread.lastChange.toString()],
+      enabled: active && thread.lastChange > 0n,
+      staleTime: Infinity,
+      queryFn: async () => (await readThread(thread.threadId, undefined, 1)).messages[0]?.body ?? "No messages yet",
+    })),
   });
-  const items = data?.pages.flat() ?? [];
+  const items = threads.map((thread, i) => ({
+    thread,
+    preview:
+      thread.lastChange === 0n
+        ? "No messages yet"
+        : (previews[i]?.data ?? (previews[i]?.error ? "Preview unavailable" : "")),
+  }));
+  const hasNextPage = inventory?.more;
+  const expand = inventory?.expand;
   const { rows: threadStates, status } = useOperatorThreadStates();
   function unread(thread: Thread) {
     const change = threadStates?.get(thread.threadId)?.seenChange ?? 0n;
@@ -137,13 +129,13 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   }
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!active || !end.current || !hasNextPage || isFetching || error) return;
+    if (!active || !end.current || !hasNextPage || !expand) return;
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry?.isIntersecting) void fetchNextPage({ cancelRefetch: false });
+      if (entry?.isIntersecting) expand();
     });
     observer.observe(end.current);
     return () => observer.disconnect();
-  }, [active, hasNextPage, isFetching, error, fetchNextPage, items.length]);
+  }, [active, hasNextPage, expand, items.length]);
 
   const live = useRequiredThreadsLive();
   const identities = new Set(items.map(({ thread }) => thread.agent?.uid).filter(Boolean));
@@ -218,13 +210,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
             </Paper>
           )
         )}
-      {error && (
-        <Text role="alert">
-          {displayableError(error)}{" "}
-          <Button onClick={() => void (isFetchNextPageError ? fetchNextPage() : refetch())}>Retry</Button>
-        </Text>
-      )}
-      {isFetching && items.length === 0 ? (
+      {!inventory?.items ? (
         <Placeholder
           waitingFor="Authored Threads"
           since={waitingSince}
@@ -238,19 +224,20 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
             </Paper>
           )}
         />
-      ) : !items.length && !error ? (
+      ) : !items.length ? (
         <Text>No authored Threads yet.</Text>
       ) : (
-        hasNextPage && (
-          <div ref={end} style={{ minHeight: 1, flexShrink: 0 }}>
-            {isFetching && "Loading older threads…"}
-          </div>
-        )
+        hasNextPage && <div ref={end} style={{ minHeight: 1, flexShrink: 0 }}></div>
       )}
     </>
   );
-  const results =
-    status && threadStates && status.standing !== "current" ? <LastSeen status={status}>{rows}</LastSeen> : rows;
+  const stale =
+    inventory?.items && inventory.status.standing !== "current"
+      ? inventory.status
+      : status && threadStates && status.standing !== "current"
+        ? status
+        : null;
+  const results = stale ? <LastSeen status={stale}>{rows}</LastSeen> : rows;
   return compact ? (
     <div className="agentplane-thread-list">
       <div className="agentplane-thread-list-filters">
@@ -467,9 +454,6 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     mutationFn: (name: string | null) => appServiceClient.setThreadTitle({ threadId: id, title: name ?? "" }),
   });
   const lastChange = thread?.lastChange;
-  useEffect(() => {
-    if (lastChange !== undefined) void client.invalidateQueries({ queryKey: ["authored-index"] });
-  }, [client, lastChange]);
 
   function updateEdit(text: string, target: Message | null) {
     editKey.current = "";
