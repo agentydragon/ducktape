@@ -15,8 +15,6 @@ modules:
         - PACKAGE_DIRECTORY_MATCH
         - PACKAGE_SAME_DIRECTORY
         - DIRECTORY_SAME_PACKAGE
-        # `go_package` follows the `go_proto_library` target (`appconfig`, `publicconfig`), not the proto package.
-        - PACKAGE_SAME_GO_PACKAGE
         # Service names are in gRPC method paths.
         - SERVICE_SUFFIX
       ignore_only:
