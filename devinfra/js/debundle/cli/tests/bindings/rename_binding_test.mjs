@@ -642,6 +642,45 @@ for (const [name, source, rename, reason] of [
   });
 }
 
+function catchRename(source) {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-catch-"));
+  const entry = path.join(tmp, "entry.mjs");
+  const ops = path.join(tmp, "operations.json");
+  writeFileSync(entry, source);
+  writeFileSync(ops, JSON.stringify([{ op: "rename", module: "entry.mjs", binding: "x", to: "y" }]));
+  return { entry, ops, out: path.join(tmp, "out") };
+}
+
+for (const body of [
+  "var x = 5;",
+  "{ var x = 5; }",
+  "var { value: [x] } = { value: [5] };",
+  "for (var x in { key: 1 }) {}",
+  "for (var [x] of [[5]]) {}",
+]) {
+  for (const mode of ["--equivalence-only", "--placement-only"]) {
+    test(`${mode} refuses a rename that redirects a catch write: ${body}`, async () => {
+      const { entry, ops, out } = catchRename(`try { throw 4; } catch (x) { ${body} } export { x };`);
+      assert.equal((await import(entry)).x, undefined);
+      const verdict = debundle([mode, entry, ops, out], 1);
+      assert.match(verdict.reason, /catch parameter/);
+    });
+  }
+}
+
+for (const [source, expected] of [
+  ["try { throw 4; } catch (x) { var x; x = 5; } export { x };", undefined],
+  ["var x = 7; try { throw 4; } catch (x) { function f() { var x = 5; return x; } f(); } export { x };", 7],
+]) {
+  test(`rename preserves independent catch and module writes: ${source}`, async () => {
+    const { entry, ops, out } = catchRename(source);
+    debundle(["--equivalence-only", entry, ops, out]);
+    const file = path.join(out, "entry.mjs");
+    assert.match(readFileSync(file, "utf8"), /y as x/);
+    assert.equal((await import(file)).x, expected);
+  });
+}
+
 test("a stale rename cannot retarget the next accepted request", async () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "rename-stale-"));
   const entry = path.join(tmp, "entry.mjs");
