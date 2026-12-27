@@ -183,7 +183,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 
 func TestExecutorOffersOnlyEnvironmentActions(t *testing.T) {
 	executor, err := environments.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-		Environment: environmentpb.NewEnvironmentServiceClient(nil),
+		Environment: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)

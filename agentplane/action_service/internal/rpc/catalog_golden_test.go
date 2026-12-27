@@ -58,7 +58,7 @@ func TestCatalogViewsMatchTheirContractFixtures(t *testing.T) {
 		}
 		compared++
 		t.Run(vector.Name, func(t *testing.T) {
-			views, err := groupViews(groups, false)
+			views, err := groupViews(t.Context(), groups, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -115,7 +115,7 @@ func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		views, err := groupViews(groups, false)
+		views, err := groupViews(t.Context(), groups, false)
 		if err != nil {
 			t.Fatal(err)
 		}

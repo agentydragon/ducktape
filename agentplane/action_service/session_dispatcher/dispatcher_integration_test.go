@@ -151,7 +151,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = appConnection.Close() })
 	app := dispatcherpb.NewSessionDispatcherServiceClient(appConnection)
-	executor, err := NewExecutor(serviceexec.Peers{Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(connection)}, serviceexec.Peers{}, time.Second)
+	executor, err := NewExecutor(serviceexec.Peers{Dispatcher: connection}, serviceexec.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

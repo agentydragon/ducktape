@@ -23,6 +23,15 @@ const RouteHeader = "agentplane-reflection-service"
 // Service resolves an API and its transitive imports on a fresh stream.
 // Keep the peer's definitions isolated from compiled-in descriptor versions.
 func Service(ctx context.Context, cc grpc.ClientConnInterface, name protoreflect.FullName) (protoreflect.ServiceDescriptor, error) {
+	set, err := Files(ctx, cc, name)
+	if err != nil {
+		return nil, err
+	}
+	return Resolve(set, name)
+}
+
+// Files fetches the service descriptor and its imports without linking them.
+func Files(ctx context.Context, cc grpc.ClientConnInterface, name protoreflect.FullName) (*descriptorpb.FileDescriptorSet, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	ctx = metadata.AppendToOutgoingContext(ctx, RouteHeader, string(name))
@@ -48,6 +57,11 @@ func Service(ctx context.Context, cc grpc.ClientConnInterface, name protoreflect
 		}
 		set.File = append(set.File, file)
 	}
+	return set, nil
+}
+
+// Resolve links the reflected files in an isolated registry.
+func Resolve(set *descriptorpb.FileDescriptorSet, name protoreflect.FullName) (protoreflect.ServiceDescriptor, error) {
 	files, err := protodesc.NewFiles(set)
 	if err != nil {
 		return nil, fmt.Errorf("resolve reflected files: %w", err)

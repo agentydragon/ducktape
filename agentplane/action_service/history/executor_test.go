@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/client/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/history"
@@ -315,7 +317,7 @@ func requestFor(action string, args any) store.ExecutionRequest {
 
 func TestExecutorOffersOnlyHistoryActions(t *testing.T) {
 	executor, err := history.NewExecutor(serviceexectest.Peers{}, serviceexectest.Peers{
-		History: historypb.NewHistoryServiceClient(nil),
+		History: new(grpc.ClientConn),
 	}, time.Second)
 	if err != nil {
 		t.Fatal(err)

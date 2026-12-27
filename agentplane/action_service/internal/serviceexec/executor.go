@@ -12,23 +12,22 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // Peers is a set of backend clients configured to use the same authority.
 type Peers struct {
-	Environment environmentpb.EnvironmentServiceClient
-	Dispatcher  dispatcherpb.SessionDispatcherServiceClient
-	Threads     threadspb.ThreadServiceClient
-	History     historypb.HistoryServiceClient
+	Descriptors map[protoreflect.FullName]protoreflect.ServiceDescriptor
+	Environment grpc.ClientConnInterface
+	Dispatcher  grpc.ClientConnInterface
+	Threads     grpc.ClientConnInterface
+	History     grpc.ClientConnInterface
 
 	// Observations uses the Actions SVID only after a delegated Dispatcher ownership check.
 	Observations readspb.GitHubObservationsServiceClient

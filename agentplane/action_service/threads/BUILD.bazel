@@ -1,24 +1,17 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//agentplane/action_service/protoc_gen_actions:actions.bzl", "action_bindings")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
-
-action_bindings(
-    name = "bindings",
-    importpath = "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb",
-    proto = "//agentplane/thread_service/api:threads_proto",
-)
 
 go_library(
     name = "threads",
     srcs = [
         "executor.go",
-        ":bindings",
-    ],  # keep
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/threads",
     deps = [
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/thread_service/api:threads_go_proto",
+        "@org_golang_google_grpc//:grpc",
     ],
 )
 
@@ -32,11 +25,19 @@ go_test(
         "//agentplane/action_service/internal/worker",
         "//agentplane/action_service/testing/serviceexec",
         "//agentplane/grpc/actionstatus",
+        "//agentplane/grpc/discovery",
+        "//agentplane/proto:action_go_proto",
         "//agentplane/testing/grpcserver",
         "//agentplane/thread_service/api:threads_go_proto",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//reflection",
+        "@org_golang_google_grpc//reflection/grpc_reflection_v1",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protodesc",
+        "@org_golang_google_protobuf//reflect/protoreflect",
+        "@org_golang_google_protobuf//reflect/protoregistry",
     ],
 )

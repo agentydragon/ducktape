@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
@@ -15,6 +17,10 @@ import (
 )
 
 func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Duration) (*serviceexec.Executor, error) {
+	bindings, err := serviceexec.Bindings(delegated.Descriptor(&dispatcherpb.SessionDispatcherService_ServiceDesc), "sessions")
+	if err != nil {
+		return nil, err
+	}
 	watch, err := contract.GitHubWatch(patternBudget)
 	if err != nil {
 		return nil, err
@@ -27,14 +33,14 @@ func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Durati
 		}
 		return githubWatch(ctx, peers, args)
 	})
-	return serviceexec.AddBindings(base, patternBudget, bindings, func(p serviceexec.SelectedPeers) dispatcherpb.SessionDispatcherServiceClient { return p.Dispatcher })
+	return serviceexec.AddBindings(base, patternBudget, bindings, func(p serviceexec.SelectedPeers) grpc.ClientConnInterface { return p.Dispatcher })
 }
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
-	if _, ok := bindings[action]; ok {
-		return serviceexec.ServicePeerRequirements{Dispatcher: true}
+	if action == contract.ActionGitHubWatch {
+		return serviceexec.ServicePeerRequirements{CallerOnly: true}
 	}
-	return serviceexec.ServicePeerRequirements{CallerOnly: action == contract.ActionGitHubWatch}
+	return serviceexec.ServicePeerRequirements{Dispatcher: true}
 }
 
 // TODO: Split get_github_watch into generated PR and branch reads once the Observer
@@ -45,7 +51,7 @@ func githubWatch(ctx context.Context, peers serviceexec.SelectedPeers, args cont
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "GitHub watch reads require caller delegation and GitHub Observer")
 	}
 	id := args.SubscriptionID.String()
-	read, err := peers.Dispatcher.GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: args.SessionID, SubscriptionId: id})
+	read, err := dispatcherpb.NewSessionDispatcherServiceClient(peers.Dispatcher).GetSubscription(ctx, &dispatcherpb.GetSubscriptionRequest{SessionId: args.SessionID, SubscriptionId: id})
 	if err != nil {
 		return serviceexec.RPCReadResult("Session Dispatcher", nil, err)
 	}

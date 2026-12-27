@@ -288,9 +288,9 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	delegated := Peers{
-		Environment: environmentpb.NewEnvironmentServiceClient(connection),
-		Dispatcher:  dispatcherpb.NewSessionDispatcherServiceClient(connection),
-		History:     historypb.NewHistoryServiceClient(connection),
+		Environment: connection,
+		Dispatcher:  connection,
+		History:     connection,
 	}
 	if omitDispatcher {
 		delegated.Dispatcher = nil
@@ -314,9 +314,9 @@ func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, construc
 	historypb.RegisterHistoryServiceServer(server, backend)
 	conn := grpcserver.ConnectInMemory(t, server)
 	service := Peers{
-		Environment: environmentpb.NewEnvironmentServiceClient(conn),
-		Dispatcher:  dispatcherpb.NewSessionDispatcherServiceClient(conn),
-		History:     historypb.NewHistoryServiceClient(conn),
+		Environment: conn,
+		Dispatcher:  conn,
+		History:     conn,
 	}
 	if omitDispatcher {
 		service.Dispatcher = nil

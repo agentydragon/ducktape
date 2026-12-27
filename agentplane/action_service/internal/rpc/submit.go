@@ -51,7 +51,7 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	if err != nil {
 		return nil, err
 	}
-	definition, err := s.runnable(input.Action)
+	definition, err := s.runnable(ctx, input.Action)
 	if err != nil {
 		return nil, err
 	}
@@ -145,8 +145,8 @@ func (s *Service) executionProfile(definition catalog.ActionDefinition, requeste
 
 // runnable is the definition of an Action this service runs. One the catalog does not offer, or of a group no
 // Executor runs, it cannot run; one of a group that is unavailable it may run once the group is back.
-func (s *Service) runnable(action store.ActionIdentity) (catalog.ActionDefinition, error) {
-	_, definition, err := s.catalog.Resolve(action.Group, action.Name)
+func (s *Service) runnable(ctx context.Context, action store.ActionIdentity) (catalog.ActionDefinition, error) {
+	_, definition, err := s.catalog.Resolve(ctx, action.Group, action.Name)
 	switch {
 	case errors.Is(err, catalog.ErrUnavailable):
 		return definition, status.Error(codes.Unavailable, catalog.ErrUnavailable.Error())

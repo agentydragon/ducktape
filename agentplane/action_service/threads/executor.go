@@ -4,15 +4,20 @@ package threads
 import (
 	"time"
 
+	"google.golang.org/grpc"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	pb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 )
 
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
-	_, ok := bindings[action]
-	return serviceexec.ServicePeerRequirements{Threads: ok}
+	return serviceexec.ServicePeerRequirements{Threads: true}
 }
 
 func NewExecutor(delegated, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error) {
-	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.SelectedPeers) pb.ThreadServiceClient { return p.Threads })
+	bindings, err := serviceexec.Bindings(delegated.Descriptor(&pb.ThreadService_ServiceDesc), "threads")
+	if err != nil {
+		return nil, err
+	}
+	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.SelectedPeers) grpc.ClientConnInterface { return p.Threads })
 }

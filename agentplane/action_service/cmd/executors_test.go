@@ -8,10 +8,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -175,5 +181,66 @@ func TestGitHubHintIsLossyAndPreservesExecution(t *testing.T) {
 		}
 	default:
 		t.Fatal("missing push hint")
+	}
+}
+
+func TestReflectedActionRefresh(t *testing.T) {
+	groups := newCatalog(t, `{"threads":{"title":"t","description":"d","available":true,"executor":{"executor_kind":"EXECUTOR_KIND_THREADS","description":"rpc"}}}`)
+	cfg := config{actionGroups: groups}
+	group, _ := groups.Group("threads")
+	api, peer := cfg.reflectionPeer(catalog.Threads)
+	cache := newSchemaCache(cfg, "threads", group, group.Executor.(catalog.ServiceBinding), serviceexec.Peers{}, serviceexec.Peers{}, nil, api, peer)
+	group.Discover = cache.discover
+	// Simulate fresh replies, including the files imported by the service.
+	files := new(descriptorpb.FileDescriptorSet)
+	seen := map[string]bool{}
+	var add func(protoreflect.FileDescriptor)
+	add = func(file protoreflect.FileDescriptor) {
+		if seen[file.Path()] {
+			return
+		}
+		seen[file.Path()] = true
+		files.File = append(files.File, protodesc.ToFileDescriptorProto(file))
+		for i := 0; i < file.Imports().Len(); i++ {
+			add(file.Imports().Get(i).FileDescriptor)
+		}
+	}
+	desc := serviceexec.Local(api)
+	add(desc.ParentFile())
+	var offline bool
+	cache.fetch = func(context.Context) (*descriptorpb.FileDescriptorSet, error) {
+		if offline {
+			return nil, errors.New("offline")
+		}
+		return proto.CloneOf(files), nil
+	}
+	resolve := func(name string) catalog.ActionDefinition {
+		t.Helper()
+		_, action, err := groups.Resolve(t.Context(), "threads", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return action
+	}
+	before := resolve("read_thread")
+	if before.Arguments == nil || before.Arguments != resolve("read_thread").Arguments {
+		t.Fatal("unchanged schema rebuilt")
+	}
+	offline = true
+	if _, _, err := groups.Resolve(t.Context(), "threads", "read_thread"); !errors.Is(err, catalog.ErrUnavailable) {
+		t.Fatalf("offline: %v", err)
+	}
+	offline = false
+	method := files.File[0].Service[desc.Index()].Method[desc.Methods().ByName("ReadThread").Index()]
+	method.Name = proto.String("FetchThread")
+	if resolve("fetch_thread").Arguments == before.Arguments {
+		t.Fatal("stale validator")
+	}
+	if _, _, err := groups.Resolve(t.Context(), "threads", "read_thread"); !errors.Is(err, catalog.ErrUnknownAction) {
+		t.Fatalf("removed method: %v", err)
+	}
+	method.InputType = proto.String(".missing.Type")
+	if group.Current(t.Context()).Available {
+		t.Fatal("invalid schema served stale catalog")
 	}
 }

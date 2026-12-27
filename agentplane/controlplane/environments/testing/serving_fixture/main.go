@@ -18,6 +18,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
@@ -26,6 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/component"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -236,11 +238,18 @@ func hostAPI(api serving.API) (*grpc.Server, error) {
 		return nil, err
 	}
 	methods := auth.HealthMethods()
+	methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI})
+	if err != nil {
+		return nil, err
+	}
 	if err := api.AddMethods(methods); err != nil {
 		return nil, err
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(0), api.WatchOption(), grpc.Creds(transport))...)
 	api.Register(server)
+	if err := discovery.Register(server, &environmentpb.EnvironmentService_ServiceDesc); err != nil {
+		return nil, err
+	}
 	health, dispatcherReady := api.SharedHealth()
 	healthpb.RegisterHealthServer(server, health)
 	dispatcherReady()

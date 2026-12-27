@@ -171,7 +171,7 @@ type router struct {
 }
 
 func (r router) Route(action store.ActionIdentity) (worker.Executor, bool) {
-	switch _, _, err := r.groups.Resolve(action.Group, action.Name); {
+	switch _, _, err := r.groups.Resolve(context.Background(), action.Group, action.Name); {
 	case errors.Is(err, catalog.ErrUnavailable):
 		return r.executor, false
 	case err != nil:

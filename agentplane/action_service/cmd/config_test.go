@@ -148,7 +148,7 @@ func TestActionGroupsAreReadFromTheFileWithTheirKeysAsWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group, action, err := c.actionGroups.Resolve("test-group", "test-action")
+	group, action, err := c.actionGroups.Resolve(t.Context(), "test-group", "test-action")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestWithoutActionGroupsNoActionResolves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.actionGroups.Resolve("test-group", "test-action"); !errors.Is(err, catalog.ErrUnknownAction) {
+	if _, _, err := c.actionGroups.Resolve(t.Context(), "test-group", "test-action"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Errorf("Resolve = %v", err)
 	}
 }

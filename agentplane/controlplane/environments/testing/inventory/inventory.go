@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -78,8 +79,15 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 	if err != nil {
 		t.Fatal(err)
 	}
+	methods[discovery.Method], err = auth.Services([]string{peertls.ActionsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.ChainUnaryInterceptor(actionstatus.Mark), grpc.Creds(credentials.NewTLS(tlsConfig)))...)
 	environmentpb.RegisterEnvironmentServiceServer(server, handler)
+	if err := discovery.Register(server, &environmentpb.EnvironmentService_ServiceDesc); err != nil {
+		t.Fatal(err)
+	}
 	address := grpcserver.Serve(t, server)
 	return address, func(name, owner string) *identitypb.EnvironmentTarget {
 		t.Helper()

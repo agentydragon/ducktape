@@ -3,6 +3,7 @@
 package catalog
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,6 +129,8 @@ type Group struct {
 	// Available is whether the group is offered now.
 	Available bool
 	Actions   map[string]ActionDefinition
+	// Discover supplies a request-local set of Actions for a reflected service.
+	Discover func(context.Context) (map[string]ActionDefinition, error)
 	// ActionProfileOverrides are profile allowlists from settings, applied when an executor offers the Action.
 	ActionProfileOverrides map[string][]string
 	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.
@@ -138,6 +141,18 @@ type Group struct {
 	// Health is this replica's view of an MCP group's connection, as its executor reports it; nil for a group without
 	// one.
 	Health *action_servicepb.McpHealth
+}
+
+// Current resolves reflected Actions without changing the shared configuration.
+func (g *Group) Current(ctx context.Context) *Group {
+	if !g.Available || g.Discover == nil {
+		return g
+	}
+	snapshot := *g
+	var err error
+	snapshot.Actions, err = g.Discover(ctx)
+	snapshot.Available = err == nil
+	return &snapshot
 }
 
 // Catalog is the groups this process was started with, by key. The zero Catalog holds none.
@@ -231,20 +246,23 @@ var (
 
 // Resolve returns the Action and its group. An unavailable group's Actions are ErrUnavailable whether or not it
 // lists them, as it lists none while it is unavailable.
-func (c *Catalog) Resolve(group, action string) (*Group, ActionDefinition, error) {
-	return c.resolve(group, action, false)
+func (c *Catalog) Resolve(ctx context.Context, group, action string) (*Group, ActionDefinition, error) {
+	g, _ := c.Group(group)
+	if g != nil {
+		g = g.Current(ctx)
+	}
+	return resolve(g, group, action, false)
 }
 
 // ResolveForExecution also resolves hidden historical Actions so requests admitted before a migration keep their
 // original executor route. Submit and discovery must use Resolve.
 func (c *Catalog) ResolveForExecution(group, action string) (*Group, ActionDefinition, error) {
-	return c.resolve(group, action, true)
+	g, _ := c.Group(group)
+	return resolve(g, group, action, true)
 }
 
-func (c *Catalog) resolve(group, action string, includeHidden bool) (*Group, ActionDefinition, error) {
-	c.mu.RLock()
-	g, known := c.groups[group]
-	c.mu.RUnlock()
+func resolve(g *Group, group, action string, includeHidden bool) (*Group, ActionDefinition, error) {
+	known := g != nil
 	if known && !g.Available {
 		return nil, ActionDefinition{}, ErrUnavailable
 	}

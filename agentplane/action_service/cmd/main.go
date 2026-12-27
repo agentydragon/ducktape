@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -18,6 +19,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 
 	"github.com/agentydragon/ducktape/agentplane/github_observer/api/readspb"
 
@@ -50,10 +56,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	threadspb "github.com/agentydragon/ducktape/agentplane/thread_service/api/threadspb"
 
 	// Aliased: agentplane/net/listener is also `listener`.
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
@@ -164,6 +169,12 @@ func (e executors) Route(action store.ActionIdentity) (worker.Executor, bool) {
 	executor, bound := e.byGroup[action.Group]
 	if !bound {
 		return nil, false
+	}
+	// Route also runs under the claim transaction. Reflected executors
+	// resolve individual actions under the lease, outside that transaction.
+	if _, live := executor.(*schemaCache); live {
+		group, ok := e.catalog.Group(action.Group)
+		return executor, ok && group.Available
 	}
 	switch _, _, err := e.catalog.ResolveForExecution(action.Group, action.Name); {
 	case errors.Is(err, catalog.ErrUnavailable):
@@ -284,13 +295,110 @@ var serviceFactories = map[string]struct {
 	catalog.History:           {historyactions.NewExecutor, historyactions.RequiredServicePeers},
 }
 
-func serviceExecutors(
-	groups *catalog.Catalog,
-	delegated, service serviceexec.Peers,
-	patternBudget time.Duration,
-) (map[string]worker.Executor, error) {
-	return declaredExecutors(groups, func(_ string, binding catalog.ServiceBinding) (declaredExecutor, error) {
-		return serviceFactories[binding.Kind].newExecutor(delegated, service, patternBudget)
+func (c config) reflectionPeer(kind string) (*grpc.ServiceDesc, *actionconfig.ServicePeer) {
+	switch kind {
+	case catalog.Environments:
+		peer := c.settings.GetEnvironmentService()
+		if peer == nil {
+			peer = c.settings.GetSessionDelegationDispatcher()
+		}
+		return &environmentpb.EnvironmentService_ServiceDesc, peer
+	case catalog.Threads:
+		return &threadspb.ThreadService_ServiceDesc, c.settings.GetThreadService()
+	case catalog.History:
+		return &historypb.HistoryService_ServiceDesc, c.settings.GetSessionDelegationHistory()
+	case catalog.SessionDispatcher:
+		return &dispatcherpb.SessionDispatcherService_ServiceDesc, c.settings.GetSessionDelegationDispatcher()
+	default:
+		return nil, nil
+	}
+}
+
+func newSchemaCache(c config, key string, group *catalog.Group, binding catalog.ServiceBinding, delegated, service serviceexec.Peers, cc grpc.ClientConnInterface, api *grpc.ServiceDesc, peer *actionconfig.ServicePeer) *schemaCache {
+	name := protoreflect.FullName(api.ServiceName)
+	return &schemaCache{
+		group: key,
+		fetch: func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
+			ctx, cancel := context.WithTimeout(ctx, requestTimeout(peer))
+			defer cancel()
+			return discovery.Files(ctx, cc, name)
+		},
+		build: func(files *descriptorpb.FileDescriptorSet) (*serviceSnapshot, error) {
+			svc, err := discovery.Resolve(files, name)
+			if err != nil {
+				return nil, err
+			}
+			peers := delegated
+			peers.Descriptors = map[protoreflect.FullName]protoreflect.ServiceDescriptor{name: svc}
+			executor, err := serviceFactories[binding.Kind].newExecutor(peers, service, c.argumentPatternBudget())
+			if err != nil {
+				return nil, err
+			}
+			current := *group
+			if err := offer(key, &current, executor, c.actionGroups); err != nil {
+				return nil, err
+			}
+			return &serviceSnapshot{actions: current.Actions, executor: executor}, nil
+		},
+	}
+}
+
+type serviceSnapshot struct {
+	files    *descriptorpb.FileDescriptorSet
+	actions  map[string]catalog.ActionDefinition
+	executor *serviceexec.Executor
+}
+
+// TODO: Measure whether caching saves enough validator construction to justify it.
+// Always fetch before consulting last, including after a failed discovery.
+type schemaCache struct {
+	group string
+	fetch func(context.Context) (*descriptorpb.FileDescriptorSet, error)
+	build func(*descriptorpb.FileDescriptorSet) (*serviceSnapshot, error)
+	mu    sync.Mutex
+	last  *serviceSnapshot
+}
+
+func (s *schemaCache) current(ctx context.Context) (*serviceSnapshot, error) {
+	files, err := s.fetch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last != nil && proto.Equal(s.last.files, files) {
+		return s.last, nil
+	}
+	next, err := s.build(files)
+	if err != nil {
+		return nil, err
+	}
+	next.files = files
+	s.last = next
+	return next, nil
+}
+
+func (s *schemaCache) discover(ctx context.Context) (map[string]catalog.ActionDefinition, error) {
+	snapshot, err := s.current(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "Action discovery failed", "group", s.group, "error", err)
+		return nil, err
+	}
+	return snapshot.actions, nil
+}
+
+// TODO: During a rollout, an Action may reach a replica serving a different API
+// than the catalog describes. Execution is not pinned to the reflected revision.
+func (s *schemaCache) Execute(ctx context.Context, request store.ExecutionRequest, lease *worker.Lease) (store.ExecutionOutcome, error) {
+	return worker.Hold(ctx, lease, func(ctx context.Context) (store.ExecutionOutcome, error) {
+		snapshot, err := s.current(ctx)
+		if err != nil {
+			return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SOURCE_UNAVAILABLE, "service discovery failed"), nil
+		}
+		if _, ok := snapshot.actions[request.Action.Name]; !ok {
+			return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown service action"), nil
+		}
+		return snapshot.executor.Attempt(ctx, request)
 	})
 }
 
@@ -519,7 +627,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial service-principal Environment Service: %w", err)
 		}
 		defer conn.Close()
-		profilePeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+		profilePeers.Environment = conn
 	}
 	if c.settings.GetSessionServiceDispatcher() != nil {
 		conn, err := dial(c.settings.GetSessionServiceDispatcher())
@@ -527,7 +635,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial service-principal Session Dispatcher: %w", err)
 		}
 		defer conn.Close()
-		profilePeers.Dispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
+		profilePeers.Dispatcher = conn
 	}
 	if c.settings.GetSessionServiceHistory() != nil {
 		conn, err := dial(c.settings.GetSessionServiceHistory())
@@ -535,7 +643,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial service-principal History Service: %w", err)
 		}
 		defer conn.Close()
-		profilePeers.History = historypb.NewHistoryServiceClient(conn)
+		profilePeers.History = conn
 	}
 	var callerPeers serviceexec.Peers
 	if c.settings.GetSessionDelegationDispatcher() != nil {
@@ -544,9 +652,9 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated Session Dispatcher: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.Dispatcher = dispatcherpb.NewSessionDispatcherServiceClient(conn)
+		callerPeers.Dispatcher = conn
 		if c.settings.GetEnvironmentService() == nil {
-			callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+			callerPeers.Environment = conn
 		}
 	}
 	if c.settings.GetEnvironmentService() != nil && c.delegatedPeerRequirements().Environment {
@@ -555,7 +663,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated Environment Service: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
+		callerPeers.Environment = conn
 	}
 	if c.settings.GetSessionDelegationHistory() != nil {
 		conn, err := dialDelegated(c.settings.GetSessionDelegationHistory())
@@ -563,7 +671,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated History Service: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.History = historypb.NewHistoryServiceClient(conn)
+		callerPeers.History = conn
 	}
 	if peer := c.settings.GetThreadService(); peer != nil {
 		conn, err := dialDelegated(peer)
@@ -571,7 +679,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			return fmt.Errorf("dial delegated Thread Service: %w", err)
 		}
 		defer conn.Close()
-		callerPeers.Threads = threadspb.NewThreadServiceClient(conn)
+		callerPeers.Threads = conn
 	}
 	var visibility policies.ObserverVisibility
 	var hintClient readspb.GitHubHintsServiceClient
@@ -587,11 +695,26 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		hints = make(githubHints, 1)
 		callerPeers.Observations = readspb.NewGitHubObservationsServiceClient(conn)
 	}
-	native, err := serviceExecutors(c.actionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
-	if err != nil {
-		return err
+	// Use the service's SVID for reflection, independent of the authority
+	// selected for each invocation. Reuse the connection across reads.
+	for key, group := range c.actionGroups.Groups() {
+		binding, ok := group.Executor.(catalog.ServiceBinding)
+		if !ok {
+			continue
+		}
+		api, peer := c.reflectionPeer(binding.Kind)
+		if peer == nil {
+			return fmt.Errorf("ActionGroup %s: missing reflection peer", key)
+		}
+		conn, err := dial(peer)
+		if err != nil {
+			return fmt.Errorf("ActionGroup %s: %w", key, err)
+		}
+		defer conn.Close()
+		cache := newSchemaCache(c, key, group, binding, callerPeers, profilePeers, conn, api, peer)
+		group.Discover = cache.discover
+		byGroup[key] = cache
 	}
-	maps.Copy(byGroup, native)
 	if c.settings.GetSessionDispatcher() != nil {
 		orchestrators, err := orchestrationExecutors(c.actionGroups, policyClient,
 			orchestrationEnvironment, c.directWait(), c.argumentPatternBudget())

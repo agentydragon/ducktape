@@ -1,24 +1,17 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//agentplane/action_service/protoc_gen_actions:actions.bzl", "action_bindings")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
-
-action_bindings(
-    name = "bindings",
-    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb",
-    proto = "//agentplane/controlplane/environments/api:environment_service_proto",
-)
 
 go_library(
     name = "environments",
     srcs = [
         "executor.go",
-        ":bindings",
-    ],  # keep
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/environments",
     deps = [
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "@org_golang_google_grpc//:grpc",
     ],
 )
 

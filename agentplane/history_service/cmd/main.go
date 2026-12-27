@@ -192,7 +192,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		RequestTimeout: c.requestTimeout(), WatchLease: c.watchLease(),
 	})
 	methods := auth.HealthMethods()
-	methods[discovery.Method] = auth.AnySubject(svids)
+	reflectionRule, err := auth.AnySubject(svids).AllowServiceCallers([]string{peertls.ActionsURI})
+	if err != nil {
+		return err
+	}
+	methods[discovery.Method] = reflectionRule
 	// A watch or follow carries no deadline of its own, so the request timeout bounds its admission.
 	historyMethods := rpc.Methods(svids)
 	if callers := c.settings.GetReaderServiceCallers(); len(callers) > 0 {
