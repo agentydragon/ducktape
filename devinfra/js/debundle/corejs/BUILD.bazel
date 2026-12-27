@@ -468,6 +468,17 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "modules_linked_input_census_test",
+    src = "Modules/LinkedInputCensusTest.lean",
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [
+        ":modules_linked_input_census",
+        "//devinfra/js/debundle/native_js:input",
+    ],
+)
+
 lean_library(
     name = "modules_constructed_output",
     srcs = ["Modules/ConstructedOutput.lean"],
