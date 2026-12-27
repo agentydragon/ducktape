@@ -31,8 +31,6 @@ structure ModuleAssignment where
   every module orders its imports by it. When empty, imports follow where each module's code
   first appeared in the bundle. -/
   order : List ModName := []
-  /-- Allow entry body units to live behind the public entry when glue would expose private cells. -/
-  privateEntryBody : Bool := false
   deriving Repr
 
 /-- Modules that list statement `i`. A faithful spec has exactly one. -/
