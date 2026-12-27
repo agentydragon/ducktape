@@ -114,11 +114,12 @@ leave earlier writes in place; the checker declines the summary when the error d
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. An extensible ordinary
 receiver can shadow an inherited writable data property. Assignment creates a writable, enumerable,
-configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss
-can also create a property for a non-index key.
+configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss can also
+create a property. For canonical numeric strings, a bounded walk first rules out a typed array that
+would absorb the write. Numeric references use the runtime's number-to-string conversion.
 For an ordinary receiver, an own or inherited local setter can also handle a numeric string key
-such as `"0"`, even when the receiver is non-extensible. The checker declines canonical numeric
-misses and lookups through typed arrays. The setter receives the original receiver as `this` and the
+such as `"0"`, even when the receiver is non-extensible. The checker declines lookups through typed arrays.
+The setter receives the original receiver as `this` and the
 assigned value as its argument. The checker tracks its effects, including writes before a throw.
 On success the assignment yields the assigned value without replacing the accessor or creating a
 data property. A getter-only descriptor blocks assignment even if a setter exists farther up the

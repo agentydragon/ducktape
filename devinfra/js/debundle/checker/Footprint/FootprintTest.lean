@@ -258,7 +258,14 @@ public def main : IO Unit := do
         expect (.get (.var "box") (.str "own")) (.num 2), expect (.var "calls") (.num 2)]])
         matches some (some false) do
       throw (IO.userError s!"{kind} numeric setter must receive the original receiver and RHS")
-  check "fresh numeric property remains unsupported" .opaque [box, .expr writeIndex, label]
+  check "fresh numeric property" .swap [box, .expr writeIndex, label]
+  let numericWrite := Stmt.expr (.assign (.member (.var "box") (.num 0)) (.num 3))
+  let first := Expr.get (.var "box") (.str "0")
+  check "number and string address the same property" .keep [box, numericWrite, const "seen" first]
+  unless (← lastSummary [box, .block [numericWrite, expect first (.num 3),
+      .expr (.assign (.member (.var "box") (.str "-0")) (.num 4)), expect first (.num 3),
+      expect (.get (.var "box") (.str "-0")) (.num 4)]]) matches some (some false) do
+    throw (IO.userError "ordinary numeric keys must preserve spelling and numeric conversion")
   let prevent := Stmt.expr (.callMethod (.prim (.globalRef "Object") []) (.str "preventExtensions") [.var "box"])
   for (kind, receiver) in [("own", ownSetter), ("inherited", localSetter)] do
     check s!"non-extensible receiver: {kind} setter writes a captured cell" .keep

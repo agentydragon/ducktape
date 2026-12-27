@@ -131,20 +131,14 @@ private def ordinaryWrite? (n : Nat) (call : Invoke n) {a : Addr} (name : String
       exact pure (.ret SetOutcome.applied)
     | _ => failure
   | none =>
-    -- A typed array on the path can absorb a canonical numeric miss.
-    by_cases nonIndex : (integerIndex (.str name)).isCanonical = false
-    case neg => exact failure
-    let missing : Run s (fun w => (inspectMissingIntegerIndex a (.str name) : M w (Option Addr))) :=
-      ⟨[], [], .ok none, fun _ _ _ _ => ⟨trivial, fun _ => by
-        simp [inspectMissingIntegerIndex, missingIntegerIndexOwner, nonIndex]; rfl⟩⟩
-    refine missing.bind (fun owner => ?_)
+    refine composeMissingIndex a (.str name) (fun owner => ?_)
     cases owner with
     | none => exact create
     | some => exact failure
 
 /-- Keep the own-data fast path. For accessors and misses, share the lookup
 evidence between proxy exclusion and OrdinarySet. -/
-def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
+private def setString? (n : Nat) (call : Invoke n) (base key v : Val) :
     Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
   match base, key with
   | .obj a, .str text =>
@@ -179,6 +173,14 @@ def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
         else failure
     | _, _ => failure
   | _, _ => failure
+
+/-- Numeric references use the same key as the runtime's ToString. -/
+def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
+    Search (Run s (fun w => (setProp (Machine.call n) base key v : M w Unit))) :=
+  match base, key with
+  | .obj a, .num x => do
+    return (← setString? n call (.obj a) (.str (Num.toString x)) v).cast fun _ _ _ _ => rfl
+  | b, k => setString? n call b k v
 
 private def readOwnProperty? (source : Addr) (k : PropertyKey) :
     Search (Run s (fun w => (readOwnProperty source k : M w (Option Property)))) := do
