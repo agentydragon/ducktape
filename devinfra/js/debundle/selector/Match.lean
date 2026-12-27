@@ -145,7 +145,7 @@ def checkAnchors (pattern : Pattern) : Except String Unit := do
 /-- Match a pattern already validated by `checkAnchors`. A match returns
 the identifier correspondence that survived alignment. -/
 partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
-    (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
+    (mode : Alpha.Mode) (state : Alpha.State) : Align.WorkM String (Option Alpha.State) := do
   match pattern, subject with
   | .any expected, _ => return if subject.category == expected then some state else none
   | .literal expected, .literal actual => return if expected == actual then some state else none
@@ -163,7 +163,7 @@ partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
     let some state := Alpha.reference state anchor binding .alpha | return none
     matchTreeUnchecked inner subject mode state
   | .stringRegex regex, .literal (.string value) =>
-    return if ← Debundle.SelectorRegex.matchesCompiled regex value then some state else none
+    return if ← liftM (Debundle.SelectorRegex.matchesCompiled regex value) then some state else none
   | .identifier role name, .identifier actual value _ =>
     if role != actual then return none
     return match role with
@@ -183,28 +183,34 @@ partial def matchTreeUnchecked (pattern : Pattern) (subject : Subject)
       | some kind => Alpha.push state kind
       | none => state
     else state
-    let some result ← Align.alignM (fun child target current => matchTreeUnchecked child target mode current)
+    let some result ← Align.alignM "selector nested alignment budget exhausted"
+        (fun child target current => matchTreeUnchecked child target mode current)
         children subjects state | return none
     let result := if mode == .alpha && frame.isSome then Alpha.pop result.state else result.state
     return some { result with inVar := oldVar }
   | _, _ => return none
 
+def defaultBudget := 100000
+
 /-- Validate the pattern before entering recursive alignment. -/
 def matchTree (pattern : Pattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
   checkAnchors pattern
-  matchTreeUnchecked pattern subject mode state
+  (matchTreeUnchecked pattern subject mode state).run' defaultBudget
 
 /-- Match a fixed contiguous top-level window, keeping free-name and lexical
 correspondence across all statements in the window. -/
 def matchWindow (patterns : Array Pattern) (subjects : Array Subject)
-    (mode : Alpha.Mode) (initial : Alpha.State) : Except String (Option Alpha.State) := do
-  if patterns.size != subjects.size then return none
-  let mut state := initial
-  for (pattern, subject) in patterns.zip subjects do
-    let some next ← matchTree pattern subject mode state | return none
-    state := next
-  return some state
+    (mode : Alpha.Mode) (initial : Alpha.State) : Except String (Option Alpha.State) :=
+  (do
+    if patterns.size != subjects.size then return none
+    let mut state := initial
+    for (pattern, subject) in patterns.zip subjects do
+      liftM (checkAnchors pattern)
+      Align.spend "selector window match budget exhausted"
+      let some next ← matchTreeUnchecked pattern subject mode state | return none
+      state := next
+    return some state : Align.WorkM String (Option Alpha.State)).run' defaultBudget
 
 end Selector.Match
 

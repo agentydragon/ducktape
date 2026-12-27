@@ -132,6 +132,11 @@ Query strings and fragments distinguish module instances but cannot make a file 
 
 ## Refusals
 
+For an authored move, each [selector search](../docs/selector_resolution.md) has one work budget. It covers
+candidate statements and declarators, nested list alignments and floating-item probes. Backtracking restores
+identifier bindings but never refunds work. Exhaustion refuses the search, since a partial list of matches could
+make an ambiguous selector appear unique.
+
 After checking the moves, both file and annotated AST mode enforce the optional
 [import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
 
