@@ -19,7 +19,29 @@ eslint_test(
     ],
 )
 
+test_runner(
+    name = "host_names_generator",
+    src = "HostNames.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_array_prototype",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_function_prototypes",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_object_prototype",
+        "//devinfra/js/debundle/corejs:runtime_ecmascript_regexp_prototype",
+        "//devinfra/js/debundle/corejs:runtime_host_call_interaction",
+    ],
+)
+
+genrule(
+    name = "host_names",
+    testonly = True,
+    outs = ["host_names.json"],
+    cmd = "$(execpath :host_names_generator) > $@",
+    tools = [":host_names_generator"],
+)
+
 _DIFFERENTIAL_DATA = [
+    ":host_names",
     "cases.mjs",
     "differential_oracle.mjs",
     "generate.mjs",
@@ -40,6 +62,7 @@ js_test(
 )
 
 _DIFFERENTIAL_ENV = {
+    "HOST_NAMES": "$(rootpath :host_names)",
     "COREJS": "$(rootpath //devinfra/js/debundle/corejs)",
     "EVALORDER": "$(rootpath //devinfra/js/debundle/x/es_order:evalorder)",
 }
