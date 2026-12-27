@@ -18,7 +18,9 @@ occurrence, matching discovery order even before duplicate validation. -/
 def GraphInput.sourceIndex (input : GraphInput) : Std.HashMap String SourceEntry := Id.run do
   let mut entries : Std.HashMap String SourceEntry := {}
   let mut base := GraphUnitId.ofNat 0
-  for (file, original, _) in input.files do
+  for lowered in input.files do
+    let file := lowered.source
+    let original := lowered.original
     unless entries.contains file.name do
       entries := entries.insert file.name ⟨file, original, base⟩
     base := base.advance file.nodes.size

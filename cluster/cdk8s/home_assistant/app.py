@@ -117,14 +117,14 @@ _COMPONENTS = (
     ),
 )
 
-# The long-lived tokens the provisioner keeps valid. It writes only in this namespace; a workload
-# holding one copies it with ESO.
+# Token Secrets live in this namespace. Consumers copy them with ESO.
 HA_MCP_TOKEN = tokens.TokenConfig(
     client_name="ha-mcp-cluster",
     secret_name="ha-mcp-home-assistant-token",
     secret_namespace=NAMESPACE,
     description="Long-lived token of Home Assistant's local owner, which ha-mcp copies",
 )
+# Keep the existing ESO source until the new reader has been verified.
 AGENTPLANE_READER_TOKEN = tokens.TokenConfig(
     client_name="agentplane-egress",
     read_only_user="agentplane-reader",
@@ -135,7 +135,13 @@ AGENTPLANE_READER_TOKEN = tokens.TokenConfig(
         "proxy presents"
     ),
 )
-TOKENS = (HA_MCP_TOKEN, AGENTPLANE_READER_TOKEN)
+MANAGED_READER_TOKEN = tokens.TokenConfig(
+    client_name="agentplane-egress-reader",
+    read_only_user="agentplane-reader",
+    secret_name="agentplane-reader-home-assistant-token",
+    secret_namespace=NAMESPACE,
+    description="Read-only Home Assistant token for Agentplane egress, managed by Crossplane",
+)
 
 BREAK_GLASS_PASSWORD = SecretRef(namespace=NAMESPACE, name="home-assistant-break-glass").key("password")
 # The home zone's `latitude` and `longitude`, encrypted in home-location.sops.yaml so that this public
@@ -394,13 +400,13 @@ def _token_provisioner(scope: Construct) -> None:
             k8s.PolicyRule(
                 api_groups=[""],
                 resources=["secrets"],
-                resource_names=[token.secret_name for token in TOKENS],
+                resource_names=[HA_MCP_TOKEN.secret_name],
                 verbs=["get", "update", "patch"],
             ),
             k8s.PolicyRule(api_groups=[""], resources=["secrets"], verbs=["create"]),
         ],
     )
-    content: dict[str, object] = {"endpoint": ENDPOINT, "owner_username": OWNER_USERNAME, "tokens": TOKENS}
+    content: dict[str, object] = {"endpoint": ENDPOINT, "owner_username": OWNER_USERNAME, "tokens": (HA_MCP_TOKEN,)}
     settings = _settings_config_map(scope, _TOKEN_PROVISIONER, validate_settings_fragment(tokens.Settings, content))
     k8s.KubeRoleBinding(
         scope,

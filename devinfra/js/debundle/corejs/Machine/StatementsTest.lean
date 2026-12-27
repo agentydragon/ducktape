@@ -71,9 +71,34 @@ private def checkReturn : IO Unit := do
   let .ok (.ret (.num 2)) _ := Machine.execStmt 10 env stmt s
     | throw (IO.userError "the pending return overrode the finalizer")
 
+private def checkOpaqueClosureCount : IO Unit := do
+  let initial := { initialState World.probe 1 [] with region := 1 }
+  let .ok first s := newCell ⟨some .undef, true⟩ initial |
+    throw (IO.userError "could not allocate first opaque declaration")
+  let .ok second s := newCell ⟨some .undef, true⟩ s |
+    throw (IO.userError "could not allocate second opaque declaration")
+  let env : Env := ⟨[("first", first), ("second", second)], .undef, none⟩
+  let mismatch := Stmt.opaque 0 [("first", .let_), ("second", .let_)] [] []
+    (.closures [{ name := "first", length := 0, constructibility := true }])
+  let .unknown (.model _) after := Machine.execStmt 64 env mismatch s |
+    throw (IO.userError "opaque closure/declaration count mismatch was accepted")
+  unless readCell first after matches .ok .undef _ && readCell second after matches .ok .undef _ do
+    throw (IO.userError "opaque count validation wrote a declaration before rejecting the mismatch")
+
+private def checkAccessorStaticIdentity : IO Unit := do
+  let instanceAccessor : Accessor := { key := "#value", isStatic := false, getter := none, setter := none }
+  let static : Accessor := { key := "#value", isStatic := true, getter := none, setter := none }
+  let accessors := Accessor.upsert (Accessor.upsert #[] instanceAccessor) static
+  unless accessors.size == 2 &&
+      (accessors.find? (fun accessor => accessor.key == "#value" && !accessor.isStatic)).isSome &&
+      (accessors.find? (fun accessor => accessor.key == "#value" && accessor.isStatic)).isSome do
+    throw (IO.userError "same private spelling merged static and instance accessors")
+
 public def main : IO Unit := do
   checkGetter
   checkReturn
+  checkOpaqueClosureCount
+  checkAccessorStaticIdentity
   expect "normal skips catch" (.tryCatch (.block [save (.num 2)]) none
     (.block [save (.num 9)])) 12
   expect "unbound catch keeps prior effects" (.tryCatch

@@ -18,7 +18,7 @@ open CoreJS CoreJS.LinkedBehavior
 handles are local to each run. Primitive values are compared as JS values. -/
 def deployedObservations (deployment : WindowDeployment) (ps : List HostPromise) (s : State ((HostPromise.premisesFor ps).startupWorld deployment.world)) :
     List (String × Lean.Json) :=
-  let state : ReplayWindowState := s.world.state
+  let state : ReplayWindowState := s.world.state.base.base.base
   [("output", Lean.toJson s.out),
     ("expandos", Lean.toJson (deployment.startup.expandos.map fun e =>
       Lean.Json.mkObj [("owner", .str e.owner), ("key", .str e.key),
@@ -127,7 +127,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
       | .normal units final completed =>
         pure ⟨admitted, units, final, completed⟩
   let originalSites ← collectionSites premises (unitsOf link.linked)
-  checkConsumed deployment.replay execution.final.world.state
+  checkConsumed deployment.replay execution.final.world.state.base.base.base
   match installed : LinkedInput.installTemplates state.checked.program state.templates with
   | .error why => throw why
   | .ok candidate =>

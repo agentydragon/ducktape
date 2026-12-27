@@ -264,12 +264,16 @@ test("matching endpoint observations cannot hide a temporary write through a glo
     alias.Function = function Function() { return () => false; };
     export const result = Function("return true")();
     alias.Function = compile;
+    if (result !== false || Function !== compile) throw 1;
   `);
   const observed = await entryGraph(file, { observe: observeNodeVm });
   assert.deepEqual(observed.observations.deployment, vmProfile);
   assert.equal(observed.api.result, false);
-  const { reference } = move(file, vmProfile, 1).verdict;
-  assert.match(reference.reason, /written to a property of host value globalThis/);
+  const { entry, verdict } = move(file, vmProfile, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeNodeVm });
+  assert.deepEqual(installed.observations.deployment, vmProfile);
+  assert.equal(installed.api.result, observed.api.result);
 });
 
 test("other builtins, program functions and extra arguments have no source observation", () => {
@@ -1259,7 +1263,7 @@ test("restoring an aliased intrinsic cannot authorize a temporary same-named rep
   const { api, observations } = await entryGraph(file, { observe: observeVmIntrinsics });
   const profile = observations.deployment;
   assert.notEqual(api.source, profile.definePropertySource.source);
-  assert.match(move(file, profile, 1).verdict.reference.reason, /written to a property of host value %Object%/);
+  assert.equal(move(file, profile, 1).verdict.reference.reason, objectHandle);
 });
 
 // Only a fresh context may supply this observation. Check the actual
@@ -1362,7 +1366,7 @@ test("a loader type observation neither reads the value nor overrides a local bi
   assert.equal(refused.reference?.cause, "engine_error", refused.reason);
 });
 
-test("temporary inherited bindings invalidate an isolated type observation before deletion", async () => {
+test("a temporary inherited binding stops startup before its deletion", async () => {
   for (const [install, expected] of [
     ["alias.exports = 7;", "number"],
     ['Object.defineProperty(alias, "exports", { configurable: true, get() { throw 37; } });', 37],
@@ -1380,8 +1384,11 @@ test("temporary inherited bindings invalidate an isolated type observation befor
     const { api, observations } = await entryGraph(file, { observe: observeLoader });
     assert.equal(api.result, expected);
     const { verdict } = move(file, observations.deployment, 1, loaderHost);
-    assert.equal(verdict.reference?.cause, "promise_violated", verdict.reason);
-    assert.equal(verdict.reference.reason, "global_property_undefined:exports");
+    assert.equal(verdict.reference?.cause, "model", verdict.reason);
+    assert.equal(
+      verdict.reference.reason,
+      "unsupported inherited global lookup after Object.prototype write: global_property_undefined:exports"
+    );
   }
 });
 
@@ -1418,8 +1425,11 @@ test("only a global stated absent is guarded", async () => {
   const { entry } = move(file, observations.deployment, 0);
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const { verdict } = move(file, observations.deployment, 1, absentLoader(["require"]));
-  assert.equal(verdict.reference?.cause, "promise_violated", verdict.reason);
-  assert.equal(verdict.reference.reason, "global_property_undefined:require");
+  assert.equal(verdict.reference?.cause, "model", verdict.reason);
+  assert.equal(
+    verdict.reference.reason,
+    "unsupported inherited global lookup after Object.prototype write: global_property_undefined:require"
+  );
 });
 
 const createProbe = input(`
@@ -1555,13 +1565,15 @@ test("matching endpoint source strings cannot validate a changed create identity
     const current = owner.create;
     owner.create = saved;
     export const changed = current !== saved;
+    if (!changed || owner.create !== saved) throw 1;
   `);
   const { api, observations } = await entryGraph(file, { observe: observeCreate });
   assert.equal(api.changed, true);
-  assert.match(
-    move(file, observations.deployment, 1).verdict.reference.reason,
-    /written to a property of host value %Object%/
-  );
+  const { entry, verdict } = move(file, observations.deployment, 0);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const installed = await entryGraph(entry, { observe: observeCreate });
+  assert.deepEqual(installed.observations.deployment, observations.deployment);
+  assert.equal(installed.api.changed, api.changed);
 });
 
 function constructorProbe(name) {

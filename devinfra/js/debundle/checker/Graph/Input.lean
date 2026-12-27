@@ -13,11 +13,17 @@ namespace Debundle.Checker
 
 open CoreJS CoreJS.LinkedBehavior
 
+/-- One source file together with the lowerer's decoded module and template sites. -/
+structure LoweredFile where
+  source : GraphModule
+  original : CoreJS.Module
+  templateSites : List LinkedInput.TemplateSite
+
 /-- Graph modules in reading order, each decoded at its offset in the
 graph-wide identity space. Decoding a module as soon as it is read lets an
 unsupported unit refuse before the rest of the graph is parsed. -/
 structure GraphInput where
-  files : Array (GraphModule × CoreJS.Module × List LinkedInput.TemplateSite) := #[]
+  files : Array LoweredFile := #[]
   /-- Next graph-wide identity available when another file is decoded. -/
   nextUnit : GraphUnitId := GraphUnitId.ofNat 0
   /-- Names of the files that use stand-ins. -/
@@ -39,34 +45,34 @@ structure GraphInput where
 
 /-- Lower `file` with units numbered from `base`. Only the settings of `input` matter, not its files. -/
 def GraphInput.decode (input : GraphInput) (base : GraphUnitId) (file : GraphModule) :
-    Except String (Module × List LinkedInput.TemplateSite) :=
-  (LinkedInput.decodeOperationsModule file.name file.nodes base.toNat
+    Except String LoweredFile := do
+  let (original, templateSites) ← (LinkedInput.decodeOperationsModule file.name file.nodes base.toNat
     input.sharedMeta input.staticResolve input.profile).mapError fun why => s!"{file.name}: {why}"
+  return { source := file, original, templateSites }
 
-def GraphInput.add (input : GraphInput) (file : GraphModule) (decoded : Module × List LinkedInput.TemplateSite) :
-    GraphInput :=
+def GraphInput.add (input : GraphInput) (lowered : LoweredFile) : GraphInput :=
   { input with
-    files := input.files.push (file, decoded),
-    nextUnit := input.nextUnit.advance file.nodes.size }
+    files := input.files.push lowered,
+    nextUnit := input.nextUnit.advance lowered.source.nodes.size }
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput :=
-  return input.add file (← input.decode input.nextUnit file)
+  return input.add (← input.decode input.nextUnit file)
 
 /-- Push each file in turn. Their numbers follow from their sizes, so they are lowered side by side. -/
 def GraphInput.pushAll (input : GraphInput) (files : Array GraphModule) : Except String GraphInput := do
   let settings := { input with files := #[] }
   let (lowering, _) := files.foldl (init := (#[], input.nextUnit)) fun (tasks, base) file =>
-    (tasks.push (file, Task.spawn fun _ => settings.decode base file), base.advance file.nodes.size)
-  lowering.foldlM (init := input) fun input (file, decoded) => return input.add file (← decoded.get)
+    (tasks.push (Task.spawn fun _ => settings.decode base file), base.advance file.nodes.size)
+  lowering.foldlM (init := input) fun input decoded => return input.add (← decoded.get)
 
 /-- Once every importer is known, add one world operation for the host
 module. Its graph rows have no JavaScript, imports or template sites. -/
 def GraphInput.pushHostModule (input : GraphInput) (name : String) : Except String GraphInput := do
-  let requested := input.files.toList.flatMap fun (_, original, _) =>
-    (original.imports.filter (·.source == name)).flatMap (·.names.map (·.imported))
+  let requested := input.files.toList.flatMap fun lowered =>
+    (lowered.original.imports.filter (·.source == name)).flatMap (·.names.map (·.imported))
   let original ← HostModule.build name input.nextUnit.toNat requested
-  let file ← GraphModule.fromAST name (HostModule.descriptor name original.exports) (some [])
-  return input.add file (original, [])
+  let source ← GraphModule.fromAST name (HostModule.descriptor name original.exports) (some [])
+  return input.add { source, original, templateSites := [] }
 
 /-- An untouched module has either a single opaque placeholder or the actual source
 nodes when its imported field helper and captured member lower selectively. -/
@@ -94,7 +100,7 @@ def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : ESTre
     (⟨name, { body := #[], sourceType := .module, sourceText := source }, source, #[default], none, none⟩, original)
   let next : GraphInput :=
     { input with
-      files := input.files.push (file, original, []),
+      files := input.files.push { source := file, original, templateSites := [] },
       nextUnit := input.nextUnit.advance file.nodes.size,
       standIns := input.standIns ++ [name], standInUses := uses }
   return (next, deps.toList)).mapError

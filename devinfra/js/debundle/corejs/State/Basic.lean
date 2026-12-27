@@ -361,9 +361,12 @@ def initializeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
 (`defineOwn`, property deletion, `[[SetPrototypeOf]]`) goes through here; `modifyObj` alone only
 initializes objects the same operation allocated. -/
 def writeObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
-  match (W.sealedBy a).orElse (fun _ => s.rootWriteViolation a f) with
+  match W.sealedBy a with
   | some promise => violate promise s
-  | none => modifyObj a (Obj.withWrite f) s
+  | none =>
+    match s.rootWriteViolation a f with
+    | some key => unknown s!"unsupported inherited global lookup after Object.prototype write: {key}" s
+    | none => modifyObj a (Obj.withWrite f) s
 
 theorem writeObj_ok {a : Addr} {f : Obj → Obj} {s t : State W} {x : Unit}
     (h : (writeObj a f : M W Unit) s = .ok x t) : W.sealedBy a = none ∧ modifyObj a (Obj.withWrite f) s = .ok x t := by
@@ -371,7 +374,7 @@ theorem writeObj_ok {a : Addr} {f : Obj → Obj} {s t : State W} {x : Unit}
   | some p => simp [writeObj, hs, violate] at h
   | none =>
     cases allowed : s.rootWriteViolation a f with
-    | some p => simp [writeObj, hs, allowed, violate] at h
+    | some p => simp [writeObj, hs, allowed, unknown] at h
     | none => exact ⟨rfl, by simpa [writeObj, hs, allowed] using h⟩
 
 theorem writeObj_of_region {a : Addr} (h : a.region ≠ 0) (f : Obj → Obj) :

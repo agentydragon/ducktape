@@ -136,7 +136,7 @@ private def refusedAfterImports : IO Unit := do
   let input ← IO.ofExcept (input.push (← IO.ofExcept (GraphModule.fromAST "dep.mjs" dep.program)))
   let initial ← IO.ofExcept (LinkedGraph.init [] entry input)
   let steps ← IO.ofExcept (Resolved.propose input [chunk] [])
-  let proposal := ⟨{ moves := [], imports := ("dep.mjs", []) : ChunkPlan } :: steps.chunks⟩
+  let proposal := ⟨{ moves := [], imports := { module := "dep.mjs", requests := [] } : ChunkPlan } :: steps.chunks⟩
   let .error why := execute initial [] proposal | throw (IO.userError "moved a dynamic import onto its own target")
   unless why.implicated == some [1] && why.reason.contains "requested by import()" do
     throw (IO.userError why.reason)
@@ -248,7 +248,8 @@ private def nested : IO Unit := do
     let targets := [(group ordinal).target, (takeOne ordinal).target]
     let order := if ordinal == 0 then targets.reverse else targets
     IO.ofExcept ((LinkedGraph.applyLayout initial
-      { moves := [group ordinal, takeOne ordinal], imports := [(entry, order)] } []).mapError (·.reason))
+      { moves := [group ordinal, takeOne ordinal],
+        imports := [{ module := entry, requests := order }] } []).mapError (·.reason))
   let left ← split 0
   let right ← split 1
   let verify := PlacementIntent.check initial.before input.widths [group 0, takeOne 0]

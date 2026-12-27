@@ -48,11 +48,41 @@ function kind(k) {
 
 const list = (items, indent) => (items.length === 0 ? "[]" : `[\n${items.map((i) => `${indent}  ${i}`).join(",\n")}]`);
 
+/** Reject broken links before emitting Lean that would panic during heap materialization. */
+function validateReferences(realm) {
+  const ids = new Set(realm.objects.map((object) => object.id));
+  function check(owner, id) {
+    if (!ids.has(id)) {
+      throw new Error(
+        `generated intrinsic reference ${JSON.stringify(id)} from ${JSON.stringify(owner)} has no table row`
+      );
+    }
+  }
+
+  function checkProperties(owner, properties) {
+    for (const property of properties) {
+      if (property.type === "data") {
+        if (property.value.intrinsic !== undefined) check(owner, property.value.intrinsic);
+      } else {
+        if (property.get) check(owner, property.get.intrinsic);
+        if (property.set) check(owner, property.set.intrinsic);
+      }
+    }
+  }
+
+  for (const object of realm.objects) {
+    if (object.proto !== null) check(object.id, object.proto);
+    checkProperties(object.id, object.properties);
+  }
+  checkProperties("global object", realm.global.properties);
+}
+
 /** Keep in sync with `@ecma262_spec`. */
 const SOURCE = "the ECMAScript 2025 `spec.html` (tc39/ecma262 commit 84b38ad, tag es2025, `@ecma262_spec`)";
 
 /** The rows of `CoreJS.SpecRealm` (SpecRealm/Basic.lean holds the types): data only, no definitions with logic. */
 export function leanModule(realm) {
+  validateReferences(realm);
   const objects = realm.objects.map(
     (o) =>
       `{ id := ${str(o.id)}, proto := ${o.proto === null ? "none" : `some ${str(o.proto)}`}, ` +
@@ -81,6 +111,7 @@ end
 // Dispatch constants share the table's order. The spelling is a Lean identifier,
 // so a reference to an absent row is a compile error.
 function catalog(realm) {
+  validateReferences(realm);
   const ids = realm.objects.map((o) => o.id);
   const constants = ids.map((id, index) => {
     if (/[«»]/u.test(id)) throw new Error(`not a Lean identifier: ${id}`);

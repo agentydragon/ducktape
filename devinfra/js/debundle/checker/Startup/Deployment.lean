@@ -143,7 +143,7 @@ private def parseDom (window : WindowEnvironment) (json : Json) : Except String 
   let interfaces ← optionalField "dom" json "windowInterfaces" fun value => do
     (← value.getArr?).toList.mapM Json.getStr?
   let interfaces := interfaces.getD []
-  let features := window.specialize World.probe
+  let features := window.startupWorld World.probe
   for name in interfaces do
     if let some (false, _) := features.hostIn (.embedder "window") name features.init then
       throw s!"dom.windowInterfaces: {name} conflicts with features.windowPresence or a feature probe"
@@ -264,7 +264,7 @@ private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json
       return (("window", key), Primitive.str (← value.getStr?))
   -- A negative 'in' rules out inherited values too. An undefined read
   -- alone is consistent with either presence or absence.
-  let features := window.specialize World.probe
+  let features := window.startupWorld World.probe
   for ((owner, key), _) in windowStrings.getD [] do
     if let some (false, _) := features.hostIn (.embedder owner) key features.init then
       throw s!"startup.windowStrings: {key} is absent from Window"
@@ -288,15 +288,16 @@ private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json
 /-- The Window profile supplies the standard modeled startup identities. Values
 for optional observations come from the deployment. -/
 @[expose] def WindowDeployment.world (deployment : WindowDeployment) : World :=
-  deployment.window.specialize (HostPremises.windowStartup.specialize (Startup.worldWith deployment.startup deployment.replay.services))
+  deployment.window.startupWorld (HostPremises.windowStartup.startupWorld (Startup.worldWith deployment.startup deployment.replay.services))
 
 /-- Compare the promised observations with the Window before applying them.
 An incompatible initial answer refutes a promise. Agreement or missing evidence
-does not establish stability: the promise remains an explicit assumption. -/
+leaves the entry observation as an explicit assumption. -/
 def WindowDeployment.checkPromises (deployment : WindowDeployment) (facts : HostPremises) :
     Except String Unit := do
   let w := deployment.world
-  -- A promise is a stable read; an expando changes when written.
+  -- An expando already has its own storage. Do not overlay it with a
+  -- second data slot initialized by the same observation.
   let expando := fun owner key => deployment.startup.expandos.any fun e => e.owner == owner && e.key == key
   for (ref, _) in facts.refs do
     match ref with

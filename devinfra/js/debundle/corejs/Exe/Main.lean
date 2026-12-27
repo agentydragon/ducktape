@@ -23,7 +23,7 @@ private def runAst (file : String) (runtime : Option CoreJS.World) : IO UInt32 :
           | .error _ => pure "main"
         let profile := if runtime.isSome then CoreJS.HostProfile.standaloneECMAScript else .openWorldReferences
         CoreJS.LinkedInput.program (← ESTree.Decode.program j) providers
-          (Std.HashSet.ofList (scripts.map Prod.fst)) entry profile)
+          (Std.HashSet.ofList (scripts.map fun (key, _) => (key.code, key.part))) entry profile)
   pure 0
 
 def main (args : List String) : IO UInt32 := do

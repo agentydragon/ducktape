@@ -146,7 +146,7 @@ theorem wi_functions (w : World) (env : Env) (fs : List Func) :
 closures before the first body statement. None of these steps consults
 the host or uses the initial display. -/
 theorem wi_enterFactory (w : World) (name : DisplayName) (self : Bool) (params : List Name)
-    (body : List Stmt) (site : Option (Nat × Nat)) (closed : Env) (args : List Val) :
+    (body : List Stmt) (site : Option SourceSite) (closed : Env) (args : List Val) :
     let f := Func.mk name .normal self params body site
     WorldIndependent w display (enterFunction f closed .undef args) (enterFunction f closed .undef args) := by
   dsimp only
@@ -201,9 +201,9 @@ theorem wi_initClosures (w : World) (code : Nat) (cells : List (Option Addr)) (e
       (initClosures code cells env decls fns part)
   | [], [], _ => wi_pure _ _
   | [], _ :: _, _ | _ :: _, [], _ => fun _ => rfl
-  | (x, kind) :: ds, (name, length, ctor) :: fs, part => by
+  | (x, kind) :: ds, closure :: fs, part => by
     unfold initClosures
-    apply (wi_makeOpaque w code part cells (.fixed name) length ctor functionProto).bind
+    apply (wi_makeOpaque w code part cells (.fixed closure.name) closure.length closure.constructibility functionProto).bind
     intro v
     cases kind <;> first
       | exact (wi_writeVar w env x v).bind fun _ => wi_initClosures w code cells env ds fs (part+1)

@@ -106,9 +106,9 @@ def main : IO Unit := do
 
   match Machine.runProgram (PageStartup.page "https://example.test" {}) [] 1000 program with
   | .ok _ state =>
-    unless state.world.state.events.calls.size == 1 do
+    unless state.world.state.base.base.events.calls.size == 1 do
       throw (IO.userError "bound listener was not retained")
-    unless state.world.state.events.arguments[0]?.map (·.listenerKind) == some "function" do
+    unless state.world.state.base.base.events.arguments[0]?.map (·.listenerKind) == some "function" do
       throw (IO.userError "bound listener was not classified as a function")
   | .throw _ _ => throw (IO.userError "bound listener test threw")
   | .unknown reason _ => throw (IO.userError s!"bound listener test was not modeled: {reason}")

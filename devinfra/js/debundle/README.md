@@ -47,10 +47,10 @@ bb run //devinfra/js/debundle -- --equivalence-only \
 ```
 
 For real bundles, use [`--equivalence-only`](cli/README.md#equivalence-without-a-startup-witness). It
-checks that every modeled outcome of the split equals that of the original, throws and stops
-included. Run the emitted entry in its real host as well: two equivalent programs can both fail to
-start. Without the flag the CLI also requires a [certified startup](cli/STARTUP.md). A
-`--placement-only` preview is not a verified split.
+checks that every modeled outcome of the split equals that of the input, throws and stops
+included. Both sides use the [output binding names](cli/README.md#renaming-bindings). Run the emitted
+entry in its real host as well: two equivalent programs can both fail to start. Without the flag the CLI
+also requires a [certified startup](cli/STARTUP.md). A `--placement-only` preview is not a verified split.
 
 If a move is refused, leave that code in its original file and reduce the refusal to a
 [minimal example](docs/bug_reproductions.md). Before you change modes, write down the behavior you

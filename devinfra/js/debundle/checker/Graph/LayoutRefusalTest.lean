@@ -15,7 +15,7 @@ public def main : IO Unit := do
   for exportHidden in [true, false] do
     let state ← IO.ofExcept (fixture exportHidden)
     for reversed in [false, true] do
-      let requests := [(library, if reversed then [right, left] else [left, right])]
+      let requests := [{ module := library, requests := if reversed then [right, left] else [left, right] }]
       match exportHidden, reversed,
           LinkedGraph.applyLayout state { moves, imports := requests } [] with
       | true, false, .ok _ => pure ()

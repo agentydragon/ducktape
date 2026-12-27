@@ -179,7 +179,7 @@ private def checkDescriptorComparisons : IO Unit := do
   | _ => throw (IO.userError "a forbidden writable attribute inspected the old value")
 
 private def checkFunctionMetadata : IO Unit := do
-  let realm := (HostPromise.premisesFor [.ecmascript]).specialize World.probe
+  let realm := (HostPromise.premisesFor [.ecmascript]).startupWorld World.probe
   let objectMethod := Expr.get (.prim (.globalRef "Object") []) (.str "toString")
   let functionPrototype := Expr.get (.prim (.globalRef "Function") []) (.str "prototype")
   let compare : M realm Bool := do
@@ -211,7 +211,7 @@ private def checkAmbientUndefinedType : IO Unit := do
     let loader ← IO.ofExcept (({} : HostPromises).add supplied)
     refuses (loader.add promise) "same typeof observation" s!"a loader exposes callable {binding}"
     for (premise, expected) in [(promise, "undefined"), (supplied, "function")] do
-      let world := (HostPromise.premisesFor [premise]).specialize World.probe
+      let world := (HostPromise.premisesFor [premise]).startupWorld World.probe
       let state := initialState world 0 []
       match runExpr world 100 (.prim (.globalTypeof binding) []) state with
       | .ok (.str value) _ => require (value == (expected : JSString)) "the host typeof result changed"
@@ -221,7 +221,69 @@ private def checkAmbientUndefinedType : IO Unit := do
         require (name == binding) "the unanswered host reference changed"
       | _ => throw (IO.userError "the typeof premise established a bare binding read")
 
+/-- A permissive base must not accept an invisible write behind a promised
+slot, even when the only read names another handle or is typeof. -/
+private def checkRealmSlots : IO Unit := do
+  let base := { World.probe with
+    hostObject := fun
+      | .embedder "alias" => some { identity := IntrinsicName.math }
+      | _ => none
+    hostSet := fun _ _ _ s => some (.ret .undef, s) }
+  let facts : HostPremises := {
+    refs := [(.property (.embedder "alias") "min", .identity (.intrinsic .«%Math.min%»))]
+    typeofBindings := [("absent", .undefined), ("typeofOnly", .function)] }
+  let world := facts.startupWorld base
+  for name in ["absent", "typeofOnly"] do
+    require (world.hostSet (.embedder "globalThis") name (.prim (.num 1)) world.init).isNone
+      s!"a delegated {name} write could preserve a stale typeof"
+  let some (.ret .undef, written) := world.hostSet IntrinsicName.math "min" (.handle 1 true) world.init
+    | throw (IO.userError "a writable method cannot be replaced")
+  for owner in [IntrinsicName.math, HostIdentity.embedder "alias"] do
+    let some (.inr (.handle 1), _) := world.observeRef (.property owner "min") written
+      | throw (IO.userError "an alias retained the original method")
+    let .ok (true, _) := world.respond (.has owner "min") written
+      | throw (IO.userError "an alias lost the written member")
+
+/-- A reentrant write is committed even if the callback and its caller
+both throw. The fresh read uses the state carried by the abrupt result. -/
+private def checkThrowingWrite : IO Unit := do
+  let base := { World.probe with
+    talk := fun
+      | .host (.embedder "invoke") _ [.handle k] false, s => (.call (.handle k) (.prim .undef) [], s)
+      | .threw v, s => (.throw v, s)
+      | _, s => (.unknown "unexpected interaction", s) }
+  let w := HostPremises.ecmascript.startupWorld base
+  let array := Expr.prim (.globalRef "Array") []
+  let callback := Expr.func (.mk (.fixed "callback") .normal false [] [
+    .expr (.assign (.member (.host (.embedder "globalThis")) (.str "Array")) (.num 12345)),
+    .throw (.str "after write")])
+  let .throw (.str "after write") s := Machine.runProgram w [] 100 (.single [
+      .expr (.call (.host (.embedder "invoke")) [callback])])
+    | throw (IO.userError "the callback did not complete abruptly")
+  let .ok (.num n) _ := runExpr w 32 array s
+    | throw (IO.userError "the callback write was lost")
+  require (n == 12345) "a host reply restored the initial constructor"
+
+private def checkRestore : IO Unit := do
+  let w := HostPremises.ecmascript.startupWorld World.probe
+  let key := Val.str "defineProperty"
+  let constructor := Val.host IntrinsicName.object
+  let run : M w (List Val) := do
+    let call := Machine.call (W := w) 32
+    let saved ← getProp call constructor key
+    setProp call constructor key (.num 12345)
+    let replaced ← getProp call constructor key
+    setProp call constructor key saved
+    return [saved, replaced, ← getProp call constructor key]
+  let .ok values _ := run (initialState w 0 [])
+    | throw (IO.userError "restoring the saved method stopped")
+  let original := Val.host Object.definePropertyHandle
+  require (values == [original, .num 12345, original]) "restoring a method changed its identity"
+
 def main : IO Unit := do
+  checkRestore
+  checkThrowingWrite
+  checkRealmSlots
   for id in [Object.hasOwnHandle, Array.isArrayHandle] do
     unless toBoolean (.host id) matches .ok true do
       throw (IO.userError s!"expected truthy intrinsic {id}")
@@ -250,7 +312,7 @@ def main : IO Unit := do
       (intrinsicType? (HostIdentity.intrinsic .«%Math.abs%»)).map TypeofTag.text == some "function")
     "registered native identities supply their ECMAScript typeof"
   let symbol := HostRef.property (.intrinsic .«%Symbol%») "for"
-  let realm := language.specialize World.probe
+  let realm := language.startupWorld World.probe
   let state := initialState realm 0 []
   let guardExpr := Expr.logical .and
     (.binary .strictEq (.prim (.globalTypeof "Symbol") []) (.str "function"))
@@ -260,7 +322,7 @@ def main : IO Unit := do
   | _ => throw (IO.userError "unreplaced Symbol did not settle its typeof guard")
   for constructor in [CoreJS.Promise.identity, CoreJS.Error.identity] do
     let reads : HostPremises := { refs := [(.binding "saved", .identity constructor)] }
-    let savedWorld := reads.specialize World.probe
+    let savedWorld := reads.startupWorld World.probe
     match runExpr savedWorld 100 (.prim (.globalTypeof "saved") [])
         (initialState savedWorld 0 []) with
     | .ok (.str t) _ => require (t == "function") s!"wrong typeof for {constructor}"
@@ -271,14 +333,14 @@ def main : IO Unit := do
   | .ok true, .ok false => pure ()
   | _, _ => throw (IO.userError "native Promise and Error identities were not comparable")
   let replaced : HostPremises := { refs := [(.binding "Symbol", .identity (.intrinsic .«%Symbol%»)), (symbol, .number 0)] }
-  let replacedWorld := replaced.specialize World.probe
+  let replacedWorld := replaced.startupWorld World.probe
   match runExpr replacedWorld 100 (.unary .typeof StableIntrinsic.unreplacedSymbol.readExpr)
       (initialState replacedWorld 0 []) with
   | .ok (.str t) _ => require (t == "number") "typeof ignored the replacement value"
   | _ => throw (IO.userError "typeof did not inspect the actual property value")
   -- Override the ambient binding while retaining the standard receiver's property reads.
   let bindings : HostPremises := { refs := [(.binding "saved", .identity (.intrinsic .«%Math%»)), (.binding "Math", .identity (.embedder "other"))] }
-  let aliasWorld := bindings.specialize realm
+  let aliasWorld := bindings.startupWorld realm
   let member := fun name => Expr.get (.prim (.globalRef name) []) (.str "min")
   let read := fun name fuel => runExpr aliasWorld fuel (member name) (initialState aliasWorld 0 [])
   -- The property lookup can stop at tick seven. A successful read

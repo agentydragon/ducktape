@@ -75,8 +75,13 @@ structure Conversation extends Script where
 
 /-- The scripted part of opaque code: `(code, part)` and its requests, in which `WVal.handle k` stands for register
 `k`. -/
+structure ScriptKey where
+  code : Nat
+  part : Nat
+  deriving DecidableEq, Repr
+
 abbrev Scripts :=
-  List ((Nat × Nat) × Script)
+  List (ScriptKey × Script)
 
 /-- All data decoded from one replay input line. -/
 structure ReplayInput where
@@ -151,7 +156,7 @@ def Replay.next (st : Replay) : Request × Replay :=
 def Replay.told (told : Told) (st : Replay) : Request × Replay :=
   match told, st.talks with
   | .run code part callee this args _, talks =>
-    match st.scripts.lookup (code, part) with
+    match st.scripts.lookup { code, part } with
     | none => (.unknown s!"world: no script for part {part} of opaque code {code}", st)
     | some script =>
       Replay.next
@@ -391,7 +396,7 @@ def scripts (j : Json) : Except String Scripts :=
   match j.getObjVal? "scripts" with
   | .ok all => do
     (← all.getArr?).toList.mapM fun s => do
-        pure ((← s.getObjValAs? Nat "code", ← s.getObjValAs? Nat "part"), ← script s)
+        pure ({ code := ← s.getObjValAs? Nat "code", part := ← s.getObjValAs? Nat "part" }, ← script s)
   | .error _ => pure []
 
 /-- `"hostScripts": [{"fn", "steps": [request, …]}, …]`: what the world does for each call of a host value that the
@@ -549,11 +554,11 @@ def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except S
     | some W =>
       if input.calls.isEmpty && input.scripts.isEmpty && input.refs.isEmpty && input.hostScripts.isEmpty &&
           input.hostTypes.isEmpty && input.hostInObjects.isEmpty && input.hostIn.isEmpty then
-        runAndReport fuel input.program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
+        runAndReport fuel input.program (HostPremises.ecmascript.startupWorld W) (fun _ => { left := [] })
       else malformed "a standalone runtime cannot use a recording"
     | none =>
       let recorded := NodeGlobals.extend <| replay input.calls input.scripts input.refs input.hostScripts input.hostTypes
         input.hostInObjects input.hostIn
-      runAndReport fuel input.program recorded fun (state : Replay × NodeGlobals.Talks) => state.1
+      runAndReport fuel input.program recorded fun (state : HostPremises.Realm (Replay × NodeGlobals.Talks)) => state.base.1
 
 end CoreJS

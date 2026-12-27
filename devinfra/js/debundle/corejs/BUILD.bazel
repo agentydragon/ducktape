@@ -787,11 +787,11 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.World.initialRead_iff_respond",
         "CoreJS.HostPromise.admits_global_replacement",
+        "CoreJS.HostPromise.admits_effectful_replacement",
         "CoreJS.HostPromise.observedBinding_after_write",
         "CoreJS.HostPromise.intrinsic_after_write",
         "CoreJS.HostPremises.satisfied_startupWorld",
-        "CoreJS.HostPremises.reject_alias_write",
-        "CoreJS.HostPremises.unguarded_write",
+        "CoreJS.HostPremises.observe_alias_write",
     ],
     deps = [":host_contract_admission"],
 )
@@ -2180,7 +2180,10 @@ lean_library(
     srcs = ["HostContract/Premises.lean"],
     import_prefix = "CoreJS",
     module_system = True,
-    deps = [":state_world"],
+    deps = [
+        ":runtime_ecmascript_spec_realm_table",
+        ":state_world",
+    ],
 )
 
 lean_library(
@@ -2230,6 +2233,7 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     deps = [
+        ":host_contract_premises",
         ":host_contract_profile",
         ":lowering_estree_name",
         ":lowering_locals",

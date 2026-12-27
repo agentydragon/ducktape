@@ -7,7 +7,7 @@ public section
 
 open CoreJS
 
-private def world := HostPremises.ecmascript.specialize World.probe
+private def world := HostPremises.ecmascript.startupWorld World.probe
 private def errorInspectionWorld : World :=
   { world with
     errorRealm := some .chromium,

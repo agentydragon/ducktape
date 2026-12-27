@@ -1,8 +1,9 @@
 # Debundle CLI
 
 `debundle` moves top-level statements of a JavaScript bundle into modules that you name, and checks that the split
-runs like the original. [SPEC](SPEC.md#acceptance) holds the contract, [ALGORITHM](ALGORITHM.md) says which moves pass
-and how to read a refusal, and the [glossary](../docs/glossary.md) defines the terms.
+runs like the input with the [output binding names](#renaming-bindings). [SPEC](SPEC.md#acceptance) holds the contract,
+[ALGORITHM](ALGORITHM.md) says which moves pass and how to read a refusal, and the
+[glossary](../docs/glossary.md) defines the terms.
 
 ## Try a YAML split
 
@@ -64,18 +65,19 @@ see [certified startup](STARTUP.md).
 ### Equivalence without a startup witness
 
 An accepted `--equivalence-only` verdict means that there is [no observable difference](SPEC.md#acceptance) between the
-original and the output in any CoreJS world that keeps the assumptions in the [`host` section](#host-section). That
-includes throws and stops. Two programs that are equal can both fail to start, so run the emitted entry too.
+input and output **using the same binding names** in any CoreJS world that keeps the assumptions in the
+[`host` section](#host-section). With [renames](#renaming-bindings), both sides use the output spellings.
+That includes throws and stops. Two equivalent programs can both fail to start, so run the emitted entry too.
 
 This mode needs an output directory or a [trial](#trials). It refuses `--deployment` and every `--reference-*` flag except
 `--reference-budget-ms`.
 
 ### Uncaught exceptions
 
-The split throws the same value at the same point as the original, with the same memory, output and pending jobs. It
-also stops at the same statement when a run reaches code that the model does not define. Nothing after a stop is
-claimed. Two statements that can throw must therefore keep their order. Here `second` cannot move ahead of `first`,
-because a different `ReferenceError` would escape:
+Under the same binding names, the input and split throw the same value at the same point with the same memory,
+output and pending jobs. They also stop at the same statement when a run reaches code that the model does not
+define. Nothing after a stop is claimed. Two statements that can throw must therefore keep their order.
+Here `second` cannot move ahead of `first`, because a different `ReferenceError` would escape:
 
 ```js
 const first = first;
@@ -85,7 +87,7 @@ export const result = second;
 
 ### Placement preview
 
-`--placement-only` checks the layout in the same way and publishes it even if the run of the original stops. Untouched
+`--placement-only` checks the layout in the same way and publishes it even if the reference run stops. Untouched
 modules enter as [opaque stand-ins](#untouched-modules-as-opaque-stand-ins); `--lower-all` lowers them too, as the other
 modes always do. A preview is not a verified split.
 
@@ -285,6 +287,11 @@ A warning names the first statement it cannot follow if there are statements aft
 [patches to built-ins](../plans/checker_steps.md#patches-to-built-ins) and the
 [example](fixtures/writable_intrinsic/README.md).
 
+The reference run records replacements of standard writable data properties. For example, after
+`const saved = Array; Array = 12345;`, `saved` still calls the constructor, `Array` reads as `12345`, and
+`typeof Array` is `"number"`. A write through an alias changes what a fresh lookup sees, even when the caller
+then throws. See the [global and method replacement tests](tests/runtime/math_member_test.mjs).
+
 The intrinsic Math object's `PI` property is non-writable and non-configurable. The global `Math` binding itself
 is writable, so a fresh lookup can reach a different object.
 
@@ -382,7 +389,9 @@ change: the printer writes `export { count as b }`.
 
 A rename changes presentation, not the checked program. JavaScript shows a spelling in the `name` of a function or class,
 in its source text and in engine error messages. The output behaves like the input _written with the new names_
-([contract](SPEC.md#acceptance)).
+([contract](SPEC.md#acceptance)). For example, if `handler` becomes `printed`, the lookup
+`registry[handler.name]` uses the key `"printed"` in both compared programs. A registry with only the
+key `"handler"` can therefore work in the original file and fail in a certified split.
 
 One refused rename refuses the whole run. A rename is refused if
 
@@ -408,11 +417,16 @@ The verdict is one JSON object on stdout.
 
 - `mode` is `equivalence_only`, `certified_startup` or `placement_only`. `scope` is `files`, `layout` or `selectors`.
   A published verdict's `guarantee` is `all_outcomes`.
+- `presentation: "common_display"` means both sides use the same spellings. Read `comparisonBasis` alongside
+  the guarantee: `original_binding_spellings` means the names stayed the same, even if renaming was enabled.
+  `input_with_output_spellings` compares against the input with [renames](#renaming-bindings) applied
+  and adds a `renamed_bindings` warning to `warnings[]`.
+  The basis also appears on provisional layouts, in the `proof` finding and on later refusals such as failed startup.
 - `moves[]` reports the complete layout resolved from the YAML, including each owner's `units` and `members`, a map from
   unit to original and readable names. `renames[]` reports the ordered renames derived from
   those member names. `checks[]` reports the checks for the resolved layout, and `guarantees[]` reports per-unit startup
   coverage when the selected mode runs a startup witness.
-- `warnings[]` names statements after which promises no longer hold, and unused host lines.
+- `warnings[]` names statements after which the checker cannot reuse entry answers, and unused host lines.
 
 A refusal has:
 

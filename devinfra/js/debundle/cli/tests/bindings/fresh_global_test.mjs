@@ -100,7 +100,7 @@ test("an absent bare name differs from an own undefined property", () => {
   for (const value of ["{}", "false", "null", '"text"', "() => 1"]) {
     const read = `globalThis.__cache = ${value}; if (__cache !== globalThis.__cache) throw 1;`;
     runInNewContext(read);
-    check(read, fresh, /__cache/);
+    check(read, fresh);
   }
 });
 
@@ -108,7 +108,7 @@ test("a handed function preserves identity, call receiver and current typeof", (
   const body = `
     function read() { "use strict"; return this; }
     globalThis.__cache = read;
-    const detached = globalThis.__cache;
+    const detached = __cache;
     if (typeof __cache !== "function" || detached !== read) throw 1;
     if (globalThis.__cache() !== globalThis || detached() !== undefined) throw 2;
     globalThis.__cache = false;
@@ -225,13 +225,22 @@ test("a closed function sees the same live global slots only with explicit compi
   check(body, [...fresh, permission], /isolated reference/);
 });
 
-test("permission cannot authorize writes through a compiled alias or conflicting host observations", () => {
+test("a compiled global alias can replace a writable constructor but cannot invent host descriptors", () => {
   const selected = [permission, ...fresh, ...absent];
   const flags = selected;
   for (const key of ["Function", "navigator"]) {
     const body = `const root = Function("return this")(); root.${key} = () => 7; if (root.${key}() !== 7) throw 1;`;
     runInNewContext(body);
-    check(body, flags, /property of host value globalThis/, ecmascriptHost);
+    if (key === "Function") {
+      check(
+        body + 'if (Function !== root.Function || typeof Function !== "function") throw 2;',
+        flags,
+        null,
+        ecmascriptHost
+      );
+    } else {
+      check(body, flags, /property of host value globalThis/, ecmascriptHost);
+    }
   }
   for (const name of ["__cache", "navigator"]) {
     const observed = { builtins: ["ecmascript"], globals: { [name]: "absent" } };

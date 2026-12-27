@@ -34,6 +34,8 @@ const (
 	OutboxChannel = "central_sampler_outbox"
 	WorkChannel   = "central_sampler_work"
 	TurnChannel   = "central_sampler_turn"
+	// ActivityChannel is published by the triggers in 00081_activity_wakeups.sql.
+	ActivityChannel = "central_sampler_activity"
 )
 
 // Store owns the central sampler's durable conversation, Session and evidence records.

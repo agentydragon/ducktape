@@ -647,6 +647,13 @@ public def main : IO Unit := do
     unless got == expected do throw (IO.userError s!"{name}: {repr got} instead of {repr expected}")
   -- GetValue on a promised global and [[Get]] on the object it names.
   let global (x : String) := Expr.prim (.globalRef x) []
+  let savedArray := const "savedArray" (global "Array")
+  let replaceArray := Stmt.expr (.assign (.member (.host (.embedder "globalThis")) (.str "Array")) (.num 12345))
+  let freshArray := const "freshArray" (global "Array")
+  check "a saved constructor starts with the promised value" .swap [savedArray, label] (ps := promises)
+  check "a fresh read cannot move ahead of replacement" .opaque [savedArray, replaceArray, freshArray] (ps := promises)
+  check "replacement does not prevent independent local moves" .swap
+    [savedArray, replaceArray, const "independent" (.num 7), label] (ps := promises)
   let member (x k : String) := Expr.get (global x) (.str k)
   let native := member "Math" "min"
   for (name, look) in [("global", global "Math"), ("constant", member "Math" "PI"), ("method", native),

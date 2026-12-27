@@ -6,6 +6,32 @@ public import CoreJS.HostContract.Promise
 
 namespace CoreJS
 
+/-- A single admitted world can replace Array by a call,
+an opaque conversation that throws, or an effectful read. Each path leads
+to the same changed binding. Admission constrains only the first read. -/
+theorem HostPromise.admits_effectful_replacement (bits : UInt64) :
+    ∃ (w : World) (next : w.σ),
+      HostPromise.Worlds [.unreplacedBinding "Array" IntrinsicName.array] w ∧
+      w.respond (.read (.binding "Array")) w.init = .ok (.inl (.identity IntrinsicName.array), w.init) ∧
+      w.respond (.call (.embedder "patch") .undef []) w.init = .ok (.ret .undef, next) ∧
+      w.respond (.message (.host (.embedder "patch") (.prim .undef) [] false)) w.init =
+        .ok (.throw (.prim .undef), next) ∧
+      w.respond (.read (.property (.embedder "other") "getter")) w.init = .ok (.inl .undef, next) ∧
+      w.respond (.read (.binding "Array")) next = .ok (.inl (.number bits), next) := by
+  let w : World := {
+    σ := Bool
+    init := false
+    step := fun _ _ _ _ => (.ret .undef, true)
+    talk := fun _ _ => (.throw (.prim .undef), true)
+    hostRef := fun
+      | .binding "Array", s => some (if s then .number bits else .identity IntrinsicName.array, s)
+      | .property (.embedder "other") "getter", _ => some (.undef, true)
+      | _, _ => none }
+  refine ⟨w, true, ?_, rfl, rfl, rfl, rfl, rfl⟩
+  intro p mem
+  obtain rfl := List.mem_singleton.mp mem
+  rfl
+
 /-- A promised reference is a direct reply. A represented property in
 the fallback store cannot stand in for this observation. -/
 theorem World.initialRead_iff_respond {w : World} {ref : HostRef} {value : HostValue} :
@@ -24,70 +50,38 @@ theorem World.initialRead_iff_respond {w : World} {ref : HostRef} {value : HostV
       rcases result with ⟨v, next⟩
       simpa [World.RefReply, found, eq_comm] using direct
 
-/-- A concrete admitted execution can save the constructor, replace it via
-the global object, then read a different binding. No hypothesis about later
-states is needed for the initial observation. -/
-theorem HostPromise.admits_global_replacement (bits : UInt64) :
-    ∃ (w : World) (next : w.σ),
-      HostPromise.Worlds [.unreplacedBinding "Array" IntrinsicName.array] w ∧
+/-- The executable startup realm admits the original constructor at entry.
+After a write through the global object, both the binding and the property
+return the replacement and `typeof` reports its new type. -/
+theorem HostPromise.admits_global_replacement (n : Float) :
+    let p : HostPremises := { refs := [(.binding "Array", .identity IntrinsicName.array)] }
+    let w := p.startupWorld World.probe
+    HostPromise.Worlds [.unreplacedBinding "Array" IntrinsicName.array] w ∧
       w.respond (.read (.binding "Array")) w.init = .ok (.inl (.identity IntrinsicName.array), w.init) ∧
-      w.respond (.write (.embedder "globalThis") "Array" (.prim (.num (Float.ofBits bits)))) w.init =
+      ∃ next, w.respond (.write (.embedder "globalThis") "Array" (.prim (.num n))) w.init =
         .ok (.ret .undef, next) ∧
-      w.respond (.read (.binding "Array")) next = .ok (.inl (.number bits), next) := by
-  let w : World := {
-    σ := Bool
-    init := false
-    step := fun _ _ _ s => (.ret .undef, s)
-    talk := fun _ s => (.unknown "no calls", s)
-    hostSet := fun
-      | .embedder "globalThis", "Array", .prim (.num _), _ => some (.ret .undef, true)
-      | _, _, _, _ => none
-    hostRef := fun
-      | .binding "Array", s => some (if s then .number bits else .identity IntrinsicName.array, s)
-      | _, _ => none }
-  refine ⟨w, true, ?_, rfl, rfl, rfl⟩
+      w.respond (.read (.binding "Array")) next = .ok (.inl (.number n.toBits), next) ∧
+      w.respond (.read (.property (.embedder "globalThis") "Array")) next = .ok (.inl (.number n.toBits), next) ∧
+      w.globalTypeof "Array" next = some (.ret (.str "number"), next) := by
+  refine ⟨?_, rfl, _, rfl, rfl, rfl, rfl⟩
   intro p mem
   obtain rfl := List.mem_singleton.mp mem
   rfl
 
 namespace HostPremises
 
-/-- Distinct handles can denote the same object. Two missing
-classifications supply no identity evidence. -/
-def sameOwner (w : World) (a b : HostIdentity) : Bool :=
-  a == b || match w.hostObject a, w.hostObject b with
-    | some x, some y => x.identity == y.identity
-    | _, _ => false
-
-def guardsProperty (facts : HostPremises) (w : World) (owner : HostIdentity) (key : String) : Bool :=
-  facts.refs.any fun
-    | (.property target k, _) => k == key && sameOwner w owner target
-    | _ => false
-
-/-- Specializing a read would hide a replacement in the underlying world.
-Decline writes to that slot, including handed values, before committing
-any effects. Binding and type observations imply no property restriction. -/
-def startupWorld (facts : HostPremises) (base : World) : World :=
-  facts.specialize { base with
-    hostSet := fun owner key v s =>
-      if facts.guardsProperty base owner key then none else base.hostSet owner key v s }
-
-theorem satisfied_startupWorld (facts : HostPremises) (base : World) :
-    facts.Satisfied (facts.startupWorld base) :=
-  facts.satisfied_specialize _
-
-theorem reject_alias_write {facts : HostPremises} {w : World} {owner target : HostIdentity} {key : String}
-    {value : HostValue} (row : (.property target key, value) ∈ facts.refs)
-    (alias : sameOwner w owner target = true) (v : HostWrite) (s : w.σ) :
-    ∃ why, (facts.startupWorld w).respond (.write owner key v) s = .error (.model why) := by
-  have protectedSlot : facts.guardsProperty w owner key = true :=
-    List.any_eq_true.mpr ⟨_, row, by simp [alias]⟩
-  simp [startupWorld, specialize, World.respond, protectedSlot]
-
-theorem unguarded_write {facts : HostPremises} {w : World} {owner : HostIdentity} {key : String}
-    (free : facts.guardsProperty w owner key = false) (v : HostWrite) (s : w.σ) :
-    (facts.startupWorld w).respond (.write owner key v) s = w.respond (.write owner key v) s := by
-  simp [startupWorld, specialize, World.respond, free]
+/-- Every admitted write changes the observed property, including through
+a second handle for the same receiver. The base state need not be comparable. -/
+theorem observe_alias_write {p : HostPremises} {w : World} {owner target : HostIdentity} {key : String}
+    (owned : p.owns w (location w (.property owner key)) = true)
+    (allowed : writable (location w (.property owner key)) = true)
+    (alias : location w (.property target key) = location w (.property owner key))
+    (v : HostWrite) (s : Realm w.σ) :
+    ∃ next, (p.startupWorld w).hostSet owner key v s = some (.ret .undef, next) ∧
+      (p.startupWorld w).observeRef (.property target key) next =
+        some (match direct v with | some x => .inl x | none => .inr v.value, next) := by
+  cases stored : direct v <;>
+    simp [startupWorld, owned, allowed, World.observeRef, Realm.store, alias, stored]
 
 end HostPremises
 

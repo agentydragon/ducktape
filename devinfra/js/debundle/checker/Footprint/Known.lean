@@ -153,7 +153,7 @@ theorem promisedTypeof?_holds {name : String} {tag : TypeofTag} (found : promise
       | observations _ facts =>
         have typed := gone
         simp only [HostPremises.absent, Bool.and_eq_true, beq_iff_eq] at typed
-        simp [HostFact.Holds, World.observeBindingType, (hw _ mem).2.2.2 name gone,
+        simp [HostFact.Holds, World.observeBindingType, ((hw _ mem).2.2.2 name gone).1,
           (hw _ mem).1 name _ typed.1]
       | _ => simp at gone
     · cases found

@@ -7,7 +7,7 @@ public section
 
 open CoreJS
 
-private def world := HostPremises.ecmascript.specialize World.probe
+private def world := HostPremises.ecmascript.startupWorld World.probe
 private def objectCtor := Expr.prim (.globalRef "Object") []
 private def method := Expr.get objectCtor (.str "getOwnPropertySymbols")
 private def result := Expr.var "symbols"

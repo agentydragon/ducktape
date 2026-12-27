@@ -1,4 +1,4 @@
-"""Adopt the existing Home Assistant installation and its two consumer Secrets."""
+"""Observe Home Assistant and its owner token, and provision a dedicated reader."""
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from homeassistant_installation_crds.works.allegedly.m.homeassistant import (
@@ -25,6 +25,7 @@ from homeassistant_user_crds.works.allegedly.m.homeassistant import (
     User,
     UserSpec,
     UserSpecForProvider,
+    UserSpecForProviderPasswordSecretRef,
     UserSpecProviderConfigRef,
 )
 
@@ -80,34 +81,36 @@ def chart(app: App) -> Chart:
             ),
         ),
     )
-    for username in sorted({token.read_only_user for token in ha.TOKENS if token.read_only_user}):
-        # Stage the password now. Reference it from User only after the legacy
-        # token CronJob has stopped resetting the login.
-        password = SecretRef(namespace=NAMESPACE, name=f"{username}-login")
-        mint_bearer_secret(chart, password.name, target=password)
-        User(
-            chart,
-            f"user-{username}",
-            metadata=ApiObjectMetadata(name=username, namespace=NAMESPACE),
-            spec=UserSpec(
-                provider_config_ref=UserSpecProviderConfigRef(kind="ProviderConfig", name=config.name),
-                management_policies=["Observe"],
-                for_provider=UserSpecForProvider(username=username),
+    username = ha.MANAGED_READER_TOKEN.read_only_user
+    assert username is not None
+    password = SecretRef(namespace=NAMESPACE, name=f"{username}-login")
+    mint_bearer_secret(chart, password.name, target=password)
+    reader = User(
+        chart,
+        f"user-{username}",
+        metadata=ApiObjectMetadata(name=username, namespace=NAMESPACE),
+        spec=UserSpec(
+            provider_config_ref=UserSpecProviderConfigRef(kind="ProviderConfig", name=config.name),
+            management_policies=["Observe", "Create", "Update"],
+            for_provider=UserSpecForProvider(
+                username=username,
+                password_secret_ref=UserSpecForProviderPasswordSecretRef(name=password.name, key="password"),
             ),
-        )
-    for token in ha.TOKENS:
+        ),
+    )
+    for token in (ha.HA_MCP_TOKEN, ha.MANAGED_READER_TOKEN):
         LongLivedAccessToken(
             chart,
             f"token-{token.client_name}",
             metadata=ApiObjectMetadata(name=token.client_name, namespace=NAMESPACE),
             spec=LongLivedAccessTokenSpec(
                 provider_config_ref=LongLivedAccessTokenSpecProviderConfigRef(kind="ProviderConfig", name=config.name),
-                management_policies=["Observe"],
+                management_policies=["Observe", "Create", "Update"] if token.read_only_user else ["Observe"],
                 for_provider=LongLivedAccessTokenSpecForProvider(
                     client_name=token.client_name,
                     secret_name=token.secret_name,
                     owner=True if token.read_only_user is None else None,
-                    user_ref=LongLivedAccessTokenSpecForProviderUserRef(name=token.read_only_user)
+                    user_ref=LongLivedAccessTokenSpecForProviderUserRef(name=reader.name)
                     if token.read_only_user
                     else None,
                 ),

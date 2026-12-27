@@ -78,14 +78,6 @@ func (r RPCResult) MarshalJSON() ([]byte, error) {
 	return json.Marshal(map[string]json.RawMessage{r.Field: encoded})
 }
 
-func (r RPCResult) Binary() ([]byte, error) {
-	value, err := anypb.New(r.Message)
-	if err != nil {
-		return nil, err
-	}
-	return proto.Marshal(value)
-}
-
 // RenderRPCResult resolves only generated message types linked into the service.
 func RenderRPCResult(data []byte, field string) (json.RawMessage, error) {
 	var value anypb.Any

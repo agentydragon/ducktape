@@ -18,8 +18,10 @@ host, then a process without a terminal result, then unconfirmed effects. The sa
 produces the retained recovery prose; `detail` retains the driver error and recovery explanation for
 the operator.
 
-A watch subscribes to Postgres work and outbox wakeups before taking its consistent database
-snapshot. It sends snapshot upserts and `CaughtUp` even for an empty snapshot. Later wakeups send
+A watch subscribes to `central_sampler_activity` before taking its consistent database snapshot.
+Postgres triggers wake it on changes to Session status, queue membership and possible blocking
+causes. Streaming text alone wakes History export without making the watch reread the inventory.
+It sends snapshot upserts and `CaughtUp` even for an empty snapshot. Later wakeups send
 only changed upserts followed by `CaughtUp`; a wakeup with no visible changes sends nothing.
 There is no database polling, event replay or resume token.
 Reconnect starts a full snapshot. A removed Session or lost wakeup connection ends the stream so the

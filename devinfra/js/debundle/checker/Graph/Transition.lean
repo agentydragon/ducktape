@@ -242,12 +242,12 @@ private def LinkedGraph.validateTarget (state : LinkedGraph) (existing : List St
   state.uses.checkTarget existing request.target
 
 /-- Declare the final import lists of the original modules. -/
-private def declare (parts : Array GraphPart) (imports : List (String × List String)) :
+private def declare (parts : Array GraphPart) (imports : List ModuleImports) :
     Except String (Array GraphPart) :=
-  imports.foldlM (init := parts) fun parts (module, order) => do
-    let some index := parts.findIdx? (·.file.name == module)
-      | throw s!"imports: `{module}` does not name a module that exists before the batch"
-    return parts.modify index fun part => { part with declared := part.declared.insert module order }
+  imports.foldlM (init := parts) fun parts row => do
+    let some index := parts.findIdx? (·.file.name == row.module)
+      | throw s!"imports: `{row.module}` does not name a module that exists before the batch"
+    return parts.modify index fun part => { part with declared := part.declared.insert row.module row.requests }
 
 /-- Build each declared module's imports from its list, in order, a bare import for each entry
 it does not read. Refuse, never repair, a list that does not fit the layout: one that omits a
@@ -340,16 +340,16 @@ private def batchRefusal (selected : List (List GraphUnitId)) (kind : RefusalKin
   let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
   { refused.toRefusal kind with phase := .checking (if implicated.isEmpty then none else some implicated) }
 
-private def checkRows (imports : List (String × List String)) : Except Refusal Unit := do
+private def checkRows (imports : List ModuleImports) : Except Refusal Unit := do
   let mut seen : Std.HashSet String := {}
-  for (name, _) in imports do
-    if seen.contains name then throw (Refusal.ofReason s!"{name}: duplicate imports row")
-    seen := seen.insert name
+  for row in imports do
+    if seen.contains row.module then throw (Refusal.ofReason s!"{row.module}: duplicate imports row")
+    seen := seen.insert row.module
 
 /-- Select original ordinals from each input, then build each
 affected file once and check its final request lists. -/
 private def LinkedGraph.planBatch (state : LinkedGraph) (parts : Array GraphPart) (existing : List String)
-    (moves : List MoveOperation) (imports : List (String × List String)) :
+    (moves : List MoveOperation) (imports : List ModuleImports) :
     Except Refusal BatchPlan := do
   checkRows imports
   let declared ← (declare parts imports).mapError Refusal.ofReason

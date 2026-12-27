@@ -321,6 +321,12 @@ inductive OpaqueHoistKind where
 abbrev OpaqueHoist :=
   Name × Nat × OpaqueHoistKind
 
+structure OpaqueClosure where
+  name : String
+  length : Nat
+  constructibility : Bool
+  deriving DecidableEq, Repr
+
 /-- What an opaque statement does when it runs. -/
 inductive OpaqueRun where
   /-- The world runs part 0 of its code. -/
@@ -328,8 +334,13 @@ inductive OpaqueRun where
   /-- No code: the statement only makes functions. Its `k`-th declaration gets a new function, part
   `funs.length + 1 + k` of the code, with the name, `length` and constructibility in `fns`. A statement that declares
   only functions makes them when the program is linked, so it has no declaration and does nothing when it runs. -/
-  | closures (fns : List (String × Nat × Bool))
+  | closures (fns : List OpaqueClosure)
   deriving DecidableEq
+
+structure SourceSite where
+  unit : Nat
+  lexicalPart : Nat
+  deriving DecidableEq, Repr
 
 /-- The spine of an ECMAScript optional expression. Parentheses end a guarded
 region but preserve the property receiver for a following call. -/
@@ -433,17 +444,17 @@ inductive ClassMember where
 /-- `self`: a named function expression, whose body sees its own name. -/
 inductive Func where
   | mk (name : DisplayName) (kind : FuncKind) (self : Bool) (params : List Name) (body : List Stmt)
-    (site : Option (Nat × Nat) := none)
+    (site : Option SourceSite := none)
     /-- Raw argument slots and the observable arity. The body starts by initializing
   the named parameters in a lexical scope around the original function body. -/
   |
   withDefaults (name : DisplayName) (kind : FuncKind) (self : Bool) (params : List Name) (arity : Nat)
     (body : List Stmt)
-    (site : Option (Nat × Nat) := none)
+    (site : Option SourceSite := none)
   |
   withRest (name : DisplayName) (kind : FuncKind) (self : Bool) (fixed : List Name) (rest : Name)
     (body : List Stmt)
-    (site : Option (Nat × Nat) := none)
+    (site : Option SourceSite := none)
     /-- Deferred code: creation captures `free` cells, and `invocation` says what a call does. `code` is the
   containing source unit's stable ID; `part` identifies a lexical function within it. -/
   |
@@ -492,6 +503,15 @@ inductive Stmt where
     (run : OpaqueRun)
 end
 
+structure Accessor where
+  key : String
+  isStatic : Bool
+  getter : Option Func
+  setter : Option Func
+
+def Accessor.upsert (accessors : Array Accessor) (entry : Accessor) : Array Accessor :=
+  (accessors.filter (fun accessor => accessor.key != entry.key || accessor.isStatic != entry.isStatic)).push entry
+
 /-- The names an opaque statement can mean in the scope around it: the ones it declares, then the others. The world
 is handed their bindings in this order. -/
 def opaqueNames (decls : List (Name × DeclKind)) (funs : List OpaqueHoist) (free : List Name) :
@@ -501,7 +521,7 @@ def opaqueNames (decls : List (Name × DeclKind)) (funs : List OpaqueHoist) (fre
 /-- Original unit and lexical callable ordinal, when linked from a ranged ordinary
 function. This identifies the syntax, not an allocation or a source string.
 Deferred invocation IDs may use fallback numbering and are deliberately separate. -/
-def Func.sourceSite : Func → Option (Nat × Nat)
+def Func.sourceSite : Func → Option SourceSite
   | .mk _ _ _ _ _ site | .withDefaults _ _ _ _ _ _ site | .withRest _ _ _ _ _ _ site => site
   | .opaque .. => none
 
