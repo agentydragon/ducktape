@@ -22,22 +22,22 @@ service ThreadService {
   }
   // Read current messages newest first. Use after_change instead for revisions in ascending change order.
   rpc ReadThread(ReadThreadRequest) returns (ReadThreadResponse) {
-    option (agentplane.proto.action) = { effect: READ };
+    option (agentplane.proto.action) = { effect: EFFECT_READ };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Read one message at a specific revision or omit revision for the latest.
   rpc ReadThreadMessage(ReadThreadMessageRequest) returns (ReadThreadMessageResponse) {
-    option (agentplane.proto.action) = { effect: READ legacy_name: "read_message" };
+    option (agentplane.proto.action) = { effect: EFFECT_READ legacy_name: "read_message" };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Post to the thread as the calling Identity.
   rpc PostThreadMessage(PostThreadMessageRequest) returns (PostThreadMessageResponse) {
-    option (agentplane.proto.action) = { effect: WRITE legacy_name: "post_message" };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE legacy_name: "post_message" };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Replace your own message at the expected revision. Reread on conflict.
   rpc EditThreadMessage(EditThreadMessageRequest) returns (EditThreadMessageResponse) {
-    option (agentplane.proto.action) = { effect: WRITE legacy_name: "edit_message" };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE legacy_name: "edit_message" };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchThread(WatchThreadRequest) returns (stream WatchThreadResponse) {

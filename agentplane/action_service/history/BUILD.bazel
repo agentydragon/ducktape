@@ -5,6 +5,7 @@ package(default_visibility = ["//agentplane/action_service:__subpackages__"])
 
 action_bindings(
     name = "bindings",
+    importpath = "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb",
     proto = "//agentplane/history_service/api:history_service_proto",
 )
 

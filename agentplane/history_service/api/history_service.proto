@@ -16,15 +16,13 @@ import "google/protobuf/empty.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb";
-
 service HistoryService {
   option (agentplane.proto.action_group) = "history";
 
   // Read retained events for a Session. Choose at most one window. Keep cursors as decimal strings.
   // On a full page continue after the last returned entry; a short page is complete through last_cursor.
   rpc ReadSessionEvents(ReadSessionEventsRequest) returns (ReadSessionEventsResponse) {
-    option (agentplane.proto.action) = { effect: READ };
+    option (agentplane.proto.action) = { effect: EFFECT_READ };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Reads committed raw entries, optionally continuing as new entries commit.
@@ -33,7 +31,7 @@ service HistoryService {
   }
   // The Session's turns, newest first, with their cursors, status and entry counts by kind.
   rpc ListSessionTurns(ListSessionTurnsRequest) returns (ListSessionTurnsResponse) {
-    option (agentplane.proto.action) = { effect: READ };
+    option (agentplane.proto.action) = { effect: EFFECT_READ };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
   // Whole or further text of bodies a view cut, from one snapshot.
@@ -45,7 +43,7 @@ service HistoryService {
   }
   rpc GetSessionSummary(GetSessionSummaryRequest) returns (GetSessionSummaryResponse) {
     option (agentplane.proto.action) = {
-      effect: READ
+      effect: EFFECT_READ
       description: "Get one Session summary. NOT_FOUND can mean the Session is absent or outside your visibility."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;

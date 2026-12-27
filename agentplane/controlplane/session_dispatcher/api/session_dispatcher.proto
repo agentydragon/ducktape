@@ -50,21 +50,21 @@ service SessionDispatcherService {
 
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
     option (agentplane.proto.action) = {
-      effect: WRITE
+      effect: EFFECT_WRITE
       description: "Durably submit one message to a Session by ID. Supply a fresh caller-minted `command_id` and reuse it only to recover this same command; caller Identity authority requires control of the Session’s execution Identity. The typed Dispatch receipt means stored or queued, not consumed by the agent. If the reply is uncertain, recover the Dispatch by the same command ID with `sessions__get_dispatch`, then follow the turn with `history__wait_for_turn` or read the command's History entries with `history__read_session_events`; this Action never replays the submission."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse) {
     option (agentplane.proto.action) = {
-      effect: WRITE
+      effect: EFFECT_WRITE
       description: "Queue a model change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and model. The result is a Dispatcher receipt, not proof that the change was applied."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ChangeReasoningEffort(ChangeReasoningEffortRequest) returns (ChangeReasoningEffortResponse) {
     option (agentplane.proto.action) = {
-      effect: WRITE
+      effect: EFFECT_WRITE
       description: "Queue a reasoning-effort change for the Session's next turns. Supply the Session UUID, a caller-minted command UUID, and effort. The result is a Dispatcher receipt, not proof that the change was applied."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -72,7 +72,7 @@ service SessionDispatcherService {
   // The exact turn is checked at Runtime admission, including after delayed delivery.
   rpc InterruptTurn(InterruptTurnRequest) returns (InterruptTurnResponse) {
     option (agentplane.proto.action) = {
-      effect: WRITE
+      effect: EFFECT_WRITE
       description: "Queue an interrupt for exactly the observed turn. Supply the Session UUID, opaque turn ID, and a caller-minted command UUID. The backend never redirects a stale turn ID to its successor. The Dispatch records queue and admission state, not task success. If the reply is uncertain, read the Dispatch by the same command ID with `sessions__get_dispatch`."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -107,7 +107,7 @@ service SessionDispatcherService {
   // reads the receipt. Conflicting reuse fails ALREADY_EXISTS.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (agentplane.proto.action) = {
-      effect: WRITE
+      effect: EFFECT_WRITE
       legacy_name: "create"
       description: "Create a Session with an explicit identity UID and initial spec including placement. Supply your own identity UID even for self. Submit input separately."
     };
@@ -116,7 +116,7 @@ service SessionDispatcherService {
   // Retry with the same generation and exact destination after an uncertain response.
   rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
     option (agentplane.proto.action) = {
-      effect: WRITE
+      effect: EFFECT_WRITE
       legacy_name: "attach"
       description: "Attach a detached Session to an Environment by UID. Retry only the same generation and UID after an uncertain result."
     };
@@ -124,7 +124,7 @@ service SessionDispatcherService {
   }
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
     option (agentplane.proto.action) = {
-      effect: READ
+      effect: EFFECT_READ
       description: "Read the Session Dispatcher's status record by Session ID under the selected authority. For the retained History summary of the same Session, call `history__get_session_summary`. The result wraps the Dispatcher Session, including its placement and materialization status. Not found can mean absent or outside the selected Identity's scope."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -133,7 +133,7 @@ service SessionDispatcherService {
   // Uses retained owner authority and does not contact the environment or History.
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
     option (agentplane.proto.action) = {
-      effect: READ
+      effect: EFFECT_READ
       description: "List one page of Session Dispatcher records visible to the selected authority. Records include waiting and failed Sessions. Continue with next_page_token as page_token under the same authority. History has a separate retained inventory."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -159,7 +159,7 @@ service SessionDispatcherService {
   }
   rpc GetDispatch(GetDispatchRequest) returns (GetDispatchResponse) {
     option (agentplane.proto.action) = {
-      effect: READ
+      effect: EFFECT_READ
       description: "Recover the Session Dispatcher's receipt for a command ID, including its current delivery state. Use the original command ID after an uncertain submission. Not found can mean absent or outside the selected Identity's scope."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -185,7 +185,7 @@ service SessionDispatcherService {
   }
   // Cancel queued input only when the command is a submitted input belonging to this Session.
   rpc CancelInput(CancelInputRequest) returns (CancelInputResponse) {
-    option (agentplane.proto.action) = { effect: WRITE };
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE };
   }
   // Only before possible forwarding. QUEUED alone is insufficient: a lost reply or recovery
   // can requeue an attempted command. Such cancellation fails FAILED_PRECONDITION.

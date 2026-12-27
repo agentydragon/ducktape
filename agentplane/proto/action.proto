@@ -4,13 +4,11 @@ package agentplane.proto;
 
 import "google/protobuf/descriptor.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/proto/actionpb";
-
 message Action {
   enum Effect {
     EFFECT_UNSPECIFIED = 0;
-    READ = 1;
-    WRITE = 2;
+    EFFECT_READ = 1;
+    EFFECT_WRITE = 2;
   }
   Effect effect = 1;
   // TODO: remove when the frontend and policy references use Service/Method names.
