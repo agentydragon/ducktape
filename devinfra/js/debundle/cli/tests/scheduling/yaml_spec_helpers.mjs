@@ -95,7 +95,7 @@ export function runSelectorSpec({
   writeFileSync(config, lines.join("\n") + "\n");
 
   const args = [
-    ...(host || mode === "equivalence_only" ? [] : ["--deployment", deployment]),
+    ...(host || mode !== "certified_startup" ? [] : ["--deployment", deployment]),
     "--lower-all",
     ...(mode === "equivalence_only" ? ["--equivalence-only"] : []),
     ...(mode === "placement_only" ? ["--placement-only"] : []),
@@ -112,6 +112,6 @@ export function runSelectorSpec({
   const result = runDebundle(args);
   assert.equal(result.status, expectedExit, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, ["accepted", "rejected", "partial"][expectedExit]);
+  assert.equal(verdict.status, ["accepted", "rejected"][expectedExit]);
   return { entry: path.join(root, entry), out, result, verdict };
 }
