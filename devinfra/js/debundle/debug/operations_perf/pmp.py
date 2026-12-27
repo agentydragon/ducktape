@@ -3,7 +3,8 @@
 
   MIMALLOC_ALLOW_THP=0 PMP_OUT="$scratch/samples.txt" PMP_IV=0.5 \
     gdb -q -batch -x devinfra/js/debundle/debug/operations_perf/pmp.py \
-    --args "$scratch/debundle_core" SOURCE.js OPS.json OUT
+    --args "$scratch/debundle_core" --equivalence-only \
+      --spec-config spec/spec_config.yaml --modules-root spec/modules SOURCE.js OUT
 """
 
 import os
