@@ -564,6 +564,8 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
       return (← give? value).cast fun _ _ _ _ => rfl
     | .primArgs .defineProperty, .vals vs => do
       return (← give? (← defineProperty? n call vs)).cast fun _ _ _ _ => rfl
+    | .primArgs .defineProperties, .vals vs => do
+      return (← give? (← defineProperties? n call vs)).cast fun _ _ _ _ => rfl
     | .primArgs .forInKeys, .vals [.obj a] => do
       return (← give? (← forInKeys? a)).cast fun _ _ _ _ => rfl
     | .primArgs .checkForInKeys, .vals [.obj a, .obj table] => do
@@ -772,6 +774,10 @@ private def call? (answers : Answers) : (n : Nat) → Calls n
   | n+1, _, .host Object.definePropertyHandle, _, args => do
     tick
     return (← (← defineProperty? n (call? answers n) args).lift?).cast fun _ _ _ _ _ => by
+      rw [Machine.call]; rfl
+  | n+1, _, .host Object.definePropertiesHandle, _, args => do
+    tick
+    return (← (← defineProperties? n (call? answers n) args).lift?).cast fun _ _ _ _ _ => by
       rw [Machine.call]; rfl
   | n+1, _, .host name, this, args => do
     tick

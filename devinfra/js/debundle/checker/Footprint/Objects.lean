@@ -246,6 +246,24 @@ private def toDesc? (n : Nat) (call : Invoke n) (a : Addr) :
           (← accessor? n call a "get").bind fun _ => do
             (← accessor? n call a "set").bind fun _ => requireDesc? _
 
+/-- Both Object APIs reject failed definitions with a realm-dependent
+TypeError. Only their success continuations differ. -/
+private def defineOne? {α : Type} (a : Addr) (k : PropertyKey) (d : Desc)
+    (commit : ∀ w, (Obj → Obj) → M w α)
+    (write : ∀ {t : Probe} update, Search (Run t (fun w => commit w update))) :
+    Search (Run s (fun w => (defineOwnWith a k d Error.raiseTypeUnobserved (commit w) : M w α))) := do
+  (← object? a).bind fun original =>
+    Run.branch (fun _ => failure) fun _ =>
+      Run.branch (fun _ => failure) fun _ =>
+        Run.branch (fun _ => failure) fun _ => do
+          (← Run.ofBlind fun _ => blind_lift (applyDesc (original.props.lookup k) d)).bind fun
+            | none => failure
+            | some _ => write _
+
+private def writeDefinition? (a : Addr) (own : a.region ≠ 0) (update : Obj → Obj) :
+    Search (Run s (fun w => (writeObj a update : M w Unit))) := do
+  return (← modifyObj? a (Obj.withWrite update)).cast fun _ _ _ _ => congrFun (writeObj_of_region own _) _
+
 /-- Use the evaluator's descriptor conversion and DefineOwnProperty branches.
 Refuse unsupported conversions and realm-dependent TypeError creation. -/
 def defineProperty? (n : Nat) (call : Invoke n) (args : List Val) :
@@ -255,16 +273,49 @@ def defineProperty? (n : Nat) (call : Invoke n) (args : List Val) :
     if own : a.region ≠ 0 then
       (← Run.ofBlind (m := fun w => (toKey key : M w PropertyKey)) fun _ => blind_lift _).bind fun k => do
         (← toDesc? n call desc).bind fun d => do
-          (← object? a).bind fun original =>
-            Run.branch (fun _ => failure) fun _ =>
-              Run.branch (fun _ => failure) fun _ =>
-                Run.branch (fun _ => failure) fun _ => do
-                  (← Run.ofBlind fun _ => blind_lift (applyDesc (original.props.lookup k) d)).bind fun
-                    | none => failure
-                    | some _ => do
-                      let write : Run _ (fun w => (writeObj a _ : M w Unit)) :=
-                        (← modifyObj? a _).cast fun _ _ _ _ => congrFun (writeObj_of_region own _) _
-                      write.then_ fun _ _ => blind_pure _
+          defineOne? a k d (fun w update => (do writeObj a update; pure (.obj a) : M w Val))
+            fun update => do (← writeDefinition? a own update).then_ fun _ _ => blind_pure _
+    else failure
+  | _ => failure
+
+/-- The keys are fixed, but each own descriptor is read after all effects
+of converting earlier entries. No target definitions occur in this phase. -/
+private def collectDefinitions? (n : Nat) (call : Invoke n) (source : Addr) :
+    (keys : List PropertyKey) → {s : Probe} →
+    Search (Run s (fun w => (collectDefineProperties (Machine.call n) (.obj source) keys :
+      M w (List (PropertyKey × Desc)))))
+  | [], _ => return .ret []
+  | k :: keys, _ => do
+    tick
+    (← readOwnProperty? source k).bind fun
+      | none => collectDefinitions? n call source keys
+      | some _ =>
+        Run.branch (fun _ => do
+          (← readProperty? n call source (propertyKeyValue k)).bind fun
+            | .obj a => do
+              (← toDesc? n call a).bind fun _ => do
+                (← collectDefinitions? n call source keys).then_ fun _ _ => blind_pure _
+            | _ => failure) fun _ => collectDefinitions? n call source keys
+
+private def applyDefinitions? (target : Addr) (own : target.region ≠ 0) :
+    (ds : List (PropertyKey × Desc)) → {s : Probe} →
+    Search (Run s (fun w => (defineCollectedProperties target ds : M w Unit)))
+  | [], _ => return .ret ()
+  | (k, d) :: ds, _ => do
+    tick
+    (← defineOne? target k d (fun _ => writeObj target) (fun update => writeDefinition? target own update)).bind
+      fun _ => applyDefinitions? target own ds
+
+def defineProperties? (n : Nat) (call : Invoke n) (args : List Val) :
+    Search (Run s (fun w => (objectDefineProperties (Machine.call n) args : M w Val))) :=
+  match args with
+  | .obj target :: .obj source :: _ => do
+    if own : target.region ≠ 0 then
+      let keys : Run s (fun w => (ownKeys (.obj source) : M w (List PropertyKey))) ←
+        (← keyOrder? source false).bind fun o => return .ret (Obj.orderedOwnKeys o)
+      keys.bind fun ks => do
+        (← collectDefinitions? n call source ks).bind fun ds => do
+          (← applyDefinitions? target own ds).then_ fun _ _ => blind_pure _
     else failure
   | _ => failure
 

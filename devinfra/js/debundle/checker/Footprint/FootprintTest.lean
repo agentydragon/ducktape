@@ -155,6 +155,29 @@ public def main : IO Unit := do
   check "descriptor getter throws after a write" .keep
     [counter, box, .tryCatch (.expr (define [assign 1, .throw .undef])) none (.block []), seen]
   check "descriptor getter reaching the host" .opaque [box, .expr (define [.ret (host)]), label]
+  let defineMany (properties : List PropDef) := Stmt.expr (.call (.var "define") [.var "box", .obj properties])
+  let saved := const "define" (.get (.prim (.globalRef "Object") []) (.str "defineProperties"))
+  let accessors := defineMany [.init (.str "v") (.obj [
+    .init (.str "get") (arrow [] [assign 1, .ret (.num 7)]), .init (.str "set") (arrow ["x"] [assign 1])])]
+  check "saved defineProperties installs accessors" .swap [counter, box, saved, accessors, label] (ps := [.ecmascript])
+  check "unresolved defineProperties" .opaque [counter, box, saved, accessors, label]
+  check "installed getter writes a captured cell" .keep
+    [counter, box, saved, accessors, .expr (read "box"), seen] (ps := [.ecmascript])
+  check "assignment invokes a setter" .opaque [counter, box, saved, accessors, put 2, seen] (ps := [.ecmascript])
+  let inherited := const "box" (.obj [.proto (.obj [.setter (.str "v")
+    (.mk (.fixed "set v") .method false ["x"] [.expr (host)] none)])])
+  let data := PropDef.init (.str "v") (.obj [.init (.str "value") (.num 3)])
+  check "definition bypasses inherited setter" .swap [inherited, saved, defineMany [data], label] (ps := [.ecmascript])
+  check "assignment can reach inherited setter" .opaque [inherited, put 2, label]
+  let late := defineMany [data, .getter (.str "later") (.mk (.fixed "") .method false []
+    [assign 1, .throw .undef] none)]
+  check "later conversion throws before definitions" .keep
+    [counter, box, saved, .tryCatch late none (.block []), seen] (ps := [.ecmascript])
+  check "late conversion reaches host" .opaque [box, saved, defineMany [data,
+    .getter (.str "later") (.mk (.fixed "") .method false [] [.ret (host)] none)], label] (ps := [.ecmascript])
+  check "redefinition needs realm error" .opaque [const "box" (.obj []), saved, defineMany [data],
+    defineMany [.init (.str "first") (.obj []), .init (.str "v") (.obj [.init (.str "value") (.num 4)])], label]
+    (ps := [.ecmascript])
   let makeInstance (name : Name) := const "instance" (.new (.var name) [])
   check "static block" .swap [counter, base [block [assign 1]], label]
   check "static block writes a captured binding" .keep [counter, base [block [assign 1]], seen]
