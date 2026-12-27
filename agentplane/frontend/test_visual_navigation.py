@@ -732,6 +732,33 @@ async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixtur
     await view.capture(name="named-thread")
 
 
+async def test_authored_close(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.AUTHORED_THREADS)
+    await app.mount_app(f"/threads/demo?session={IDLE_THREAD}")
+    page = view.page
+    sidebar = page.get_by_role("navigation")
+    row = sidebar.get_by_role("link", name=re.compile("public-coder"))
+    editor = page.get_by_role("textbox", name="Message", exact=True)
+    await expect(row).to_be_visible()
+    await editor.fill("Still drafting")
+    await page.get_by_role("button", name="Thread actions").last.click()
+    await page.get_by_role("menuitem", name="Close Thread").click()
+    dialog = page.get_by_role("dialog", name="Close Thread?")
+    await expect(dialog).to_be_visible()
+    await view.capture(name="close-thread")
+    await dialog.get_by_role("button", name="Close Thread").click()
+    await expect(row).to_have_count(0)
+    await expect(editor).to_have_count(0)
+    await expect(page.get_by_role("button", name="Edit", exact=True)).to_have_count(0)
+    await expect(page.get_by_role("button", name="Edited · v2")).to_be_visible()
+    await sidebar.get_by_role("switch", name="Show closed").check()
+    await expect(row).to_contain_text("Closed")
+    await view.capture(name="closed-thread")
+    await page.get_by_role("button", name="Reopen Thread").click()
+    await expect(editor).to_have_value("Still drafting")
+    await expect(row).not_to_contain_text("Closed")
+
+
 async def test_authored_search(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.set_flag(Flag.MANY_THREADS)

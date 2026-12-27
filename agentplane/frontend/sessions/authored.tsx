@@ -6,7 +6,9 @@ import {
   Anchor,
   Button,
   Group,
+  Menu,
   Modal,
+  Switch,
   Paper,
   Stack,
   Text,
@@ -39,7 +41,7 @@ import { InlineName } from "../ui/inline_name";
 import { PendingMark } from "../ui/pending_mark";
 import { ChangeFailure } from "../ui/change_failure";
 import { IconWithBadges } from "../ui/icon_with_badges";
-import { IconMessageCircle, IconPencil } from "../ui/icons";
+import { IconDotsVertical, IconMessageCircle, IconPencil } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
@@ -61,6 +63,7 @@ import {
   revision,
   setupThread,
   threadPath,
+  threads,
 } from "./authored_client";
 
 interface ThreadAttachment {
@@ -232,6 +235,90 @@ export function ThreadIndexProvider({ children }: { children: ReactNode }): JSX.
   );
 }
 
+function lifecycleChange(id: string, closed: boolean) {
+  return itemMutation("authored-thread", id, "lifecycle", `${closed ? "Reopen" : "Close"} Thread ${id.slice(0, 8)}`);
+}
+
+function LifecycleFailure({ id }: { id: string }): JSX.Element | null {
+  const { error } = useMutationProgress(lifecycleChange(id, false).mutationKey);
+  return <ChangeFailure size="xs" error={error} />;
+}
+
+function ThreadActions({
+  thread,
+  current,
+  inline = false,
+}: {
+  thread: Thread;
+  current: boolean;
+  inline?: boolean;
+}): JSX.Element {
+  const [confirming, setConfirming] = useState(false);
+  const closed = !!thread.closedAt;
+  const change = lifecycleChange(thread.threadId, closed);
+  const { pending, shownBy } = useMutationProgress(change.mutationKey);
+  const { mutate } = useMutation({
+    ...change,
+    mutationFn: () =>
+      threads.setThreadClosed({
+        threadId: thread.threadId,
+        closed: !closed,
+        expectedLifecycleVersion: thread.lifecycleVersion,
+      }),
+  });
+  const disabled = !current || pending;
+  if (inline)
+    return (
+      <Button variant="light" size="xs" ref={shownBy} disabled={disabled} loading={pending} onClick={() => mutate()}>
+        Reopen Thread
+      </Button>
+    );
+  return (
+    <>
+      <Menu position="bottom-end">
+        <Menu.Target>
+          <ActionIcon
+            ref={shownBy}
+            size="sm"
+            variant="subtle"
+            color="gray"
+            aria-label="Thread actions"
+            disabled={disabled}
+            loading={pending}
+          >
+            <IconDotsVertical size={16} />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item disabled={disabled} onClick={() => (closed ? mutate() : setConfirming(true))}>
+            {closed ? "Reopen Thread" : "Close Thread"}
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      <Modal opened={confirming && !closed} onClose={() => setConfirming(false)} title="Close Thread?" size="sm">
+        <Text size="sm">
+          This makes the conversation read-only for everyone. Any attached Session keeps running, but cannot post a
+          reply until you reopen the Thread.
+        </Text>
+        <Group justify="flex-end" mt="md">
+          <Button variant="default" onClick={() => setConfirming(false)}>
+            Cancel
+          </Button>
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              setConfirming(false);
+              mutate();
+            }}
+          >
+            Close Thread
+          </Button>
+        </Group>
+      </Modal>
+    </>
+  );
+}
+
 export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
   const [search, setSearch] = useState("");
   const location = useLocation();
@@ -322,13 +409,23 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
     });
   }
   const filter = (
-    <TextInput
-      size="xs"
-      aria-label="Search loaded threads"
-      placeholder="Search loaded threads"
-      value={search}
-      onChange={(e) => setSearch(e.currentTarget.value)}
-    />
+    <Stack gap="xs">
+      <TextInput
+        size="xs"
+        aria-label="Search loaded threads"
+        placeholder="Search loaded threads"
+        value={search}
+        onChange={(e) => setSearch(e.currentTarget.value)}
+      />
+      {inventory && (
+        <Switch
+          size="xs"
+          label="Show closed"
+          checked={inventory.includeClosed}
+          onChange={(e) => inventory.setIncludeClosed(e.currentTarget.checked)}
+        />
+      )}
+    </Stack>
   );
   const matches = items.filter(({ thread, preview }) =>
     [thread.threadId, threadStates?.get(thread.threadId)?.title, thread.agent?.name, preview]
@@ -347,35 +444,55 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           </Text>
         );
         const progress = <ReadProgress id={thread.threadId} />;
+        const actions = (
+          <ThreadActions
+            key={thread.lifecycleVersion.toString()}
+            thread={thread}
+            current={inventory?.current === true}
+          />
+        );
+        const closed = thread.closedAt && (
+          <Text component="span" size="xs" fw={600}>
+            Closed
+          </Text>
+        );
         return compact ? (
-          <Anchor
-            key={thread.threadId}
-            component={Link}
-            className={
-              "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
-            }
-            to={"/threads/" + encodeURIComponent(thread.threadId)}
-            onClick={onNavigate}
-            size="xs"
-            underline="never"
-          >
-            {leading}
-            <div className="agentplane-thread-list-row-text">
-              <Group wrap="nowrap" gap="xs" w="100%">
-                <span className="agentplane-thread-list-row-name">
-                  {threadStates?.get(thread.threadId)?.title ||
-                    `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
-                </span>
-                {progress}
-                {activity}
-              </Group>
-              <ReadFailure id={thread.threadId} />
-              <Text component="div" c="dimmed" w="100%">
-                <Markdown singleLine size="xs" source={preview} />
-              </Text>
-            </div>
-            {more}
-          </Anchor>
+          <div key={thread.threadId}>
+            <Group wrap="nowrap" gap={0}>
+              <Anchor
+                flex={1}
+                miw={0}
+                component={Link}
+                className={
+                  "agentplane-thread-list-row" + (location.pathname === "/threads/" + thread.threadId ? " current" : "")
+                }
+                to={"/threads/" + encodeURIComponent(thread.threadId)}
+                onClick={onNavigate}
+                size="xs"
+                underline="never"
+              >
+                {leading}
+                <div className="agentplane-thread-list-row-text">
+                  <Group wrap="nowrap" gap="xs" w="100%">
+                    <span className="agentplane-thread-list-row-name">
+                      {threadStates?.get(thread.threadId)?.title ||
+                        `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
+                    </span>
+                    {closed}
+                    {progress}
+                    {activity}
+                  </Group>
+                  <ReadFailure id={thread.threadId} />
+                  <Text component="div" c="dimmed" w="100%">
+                    <Markdown singleLine size="xs" source={preview} />
+                  </Text>
+                </div>
+                {more}
+              </Anchor>
+              {actions}
+            </Group>
+            <LifecycleFailure id={thread.threadId} />
+          </div>
         ) : (
           <Paper key={thread.threadId} p="md" withBorder>
             <Group gap="xs">
@@ -384,10 +501,13 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 {threadStates?.get(thread.threadId)?.title ||
                   `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
               </Anchor>
+              {closed}
               {progress}
               {activity}
+              {actions}
               {more}
             </Group>
+            <LifecycleFailure id={thread.threadId} />
             <ReadFailure id={thread.threadId} />
             <Markdown singleLine source={preview} />
           </Paper>
@@ -754,7 +874,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   }
   const latest = messages.find((m) => m.messageId === edit?.messageId);
   const conflict = edit && latest && edit.revision !== latest.revision;
-  const canSend = !!body.trim() && !sending && !unavailable && !conflict;
+  const canSend = !thread?.closedAt && !!body.trim() && !sending && !unavailable && !conflict;
   return (
     <Stack flex={1} mih={0} pt="md" w="100%" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
@@ -773,6 +893,13 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
             onCommit={(name) => rename.mutate(name)}
           />
           <ReadProgress id={id} />
+          {thread && (
+            <ThreadActions
+              key={thread.lifecycleVersion.toString()}
+              thread={thread}
+              current={connection?.phase === "live"}
+            />
+          )}
           {linked ? (
             <InspectLink session={session} id={id} />
           ) : (
@@ -780,6 +907,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           )}
         </Group>
       </TopbarTitle>
+      <LifecycleFailure id={id} />
       <ReadFailure id={id} />
       <ChangeFailure error={useMutationProgress(changeTitle.mutationKey).error} />
       {observed && delivery !== "" && deliveryStatus && (
@@ -859,17 +987,19 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
                         aside={edited}
                         bubbleAttributes={{ className: "authored-bubble", tabIndex: -1 }}
                         overlay={
-                          <ActionIcon
-                            className="authored-edit"
-                            size="sm"
-                            variant="subtle"
-                            aria-label="Edit"
-                            title="Edit"
-                            disabled={!!body || sending || unavailable}
-                            onClick={() => updateEdit(m.body, m)}
-                          >
-                            <IconPencil />
-                          </ActionIcon>
+                          thread.closedAt ? null : (
+                            <ActionIcon
+                              className="authored-edit"
+                              size="sm"
+                              variant="subtle"
+                              aria-label="Edit"
+                              title="Edit"
+                              disabled={!!body || sending || unavailable}
+                              onClick={() => updateEdit(m.body, m)}
+                            >
+                              <IconPencil />
+                            </ActionIcon>
+                          )
                         }
                       >
                         <Markdown source={m.body} openLinksInNewTab />
@@ -886,75 +1016,84 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
             />
           </LastSeen>
           {thread.revoked && <Text c="orange">Agent access revoked</Text>}
-          <Stack gap="xs" py="sm">
-            {edit && (
-              <Group>
-                <Text>Editing v{edit.revision.toString()}</Text>
-                <Button disabled={sending} variant="subtle" onClick={() => updateEdit("", null)}>
-                  Cancel edit
-                </Button>
-              </Group>
-            )}
-            {conflict && (
-              <>
-                <Text role="alert">Message changed. Review the latest text before replacing it: {latest.body}</Text>
-                <Button variant="light" onClick={() => updateEdit(body, latest)}>
-                  Keep draft and edit v{latest.revision.toString()}
-                </Button>
-              </>
-            )}
-
-            <Textarea
-              autosize
-              minRows={COMPOSER_MIN_ROWS}
-              maxRows={8}
-              aria-label="Message"
-              placeholder={
-                edit
-                  ? "Enter saves, Shift+Enter for a new line"
-                  : "Message " + (thread.agent?.name ?? "agent") + "… Enter sends, Shift+Enter for a new line"
-              }
-              value={body}
-              readOnly={edit ? sending : !drafts.verified}
-              onChange={(event) => {
-                if (edit) updateEdit(event.currentTarget.value, edit);
-                else {
-                  setError("");
-                  drafts.change(event.currentTarget.value);
-                }
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key !== "Enter" ||
-                  event.shiftKey ||
-                  event.altKey ||
-                  event.ctrlKey ||
-                  event.metaKey ||
-                  event.nativeEvent.isComposing ||
-                  event.nativeEvent.keyCode === 229
-                )
-                  return;
-                event.preventDefault();
-                if (!event.repeat && canSend) void send();
-              }}
-            />
-            <Group justify="flex-end" gap="xs" wrap="nowrap">
-              {!edit && <DraftPicker drafts={drafts} />}
-              <ComposerActions
-                activeTurn={activeTurn}
-                onInterrupt={(turn) =>
-                  void interruptTurn(session, crypto.randomUUID(), turn).catch((e) => setError(displayableError(e)))
-                }
-                canSend={canSend}
-                sending={sending}
-                sendRef={editProgress.shownBy}
-                label={edit ? "Save edit" : "Send"}
-                onSend={() => void send()}
-              />
+          {thread.closedAt ? (
+            <Group justify="space-between" py="sm">
+              <Text size="sm" fw={600}>
+                Closed
+              </Text>
+              <ThreadActions thread={thread} inline current={connection?.phase === "live"} />
             </Group>
-            <VisuallyHidden role="status">{sending ? "Sending…" : null}</VisuallyHidden>
-            {error && <Text role="alert">{error}</Text>}
-          </Stack>
+          ) : (
+            <Stack gap="xs" py="sm">
+              {edit && (
+                <Group>
+                  <Text>Editing v{edit.revision.toString()}</Text>
+                  <Button disabled={sending} variant="subtle" onClick={() => updateEdit("", null)}>
+                    Cancel edit
+                  </Button>
+                </Group>
+              )}
+              {conflict && (
+                <>
+                  <Text role="alert">Message changed. Review the latest text before replacing it: {latest.body}</Text>
+                  <Button variant="light" onClick={() => updateEdit(body, latest)}>
+                    Keep draft and edit v{latest.revision.toString()}
+                  </Button>
+                </>
+              )}
+
+              <Textarea
+                autosize
+                minRows={COMPOSER_MIN_ROWS}
+                maxRows={8}
+                aria-label="Message"
+                placeholder={
+                  edit
+                    ? "Enter saves, Shift+Enter for a new line"
+                    : "Message " + (thread.agent?.name ?? "agent") + "… Enter sends, Shift+Enter for a new line"
+                }
+                value={body}
+                readOnly={edit ? sending : !drafts.verified}
+                onChange={(event) => {
+                  if (edit) updateEdit(event.currentTarget.value, edit);
+                  else {
+                    setError("");
+                    drafts.change(event.currentTarget.value);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Enter" ||
+                    event.shiftKey ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.nativeEvent.isComposing ||
+                    event.nativeEvent.keyCode === 229
+                  )
+                    return;
+                  event.preventDefault();
+                  if (!event.repeat && canSend) void send();
+                }}
+              />
+              <Group justify="flex-end" gap="xs" wrap="nowrap">
+                {!edit && <DraftPicker drafts={drafts} />}
+                <ComposerActions
+                  activeTurn={activeTurn}
+                  onInterrupt={(turn) =>
+                    void interruptTurn(session, crypto.randomUUID(), turn).catch((e) => setError(displayableError(e)))
+                  }
+                  canSend={canSend}
+                  sending={sending}
+                  sendRef={editProgress.shownBy}
+                  label={edit ? "Save edit" : "Send"}
+                  onSend={() => void send()}
+                />
+              </Group>
+              <VisuallyHidden role="status">{sending ? "Sending…" : null}</VisuallyHidden>
+              {error && <Text role="alert">{error}</Text>}
+            </Stack>
+          )}
         </>
       )}
       <Modal opened={!!prior} onClose={() => setPrior(null)} title={"Revision " + (prior?.revision.toString() ?? "")}>
