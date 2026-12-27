@@ -67,7 +67,7 @@ private def RunReport.fields (result : RunReport) (fields : List (String × Json
   let fields := if host.modules.isEmpty then fields else fields ++ [("hostModules", Lean.toJson host.modules)]
   let fields := fields ++ host.rootUrl.toList.map fun url => ("rootUrl", .str url)
   let refusalField (name : String) (refused : Option IndexedRefusal) : List (String × Json) :=
-    (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operation) :: r.refusal.fields))]).getD []
+    (refused.map fun r => [(name, Json.mkObj (("operation", Lean.toJson r.operationId) :: r.refusal.fields))]).getD []
   let fields := fields ++ refusalField "refusal" result.progress.refusal
   let selectorFailureFields := match result.progress.selectorFailure.bind (·.selectorFailure) with
     | none => []

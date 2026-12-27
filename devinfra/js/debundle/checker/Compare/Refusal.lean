@@ -100,26 +100,28 @@ def Refusal.explain (r : Refusal) (show_ : Nat → String) : String :=
     | none, some (n+1) => s!"what {show_ n} creates"
     | _, _ => "a built-in object"
   let because (s : Stop) := match s.obstacle with
-    | .unknown reason => s!"The model cannot run {show_ s.id}: {reason}."
+    | .unknown reason => s!"Probing {show_ s.id} without host promises stopped: {reason}."
     | .unsummarized => s!"The checker cannot summarize the effect of {show_ s.id}."
   let reached := match r.left, r.right with
     | some s, some t => if s.id = t.id then because s else s!"{because s} {because t}"
     | some s, none | none, some s => because s
     | none, none => ""
   let moved := r.onlyLeft ++ r.onlyRight
+  let early := match r.swapped with
+    | some (a, b) => s!"runs {show_ b} before {show_ a}, which "
+    | none => ""
   String.trimAsciiEnd (match r.why with
   | .memory p =>
     match r.left, r.right with
     | some s, some t =>
-      if s.id = t.id then
+      if s.id = t.id && moved.isEmpty then
+        s!"The new order {early}gives {place p} a different content before {show_ s.id}. {reached}"
+      else if s.id = t.id then
         s!"Cannot prove that {these moved} may move past {show_ s.id}. {reached} When it runs, {place p} differs between the \
           two programs. If it throws or looks there, the programs behave differently."
       else s!"Cannot prove that {show_ s.id} and {show_ t.id} may change places. {reached} One program would run the first \
         before the second, and {place p} would already differ."
     | _, _ =>
-      let early := match r.swapped with
-        | some (a, b) => s!"runs {show_ b} before {show_ a}, which "
-        | none => ""
       s!"The new order {early}gives {place p} a different content. {reached}"
   | .order =>
     match r.left, r.right with

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import {
   certifyEquivalence,
   certifyStartup,
@@ -265,4 +266,20 @@ test("the verdict says which entries of the section the check needed", () => {
       "root_url: /app/",
     ]
   );
+});
+
+test("ECMAScript builtins do not make an optional Error property stable", () => {
+  const read = "const saved = Error.captureStackTrace;";
+  const probe = 'const present = "captureStackTrace" in Error;';
+  const { args } = selectorCase(read + probe, "present", { host: { builtins: ["ecmascript"] } });
+  const refused = certifyEquivalence(args, 1);
+  assert.ok(refused.refusal.scheduleFailure, refused.reason);
+
+  // The global still refers to this realm's Error constructor. A nonstandard
+  // property can disappear on the first read without replacing that binding.
+  const setup = `Object.defineProperty(Error, "captureStackTrace", {
+    configurable: true, get() { delete Error.captureStackTrace; }
+  });`;
+  assert.equal(runInNewContext(setup + read + probe + "present"), false);
+  assert.equal(runInNewContext(setup + probe + read + "present"), true);
 });

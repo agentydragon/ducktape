@@ -4,7 +4,7 @@ public import Checker.Footprint.Objects
 
 public section
 
-/-! Array patterns, spread and for-of share native array and local iterator
+/-! Array patterns, spread and for-of share native array, string and local iterator
 cursors. Acquisition caches next; closing looks up return in the current state. -/
 
 namespace Debundle.Checker.Footprint
@@ -34,9 +34,54 @@ private def localIterator? (n : Nat) (call : Invoke n) (a : Addr) :
     exact do (← readProperty? n call receiver (.str "next")).then_ fun _ _ => blind_pure _
   | _ => exact failure
 
+private def nativeMethod? (proto : Addr) (key : PropertyKey) (expected : Addr) (why : String) :
+    Search (Run s (fun w => (checkOwnDataMethod proto key expected why : M w Unit))) := do
+  match found : s.objAt proto with
+  | some o =>
+    match own : o.props.lookup key with
+    | some (.data (.obj addr) ..) =>
+      if ok : o.proxy = none ∧ (addr == expected) = true then
+        return ⟨[.object proto], [], .ok (), fun w t _ agree => ⟨trivial, fun _ => by
+          have here := agree.object (a := proto) (by simp)
+          rw [s.state_objAt, found] at here
+          simp only [checkOwnDataMethod, M.bind_apply, getNonProxyObj, here, ok.1, own, ok.2,
+            Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+          rfl⟩⟩
+      else failure
+    | _ => failure
+  | none => failure
+
+private def stringIterator? (n : Nat) (text : JSString) :
+    Search (Run s (fun w => (getIterator (Machine.call n) (.str text) : M w IteratorCursor))) := by
+  unfold getIterator
+  let builtin := Val.obj (SpecRealm.addr "%String.prototype[%Symbol.iterator%]%")
+  refine compose ?_ (fun method {_} => ?_)
+  · exact do
+      let path ← lookup? s SpecRealm.stringPrototype (.symbol (.wellKnown .iterator))
+      match found : path.descriptor with
+      | some (.data value ..) =>
+        return ⟨path.reads, [], .ok value, fun w t _ agree => ⟨trivial, fun _ => by
+          obtain ⟨proxy, prop⟩ := path.correct t agree
+          change (getFrom _ SpecRealm.stringPrototype (.str text) (.symbol (.wellKnown .iterator)) >>=
+            fun v => pure v) t = _
+          rw [M.bind_apply, getFrom_of_noProxy _ _ proxy]
+          simp only [getOrdinaryFromWith, M.bind_apply, prop, found]
+          rfl⟩⟩
+      | _ => failure
+  · cases method with
+    | obj addr =>
+      if ok : (Val.obj addr == builtin) = true then
+        simp only [builtin] at ok
+        simp only [ok, ↓reduceIte, readStringIterator, bind_assoc, pure_bind]
+        refine compose (nativeMethod? _ _ _ _) (fun _ {_} => ?_)
+        exact do (← nativeMethod? _ _ _ _).then_ fun _ _ => blind_pure _
+      else exact failure
+    | _ => exact failure
+
 def acquire? (n : Nat) (call : Invoke n) (source : Val) :
     Search (Run s (fun w => (getIterator (Machine.call n) source : M w IteratorCursor))) := do
   match src : source with
+  | .str text => return (← stringIterator? n text).cast fun _ _ _ _ => by rw [src]
   | .obj a =>
     let path ← lookup? s a (.symbol (.wellKnown .iterator))
     match method : path.descriptor, next : s.objAt arrayIteratorProto with
@@ -70,6 +115,9 @@ def iteratorStep? (n : Nat) (call : Invoke n) (cursor : IteratorCursor) (readVal
     Search (Run s (fun w => (iteratorStep (Machine.call n) cursor readValue :
       M w (Option (Val × IteratorCursor))))) :=
   match cursor with
+  | .string xs => do
+    tick
+    show Search _ from by cases xs <;> exact pure (.ret _)
   | .object receiver next => do
     tick
     -- The step uses the cached method. Read done before touching value.
@@ -146,18 +194,16 @@ private def objectClose? {α : Type} (n : Nat) (call : Invoke n) (receiver : Add
     | .ok (some (.host _)) => failure
     | .ok (some v) => by cases v <;> first | exact Run.ofBlind fun _ => blind_throw _ | exact failure
 
-/-- A customized native array return is unknown to the runtime. -/
-def close? {α : Type} (n : Nat) (call : Invoke n) (cursor : IteratorCursor) (completion : Except Val α) :
-    Search (Run s (fun w => (iteratorClose (Machine.call n) cursor completion : M w α))) :=
-  match cursor with
-  | .object receiver next => objectClose? n call receiver next completion
-  | .array a i => do
-    let path ← lookup? s arrayIteratorProto (.str "return")
+private def nativeClose? {α : Type} (n : Nat) (cursor : IteratorCursor) (proto : Addr)
+    (same : ∀ w, (callIteratorReturn (Machine.call n) cursor : M w (Option Val)) = nativeIteratorReturn proto)
+    (completion : Except Val α) :
+    Search (Run s (fun w => (iteratorClose (Machine.call n) cursor completion : M w α))) := do
+    let path ← lookup? s proto (.str "return")
     if absent : (path.descriptor matches none | some (.data .undef ..) | some (.data .null ..)) then
       return ⟨path.reads, [], (match completion with | .ok v => .ok v | .error v => .throw v),
         fun w t _ agree => ⟨trivial, fun _ => by
-          have ret : callIteratorReturn (Machine.call n) (.array a i) t = .ok none t := by
-            simp only [callIteratorReturn, M.bind_apply, (path.correct t agree).2]
+          have ret : callIteratorReturn (Machine.call n) cursor t = .ok none t := by
+            simp only [same w, nativeIteratorReturn, M.bind_apply, (path.correct t agree).2]
             generalize path.descriptor = result at absent ⊢
             cases result with
             | none => rfl
@@ -168,6 +214,14 @@ def close? {α : Type} (n : Nat) (call : Invoke n) (cursor : IteratorCursor) (co
           simp only [iteratorClose, M.bind_apply, CoreJS.attempt, ret]
           cases completion <;> rfl⟩⟩
     else failure
+
+/-- A customized native return is unknown to the runtime. -/
+def close? {α : Type} (n : Nat) (call : Invoke n) (cursor : IteratorCursor) (completion : Except Val α) :
+    Search (Run s (fun w => (iteratorClose (Machine.call n) cursor completion : M w α))) :=
+  match cursor with
+  | .object receiver next => objectClose? n call receiver next completion
+  | .array a i => nativeClose? n (.array a i) arrayIteratorProto (fun _ => rfl) completion
+  | .string xs => nativeClose? n (.string xs) SpecRealm.stringIteratorPrototype (fun _ => rfl) completion
 
 def arrayBind? (n : Nat) (call : Invoke n) (env : Env) (kind : DeclKind) (elems : List (Option BindingPattern))
     (rest : Option BindingPattern) (v : Val) :

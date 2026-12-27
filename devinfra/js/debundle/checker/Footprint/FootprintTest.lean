@@ -65,6 +65,16 @@ private def checkIteratorGuards : IO Unit := do
   check "Symbol.iterator" arrayProto (.symbol (.wellKnown .iterator)) false
   check "next" arrayIteratorProto (.str "next") false
   check "return" iteratorProto (.str "return") true
+  let chars (body : Stmt) := Stmt.forOf .const (.name "x") (.str "ab") body
+  let (ready, units) ← linkUnits [chars .cont, chars .brk]
+  let [drain, stop] := units | throw (IO.userError "expected two string loops")
+  let .ok () patched := modifyObj SpecRealm.stringIteratorPrototype (fun o =>
+    { o with props := setOwn o.props (.str "return") (.data (.num 0) true false true) }) ready
+    | throw (IO.userError "cannot patch string iterator")
+  let k := Footprint.Known.start [] patched
+  unless (Footprint.summary? k.answers k.state drain).isSome &&
+      (Footprint.summary? k.answers k.state stop).isNone do
+    throw (IO.userError "only early exit should consult string iterator return")
 
 /-- The installed getter reads the receiver, but a replacement on the
 prototype takes precedence over the matcher slot. -/
@@ -176,6 +186,13 @@ public def main : IO Unit := do
   let seen := const "seen" (.var "calls")
   let each (body : Stmt) := Stmt.forOf .const (.name "item") (.arr [.num 1, .num 2, .num 3]) body
   let saveItem := Stmt.expr (.assign (.var "calls") (.var "item"))
+  let chars := Stmt.forOf .const (.name "item") (.str "𝄞x") (.block [saveItem, .brk])
+  check "string loop beside literal" .swap [counter, chars, label]
+  check "string loop writes cell" .keep [counter, chars, seen]
+  unless (← lastSummary [counter, .block [chars,
+      .ite (.binary .strictEq (.var "calls") (.str "𝄞")) (.block []) (.throw .undef)]])
+      matches some (some false) do
+    throw (IO.userError "string cursor split a code point")
   check "for-of and independent literal" .swap [counter, each saveItem, label]
   check "for-of writes a captured cell" .keep [counter, each saveItem, seen]
   check "for-of closes on a caught throw" .keep
@@ -208,6 +225,25 @@ public def main : IO Unit := do
         .ite (.binary .strictEq (.var "calls") (.num 1)) (.block []) (.throw .undef)]] [.ecmascript])
         matches some (some false) do
       throw (IO.userError "return effects and iterator close exception precedence")
+  -- An abrupt pattern closes the inner iterator before the enclosing loop.
+  let stream (name : Name) (value : Expr) (cleanup : Stmt) := const name (.obj [iterator,
+    method (.str "next") [.ret (.obj [.init (.str "value") value])],
+    method (.str "return") [cleanup, .ret (.obj [])]])
+  let inner := stream "inner" .undef (assign 1)
+  let outer := stream "outer" (.var "inner")
+    (.expr (.assign (.var "calls") (.binary .add (.var "calls") (.num 1))))
+  let abort := const "abort" (arrow [] [.throw (.num 9)])
+  let binding := Stmt.forOf .const (.array [some (.defaultValue (.name "x") (call "abort"))] none)
+    (.var "outer") .brk
+  let target := Stmt.forOf .const (.name "row") (.var "outer")
+    (.expr (.assignArray [some (.member (.var "box") (call "abort"))] (.var "row")))
+  for loop in [binding, target] do
+    let caught := Stmt.tryCatch loop (some "e")
+      (.ite (.binary .strictEq (.var "e") (.num 9)) (.block []) (.throw .undef))
+    unless (← lastSummary [counter, box, abort, inner, outer, .block [caught,
+        .ite (.binary .strictEq (.var "calls") (.num 2)) (.block []) (.throw .undef)]] [.ecmascript])
+        matches some (some false) do
+      throw (IO.userError "pattern throw must close both iterators in order")
   let turn (test : Expr) (post := false) :=
     Stmt.loop [] test .undef (.block [assign 1, .brk]) post
   check "false loop test skips the write" .swap [counter, turn (.bool false), seen]

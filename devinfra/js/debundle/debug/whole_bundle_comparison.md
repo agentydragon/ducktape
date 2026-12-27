@@ -46,3 +46,43 @@ world cannot answer `Function.prototype.toString` for
 `Object.prototype.hasOwnProperty`. No files or startup certificate come
 from that run. The test's placement preview is a separate smoke check.
 Only the equivalence run contributes the 104 modules above.
+
+## Adjacent import requests
+
+The [old](https://app.buildbuddy.io/invocation/096abe82-6d16-403b-9bda-542089912a34)
+and [new](https://app.buildbuddy.io/invocation/1e330da8-10bd-4a4f-8d9d-fd9fb0c7eebe)
+`{acorn,lodash,semver,zod}_refusals` targets each tried 195 swaps.
+189 published and passed public surface and API comparisons: 146 changed
+module evaluation order and 43 kept it. Both revisions refused the same six.
+
+The six reports cite `RegExp` or `Error` even though both specs already
+declare `ecmascript`. These names come from `stopAt` running one statement
+in the probe world without host promises. They do not identify a missing
+spec line. For Acorn the two orders had already run the same set of
+statements and disagreed on an object. The old message left the list in
+"Cannot prove that may move past" blank.
+
+A [Node comparison](https://app.buildbuddy.io/invocation/a8bf6744-8bac-469b-9a9a-0080a0e25050)
+used the baseline equivalence output. In a fresh process a driver imported
+the entry's dependencies in the proposed order, then re-exported the
+unchanged entry. This diagnostic never published a refused layout. In all
+five Acorn cases the first changed row of the public surface was a key on
+`Parser.prototype`. Moving the assignments changes observable insertion order.
+
+| Swap | Original key   | Key at the same index after swap |
+| ---- | -------------- | -------------------------------- |
+| 14   | parseTopLevel  | toAssignable                     |
+| 15   | toAssignable   | initialContext                   |
+| 17   | checkPropClash | raise                            |
+| 18   | raise          | enterScope                       |
+| 19   | enterScope     | startNode                        |
+
+Zod swap 1 matched the sampled public surface. Statements 41 and 104
+inspect the presence or value of `Error.captureStackTrace`. ECMAScript
+does not guarantee that nonstandard property's descriptor. In the
+[standalone test](../cli/tests/selectors/host_section_test.mjs), a
+self-deleting getter makes the order of a read and an `in` check observable.
+This adversarial setup illustrates the missing evidence; it is not the
+unmodified Node host. To justify the move, first establish a stable
+descriptor in the equivalence world and check that earlier code preserves
+it. A startup-only Node snapshot cannot justify an all-outcomes move.

@@ -163,10 +163,18 @@ private def runOne (flagged : Flags) (request : Except String (TrialRequest × O
     -- A chunk binding names its module for authored `chunk:` import entries.
     let outDir ← out.mapM fun dir => IO.ofExcept (outputDirectory dir)
     let renameMembers := flagged.renames.getD false
-    let done ← IO.FS.withTempDir fun work => do
-      let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
-      runAuthored host source (outDir.getD work) work tree chunkModules standIns
-        flagged.maxImportDepth renameMembers progress guarantees mode
+    let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
+    let run {checking : Bool} (action : AuthoredMode checking) :
+        IO (AuthoredResult guarantees.toCheckContext checking) :=
+      match action with
+      | .publish => IO.FS.withTempDir fun work =>
+        runAuthored host source (.publish (outDir.getD work) work) tree chunkModules standIns
+          flagged.maxImportDepth renameMembers progress guarantees .publish
+      | .trial cache => runAuthored host source .check tree chunkModules standIns
+        flagged.maxImportDepth renameMembers progress guarantees (.trial cache)
+      | .selectors cache => runAuthored host source .check tree chunkModules standIns
+        flagged.maxImportDepth renameMembers progress guarantees (.selectors cache)
+    let done ← run mode
     return ← completed done
   catch e =>
     if (← progress.get).refusal.isNone then

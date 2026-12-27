@@ -5,7 +5,7 @@ public import CoreJS.Runtime.Dispatch
 @[expose] public section
 
 /-! Synchronous iteration. A user iterator caches its next method on acquisition.
-Native array cursors have no observable object when their protocol has
+Native array and string cursors have no observable object when their protocol has
 the modeled intrinsic methods. -/
 
 namespace CoreJS
@@ -24,6 +24,9 @@ def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
     -- Object.prototype and have their own data property for this iterator.
     checkArrayIteratorNext
     return .array a 0
+  if let .str text := value then
+    if method == .obj (SpecRealm.addr "%String.prototype[%Symbol.iterator%]%") then
+      return .string (← readStringIterator text)
   let receiver ←
     requireIteratorObject "iterator method result is not an object" (← call method value [])
   let next ← getProp call (.obj receiver) (.str "next")
@@ -33,6 +36,8 @@ def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
 def iteratorStep (call : Call W) (cursor : IteratorCursor) (readValue : Bool := true) :
     M W (Option (Val × IteratorCursor)) := do
   match cursor with
+  | .string [] => return none
+  | .string (x :: xs) => return some (if readValue then .str x else .undef, .string xs)
   | .array source index =>
     let .num length ←
       getProp call (.obj source)
@@ -56,6 +61,13 @@ def iteratorStep (call : Call W) (cursor : IteratorCursor) (readValue : Bool := 
         pure .undef
     return some (v, cursor)
 
+def nativeIteratorReturn (proto : Addr) : M W (Option Val) := do
+  match ← lookupProp proto (.str "return") with
+  | none | some (.data .undef ..) | some (.data .null ..) =>
+    pure none
+  | _ =>
+    unknown "native iterator has a custom return method"
+
 def callIteratorReturn (call : Call W) (cursor : IteratorCursor) : M W (Option Val) := do
   match cursor with
   | .object receiver _ =>
@@ -63,12 +75,8 @@ def callIteratorReturn (call : Call W) (cursor : IteratorCursor) : M W (Option V
     if isNullish method then
       return none
     some <$> call method (.obj receiver) []
-  | .array .. =>
-    match ← lookupProp arrayIteratorProto (.str "return") with
-    | none | some (.data .undef ..) | some (.data .null ..) =>
-      pure none
-    | _ =>
-      unknown "native iterator has a custom return method"
+  | .array .. => nativeIteratorReturn arrayIteratorProto
+  | .string .. => nativeIteratorReturn SpecRealm.stringIteratorPrototype
 
 /-- `return` runs even when the current completion throws. That original throw
 takes precedence over a throw or non-object result from closing the iterator. -/

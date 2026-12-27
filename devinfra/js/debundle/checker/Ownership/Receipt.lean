@@ -35,15 +35,15 @@ structure Batch where
   moves : List (Nat × Resolved.Move)
   check : Check
 
-def batch (steps : List Resolved.ChunkPlan) : Batch := Id.run do
+def batch (proposal : Resolved.Proposal) : Batch := Id.run do
   let mut count := 0
   let mut moves := #[]
-  for step in steps do
+  for step in proposal.chunks do
     if step.moves.isEmpty then count := count + 1
     for move in step.moves do
       count := count + 1
       moves := moves.push (count, move)
-  return ⟨count, moves.toList, ⟨List.range' 1 count, Resolved.ChunkPlan.layout steps⟩⟩
+  return ⟨count, moves.toList, ⟨List.range' 1 count, proposal.layout⟩⟩
 
 /-- The layout check is independent of the final verdict: a rename, startup,
 or publication can fail after the checker accepts the layout. -/
