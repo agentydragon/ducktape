@@ -663,12 +663,23 @@ async def test_paused_claude_in_sandbox_details(view: VisualPage, app: Agentplan
     await capture_paused_claude_harness_picker(view, app, "/sandboxes/ready-sandbox")
 
 
+async def _expect_matching_composer_controls(page: Page) -> None:
+    sizes = []
+    for label in ("Drafts", "Interrupt", "Send"):
+        button = page.get_by_role("button", name=re.compile(f"^{label}\\b"))
+        box = await button.bounding_box()
+        assert box is not None
+        sizes.extend([round(box["width"]), round(box["height"])])
+    assert len(set(sizes)) == 1, sizes
+
+
 @pytest.mark.parametrize("viewport", [SMALL_MOBILE], ids=["small-mobile"])
 async def test_phone_composer_controls_fit(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(IDLE_THREAD)
     await view.check(context="fixture ready")
     page = view.page
     await _assert_phone_composer_layout(page)
+    await _expect_matching_composer_controls(page)
     await view.capture()
 
 
@@ -970,6 +981,7 @@ async def test_authored_running(view: VisualPage, app: AgentplaneFixture) -> Non
     await expect(page.get_by_role("button", name="Interrupt")).to_be_enabled()
     await page.get_by_label("Message", exact=True).fill("Can you also compare the checkpoint times?")
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
+    await _expect_matching_composer_controls(page)
     await view.capture()
 
 

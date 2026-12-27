@@ -363,6 +363,11 @@
   overflow: visible;
 }
 
+.agentplane-composer-send .tabler-icon-player-stop,
+.agentplane-drafts-icon {
+  --agentplane-icon-size: 1.375rem;
+}
+
 .agentplane-drafts-icon {
   display: block;
 }

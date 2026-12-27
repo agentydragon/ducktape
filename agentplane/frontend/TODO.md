@@ -37,17 +37,6 @@ unsent input. One option is to leave legacy records untouched and offer an expli
 decision. Confirm the intended retention at logout as part of that choice. Verify same-account
 cross-tab recovery, an account switch with the same Session, and a lost reply during a transition.
 
-## Identity grants in the Sandbox launch form
-
-Today the form can grant selected policy sets to a newly created Identity. Selecting an existing
-Identity uses its current grants. After launch the Sandbox Policies tab can show, grant and revoke
-bindings. A change to a shared Identity affects every Sandbox that uses it.
-
-- Should the launch form list an existing Identity's bindings read-only and keep preset suggestions
-  confined to new Identities, or offer an explicit way to add grants to an existing Identity?
-- Should the same grant control appear for new and existing Identities? Place it below the Identity
-  picker and distinguish existing bindings from proposed additions.
-
 ## Thread tool schemas generated from their implementations
 
 `sessions/shell_calls.ts` mirrors Claude Code's
