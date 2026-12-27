@@ -28,7 +28,7 @@ service ThreadService {
   rpc ReadThread(ReadThreadRequest) returns (ReadThreadResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_READ
-      description: "Read current messages newest first. Use after_change instead for revisions in ascending change order."
+      description: "Read current messages newest first. Page back with before_position. Save thread.last_change; use after_change for revisions in ascending order. Check edits before acting or replying. A notification is a reason to check, not a reason to post."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -44,7 +44,7 @@ service ThreadService {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "post_message"
-      description: "Post to the thread as the calling Identity."
+      description: "Post to the Thread as the calling Identity. Treat it like Slack with your boss: lead with what the operator needs to know or decide. Share results; include detours only for risks, decisions, corrections or requested detail. Answer follow-ups and edits in a new post. Verify publication before retrying."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
@@ -52,7 +52,7 @@ service ThreadService {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "edit_message"
-      description: "Replace your own message at the expected revision. Reread on conflict."
+      description: "Replace your own message at the expected revision. Reread on conflict. Update progress in place only while your own status is last. Replace stale details rather than keeping a running log."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

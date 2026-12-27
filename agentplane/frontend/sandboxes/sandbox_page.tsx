@@ -268,17 +268,11 @@ export function SandboxPage({
     if (authored) {
       const id = crypto.randomUUID();
       sessionStorage.setItem(pendingThread(threadId), id);
-      // TODO: Publish shared guidance through the Thread service (e.g. in tool descriptions)
-      // so the launcher only needs to pass the Thread ID and a pointer to the guidance.
       spec.instructions += [
         "",
         "Your conversation with the operator is in authored Thread " + id + ".",
-        "Read it using threads__read_thread with that thread_id at the start of work and after inbox notifications. Reread edits before acting; after_change returns revisions.",
-        "Treat the Thread like a Slack conversation with your boss. Lead with what the operator needs to know or decide now. Give the result of a solved problem; include the detour if it changes a decision, leaves a risk, or corrects an earlier message. Give detail when asked.",
-        "Use threads__post_message for replies, including questions and final answers. Acknowledge longer work when it helps set expectations. A notification is a reason to check, not a reason to post. If nothing useful has changed, keep working quietly.",
-        "Use threads__edit_message for progress only while your status is the last message in the Thread. Replace stale details with the current status instead of appending a running log.",
-        "Always answer follow-ups and corrections with a new post at the bottom, even when the operator edited an earlier message. Say what changed. An edit to an old post alone is easy to miss.",
-        "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
+        "Use threads__read_thread at launch, after context resets and on notifications. Follow the Thread tool descriptions.",
+        "Only threads__post_message replies reach the operator here. Ordinary output stays in Inspect Session.",
       ].join("\n");
     }
     // Only the independent IDs survive reload. In particular, never persist instructions or setup.
