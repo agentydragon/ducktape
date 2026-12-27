@@ -57,6 +57,7 @@ type TurnWait struct {
 // requested wait or at the budget remaining for this Action execution, whichever comes first, so a
 // caller never receives a failed read because a deployment-wide timeout fired mid-wait.
 // TODO: Retire this Action once callers can follow turn completion directly through notifications.
+// Keep the intervening wait on the History stream; avoid a long-polling unary RPC.
 func waitForTurn(ctx context.Context, client historypb.HistoryServiceClient, raw json.RawMessage) (any, error) {
 	var args waitForTurnArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
