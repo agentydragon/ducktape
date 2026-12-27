@@ -185,7 +185,7 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
     let mut moves := #[]
     for row in placement.owners do
       let owner := row.owner
-      let selected := (spec.modules.lookup (owner ++ ".mjs")).getD []
+      let selected := (spec[owner]?).getD []
       let claims ← selected.filterMapM fun i => do
         let some names := placement.members[i]? | throw s!"chunk {chunk}: missing member row for unit {i}"
         return if names.isEmpty then none else some (i, names)
