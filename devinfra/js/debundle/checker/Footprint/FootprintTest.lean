@@ -100,6 +100,13 @@ public def main : IO Unit := do
   check "loop test cannot inspect a host value" .opaque [counter, turn (.host "external"), seen]
   check "post-test runs its update before the next turn" .keep
     [counter, .loop [] (.binary .lt (.var "calls") (.num 1)) (.assign (.var "calls") (.num 1)) (.block []) true, seen]
+  let getter (last : Stmt) := const "source" (.obj [.getter (.str "v")
+    (.mk (.fixed "get v") .method false [] [assign 1, last] none)])
+  let getV := Stmt.expr (read "source")
+  check "read after a mutating getter" .keep [counter, getter (.ret .undef), getV, seen]
+  check "read after a caught getter throw" .keep
+    [counter, getter (.throw (.num 2)), .tryCatch getV none (.block []), seen]
+  check "getter reaching the host" .opaque [counter, getter (.ret (host)), getV, seen]
   let makeInstance (name : Name) := const "instance" (.new (.var name) [])
   check "static block" .swap [counter, base [block [assign 1]], label]
   check "static block writes a captured binding" .keep [counter, base [block [assign 1]], seen]

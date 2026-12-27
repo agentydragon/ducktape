@@ -417,20 +417,6 @@ private def compose {α β : Type} {m : ∀ w, M w α} {g : ∀ w, α → M w β
 private def operand? (r : Ret) : Search (Run s (fun w => (r.val? : M w Val))) :=
   Run.ofBlind fun _ => blind_val r
 
-/-- Follow the evaluator equation itself. The bind rule introduces the actual result of the
-previous operation, and the conditional rule runs only the selected arm. Unsupported
-equations give no footprint. -/
-private def deriveResume? (n : Nat) (r : Ret) (f : Frame) (s : Probe) :
-    Search (Run s (fun w => resume (Machine.hooks w n) r f)) := by
-  cases f <;> first
-    | (dsimp only [resume]
-       with_reducible
-         refine compose (operand? _) (fun _ {_} => ?_)
-         refine compose (truth? _) (fun _ {_} => ?_)
-         refine Run.branch (fun _ => ?_) (fun _ => ?_)
-       all_goals first | exact advance? _ _ _ _ _ _ | exact Run.ofBlind fun _ => blind_pure _)
-    | exact failure
-
 private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n) (r : Ret) (f : Frame) (s : Probe) :
     Search (Run s (fun w => resume (Machine.hooks w n) r f)) :=
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
@@ -548,7 +534,44 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
         (updated? n env ref inc pre)).cast fun _ _ _ _ => rfl
     | .primArgs p, .vals vs => do
       return (← give? (← hostPrim? answers (fun _ => Machine.call n) p vs)).cast fun _ _ _ _ => rfl
-    | f, r => deriveResume? n r f s
+    | _, _ => failure
+
+private def literal? {m : ∀ w, M w Next} (action : Search (Run s m)) :
+    Search (Symbolic s (fun w _ => m w)) := do
+  (← action).lift?
+
+/-- A frame receives a closed operand, but its result can contain a symbol. -/
+private def withOperand? {g : ∀ w, Val → M w Next} (r : Ret)
+    (next : ∀ v, Search (Symbolic s (fun w _ => g w v))) :
+    Search (Symbolic s (fun w _ => r.val? >>= g w)) :=
+  match r with
+  | .val v => next v
+  | _ => failure
+
+private def giveResult? {m : ∀ w, M w Val} (action : Search (Symbolic s (fun w _ => m w))) :
+    Search (Symbolic s (fun w _ => m w >>= fun v => give (.val v))) := do
+  return giveOpen (← action)
+
+/-- Follow the evaluator equation itself. Compile a composition only if the whole
+equation is covered. An unsupported operation in a selected composition fails
+closed; it never retries a failed getter. Other frames use the literal rules. -/
+private def deriveResume? (answers : Answers) (n : Nat) (call : Calls n) (eval : Evals n)
+    (r : Ret) (f : Frame) (s : Probe) :
+    Search (Symbolic s (fun w _ => resume (Machine.hooks w n) r f)) := by
+  cases f <;> first
+    | (dsimp only [resume]
+       with_reducible
+         refine withOperand? _ (fun _ => ?_)
+         refine giveResult? ?_
+       exact get? answers n call _ _)
+    | (dsimp only [resume]
+       with_reducible
+         refine literal? ?_
+         refine compose (operand? _) (fun _ {_} => ?_)
+         refine compose (truth? _) (fun _ {_} => ?_)
+         refine Run.branch (fun _ => ?_) (fun _ => ?_)
+       all_goals first | exact advance? _ _ _ _ _ _ | exact Run.ofBlind fun _ => blind_pure _)
+    | exact literal? (resumeLiteral? answers n call eval r _ s)
 
 /-- Resume with literal data. Bindings, fields and the results of calls may
 still be symbols. -/
@@ -572,9 +595,7 @@ private def resumeClosed? (answers : Answers) (n : Nat) (call : Calls n) (constr
     return (← (← give? (← instanceOf? n call v ctor)).lift?).cast fun _ _ _ _ _ => rfl
   | .newArgs callee, .vals vs => do
     return (giveOpen (← (← construct s callee callee vs).lift?)).cast fun _ _ _ _ _ => rfl
-  | .getKey base, .val key => do
-    return (giveOpen (← get? answers n call base key)).cast fun _ _ _ _ _ => rfl
-  | f, r => do (← resumeLiteral? answers n call eval r f s).lift?
+  | f, r => deriveResume? answers n call eval r f s
 
 /-- The resumptions that pass a symbol on. Every other one takes literal data. -/
 private def resume? (answers : Answers) (n : Nat) (call : Calls n) (construct : Constructs n)
