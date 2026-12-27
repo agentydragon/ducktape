@@ -3,33 +3,74 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import { certifyEquivalence, movedLeaf, movedReadingEntry, stageConsumer, stageMove } from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
+
+function selectorSplit(source, { bindings = [], sourceMatches = [], importsEntry = false, expectedExit = 0 }) {
+  const { entry, out, verdict } = runSelectorSpec({
+    source,
+    owners: [
+      {
+        name: "moved",
+        bindings,
+        sourceMatches,
+        imports: importsEntry ? [{ chunk: "main" }] : [],
+      },
+    ],
+    mode: "equivalence_only",
+    expectedExit,
+  });
+  return {
+    entry,
+    out,
+    verdict,
+    publish() {
+      assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/moved.mjs"]);
+      return path.join(out, "entry.mjs");
+    },
+    refuse() {
+      assert.equal(verdict.status, "rejected");
+      return verdict;
+    },
+  };
+}
 
 test("swapping prototype additions changes own key order", () => {
   const source = (a, b) => `export function Box() {}
     Box.prototype.${a} = 1;
     Box.prototype.${b} = 1;`;
-  const keys = (file) =>
-    observeModule(stageConsumer(file, "export const keys = Reflect.ownKeys(api.Box.prototype);")).exports.keys;
-  const { entry, operation, out } = stageMove(source("a", "b"), [0, 2], movedLeaf);
-  assert.deepEqual(keys(entry), ["constructor", "a", "b"]);
-  const verdict = certifyEquivalence([entry, operation, out], 1);
-  assert.equal(verdict.refusal?.scheduleFailure?.why, "memory", verdict.reason);
-  writeFileSync(entry, source("b", "a"));
-  assert.deepEqual(keys(entry), ["constructor", "b", "a"]);
+  const keys = (file) => observeModule(path.join(path.dirname(file), "consumer.mjs")).exports.keys;
+  const run = selectorSplit(source("a", "b"), {
+    bindings: ["Box"],
+    sourceMatches: [{ match: "Box.prototype.b = 1;", claimStatement: true }],
+    expectedExit: 1,
+  });
+  const consumer = path.join(path.dirname(run.entry), "consumer.mjs");
+  writeFileSync(
+    consumer,
+    'import * as api from "./entry.mjs"; export const keys = Reflect.ownKeys(api.Box.prototype);'
+  );
+  assert.deepEqual(keys(run.entry), ["constructor", "a", "b"]);
+  const verdict = run.refuse();
+  assert.equal(verdict.refusal?.scheduleFailure?.why, "memory");
+  writeFileSync(run.entry, source("b", "a"));
+  assert.deepEqual(keys(run.entry), ["constructor", "b", "a"]);
 });
 
 test("capturing a var constructor too early throws only when the factory is called", () => {
   const init = "export var Box = function () {};";
   const capture = "export const make = (Ctor => () => new Ctor())(Box);";
-  const call = (file) => observeModule(stageConsumer(file, "export const ok = api.make() instanceof api.Box;"));
-  const { entry, operation, out } = stageMove(init + capture, [1], movedReadingEntry);
-  assert.deepEqual(call(entry).exports, { ok: true });
-  const verdict = certifyEquivalence([entry, operation, out], 1);
-  assert.equal(verdict.refusal?.scheduleFailure?.why, "memory", verdict.reason);
-  writeFileSync(entry, capture + init);
-  assert.equal(observeModule(entry).error, undefined);
-  assert.equal(call(entry).error, "TypeError");
+  const run = selectorSplit(init + capture, { bindings: ["make"], importsEntry: true, expectedExit: 1 });
+  const call = (file) => {
+    const consumer = path.join(path.dirname(run.entry), "consumer.mjs");
+    writeFileSync(consumer, 'import * as api from "./entry.mjs"; export const ok = api.make() instanceof api.Box;');
+    return observeModule(consumer);
+  };
+  assert.deepEqual(call(run.entry).exports, { ok: true });
+  const verdict = run.refuse();
+  assert.equal(verdict.refusal?.scheduleFailure?.why, "memory");
+  writeFileSync(run.entry, capture + init);
+  assert.equal(observeModule(run.entry).error, undefined);
+  assert.equal(call(run.entry).error, "TypeError");
 });
 
 // Keep the ordered descriptor list: object equality ignores key order, and
@@ -43,24 +84,19 @@ function shape(object) {
 }
 
 function observe(entry) {
-  return observeModule(
-    stageConsumer(
-      entry,
-      `${shape}
-       export const own = shape(api.Box);
-       export const proto = shape(api.Box.prototype);
-       export const input = api.input;
-       export const result = api.result;
-       export const repeat = new api.Box().value;
-       export const effects = api.effects;`
-    )
+  const consumer = path.join(path.dirname(entry), "consumer.mjs");
+  writeFileSync(
+    consumer,
+    `import * as api from "./entry.mjs";
+     ${shape}
+     export const own = shape(api.Box);
+     export const proto = shape(api.Box.prototype);
+     export const input = api.input;
+     export const result = api.result;
+     export const repeat = new api.Box().value;
+     export const effects = api.effects;`
   );
-}
-
-function publish(entry, operation, out) {
-  const verdict = certifyEquivalence([entry, operation, out]);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "moved.mjs"]);
-  return path.join(out, "entry.mjs");
+  return observeModule(consumer);
 }
 
 function program(binding, members) {
@@ -91,24 +127,24 @@ for (const [binding, local] of [
   for (const members of [methods, "static get z() {} static a() {} get z() {} a() {}"]) {
     test(`move a getter across its captured binding: ${binding} ${members}`, () => {
       const source = program(binding, members);
-      const { entry, operation, out } = stageMove(source, [1, 2], movedReadingEntry);
-      const expected = observe(entry);
+      const run = selectorSplit(source, { bindings: ["effects", "Box"], importsEntry: true });
+      const expected = observe(run.entry);
       assert.deepEqual(expected.exports.result, [4, local]);
       assert.equal(expected.exports.effects, "read;read;");
-      assert.deepEqual(observe(publish(entry, operation, out)), expected);
+      assert.deepEqual(observe(run.publish()), expected);
     });
   }
 }
 
 test("the Node comparison distinguishes key order and accessor descriptors with identical getter results", () => {
-  const { entry } = stageMove(program(capture, methods), [1, 2], movedLeaf);
-  const original = observe(entry).exports;
+  const run = selectorSplit(program(capture, methods), { bindings: ["effects", "Box"], importsEntry: true });
+  const original = observe(run.entry).exports;
   for (const members of [
     "static a() {} static z() {} a() {} z() {}",
     "static get z() {} static a() {} get z() {} a() {}",
   ]) {
-    writeFileSync(entry, program(capture, members));
-    const changed = observe(entry).exports;
+    writeFileSync(run.entry, program(capture, members));
+    const changed = observe(run.entry).exports;
     assert.deepEqual(changed.result, original.result);
     assert.notDeepEqual(changed.own, original.own);
     assert.notDeepEqual(changed.proto, original.proto);
@@ -120,14 +156,19 @@ for (const first of ["TypeError", "RangeError"]) {
     const getter = (error) => `({ get value() { console.log("${error}"); throw new ${error}(); } }).value;`;
     const a = getter(first);
     const b = getter(first === "TypeError" ? "RangeError" : "TypeError");
-    const { entry, operation, out } = stageMove(a + b, [0], movedLeaf);
-    const original = observeModule(entry);
+    const run = selectorSplit(a + b, {
+      sourceMatches: [{ match: a, claimStatement: true }],
+    });
+    const original = observeModule(run.entry);
     assert.deepEqual(original, { output: first + "\n", error: first });
-    assert.deepEqual(observeModule(publish(entry, operation, out)), original);
+    assert.deepEqual(observeModule(run.publish()), original);
 
-    const swapped = stageMove(a + b, [1], movedLeaf);
-    const verdict = certifyEquivalence([swapped.entry, swapped.operation, swapped.out], 1);
-    assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+    const swapped = selectorSplit(a + b, {
+      sourceMatches: [{ match: b, claimStatement: true }],
+      expectedExit: 1,
+    });
+    const verdict = swapped.refuse();
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
     writeFileSync(swapped.entry, b + a);
     const changed = observeModule(swapped.entry);
     assert.notEqual(changed.output, original.output);

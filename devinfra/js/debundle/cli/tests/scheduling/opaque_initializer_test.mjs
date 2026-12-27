@@ -25,6 +25,8 @@ test("move a factory call and a getter, preserving order, receiver, and object i
       { name: "seed", bindings: ["seed"] },
       { name: "token", bindings: ["token", "current"], imports: ["seed"] },
     ],
+    entryImports: ["token"],
+    importOrder: ["seed", "token"],
     host: {},
     mode: "placement_only",
   });

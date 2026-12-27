@@ -2,30 +2,24 @@
 // observable, so moving the initializer ahead of the hook reverses two events.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
 import { observeModule } from "../../../testing/observe_module.mjs";
-import {
-  certify,
-  certifyMove,
-  movedLeaf,
-  pageBuiltins,
-  refuseStagedSchedule,
-  stageMove,
-  standardBuiltins,
-  strictRefusal,
-} from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
-const earlyLeaf = { target: "early.mjs", importOrder: [], imports: { "entry.mjs": ["early.mjs"] } };
-const prototypeLeaf = { target: "prototype.mjs", importOrder: [], imports: { "entry.mjs": ["prototype.mjs"] } };
-const fieldsLeaf = { target: "fields.mjs", importOrder: [], imports: { "entry.mjs": ["fields.mjs"] } };
-
-function windowFlags(out) {
-  const file = out + "-window.json";
-  writeFileSync(file, JSON.stringify({ version: 1, profile: "window" }));
-  return ["--deployment", file];
+function selectorSpec(
+  source,
+  { name = "early", bindings = [], sourceMatches = [], imports = [], host, deploymentConfig, expectedExit = 1 } = {}
+) {
+  return runSelectorSpec({
+    source,
+    owners: [{ name, bindings, sourceMatches, imports }],
+    host,
+    deploymentConfig,
+    expectedExit,
+  });
 }
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
@@ -34,16 +28,18 @@ const installEnumSetter = 'Object.defineProperty(Object.prototype, "enumMember",
 const callBefore = 'hook("before");';
 
 const cases = [
-  ["an enum IIFE writing its fresh object's first field", installEnumSetter, enumInitializer],
+  ["an enum IIFE writing its fresh object's first field", installEnumSetter, enumInitializer, "Kind"],
   [
     "a class heritage call",
     'globalThis.parentClass = () => { console.log("hook"); return class {}; };',
     "class Derived extends parentClass() {}",
+    "Derived",
   ],
   [
     "a computed class member key",
     'globalThis.key = { toString() { console.log("hook"); return "method"; } };',
     "class Table { [key]() {} }",
+    "Table",
   ],
   [
     "an array literal spreading a fresh array",
@@ -53,11 +49,13 @@ const cases = [
        return original.call(this);
      };`,
     'const media = [...["media"]];',
+    "media",
   ],
   [
     "a for-in table copying values of inherited enumerable keys",
     'Object.defineProperty(Object.prototype, "extraShortcut", { enumerable: true, get() { console.log("hook"); return 1; } });',
     "const shortcuts = (() => { const keys = { save: 1 }; const values = []; for (const key in keys) values.push(keys[key]); return values; })();",
+    "shortcuts",
   ],
   [
     "the intrinsic Map constructor consuming entries",
@@ -67,30 +65,39 @@ const cases = [
        return original.call(this, k, v);
      };`,
     'const colors = new Map([["shade", 1]]);',
+    "colors",
   ],
 ];
 
-function checkReordering({ source, candidate, setup, units, flags = standardBuiltins }) {
-  const { entry, operation, out } = stageMove(source, units, earlyLeaf);
+function checkReordering({
+  source,
+  candidate,
+  setup,
+  bindings = [],
+  sourceMatches = [],
+  imports = [],
+  host = { builtins: ["ecmascript"] },
+  deploymentConfig,
+}) {
+  const { entry } = selectorSpec(source, { bindings, sourceMatches, imports, host, deploymentConfig });
   const dir = path.dirname(entry);
   const reordered = path.join(dir, "reordered.mjs");
-  const host = path.join(dir, "host.mjs");
-  writeFileSync(host, [printHook, setup].join("\n"));
+  const hostFile = path.join(dir, "host.mjs");
+  writeFileSync(hostFile, [printHook, setup].join("\n"));
   writeFileSync(reordered, candidate);
-  refuseStagedSchedule([...flags, entry, operation, out]);
   return {
-    before: observeModule(entry, host),
-    after: observeModule(reordered, host),
+    before: observeModule(entry, hostFile),
+    after: observeModule(reordered, hostFile),
   };
 }
 
-for (const [name, setup, init] of cases) {
+for (const [name, setup, init, binding] of cases) {
   test(`refuse moving ${name} past an observable call`, () => {
     const result = checkReordering({
       source: [callBefore, init].join("\n"),
       candidate: [init, callBefore].join("\n"),
       setup,
-      units: [1],
+      bindings: [binding],
     });
     assert.deepEqual(result.before, { output: "before\nhook\n", exports: {} });
     assert.deepEqual(result.after, { output: "hook\nbefore\n", exports: {} });
@@ -112,7 +119,8 @@ test("a Map adder can observe an initializer advanced over its constructor", () 
         }
         return set.call(this, key, value);
       };`,
-    units: [0, 2],
+    bindings: ["predicate"],
+    sourceMatches: [{ match: "globalThis.readPredicate = () => predicate;", claimStatement: true }],
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
@@ -132,7 +140,8 @@ test("a Worker type probe can observe an initializer advanced before it", () => 
         throw new RangeError("Worker probe");
       },
     });`,
-    units: [0, 2],
+    bindings: ["cache"],
+    sourceMatches: [{ match: "globalThis.readCache = () => cache;", claimStatement: true }],
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "null\n", error: "RangeError" });
@@ -152,13 +161,16 @@ test("a temporary inherited setter intercepts a callback despite absence before 
   assert.equal(vm.runInContext(source, context), 42);
   assert.equal("saveItem" in context, false);
 
-  const { entry, operation, out } = stageMove(source, [0], prototypeLeaf);
   // Knowing the global object does not describe its prototype.
-  for (const builtins of [standardBuiltins, pageBuiltins]) {
-    const refused = strictRefusal([...builtins, entry, operation, out]);
-    assert.equal(refused.guarantee, "all_outcomes");
-    assert.equal(refused.reference.end, "stopped");
-    assert.equal(refused.reference.reason, "the prototype of a primitive or a host value");
+  for (const builtins of [["ecmascript"], ["ecmascript", "window"]]) {
+    const { verdict } = selectorSpec(source, {
+      name: "prototype",
+      bindings: ["alias"],
+      host: { builtins },
+    });
+    assert.equal(verdict.guarantee, "all_outcomes");
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.reference.reason, "the prototype of a primitive or a host value");
   }
 });
 
@@ -180,41 +192,46 @@ test("public-field installation must precede an observable record initializer", 
   const install = 'publicField(Fonts, "_initialized", false);';
   const record = 'var codes = { A: "KeyA" };';
   const ordered = (key) => [...prefix(key), install, record].join("\n");
-  const units = [0, 1, 2, 3, 4];
-  const legacy = stageMove(ordered("readCodes"), units, fieldsLeaf);
-  for (const [flags, reason] of [
-    [standardBuiltins, "an object is written to a property of host value globalThis"],
-    [[...windowFlags(legacy.out), ...pageBuiltins], "an object is written to a property of host value window"],
+  const owners = (key) => [
+    {
+      name: "fields",
+      bindings: ["publicField", "Fonts", "codes"],
+      sourceMatches: [
+        { match: `globalThis.${key} = () => codes;`, claimStatement: true },
+        { match: 'publicField(Fonts, "_initialized", false);', claimStatement: true },
+      ],
+    },
+  ];
+  const readCodes = ordered("readCodes");
+  for (const [host, deploymentConfig, reason] of [
+    [{ builtins: ["ecmascript"] }, undefined, "an object is written to a property of host value globalThis"],
+    [
+      { builtins: ["ecmascript", "window"] },
+      { version: 1, profile: "window" },
+      "an object is written to a property of host value window",
+    ],
   ]) {
-    const refused = strictRefusal([...flags, legacy.entry, legacy.operation, legacy.out]);
-    assert.equal(refused.guarantee, "all_outcomes");
-    assert.equal(refused.reference.end, "stopped");
-    assert.equal(refused.reference.reason, reason);
+    const { verdict } = runSelectorSpec({
+      source: readCodes,
+      owners: owners("readCodes"),
+      host,
+      deploymentConfig,
+      expectedExit: 1,
+    });
+    assert.equal(verdict.guarantee, "all_outcomes");
+    assert.equal(verdict.reference.end, "stopped");
+    assert.equal(verdict.reference.reason, reason);
   }
 
-  const fresh = [...standardBuiltins, "--reference-fresh-global", "__readCodes"];
-  const { entry, operation, out } = stageMove(ordered("__readCodes"), units, fieldsLeaf);
-  const verdict = certify(entry, operation, out, fresh);
+  const { entry, out, verdict } = runSelectorSpec({
+    source: ordered("__readCodes"),
+    owners: owners("__readCodes"),
+    host: { builtins: ["ecmascript"] },
+    flags: ["--reference-fresh-global", "__readCodes"],
+  });
   assert.deepEqual(verdict.referenceFreshGlobals, ["__readCodes"]);
-  assert.ok(readFileSync(path.join(out, "fields.mjs")).length);
+  assert.ok(readFileSync(path.join(out, "main/fields.mjs")).length);
   const emitted = path.join(out, "entry.mjs");
-
-  const dir = path.dirname(entry);
-  const early = path.join(dir, "early.json");
-  writeFileSync(
-    early,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "fields.mjs",
-        units: [0, 1, 2, 4],
-        importOrder: [],
-        imports: { "entry.mjs": ["fields.mjs"] },
-      },
-    ])
-  );
-  refuseStagedSchedule([...fresh, entry, early, path.join(dir, "early")]);
-
   await t.test("the original and certified split install a live callback in a fresh realm", () => {
     // Use a new process for each entry so neither can reuse the other's callback.
     const check = `
@@ -236,6 +253,7 @@ test("public-field installation must precede an observable record initializer", 
   });
 
   await t.test("the prototype trap sees the uninitialized record unless the move runs it early", () => {
+    const dir = path.dirname(entry);
     const reordered = path.join(dir, "reordered.mjs");
     const host = path.join(dir, "host.mjs");
     writeFileSync(reordered, [...prefix("__readCodes"), record, install].join("\n"));
@@ -270,8 +288,10 @@ test("clipboard probing can observe a later numeric initializer", () => {
         throw new RangeError("clipboard probe");
       },
     });`,
-    units: [0, 2],
-    flags: pageBuiltins,
+    bindings: ["epsilon"],
+    sourceMatches: [{ match: "globalThis.readEpsilon = () => epsilon;", claimStatement: true }],
+    host: { builtins: ["ecmascript", "window"] },
+    deploymentConfig: { version: 1, profile: "window" },
   });
   assert.deepEqual(result.before, { output: "unset\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "0.000001\n", error: "RangeError" });
@@ -295,7 +315,8 @@ test("an empty WeakMap iterable still reads the adder before the following initi
           return set;
         },
       });`,
-    units: [0, 2],
+    bindings: ["getSize"],
+    sourceMatches: [{ match: "globalThis.readSize = () => getSize;", claimStatement: true }],
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
@@ -320,7 +341,8 @@ test("assigning a method to a fresh function can observe a later initializer", (
         throw new RangeError("flush setter");
       },
     });`,
-    units: [0, 3],
+    bindings: ["format"],
+    sourceMatches: [{ match: "globalThis.readFormatter = () => format;", claimStatement: true }],
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
@@ -332,7 +354,7 @@ test("each fresh enum key can encounter its own inherited descriptor", () => {
     source: [callBefore, init].join("\n"),
     candidate: [init, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "second", { set(v) { hook(v); } });',
-    units: [1],
+    bindings: ["Kind"],
   });
   assert.deepEqual(result.before, { output: "before\nhook\n", exports: {} });
   assert.deepEqual(result.after, { output: "hook\nbefore\n", exports: {} });
@@ -343,7 +365,7 @@ test("refuse advancing an enum IIFE that writes an inherited read-only property"
     source: [callBefore, enumInitializer].join("\n"),
     candidate: [enumInitializer, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "enumMember", { value: "read-only" });',
-    units: [1],
+    bindings: ["Kind"],
   });
   assert.deepEqual(result.before, { output: "before\n", error: "TypeError" });
   assert.deepEqual(result.after, { output: "", error: "TypeError" });
@@ -354,7 +376,8 @@ test("refuse advancing an enum IIFE that reuses a truthy var binding", () => {
   const result = checkReordering({
     source: [existing, callBefore, enumInitializer].join("\n"),
     candidate: [existing, enumInitializer, callBefore].join("\n"),
-    units: [0, 2],
+    bindings: ["Kind"],
+    sourceMatches: [{ match: "Kind = { set enumMember(value) { hook(value); } };", claimStatement: true }],
   });
   assert.deepEqual(result.before, { output: "before\nhook\n", exports: {} });
   assert.deepEqual(result.after, { output: "hook\nbefore\n", exports: {} });
@@ -365,7 +388,7 @@ test("refuse advancing an enum IIFE ahead of a bundle write to Object.prototype"
   const result = checkReordering({
     source: [installEnumSetter, callBefore, enumInitializer, observeOwn].join("\n"),
     candidate: [enumInitializer, installEnumSetter, callBefore, observeOwn].join("\n"),
-    units: [2],
+    bindings: ["Kind"],
   });
   assert.deepEqual(result.before, { output: "before\nhook\nfalse\n", exports: {} });
   assert.deepEqual(result.after, { output: "before\ntrue\n", exports: {} });
@@ -378,7 +401,7 @@ test("a reverse setter observes the completed forward write", () => {
     source: [callBefore, numericInit].join("\n"),
     candidate: [numericInit, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "4.5", { set(name) { console.log(name, this[name]); } });',
-    units: [1],
+    bindings: ["Kind"],
   });
   assert.deepEqual(result.before, { output: "before\nhigh 4.5\n", exports: {} });
   assert.deepEqual(result.after, { output: "high 4.5\nbefore\n", exports: {} });
@@ -389,7 +412,7 @@ test("a read-only forward key throws before the reverse write", () => {
     source: [callBefore, numericInit].join("\n"),
     candidate: [numericInit, callBefore].join("\n"),
     setup: 'Object.defineProperty(Object.prototype, "high", { value: 1 });',
-    units: [1],
+    bindings: ["Kind"],
   });
   assert.deepEqual(result.before, { output: "before\n", error: "TypeError" });
   assert.deepEqual(result.after, { output: "", error: "TypeError" });
@@ -400,7 +423,8 @@ test("a numeric enum requires a fresh receiver", () => {
   const result = checkReordering({
     source: [existing, callBefore, numericInit].join("\n"),
     candidate: [existing, numericInit, callBefore].join("\n"),
-    units: [0, 2],
+    bindings: ["Kind"],
+    sourceMatches: [{ match: 'Kind = { set "4.5"(name) { hook(name, this[name]); } };', claimStatement: true }],
   });
   assert.deepEqual(result.before, { output: "before\nhigh 4.5\n", exports: {} });
   assert.deepEqual(result.after, { output: "high 4.5\nbefore\n", exports: {} });
@@ -416,7 +440,7 @@ for (const [name, assignments] of [
     checkReordering({
       source: [callBefore, init].join("\n"),
       candidate: [init, callBefore].join("\n"),
-      units: [1],
+      bindings: ["Kind"],
     });
   });
 }
@@ -427,7 +451,8 @@ test("standard built-ins do not protect the enum cell from an earlier write", ()
   const result = checkReordering({
     source: [existing, callBefore, init].join("\n"),
     candidate: [existing, init, callBefore].join("\n"),
-    units: [0, 2],
+    bindings: ["Kind"],
+    sourceMatches: [{ match: "Kind = { set first(value) { hook(value); } };", claimStatement: true }],
   });
   assert.deepEqual(result.before, { output: "before\nown\n", exports: {} });
   assert.deepEqual(result.after, { output: "own\nbefore\n", exports: {} });
@@ -440,15 +465,14 @@ test("an immediate hook callback can observe the TDZ before a dense spread", () 
     source: [call, declarations].join("\n"),
     candidate: [declarations, call].join("\n"),
     setup: "globalThis.hook = read => console.log(read()[0]);",
-    units: [1, 2],
+    bindings: ["values", "copy"],
   });
   assert.deepEqual(result.before, { output: "", error: "ReferenceError" });
   assert.deepEqual(result.after, { output: "x\n", exports: {} });
 });
 
 test("a saved array iterator reads live values and stays exhausted", () => {
-  const { entry, operation, out } = stageMove(
-    `const items = ["a", "b"];
+  const source = `const items = ["a", "b"];
     const values = Array.prototype[Symbol.iterator];
     const cursor = values.call(items);
     const first = cursor.next().value;
@@ -458,11 +482,13 @@ test("a saved array iterator reads live values and stays exhausted", () => {
     items[2] = "later";
     const stillDone = cursor.next().done;
     if (first !== "a" || second !== "changed" || !done || !stillDone) throw 1;
-    export { first, second, done, stillDone };`,
-    [0],
-    movedLeaf
-  );
-  const verdict = certify(entry, operation, out, [...windowFlags(out), ...pageBuiltins]);
+    export { first, second, done, stillDone };`;
+  const { entry, out, verdict } = runSelectorSpec({
+    source,
+    owners: [{ name: "items", bindings: ["items"] }],
+    host: { builtins: ["ecmascript", "window"] },
+    deploymentConfig: { version: 1, profile: "window" },
+  });
   assert.equal(verdict.reference.world, "deployment");
   assert.equal(verdict.certificateStartup.world, "deployment");
   const expected = { output: "", exports: { first: "a", second: "changed", done: true, stillDone: true } };
@@ -471,77 +497,87 @@ test("a saved array iterator reads live values and stays exhausted", () => {
 });
 
 test("a materialized array iterator cannot silently skip a getter", () => {
-  const { entry, operation, out } = stageMove(
-    `const items = ["a"];
+  const source = `const items = ["a"];
     const cursor = Array.prototype[Symbol.iterator].call(items);
     Object.defineProperty(items, "0", { get() { throw new RangeError(); } });
-    cursor.next();`,
-    [0],
-    movedLeaf
-  );
-  const refused = strictRefusal([...windowFlags(out), ...pageBuiltins, entry, operation, out]);
-  assert.equal(refused.reference.reason, "Array iterator needs an own data element");
+    cursor.next();`;
+  const { entry, verdict } = runSelectorSpec({
+    source,
+    owners: [{ name: "items", bindings: ["items"] }],
+    host: { builtins: ["ecmascript", "window"] },
+    deploymentConfig: { version: 1, profile: "window" },
+    expectedExit: 1,
+  });
+  assert.equal(verdict.reference.reason, "Array iterator needs an own data element");
   assert.deepEqual(observeModule(entry), { output: "", error: "RangeError" });
 });
 
 test("extract a dense extension table spread with the iterator patch still ahead of it", () => {
   const fixture = path.join(import.meta.dirname, "../../fixtures", "array_spread");
   const entry = path.join(fixture, "entry.mjs");
-  const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "extension-table-"));
-  function split(name) {
-    const log = path.join(dir, name + ".json");
-    const out = path.join(dir, name);
-    writeFileSync(log, JSON.stringify(operations));
-    return { out, log, args: [...standardBuiltins, entry, log, out] };
-  }
+  const source = readFileSync(entry, "utf8");
+  const owners = [
+    { name: "extensions", bindings: ["extensions"] },
+    {
+      name: "iterator",
+      bindings: ["iterations", "original"],
+      sourceMatches: [
+        {
+          match:
+            "Array.prototype[Symbol.iterator] = function () { if (this === extensions) iterations++; return original.call(this); };",
+          claimStatement: true,
+        },
+      ],
+      imports: ["extensions"],
+    },
+    { name: "formats", bindings: ["formats"], imports: ["extensions", "iterator"] },
+  ];
+  const missing = runSelectorSpec({
+    source,
+    owners,
+    host: { builtins: [] },
+    expectedExit: 1,
+  });
+  assert.equal(missing.verdict.guarantee, "all_outcomes");
+  assert.equal(missing.verdict.reference.reason, "unsupported host reference Array");
 
-  const accepted = split("ordered");
-  const missing = strictRefusal([entry, accepted.log, accepted.out]);
-  assert.equal(missing.guarantee, "all_outcomes");
-  assert.equal(missing.reference.reason, "unsupported host reference Array");
-  const verdict = certify(entry, accepted.log, accepted.out, standardBuiltins);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "extensions.mjs", "formats.mjs", "iterator.mjs"]);
+  const accepted = runSelectorSpec({ source, owners, host: { builtins: ["ecmascript"] } });
+  const verdict = accepted.verdict;
+  assert.deepEqual(verdict.modules.toSorted(), [
+    "entry.mjs",
+    "main/extensions.mjs",
+    "main/formats.mjs",
+    "main/iterator.mjs",
+  ]);
   const before = observeModule(entry);
   assert.deepEqual(before, {
     output: "",
     exports: { iterations: 1, formats: ["png", "jpeg", "avif"] },
   });
   assert.deepEqual(observeModule(path.join(accepted.out, "entry.mjs")), before);
-
-  operations[0].imports = { "entry.mjs": ["formats.mjs", "iterator.mjs", "extensions.mjs"] };
-  operations[0].moves[2].importOrder = ["extensions.mjs"];
-  refuseStagedSchedule(split("advanced").args);
+  const advanced = runSelectorSpec({
+    source,
+    owners: owners.map((owner) => (owner.name === "formats" ? { ...owner, imports: ["extensions"] } : owner)),
+    host: { builtins: ["ecmascript"] },
+    entryImports: ["formats", "iterator", "extensions"],
+    importOrder: ["formats", "iterator", "extensions"],
+    expectedExit: 1,
+  });
+  assert.ok(advanced.verdict.refusal.scheduleFailure, advanced.verdict.reason);
 });
 
 test("an inert function declaration preserves facts for a later own member read", () => {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "inert-prefix-own-member-"));
-  const entry = path.join(dir, "entry.mjs");
-  const operations = path.join(dir, "operations.json");
-  const out = path.join(dir, "split");
-  writeFileSync(
-    entry,
-    [
-      'const settings = { audio: { extension: "audio.webm" } };',
-      "function identity(value) { return value; }",
-      '["retained"];',
-      'const formats = ["mp3", settings.audio.extension];',
-      "export { formats, identity };",
-    ].join("\n")
-  );
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "formats.mjs",
-        units: [0, 3],
-        importOrder: [],
-        imports: { "entry.mjs": ["formats.mjs"] },
-      },
-    ])
-  );
-  certifyMove(entry, operations, out);
+  const source = [
+    'const settings = { audio: { extension: "audio.webm" } };',
+    "function identity(value) { return value; }",
+    '["retained"];',
+    'const formats = ["mp3", settings.audio.extension];',
+    "export { formats, identity };",
+  ].join("\n");
+  const { entry, out } = runSelectorSpec({
+    source,
+    owners: [{ name: "formats", bindings: ["settings", "formats"] }],
+  });
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
 });
 
@@ -553,21 +589,20 @@ test("an array expression that writes a nested member cannot be crossed by its r
   const result = checkReordering({
     source: [producer, mutation, read, visible].join("\n"),
     candidate: [producer, read, mutation, visible].join("\n"),
-    units: [0, 2],
-    flags: [],
+    bindings: ["settings", "formats"],
+    host: { builtins: [] },
   });
   assert.deepEqual(result.before, { output: "", exports: { formats: ["after"] } });
   assert.deepEqual(result.after, { output: "", exports: { formats: ["before"] } });
 });
 
-for (const [name, mutation, spreadUnit] of [
+for (const [name, mutation] of [
   [
     "Array.prototype iterator",
     `const original = Array.prototype[Symbol.iterator];
     Array.prototype[Symbol.iterator] = function () {
       return this === extensions ? original.call(["other"]) : original.call(this);
     };`,
-    3,
   ],
   [
     "array iterator next",
@@ -578,12 +613,11 @@ for (const [name, mutation, spreadUnit] of [
       if (step.value === "example-format") step.value = "other";
       return step;
     };`,
-    4,
   ],
-  ["aliased index assignment", 'const alias = extensions; alias[0] = "other";', 3],
-  ["intervening index assignment", 'extensions[0] = "other";', 2],
-  ["indirect array mutation", `function mutate(xs) { xs[0] = "other"; } mutate(extensions);`, 3],
-  ["intervening index accessor", `Object.defineProperty(extensions, "0", { get() { return "other"; } });`, 2],
+  ["aliased index assignment", 'const alias = extensions; alias[0] = "other";'],
+  ["intervening index assignment", 'extensions[0] = "other";'],
+  ["indirect array mutation", `function mutate(xs) { xs[0] = "other"; } mutate(extensions);`],
+  ["intervening index accessor", `Object.defineProperty(extensions, "0", { get() { return "other"; } });`],
 ]) {
   test(`refuse advancing a dense spread across an ${name} change`, () => {
     const array = 'const extensions = ["example-format"];';
@@ -591,7 +625,7 @@ for (const [name, mutation, spreadUnit] of [
     const visible = "export { formats };";
     const source = [array, mutation, spread, visible].join("\n");
     const candidate = [array, spread, mutation, visible].join("\n");
-    const result = checkReordering({ source, candidate, units: [0, spreadUnit] });
+    const result = checkReordering({ source, candidate, bindings: ["extensions", "formats"] });
     assert.deepEqual(result.before, { output: "", exports: { formats: ["other"] } });
     assert.deepEqual(result.after, { output: "", exports: { formats: ["example-format"] } });
   });
@@ -604,7 +638,8 @@ test("a valueOf write is observable even when multiplication gives the same numb
   const { before, after } = checkReordering({
     source: [prefix, observe, scale].join("\n"),
     candidate: [prefix, scale, observe].join("\n"),
-    units: [0, 1, 3],
+    bindings: ["seen", "snapshot", "threshold"],
+    imports: [{ chunk: "main" }],
   });
   assert.deepEqual(before.exports, { snapshot: 0, threshold: 6 });
   assert.deepEqual(after.exports, { snapshot: 1, threshold: 6 });

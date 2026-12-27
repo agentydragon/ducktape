@@ -18,7 +18,14 @@ function selectorYaml(owner) {
   if (!(owner.imports ?? []).length) lines[0] = "imports: []";
   if (owner.bindings?.length) {
     lines.push("members:");
-    for (const name of owner.bindings) lines.push(`  - selector: {binding: {name: ${name}}}`);
+    for (const binding of owner.bindings) {
+      if (typeof binding === "string") {
+        lines.push(`  - selector: {binding: {name: ${binding}}}`);
+      } else {
+        lines.push(`  - name: ${binding.name}`);
+        lines.push(`    selector: {binding: {name: ${binding.local}}}`);
+      }
+    }
   }
   if (owner.sourceMatches?.length) {
     lines.push("source_matches:");
@@ -44,6 +51,7 @@ export function runSelectorSpec({
   importOrder = owners.map(({ name }) => name),
   entryChunkImports = [],
   host,
+  deploymentConfig,
   flags = [],
   mode = "certified_startup",
   expectedExit = 0,
@@ -64,6 +72,8 @@ export function runSelectorSpec({
   }
 
   const config = path.join(root, "config.yaml");
+  const selectedDeployment = deploymentConfig ? path.join(root, "deployment.json") : deployment;
+  if (deploymentConfig) writeFileSync(selectedDeployment, JSON.stringify(deploymentConfig));
   const entryRequests = [
     ...entryImports.map((request) =>
       typeof request === "string" ? `{module: ${request}}` : `{chunk: ${request.chunk}}`
@@ -95,10 +105,11 @@ export function runSelectorSpec({
   writeFileSync(config, lines.join("\n") + "\n");
 
   const args = [
-    ...(host || mode !== "certified_startup" ? [] : ["--deployment", deployment]),
+    ...(deploymentConfig || (!host && mode === "certified_startup") ? ["--deployment", selectedDeployment] : []),
     "--lower-all",
     ...(mode === "equivalence_only" ? ["--equivalence-only"] : []),
     ...(mode === "placement_only" ? ["--placement-only"] : []),
+    ...(owners.some((owner) => owner.bindings?.some((binding) => typeof binding !== "string")) ? ["--renames=on"] : []),
     ...flags,
     "--spec-config",
     config,

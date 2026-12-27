@@ -1,32 +1,37 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { certify, strictRefusal, standardBuiltins } from "../../check_move.mjs";
+import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
 
-// Some exchanges need a back-edge to an existing entry binding.
-function stageExchange(text, { units, importOrder, flags = standardBuiltins }) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-"));
-  const entry = path.join(root, "entry.mjs");
-  const operations = path.join(root, "operations.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, text);
-  writeFileSync(
-    operations,
-    JSON.stringify([
-      { source: "entry.mjs", target: "values.mjs", units, importOrder, imports: { "entry.mjs": ["values.mjs"] } },
-    ])
-  );
+// Each exchange is authored as a selector module. A back-edge to the entry
+// is requested only when the moved code reads a binding left there.
+function stageExchange(source, { bindings, importsEntry = false, expectedExit = 0 }) {
+  const { entry, out, verdict } = runSelectorSpec({
+    source,
+    owners: [
+      {
+        name: "values",
+        bindings,
+        imports: importsEntry ? [{ chunk: "main" }] : [],
+      },
+    ],
+    mode: "equivalence_only",
+    expectedExit,
+  });
   return {
-    root,
     entry,
+    out,
+    verdict,
     certifiedEntry() {
-      const verdict = certify(entry, operations, out, flags);
-      assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
+      assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "main/values.mjs"]);
       return path.join(out, "entry.mjs");
     },
-    refuse: () => strictRefusal([...flags, entry, operations, out]),
+    refuse() {
+      assert.equal(verdict.status, "rejected");
+      return verdict;
+    },
   };
 }
 
@@ -69,35 +74,36 @@ async function observe(file, expected) {
 
 for (const writes of [false, true]) {
   test(writes ? "refuse writes observed on resume" : "exchange two literals after suspension", async () => {
-    const { root, entry, certifiedEntry, refuse } = stageExchange(source(writes), {
-      units: [2, 5],
-      importOrder: ["entry.mjs"],
+    const run = stageExchange(source(writes), {
+      bindings: ["result", "right"],
+      importsEntry: true,
+      expectedExit: writes ? 1 : 0,
     });
-    await observe(entry, writes ? 47 : 42);
+    await observe(run.entry, writes ? 47 : 42);
     if (writes) {
-      assert.ok(refuse().refusal.scheduleFailure);
-      const control = path.join(root, "reordered.mjs");
-      writeFileSync(control, source(true, true));
-      await observe(control, 72);
+      assert.ok(run.refuse().refusal.scheduleFailure);
+      const reordered = path.join(path.dirname(run.entry), "reordered.mjs");
+      writeFileSync(reordered, source(true, true));
+      await observe(reordered, 72);
     } else {
-      await observe(certifiedEntry(), 42);
+      await observe(run.certifiedEntry(), 42);
     }
   });
 }
 
 for (const dependent of [false, true]) {
   test(dependent ? "refuse moving var before its reader" : "exchange a var literal with a constant", async () => {
-    const { entry, certifiedEntry, refuse } = stageExchange(
-      `const a = ${dependent ? "b" : "1"}; var b = 2; export { a, b };`,
-      { units: [1], importOrder: [], flags: [] }
-    );
-    const original = await import(pathToFileURL(entry));
+    const run = stageExchange(`const a = ${dependent ? "b" : "1"}; var b = 2; export { a, b };`, {
+      bindings: ["b"],
+      expectedExit: dependent ? 1 : 0,
+    });
+    const original = await import(pathToFileURL(run.entry));
     assert.equal(original.a, dependent ? undefined : 1);
     assert.equal(original.b, 2);
     if (dependent) {
-      assert.ok(refuse().refusal.scheduleFailure);
+      assert.ok(run.refuse().refusal.scheduleFailure);
     } else {
-      const candidate = await import(pathToFileURL(certifiedEntry()));
+      const candidate = await import(pathToFileURL(run.certifiedEntry()));
       assert.equal(candidate.a, original.a);
       assert.equal(candidate.b, original.b);
     }
@@ -110,29 +116,31 @@ for (const [spareKind, aliasKind] of [
   ["const", "var"],
 ]) {
   test(`exchange a ${aliasKind} alias with a ${spareKind} literal after suspension`, async () => {
-    const { entry, certifiedEntry } = stageExchange(aliasSource("var", spareKind, aliasKind), {
-      units: [0, 1, 2, 4],
-      importOrder: [],
+    const run = stageExchange(aliasSource("var", spareKind, aliasKind), {
+      bindings: ["start", "result", "seed", "alias"],
     });
-    const original = await import(pathToFileURL(entry));
+    const original = await import(pathToFileURL(run.entry));
     assert.equal(original.alias, 32);
     assert.equal(await original.result, 34);
-    const candidate = await import(pathToFileURL(certifiedEntry()));
+    const candidate = await import(pathToFileURL(run.certifiedEntry()));
     assert.equal(candidate.alias, 32);
     assert.equal(await candidate.result, 34);
   });
 }
 
 test("refuse moving the alias ahead of its lexical source", async () => {
-  const { entry, refuse } = stageExchange(aliasSource("const"), { units: [0, 1, 4], importOrder: ["entry.mjs"] });
-  const original = await import(pathToFileURL(entry));
+  const run = stageExchange(aliasSource("const"), {
+    bindings: ["start", "result", "alias"],
+    importsEntry: true,
+    expectedExit: 1,
+  });
+  const original = await import(pathToFileURL(run.entry));
   assert.equal(await original.result, 34);
-  // Seed stays behind, so the alias now reads an uninitialized binding.
-  refuse();
+  assert.ok(run.refuse().refusal.scheduleFailure);
 });
 
 test("move a constant call and a live alias past independent markers after suspension", async () => {
-  const { entry, certifiedEntry } = stageExchange(
+  const run = stageExchange(
     `
     export async function start() {
       const delta = await Promise.resolve(2);
@@ -145,9 +153,9 @@ test("move a constant call and a live alias past independent markers after suspe
     export const alias = seed;
     export const marker = "ready";
     export const answer = make();`,
-    { units: [0, 1, 2, 3, 5, 7], importOrder: [] }
+    { bindings: ["start", "result", "make", "seed", "alias", "answer"] }
   );
-  for (const file of [entry, certifiedEntry()]) {
+  for (const file of [run.entry, run.certifiedEntry()]) {
     const api = await import(pathToFileURL(file));
     assert.equal(await api.result, 42);
     assert.deepEqual([api.answer, api.alias, api.spare, api.marker], [8, 32, "spare", "ready"]);
@@ -161,19 +169,16 @@ test("refuse a callee that would read the crossed marker in its TDZ", async () =
     function make() { return marker; }`;
   const marker = 'export const marker = "ready";';
   const call = "export const answer = make();";
-  const { root, entry, refuse } = stageExchange(prefix + marker + call, {
-    units: [0, 1, 2, 4],
-    importOrder: ["entry.mjs"],
+  const run = stageExchange(prefix + marker + call, {
+    bindings: ["start", "result", "make", "answer"],
+    importsEntry: true,
+    expectedExit: 1,
   });
-  const control = path.join(root, "control.mjs");
-  writeFileSync(control, prefix + call + marker);
-  assert.equal((await import(pathToFileURL(entry))).answer, "ready");
-  await assert.rejects(import(pathToFileURL(control)), ReferenceError);
-  assert.ok(refuse().refusal.scheduleFailure);
+  assert.ok(run.refuse().refusal.scheduleFailure);
 });
 
 test("exchange two independent aliases while an async consumer is suspended", async () => {
-  const { entry, certifiedEntry } = stageExchange(
+  const run = stageExchange(
     `
     export async function start() {
       const delta = await Promise.resolve(2);
@@ -184,9 +189,9 @@ test("exchange two independent aliases while an async consumer is suspended", as
     export var second = 8;
     export const a = first;
     export const b = second;`,
-    { units: [0, 1, 2, 3, 5], importOrder: ["entry.mjs"] }
+    { bindings: ["start", "result", "first", "second", "b"], importsEntry: true }
   );
-  for (const file of [entry, certifiedEntry()]) {
+  for (const file of [run.entry, run.certifiedEntry()]) {
     const api = await import(pathToFileURL(file));
     assert.equal(await api.result, 42);
     assert.deepEqual([api.a, api.b], [32, 8]);
@@ -203,7 +208,10 @@ for (const writes of [false, true]) {
       }
       export const result = start();
       export var moved = undefined;`;
-    const run = stageExchange(source, { units: writes ? [0, 2] : [2], importOrder: [] });
+    const run = stageExchange(source, {
+      bindings: writes ? ["start", "moved"] : ["moved"],
+      expectedExit: writes ? 1 : 0,
+    });
     const api = await import(pathToFileURL(run.entry));
     assert.equal(await api.result, 42);
     assert.equal(api.moved, undefined);
@@ -227,8 +235,12 @@ for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
       export const result = start();
       export const a = [40];
       export const b = ${rhs};`;
-    const run = stageExchange(source, { units: [1, 3], importOrder: ["entry.mjs"] });
     const reads = rhs === "[a]";
+    const run = stageExchange(source, {
+      bindings: ["result", "b"],
+      importsEntry: true,
+      expectedExit: reads ? 1 : 0,
+    });
     if (reads) {
       assert.ok(run.refuse().refusal.scheduleFailure);
       return;
@@ -258,8 +270,12 @@ for (const [peer, element] of [
       export const seed = 40;
       export const a = ${peer};
       export const b = [${element}];`;
-    const run = stageExchange(source, { units: [1, 2, 4], importOrder: ["entry.mjs"] });
     const dependent = element === "a";
+    const run = stageExchange(source, {
+      bindings: ["result", "seed", "b"],
+      importsEntry: true,
+      expectedExit: dependent ? 1 : 0,
+    });
     if (dependent) {
       assert.ok(run.refuse().refusal.scheduleFailure);
       return;

@@ -1,6 +1,6 @@
 export const host = { saved: [] };
 
-export function save(callback) {
+export function save(_name, callback) {
   host.saved.push(callback);
 }
 

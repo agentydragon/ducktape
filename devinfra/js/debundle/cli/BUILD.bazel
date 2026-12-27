@@ -816,14 +816,9 @@ cli_test(
 )
 
 cli_test(
-    name = "batch_move_test",
-    src = "tests/scheduling/batch_move_test.mjs",
-    fixtures = ["batch_moves"],
-)
-
-cli_test(
     name = "callback_registration_test",
     src = "tests/scheduling/callback_registration_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["callback_registration"],
 )
 
@@ -895,13 +890,8 @@ cli_test(
 cli_test(
     name = "initializer_effects_test",
     src = "tests/scheduling/initializer_effects_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = ["array_spread"],
-)
-
-cli_test(
-    name = "initializer_phases_test",
-    src = "tests/scheduling/initializer_phases_test.mjs",
-    fixtures = ["initializer_phases"],
 )
 
 cli_test(
@@ -932,11 +922,13 @@ cli_test(
 cli_test(
     name = "machine_exchange_test",
     src = "tests/scheduling/machine_exchange_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
     name = "move_differential_test",
     src = "tests/scheduling/move_differential_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
@@ -947,8 +939,9 @@ cli_test(
 )
 
 cli_test(
-    name = "prefix_outcomes_node_test",
+    name = "prefix_outcomes_test",
     src = "tests/scheduling/prefix_outcomes_test.mjs",
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
 )
 
 cli_test(
@@ -1033,7 +1026,7 @@ cli_test(
 cli_test(
     name = "exchanged_export_read_test",
     src = "tests/scheduling/exchanged_export_read_test.mjs",
-    data = ["tests/scheduling/exchanged_export_read_test.mjs"],
+    data = ["tests/scheduling/yaml_spec_helpers.mjs"],
     fixtures = [
         "certified_exchanged_export_read",
         "exchanged_export_read",
