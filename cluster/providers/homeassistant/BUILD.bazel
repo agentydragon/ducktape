@@ -19,7 +19,10 @@ py_binary(
     name = "ha",
     testonly = True,
     main_module = "homeassistant.__main__",
-    deps = ["@pypi_homeassistant//homeassistant"],
+    deps = [
+        "@pypi_homeassistant//home_assistant_frontend",
+        "@pypi_homeassistant//homeassistant",
+    ],
 )
 
 go_test(

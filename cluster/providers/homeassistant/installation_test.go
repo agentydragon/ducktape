@@ -2,6 +2,9 @@ package homeassistant_test
 
 import (
 	"context"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +27,6 @@ type object = map[string]any
 const (
 	ns         = crdtest.Namespace
 	apiVersion = "homeassistant.m.allegedly.works/v1alpha1"
-	url        = "http://127.0.0.1:8123"
 )
 
 func start(t *testing.T, binary string, args ...string) {
@@ -116,10 +118,29 @@ func TestInstallation(t *testing.T) {
 	}
 	t.Setenv("KUBECONFIG", kubeconfig)
 	config := t.TempDir()
-	if err := os.WriteFile(filepath.Join(config, "configuration.yaml"), []byte("homeassistant:\n  country: US\n"), 0o600); err != nil {
+	// Seed loopback proxy trust on first boot. HA imports HTTP YAML as
+	// pending; Installation has to confirm it before the trial expires.
+	const configuration = `homeassistant:
+  country: US
+http:
+  server_host: [127.0.0.1]
+  trusted_proxies: [127.0.0.1/32]
+  use_x_forwarded_for: true
+`
+	if err := os.WriteFile(filepath.Join(config, "configuration.yaml"), []byte(configuration), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	start(t, "HA_BIN", "--skip-pip", "-c", config)
+	// Model the loopback Caddy sidecar, including on WebSocket upgrades.
+	backend := &url.URL{Scheme: "http", Host: "127.0.0.1:8123"}
+	proxy := httptest.NewServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(backend)
+		r.SetXForwarded()
+		// The reader allows local logins only. Model a cluster caller.
+		r.Out.Header.Set("X-Forwarded-For", "10.0.0.123")
+	}})
+	t.Cleanup(proxy.Close)
+
 	if err := c.Create(t.Context(), &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "owner", Namespace: ns},
 		StringData: map[string]string{"password": "test-only-password"},
@@ -130,7 +151,7 @@ func TestInstallation(t *testing.T) {
 		"apiVersion": apiVersion, "kind": "ProviderConfig",
 		"metadata": object{"name": "ha", "namespace": ns},
 		"spec": object{
-			"ownerUsername": "manager", "serverURL": url, "clientID": url + "/",
+			"ownerUsername": "manager", "serverURL": proxy.URL, "clientID": proxy.URL + "/",
 			"credentials": object{"source": "Secret", "secretRef": object{"name": "owner", "namespace": ns, "key": "password"}},
 		},
 	}}
@@ -158,7 +179,14 @@ func TestInstallation(t *testing.T) {
 			fields["passwordSecretRef"] = object{"name": "reader-login", "key": "password"}
 		}
 		resources := []*unstructured.Unstructured{
-			crdtest.Resource(apiVersion, "Installation", "ha", object{"ownerDisplayName": "Manager", "timeZone": "America/Los_Angeles"}),
+			crdtest.Resource(apiVersion, "Installation", "ha", object{
+				"ownerDisplayName": "Manager", "timeZone": "America/Los_Angeles",
+				"http": object{
+					"useXForwardedFor": true,
+					"trustedProxies":   []any{"127.0.0.1/32"},
+					"serverHost":       []any{"127.0.0.1"},
+				},
+			}),
 			crdtest.Resource(apiVersion, "User", "reader", fields),
 			crdtest.Resource(apiVersion, tokenKind, "owner-test", object{"clientName": "owner-test", "secretName": "owner-token", "owner": true}),
 			crdtest.Resource(apiVersion, tokenKind, "reader-test", object{"clientName": "reader-test", "secretName": "reader-token", "userRef": object{"name": "reader"}}),
