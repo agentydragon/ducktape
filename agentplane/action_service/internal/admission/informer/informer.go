@@ -31,6 +31,13 @@ func NewIndex(patternBudget time.Duration) *Index {
 	return &Index{Rules: reader.NewIndex(policies.RuleType, parse), Health: watchhealth.New()}
 }
 
+// PolicyHealth returns a signal for the next health change and the current availability.
+// Subscribe first so recovery between the two reads cannot leave a caller asleep.
+func (i *Index) PolicyHealth() (changed <-chan struct{}, available bool) {
+	changed = i.Health.Changed()
+	return changed, i.Health.Available()
+}
+
 // AdmitsIdentity reports whether an Identity incarnation may call the service: a live PolicyBinding of the policy
 // namespace names it now, which the Index answers only while that Identity of that UID exists. Nothing is admitted
 // while the Index is unavailable (available false), so a replica that cannot reach PolicyService refuses every caller

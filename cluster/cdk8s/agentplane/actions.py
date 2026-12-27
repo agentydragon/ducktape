@@ -400,6 +400,7 @@ class Actions(Construct):
                     direct_wait=duration_pb2.Duration(seconds=30),
                     background_migrations=database.background_migrations(),
                     argument_pattern_budget=duration_pb2.Duration(seconds=1),
+                    policy_recovery_wait=duration_pb2.Duration(seconds=5),
                     operator_oidc=props.operator_oidc,
                     action_groups=groups,
                     execution_profiles=props.execution_profiles,

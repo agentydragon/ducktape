@@ -342,7 +342,11 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
 func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.PolicyServiceClient, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
 	var err error
-	options := grpcgate.Options{ErrorMapper: rpc.Failure, Callers: callers, ServiceReaders: c.settings.GetServiceReaders(), OperatorServices: c.settings.GetOperatorServices()}
+	options := grpcgate.Options{
+		ErrorMapper: rpc.Failure, Callers: callers,
+		ServiceReaders: c.settings.GetServiceReaders(), OperatorServices: c.settings.GetOperatorServices(),
+		PolicyRecoveryWait: c.settings.GetPolicyRecoveryWait().AsDuration(),
+	}
 	if service := c.settings.GetConnectionDelegationService(); service != "" {
 		options.ConnectionDelegation, err = actionConnectionDelegation(service, identities)
 		if err != nil {

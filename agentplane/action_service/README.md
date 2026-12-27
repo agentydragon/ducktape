@@ -559,6 +559,11 @@ and OAuth edge composition are covered by `//agentplane/action_service/cmd:integ
 PolicyService. `policy_namespace` names where Identities, PolicySets and PolicyBindings are read.
 Neither setting approves Actions or selects an MCP destination.
 
+If the policy index is unavailable, `policy_recovery_wait` bounds how long a new RPC can wait for
+recovery before admission. Omit it or set it to `0s` to fail immediately. The RPC deadline and
+service shutdown can end the wait earlier. On recovery the gate checks credentials and bindings
+again before calling the handler. A denied caller never waits for a grant.
+
 The [workload resolver](../identity/auth/) resolves a verified client certificate to the live Identity
 its WorkloadCredential names. It rechecks credential validity and the Identity incarnation on calls
 and watches. Owned workloads retain their existing incarnation checks; standing workloads require

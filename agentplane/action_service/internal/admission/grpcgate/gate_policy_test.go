@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
@@ -92,4 +93,84 @@ func TestGateDeniesUnlistedRegisteredMethodsBeforeTheirHandlers(t *testing.T) {
 	if implementation.calledUnary.Load() || implementation.calledStream.Load() {
 		t.Fatalf("unlisted handlers ran: unary=%t stream=%t", implementation.calledUnary.Load(), implementation.calledStream.Load())
 	}
+}
+
+type recoveringCallers struct {
+	Callers
+	changed   chan struct{}
+	available bool
+}
+
+func (c *recoveringCallers) PolicyHealth() (<-chan struct{}, bool) {
+	return c.changed, c.available
+}
+
+func TestPolicyRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"granted", nil},
+		{"revoked", ErrUnauthenticated},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := &recoveringCallers{changed: make(chan struct{})}
+				g := New(Options{
+					Callers: c, PolicyRecoveryWait: time.Second,
+					ErrorMapper: func(_ context.Context, err error) error { return err },
+				})
+				defer g.Drain()
+				calls := 0
+				done := make(chan error, 1)
+				go func() {
+					_, err := g.admit(t.Context(), func(context.Context) (Admission, error) {
+						calls++
+						if !c.available {
+							return Admission{}, errCallersUnavailable
+						}
+						return Admission{}, tc.want
+					})
+					done <- err
+				}()
+				synctest.Wait()
+				c.available = true
+				close(c.changed)
+				if err := <-done; err != tc.want || calls != 2 {
+					t.Fatalf("admission after recovery: %v, calls %d; want %v, 2", err, calls, tc.want)
+				}
+			})
+		})
+	}
+}
+
+func TestPolicyWaitBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := &recoveringCallers{changed: make(chan struct{})}
+		g := New(Options{
+			Callers: c, PolicyRecoveryWait: time.Second,
+			ErrorMapper: func(_ context.Context, err error) error { return err },
+		})
+		defer g.Drain()
+		start := time.Now()
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			synctest.Wait()
+			old := c.changed
+			c.changed = make(chan struct{})
+			close(old)
+		}()
+		if err := g.waitForPolicy(t.Context()); err != errCallersUnavailable || time.Since(start) != time.Second {
+			t.Fatalf("health change reset budget: %v after %v", err, time.Since(start))
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		defer cancel()
+		if err := g.waitForPolicy(ctx); status.Code(err) != codes.DeadlineExceeded {
+			t.Fatalf("earlier RPC deadline: %v", err)
+		}
+		go g.Drain()
+		if err := g.waitForPolicy(t.Context()); err != ErrDraining {
+			t.Fatalf("draining: %v", err)
+		}
+	})
 }
