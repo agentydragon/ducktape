@@ -324,18 +324,14 @@ private partial def patternRoles (pattern : Selector.Match.Pattern) : Array (Sel
     return out
   | _ => #[]
 
-private def stableUnique (values : Array String) : Array String := Id.run do
-  let mut result := #[]
-  for value in values do
-    if !result.contains value then result := result.push value
-  return result
-
 private def patternFreeNames (pattern : Selector.Match.Pattern) : Array String :=
   let roles := patternRoles pattern
-  let bound := stableUnique (roles.filterMap fun
-    | (.binding, name) => some name
-    | _ => none)
-  stableUnique (roles.filterMap fun
+  -- A reference may precede its binding in the pattern.
+  let bound := roles.foldl (init := ({} : Std.HashSet String)) fun bound role =>
+    match role with
+    | (.binding, name) => bound.insert name
+    | _ => bound
+  Selector.Resolution.unique (roles.filterMap fun
     | (.reference, name) => if bound.contains name then none else some name
     | _ => none)
 
