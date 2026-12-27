@@ -30,6 +30,7 @@ class Flag(StrEnum):
 
     ROUTE_GROUPS = "routeGroups"
     AUTHORED_THREADS = "authoredThreads"
+    CLOSED_THREAD_SESSION = "closedThreadSession"
     MANY_THREADS = "manyThreads"
     READ_POSITION_OUTAGE = "readPositionOutage"
     READ_POSITION_DENIED = "readPositionDenied"

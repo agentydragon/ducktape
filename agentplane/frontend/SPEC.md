@@ -16,10 +16,12 @@ the agent name for attribution. Every Thread server must accept UID-only creatio
 client rolls out. A tab remembers navigation IDs, never the setup script or instructions.
 
 The sidebar and full list show open Threads by default and share the **Show closed** switch.
-The row and title menus offer **Close Thread** with confirmation. Closing immediately makes the
+Row actions appear on hover or keyboard focus and stay visible on touchscreens. The row button
+and the menu at the far right of the top bar offer **Close Thread**. Confirm only if at least
+one attached Session is still open. Closing immediately makes the
 Thread read-only for everyone, even during an active turn. The Session gets an inbox notice
 and continues running. The open conversation stays visible, including revisions, with **Reopen
-Thread** in place of the composer. Reopening from there or either menu restores writing and
+Thread** in place of the composer. Reopening from there, the row or the menu restores writing and
 any unsent draft. The Thread watches update all views; Session archive state is independent.
 
 The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expands the window of

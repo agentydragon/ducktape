@@ -14,6 +14,7 @@ import {
   Text,
   Textarea,
   Title,
+  Tooltip,
   VisuallyHidden,
 } from "@mantine/core";
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
@@ -26,12 +27,15 @@ import { useThreadNotices } from "../notifications/thread_notices";
 import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import {
+  type MailboxSubscription,
+  SessionStatus_Admission as Admission,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
-import { TopbarTitle } from "../shell/topbar";
+import { TopbarActions, TopbarTitle } from "../shell/topbar";
 import { interruptTurn, sessionThreadView } from "./client";
 import { UserMessage } from "../../../util/frontend/transcript/message";
 import "./authored.css";
@@ -41,7 +45,7 @@ import { InlineName } from "../ui/inline_name";
 import { PendingMark } from "../ui/pending_mark";
 import { ChangeFailure } from "../ui/change_failure";
 import { IconWithBadges } from "../ui/icon_with_badges";
-import { IconDotsVertical, IconMessageCircle, IconPencil } from "../ui/icons";
+import { IconDotsVertical, IconMessageCircle, IconPencil, IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonText } from "../ui/placeholder";
 import { COMPOSER_MIN_ROWS, ComposerActions, DraftPicker } from "./composer";
@@ -196,18 +200,28 @@ function useIndexDetails() {
   // One mailbox watch per linked Session across both lists and the open conversation.
   const visible = new Set(active ? threads.map((thread) => thread.threadId) : []);
   if (openThread) visible.add(openThread.id);
-  const linked = candidates
-    .filter(({ sessionId }) =>
-      subscriptions.get(sessionId)?.some((sub) => {
-        const id = attachedID(sub);
-        return id && visible.has(id) && !deliveryStopped(sub) && sub.accepted !== false;
-      })
+  const linked = new Set<string>();
+  const confirmClose = new Set<string>();
+  for (const { sessionId, status } of candidates) {
+    for (const sub of subscriptions.get(sessionId) ?? []) {
+      const id = attachedID(sub);
+      if (!id || !visible.has(id) || deliveryStopped(sub) || sub.accepted === false) continue;
+      linked.add(sessionId);
+      if (status?.admission !== Admission.CLOSED) confirmClose.add(id);
+    }
+  }
+  if (linkedSession) {
+    linked.add(linkedSession);
+    if (
+      openThread &&
+      sessions?.sessions?.find((s) => s.sessionId === linkedSession)?.status?.admission !== Admission.CLOSED
     )
-    .map(({ sessionId }) => sessionId);
-  if (linkedSession) linked.push(linkedSession);
-  const notices = useThreadNotices(linked);
+      confirmClose.add(openThread.id);
+  }
+  const notices = useThreadNotices([...linked]);
   return {
     subscribe,
+    confirmClose,
     setOpenThread,
     setLinkedSession,
     notices,
@@ -262,12 +276,15 @@ function LifecycleFailure({ id }: { id: string }): JSX.Element | null {
 function ThreadActions({
   thread,
   current,
-  inline = false,
+  placement,
+  rowName,
 }: {
   thread: Thread;
   current: boolean;
-  inline?: boolean;
+  placement: "row" | "title" | "inline";
+  rowName?: string;
 }): JSX.Element {
+  const details = useContext(IndexDetails);
   const [confirming, setConfirming] = useState(false);
   const closed = !!thread.closedAt;
   const change = lifecycleChange(thread.threadId, closed);
@@ -282,7 +299,9 @@ function ThreadActions({
       }),
   });
   const disabled = !current || pending;
-  if (inline)
+  const label = closed ? "Reopen Thread" : "Close Thread";
+  const activate = () => (!closed && details?.confirmClose.has(thread.threadId) ? setConfirming(true) : mutate());
+  if (placement === "inline")
     return (
       <Button variant="light" size="xs" ref={shownBy} disabled={disabled} loading={pending} onClick={() => mutate()}>
         Reopen Thread
@@ -290,26 +309,43 @@ function ThreadActions({
     );
   return (
     <>
-      <Menu position="bottom-end">
-        <Menu.Target>
+      {placement === "row" ? (
+        <Tooltip label={label} withArrow>
           <ActionIcon
             ref={shownBy}
-            size="sm"
+            className="agentplane-thread-list-row-action"
+            size="xs"
             variant="subtle"
-            color="gray"
-            aria-label="Thread actions"
+            aria-label={`${label}: ${rowName}`}
             disabled={disabled}
             loading={pending}
+            onClick={activate}
           >
-            <IconDotsVertical size={16} />
+            {closed ? <IconMessageCircle /> : <IconX />}
           </ActionIcon>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Item disabled={disabled} onClick={() => (closed ? mutate() : setConfirming(true))}>
-            {closed ? "Reopen Thread" : "Close Thread"}
-          </Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
+        </Tooltip>
+      ) : (
+        <Menu position="bottom-end">
+          <Menu.Target>
+            <ActionIcon
+              ref={shownBy}
+              size="sm"
+              variant="subtle"
+              color="gray"
+              aria-label="Thread actions"
+              disabled={disabled}
+              loading={pending}
+            >
+              <IconDotsVertical size={16} />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item disabled={disabled} onClick={activate}>
+              {label}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      )}
       <Modal opened={confirming && !closed} onClose={() => setConfirming(false)} title="Close Thread?" size="sm">
         <Text size="sm">
           This makes the conversation read-only for everyone. Any attached Session keeps running, but cannot post a
@@ -442,8 +478,13 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           </Text>
         );
         const progress = <ReadProgress id={thread.threadId} />;
+        const rowName =
+          threadStates?.get(thread.threadId)?.title ||
+          `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`;
         const actions = (
           <ThreadActions
+            placement="row"
+            rowName={rowName}
             key={thread.lifecycleVersion.toString()}
             thread={thread}
             current={inventory?.current === true}
@@ -456,7 +497,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         );
         return compact ? (
           <div key={thread.threadId}>
-            <Group wrap="nowrap" gap={0}>
+            <Group className="authored-thread-row" wrap="nowrap" gap={0}>
               <Anchor
                 flex={1}
                 miw={0}
@@ -472,10 +513,7 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
                 {leading}
                 <div className="agentplane-thread-list-row-text">
                   <Group wrap="nowrap" gap="xs" w="100%">
-                    <span className="agentplane-thread-list-row-name">
-                      {threadStates?.get(thread.threadId)?.title ||
-                        `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
-                    </span>
+                    <span className="agentplane-thread-list-row-name">{rowName}</span>
                     {closed}
                     {progress}
                     {activity}
@@ -492,12 +530,11 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
             <LifecycleFailure id={thread.threadId} />
           </div>
         ) : (
-          <Paper key={thread.threadId} p="md" withBorder>
+          <Paper className="authored-thread-row" key={thread.threadId} p="md" withBorder>
             <Group gap="xs">
               {leading}
               <Anchor component={Link} to={"/threads/" + thread.threadId}>
-                {threadStates?.get(thread.threadId)?.title ||
-                  `${thread.agent?.name ?? "Thread"} · ${thread.threadId.slice(0, 8)}`}
+                {rowName}
               </Anchor>
               {closed}
               {progress}
@@ -578,12 +615,7 @@ function InspectLink({
 
 function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element {
   const details = useContext(IndexDetails);
-  const setOpenThread = details?.setOpenThread;
   const live = useRequiredSessionsLive();
-  useEffect(() => {
-    setOpenThread?.({ id, uid });
-    return () => setOpenThread?.(undefined);
-  }, [id, uid, setOpenThread]);
   if (!details) return <></>;
   const { candidates, subscriptions, notices } = details;
   const current = candidates.filter(
@@ -787,6 +819,14 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   // When the reader began waiting for the Thread: its setup, then its first messages and subscription.
   const [waitingSince, setWaitingSince] = useState(() => streamRegistry.now());
   const [thread, setThread] = useState<Thread>();
+  // Even a direct Session link may have other attached Sessions outside the visible list.
+  const setOpenThread = details?.setOpenThread;
+  const uid = thread?.agent?.uid;
+  useEffect(() => {
+    if (!uid) return;
+    setOpenThread?.({ id, uid });
+    return () => setOpenThread?.(undefined);
+  }, [id, uid, setOpenThread]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [limit, setLimit] = useState(50);
   // When the reader last asked for earlier messages. Asking reopens the watch for more of them: until it sends
@@ -907,13 +947,6 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
             onCommit={(name) => rename.mutate(name)}
           />
           <ReadProgress id={id} />
-          {thread && (
-            <ThreadActions
-              key={thread.lifecycleVersion.toString()}
-              thread={thread}
-              current={connection?.phase === "live"}
-            />
-          )}
           {linked ? (
             <InspectLink session={session} id={id} />
           ) : (
@@ -921,6 +954,16 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           )}
         </Group>
       </TopbarTitle>
+      <TopbarActions>
+        {thread && (
+          <ThreadActions
+            placement="title"
+            key={thread.lifecycleVersion.toString()}
+            thread={thread}
+            current={connection?.phase === "live"}
+          />
+        )}
+      </TopbarActions>
       <LifecycleFailure id={id} />
       <ReadFailure id={id} />
       <ChangeFailure error={useMutationProgress(changeTitle.mutationKey).error} />
@@ -1035,7 +1078,7 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
               <Text size="sm" fw={600}>
                 Closed
               </Text>
-              <ThreadActions thread={thread} inline current={connection?.phase === "live"} />
+              <ThreadActions thread={thread} placement="inline" current={connection?.phase === "live"} />
             </Group>
           ) : (
             <Stack gap="xs" py="sm">
