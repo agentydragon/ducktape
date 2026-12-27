@@ -95,6 +95,27 @@ def main : IO Unit := do
   let mismatched ← IO.ofExcept (matchWindow #[refPattern, refPattern]
     #[.identifier .reference "x", .identifier .reference "y"] .alpha { free := ["shared"] })
   check (mismatched.isNone) "matching window did not preserve shared identifier correspondence"
+  let declarator (binding : String) (initializer : ResolvedPattern) : ResolvedPattern :=
+    .node .declarator #[
+      .item (.identifier .binding binding),
+      .item (.node (.option .init true) #[.item initializer])]
+  let declaration (binding : String) (initializer : ResolvedPattern) : ResolvedPattern :=
+    .node (.variable .let_) #[.item (.node (.list .declarations) #[.item (declarator binding initializer)])]
+  let shadowPattern : ResolvedPattern := .node .block #[.item (.node (.list .body) #[
+    .item (declaration "shadow" (.literal (.number "1"))),
+    .item (declaration "other" (.identifier .reference "shadow"))])]
+  let shadowSubject : Subject := .node .block #[.node (.list .body) #[
+    .node (.variable .let_) #[.node (.list .declarations) #[
+      .node .declarator #[.identifier .binding "inner", .node (.option .init true) #[.literal (.number "1")]]]],
+    .node (.variable .let_) #[.node (.list .declarations) #[
+      .node .declarator #[.identifier .binding "otherSource", .node (.option .init true) #[.identifier .reference "inner"]]]]]]
+  let shadowState ← match prebind { free := ["shadow"] } "shadow" "outer" with
+    | some state => pure state
+    | none => throw (IO.userError "could not prebind outer shadow")
+  check ((firstBindingMismatch shadowPattern shadowSubject shadowState).toOption == some none)
+    "sequential block binding was confused with its shadowed outer binding"
+  check ((firstBindingMismatchWithBudget shadowPattern shadowSubject shadowState 1).toOption == some none)
+    "diagnostic traversal exceeded its supplied work budget"
   -- Binding visits even a floating guard after a potentially mismatching item.
   let pending : PendingPattern := .node (.list .arguments) #[
     .item (.literal (.number "1")), .floating (.containsBinding .expression "Late")]
