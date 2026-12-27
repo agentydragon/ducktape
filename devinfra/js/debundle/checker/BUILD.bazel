@@ -69,7 +69,10 @@ lean_library(
     srcs = ["Compare/Refusal.lean"],
     import_prefix = "Checker",
     module_system = True,
-    private_deps = ["//devinfra/js/debundle/corejs:machine"],
+    private_deps = [
+        "//devinfra/js/debundle/corejs:machine",
+        "//devinfra/js/debundle/corejs:modules_link_world",
+    ],
     deps = [
         ":footprint_edit",
         "//devinfra/js/debundle/corejs:modules_program_link",
