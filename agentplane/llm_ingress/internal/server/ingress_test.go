@@ -844,8 +844,6 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 		identity:                caller.Identity,
 		releaseIdentitySnapshot: releaseIdentitySnapshot,
 		workloadURI:             caller.URI,
-		workloadPodName:         caller.Subject.PodName,
-		workloadPodUID:          caller.Subject.PodUID,
 	}
 	policypb.RegisterPolicyServiceServer(policyServer, policy)
 	policyAddress := grpcserver.Serve(t, policyServer)
@@ -1134,8 +1132,6 @@ type fakePolicy struct {
 	identity                auth.Identity
 	releaseIdentitySnapshot <-chan struct{}
 	workloadURI             string
-	workloadPodName         string
-	workloadPodUID          string
 	workloadLookups         atomic.Int32
 }
 
@@ -1144,11 +1140,7 @@ func (f *fakePolicy) ResolveWorkloadCredential(_ context.Context, request *polic
 	if request.GetUri() != f.workloadURI {
 		return nil, status.Error(codes.NotFound, "current workload credential not found")
 	}
-	return &policypb.ResolveWorkloadCredentialResponse{
-		Identity:        &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: f.identity.Name, Uid: f.identity.UID},
-		AcceptedBinding: &policypb.ResolveWorkloadCredentialResponse_PodUid{PodUid: f.workloadPodUID},
-		Pod:             &policypb.ResolvedWorkloadPod{Name: f.workloadPodName, Uid: f.workloadPodUID},
-	}, nil
+	return &policypb.ResolveWorkloadCredentialResponse{IdentityUid: f.identity.UID}, nil
 }
 
 func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
