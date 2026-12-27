@@ -762,6 +762,23 @@ test_runner(
 )
 
 test_runner(
+    name = "bigint_error_test_runner",
+    src = "BigIntErrorTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/corejs:modules_program_link",
+        "//devinfra/js/debundle/corejs:runtime_eval_ops",
+    ],
+)
+
+js_test(
+    name = "bigint_error_differential_test",
+    data = [":bigint_error_test_runner"],
+    entry_point = "bigint_error_differential_test.mjs",
+    env = {"BIGINT_ERROR_TEST": "$(rootpath :bigint_error_test_runner)"},
+)
+
+test_runner(
     name = "string_code_units_test_runner",
     src = "StringCodeUnitsTest.lean",
     module_system = True,
