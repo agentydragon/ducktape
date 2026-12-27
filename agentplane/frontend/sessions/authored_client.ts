@@ -17,7 +17,7 @@ export async function setupThread(id: string, sessionId: string): Promise<void> 
     throw new Error("No pending Thread setup for this Session.");
   const { identity } = await getSession(sessionId);
   if (!identity?.uid) throw new Error("Waiting for the Session Identity.");
-  await threads.createThread({ threadId: id, agent: { name: identity.name, uid: identity.uid } });
+  await threads.createThread({ threadId: id, agent: { uid: identity.uid } });
   await sessionDispatcherClient.setupThreadSubscription({ sessionId, expectedIdentityUid: identity.uid, threadId: id });
   sessionStorage.removeItem(pendingThread(sessionId));
 }

@@ -1281,6 +1281,19 @@ ts_library(
 )
 
 agentplane_vitest_test(
+    name = "authored_client_test",
+    srcs = ["authored_client.test.ts"],
+    deps = [
+        ":authored_client",
+        "//:node_modules/@connectrpc/connect",
+        "//:node_modules/vitest",
+        "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
+        "//agentplane/frontend/testing:connect_fetch",
+        "//agentplane/thread_service/api:threads_pb",
+    ],
+)
+
+agentplane_vitest_test(
     name = "authored_test",
     srcs = ["authored.test.tsx"],
     deps = [
