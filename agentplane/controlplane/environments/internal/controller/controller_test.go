@@ -283,7 +283,7 @@ func getPVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 
 func getRuntimePVC(t *testing.T, c client.Client) *corev1.PersistentVolumeClaim {
 	t.Helper()
-	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: environmentName + "-runtime"})
+	return getOrNil[corev1.PersistentVolumeClaim](t, c, client.ObjectKey{Namespace: namespace, Name: sandboxName + "-runtime"})
 }
 
 func runningReason(t *testing.T, r *Reconciler) string {
@@ -605,7 +605,7 @@ func TestRunningEnvironmentGetsStateVolumeAndPod(t *testing.T) {
 	if claim != StateVolumeName(sandboxName) {
 		t.Errorf("Pod state volume claims %q, want %q", claim, StateVolumeName(sandboxName))
 	}
-	if status := getEnvironment(t, r).Status; status.Incarnation == nil || status.Incarnation.Name != environmentName {
+	if status := getEnvironment(t, r).Status; status.Incarnation == nil || status.Incarnation.Name != sandboxName {
 		t.Errorf("status incarnation = %v", status.Incarnation)
 	}
 	if reason := runningReason(t, r); reason != "Starting" {
@@ -690,7 +690,7 @@ func TestPodWithoutRuntimeVolume(t *testing.T) {
 	pod := getPod(t, c)
 	if pod == nil || getWorkspacePVC(t, c) == nil || getRuntimePVC(t, c) != nil ||
 		getEnvironment(t, r).Status.Volumes.Runtime != nil || slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
-		return v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == environmentName+"-runtime")
+		return v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == sandboxName+"-runtime")
 	}) {
 		t.Fatalf("unexpected Pod or retained volumes: %v, %+v", pod, getEnvironment(t, r).Status.Volumes)
 	}
