@@ -139,12 +139,16 @@ func (t *tools) lookupGroup(ctx context.Context, key string) (*pb.ActionGroup, e
 	if err != nil {
 		return nil, err
 	}
+	return findGroup(response, key), nil
+}
+
+func findGroup(response *pb.ListActionGroupsResponse, key string) *pb.ActionGroup {
 	for _, group := range response.GetActionGroups() {
 		if group.GetKey() == key {
-			return group, nil
+			return group
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 func sortedGroups(catalog *pb.ListActionGroupsResponse) []*pb.ActionGroup {
@@ -236,13 +240,10 @@ type listActionRequestEventsInput struct {
 	Limit         int    `json:"limit"`
 }
 
-func (t *tools) listActions(ctx context.Context, input listActionsInput) (*mcp.CallToolResult, error) {
+func listActions(catalog *pb.ListActionGroupsResponse, input listActionsInput) (*mcp.CallToolResult, error) {
 	var groups []*pb.ActionGroup
 	if input.Group != nil {
-		group, err := t.lookupGroup(ctx, *input.Group)
-		if err != nil {
-			return nil, err
-		}
+		group := findGroup(catalog, *input.Group)
 		if group == nil {
 			return nil, unknownGroup
 		}
@@ -251,11 +252,7 @@ func (t *tools) listActions(ctx context.Context, input listActionsInput) (*mcp.C
 		}
 		groups = []*pb.ActionGroup{group}
 	} else {
-		response, err := t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
-		if err != nil {
-			return nil, err
-		}
-		groups = sortedGroups(response)
+		groups = sortedGroups(catalog)
 	}
 	view := actionPage{Actions: []actionSummary{}}
 scan:

@@ -135,6 +135,8 @@ service ActionService {
 
   // All executor kinds by default. Snapshot and upsert frames carry the authorized
   // projection. Changes outside that projection do not produce an upsert.
+  // Reflected groups refresh on opening and follow observations by other requests
+  // on this replica. An idle upstream rollout alone does not wake the stream.
   rpc WatchActionGroups(WatchActionGroupsRequest) returns (stream WatchActionGroupsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }

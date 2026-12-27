@@ -131,6 +131,9 @@ type Group struct {
 	Actions   map[string]ActionDefinition
 	// Discover supplies a request-local set of Actions for a reflected service.
 	Discover func(context.Context) (map[string]ActionDefinition, error)
+	// ObservedActions is the last discovery published for open watches. Nil means
+	// unavailable. New requests still call Discover, including after failures.
+	ObservedActions map[string]ActionDefinition
 	// ActionProfileOverrides are profile allowlists from settings, applied when an executor offers the Action.
 	ActionProfileOverrides map[string][]string
 	// HiddenActions remain executable for already-admitted requests but are not discoverable or newly submittable.

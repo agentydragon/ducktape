@@ -111,7 +111,18 @@ func newServer(t *tools, options Options, schemaCache *mcp.SchemaCache, catalog 
 	}
 	logger := options.Logger
 	addTool(server, known["get_guide"], logger, t.getGuide)
-	addTool(server, known["list_actions"], logger, t.listActions)
+	addTool(server, known["list_actions"], logger, func(ctx context.Context, input listActionsInput) (*mcp.CallToolResult, error) {
+		// Reuse this request's snapshot. If tool registration couldn't fetch it, let the generic tool retry.
+		groups := catalog
+		if groups == nil {
+			var err error
+			groups, err = t.core.ListActionGroups(ctx, &pb.ListActionGroupsRequest{})
+			if err != nil {
+				return nil, err
+			}
+		}
+		return listActions(groups, input)
+	})
 	addTool(server, known["get_action_group"], logger, t.getActionGroup)
 	addTool(server, known["get_action"], logger, t.getAction)
 	addTool(server, known["list_execution_profiles"], logger, t.listExecutionProfiles)

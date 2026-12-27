@@ -317,7 +317,8 @@ func (c config) reflectionPeer(kind string) (*grpc.ServiceDesc, *actionconfig.Se
 func newSchemaCache(c config, key string, group *catalog.Group, binding catalog.ServiceBinding, delegated, service serviceexec.Peers, cc grpc.ClientConnInterface, api *grpc.ServiceDesc, peer *actionconfig.ServicePeer) *schemaCache {
 	name := protoreflect.FullName(api.ServiceName)
 	return &schemaCache{
-		group: key,
+		group:  key,
+		groups: c.actionGroups,
 		fetch: func(ctx context.Context) (*descriptorpb.FileDescriptorSet, error) {
 			ctx, cancel := context.WithTimeout(ctx, requestTimeout(peer))
 			defer cancel()
@@ -352,30 +353,47 @@ type serviceSnapshot struct {
 // TODO: Measure whether caching saves enough validator construction to justify it.
 // Always fetch before consulting last, including after a failed discovery.
 type schemaCache struct {
-	group string
-	fetch func(context.Context) (*descriptorpb.FileDescriptorSet, error)
-	build func(*descriptorpb.FileDescriptorSet) (*serviceSnapshot, error)
-	mu    sync.Mutex
-	last  *serviceSnapshot
+	groups *catalog.Catalog
+	group  string
+	fetch  func(context.Context) (*descriptorpb.FileDescriptorSet, error)
+	build  func(*descriptorpb.FileDescriptorSet) (*serviceSnapshot, error)
+	mu     sync.Mutex
+	last   *serviceSnapshot
 }
 
+// TODO: Consider a long-lived upstream watch so we learn about rollouts even when no request triggers reflection.
 func (s *schemaCache) current(ctx context.Context) (*serviceSnapshot, error) {
 	files, err := s.fetch(ctx)
-	if err != nil {
-		return nil, err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.last != nil && proto.Equal(s.last.files, files) {
+	if err == nil && s.last != nil && proto.Equal(s.last.files, files) {
 		return s.last, nil
 	}
-	next, err := s.build(files)
+	var next *serviceSnapshot
+	if err == nil {
+		next, err = s.build(files)
+	}
 	if err != nil {
+		// A caller going away says nothing about upstream availability.
+		if ctx.Err() == nil && s.last != nil {
+			s.publish(nil)
+		}
 		return nil, err
 	}
 	next.files = files
-	s.last = next
+	s.publish(next)
 	return next, nil
+}
+
+// Publish under mu so concurrent observations update the cache and watches in the same order.
+func (s *schemaCache) publish(next *serviceSnapshot) {
+	s.last = next
+	s.groups.Update(s.group, func(g *catalog.Group) {
+		g.ObservedActions = nil
+		if next != nil {
+			g.ObservedActions = next.actions
+		}
+	})
 }
 
 func (s *schemaCache) discover(ctx context.Context) (map[string]catalog.ActionDefinition, error) {

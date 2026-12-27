@@ -113,7 +113,7 @@ func groupView(key string, group *catalog.Group, healthDetail bool) (*action_ser
 }
 
 // groupViews are the catalog's groups in key order.
-func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail bool) ([]*action_servicepb.ActionGroup, error) {
+func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail, refresh bool) ([]*action_servicepb.ActionGroup, error) {
 	type entry struct {
 		key   string
 		group *catalog.Group
@@ -123,9 +123,19 @@ func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail bool)
 	for key, group := range groups.Groups() {
 		item := &entry{key, group}
 		entries = append(entries, item)
-		if group.Discover != nil {
-			wg.Go(func() { item.group = group.Current(ctx) })
+		if group.Discover == nil {
+			continue
 		}
+		if refresh {
+			wg.Go(func() { item.group = group.Current(ctx) })
+			continue
+		}
+		// A watch wakeup must not trigger more reflection: during a rolling
+		// update, alternating upstream versions could keep waking each other.
+		observed := *group
+		observed.Actions = group.ObservedActions
+		observed.Available = group.Available && observed.Actions != nil
+		item.group = &observed
 	}
 	wg.Wait()
 	var views []*action_servicepb.ActionGroup
@@ -140,7 +150,7 @@ func groupViews(ctx context.Context, groups *catalog.Catalog, healthDetail bool)
 }
 
 func (s *Service) ListActionGroups(ctx context.Context, _ *action_servicepb.ListActionGroupsRequest) (*action_servicepb.ListActionGroupsResponse, error) {
-	views, err := groupViews(ctx, s.catalog, showsHealthDetail(ctx))
+	views, err := groupViews(ctx, s.catalog, showsHealthDetail(ctx), true)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +219,7 @@ func (s *Service) WatchActionGroups(request *action_servicepb.WatchActionGroupsR
 	var shown map[string]*action_servicepb.ActionGroup
 	for {
 		changed := s.catalog.Changed()
-		views, err := groupViews(ctx, s.catalog, healthDetail)
+		views, err := groupViews(ctx, s.catalog, healthDetail, shown == nil)
 		if err != nil {
 			return err
 		}
