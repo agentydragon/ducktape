@@ -347,7 +347,7 @@ it.each(["before", "after"])("recovers a command read cancelled %s resuming the 
   });
   view.selectCommands(["older"]);
   view.suspend();
-  if (when === "before") await vi.waitFor(() => expect(read.mock.settledResults[0]?.type).toBe("rejected"));
+  if (when === "before") await vi.waitUntil(() => read.mock.settledResults[0]?.type === "rejected");
   view.resume();
   view.selectCommands(["older"]);
   await vi.waitFor(() => expect(view.getState().held.some((row) => row.entityId === "older")).toBe(true));
