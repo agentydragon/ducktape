@@ -22,6 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/wake"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/environmentinventory"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/migrations"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
@@ -37,6 +38,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
@@ -238,7 +243,21 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	if err != nil {
 		return err
 	}
+	migrationDB, err := postgres.Open(ctx, c.databaseURL, 2, 1)
+	if err != nil {
+		return fmt.Errorf("open Dispatcher background migration pool: %w", err)
+	}
+	defer migrationDB.Close()
+	runner, err := migrations.Background.Runner(migrationDB, background.OptionsFromConfig(s.GetBackgroundMigrations()))
+	if err != nil {
+		return fmt.Errorf("configure Dispatcher background migrations: %w", err)
+	}
+	versions, err := migrations.Provider(migrationDB)
+	if err != nil {
+		return fmt.Errorf("configure Dispatcher migration status: %w", err)
+	}
 	methods := auth.HealthMethods()
+	methods[migrationspb.MigrationService_WatchMigrations_FullMethodName] = appOnly
 	methods[dispatcherpb.JournalAuthorizationService_CheckJournalExporter_FullMethodName] = historyOnly
 	maps.Copy(methods, dispatcher.ProviderMethods(providers))
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
@@ -281,6 +300,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		return err
 	}
 	dispatcherpb.RegisterJournalAuthorizationServiceServer(server, dispatcher.JournalAuthorization{Store: queueStore})
+	migrationspb.RegisterMigrationServiceServer(server, migrationstatus.New(migrationDB, versions, migrations.Background, s.GetBackgroundMigrations(), ctx.Done()))
 	api.Register(server)
 	defer server.Stop()
 	healthpb.RegisterHealthServer(server, healthServer)
@@ -311,6 +331,15 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 		return ctx.Err()
 	}
 	close(admit)
+	migrationsDone := make(chan struct{})
+	go func() {
+		defer close(migrationsDone)
+		runner.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-migrationsDone
+	}()
 	go func() {
 		if identities.WaitCurrent(ctx) == nil {
 			dispatcherReady()

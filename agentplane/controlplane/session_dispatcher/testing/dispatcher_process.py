@@ -27,6 +27,7 @@ from agentplane.net.peertls import (
     config_pb2 as peertls_config_pb2,  # collides with this module's config_pb2
 )
 from agentplane.policy.testing.policy_controller_process import PolicyController
+from agentplane.postgres.background import testing as background_testing
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, write_ca
@@ -180,6 +181,7 @@ async def run_dispatcher(
                 directory.mkdir()
                 service_certificates[service] = issue_workload_leaf(environment_service.ca, service, directory)
             settings = config_pb2.Settings(
+                background_migrations=background_testing.runner(),
                 sandbox_namespace=policy_controller.namespace,
                 policy_namespace=policy_controller.namespace,
                 identity_claims="disabled",

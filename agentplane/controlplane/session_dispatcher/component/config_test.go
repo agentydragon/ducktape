@@ -12,6 +12,7 @@ import (
 const databaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL=postgres://user:never-print-this@queue/dispatcher"
 
 const requiredFile = `sandbox_namespace: agentplane
+background_migrations: {lease: 60s, lock_timeout: 1s, batch_delay: 0s, pass_delay: 0s, poll: 1s, max_retained_wal_bytes: 1073741824, status_interval: 1s}
 policy_namespace: agentplane
 identity_claims: disabled
 runner_control_target_template: 'runtime-gateway.{namespace}.svc:8082'
@@ -94,6 +95,7 @@ func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
 
 func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 	for name, file := range map[string]string{
+		"no migration settings":        strings.Replace(requiredFile, "background_migrations:", "omitted:", 1),
 		"no queue":                     requiredFile + "max_queued_per_session: 0\n",
 		"no message body":              requiredFile + "mailbox_message_body_limit_bytes: 0\n",
 		"negative notice quiet period": requiredFile + "mailbox_notice_quiet: -1s\n",
