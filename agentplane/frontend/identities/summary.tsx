@@ -2,7 +2,7 @@ import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Badge, Group, Stack, Text, Tooltip } from "@mantine/core";
 import type { JSX } from "react";
 
-import type { PolicyBinding } from "../../policy/api/policy_service_pb";
+import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { TimeAgo } from "../ui/time_ago";
 import type { KubernetesAccounts } from "./accounts";
 import type { IdentityOrigin } from "./origin";
@@ -28,7 +28,13 @@ function expiry(binding: PolicyBinding): Date | null {
 }
 
 /** Each binding naming the identity, with when the Policy Controller deletes it. */
-export function BindingExpiries({ bindings }: { bindings: readonly PolicyBinding[] }): JSX.Element {
+export function BindingExpiries({
+  bindings,
+  sets,
+}: {
+  bindings: readonly PolicyBinding[];
+  sets?: readonly PolicySet[];
+}): JSX.Element {
   if (bindings.length === 0)
     return (
       <Text size="sm" c="dimmed">
@@ -41,7 +47,19 @@ export function BindingExpiries({ bindings }: { bindings: readonly PolicyBinding
         const expiresAt = expiry(binding);
         return (
           <Text key={binding.identity?.uid} size="sm" style={{ overflowWrap: "anywhere" }}>
-            {binding.identity?.name}{" "}
+            {binding.identity?.name}
+            {sets && (
+              <>
+                {" "}
+                ·{" "}
+                {binding.spec?.policySetRefs
+                  .map(
+                    (ref) =>
+                      sets.find((set) => set.identity?.uid === ref.uid)?.identity?.name ?? "missing set " + ref.uid
+                  )
+                  .join(", ") || "no policy sets"}
+              </>
+            )}{" "}
             <Text span size="xs" c={expiresAt && expiresAt.getTime() < Date.now() ? "red" : "dimmed"}>
               {expiresAt ? (
                 <>

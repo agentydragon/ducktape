@@ -176,6 +176,7 @@ ts_library(
         "//agentplane/frontend/actions:action_client",
         "//agentplane/frontend/actions:policy",
         "//agentplane/frontend/app_config:client",
+        "//agentplane/frontend/identities:summary",
         "//agentplane/frontend/policy:watch",
         "//agentplane/frontend/sandboxes:sandbox_status",
         "//agentplane/frontend/sessions:live",

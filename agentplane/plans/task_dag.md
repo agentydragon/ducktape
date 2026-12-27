@@ -301,7 +301,19 @@ Verify receipt reconciliation and explicit acknowledgement without the app.
 ### `NOTIFICATION_PRESENTATION` — compact notification rendering
 
 **Blocked on producer and read integration.** Compact only verified notices. Preserve mixed inputs
-and ordinary text fallback. Run [visual and real-notice checks](notification_presentation.md#implementation-sequence-and-acceptance).
+and ordinary text fallback. Use the typed Dispatcher marker, never inbox text matching. Fold
+notices into adjacent reasoning and tool runs (e.g. “4 tool calls, 2 reasoning steps, 3 Agentplane
+inbox notices”). Expand to the original entries in order. Test identical human-authored text,
+historical entries without metadata and replay after inbox expiry. Run [visual and real-notice checks](notification_presentation.md#implementation-sequence-and-acceptance).
+
+### `CI_WAKE_PACING` — reduce routine CI wakeups
+
+**Open design, independent of presentation.** Replay a busy PR and compare wakes and latency for
+failures, review requests and completion. Can a Session author a background poller and wake itself
+on a meaningful change? Evaluate process completion or an explicit signal (including Code Mode's
+`notify()` and its turn lifetime) across the central sampler and Codex and Claude running inside
+an Environment. Compare bounded coalescing or filtering without growing a subscription language.
+Check restart, cancellation, missed or duplicate signals and durable inbox acknowledgement separately.
 
 ### Subscription authorization before broader sources
 
