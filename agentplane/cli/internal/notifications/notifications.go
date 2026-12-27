@@ -71,10 +71,10 @@ func (a *commands) subscribeRequestCommand() *cobra.Command {
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			if response.GetCancelled() {
+			if response.GetSubscription().GetCancelled() {
 				return invocation.ClientFailure(invocation.ExitConflict, "ALREADY_EXISTS", "idempotency key %s belongs to a cancelled subscription: use a new key", request.GetIdempotencyKey())
 			}
-			return a.showSubscription(subscriptionView(response))
+			return a.showSubscription(subscriptionView(response.GetSubscription()))
 		}),
 	}
 	command.Flags().StringVar(&filename, "request-file", "", "protobuf JSON request file; - reads stdin")
@@ -287,11 +287,11 @@ func (a *commands) createSubscription(ctx context.Context, svc dispatcherpb.Sess
 	if err != nil {
 		return invocation.GRPCFailure(ctx, err)
 	}
-	if response.GetCancelled() {
+	if response.GetSubscription().GetCancelled() {
 		return invocation.ClientFailure(invocation.ExitConflict, "ALREADY_EXISTS",
 			"idempotency key %s belongs to a cancelled subscription: pass a new --key", body.IdempotencyKey)
 	}
-	return a.showSubscription(subscriptionView(response))
+	return a.showSubscription(subscriptionView(response.GetSubscription()))
 }
 
 func (a *commands) subscribePullRequestCommand() *cobra.Command {
@@ -492,7 +492,7 @@ func (a *commands) subscriptionCommand() *cobra.Command {
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			return a.showSubscription(subscriptionView(response))
+			return a.showSubscription(subscriptionView(response.GetSubscription()))
 		}),
 	}
 	command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")
@@ -516,12 +516,12 @@ default 7). A version that changed in between exits 4: read the subscription and
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			update := &dispatcherpb.RenewSubscriptionRequest{Subscription: &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}, Version: current.GetVersion(), LifetimeDays: lifetime.value}
+			update := &dispatcherpb.RenewSubscriptionRequest{Subscription: &dispatcherpb.SubscriptionRef{SessionId: session, SubscriptionId: args[0]}, Version: current.GetSubscription().GetVersion(), LifetimeDays: lifetime.value}
 			response, err := svc.RenewSubscription(ctx, update)
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			return a.showSubscription(subscriptionView(response))
+			return a.showSubscription(subscriptionView(response.GetSubscription()))
 		}),
 	}
 	command.Flags().Var(&lifetime, "lifetime-days", "new lifetime in days (service default 7)")
@@ -545,7 +545,7 @@ the inbox.`,
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
 			}
-			return a.showSubscription(subscriptionView(response))
+			return a.showSubscription(subscriptionView(response.GetSubscription()))
 		}),
 	}
 	command.Flags().StringVar(&a.target, "session", "", "Session ID (default AGENTPLANE_SESSION_ID)")

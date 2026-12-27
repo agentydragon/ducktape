@@ -22,10 +22,7 @@ follows it; code that differs converges on it.
   (`<name>_pb2_grpc`, typed by its generated `.pyi`).
 - RPC `X` takes `XRequest` and returns `XResponse`, each its own message even when it wraps a single
   field, so either side can grow without a new method. A resource-returning method wraps the resource
-  (`GetThreadMetadataResponse.metadata`); a delete returns an empty `DeleteXResponse`.
-  **Exception:** a response the `agentplane` CLI decodes stays as it is, with a `buf:lint:ignore`
-  comment. That CLI ships in the Environment image, so running Sandboxes keep the old one until they
-  restart.
+  (`GetEnvironmentResponse.environment`); a delete returns an empty `DeleteXResponse`.
 
 ## Servicers
 

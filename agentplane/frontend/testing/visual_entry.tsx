@@ -628,7 +628,7 @@ registerRoutes(
     const volume = create(VolumeSchema, { request, claimUid: "created-claim", backingState: "Pending" });
     retainedVolumes.push(volume);
     publishStreams(EnvironmentService.method.watchVolumes);
-    return volume;
+    return { volume };
   }),
   rpcRoute(EnvironmentService.method.deleteVolume, ({ uid }) => {
     const index = retainedVolumes.findIndex((v) => v.request?.uid === uid);
@@ -850,7 +850,7 @@ registerRoutes(
   rpcRoute(HistoryService.method.getSessionSummary, (input) => {
     const thread = threadById(input.sessionId);
     if (thread === undefined) return fail(Code.NotFound, "session not found");
-    return create(SessionSummarySchema, threadState.mapThread(thread).summary);
+    return { summary: create(SessionSummarySchema, threadState.mapThread(thread).summary) };
   }),
   ...archive.routes
 );

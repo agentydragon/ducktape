@@ -280,7 +280,8 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	if len(cursors) != 3 || cursors[0] != 1 || cursors[2] != 3 {
 		t.Errorf("observation cursors %v, want 1 through 3", cursors)
 	}
-	summary, err := server.client.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
+	summaryResponse, err := server.client.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
+	summary := summaryResponse.GetSummary()
 	if err != nil {
 		t.Fatal(err)
 	}

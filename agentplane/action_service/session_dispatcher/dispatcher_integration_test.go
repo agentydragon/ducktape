@@ -81,8 +81,8 @@ type namedEnvironment struct {
 	identity *identitypb.Identity
 }
 
-func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
-	return &environmentpb.EnvironmentDescriptor{Name: s.name, Uid: s.uid, IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}, nil
+func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.GetEnvironmentResponse, error) {
+	return &environmentpb.GetEnvironmentResponse{Environment: &environmentpb.EnvironmentDescriptor{Name: s.name, Uid: s.uid, IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}}, nil
 }
 
 func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {

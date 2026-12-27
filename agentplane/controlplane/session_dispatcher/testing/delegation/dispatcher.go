@@ -68,10 +68,11 @@ func (i Inventory) GetEnvironmentSnapshot(ctx context.Context, name string) (dis
 	if name != i.Target.Name {
 		return dispatcher.EnvironmentSnapshot{}, false, nil
 	}
-	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
+	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
 		return dispatcher.EnvironmentSnapshot{}, false, err
 	}
+	record := response.GetEnvironment()
 	return dispatcher.EnvironmentSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
 }
 
@@ -79,9 +80,10 @@ func (i Inventory) GetExecutionIdentity(ctx context.Context, environment dispatc
 	if environment.UID != i.Target.Uid || environment.Name != i.Target.Name || environment.Namespace != i.Target.Namespace {
 		return nil, false, nil
 	}
-	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
+	response, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
 		return nil, false, err
 	}
+	record := response.GetEnvironment()
 	return i.Identity, record.GetIdentityName() == i.Identity.GetName() && record.GetIdentityUid() == i.Identity.GetUid(), nil
 }

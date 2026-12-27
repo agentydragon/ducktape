@@ -55,7 +55,7 @@ func (e *executor) getSessionSummary(ctx context.Context, request store.Executio
 		return nil, err
 	}
 	response, err := peers.History.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: args.SessionID.String()})
-	return serviceexec.RPCReadResult("History Service", response, err)
+	return serviceexec.RPCReadResult("History Service", response.GetSummary(), err)
 }
 
 // readSessionEvents passes the request to History as is and returns its page without projecting or aggregating it.

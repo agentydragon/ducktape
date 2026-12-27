@@ -295,7 +295,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		t.Fatalf("unconfigured service resume = %v, %v; want PermissionDenied", wrongService, err)
 	}
 	callCtx, cancel = callContext(t)
-	wrongMethod, err := firstClient.GetEnvironment(callCtx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+	wrongMethodResponse, err := firstClient.GetEnvironment(callCtx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+	wrongMethod := wrongMethodResponse.GetEnvironment()
 	cancel()
 	if status.Code(err) != codes.PermissionDenied || wrongMethod != nil {
 		t.Fatalf("operator read method = %v, %v; want PermissionDenied", wrongMethod, err)
@@ -572,7 +573,8 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	call := func() error {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		descriptor, err := client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+		descriptorResponse, err := client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+		descriptor := descriptorResponse.GetEnvironment()
 		if err == nil && (descriptor.GetUid() != target.GetUid() ||
 			descriptor.GetKubernetesDiagnostics().GetPod().GetUid() != workload.Principal.PodUID) {
 			t.Fatalf("workload lookup returned a different Sandbox or Pod: %v", descriptor)

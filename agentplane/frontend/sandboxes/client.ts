@@ -1,4 +1,5 @@
 import { environments } from "../transport/environments_client";
+import { required } from "../transport/response_fields";
 import { create } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -103,8 +104,8 @@ function isDefiniteRefusal(error: unknown): error is ConnectError {
   ].includes(error.code);
 }
 
-export function createVolume(request: CreateVolumeRequest): Promise<Volume> {
-  return environments.createVolume(request);
+export async function createVolume(request: CreateVolumeRequest): Promise<Volume> {
+  return required((await environments.createVolume(request)).volume, "volume");
 }
 
 export async function deleteVolume(uid: string): Promise<void> {

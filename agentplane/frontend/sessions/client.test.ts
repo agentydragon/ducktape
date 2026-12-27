@@ -399,7 +399,7 @@ it("reads one History event with generated requests and keeps the 64-bit cursor 
     rpcFetch([
       rpcRoute(HistoryService.method.getSessionSummary, (request) => {
         requests.push({ method: "GetSessionSummary", request });
-        return create(SessionSummarySchema, { sessionId: "test-thread", foldedThrough: cursor });
+        return { summary: create(SessionSummarySchema, { sessionId: "test-thread", foldedThrough: cursor }) };
       }),
       rpcRoute(HistoryService.method.readSessionObservations, (request) => {
         requests.push({ method: "ReadSessionObservations", request });
@@ -443,7 +443,9 @@ it("treats a settled History cursor as an absent observation", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(HistoryService.method.getSessionSummary, () => create(SessionSummarySchema, { foldedThrough: 20n })),
+      rpcRoute(HistoryService.method.getSessionSummary, () => ({
+        summary: create(SessionSummarySchema, { foldedThrough: 20n }),
+      })),
       rpcRoute(HistoryService.method.readSessionObservations, () =>
         create(HistoryService.method.readSessionObservations.output, { lastCursor: 20n })
       ),

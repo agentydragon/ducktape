@@ -384,10 +384,10 @@ async def replica_dies_after_runtime_admission_and_peer_recovers_session(
             )
         )
         stub: Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
-        descriptor = await environment_service_pb2_grpc.EnvironmentServiceStub(channel).GetEnvironment(
+        read = await environment_service_pb2_grpc.EnvironmentServiceStub(channel).GetEnvironment(
             environments_pb.GetEnvironmentRequest(environment_uid=uid), timeout=15
         )
-        assert descriptor.uid == uid
+        assert read.environment.uid == uid
         async with dial(
             target,
             channel_credentials=await service_credentials(cluster),

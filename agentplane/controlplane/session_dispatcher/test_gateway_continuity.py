@@ -250,7 +250,7 @@ class TestGatewayContinuity:
             dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(dispatcher_channel)
             management = environment_service_pb2_grpc.EnvironmentServiceStub(dispatcher_channel)
             request = environment_service_pb2.GetEnvironmentRequest(environment_uid=sandbox.uid)
-            assert (await management.GetEnvironment(request, timeout=5)).uid == sandbox.uid
+            assert (await management.GetEnvironment(request, timeout=5)).environment.uid == sandbox.uid
             opened = cast(
                 grpc.aio.UnaryStreamCall[executor_pb2.OpenSessionRequest, executor_pb2.OpenSessionResponse],
                 executor_a.OpenSession(executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex)),
@@ -420,7 +420,7 @@ class TestGatewayContinuity:
             await gateway_service.restart(while_stopped=check_control_plane_gap)
             assert old_control_plane_process.returncode is not None
             await dispatcher.ListSessions(session_dispatcher_pb2.ListSessionsRequest(), timeout=5)
-            assert (await management.GetEnvironment(request, timeout=5)).uid == sandbox.uid
+            assert (await management.GetEnvironment(request, timeout=5)).environment.uid == sandbox.uid
             assert not release.exists()
             release.touch()
             async with asyncio.timeout(15):
