@@ -112,7 +112,7 @@ chunks:
       - _castFunction
       - noop
       - _baseLodash
-    # The test also runs this same authored layout in equivalence-only mode.
+    # The strict run refuses before writing files; this is the placement preview.
     imports:
       - module: _arrayMap
       - module: _baseSlice
