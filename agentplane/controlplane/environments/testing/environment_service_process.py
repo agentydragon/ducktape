@@ -22,7 +22,7 @@ from agentplane.controlplane.environments.testing.environment_service_endpoint i
     EnvironmentServiceEndpoint,
     environment_service_endpoint,
 )
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import (
@@ -121,7 +121,9 @@ class EnvironmentServiceProcess:
         self.process = started.process
         self.log_path = started.stderr
 
-    async def wait_for_runner(self, client: SandboxControlClient, sandbox: Runner, *, timeout_s: float = 15) -> None:
+    async def wait_for_runner(
+        self, client: EnvironmentControlClient, sandbox: Runner, *, timeout_s: float = 15
+    ) -> None:
         """Wait until `client` reaches the Sandbox Runtime through both proxies: HarnessHost through the Runtime
         Gateway and EnvironmentRuntime through this peer. Each opens its own Runtime watch, so one answering does
         not mean the other can."""

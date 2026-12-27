@@ -32,8 +32,8 @@ py_library(
 )
 
 py_library(
-    name = "sandbox_namespace",
-    srcs = ["sandbox_namespace.py"],
+    name = "environment_namespace",
+    srcs = ["environment_namespace.py"],
     deps = [
         "//agentplane:subjects",
         "//agentplane/controlplane/environments/testing:controller_site",

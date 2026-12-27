@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from agentplane.controlplane.environments.testing.controller_site import SandboxSite
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.environments.testing.controller_site import EnvironmentSite
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
     DispatcherProcess,
@@ -18,9 +18,9 @@ from agentplane.history_service.testing.fixtures import history_policy_controlle
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import APP_URI, SANDBOX_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
+from agentplane.testing.environment_fixtures import sandbox
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
-from agentplane.testing.sandbox_fixtures import sandbox
 from testing.postgres_fixtures import (
     database_clones,
     database_names,
@@ -60,7 +60,7 @@ def controller_enabled() -> bool:
 async def gateway_service(
     api_server: KubernetesApiServer,
     policy_controllers: PolicyControllers,
-    sandbox: SandboxSite,
+    sandbox: EnvironmentSite,
     controller_enabled: bool,
 ) -> AsyncIterator[DispatcherProcess]:
     async with run_dispatcher_with_environment(
@@ -72,7 +72,7 @@ async def gateway_service(
 
 
 @pytest.fixture
-def runtime_client(gateway_service: DispatcherProcess) -> SandboxControlClient:
+def runtime_client(gateway_service: DispatcherProcess) -> EnvironmentControlClient:
     return gateway_service.environment_runtime_client()
 
 
@@ -86,13 +86,13 @@ async def dispatcher(gateway_service: DispatcherProcess) -> AsyncIterator[Sessio
 
 @pytest.fixture
 def control(
-    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path
+    gateway_service: DispatcherProcess, sandbox: EnvironmentCluster, tmp_path: Path
 ) -> config_pb2.EnvironmentRuntimeControl:
     return runtime_control(gateway_service, sandbox, tmp_path)
 
 
 def runtime_control(
-    gateway_service: DispatcherProcess, sandbox: SandboxCluster, tmp_path: Path
+    gateway_service: DispatcherProcess, sandbox: EnvironmentCluster, tmp_path: Path
 ) -> config_pb2.EnvironmentRuntimeControl:
     return config_pb2.EnvironmentRuntimeControl(
         listen_address="127.0.0.1:9090",

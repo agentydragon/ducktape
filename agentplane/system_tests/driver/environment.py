@@ -11,5 +11,5 @@ POD_TEMPLATE = "environment-tools"
 ENVIRONMENT_RUNTIME_CONTAINER = "environment-runtime"
 VM_TEMPLATE = "environment-vm"
 VM_WORKING_DIRECTORY = "/state/workspaces/accept"
-SANDBOX_READY_SECONDS = 300.0
-Sandboxes = Callable[..., Coroutine[Any, Any, environment_service_pb2.EnvironmentDescriptor]]
+ENVIRONMENT_READY_SECONDS = 300.0
+Environments = Callable[..., Coroutine[Any, Any, environment_service_pb2.EnvironmentDescriptor]]

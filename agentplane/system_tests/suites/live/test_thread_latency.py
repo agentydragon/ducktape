@@ -44,7 +44,7 @@ from agentplane.env.native.codex import wire as codex_wire
 from agentplane.history_service.api import history_service_pb2
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.system_tests.driver.agent import Agent
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.environment import Environments
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep //agentplane/system_tests:app_fixtures
@@ -223,7 +223,7 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
     dispatcher: SessionDispatcherClient,
     base_url: str,
     token: str,
-    sandbox: Sandboxes,
+    sandbox: Environments,
     harness: session_pb2.Harness,
     model: str,
 ) -> None:

@@ -12,16 +12,16 @@ from agentplane.controlplane.environments.testing.environment_ref import Environ
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, POD_TEMPLATE, Environments
+from agentplane.system_tests.driver.environment_cleanup import delete_environment
+from agentplane.system_tests.driver.environment_ownership import release_owned_environments, remember_environment
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.identity import (
     LAUNCH_DEFAULT_POLICY_SETS,
     create_scenario_identity,
     delete_scenario_identity,
 )
-from agentplane.system_tests.driver.native_platform import NativeSandboxClients
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, SANDBOX_READY_SECONDS, Sandboxes
-from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
-from agentplane.system_tests.driver.sandbox_ownership import release_owned_sandboxes, remember_sandbox
+from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients
 from agentplane.system_tests.driver.tracing import tracer
 
 # gazelle:include_dep @pypi//protobuf
@@ -32,7 +32,7 @@ async def wait_until_running(
 ) -> environment_service_pb2.EnvironmentDescriptor:
     if not target.name or not target.uid:
         raise ValueError("an Environment name and UID are required")
-    async with asyncio.timeout(SANDBOX_READY_SECONDS), aclosing(environment.environment_snapshots()) as snapshots:
+    async with asyncio.timeout(ENVIRONMENT_READY_SECONDS), aclosing(environment.environment_snapshots()) as snapshots:
         async for snapshot in snapshots:
             for view in snapshot:
                 if view.name != target.name:
@@ -49,23 +49,23 @@ async def wait_until_running(
 
 
 @asynccontextmanager
-async def native_sandbox_scope(
-    cluster: Cluster, platform: NativeSandboxClients, *, retain_identities: bool = False
-) -> AsyncIterator[Sandboxes]:
+async def native_environment_scope(
+    cluster: Cluster, platform: NativeEnvironmentClients, *, retain_identities: bool = False
+) -> AsyncIterator[Environments]:
     """Own each acknowledged Sandbox UID before readiness work; retain Identity after uncertain create."""
     async with AsyncExitStack() as identities, AsyncExitStack() as sandboxes:
         owned: list[identity_pb2.EnvironmentTarget] = []
         sandboxes_released = False
 
         async def release(target: identity_pb2.EnvironmentTarget) -> None:
-            await delete_sandbox(platform.environment, target)
+            await delete_environment(platform.environment, target)
 
         async def release_owned(
             _exc_type: type[BaseException] | None, exc: BaseException | None, _traceback: TracebackType | None
         ) -> bool:
             async def release_all() -> None:
                 nonlocal sandboxes_released
-                await release_owned_sandboxes(owned, release)
+                await release_owned_environments(owned, release)
                 sandboxes_released = True
 
             await cleanup_without_masking(exc, release_all)
@@ -80,7 +80,7 @@ async def native_sandbox_scope(
             )
             target = await platform.environment.create_environment(request)
             # Record an acknowledged create before checking any further contract or waiting for Ready.
-            remember_sandbox(owned, target)
+            remember_environment(owned, target)
 
             async def delete_identity(
                 _exc_type: type[BaseException] | None, exc: BaseException | None, _traceback: TracebackType | None

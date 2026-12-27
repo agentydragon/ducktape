@@ -4,13 +4,14 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     create_and_wait,
 )
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
 from agentplane.proto import session_pb2
+from agentplane.testing.environment_fixtures import sandbox
 from agentplane.testing.native_service_fixtures import (
     api_server,
     config,
@@ -38,7 +39,6 @@ from agentplane.testing.native_service_fixtures import (
     start_runtime,
     workspace,
 )
-from agentplane.testing.sandbox_fixtures import sandbox
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -51,7 +51,7 @@ def harness() -> session_pb2.Harness:
 @pytest.fixture
 async def started_session(
     dispatcher: SessionDispatcherClient,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     spec: session_pb2.SessionSpec,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
 ) -> tuple[RunnerProcess, str]:

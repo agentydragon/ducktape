@@ -7,9 +7,9 @@ import pytest_bazel
 
 from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import POD_TEMPLATE
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios import central_sampler
 

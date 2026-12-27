@@ -96,7 +96,7 @@ suite results, and one provider failure; it is not a measured silent-turn rate.
 
 ## Ownership and next discriminator
 
-The [scenario cleanup owner](../driver/sandbox.py) requests suspension, waits for
+The [scenario cleanup owner](../driver/environment.py) requests suspension, waits for
 the controller's effective suspended mode, requests deletion, then verifies the
 exact Sandbox UID disappeared. It keeps Kubernetes/controllers alive until
 finalization completes. The [Sandbox controller](../../controlplane/environments/internal/controller/controller.go)

@@ -52,7 +52,7 @@ def _trace_id(span: dict[str, object]) -> str | None:
     return value.removeprefix("0x") if isinstance(value, str) else None
 
 
-def _sandbox_identities(spans: list[dict[str, object]], span_name: str) -> dict[str, str]:
+def _environment_identities(spans: list[dict[str, object]], span_name: str) -> dict[str, str]:
     identities: dict[str, str] = {}
     for span in spans:
         attributes = _attributes(span)
@@ -89,7 +89,7 @@ def _assert_stages(
 def assert_vm_process_trace_contract(output_dir: Path, *, sandbox_uids: set[str], require_codex: bool) -> None:
     test_spans = _read_jsonl(output_dir / "test-spans.jsonl")
     process_spans = _read_jsonl(output_dir / "process-spans.jsonl")
-    scenario_ready = _sandbox_identities(test_spans, "system_test.sandbox.ready")
+    scenario_ready = _environment_identities(test_spans, "system_test.sandbox.ready")
     assert sandbox_uids, "the VM case created no Sandboxes"
     scenario_ready = {name: uid for name, uid in scenario_ready.items() if uid in sandbox_uids}
     assert set(scenario_ready.values()) == sandbox_uids, "a VM case Sandbox has no ready span in test-spans.jsonl"

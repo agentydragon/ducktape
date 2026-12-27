@@ -39,7 +39,7 @@ class Backend(StrEnum):
     PUBLIC_LITELLM = "public-litellm"
 
 
-class SandboxRuntime(StrEnum):
+class EnvironmentRuntime(StrEnum):
     """The deployment's lifecycle implementation, independent of test scenarios."""
 
     POD = "pod"
@@ -99,7 +99,7 @@ class BrowserService(BaseModel):
 
 class RenderedFixture(BaseModel):
     backend: Backend
-    runtime: SandboxRuntime
+    runtime: EnvironmentRuntime
     central_sampler: bool = False
     namespace: str
     app_origin: str | None

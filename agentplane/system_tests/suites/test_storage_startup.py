@@ -10,8 +10,8 @@ import pytest
 import pytest_bazel
 
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import POD_TEMPLATE
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.scenarios import storage
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin

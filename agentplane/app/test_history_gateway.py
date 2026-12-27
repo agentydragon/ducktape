@@ -8,8 +8,8 @@ from google.protobuf.json_format import MessageToDict
 
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history import SessionHistory
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
@@ -36,9 +36,9 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.tes
 
 
 async def test_production_bridge_reads_runner_history_across_gateway_restarts(
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: SandboxControlClient,
+    sandbox_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     event_logs: SessionHistory,
     http: httpx.AsyncClient,
@@ -130,8 +130,8 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
 
 
 async def test_runtime_proxy_is_independent_of_dispatcher_during_brief_environments_restart(
-    sandbox: SandboxCluster,
-    sandbox_control: SandboxControlClient,
+    sandbox: EnvironmentCluster,
+    sandbox_control: EnvironmentControlClient,
     gateway_service: DispatcherProcess,
     runner: RunningRunner,
 ) -> None:
@@ -149,9 +149,9 @@ async def test_runtime_proxy_is_independent_of_dispatcher_during_brief_environme
 
 
 async def test_dispatcher_resumes_a_dormant_session_and_proxy_reports_it(
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: SandboxControlClient,
+    sandbox_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
     spec: session_pb2.SessionSpec,

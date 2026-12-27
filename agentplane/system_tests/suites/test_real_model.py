@@ -10,7 +10,7 @@ from agentplane.app.testing.client import Client
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.proto import session_pb2
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.scenarios import egress
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
@@ -23,7 +23,7 @@ async def test_a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
+    sandbox: Environments,
     harness: session_pb2.Harness,
     model: str,
 ) -> None:

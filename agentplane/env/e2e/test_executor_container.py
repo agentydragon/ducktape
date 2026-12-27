@@ -18,7 +18,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, Retrying, retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.env import config_pb2
 from agentplane.env.api import executor_pb2, executor_pb2_grpc
 from agentplane.env.e2e.testing import events, launches
@@ -59,7 +59,7 @@ def config(
     endpoint: ModelEndpoint,
     tmp_path: Path,
     executor_companion: ExecutorCompanion,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     executor_implementation: Literal["native", "codex"],
     executor_limits: config_pb2.ExecutionLimits | None,
 ) -> RunnerTestConfig:

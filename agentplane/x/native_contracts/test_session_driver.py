@@ -9,8 +9,8 @@ from uuid import uuid4
 import pytest
 import pytest_bazel
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess
@@ -35,7 +35,7 @@ async def history_after_turns(
             await asyncio.sleep(0.05)
 
 
-async def runtime_idle(remote: SandboxControlClient, sandbox: SandboxCluster, session_id: str) -> None:
+async def runtime_idle(remote: EnvironmentControlClient, sandbox: EnvironmentCluster, session_id: str) -> None:
     runner = remote.runner(sandbox.destination)
     async with asyncio.timeout(20):
         while True:
@@ -56,8 +56,8 @@ async def runtime_idle(remote: SandboxControlClient, sandbox: SandboxCluster, se
 async def test_native_session_driver_reads_exact_turn_across_history_outage_and_prior_turn(
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
-    runtime_client: SandboxControlClient,
+    sandbox: EnvironmentCluster,
+    runtime_client: EnvironmentControlClient,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     model: ScriptedModel[Any],
     spec: session_pb2.SessionSpec,

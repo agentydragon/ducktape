@@ -3,8 +3,8 @@
 import pytest
 import pytest_bazel
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.grpc.calls import ServiceError
 from agentplane.proto.identity_pb2 import SandboxDestination
@@ -15,7 +15,7 @@ pytest_plugins = ("agentplane.controlplane.session_dispatcher.runner_client_fixt
 
 
 async def test_runner_client_routes_with_complete_sandbox_identity(
-    sandbox: SandboxCluster, sandbox_control: SandboxControlClient, runner: RunningRunner
+    sandbox: EnvironmentCluster, sandbox_control: EnvironmentControlClient, runner: RunningRunner
 ) -> None:
     assert await sandbox_control.list_sessions(sandbox.destination) == []
 

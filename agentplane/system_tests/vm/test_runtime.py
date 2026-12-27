@@ -12,9 +12,9 @@ from agentplane.system_tests.deployment import rendered_fixture, stack
 from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.vm import (
     boot_rcu,
+    environments as vm_sandboxes,
     host_qemu,
     infrastructure as vm_infrastructure,
-    sandboxes as vm_sandboxes,
 )
 from agentplane.system_tests.vm.configuration import OOM_TEMPLATE, SUPERVISION_TEMPLATE
 from agentplane.system_tests.vm.runtime import VmRuntime, runtime as vm_runtime
@@ -55,12 +55,12 @@ def test_vm_clean_certification_requires_empty_vm_inventory_and_removed_storage_
             return "storageclass/test-leftover" if leftover == "storage_class" else ""
         raise AssertionError(args)
 
-    monkeypatch.setattr(stack, "_no_sandboxes_left", lambda _node, _fixture: None)
+    monkeypatch.setattr(stack, "_no_environments_left", lambda _node, _fixture: None)
     monkeypatch.setattr(stack, "_baseline_clean", clean_workloads)
     monkeypatch.setattr(node, "kubectl", kubectl)
     fixture = rendered_fixture.RenderedFixture(
         backend=rendered_fixture.Backend.LOCAL_MODEL,
-        runtime=rendered_fixture.SandboxRuntime.KUBEVIRT,
+        runtime=rendered_fixture.EnvironmentRuntime.KUBEVIRT,
         namespace="systest",
         app_origin="http://app.test.invalid",
         browser_services=[],

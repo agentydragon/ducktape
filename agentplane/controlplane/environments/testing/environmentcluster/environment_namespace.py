@@ -13,7 +13,7 @@ from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
 
 @dataclass(frozen=True)
-class SandboxNamespace:
+class EnvironmentNamespace:
     name: str
     site: ControllerSite
     core_v1: k8s_client.CoreV1Api
@@ -21,7 +21,7 @@ class SandboxNamespace:
     kubeconfig: Path
 
     @classmethod
-    async def new(cls, server: KubernetesApiServer, controllers: PolicyControllers) -> SandboxNamespace:
+    async def new(cls, server: KubernetesApiServer, controllers: PolicyControllers) -> EnvironmentNamespace:
         """A namespace of the test's own, served by its controller."""
         core_v1 = k8s_client.CoreV1Api(server.api)
         name = f"test-{uuid4().hex[:12]}"

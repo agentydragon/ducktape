@@ -10,11 +10,11 @@ import pytest_bazel
 
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.proto.identity_pb2 import EnvironmentTarget
-from agentplane.system_tests.driver import native_sandbox
+from agentplane.system_tests.driver import native_environment
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.identity import ScenarioIdentity
-from agentplane.system_tests.driver.native_platform import NativeSandboxClients
+from agentplane.system_tests.driver.native_platform import NativeEnvironmentClients
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -24,7 +24,7 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
     monkeypatch: pytest.MonkeyPatch, acknowledged: bool
 ) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
-    platform = create_autospec(NativeSandboxClients, instance=True)
+    platform = create_autospec(NativeEnvironmentClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
     target = EnvironmentTarget(name="owned-native", uid="acknowledged-uid")
     original = RuntimeError("readiness failed" if acknowledged else "create outcome unknown")
@@ -57,16 +57,18 @@ async def test_native_scope_releases_acknowledged_incarnation_but_retains_uncert
         target.uid = "replacement-uid"
         raise original
 
-    monkeypatch.setattr(native_sandbox, "create_scenario_identity", create_identity)
-    monkeypatch.setattr(native_sandbox, "delete_scenario_identity", delete_identity)
-    monkeypatch.setattr(native_sandbox, "delete_sandbox", delete_sandbox)
+    monkeypatch.setattr(native_environment, "create_scenario_identity", create_identity)
+    monkeypatch.setattr(native_environment, "delete_scenario_identity", delete_identity)
+    monkeypatch.setattr(native_environment, "delete_environment", delete_sandbox)
     platform.environment.create_environment.return_value = target
     platform.environment.environment_snapshots.side_effect = snapshots
     if not acknowledged:
         platform.environment.create_environment.side_effect = original
 
     with pytest.raises(RuntimeError) as raised:
-        async with native_sandbox.native_sandbox_scope(cluster, cast(NativeSandboxClients, platform)) as create:
+        async with native_environment.native_environment_scope(
+            cluster, cast(NativeEnvironmentClients, platform)
+        ) as create:
             await create("owned-native")
     assert raised.value is original
     assert released == ([("sandbox", "acknowledged-uid"), ("identity", "identity-uid")] if acknowledged else [])
@@ -76,7 +78,7 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
-    platform = create_autospec(NativeSandboxClients, instance=True)
+    platform = create_autospec(NativeEnvironmentClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
     target = EnvironmentTarget(name="owned-native", uid="acknowledged-uid")
     identity: ScenarioIdentity = {"namespace": "test", "name": "owned-native", "uid": "identity-uid"}
@@ -105,15 +107,17 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
     async def delete_identity(_cluster: Cluster, deleted: ScenarioIdentity) -> None:
         identity_deletions.append(deleted["uid"])
 
-    monkeypatch.setattr(native_sandbox, "create_scenario_identity", create_identity)
-    monkeypatch.setattr(native_sandbox, "delete_scenario_identity", delete_identity)
-    monkeypatch.setattr(native_sandbox, "delete_sandbox", fail_delete)
+    monkeypatch.setattr(native_environment, "create_scenario_identity", create_identity)
+    monkeypatch.setattr(native_environment, "delete_scenario_identity", delete_identity)
+    monkeypatch.setattr(native_environment, "delete_environment", fail_delete)
     platform.environment.create_environment.return_value = target
     platform.environment.environment_snapshots.side_effect = snapshots
     platform.ready_runner.side_effect = original
 
     with pytest.raises(RuntimeError, match="runner was not ready") as raised:
-        async with native_sandbox.native_sandbox_scope(cluster, cast(NativeSandboxClients, platform)) as create:
+        async with native_environment.native_environment_scope(
+            cluster, cast(NativeEnvironmentClients, platform)
+        ) as create:
             await create("owned-native")
 
     assert raised.value is original
@@ -122,7 +126,7 @@ async def test_native_scope_retains_identity_when_sandbox_cleanup_is_unconfirmed
 
 async def test_wrong_name_acknowledgement_is_owned_before_contract_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     cluster = Cluster(Path("/unused/kubeconfig"), "test", ("kubectl",))
-    platform = create_autospec(NativeSandboxClients, instance=True)
+    platform = create_autospec(NativeEnvironmentClients, instance=True)
     platform.environment = create_autospec(EnvironmentServiceClient, instance=True)
     target = EnvironmentTarget(name="unexpected", uid="acknowledged-uid")
     events: list[str] = []
@@ -137,13 +141,15 @@ async def test_wrong_name_acknowledgement_is_owned_before_contract_failure(monke
         assert (target.name, target.uid) == ("unexpected", "acknowledged-uid")
         events.append("sandbox")
 
-    monkeypatch.setattr(native_sandbox, "create_scenario_identity", create_identity)
-    monkeypatch.setattr(native_sandbox, "delete_scenario_identity", delete_identity)
-    monkeypatch.setattr(native_sandbox, "delete_sandbox", delete_sandbox)
+    monkeypatch.setattr(native_environment, "create_scenario_identity", create_identity)
+    monkeypatch.setattr(native_environment, "delete_scenario_identity", delete_identity)
+    monkeypatch.setattr(native_environment, "delete_environment", delete_sandbox)
     platform.environment.create_environment.return_value = target
 
     with pytest.raises(RuntimeError, match="created unexpected name 'unexpected' for 'requested'"):
-        async with native_sandbox.native_sandbox_scope(cluster, cast(NativeSandboxClients, platform)) as create:
+        async with native_environment.native_environment_scope(
+            cluster, cast(NativeEnvironmentClients, platform)
+        ) as create:
             await create("requested")
 
     assert events == ["sandbox", "identity"]
