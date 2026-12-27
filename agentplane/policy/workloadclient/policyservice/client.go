@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
@@ -16,7 +17,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -56,7 +56,7 @@ func (c *client) Resolve(ctx context.Context, leaf *x509.Certificate) (resolver.
 		return resolver.Peer{}, fmt.Errorf("%w: namespace %q is not served", resolver.ErrRefused, id.Namespace)
 	}
 	uri, _ := id.URI() // WorkloadIDFromCertificate accepted the canonical URI.
-	response, err := c.policy.ResolveWorkloadCredential(ctx, &policypb.ResolveWorkloadCredentialRequest{Uri: uri})
+	response, err := c.policy.ResolveWorkloadCredential(ctx, &policypb.ResolveWorkloadCredentialRequest{Uri: uri, ExactProof: true})
 	switch status.Code(err) {
 	case codes.OK:
 		return resolvedPeer(id, response)
@@ -71,11 +71,32 @@ func (c *client) Resolve(ctx context.Context, leaf *x509.Certificate) (resolver.
 
 func resolvedPeer(id workloadid.ID, response *policypb.ResolveWorkloadCredentialResponse) (resolver.Peer, error) {
 	malformed := fmt.Errorf("%w: PolicyService returned incomplete workload proof", resolver.ErrUnavailable)
-	identity := response.GetIdentity()
-	if identity.GetName() == "" || identity.GetUid() == "" || identity.GetNamespace() == "" {
+	peer := resolver.Peer{Workload: id}
+	if subject := response.GetSubject(); subject != nil {
+		if response.GetIdentity() != nil || response.GetOwner() != nil {
+			return resolver.Peer{}, malformed
+		}
+		peer.Subject = registration.Identity{Name: subject.GetName(), UID: types.UID(subject.GetUid())}
+		if env := response.GetEnvironment(); env != nil {
+			peer.Environment = &registration.Environment{Name: env.GetName(), UID: types.UID(env.GetUid())}
+		}
+	} else {
+		// A pre-upgrade server returns only the legacy pair. Never combine proofs.
+		identity := response.GetIdentity()
+		if identity.GetNamespace() == "" || response.GetEnvironment() != nil {
+			return resolver.Peer{}, malformed
+		}
+		peer.Subject = registration.Identity{Name: identity.GetName(), UID: types.UID(identity.GetUid())}
+		if owner := response.GetOwner(); owner != nil {
+			if !owner.GetController() || owner.GetApiVersion() != reference.EnvironmentAPIVersion || owner.GetKind() != reference.SandboxKind {
+				return resolver.Peer{}, malformed
+			}
+			peer.Environment = &registration.Environment{Name: owner.GetName(), UID: types.UID(owner.GetUid())}
+		}
+	}
+	if peer.Subject.Name == "" || peer.Subject.UID == "" {
 		return resolver.Peer{}, malformed
 	}
-	peer := resolver.Peer{Workload: id, Subject: registration.Identity{Name: identity.GetName(), UID: types.UID(identity.GetUid())}}
 	switch binding := response.GetAcceptedBinding().(type) {
 	case *policypb.ResolveWorkloadCredentialResponse_PodUid:
 		if binding.PodUid == "" {
@@ -88,15 +109,8 @@ func resolvedPeer(id workloadid.ID, response *policypb.ResolveWorkloadCredential
 		}
 		peer.Binding = registration.VMIIncarnation{UID: types.UID(binding.VmiUid)}
 	}
-	if owner := response.GetOwner(); owner != nil {
-		if !owner.GetController() || owner.GetApiVersion() == "" || owner.GetKind() == "" || owner.GetName() == "" ||
-			owner.GetUid() == "" || peer.Binding == nil {
-			return resolver.Peer{}, malformed
-		}
-		peer.Owner = &metav1.OwnerReference{
-			APIVersion: owner.GetApiVersion(), Kind: owner.GetKind(), Name: owner.GetName(), UID: types.UID(owner.GetUid()),
-			Controller: new(true),
-		}
+	if env := peer.Environment; env != nil && (env.Name == "" || env.UID == "" || peer.Binding == nil) {
+		return resolver.Peer{}, malformed
 	}
 	if pod := response.GetPod(); pod != nil {
 		uid := types.UID(pod.GetUid())

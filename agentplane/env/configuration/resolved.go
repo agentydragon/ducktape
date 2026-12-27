@@ -58,13 +58,33 @@ func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, envir
 	if err != nil {
 		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
+	return ValidateControlURI(environment, identity)
+}
+
+// ValidateControlURI binds both file-based and Workload API identities to the
+// launch. Old launch files pinned only the registration's namespace and name.
+func ValidateControlURI(environment *envconfig.Sandbox, identity string) error {
 	workload, err := workloadid.Parse(identity)
 	if err != nil {
 		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
-	// The Sandbox's WorkloadCredential takes its name; the credential ID tells incarnations apart.
-	if workload.Namespace != environment.GetNamespace() || workload.Name != environment.GetName() {
-		return errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
+	pin, legacy := environment.GetControlUri(), environment.GetNamespace()
+	if workload.Name != environment.GetName() || (pin == "" && legacy == "") ||
+		(pin != "" && pin != identity) || (legacy != "" && legacy != workload.Namespace) {
+		return errors.New("Environment Runtime control certificate does not match the launch")
 	}
 	return nil
+}
+
+// LegacyExecutionNamespace checks destinations from pre-upgrade samplers
+// against the launch credential, never against a caller-selected scope.
+func LegacyExecutionNamespace(environment *envconfig.Sandbox) string {
+	if pin := environment.GetControlUri(); pin != "" {
+		id, err := workloadid.Parse(pin)
+		if err != nil {
+			return ""
+		}
+		return id.Namespace
+	}
+	return environment.GetNamespace()
 }

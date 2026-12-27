@@ -15,6 +15,7 @@ go_library(
         "//agentplane/env/runtime/execution/backend",
         "//agentplane/env/runtime/execution/typedproxy",
         "//agentplane/env/runtime/supervision",
+        "//agentplane/proto/sessionplacement",
         "@com_github_sethvargo_go_retry//:go-retry",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

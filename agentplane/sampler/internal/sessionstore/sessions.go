@@ -11,6 +11,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
@@ -54,6 +55,29 @@ func (s *Store) ResolveRetryNames(ctx context.Context, request *harnesshostpb.Cr
 	return retry, nil
 }
 
+// sameAdmission compares private copies. A retry across the writer cutover
+// may add or omit the old redundant owner pair. Never collapse two different
+// legacy scopes, unknown owner data or a malformed pair. Retained bytes and
+// History protection pins stay untouched.
+func sameAdmission(previous, admission *sessionconfig.Configuration) bool {
+	left, right := previous.GetExecutor(), admission.GetExecutor()
+	if !sessionplacement.ValidExecutor(left) || !sessionplacement.ValidExecutor(right) {
+		return false
+	}
+	if (left.Owner == nil) != (right.Owner == nil) {
+		legacy := left
+		if legacy.Owner == nil {
+			legacy = right
+		}
+		if len(legacy.Owner.ProtoReflect().GetUnknown()) != 0 {
+			return false
+		}
+		legacy.Owner = nil
+		legacy.Target.Namespace = ""
+	}
+	return proto.Equal(previous, admission)
+}
+
 // NewConfiguration derives the durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
 func NewConfiguration(request *harnesshostpb.CreateSessionRequest, namespace string) (*sessionconfig.Configuration, error) {
@@ -76,9 +100,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		return nil, protocol.ErrInvalid
 	}
 	executor := request.GetExecutor()
-	if executor == nil || executor.GetOwner() == nil || executor.GetTarget() == nil || executor.GetOwner().GetNamespace() == "" ||
-		executor.GetTarget().GetNamespace() == "" || executor.GetTarget().GetName() == "" || executor.GetTarget().GetUid() == "" ||
-		executor.GetTarget().GetNamespace() != executor.GetOwner().GetNamespace() {
+	if !sessionplacement.ValidExecutor(executor) {
 		return nil, protocol.ErrInvalid
 	}
 	placement := request.GetSpec().GetPlacement().GetCentralSamplerV1()
@@ -116,7 +138,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 			previous.ExpectedIncarnationUid = ""
 			admission := proto.CloneOf(request)
 			admission.ExpectedIncarnationUid = ""
-			if !proto.Equal(previous, admission) {
+			if !sameAdmission(previous, admission) {
 				return ErrConflict
 			}
 			existingAPI, err := q.ConversationAPI(ctx, existing.ConversationID)

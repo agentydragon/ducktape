@@ -207,7 +207,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 			Cwd:       "/fixture", Model: "fixture-model", Instructions: briefing,
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner:  &identitypb.ServiceAccount{Namespace: "fixture-executor-namespace", Name: "fixture-execution-account"},
+			Owner:  &identitypb.ServiceAccount{Namespace: "fixture-executor-namespace", Name: "fixture-executor"},
 			Target: &identitypb.EnvironmentTarget{Namespace: "fixture-executor-namespace", Name: "fixture-executor", Uid: "fixture-executor-uid"},
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
@@ -257,6 +257,23 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	}
 	if reopened.ConversationID != opened.ConversationID || !bytes.Equal(reopened.Configuration, opened.Configuration) {
 		t.Fatal("duplicate open replaced the conversation or raw opening")
+	}
+	exact := proto.CloneOf(request)
+	exact.Executor.Owner = nil
+	exact.Executor.Target.Namespace = ""
+	retry, err := store.CreateSession(t.Context(), exact, "fixture-caller-uid", protocol.APIStyleResponses, &guideB)
+	if err != nil || !bytes.Equal(retry.Configuration, opened.Configuration) {
+		t.Fatalf("exact retry changed legacy admission: %v", err)
+	}
+	bad := proto.CloneOf(request)
+	bad.Executor.Owner.Name = "another"
+	if _, err := store.CreateSession(t.Context(), bad, "fixture-caller-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("conflicting owner = %v", err)
+	}
+	bad = proto.CloneOf(request)
+	bad.Executor.Owner.Namespace, bad.Executor.Target.Namespace = "another", "another"
+	if _, err := store.CreateSession(t.Context(), bad, "fixture-caller-uid", protocol.APIStyleResponses, nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed legacy scope = %v", err)
 	}
 	olderRetry := proto.CloneOf(request)
 	olderRetry.ExecutionIdentity = nil
@@ -504,7 +521,7 @@ func seedLegacyBlock(t *testing.T, store *Store, session *Session) {
 func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	store := newTestStore(t)
 	executor := &identitypb.SandboxDestination{
-		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "executor"},
+		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-sandbox"},
 		Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-sandbox", Uid: "fixture-sandbox-uid"},
 	}
 	const previousIncarnationUID = "fixture-previous-incarnation"
@@ -2559,7 +2576,7 @@ func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 		ReasoningEffort: "high", Instructions: "stored instructions",
 	}
 	executor := &identitypb.SandboxDestination{
-		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "executor"},
+		Owner:  &identitypb.ServiceAccount{Namespace: "fixture", Name: "fixture-sandbox"},
 		Target: &identitypb.EnvironmentTarget{Namespace: "fixture", Name: "fixture-sandbox", Uid: "fixture-sandbox-uid"},
 	}
 	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
@@ -3068,7 +3085,7 @@ func TestStoreRequiresIdentityForEveryCreateAndDoesNotRewriteSession(t *testing.
 			Cwd: "/fixture", Model: "fixture-model",
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: "executor"}, Target: target,
+			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: target.GetName()}, Target: target,
 		},
 	}
 	if _, err := store.CreateSession(t.Context(), request, "fixture-owner-uid", protocol.APIStyleResponses, nil); !errors.Is(err, protocol.ErrInvalid) {
@@ -3107,7 +3124,7 @@ func TestStoreRetryConflictsOnRetiredExecutionPrincipal(t *testing.T) {
 			Cwd: "/fixture", Model: "fixture-model",
 		},
 		Executor: &identitypb.SandboxDestination{
-			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: "executor"}, Target: target,
+			Owner: &identitypb.ServiceAccount{Namespace: target.GetNamespace(), Name: target.GetName()}, Target: target,
 		},
 		ExecutionIdentity: fixtureExecutionIdentity(),
 	}

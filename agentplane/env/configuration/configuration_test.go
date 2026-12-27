@@ -936,3 +936,38 @@ func TestLaunchRequiresBinaryPayload(t *testing.T) {
 		t.Fatalf("missing binary should fail: %v", err)
 	}
 }
+
+func TestLaunchPinsControlCredential(t *testing.T) {
+	const uri = "spiffe://agentplane/backend/runner/current"
+	for _, tc := range []struct {
+		name, legacy, pin, actual string
+		want                      bool
+	}{
+		{"exact", "", uri, uri, true},
+		{"legacy", "backend", "", uri, true},
+		{"both agree", "backend", uri, uri, true},
+		{"missing pin", "", "", uri, false},
+		{"conflicting legacy", "other", uri, uri, false},
+		{"different registration", "", uri, "spiffe://agentplane/other/runner/current", false},
+		{"rotated credential", "", uri, "spiffe://agentplane/backend/runner/replaced", false},
+		{"wrong launch name", "", "spiffe://agentplane/backend/another/current", "spiffe://agentplane/backend/another/current", false},
+		{"non-workload", "", "spiffe://agentplane/sessions", "spiffe://agentplane/sessions", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			launch := &envconfig.Sandbox{Name: proto.String("runner"), Uid: proto.String("uid")}
+			if tc.pin != "" {
+				launch.ControlUri = proto.String(tc.pin)
+			}
+			if tc.legacy != "" {
+				launch.Namespace = proto.String(tc.legacy)
+			}
+			err := ValidateControlURI(launch, tc.actual)
+			if (err == nil) != tc.want {
+				t.Fatalf("ValidateControlURI() = %v, want success %t", err, tc.want)
+			}
+			if tc.want && LegacyExecutionNamespace(launch) != "backend" {
+				t.Fatal("legacy scope lost")
+			}
+		})
+	}
+}

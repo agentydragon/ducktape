@@ -149,7 +149,7 @@ func TestAnAcceptedIncarnationResolvesToItsIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if peer.Subject != world.subject() || peer.Binding != (registration.PodIncarnation{UID: pod}) || peer.Pod == nil || *peer.Pod != podBinding(pod) ||
-		peer.Owner == nil || peer.Owner.Kind != "Sandbox" ||
+		peer.Environment == nil || *peer.Environment != owned.record.Holder ||
 		peer.Workload != (workloadid.ID{Namespace: servedNamespace, Name: "test-accepted", CredentialID: credentialIDs[0]}) {
 		t.Fatalf("resolved %+v", peer)
 	}
@@ -201,7 +201,7 @@ func TestAStandingWorkloadNeedsNoBinding(t *testing.T) {
 	world := newWorld(t)
 	standing := issue(t, ca, servedNamespace, "test-standing", standingHolder, world.subject(), nil, nil, credentialIDs[0])
 	peer, err := world.resolver(t, stored).Resolve(t.Context(), standing.leaf)
-	if err != nil || peer.Binding != nil || peer.Pod != nil || peer.Owner != nil || peer.Subject != world.subject() {
+	if err != nil || peer.Binding != nil || peer.Pod != nil || peer.Environment != nil || peer.Subject != world.subject() {
 		t.Fatalf("resolved %+v, %v", peer, err)
 	}
 }

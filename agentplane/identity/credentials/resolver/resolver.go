@@ -10,11 +10,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -31,9 +29,8 @@ type Peer struct {
 	// Subject is the exact Identity incarnation the registration names: its credential gains
 	// nothing from a same-named successor.
 	Subject registration.Identity
-	// Owner is the Environment the registration is for, as a controller owner reference; nil for
-	// any other workload.
-	Owner *metav1.OwnerReference
+	// Environment is present only for an Environment-owned registration.
+	Environment *registration.Environment
 	// Binding is the accepted incarnation; nil for a standing workload.
 	Binding registration.Incarnation
 	// Pod is the Pod the accepted incarnation runs in, once its owner has named it; nil for a
@@ -132,9 +129,10 @@ func (r *Resolver) ResolveID(ctx context.Context, workload workloadid.ID) (Peer,
 	peer := Peer{Workload: workload}
 	environment, owned := record.Holder.(registration.Environment)
 	if owned {
-		peer.Owner = &metav1.OwnerReference{
-			APIVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: environment.Name, UID: environment.UID, Controller: new(true),
+		if environment.Name == "" || environment.UID == "" {
+			return Peer{}, fmt.Errorf("%w: incomplete Environment holder", ErrRefused)
 		}
+		peer.Environment = &environment
 	}
 	// An owned incarnation is proven only through its accepted binding, and clearing or replacing
 	// the binding revokes it before the component has rotated the ID. Only an ownerless record with

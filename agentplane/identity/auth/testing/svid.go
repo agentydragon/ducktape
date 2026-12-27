@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/registration"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -128,8 +127,7 @@ func NewWorkloadForIdentity(t *testing.T, api *kubeapiserver.Server, policy *pol
 func identitySubject(workload Workload) auth.IdentityPrincipal {
 	return auth.IdentityPrincipal{
 		Identity: workload.Identity,
-		Workload: auth.Workload{Namespace: workload.Record.Namespace, Name: workload.Record.Name, Owner: auth.ControllerOwner{
-			APIVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind,
+		Workload: auth.Workload{CredentialURI: workload.URI, Environment: auth.Environment{
 			Name: workload.Environment.Name, UID: string(workload.Environment.UID),
 		}},
 		PodName: workload.Principal.PodName, PodUID: workload.Principal.PodUID,

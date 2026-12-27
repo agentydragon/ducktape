@@ -70,6 +70,15 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 		if got := proof.GetIdentity(); got.GetNamespace() != policyNamespace || got.GetName() != subjectIdentity || got.GetUid() != uid {
 			t.Fatalf("resolved Identity = %v, want %s/%s UID %s", got, policyNamespace, subjectIdentity, uid)
 		}
+		exact := request(cert)
+		exact.ExactProof = true
+		current, err := reader.ResolveWorkloadCredential(t.Context(), exact)
+		if err != nil || current.GetIdentity() != nil || current.GetOwner() != nil ||
+			current.GetSubject().GetName() != subjectIdentity || current.GetSubject().GetUid() != uid ||
+			current.GetEnvironment().GetUid() != proof.GetOwner().GetUid() || current.GetEnvironment().GetName() != proof.GetOwner().GetName() ||
+			current.GetPodUid() != proof.GetPodUid() || current.GetVmiUid() != proof.GetVmiUid() {
+			t.Fatalf("exact proof of %s = %v, %v, legacy = %v", cert.record.Name, current, err, proof)
+		}
 		return proof
 	}
 	refuse := func(cert issued) {

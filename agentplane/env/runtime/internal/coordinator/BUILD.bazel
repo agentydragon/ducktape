@@ -58,7 +58,6 @@ go_library(
         "//agentplane/grpc/streaming",
         "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",
-        "//agentplane/identity/credentials/workloadid",
         "//agentplane/llm_ingress/api:model_config_go_proto",
         "//agentplane/net/peertls",
         "//agentplane/observability",

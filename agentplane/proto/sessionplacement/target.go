@@ -1,7 +1,10 @@
 // Package sessionplacement builds Session placements and reads their target environments.
 package sessionplacement
 
-import sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+import (
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+)
 
 // ForHarness places a Session on an exact environment. The central sampler
 // uses the environment as its executor. Other harnesses run there directly.
@@ -24,4 +27,18 @@ func Target(placement *sessionpb.SessionPlacement) *sessionpb.ExactEnvironment {
 		return hosted.GetEnvironment()
 	}
 	return placement.GetCentralSamplerV1().GetExecutorEnvironment()
+}
+
+// ValidExecutor accepts an exact Environment or the complete historical
+// encoding. The old ServiceAccount was a copy of the target, never authority.
+// A Runtime additionally checks the old scope against its own credential.
+func ValidExecutor(destination *identitypb.SandboxDestination) bool {
+	target, owner := destination.GetTarget(), destination.GetOwner()
+	if target.GetName() == "" || target.GetUid() == "" {
+		return false
+	}
+	if target.GetNamespace() == "" {
+		return owner == nil
+	}
+	return owner.GetNamespace() == target.GetNamespace() && owner.GetName() == target.GetName()
 }

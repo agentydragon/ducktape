@@ -113,7 +113,7 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	const lossReason = "execution backend lost\nexecution backend exited: code=137"
 	backendLoss := errors.Join(service.ErrFencedBackendLoss, errors.New(lossReason))
 	config := service.Config{
-		Namespace: "test-namespace", EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
+		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
 	}
 	handle := newExecutionServiceHandle(config, func(context.Context, service.Config, func(executorpb.ExecutorServer, context.Context)) error {
@@ -130,12 +130,11 @@ func TestFencedExecutionBackendLossLogsCauseAndRemainsRecoverable(t *testing.T) 
 	}
 	fields := entries[0].ContextMap()
 	for key, want := range map[string]string{
-		"sandbox_namespace": "test-namespace",
-		"sandbox_name":      "test-sandbox",
-		"sandbox_uid":       "test-sandbox-uid",
-		"incarnation_uid":   "test-incarnation",
-		"backend":           "systemd",
-		"loss_reason":       backendLoss.Error(),
+		"sandbox_name":    "test-sandbox",
+		"sandbox_uid":     "test-sandbox-uid",
+		"incarnation_uid": "test-incarnation",
+		"backend":         "systemd",
+		"loss_reason":     backendLoss.Error(),
 	} {
 		if got := fields[key]; got != want {
 			t.Errorf("backend loss log %s = %v, want %q", key, got, want)

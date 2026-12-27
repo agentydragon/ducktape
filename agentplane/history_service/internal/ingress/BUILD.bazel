@@ -11,7 +11,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/ingress",
     deps = [
         "//agentplane/canonicaluuid",
-        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/history_service/api:session_ingress_go_proto",
@@ -19,6 +18,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/proto/sessionplacement",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

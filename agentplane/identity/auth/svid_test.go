@@ -36,6 +36,7 @@ func TestSVIDResolvesTheRecordsSubjectAndPod(t *testing.T) {
 				workload.Record.Binding = registration.VMI{UID: types.UID(uuid.NewString()), Launcher: &launcher}
 				workload.Update(t)
 				leaf.URIs[0] = mustURL(t, workload.Issue(t, "cccccccccccccccccccccccccccccccc"))
+				want.Workload.CredentialURI = leaf.URIs[0].String()
 				want.PodName, want.PodUID = launcher.Name, string(launcher.UID)
 			}
 			resolver := workload.SVIDResolver(t, []string{workload.Environment.Namespace}, policy.View())
@@ -60,7 +61,7 @@ func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 	svids := workload.SVIDResolver(t, []string{workload.Environment.Namespace}, policy.View())
 	want := workload.Subject
 	want.PodName, want.PodUID = "", ""
-	want.Workload.Owner = auth.NoController{}
+	want.Workload = auth.Workload{CredentialURI: leaf.URIs[0].String()}
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != want {
 		t.Fatalf("principal = %#v, %v; want %#v", got, err, want)
 	}
@@ -92,7 +93,7 @@ func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	workload.Reregister(t)
 	leaf.URIs[0] = mustURL(t, workload.Issue(t, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
 	standing := auth.IdentityPrincipal{Identity: workload.Subject.Identity, Workload: workload.Subject.Workload}
-	standing.Workload.Owner = auth.NoController{}
+	standing.Workload = auth.Workload{CredentialURI: leaf.URIs[0].String()}
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != standing {
 		t.Fatalf("standing subject = %#v, %v; want %#v", got, err, standing)
 	}
