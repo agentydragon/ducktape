@@ -42,7 +42,6 @@ func runtimeStateResponse(attempt *runtimeStateWatchAttempt, bootID string) *env
 	return &environmentruntimepb.WatchStateResponse{
 		EnvironmentUid: attempt.target.EnvironmentUID, IncarnationUid: attempt.target.IncarnationUID, EnvironmentRuntimeBootId: bootID,
 		Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{
-			Bootstrap: environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED,
 			IdleSince: timestamppb.New(time.Now().Add(-time.Hour)),
 		},
 	}
@@ -209,44 +208,6 @@ func TestRuntimeStatesConnectionLossChangesGenerationAndRejectsOldAttempt(t *tes
 	})
 }
 
-func TestRuntimeStatesBootstrapFailureIsTerminalUntilPodReplacement(t *testing.T) {
-	for _, terminal := range []environmentruntimestatepb.EnvironmentRuntimeFacts_Bootstrap{
-		environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_FAILED,
-		environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_INTERRUPTED,
-	} {
-		t.Run(terminal.String(), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				sandbox, pod := runtimeStateWorkload()
-				states, watcher, stop := startControlledRuntimeStates(t, sandbox, pod)
-				defer stop()
-				first := <-watcher.calls
-				response := runtimeStateResponse(first, "boot-1")
-				response.Facts.Bootstrap = terminal
-				publishRuntimeState(t, first, response)
-				first.finish <- errors.New("Runtime restarted")
-				time.Sleep(time.Second)
-				second := <-watcher.calls
-				publishRuntimeState(t, second, runtimeStateResponse(second, "boot-2"))
-				want := BootstrapFailed
-				if terminal == environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_INTERRUPTED {
-					want = BootstrapInterrupted
-				}
-				if snapshot := states.Snapshot(sandbox, string(pod.UID)); snapshot.Facts.Bootstrap != want || snapshot.BootID != "boot-2" {
-					t.Fatalf("Runtime restart cleared terminal bootstrap: %+v", snapshot)
-				}
-				replacement := pod.DeepCopy()
-				replacement.UID = "replacement-pod"
-				states.Track(runtimeTarget(sandbox, replacement, "new-credential"))
-				third := <-watcher.calls
-				publishRuntimeState(t, third, runtimeStateResponse(third, "boot-3"))
-				if snapshot := states.Snapshot(sandbox, string(replacement.UID)); snapshot.Facts.Bootstrap != BootstrapSucceeded {
-					t.Fatalf("replacement inherited terminal bootstrap: %+v", snapshot)
-				}
-			})
-		})
-	}
-}
-
 func TestRuntimeStatesLeaderTakeoverStartsWithoutFacts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sandbox, pod := runtimeStateWorkload()
@@ -273,14 +234,13 @@ func TestRuntimeStatesLeaderTakeoverStartsWithoutFacts(t *testing.T) {
 	})
 }
 
-func TestRuntimeStatesAddressChangePreservesTerminalBootstrapButResetsConnection(t *testing.T) {
+func TestRuntimeStatesAddressChangeResetsConnection(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		sandbox, pod := runtimeStateWorkload()
 		states, watcher, stop := startControlledRuntimeStates(t, sandbox, pod)
 		defer stop()
 		first := <-watcher.calls
 		response := runtimeStateResponse(first, "boot-1")
-		response.Facts.Bootstrap = environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_FAILED
 		publishRuntimeState(t, first, response)
 		before := states.Snapshot(sandbox, string(pod.UID))
 		readdressed := pod.DeepCopy()
@@ -291,32 +251,8 @@ func TestRuntimeStatesAddressChangePreservesTerminalBootstrapButResetsConnection
 			t.Fatalf("address change retained connection/idle evidence: %+v", snapshot)
 		}
 		publishRuntimeState(t, second, runtimeStateResponse(second, "boot-2"))
-		if snapshot := states.Snapshot(sandbox, string(pod.UID)); snapshot.Facts.Bootstrap != BootstrapFailed || snapshot.Generation <= before.Generation {
-			t.Fatalf("address change cleared terminal bootstrap or reused attempt: %+v", snapshot)
-		}
-	})
-}
-
-func TestRuntimeStatesLeaderTakeoverPreservesPersistedBootstrapFailure(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		sandbox, pod := runtimeStateWorkload()
-		sandbox.Spec.Bootstrap = "exit 1"
-		sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
-		sandbox.Status.Conditions = []metav1.Condition{{Type: sandboxapi.ConditionBootstrapped, Status: metav1.ConditionFalse, Reason: "BootstrapFailed", Message: "persisted terminal failure"}}
-		states, watcher, stop := startControlledRuntimeStates(t, sandbox, pod)
-		defer stop()
-		first := <-watcher.calls
-		publishRuntimeState(t, first, runtimeStateResponse(first, "new-leader-boot"))
-		if condition := runtimeBootstrappedCondition(sandbox, pod, states.Snapshot(sandbox, string(pod.UID))); condition.Status != metav1.ConditionFalse || condition.Reason != "BootstrapFailed" {
-			t.Fatalf("leader takeover cleared persisted terminal bootstrap: %+v", condition)
-		}
-		replacement := pod.DeepCopy()
-		replacement.UID = "replacement-pod"
-		states.Track(runtimeTarget(sandbox, replacement, "replacement-credential"))
-		second := <-watcher.calls
-		publishRuntimeState(t, second, runtimeStateResponse(second, "replacement-boot"))
-		if condition := runtimeBootstrappedCondition(sandbox, replacement, states.Snapshot(sandbox, string(replacement.UID))); condition.Status != metav1.ConditionTrue {
-			t.Fatalf("replacement inherited persisted terminal bootstrap: %+v", condition)
+		if snapshot := states.Snapshot(sandbox, string(pod.UID)); snapshot.Generation <= before.Generation {
+			t.Fatalf("address change reused attempt: %+v", snapshot)
 		}
 	})
 }

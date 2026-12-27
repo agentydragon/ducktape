@@ -37,14 +37,14 @@ func Live(expiresAt *timestamppb.Timestamp, now time.Time) bool {
 	return expiresAt == nil || now.Before(expiresAt.AsTime())
 }
 
-// SandboxTargetPinned rejects a target without a UID.
-func SandboxTargetPinned(target *resourcepb.SandboxTarget) bool {
+// EnvironmentTargetPinned rejects a target without a UID.
+func EnvironmentTargetPinned(target *resourcepb.SandboxTarget) bool {
 	return target.GetUid() != "" && target.GetUid() != UnresolvedCredentialUID
 }
 
-// SandboxTargetMatches keeps both constraints on previously issued name-and-UID grants.
-func SandboxTargetMatches(target *resourcepb.SandboxTarget, name, uid string) bool {
-	return SandboxTargetPinned(target) && (target.GetName() == "" || target.GetName() == name) && target.GetUid() == uid
+// EnvironmentTargetMatches keeps both constraints on previously issued name-and-UID grants.
+func EnvironmentTargetMatches(target *resourcepb.SandboxTarget, name, uid string) bool {
+	return EnvironmentTargetPinned(target) && (target.GetName() == "" || target.GetName() == name) && target.GetUid() == uid
 }
 
 var executionProfileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,199}$`)

@@ -2,7 +2,6 @@ import { Badge, Group, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import * as z from "zod";
 
-import { ShellCommandView } from "../../ui/shell_command_view";
 import { TextBlock } from "../../ui/text_block";
 import { definePreview } from "./entry";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
@@ -66,7 +65,6 @@ const launch = z.strictObject({
   template: name,
   policy_sets: z.array(name).optional(),
   inbox_tags: z.array(name).optional(),
-  bootstrap: z.string().optional(),
   wake_on_send: z.boolean().optional(),
   idle_suspend_after_seconds: z.int().min(60).max(31_536_000).nullable().optional(),
   launcher_grants: z.array(name).optional(),
@@ -102,12 +100,6 @@ function LaunchArguments({ args, compact = false }: { args: z.infer<typeof launc
           </Text>
         </>
       )}
-      {args.bootstrap &&
-        (compact ? (
-          <Text size="sm">Runs bootstrap before the first Session</Text>
-        ) : (
-          <ShellCommandView command={args.bootstrap} notes={["Runs once before the first Session"]} surface="framed" />
-        ))}
     </Stack>
   );
 }

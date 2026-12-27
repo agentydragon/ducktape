@@ -828,7 +828,6 @@ retained volumes ([template schema](../controlplane/environments/templatespec/ty
 [durable state](../env/runtime/SPEC.md#durable-state-and-recovery)):
 
 - **Runtime volume:** always the Environment's own claim, deleted with it.
-  `runtime-resources.db` holds the bootstrap selection and events.
 - **State volume:** `session-resources.db` (Session admission records, History ingress
   acknowledgements and the Environment seal, under `environments/<environment>/` when scoped);
   `sessions/<session>/journal.sqlite` and `sessions/<session>/claude/` (`CLAUDE_CONFIG_DIR`);

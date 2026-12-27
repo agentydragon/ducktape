@@ -352,7 +352,7 @@ func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.
 		return nil, status.Error(codes.FailedPrecondition, "Runtime binding changed")
 	}
 	switch f.Operation {
-	case environmentruntimepb.LifecycleFence_QUIESCE:
+	case environmentruntimepb.LifecycleFence_OPERATION_QUIESCE:
 		if attempt := sb.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != route.IncarnationUID {
 			return nil, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")
 		}

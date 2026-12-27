@@ -70,7 +70,7 @@ cannot serialize deletion against creation, reopen or handoff.
 
 [`SANDBOX_DELETE_OPEN_SESSIONS`](task_dag.md#sandbox_delete_open_sessions--what-deleting-a-sandbox-does-to-its-open-sessions)
 compares backend refusal and explicit or default cascade. Account for
-out-of-band loss under every option. Closing on every `EndSandbox`
+out-of-band loss under every option. Closing on every `EndEnvironment`
 would cancel subscriptions, stop collection and strand retained input.
 Resolve [pending notices](task_dag.md#mailbox_notice_deleted_environment--resolve-notices-without-a-live-placement)
 for recoverable and permanently lost placements separately. No blanket
@@ -86,7 +86,7 @@ settlement by each owner. Keep the [managed deletion fence](../controlplane/envi
 1. **Unused.** Delete a [never-scheduled Pod](../debug/2026_12_12_staging_wedges.md#december-10--pod-never-scheduled)
    without waiting for it to start (operator, 2026-12-10). Also seek a safe path for a Runtime
    that ran but admitted nothing. Fence scheduler binding, admission and forwarding before
-   checking durable evidence for the exact Sandbox UID and each incarnation. Include bootstrap,
+   checking durable evidence for the exact Sandbox UID and each incarnation. Include Session
    setup, direct Execution calls, Session creation, queued commands and retained journals.
 2. **Uncertain.** Distinguish unsent commands from possible forwarding or admission across
    lost replies, takeover, replacement and reconnect. Admission proves neither effects nor

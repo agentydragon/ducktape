@@ -18,7 +18,7 @@ PVCs. While the Sandbox runs, its template selects a Pod or KubeVirt VM running 
 Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
 controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
 current incarnation using its per-incarnation certificate. The Sandbox owner binds the workload and boot directly with a narrow SVID, then uses [matching gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). Proxy watches cannot replace the binding. History and telemetry
-use the egress sidecar's platform routes. `spec.bootstrap` and the Sandbox's identity reach its runner
+use the egress sidecar's platform routes. The Sandbox's identity reaches its runner
 through the Sandbox's launch ConfigMap (a Pod mounts it, a VM gets it as a disk). Session launch
 defaults live in the app's preset catalog and are resolved before an opening reaches the Dispatcher.
 Deletion first has the runner seal every
@@ -84,6 +84,24 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
 Ordinary child resources use narrow server-side apply updates after an uncached ownership
 check. Creation is exclusive, so a same-name collision cannot adopt a foreign resource. PVCs
 retain their creation records and are never reapplied from a changed template.
+
+## Upgrading Environments with legacy launch scripts
+
+See [why we retired run-once bootstrap](../../docs/adr_environment_bootstrap.md).
+
+Remove bootstrap from presets and creation requests first. Allow any running script to finish.
+Roll out Environments before replacing Runtime images. An old controller with a configured script
+waits for a result that a new Runtime never sends. During the rollout, an exact retry can still
+recover the original creation receipt. New requests carrying the retired field fail validation.
+
+Reconciliation removes the old `Bootstrapped` condition, including terminal failures. Check any
+previously failed Environments before relying on their workspace contents. The next write of the
+Environment spec clears the legacy script column. Runtime ignores the old launch field and leaves
+`runtime-resources.db` untouched. Session setup, journals and volume bindings are unchanged.
+
+For rollback, revert the Runtime images before the controller, then restore the earlier preset
+settings. Check `Ready` and Session startup after each step. Reverting binaries does not restore
+scripts already cleared from Environment records.
 
 ## Sandbox records
 
@@ -347,8 +365,7 @@ UID-labelled children without parents, without deleting them. On the controller 
   eligibility. Lost streams retry after one second. A 30-second heartbeat timeout makes idle facts
   ineligible immediately; connectivity keeps a one-minute grace. Reopening a stream restarts its
   full idle timer, including when `idle-since` is unchanged. Quiesce retry deadlines remain durable;
-  only fresh observed quiescence or an acknowledged quiesce RPC completes a seal. Bootstrap failure
-  stays terminal for that incarnation. Every Environments proxy replica independently observes the
+  only fresh observed quiescence or an acknowledged quiesce RPC completes a seal. Every Environments proxy replica independently observes the
   Controller-bound Runtime UID and may call using the current Sandbox UID,
   workload UID and Runtime boot ID.
 - **Gotcha:** a deleted Sandbox whose runner cannot seal stays in `Quiescing`. To give up on the seal,

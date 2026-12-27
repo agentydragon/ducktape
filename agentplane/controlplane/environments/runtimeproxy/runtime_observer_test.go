@@ -237,9 +237,7 @@ func startProductionRuntime(t *testing.T, f *sandboxFixture, g *Server) (runtime
 		SandboxUID: destination.identity.Uid, BootID: "shared-runtime-boot", ListenAddress: "127.0.0.1:0",
 		Security: opened, IsClosing: func() bool { return false }, AdoptIncarnation: func(context.Context, string) error { return nil },
 		Facts: func() (*environmentruntimestatepb.EnvironmentRuntimeFacts, error) {
-			return &environmentruntimestatepb.EnvironmentRuntimeFacts{
-				Bootstrap: environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED,
-			}, nil
+			return &environmentruntimestatepb.EnvironmentRuntimeFacts{}, nil
 		},
 		Changes: func() <-chan struct{} { return changes },
 	}, backend, &harnesshostpb.UnimplementedHarnessHostServer{})
@@ -302,7 +300,6 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	runtime := &observedRuntime{
 		sandboxUID: string(f.sandbox.UID), incarnationUID: string(f.pod.UID), bootID: "test-runner-boot",
 		facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{
-			Bootstrap:     environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED,
 			QuiesceStage:  sessionpb.QuiesceStage_QUIESCE_STAGE_FLUSHING,
 			SetupsRunning: true,
 		},

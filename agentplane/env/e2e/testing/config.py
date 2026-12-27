@@ -16,7 +16,6 @@ class SandboxLaunch:
     """Launch values used by runner integration tests."""
 
     sandbox: SandboxIdentity
-    bootstrap: str | None
     platform_instructions: str
 
 

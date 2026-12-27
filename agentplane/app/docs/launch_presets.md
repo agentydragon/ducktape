@@ -23,8 +23,7 @@ A `SandboxPreset` owns what is established by or needed to initialize a Sandbox:
 - egress policy selections;
 - action policy set selections, editable at launch like the egress selections and written as one
   `PolicyBinding` per launched Sandbox;
-- persistent workspace/runtime settings; and
-- bootstrap source the Sandbox's Runtime runs once.
+- persistent workspace/runtime settings.
 
 A `ThreadPreset` owns what is selected when a native Thread is opened:
 
@@ -82,22 +81,10 @@ for each Session creation.
   `AppService.CreateSession` return `failed_precondition`; the Sandbox is neither
   deleted nor mutated. The browser selects creation presets from the app's configured catalog;
   EnvironmentService stores the submitted preset label, which is resolved at Session creation.
-- A changed bootstrap script is refused on a live Sandbox (below).
 
-## Bootstrap
+## Thread setup
 
-Bootstrap belongs to the SandboxPreset as inline script content. The app resolves it into the
-Sandbox creation request (`CreateEnvironmentRequest.bootstrap`). EnvironmentService stores it on the
-Sandbox, and the Sandbox Controller hands it to Environment Runtime in the launch file; Runtime takes
-bootstrap from no other source. The app never executes shell.
-
-Runtime runs the script once per Sandbox with `/bin/sh -eu`, before any Session setup or harness
-start, and refuses a changed script
-([Runtime initialization](../../env/runtime/docs/control.md#initialization)). A failed or interrupted
-run is terminal: the Sandbox never becomes Ready, and the operator creates a fresh one. Automatic
-reruns after source changes and a script registry are out of scope.
-
-Thread setup is separate from Sandbox bootstrap. The app includes the selected Thread setup source
+The app includes the selected Thread setup source
 in logical `CreateSession`; the Dispatcher returns the Session resource and its current materialization
 status while the placement owner handles setup. Setup output and its result become typed events in the
 Thread's durable history. The owner creates the resolved `SessionSpec.cwd` and invokes `/bin/sh -eu`
@@ -120,14 +107,12 @@ the live preset binding and the edited defaults. Launching a Thread later starts
 current effective Thread defaults, while per-Thread edits remain local to that Thread.
 
 An existing Sandbox page shows the bound preset and whether its Thread default is inherited or
-overridden, for example `Public coder · inherited`. A failed bootstrap fails the Thread launch; the
-operator creates a fresh Sandbox.
+overridden, for example `Public coder · inherited`.
 
 ## Deferred
 
 - General-purpose capability/access profiles.
 - Arbitrary preset inheritance graphs.
 - Preset editing UI and rollout approval workflows.
-- Automatic execution of changed bootstrap code.
 - OpenClaw/Matrix migration.
 - Per-preset credential authority or a new policy DSL.

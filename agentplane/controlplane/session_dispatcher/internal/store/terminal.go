@@ -15,25 +15,25 @@ import (
 	"github.com/google/uuid"
 )
 
-// EndSandbox settles delivery for an exact Sandbox UID. Retained Sessions own
+// EndEnvironment settles delivery for an exact Sandbox UID. Retained Sessions own
 // their original commands and receipts. The UID fence prevents further delivery.
-func (s *Store) EndSandbox(ctx context.Context, sandboxUID string) error {
+func (s *Store) EndEnvironment(ctx context.Context, environmentUID string) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := q.AdvisoryXactLock(ctx, "sandbox:"+sandboxUID); err != nil {
+		if err := q.AdvisoryXactLock(ctx, "sandbox:"+environmentUID); err != nil {
 			return err
 		}
-		if err := q.InsertDeletedSandbox(ctx, sandboxUID); err != nil {
+		if err := q.InsertDeletedSandbox(ctx, environmentUID); err != nil {
 			return err
 		}
 		// Lock every Session lease before touching delivery rows. The exclusive Sandbox advisory
 		// lock above prevents new admission and worker writes until cleanup commits.
-		if err := q.LockSandboxSessionLeases(ctx, uuid.Nil.String(), sandboxUID); err != nil {
+		if err := q.LockSandboxSessionLeases(ctx, uuid.Nil.String(), environmentUID); err != nil {
 			return err
 		}
 		// Only previously materialized native Sessions have an owner to resume.
 		// Decode the immutable spec rather than guessing from the presence of a
 		// continuation: the watch can lag the materialization receipt.
-		rows, err := q.SandboxAcceptedSessionsForUpdate(ctx, sandboxUID, int32(SessionAcceptedState))
+		rows, err := q.SandboxAcceptedSessionsForUpdate(ctx, environmentUID, int32(SessionAcceptedState))
 		if err != nil {
 			return err
 		}
@@ -51,29 +51,29 @@ func (s *Store) EndSandbox(ctx context.Context, sandboxUID string) error {
 			return err
 		}
 		if err := q.HoldRetainedInput(ctx, sqlcdb.HoldRetainedInputParams{
-			QueuedState: int32(QueueState), SandboxUID: sandboxUID, DeliveringState: int32(DeliveringState),
+			QueuedState: int32(QueueState), SandboxUID: environmentUID, DeliveringState: int32(DeliveringState),
 			SubmitInput: int32(commandpb.Operation_OPERATION_SUBMIT_INPUT), SessionIds: retained, Channel: NotifyChannel,
 		}); err != nil {
 			return err
 		}
 		if err := q.SettleDeletedSandboxDispatches(ctx, sqlcdb.SettleDeletedSandboxDispatchesParams{
 			AdmittedState: int32(AdmittedState), UnknownState: int32(UnknownState), FailedState: int32(FailedState),
-			SandboxUID: sandboxUID, QueuedState: int32(QueueState), DeliveringState: int32(DeliveringState),
+			SandboxUID: environmentUID, QueuedState: int32(QueueState), DeliveringState: int32(DeliveringState),
 			SubmitInput: int32(commandpb.Operation_OPERATION_SUBMIT_INPUT), Channel: NotifyChannel,
 		}); err != nil {
 			return err
 		}
 		if err := q.EndSandboxSessions(ctx, sqlcdb.EndSandboxSessionsParams{
 			WaitingState: int32(SessionWaitingState), FailedState: int32(SessionFailedState),
-			InProgressState: int32(SessionInProgressState), UnknownState: int32(SessionUnknownState), SandboxUID: sandboxUID,
+			InProgressState: int32(SessionInProgressState), UnknownState: int32(SessionUnknownState), SandboxUID: environmentUID,
 		}); err != nil {
 			return err
 		}
-		return q.DeleteSandboxSessionLeases(ctx, sandboxUID)
+		return q.DeleteSandboxSessionLeases(ctx, environmentUID)
 	})
 }
 
-func (s *Store) ListSandboxUIDs(ctx context.Context) (map[string]struct{}, error) {
+func (s *Store) ListEnvironmentUIDs(ctx context.Context) (map[string]struct{}, error) {
 	uids, err := s.q.ListSandboxUIDs(ctx)
 	if err != nil {
 		return nil, err
@@ -132,7 +132,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		}
 	}
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := s.lockLiveSandbox(ctx, q, h.Destination.Uid); err != nil {
+		if err := s.lockLiveEnvironment(ctx, q, h.Destination.Uid); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, h.SessionID); err != nil {
@@ -142,7 +142,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		if err != nil {
 			return err
 		}
-		if row.ClosedAt != nil || !row.RetainDetachedInput || row.SandboxUID != h.PreviousUID ||
+		if row.ClosedAt != nil || !row.RetainDetachedInput || row.EnvironmentUID != h.PreviousUID ||
 			row.PlacementGeneration != h.Generation || row.Continuation.GetNativeSessionId() == "" ||
 			row.Continuation.GetHarnessStoreUid() == "" || (h.Seal != nil && h.Seal.GetIncarnationUid() == "") {
 			return ErrHandoff
@@ -177,7 +177,7 @@ func (s *Store) RecordHistoryTransfer(ctx context.Context, h *Handoff) error {
 // from moving work onto a later placement.
 func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := s.lockLiveSandbox(ctx, q, h.Destination.Uid); err != nil {
+		if err := s.lockLiveEnvironment(ctx, q, h.Destination.Uid); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, h.SessionID); err != nil {
@@ -190,7 +190,7 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 		if err != nil {
 			return err
 		}
-		if row.ClosedAt != nil || !row.RetainDetachedInput || row.SandboxUID != h.PreviousUID || row.PlacementGeneration != h.Generation {
+		if row.ClosedAt != nil || !row.RetainDetachedInput || row.EnvironmentUID != h.PreviousUID || row.PlacementGeneration != h.Generation {
 			return ErrHandoff
 		}
 		count, err := q.CompleteHandoff(ctx, sqlcdb.CompleteHandoffParams{

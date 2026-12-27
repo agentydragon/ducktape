@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import json
-import os
 import shlex
 import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
@@ -174,35 +173,6 @@ async def test_runner_kill_interrupts_setup_without_rerunning_it(
     assert len(events.of_kind(second.seen, "setup_interrupted")) == 1
     assert not events.of_kind(second.seen, "harness_started")
     assert runs.read_text() == "run\n"
-
-
-async def test_runner_death_interrupts_bootstrap_without_rerunning_it(
-    spec: session_pb2.SessionSpec,
-    start_runner: Callable[..., Awaitable[RunnerProcess]],
-    driver: RunnerDriver,
-    tmp_path: Path,
-) -> None:
-    state = tmp_path / "state"
-    state.mkdir()
-    # The script blocks writing its pid to this pipe until the test reads it.
-    os.mkfifo(state / "started")
-    script = "echo run >> runs\necho $$ > started\nwhile :; do sleep 1; done\n"
-    first_runner = await start_runner(bootstrap=script)
-    pid = int(await asyncio.to_thread((state / "started").read_text))
-    await first_runner.crash([pid])
-
-    await start_runner(bootstrap=script)
-    first = await driver.attach("bootstrap-1", spec=spec)
-    await first.submit_input("bootstrap-1-input", "Must not reach the harness.")
-    await first.until(events.is_kind("harness_launch_failed"))
-    second = await driver.attach("bootstrap-2", spec=spec)
-    await second.submit_input("bootstrap-2-input", "Must not reach the harness.")
-    await second.until(events.is_kind("command_failed"))
-
-    assert len(events.of_kind(first.seen, "command_failed")) == 1
-    assert not events.of_kind(first.seen, "harness_started")
-    assert not events.of_kind(second.seen, "harness_started")
-    assert (state / "runs").read_text() == "run\n"
 
 
 @pytest.fixture

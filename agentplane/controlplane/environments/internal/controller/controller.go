@@ -389,16 +389,11 @@ func (r *Reconciler) quiesceBeforeStop(ctx context.Context, sandbox *sandboxapi.
 	return r.quiesce(ctx, sandbox, w, runtimeUID)
 }
 
-// holdSuspend holds a suspend that has not begun quiescing while the incarnation's bootstrap or any
-// Session's setup runs, keeping delivery fenced while initialization finishes. The
-// Environment Runtime's next fact enqueues the Sandbox, so no retry is set. A delete does not
-// come here.
+// holdSuspend keeps delivery fenced until Session setup finishes. The next
+// Runtime fact enqueues the Sandbox. Deletion bypasses this check.
 func (r *Reconciler) holdSuspend(sandbox *sandboxapi.Sandbox, runtimeUID string) *unready {
 	facts := r.States.Snapshot(sandbox, runtimeUID).Facts
-	switch {
-	case facts.Bootstrap == BootstrapRunning:
-		return &unready{reason: "SuspendPending", message: "the Sandbox's bootstrap is running; the suspend waits for it"}
-	case facts.SetupsRunning:
+	if facts.SetupsRunning {
 		return &unready{reason: "SuspendPending", message: "a Session's setup is running; the suspend waits for it"}
 	}
 	return nil
@@ -712,13 +707,11 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 	if sandbox.Spec.IdleSuspendAfter != nil && snapshot.fresh(r.Now()) {
 		status.IdleSuspendBlockers = snapshot.Facts.AutosuspendBlockers
 	}
-	bootstrapped := runtimeBootstrappedCondition(sandbox, incarnation, snapshot)
-	meta.SetStatusCondition(&status.Conditions, bootstrapped)
+	// CLEANUP(added 2026-12-26): Remove after all old controllers retire and
+	// every Environment has reconciled without the persisted condition.
+	meta.RemoveStatusCondition(&status.Conditions, "Bootstrapped")
 	if workloadReady.Status == metav1.ConditionTrue {
 		ready = connected
-		if connected.Status == metav1.ConditionTrue && bootstrapped.Status != metav1.ConditionTrue {
-			ready = bootstrapped
-		}
 	}
 	status.RuntimeAssignment = expectedRuntime(sandbox, w, snapshot, ready.Status == metav1.ConditionTrue, r.Now())
 	ready.Type = sandboxapi.ConditionReady
@@ -778,36 +771,6 @@ func runtimeConnectedCondition(sandbox *sandboxapi.Sandbox, workload metav1.Cond
 	}
 	condition.Reason, condition.Message = "ConnectionLost", "the Sandbox Controller has lost Runtime state observation"
 	return condition, 0
-}
-
-func runtimeBootstrappedCondition(sandbox *sandboxapi.Sandbox, incarnation *corev1.Pod, snapshot RuntimeSnapshot) metav1.Condition {
-	condition := metav1.Condition{Type: sandboxapi.ConditionBootstrapped, Status: metav1.ConditionFalse, ObservedGeneration: sandbox.Generation}
-	if sandbox.Spec.Bootstrap == "" {
-		condition.Status, condition.Reason, condition.Message = metav1.ConditionTrue, "NoBootstrap", "the Sandbox has no bootstrap"
-		return condition
-	}
-	if incarnation != nil && sandbox.Status.Incarnation != nil && sandbox.Status.Incarnation.UID == string(incarnation.UID) {
-		previous := meta.FindStatusCondition(sandbox.Status.Conditions, sandboxapi.ConditionBootstrapped)
-		if previous != nil && previous.Reason == "BootstrapFailed" {
-			condition.Reason, condition.Message = previous.Reason, previous.Message
-			return condition
-		}
-	}
-	facts := snapshot.Facts
-	switch facts.Bootstrap {
-	case BootstrapNone:
-		condition.Status = metav1.ConditionUnknown
-		condition.Reason, condition.Message = "BootstrapNotReported", "the Sandbox Controller has not received bootstrap status from the Environment Runtime"
-	case BootstrapRunning:
-		condition.Reason, condition.Message = "BootstrapRunning", "the bootstrap is running"
-	case BootstrapSucceeded:
-		condition.Status, condition.Reason, condition.Message = metav1.ConditionTrue, "BootstrapSucceeded", "the bootstrap ran to success"
-	case BootstrapFailed:
-		condition.Reason, condition.Message = "BootstrapFailed", "the bootstrap failed and never runs again; the Sandbox is to be replaced"
-	case BootstrapInterrupted:
-		condition.Reason, condition.Message = "BootstrapFailed", "the bootstrap was interrupted and never runs again; the Sandbox is to be replaced"
-	}
-	return condition
 }
 
 func podReady(pod *corev1.Pod) bool {

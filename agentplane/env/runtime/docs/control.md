@@ -1,6 +1,6 @@
 # Environment Runtime control contract
 
-Environment Runtime owns Sandbox identity, bootstrap, external control, Session management,
+Environment Runtime owns Sandbox identity, external control, Session management,
 journals, History delivery and lifecycle coordination with Execution. The control listener serves
 Session operations through HarnessHost and Sandbox lifecycle and process diagnostics through
 EnvironmentRuntime; an independent Session storage model is deferred.
@@ -36,28 +36,6 @@ The [configuration inventory](config.md) specifies every field, source and file:
 `control.security` modes, environment resolution and VM resource policy. The
 [Runtime SPEC](../SPEC.md#admission-and-component-ownership) names the peers admitted to the control listener.
 Session configuration cannot override template resource ceilings or executor selection.
-
-## Initialization
-
-- The Sandbox's launch file (`--launch-file`, written by the Sandbox controller) carries the
-  Sandbox's identity and the bootstrap shell source. Environment Runtime starts the bootstrap with
-  `/bin/sh -eu` from the configured `initialization_cwd` when Runtime starts; a Sandbox without a bootstrap runs
-  nothing. `CreateSession` durably reserves a Session without waiting for the bootstrap. Session setup waits on the Runtime-owned bootstrap component and does not run session setup or start a native harness until the bootstrap succeeds. If it fails
-  or is interrupted, admitted commands receive durable failure outcomes.
-- The first request durably selects the exact script bytes in the `BootstrapSelections` COSI
-  resource at `<runtime_dir>/runtime-resources.db`, before the script starts. Environment Runtime thereafter refuses
-  changed source, including after a failed attempt: two possibly incompatible initializations must
-  never be combined in one Sandbox.
-- The script runs at most once. An exact request after it ended, by a result of any exit code, only
-  replays the record. An exact request that finds the script selected by an earlier Environment Runtime, with
-  no terminal event, records the attempt as interrupted and replays that: the script
-  may have run any part of itself, and an unknown result does not permit a retry. A fresh
-  initialization needs a new Sandbox.
-- Stdout, stderr, and the attempt's result or interruption are appended as persistent protobuf
-  `BootstrapEvents` COSI resources with dense Sandbox-scoped sequence numbers. Each output chunk is
-  retained in full; the final result or interruption event is the durable outcome authority. An
-  abandoned `CreateSession` does not stop the script or recording.
-- Environment Runtime takes the bootstrap only from its launch file, never over the control protocol.
 
 ## Environment Runtime control
 
@@ -152,7 +130,7 @@ Session configuration cannot override template resource ceilings or executor sel
   after the Sandbox resumes". An admitted command whose dispatch marker was not committed is
   terminally failed before the journal is sealed; a command with a dispatch marker stays pending
   because its native effect is uncertain. The Environment Runtime then interrupts each active turn, waits up to a grace period for it to end, and
-  stops every harness. Running Session setup and Sandbox bootstrap scripts finish naturally before
+  stops every harness. Running Session setup scripts finish naturally before
   teardown completes, avoiding partially initialized workspaces; their waiters cannot cancel them.
   The turn's `TurnCompleted` has `ended_by_teardown` set, which tells it from a user's interrupt.
   Each session journal is sealed at its final cursor under this incarnation UID. The response reports
@@ -170,11 +148,11 @@ Session configuration cannot override template resource ceilings or executor sel
   only that wait. Failed native cleanup, engine failure or missing durable sealed acknowledgement
   retains the environment owner. History joins before journals close; the engine and component
   workers join before final owner release.
-- Runtime's single COSI engine schedules Session/setup, app-server, bootstrap, Execution and process
+- Runtime's single COSI engine schedules Session/setup, app-server, Execution and process
   controllers. Their separate observations describe independent progress; the sole lifecycle desire
   is `EnvironmentRuntimeDesiredStates`. Records, journals, acknowledgements and environment seals
   retain their durable authorities. See [lifecycle ownership](lifecycle.md).
-- Orderly shutdown waits for accepted setup and bootstrap. Unexpected process loss can interrupt a
+- Orderly shutdown waits for accepted setup. Unexpected process loss can interrupt a
   script; recovery records that outcome and never silently reruns it.
 - A sealed journal takes no further Events, so its commands are refused. Its ingress push sends
   every entry through the seal's cursor, then `Sealed`.

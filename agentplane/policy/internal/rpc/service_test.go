@@ -85,7 +85,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 		switch object := value.(type) {
 		case *identitySeed:
 			// Identities are seeded in PostgreSQL, not represented as Kubernetes objects.
-		case *sandboxRecord:
+		case *environmentRecord:
 			environments.record(object)
 		case *registration.Registration:
 			if ref := &object.Subject; ref.UID == types.UID("uid-"+ref.Name) && seeded[ref.Name] != "" {
@@ -263,7 +263,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 	}
 	service, _, _ := newTestService(t, ids, ids)
 	service.policyManagerServices = []string{peertls.CrossplaneProviderAgentplaneURI, peertls.AppURI}
-	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}, Actions: []string{"fake-workloads"}}); err != nil {
+	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Environments: []string{"policies"}, Actions: []string{"fake-workloads"}}); err != nil {
 		t.Fatal(err)
 	}
 	methods, err := service.Methods()
@@ -331,8 +331,8 @@ func storedBinding(record *identitystore.PolicyRecord) *recordspb.PolicyBinding 
 	return record.Proto.(*recordspb.PolicyBinding)
 }
 
-func testSandbox(name, uid string) *sandboxRecord {
-	return &sandboxRecord{namespace: "policies", name: name, uid: uid, identity: "agent-" + name}
+func testEnvironment(name, uid string) *environmentRecord {
+	return &environmentRecord{namespace: "policies", name: name, uid: uid, identity: "agent-" + name}
 }
 
 func policySet(name string) *identitystore.PolicyRecord {
@@ -367,7 +367,7 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			api, _ := fixtureWithWriters(
 				t, tc.writers,
-				testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), policySet("base"),
+				testEnvironment("worker", "sandbox-uid"), testIdentity("agent-worker"), policySet("base"),
 			)
 			grant := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "agent-worker", IdentityUid: "uid-agent-worker", PolicySets: []string{"base"}}
 			if _, err := api[tc.caller].GrantIdentityPolicyBinding(testContext(t), grant); status.Code(err) != codes.PermissionDenied {
@@ -381,20 +381,20 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 	}
 }
 
-func operatorBinding(sandboxUID string) *identitystore.PolicyRecord {
+func operatorBinding(environmentUID string) *identitystore.PolicyRecord {
 	operator := binding("operator-grant", "worker", "base")
 	stored := storedBinding(operator)
 	stored.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent-worker"}}
 	stored.OwnerReferences = []*kubernetespb.OwnerReference{{
-		ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "worker", Uid: sandboxUID,
+		ApiVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind, Name: "worker", Uid: environmentUID,
 	}}
 	return operator
 }
 
-func TestRevokeSandboxGrantByUID(t *testing.T) {
+func TestRevokeEnvironmentGrantByUID(t *testing.T) {
 	seed := operatorBinding("sandbox-uid")
 	identity := testIdentity("agent-worker")
-	api, state := fixture(t, testSandbox("worker", "sandbox-uid"), identity)
+	api, state := fixture(t, testEnvironment("worker", "sandbox-uid"), identity)
 	storedBinding(seed).Spec.Subject.Identity = &resourcepb.IdentityRef{Uid: identity.UID}
 	seedPolicy(t, state.policies, seed)
 	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "other-uid", BindingUid: seed.UID.String()}
@@ -447,7 +447,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			seed := test.binding()
-			api, state := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), testIdentity("other"), seed)
+			api, state := fixture(t, testEnvironment("worker", "sandbox-uid"), testIdentity("agent-worker"), testIdentity("other"), seed)
 			bindingUID := test.bindingUID
 			if bindingUID == "" {
 				bindingUID = seed.UID.String()
@@ -935,10 +935,10 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	subject := &identitySeed{Name: "agent", Description: "test"}
 	const oldUID = "00000000-0000-0000-0000-000000000011"
 	const newUID = "00000000-0000-0000-0000-000000000012"
-	const sandboxUID = "00000000-0000-0000-0000-000000000013"
+	const environmentUID = "00000000-0000-0000-0000-000000000013"
 	const boxCredential = "0123456789abcdef0123456789abcdef"
-	sandbox := &sandboxRecord{namespace: "policies", name: "agent", uid: sandboxUID, identity: "agent"}
-	service, _, state := newTestService(t, nil, nil, subject, sandbox)
+	environment := &environmentRecord{namespace: "policies", name: "agent", uid: environmentUID, identity: "agent"}
+	service, _, state := newTestService(t, nil, nil, subject, environment)
 	subjectIdentity := registration.Identity{Name: subject.Name, UID: types.UID(subject.UID)}
 	standing := &registration.Registration{Namespace: "policies", Name: "standing", Holder: testStandingHolder, Subject: subjectIdentity}
 	seedRegistration(t, state.policies, standing)
@@ -947,7 +947,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		Binding: registration.Pod{Name: "agent-box", UID: "box-pod"}, Status: registration.Status{CredentialID: boxCredential},
 	}
 	seedRegistration(t, state.policies, box)
-	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}, Actions: []string{"fake-workloads"}, Standing: []string{"policies"}}); err != nil {
+	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Environments: []string{"policies"}, Actions: []string{"fake-workloads"}, Standing: []string{"policies"}}); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := service.Methods()
@@ -968,11 +968,11 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	standingWriter := forCaller(peertls.CrossplaneProviderAgentplaneURI)
 	identity := &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	spec := &policypb.EnsureWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
-		Namespace: sandbox.namespace, Name: sandbox.name, EnvironmentUid: oldUID, Subject: &identitypb.Identity{Uid: identity.Uid},
+		Namespace: environment.namespace, Name: environment.name, EnvironmentUid: oldUID, Subject: &identitypb.Identity{Uid: identity.Uid},
 	}}
 	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)
-	spec.Owner.EnvironmentUid = sandboxUID
+	spec.Owner.EnvironmentUid = environmentUID
 	_, err = boxes.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "Actions cannot write Sandbox namespace", err, codes.PermissionDenied)
 	_, err = proxy.EnsureWorkloadRegistration(ctx, spec)
@@ -988,7 +988,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 	bind := proto.CloneOf(spec)
 	bind.ExpectedRecordUid, bind.ExpectedResourceVersion = seen.RecordUid, seen.ResourceVersion
-	bind.PodName = sandbox.name
+	bind.PodName = environment.name
 	bind.Binding = &policypb.EnsureWorkloadRegistrationRequest_PodUid{PodUid: newUID}
 	if _, err := provisioner.EnsureWorkloadRegistration(ctx, bind); err != nil {
 		t.Fatal(err)
@@ -1005,7 +1005,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 	// A deleting Sandbox's Environment Runtime runs once more to seal its Sessions, so its
 	// controller still registers until teardown.
-	state.environments.requestDeletion(sandbox)
+	state.environments.requestDeletion(environment)
 	if response, err := provisioner.EnsureWorkloadRegistration(ctx, spec); err != nil || response.GetPending() == nil {
 		t.Fatalf("register deleting Sandbox = %v, %v", response, err)
 	}
@@ -1040,7 +1040,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 
 	standingRequest := &policypb.EnsureStandingWorkloadRegistrationRequest{
-		Owner:        &policypb.StandingWorkloadRegistration{Namespace: standing.Namespace, Name: standing.Name, DeclarationUid: sandboxUID},
+		Owner:        &policypb.StandingWorkloadRegistration{Namespace: standing.Namespace, Name: standing.Name, DeclarationUid: environmentUID},
 		IdentityName: subject.Name,
 	}
 	_, err = provisioner.EnsureStandingWorkloadRegistration(ctx, standingRequest)
@@ -1062,7 +1062,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if newStanding.Subject != subjectIdentity || newStanding.Binding != nil || newStanding.Holder != (registration.Standing{DeclarationUID: sandboxUID}) {
+	if newStanding.Subject != subjectIdentity || newStanding.Binding != nil || newStanding.Holder != (registration.Standing{DeclarationUID: environmentUID}) {
 		t.Fatalf("standing registration missing pin or provenance: %+v", newStanding)
 	}
 	standingRequest.RecordUid = newUID
@@ -1243,11 +1243,11 @@ func TestIssuerMintsAndCollectsRegistrations(t *testing.T) {
 	}
 }
 
-func TestWatchSandboxCredentialReadiness(t *testing.T) {
+func TestWatchEnvironmentCredentialReadiness(t *testing.T) {
 	subject := &identitySeed{Name: "agent", Description: "test"}
 	const uid = "00000000-0000-0000-0000-000000000013"
 	service, _, state := newTestService(t, nil, nil, subject)
-	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}}); err != nil {
+	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Environments: []string{"policies"}}); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := service.Methods()

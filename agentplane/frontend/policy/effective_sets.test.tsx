@@ -23,15 +23,11 @@ const policySet = create(PolicySetSchema, {
   spec: { rules: [{ type: "egress", hosts: ["shared.example.org"] }] },
 });
 
-function binding(
-  name: string,
-  egressDiagnostics: EgressBindingDiagnostics,
-  policySetName = "shared-policy",
-  policySetUID = policySet.identity?.uid ?? ""
-) {
+// PolicyService serves each reference as its UID alone.
+function binding(name: string, egressDiagnostics: EgressBindingDiagnostics, policySetUID = policySet.identity!.uid) {
   return create(PolicyBindingSchema, {
     identity: { name, uid: `uid-${name}` },
-    spec: { policySetRefs: [{ name: policySetName, uid: policySetUID }] },
+    spec: { policySetRefs: [{ uid: policySetUID }] },
     egressDiagnostics,
   });
 }
@@ -55,6 +51,7 @@ it("opens configured rules and withholds aggregate egress claims when active bin
   const { container, rerender } = await mountWithMantine(content(resolved, refused));
   const policySetButton = container.querySelector("li button");
   if (!(policySetButton instanceof HTMLButtonElement)) throw new Error("Missing PolicySet details button");
+  expect(policySetButton.textContent).toBe("shared-policy");
   await act(async () => policySetButton.click());
   const details = document.body.querySelector('[role="dialog"]');
   expect(details?.textContent).toContain("shared.example.org");
@@ -71,18 +68,11 @@ it("opens configured rules and withholds aggregate egress claims when active bin
   expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("resolves for egress");
 });
 
-it("does not display a same-named PolicySet from a different UID or an unpinned reference", async () => {
-  const stale = create(PolicyBindingSchema, {
-    identity: { name: "stale-grant", uid: "uid-stale-grant" },
-    spec: { policySetRefs: [{ name: "shared-policy", uid: "deleted-uid" }] },
-  });
-  const unpinned = create(PolicyBindingSchema, {
-    identity: { name: "unpinned-grant", uid: "uid-unpinned-grant" },
-    spec: { policySetRefs: [{ name: "shared-policy", uid: "" }] },
-  });
+it("does not display the PolicySet that replaced a pinned, deleted one", async () => {
+  const replaced = binding("replaced-grant", create(EgressBindingDiagnosticsSchema, {}), "deleted-uid");
   const { container } = await mountWithMantine(
     <MemoryRouter>
-      <EffectivePolicySets identityName="tester" bindings={[stale, unpinned]} sets={[policySet]} />
+      <EffectivePolicySets identityName="tester" bindings={[replaced]} sets={[policySet]} />
     </MemoryRouter>
   );
   expect(container.querySelector('[aria-label="Effective policy sets"]')).toBeNull();
@@ -113,7 +103,7 @@ it("shows resolved and refused diagnostics for a PostgreSQL-only set", async () 
     <MemoryRouter>
       <EffectivePolicySets
         identityName="tester"
-        bindings={[binding("db-grant", diagnostics, "postgres-only", postgresPolicySet.identity?.uid ?? "")]}
+        bindings={[binding("db-grant", diagnostics, postgresPolicySet.identity!.uid)]}
         sets={[postgresPolicySet]}
       />
     </MemoryRouter>

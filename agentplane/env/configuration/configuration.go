@@ -323,7 +323,6 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		StateDir:                    f.GetStateDir(),
 		RuntimeDir:                  f.GetRuntimeDir(),
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
-		InitializationCwd:           f.GetInitializationCwd(),
 		WorkspaceRoot:               f.GetWorkspaceRoot(),
 		Launch:                      launch,
 		HarnessStoreUID:             harnessStoreUID,
@@ -365,7 +364,7 @@ func loadLaunch(path string, launch *envconfig.Launch) error {
 	if err != nil {
 		return err
 	}
-	if err := proto.Unmarshal(data, launch); err != nil {
+	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, launch); err != nil {
 		return err
 	}
 	return protosettings.Validate(launch)

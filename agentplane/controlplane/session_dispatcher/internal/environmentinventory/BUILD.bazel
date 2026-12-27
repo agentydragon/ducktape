@@ -1,9 +1,9 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
-    name = "sandboxinventory",
+    name = "environmentinventory",
     srcs = ["inventory.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sandboxinventory",
+    importpath = "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/environmentinventory",
     visibility = ["//agentplane/controlplane/session_dispatcher/component:__pkg__"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
@@ -19,9 +19,9 @@ go_library(
 )
 
 go_test(
-    name = "sandboxinventory_test",
+    name = "environmentinventory_test",
     srcs = ["inventory_test.go"],
-    embed = [":sandboxinventory"],
+    embed = [":environmentinventory"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
@@ -35,7 +35,7 @@ go_test(
     name = "delivery_integration_test",
     size = "medium",
     srcs = ["delivery_integration_test.go"],
-    embed = [":sandboxinventory"],
+    embed = [":environmentinventory"],
     tags = ["requires_docker"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",

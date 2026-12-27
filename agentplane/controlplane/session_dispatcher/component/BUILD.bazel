@@ -18,7 +18,7 @@ go_library(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher",
         "//agentplane/controlplane/session_dispatcher/dispatcher/wake",
-        "//agentplane/controlplane/session_dispatcher/internal/sandboxinventory",
+        "//agentplane/controlplane/session_dispatcher/internal/environmentinventory",
         "//agentplane/controlplane/session_dispatcher/internal/store",
         "//agentplane/grpc/graceful",
         "//agentplane/grpc/svidclient",

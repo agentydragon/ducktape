@@ -154,5 +154,5 @@ requirement.
 
 Thread launch defaults live in the app's configured preset catalog and are selected by the preset
 label on a Sandbox. The shared Sandbox creation request has no per-Sandbox Session defaults. The
-shared Sandbox read model carries the Sandbox's bootstrap script but no launch defaults. The app
+shared Sandbox read model carries the preset label. The app
 resolves a complete Session spec from the preset before creating the Session through the Dispatcher.

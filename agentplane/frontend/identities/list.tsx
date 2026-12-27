@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router";
 import type { Credential } from "../../egress/api/egress_rules_pb";
 import type { Identity, PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 import { useCredentialMetadata } from "../egress/credential_watch";
+import { policySetsByUid } from "../policy/metadata";
 import { useIdentities, usePolicyResources } from "../policy/watch";
 import { TopbarTitle } from "../shell/topbar";
 import { IconTrash } from "../ui/icons";
@@ -19,14 +20,14 @@ import { AccountsReached, BindingExpiries, OriginBadge } from "./summary";
 function IdentityRow({
   identity,
   bindings,
-  sets,
+  setsByUid,
   credentials,
   current,
   onOpen,
 }: {
   identity: Identity;
   bindings: readonly PolicyBinding[];
-  sets: ReadonlyMap<string, PolicySet>;
+  setsByUid: ReadonlyMap<string, PolicySet>;
   credentials: ReadonlyMap<string, Credential> | null;
   /** Whether the rows are current; a delete waits until they are. */
   current: boolean;
@@ -35,7 +36,7 @@ function IdentityRow({
   const name = identity.identity?.name ?? "";
   const split = identityBindings(identity, bindings);
   const naming = [...split.own, ...split.referencing];
-  const reached = kubernetesAccounts(naming, sets, credentials);
+  const reached = kubernetesAccounts(naming, setsByUid, credentials);
   const [confirming, setConfirming] = useState(false);
   const references =
     split.referencing.length === 0 ? (
@@ -185,7 +186,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
   // The selector is fixed, so the policy watch always has a status.
   const policyStatus = policy.status!;
   const waiting = identities === null ? identityStatus : policyStatus;
-  const sets = new Map((resources?.sets ?? []).map((set) => [set.identity?.name ?? "", set]));
+  const setsByUid = policySetsByUid(resources?.sets ?? []);
   const rows =
     identities && resources
       ? [...identities]
@@ -250,7 +251,7 @@ export function IdentityList({ onOpen }: { onOpen: (name: string) => void }): JS
                   key={identity.identity?.uid}
                   identity={identity}
                   bindings={resources?.bindings ?? []}
-                  sets={sets}
+                  setsByUid={setsByUid}
                   credentials={credentials}
                   current={identitiesCurrent && policy.current}
                   onOpen={onOpen}

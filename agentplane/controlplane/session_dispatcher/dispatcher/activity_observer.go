@@ -19,12 +19,12 @@ import (
 )
 
 type HostActivityCatalog interface {
-	SandboxCatalog
+	EnvironmentCatalog
 	EnvironmentReader
 }
 
 type HostActivityClient interface {
-	WatchActivity(context.Context, SandboxSnapshot, func(*harnesshostpb.WatchSessionsResponse) error) error
+	WatchActivity(context.Context, EnvironmentSnapshot, func(*harnesshostpb.WatchSessionsResponse) error) error
 }
 
 type SamplerActivityClient interface {
@@ -53,7 +53,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 		return errors.New("host activity observer dependencies are required")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	queue := workqueue.NewTypedRateLimitingQueue(workqueue.NewTypedItemExponentialFailureRateLimiter[SandboxKey](500*time.Millisecond, 30*time.Second))
+	queue := workqueue.NewTypedRateLimitingQueue(workqueue.NewTypedItemExponentialFailureRateLimiter[EnvironmentKey](500*time.Millisecond, 30*time.Second))
 	var workers sync.WaitGroup
 	defer func() { cancel(); queue.ShutDown(); workers.Wait() }()
 	if o.Sampler != nil {
@@ -64,7 +64,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 		return err
 	}
 	defer unsubscribe()
-	stop, err := o.Catalog.WatchSandboxes(func(key SandboxKey) { queue.Add(key) })
+	stop, err := o.Catalog.WatchEnvironments(func(key EnvironmentKey) { queue.Add(key) })
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 		return errors.New("Sandbox inventory did not synchronize")
 	}
 	// This map belongs to the sole queue worker. Stream completion only enqueues its key.
-	active := map[SandboxKey]*activityRun{}
+	active := map[EnvironmentKey]*activityRun{}
 	workers.Go(func() {
 		defer func() {
 			for _, run := range active {
@@ -201,12 +201,12 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 	var last int64
 	generation := o.Hub.Generation()
 	scan := func() error {
-		keys, high, err := o.Store.ActivitySandboxes(ctx, last)
+		keys, high, err := o.Store.ActivityEnvironments(ctx, last)
 		if err != nil {
 			return err
 		}
 		for key := range keys {
-			queue.Add(SandboxKey{Name: key.Name, UID: key.UID})
+			queue.Add(EnvironmentKey{Name: key.Name, UID: key.UID})
 		}
 		last = high
 		return nil
@@ -251,8 +251,8 @@ func (o *HostActivityObserver) release(ctx context.Context, owner store.Activity
 	}
 }
 
-func (o *HostActivityObserver) environmentState(ctx context.Context, key SandboxKey) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, SandboxSnapshot, error) {
-	snapshot := SandboxSnapshot{Name: key.Name, UID: key.UID, Namespace: o.Namespace}
+func (o *HostActivityObserver) environmentState(ctx context.Context, key EnvironmentKey) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, EnvironmentSnapshot, error) {
+	snapshot := EnvironmentSnapshot{Name: key.Name, UID: key.UID, Namespace: o.Namespace}
 	object, found, err := o.Catalog.GetEnvironment(ctx, snapshot)
 	if err != nil {
 		return 0, snapshot, err
@@ -265,7 +265,7 @@ func (o *HostActivityObserver) environmentState(ctx context.Context, key Sandbox
 		return dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED, snapshot, nil
 	}
 	// Use the same Ready projection as delivery after the uncached lifecycle check.
-	live, found, err := o.Catalog.GetSandbox(ctx, key.Name)
+	live, found, err := o.Catalog.GetEnvironmentSnapshot(ctx, key.Name)
 	if err != nil {
 		return 0, snapshot, err
 	}
@@ -287,7 +287,7 @@ func (o *HostActivityObserver) observeSampler(ctx context.Context) {
 			if err == nil {
 				// A stream ending after an epoch began (lease end, sampler roll) is not a failure.
 				backoff.Forget("sampler")
-				o.observe(ctx, owner, SandboxSnapshot{}, 0, o.Sampler.WatchActivity)
+				o.observe(ctx, owner, EnvironmentSnapshot{}, 0, o.Sampler.WatchActivity)
 			}
 			o.release(context.WithoutCancel(ctx), owner)
 		}
@@ -308,7 +308,7 @@ func (o *HostActivityObserver) observeSampler(ctx context.Context) {
 	}
 }
 
-func (o *HostActivityObserver) observe(ctx context.Context, owner store.ActivityOwner, sandbox SandboxSnapshot, down dispatcherpb.SessionActivity_EnvironmentDown_Cause, watch func(context.Context, func(*harnesshostpb.WatchSessionsResponse) error) error) {
+func (o *HostActivityObserver) observe(ctx context.Context, owner store.ActivityOwner, environment EnvironmentSnapshot, down dispatcherpb.SessionActivity_EnvironmentDown_Cause, watch func(context.Context, func(*harnesshostpb.WatchSessionsResponse) error) error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	renewed := make(chan struct{})
@@ -322,7 +322,7 @@ func (o *HostActivityObserver) observe(ctx context.Context, owner store.Activity
 				return
 			case <-timer.C:
 				if down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
-					current, _, err := o.environmentState(ctx, SandboxKey{Name: sandbox.Name, UID: sandbox.UID})
+					current, _, err := o.environmentState(ctx, EnvironmentKey{Name: environment.Name, UID: environment.UID})
 					if err != nil || current != down {
 						cancel()
 						return
@@ -366,9 +366,9 @@ func (o *HostActivityObserver) observe(ctx context.Context, owner store.Activity
 	cleanup, end := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer end()
 	if lost := o.Store.LoseActivityStream(cleanup, owner); lost != nil && !errors.Is(lost, lease.ErrLost) {
-		slog.Warn("invalidate lost activity stream", "sandbox_uid", sandbox.UID, "error", lost)
+		slog.Warn("invalidate lost activity stream", "sandbox_uid", environment.UID, "error", lost)
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
-		slog.Debug("HarnessHost watch ended", "sandbox_uid", sandbox.UID, "error", err)
+		slog.Debug("HarnessHost watch ended", "sandbox_uid", environment.UID, "error", err)
 	}
 }

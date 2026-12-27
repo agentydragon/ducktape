@@ -19,22 +19,10 @@ const (
 	QuiesceQuiesced
 )
 
-// BootstrapState is directly observed Runtime bootstrap progress.
-type BootstrapState uint8
-
-const (
-	BootstrapNone BootstrapState = iota
-	BootstrapRunning
-	BootstrapSucceeded
-	BootstrapFailed
-	BootstrapInterrupted
-)
-
 // EnvironmentRuntimeFacts are the current incarnation's directly observed facts.
 type EnvironmentRuntimeFacts struct {
 	Stage               QuiesceStage
 	IdleSince           *time.Time
-	Bootstrap           BootstrapState
 	SetupsRunning       bool
 	AutosuspendBlockers []sandboxapi.AutosuspendBlocker
 }
@@ -52,19 +40,6 @@ func runtimeFactsFromProto(message *environmentruntimestatepb.EnvironmentRuntime
 		facts.Stage = QuiesceQuiesced
 	default:
 		return EnvironmentRuntimeFacts{}, fmt.Errorf("unknown Environment Runtime quiesce stage %d", message.GetQuiesceStage())
-	}
-	switch message.GetBootstrap() {
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_UNSPECIFIED:
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_RUNNING:
-		facts.Bootstrap = BootstrapRunning
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED:
-		facts.Bootstrap = BootstrapSucceeded
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_FAILED:
-		facts.Bootstrap = BootstrapFailed
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_INTERRUPTED:
-		facts.Bootstrap = BootstrapInterrupted
-	default:
-		return EnvironmentRuntimeFacts{}, fmt.Errorf("unknown Environment Runtime bootstrap state %d", message.GetBootstrap())
 	}
 	facts.SetupsRunning = message.GetSetupsRunning()
 	if timestamp := message.GetIdleSince(); timestamp != nil {

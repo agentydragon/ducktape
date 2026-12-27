@@ -294,7 +294,7 @@ Use the first failure to choose the next investigation:
 | Observation                              | Likely seam                                                           |
 | ---------------------------------------- | --------------------------------------------------------------------- |
 | No `systest-*` Sandbox appears           | Bazel client, repository rules, kubeconfig or token setup             |
-| Sandbox never becomes ready              | Scheduling, image pull, runner bootstrap or staging capacity          |
+| Sandbox never becomes ready              | Scheduling, image pull, runner startup or staging capacity            |
 | App rejects the first API request        | Token audience, subject allowlist or app ingress                      |
 | Turn hangs and decision history is empty | Sandbox proxy variables, proxy route or model ingress                 |
 | Egress history denies an expected host   | Policy, binding or destination URL                                    |

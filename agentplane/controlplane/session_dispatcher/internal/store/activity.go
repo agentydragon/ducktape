@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var sandboxActivityLease = lease.Table{
+var environmentActivityLease = lease.Table{
 	Name: "sandbox_activity_watch", Key: []string{"sandbox_uid"}, Holder: "holder", Until: "expires_at",
 }
 
@@ -24,7 +24,7 @@ var samplerActivityLease = lease.Table{
 	Name: "sandbox_activity_watch", Key: []string{"central_sampler"}, Holder: "holder", Until: "expires_at",
 }
 
-type ActivitySandbox struct{ Name, UID string }
+type ActivityEnvironment struct{ Name, UID string }
 
 type ActivityOwner struct {
 	lease   lease.Lease
@@ -36,7 +36,7 @@ func (o ActivityOwner) table() lease.Table {
 	if o.Central {
 		return samplerActivityLease
 	}
-	return sandboxActivityLease
+	return environmentActivityLease
 }
 
 func (o ActivityOwner) Matches(session *harnesshostpb.Session) bool {
@@ -66,7 +66,7 @@ func (s *Store) AcquireActivity(ctx context.Context, uid string) (ActivityOwner,
 			return err
 		}
 		var err error
-		owner.lease, err = sandboxActivityLease.Acquire(ctx, tx, []any{uid}, LeaseDuration)
+		owner.lease, err = environmentActivityLease.Acquire(ctx, tx, []any{uid}, LeaseDuration)
 		return err
 	})
 	return owner, err
@@ -152,9 +152,9 @@ func writeHostActivity(ctx context.Context, q *sqlcdb.Queries, owner ActivityOwn
 	if owner.Central {
 		rows, err = q.CentralActivityCandidates(ctx)
 	} else {
-		var sandboxRows []sqlcdb.SandboxActivityCandidatesRow
-		sandboxRows, err = q.SandboxActivityCandidates(ctx, owner.lease.Key[0].(string))
-		for _, row := range sandboxRows {
+		var environmentRows []sqlcdb.SandboxActivityCandidatesRow
+		environmentRows, err = q.SandboxActivityCandidates(ctx, owner.lease.Key[0].(string))
+		for _, row := range environmentRows {
 			rows = append(rows, sqlcdb.CentralActivityCandidatesRow(row))
 		}
 	}
@@ -258,12 +258,12 @@ func writeHostActivity(ctx context.Context, q *sqlcdb.Queries, owner ActivityOwn
 	return nil
 }
 
-func (s *Store) ActivitySandboxes(ctx context.Context, after int64) (map[ActivitySandbox]struct{}, int64, error) {
+func (s *Store) ActivityEnvironments(ctx context.Context, after int64) (map[ActivityEnvironment]struct{}, int64, error) {
 	rows, err := s.q.SessionPlacementsAfter(ctx, after)
 	if err != nil {
 		return nil, after, err
 	}
-	keys := map[ActivitySandbox]struct{}{}
+	keys := map[ActivityEnvironment]struct{}{}
 	for _, row := range rows {
 		after = row.Version
 		spec := &sessionpb.SessionSpec{}
@@ -271,7 +271,7 @@ func (s *Store) ActivitySandboxes(ctx context.Context, after int64) (map[Activit
 			return nil, after, err
 		}
 		if placement.PlacementOf(spec) == placement.EnvironmentHosted {
-			keys[ActivitySandbox{Name: row.SandboxName, UID: row.SandboxUID}] = struct{}{}
+			keys[ActivityEnvironment{Name: row.SandboxName, UID: row.SandboxUID}] = struct{}{}
 		}
 	}
 	return keys, after, nil

@@ -49,55 +49,55 @@ func (barrier *wakeBarrier) other(id string, session bool) *environmentpb.WakeAs
 	return barrier.assessment
 }
 
-func (w *DeliveryWorker) prepareDispatch(ctx context.Context, row *store.Dispatch, sandbox SandboxSnapshot, owner store.SessionOwner) (bool, error) {
+func (w *DeliveryWorker) prepareDispatch(ctx context.Context, row *store.Dispatch, environment EnvironmentSnapshot, owner store.SessionOwner) (bool, error) {
 	session, err := w.Store.GetSession(ctx, row.SessionID)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return false, err
 	}
 	var commands []*store.Dispatch
 	if session != nil && session.State == store.SessionWaitingState && session.Placement.RequiresReadyExecutor() &&
-		sandbox.Blocker == "sandbox_suspended" && sandbox.WakeOnSend && !sandbox.ManualStop {
-		commands, err = w.Store.WakeCommands(ctx, row.SessionID, sandbox.Name, sandbox.UID)
+		environment.Blocker == "sandbox_suspended" && environment.WakeOnSend && !environment.ManualStop {
+		commands, err = w.Store.WakeCommands(ctx, row.SessionID, environment.Name, environment.UID)
 		if err != nil {
 			return false, err
 		}
 	}
-	return w.prepareCommand(ctx, row, session, sandbox, owner, pendingWake(session, commands, sandbox.WakeGeneration))
+	return w.prepareCommand(ctx, row, session, environment, owner, pendingWake(session, commands, environment.WakeGeneration))
 }
 
-func (w *DeliveryWorker) prepareCommand(ctx context.Context, row *store.Dispatch, session *store.Session, sandbox SandboxSnapshot, owner store.SessionOwner, barrier *wakeBarrier) (bool, error) {
+func (w *DeliveryWorker) prepareCommand(ctx context.Context, row *store.Dispatch, session *store.Session, environment EnvironmentSnapshot, owner store.SessionOwner, barrier *wakeBarrier) (bool, error) {
 	work := queuedWork{
 		id: row.CommandID, key: row.SessionID, attribution: row.Attribution,
 		wakeFrom: row.WakeFromIncarnation, wakeRequestedAt: row.WakeRequestedAt, wakeAssessment: row.WakeAssessment,
 		otherWake: barrier.other(row.CommandID, false),
 	}
 	if session != nil && !session.Placement.RequiresReadyExecutor() {
-		return w.prepareCentral(ctx, work, sandbox, owner)
+		return w.prepareCentral(ctx, work, environment, owner)
 	}
-	return w.prepare(ctx, work, sandbox, owner)
+	return w.prepare(ctx, work, environment, owner)
 }
 
-func (w *DeliveryWorker) prepareSession(ctx context.Context, row *store.Session, sandbox SandboxSnapshot, owner store.SessionOwner) (bool, error) {
+func (w *DeliveryWorker) prepareSession(ctx context.Context, row *store.Session, environment EnvironmentSnapshot, owner store.SessionOwner) (bool, error) {
 	work := queuedWork{
 		id: row.SessionID, key: row.SessionID, session: true,
 		attribution: row.Attribution,
 		wakeFrom:    row.WakeFromIncarnation, wakeRequestedAt: row.WakeRequestedAt, wakeAssessment: row.WakeAssessment,
 	}
 	if !row.Placement.RequiresReadyExecutor() {
-		return w.prepareCentral(ctx, work, sandbox, owner)
+		return w.prepareCentral(ctx, work, environment, owner)
 	}
-	assessDownstream := sandbox.Blocker == "sandbox_suspended" && sandbox.WakeOnSend && !sandbox.ManualStop
+	assessDownstream := environment.Blocker == "sandbox_suspended" && environment.WakeOnSend && !environment.ManualStop
 	var commands []*store.Dispatch
 	if assessDownstream {
 		var err error
-		commands, err = w.Store.WakeCommands(ctx, row.SessionID, sandbox.Name, sandbox.UID)
+		commands, err = w.Store.WakeCommands(ctx, row.SessionID, environment.Name, environment.UID)
 		if err != nil {
 			return false, err
 		}
 	}
-	barrier := pendingWake(row, commands, sandbox.WakeGeneration)
+	barrier := pendingWake(row, commands, environment.WakeGeneration)
 	work.otherWake = barrier.other(row.SessionID, true)
-	ready, err := w.prepare(ctx, work, sandbox, owner)
+	ready, err := w.prepare(ctx, work, environment, owner)
 	if err != nil || ready || !assessDownstream {
 		return ready, err
 	}
@@ -109,7 +109,7 @@ func (w *DeliveryWorker) prepareSession(ctx context.Context, row *store.Session,
 		// Cancellation does not relinquish a possibly in-flight wake.
 		for _, command := range commands {
 			if !barrier.session && command.CommandID == barrier.id && command.State == store.QueueState {
-				_, err := w.prepareCommand(ctx, command, current, sandbox, owner, barrier)
+				_, err := w.prepareCommand(ctx, command, current, environment, owner, barrier)
 				return false, err
 			}
 		}
@@ -120,7 +120,7 @@ func (w *DeliveryWorker) prepareSession(ctx context.Context, row *store.Session,
 		if command.State != store.QueueState {
 			continue
 		}
-		if _, err := w.prepareCommand(ctx, command, current, sandbox, owner, nil); err != nil {
+		if _, err := w.prepareCommand(ctx, command, current, environment, owner, nil); err != nil {
 			return false, err
 		}
 		result, err := w.Store.GetDispatch(ctx, command.CommandID)
@@ -161,8 +161,8 @@ func (w *DeliveryWorker) scheduleWakeRetry(key string, assessment *environmentpb
 	}
 }
 
-func (w *DeliveryWorker) prepareCentral(ctx context.Context, work queuedWork, sandbox SandboxSnapshot, owner store.SessionOwner) (bool, error) {
-	assessment := assessmentFor(sandbox, work.wakeAssessment, environmentpb.WakeState_WAKE_STATE_NOT_NEEDED, 0, nil)
+func (w *DeliveryWorker) prepareCentral(ctx context.Context, work queuedWork, environment EnvironmentSnapshot, owner store.SessionOwner) (bool, error) {
+	assessment := assessmentFor(environment, work.wakeAssessment, environmentpb.WakeState_WAKE_STATE_NOT_NEEDED, 0, nil)
 	if err := w.recordAssessment(ctx, work, owner, nil, assessment); err != nil {
 		return false, err
 	}
@@ -191,12 +191,12 @@ func (w *DeliveryWorker) noteWaiting(ctx context.Context, work queuedWork, owner
 	return w.Store.NoteWaiting(ctx, work.id, owner, reason)
 }
 
-func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox SandboxSnapshot, owner store.SessionOwner) (bool, error) {
-	if sandbox.Deleting {
+func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, environment EnvironmentSnapshot, owner store.SessionOwner) (bool, error) {
+	if environment.Deleting {
 		return false, w.noteWaiting(ctx, work, owner, "sandbox_deleted")
 	}
-	if sandbox.ManualStop && sandbox.Blocker == "sandbox_suspended" {
-		assessment := assessmentFor(sandbox, work.wakeAssessment,
+	if environment.ManualStop && environment.Blocker == "sandbox_suspended" {
+		assessment := assessmentFor(environment, work.wakeAssessment,
 			environmentpb.WakeState_WAKE_STATE_DENIED,
 			environmentpb.WakeReason_WAKE_REASON_OPERATOR_REQUESTED_STOP, nil)
 		blocker := &environmentpb.DeliveryBlocker{Kind: environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP}
@@ -208,15 +208,15 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 		}
 		return false, w.noteWaiting(ctx, work, owner, "sandbox_operator_requested_stop")
 	}
-	if sandbox.Blocker == "" {
-		assessment := assessmentFor(sandbox, work.wakeAssessment, environmentpb.WakeState_WAKE_STATE_NOT_NEEDED, 0, nil)
+	if environment.Blocker == "" {
+		assessment := assessmentFor(environment, work.wakeAssessment, environmentpb.WakeState_WAKE_STATE_NOT_NEEDED, 0, nil)
 		if err := w.recordAssessment(ctx, work, owner, nil, assessment); err != nil {
 			return false, err
 		}
 		if err := w.Store.ClearWakeState(ctx, work.id, owner, work.session); err != nil {
 			return false, err
 		}
-		if w.refusedHere(sandbox.UID, sandbox.Incarnation) {
+		if w.refusedHere(environment.UID, environment.Incarnation) {
 			return false, w.noteWaiting(ctx, work, owner, "runner_refused_work")
 		}
 		if delay := time.Until(w.retryFor(work.key).until); delay > 0 {
@@ -226,18 +226,18 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 		return true, nil
 	}
 	if work.wakeRequestedAt != nil || work.wakeAssessment.GetState() == environmentpb.WakeState_WAKE_STATE_REQUESTED {
-		return w.waitForRequestedWake(ctx, work, owner, sandbox)
+		return w.waitForRequestedWake(ctx, work, owner, environment)
 	}
-	if sandbox.Blocker != "sandbox_suspended" {
+	if environment.Blocker != "sandbox_suspended" {
 		if err := w.recordAssessment(ctx, work, owner, nil, work.wakeAssessment); err != nil {
 			return false, err
 		}
-		return false, w.noteWaiting(ctx, work, owner, sandbox.Blocker)
+		return false, w.noteWaiting(ctx, work, owner, environment.Blocker)
 	}
 
 	blocker := &environmentpb.DeliveryBlocker{Kind: environmentpb.DeliveryBlockerKind_DELIVERY_BLOCKER_KIND_ENVIRONMENT_SUSPENDED}
-	if !sandbox.WakeOnSend {
-		assessment := assessmentFor(sandbox, work.wakeAssessment,
+	if !environment.WakeOnSend {
+		assessment := assessmentFor(environment, work.wakeAssessment,
 			environmentpb.WakeState_WAKE_STATE_AUTOMATIC_WAKE_DISABLED, 0, nil)
 		if err := w.recordAssessment(ctx, work, owner, blocker, assessment); err != nil {
 			return false, err
@@ -245,7 +245,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 		return false, w.noteWaiting(ctx, work, owner, "automatic_wake_disabled")
 	}
 
-	if uncertainWakePending(work.wakeAssessment, sandbox.WakeGeneration) {
+	if uncertainWakePending(work.wakeAssessment, environment.WakeGeneration) {
 		if err := w.recordAssessment(ctx, work, owner, blocker, work.wakeAssessment); err != nil {
 			return false, err
 		}
@@ -267,7 +267,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 	// acted as, or the service actor. Rows without one cannot wake.
 	request, budgetName := store.WakeRequest(work.attribution)
 	if request == nil {
-		assessment := assessmentFor(sandbox, work.wakeAssessment,
+		assessment := assessmentFor(environment, work.wakeAssessment,
 			environmentpb.WakeState_WAKE_STATE_DENIED,
 			environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, nil)
 		if err := w.recordAssessment(ctx, work, owner, blocker, assessment); err != nil {
@@ -285,9 +285,9 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 	if stillOwns, err := w.Store.StillOwns(ctx, owner); err != nil || !stillOwns {
 		return false, err
 	}
-	uncertain := assessmentFor(sandbox, nil, environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN,
+	uncertain := assessmentFor(environment, nil, environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN,
 		environmentpb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN, nil)
-	stillQueued, err := w.Store.NoteWaking(ctx, work.id, owner, optionalIncarnation(sandbox.Incarnation), work.session, uncertain)
+	stillQueued, err := w.Store.NoteWaking(ctx, work.id, owner, optionalIncarnation(environment.Incarnation), work.session, uncertain)
 	if err != nil || !stillQueued {
 		return false, err
 	}
@@ -295,19 +295,19 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 	if err != nil || !stillOwns {
 		return false, err
 	}
-	request.EnvironmentUid = sandbox.UID
-	request.ExpectedWakeGeneration = sandbox.WakeGeneration
+	request.EnvironmentUid = environment.UID
+	request.ExpectedWakeGeneration = environment.WakeGeneration
 	assessment, err := w.Wake.RequestWake(ctx, request, budgetName)
 	if err != nil {
-		assessment = assessmentFor(sandbox, nil, environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN,
+		assessment = assessmentFor(environment, nil, environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN,
 			environmentpb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN, status.Convert(err).Proto())
 	}
 	if assessment == nil {
-		assessment = assessmentFor(sandbox, nil, environmentpb.WakeState_WAKE_STATE_FAILED,
+		assessment = assessmentFor(environment, nil, environmentpb.WakeState_WAKE_STATE_FAILED,
 			environmentpb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
 			status.New(codes.Unavailable, "Environments returned no wake assessment").Proto())
 	}
-	assessment = completeAssessmentObservation(sandbox, assessment)
+	assessment = completeAssessmentObservation(environment, assessment)
 	assessment = preserveObservationTime(work.wakeAssessment, assessment)
 
 	if assessment.GetState() == environmentpb.WakeState_WAKE_STATE_REQUESTED {
@@ -357,7 +357,7 @@ func (w *DeliveryWorker) waitForRequestedWake(
 	ctx context.Context,
 	work queuedWork,
 	owner store.SessionOwner,
-	sandbox SandboxSnapshot,
+	environment EnvironmentSnapshot,
 ) (bool, error) {
 	requestedAt := work.wakeRequestedAt
 	if requestedAt == nil {
@@ -371,12 +371,12 @@ func (w *DeliveryWorker) waitForRequestedWake(
 		}
 		requestedAt = storedAt
 	}
-	failed := completeAssessmentObservation(sandbox, assessmentFor(sandbox, work.wakeAssessment,
+	failed := completeAssessmentObservation(environment, assessmentFor(environment, work.wakeAssessment,
 		environmentpb.WakeState_WAKE_STATE_FAILED,
 		environmentpb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
 		status.New(codes.DeadlineExceeded, "Sandbox did not become Ready before the wake deadline").Proto()))
 	_, _, remaining, err := w.Store.FailExpiredWake(ctx, work.id, owner, work.session,
-		"wake_deadline_expired: "+sandbox.ReadyDetail, nil, failed)
+		"wake_deadline_expired: "+environment.ReadyDetail, nil, failed)
 	if err != nil {
 		return false, err
 	}
@@ -389,7 +389,7 @@ func (w *DeliveryWorker) waitForRequestedWake(
 }
 
 func assessmentFor(
-	sandbox SandboxSnapshot,
+	environment EnvironmentSnapshot,
 	previous *environmentpb.WakeAssessment,
 	state environmentpb.WakeState,
 	reason environmentpb.WakeReason,
@@ -397,11 +397,11 @@ func assessmentFor(
 ) *environmentpb.WakeAssessment {
 	return preserveObservationTime(previous, &environmentpb.WakeAssessment{
 		State: state, Reason: reason, ObservedAt: timestamppb.Now(),
-		TargetGeneration: proto.Int64(sandbox.WakeGeneration), Error: errStatus,
+		TargetGeneration: proto.Int64(environment.WakeGeneration), Error: errStatus,
 	})
 }
 
-func completeAssessmentObservation(sandbox SandboxSnapshot, assessment *environmentpb.WakeAssessment) *environmentpb.WakeAssessment {
+func completeAssessmentObservation(environment EnvironmentSnapshot, assessment *environmentpb.WakeAssessment) *environmentpb.WakeAssessment {
 	if assessment == nil {
 		return nil
 	}
@@ -413,7 +413,7 @@ func completeAssessmentObservation(sandbox SandboxSnapshot, assessment *environm
 		result.ObservedAt = timestamppb.Now()
 	}
 	if result.TargetGeneration == nil {
-		result.TargetGeneration = proto.Int64(sandbox.WakeGeneration)
+		result.TargetGeneration = proto.Int64(environment.WakeGeneration)
 	}
 	return result
 }

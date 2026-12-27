@@ -10,8 +10,8 @@ import (
 )
 
 // WatchActivity owns one connection and never decodes a Session before validating the wire version.
-func (r *HarnessHostClient) WatchActivity(ctx context.Context, sandbox SandboxSnapshot, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
-	target, err := r.proxyTarget(sandbox)
+func (r *HarnessHostClient) WatchActivity(ctx context.Context, environment EnvironmentSnapshot, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
+	target, err := r.proxyTarget(environment)
 	if err != nil {
 		return err
 	}

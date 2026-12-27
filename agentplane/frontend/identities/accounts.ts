@@ -1,6 +1,5 @@
 import type { Credential } from "../../egress/api/egress_rules_pb";
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
-import { groupPolicySetReferences, matchesPolicySetReference } from "../policy/metadata";
 
 /**
  * The Kubernetes ServiceAccounts a set of bindings lets its subject act as: each egress rule's
@@ -14,7 +13,7 @@ export interface KubernetesAccounts {
 
 export function kubernetesAccounts(
   bindings: readonly PolicyBinding[],
-  sets: ReadonlyMap<string, PolicySet>,
+  setsByUid: ReadonlyMap<string, PolicySet>,
   credentials: ReadonlyMap<string, Credential> | null
 ): KubernetesAccounts {
   const accounts = new Set<string>();
@@ -25,18 +24,9 @@ export function kubernetesAccounts(
       complete = false;
       continue;
     }
-    for (const reference of references) {
-      if (!reference.name || !reference.uid) {
-        complete = false;
-      }
-    }
-    for (const [name, reference] of groupPolicySetReferences(references)) {
-      if (reference.conflicted || !reference.uid) {
-        complete = false;
-        continue;
-      }
-      const set = sets.get(name);
-      if (!set || !matchesPolicySetReference(reference, set)) {
+    for (const uid of new Set(references.map((reference) => reference.uid))) {
+      const set = setsByUid.get(uid);
+      if (!set) {
         complete = false;
         continue;
       }

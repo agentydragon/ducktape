@@ -65,9 +65,7 @@ type SandboxTemplateSpec struct {
 	// StateVolume holds Session journals, harness homes and Session records. A Sandbox may attach an
 	// independent HarnessStore Volume here, which can move to another Sandbox.
 	StateVolume StateVolume `json:"stateVolume"`
-	// RuntimeVolume holds what belongs to this Sandbox alone: the Environment Runtime's bootstrap
-	// records. It is always the Sandbox's own claim,
-	// deleted with the Sandbox.
+	// RuntimeVolume belongs to this Sandbox and is deleted with it.
 	RuntimeVolume   StateVolume      `json:"runtimeVolume"`
 	WorkspaceVolume *WorkspaceVolume `json:"workspaceVolume,omitempty"`
 }

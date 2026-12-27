@@ -23,13 +23,13 @@ import (
 )
 
 type policyFixture struct {
-	operator, provider, actions, proxy, sandboxController policypb.PolicyServiceClient
-	store                                                 *identitystore.Store
-	database                                              string
+	operator, provider, actions, proxy, environmentController policypb.PolicyServiceClient
+	store                                                     *identitystore.Store
+	database                                                  string
 }
 
 // openPolicyFixture serves PolicyService, with EnvironmentService describing sandboxes.
-func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture {
+func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyFixture {
 	t.Helper()
 	database := integrationDatabase.Clone(t)
 	store := openListeningStore(t, database)
@@ -38,7 +38,7 @@ func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture 
 		peertls.SandboxControllerURI,
 	}
 	writers := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
-	service, err := New(policyNS, nil, newTestEnvironments(sandboxes...), readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
+	service, err := New(policyNS, nil, newTestEnvironments(environments...), readers, writers, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func openPolicyFixture(t *testing.T, sandboxes ...*sandboxRecord) policyFixture 
 	return policyFixture{
 		operator: newClient(peertls.AppURI), provider: newClient(peertls.CrossplaneProviderAgentplaneURI),
 		actions: newClient(peertls.ActionsURI), proxy: newClient(peertls.EgressProxyURI),
-		sandboxController: newClient(peertls.SandboxControllerURI), store: store, database: database,
+		environmentController: newClient(peertls.SandboxControllerURI), store: store, database: database,
 	}
 }
 
@@ -298,7 +298,7 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	wantCode(t, "Action Service no longer reports PolicyBinding conditions", err, codes.PermissionDenied)
 	report.Condition.Type = "EnvironmentReady"
 	report.Condition.Message = "controller\x00message"
-	if _, err = f.sandboxController.ReportPolicyBindingCondition(ctx, report); err != nil {
+	if _, err = f.environmentController.ReportPolicyBindingCondition(ctx, report); err != nil {
 		t.Fatal(err)
 	}
 	frame, err := stream.Recv()
@@ -319,7 +319,7 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	if err != nil || changed.GetBinding().GetIdentity().GetUid() != uid || changed.GetBinding().GetGeneration() != 2 {
 		t.Fatalf("binding update = %v, %v", changed, err)
 	}
-	_, err = f.sandboxController.ReportPolicyBindingCondition(ctx, report)
+	_, err = f.environmentController.ReportPolicyBindingCondition(ctx, report)
 	wantCode(t, "stale reader generation", err, codes.Aborted)
 	if _, err := f.provider.DeletePolicyBinding(ctx, &policypb.DeletePolicyBindingRequest{RecordUid: uid}); err != nil {
 		t.Fatal(err)
@@ -404,11 +404,11 @@ func (f policyFixture) launcherIdentity(t *testing.T, name string) string {
 }
 
 func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
-	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
-	f := openPolicyFixture(t, sandbox)
+	environment := &environmentRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
+	f := openPolicyFixture(t, environment)
 	ctx := testContext(t)
 	request := &policypb.PutSandboxLauncherGrantRequest{
-		EnvironmentUid: sandbox.uid,
+		EnvironmentUid: environment.uid,
 		Subject:        &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher"}}, IdentityUid: f.launcherIdentity(t, "launcher"), Grants: []string{"run_arbitrary_action"},
 	}
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, request)
@@ -428,7 +428,7 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	}
 	current, err := f.provider.GetPolicySet(ctx, &policypb.GetPolicySetRequest{Name: "target.launcher"})
 	if err != nil || len(current.GetPolicySet().GetSpec().GetRules()) != 2 ||
-		current.GetPolicySet().GetSpec().GetRules()[0].GetTargets().GetSandboxes()[0].GetUid() != sandbox.uid {
+		current.GetPolicySet().GetSpec().GetRules()[0].GetTargets().GetSandboxes()[0].GetUid() != environment.uid {
 		t.Fatalf("launcher rules = %v, %v", current, err)
 	}
 	retry, err := f.provider.GetPolicyBinding(ctx, &policypb.GetPolicyBindingRequest{Name: "target.launcher"})
@@ -677,10 +677,10 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 }
 
 func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
-	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
-	f := openPolicyFixture(t, sandbox)
+	environment := &environmentRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
+	f := openPolicyFixture(t, environment)
 	ctx := testContext(t)
-	req := &policypb.PutSandboxLauncherGrantRequest{EnvironmentUid: sandbox.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: f.launcherIdentity(t, "parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
+	req := &policypb.PutSandboxLauncherGrantRequest{EnvironmentUid: environment.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: f.launcherIdentity(t, "parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
 	child := f.launcherIdentity(t, "child")
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, req)
 	wantCode(t, "wrong execution Identity", err, codes.NotFound)
@@ -693,7 +693,7 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := current.GetPolicySet().GetSpec().GetRules()
-	if len(rules) != 2 || rules[0].GetTargetIdentity().GetUid() != child || rules[1].GetEnvironments()[0].GetSandbox().GetUid() != sandbox.uid {
+	if len(rules) != 2 || rules[0].GetTargetIdentity().GetUid() != child || rules[1].GetEnvironments()[0].GetSandbox().GetUid() != environment.uid {
 		t.Fatalf("launcher grants: %v", rules)
 	}
 	env := rules[1].GetEnvironments()[0]
@@ -706,9 +706,9 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	}
 
 	// Even matching names add constraints absent from the requested grant.
-	rules[0].TargetIdentity.Name = sandbox.identity
-	env.BoundIdentity.Name = sandbox.identity
-	env.Sandbox.Name = sandbox.name
+	rules[0].TargetIdentity.Name = environment.identity
+	env.BoundIdentity.Name = environment.identity
+	env.Sandbox.Name = environment.name
 	update := &policypb.UpdatePolicySetRequest{Name: "target.launcher", RecordUid: current.PolicySet.Identity.Uid, Spec: current.PolicySet.Spec}
 	if _, err := f.provider.UpdatePolicySet(ctx, update); err != nil {
 		t.Fatal(err)

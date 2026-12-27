@@ -136,7 +136,7 @@ func TestMailboxNoticeSkipsEntriesTheSessionAcknowledged(t *testing.T) {
 func TestMailboxNoticeSkipsSessionsWhoseEnvironmentWasDeleted(t *testing.T) {
 	store := mailboxFixture(t, "session-environment-deleted")
 	appendTestMessage(t, store, "session-environment-deleted", "before")
-	if err := store.EndSandbox(t.Context(), sandboxUID); err != nil {
+	if err := store.EndEnvironment(t.Context(), environmentUID); err != nil {
 		t.Fatal(err)
 	}
 	appendTestMessage(t, store, "session-environment-deleted", "after")

@@ -2,7 +2,7 @@
 
 Runtime owns native Session state, adapters, durable records and journals. This document
 records the current Session behavior and its producer side of History ingress. Environment identity,
-bootstrap, public control observation and lifecycle aggregation belong to Environment Runtime.
+public control observation and lifecycle aggregation belong to Environment Runtime.
 
 The shared Session messages are in [`session.proto`](../../../proto/session.proto).
 [HarnessHost](../../../harness_host/harness_host.proto) defines Session RPCs.
@@ -34,7 +34,7 @@ The shared Session messages are in [`session.proto`](../../../proto/session.prot
 - An unknown session may select one setup script on `CreateSession`. The source is retained with the
   session record so an identical retry can resume a first reservation that failed before
   publication. The Runtime creates `spec.cwd`, executes the script with `/bin/sh -eu` from that
-  directory after bootstrap succeeds, and records started, stdout/stderr, and terminal events in
+  directory and records started, stdout/stderr, and terminal events in
   the session's durable Event log. `CreateSession` does not wait for setup. The harness starts only
   after setup exits successfully and a command is admitted. After a restart, a setup that was still
   running is recorded as interrupted before the Session is published; its retained source is never
@@ -177,7 +177,7 @@ that checkpoint, including after restart. An uncommitted outcome cannot publish 
 a committed outcome needs no second-store repair. Dispatch markers remain durable on rollback, so
 an uncertain native effect is not retried to reconcile configuration.
 
-- Runtime holds the exclusive locks on `runtime-resources.db` and `session-resources.db` throughout
+- Runtime holds the exclusive lock on `session-resources.db` throughout
   the environment lifetime, including Host native cleanup, worker joins and journal close. Runtime alone owns the
   `EnvironmentSeals` COSI resource; Host never clears or adopts that resource. Runtime releases the
   database only after its child domains are fenced.

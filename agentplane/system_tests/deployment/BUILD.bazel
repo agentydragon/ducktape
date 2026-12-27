@@ -98,7 +98,7 @@ pkg_tar(
     package_dir = "/usr/bin",
 )
 
-# The runner Pod's environment-tools image. It keeps Debian's shell utilities for bootstrap and
+# The runner Pod's environment-tools image. It keeps Debian's shell utilities for Session setup and
 # process-lifecycle fixtures, plus curl and git (the `trixie_e2e` package set) for scripted commands;
 # the Nix-built production image supplies the full toolset. As in production, the runner is not in it:
 # the Pod runs it from the volume of the production runner disk image.

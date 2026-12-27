@@ -77,7 +77,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-resume-session")
 	for _, id := range []string{"test-resume-a", "test-resume-b", "test-resume-c"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-resume-sandbox", sandboxUID, input(id, "test-input")); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-resume-sandbox", environmentUID, input(id, "test-input")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -104,7 +104,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	if _, err := queueStore.CancelForCaller(ctx, "test-resume-b", testStoreCaller()); err != nil {
 		t.Fatal(err)
 	}
-	if err := queueStore.EndSandbox(ctx, sandboxUID); err != nil {
+	if err := queueStore.EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
 	}
 	// The replacement service reads terminal changes from the retained Session.
@@ -119,7 +119,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		}
 		row := frame.GetDispatch()
 		ids = append(ids, row.GetCommandId())
-		if row.GetEnvironmentUid() != sandboxUID {
+		if row.GetEnvironmentUid() != environmentUID {
 			t.Fatalf("retained receipt lost its exact Sandbox: %v", row)
 		}
 		want := dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER
@@ -146,19 +146,19 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	if _, err := enqueueWithSession(t, queueStore, ctx, "test-replacement", "test-resume-sandbox", replacementUID, input("test-replacement-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
-	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_EnvironmentUid{EnvironmentUid: sandboxUID}}
+	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_EnvironmentUid{EnvironmentUid: environmentUID}}
 	rows, err := queueStore.ListDispatchesForCaller(ctx, original, testStoreCaller())
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("original Sandbox list: %v, %v", rows, err)
 	}
 	for _, row := range rows {
-		if row.GetEnvironmentUid() != sandboxUID {
+		if row.GetEnvironmentUid() != environmentUID {
 			t.Fatalf("unexpected Sandbox in original list: %v", row)
 		}
 	}
 	fresh := startVersionWatch(t, ctx, queueStore, hub, original, "")
 	for range 3 {
-		if row := fresh.next(t).GetDispatch(); row == nil || row.GetEnvironmentUid() != sandboxUID {
+		if row := fresh.next(t).GetDispatch(); row == nil || row.GetEnvironmentUid() != environmentUID {
 			t.Fatalf("fresh Sandbox snapshot omitted retained deletion: %v", row)
 		}
 	}
@@ -173,7 +173,7 @@ func TestWatchRequestedCommandAndResumeAfterReceiptUpdate(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	cmd := input("test-filtered-command", "stored before delivery")
 	filter := testSessionDispatchFilter("test-filtered-session", cmd.GetCommandId())
-	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-filtered-sandbox", sandboxUID, cmd); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-filtered-sandbox", environmentUID, cmd); err != nil {
 		t.Fatal(err)
 	}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
@@ -198,7 +198,7 @@ func TestVersionWatchResumesOnlyChangedRowsAndRejectsDifferentFilter(t *testing.
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-delta-session", "test-delta-a", "test-delta-b")
 	for _, id := range filter.GetCommandIds() {
-		if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-delta-sandbox", sandboxUID, input(id, "test-input")); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-delta-sandbox", environmentUID, input(id, "test-input")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -228,7 +228,7 @@ func TestVersionWatchResumesOnlyChangedRowsAndRejectsDifferentFilter(t *testing.
 	}
 	// The token carries no authority: applying the same position as another Identity
 	// still filters every live and retained row by the current caller's retained owner.
-	batch, err := queueStore.ReadDispatchChanges(ctx, filter, store.IdentityCaller{Identity: &identitypb.Identity{Name: "test-stranger", Uid: sandboxUID}}, 0, false)
+	batch, err := queueStore.ReadDispatchChanges(ctx, filter, store.IdentityCaller{Identity: &identitypb.Identity{Name: "test-stranger", Uid: environmentUID}}, 0, false)
 	if err != nil || len(batch.Changes) != 0 {
 		t.Fatalf("position conferred authority: %+v %v", batch, err)
 	}
@@ -259,7 +259,7 @@ func TestVersionWatchReportsLegacyFloorOnResumeAndReconnectingStream(t *testing.
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-expired-session")
-	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-expired-sandbox", sandboxUID, input("test-expired-command", "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-expired-sandbox", environmentUID, input("test-expired-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	listenerURL := postgres.URLWithApplicationName(t, databaseURL, "test-dispatch-retention-reconnect")
@@ -321,7 +321,7 @@ func TestVersionWatchReplicasReadHeldReceiptsFromHubWakeup(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-replicas-session")
-	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-replicas-sandbox", sandboxUID, input("test-replicas-command", "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-replicas-sandbox", environmentUID, input("test-replicas-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	var replicas []*versionWatch
@@ -333,12 +333,12 @@ func TestVersionWatchReplicasReadHeldReceiptsFromHubWakeup(t *testing.T) {
 		replicas = append(replicas, watch)
 	}
 	// This writer is a third process's store. No replica-local fanout is involved.
-	if err := store.NewIsolatedStoreForTest(queueStore.DB, 5).EndSandbox(ctx, sandboxUID); err != nil {
+	if err := store.NewIsolatedStoreForTest(queueStore.DB, 5).EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
 	}
 	for replica, watch := range replicas {
 		row := watch.next(t).GetDispatch()
-		if row.GetCommandId() != "test-replicas-command" || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || row.GetReason() != "" || row.GetEnvironmentUid() != sandboxUID {
+		if row.GetCommandId() != "test-replicas-command" || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || row.GetReason() != "" || row.GetEnvironmentUid() != environmentUID {
 			t.Fatalf("replica %d missed deletion: %v", replica, row)
 		}
 		if watch.next(t).GetCaughtUp() == nil {
@@ -354,7 +354,7 @@ func TestVersionWatchIgnoresUnrelatedChangesUntilResumed(t *testing.T) {
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	filter := testSessionDispatchFilter("test-own-scope")
 	// Opening the Session notifies its key, so it exists before the watch starts.
-	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-own-sandbox", sandboxUID, input("test-own-first", "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-own-sandbox", environmentUID, input("test-own-first", "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	watch := startVersionWatch(t, ctx, queueStore, hub, filter, "")
@@ -365,10 +365,10 @@ func TestVersionWatchIgnoresUnrelatedChangesUntilResumed(t *testing.T) {
 	if before.GetCaughtUp() == nil {
 		t.Fatal("snapshot has no checkpoint")
 	}
-	if _, err := enqueueWithSession(t, queueStore, ctx, "test-other-scope", "test-other-sandbox", sandboxUID, input("test-other-command", "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, "test-other-scope", "test-other-sandbox", environmentUID, input("test-other-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-own-sandbox", sandboxUID, input("test-own-command", "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-own-sandbox", environmentUID, input("test-own-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	if frame := watch.next(t); frame.GetDispatch().GetCommandId() != "test-own-command" {

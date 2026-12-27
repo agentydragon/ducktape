@@ -39,7 +39,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	f := newFixture(t)
 	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{
 		"name": "test-worker", "template": "test-template", "policy_sets": ["test-extra-policy"],
-		"inbox_tags": ["test-tag"], "bootstrap": "true", "wake_on_send": true, "idle_suspend_after_seconds": 600,
+		"inbox_tags": ["test-tag"], "wake_on_send": true, "idle_suspend_after_seconds": 600,
 		"launcher_grants": ["session_read", "send_message"]
 	}`))
 	sandbox := f.sandbox(t, "test-worker")
@@ -57,7 +57,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		t.Errorf("launch granted %q, want %q", launched.LauncherGrants, want)
 	}
 	spec := sandbox.GetConfiguration()
-	if spec.GetTemplate() != "test-template" || !spec.GetRunning() || !spec.GetWakeOnSend() || spec.GetBinding().GetBootstrap() != "true" ||
+	if spec.GetTemplate() != "test-template" || !spec.GetRunning() || !spec.GetWakeOnSend() ||
 		spec.GetIdleSuspendAfter().AsDuration() != 10*time.Minute ||
 		sandbox.GetIdentityName() != "test-worker" || !slices.Equal(spec.GetInboxTags(), []string{"test-tag"}) {
 		t.Errorf("the Sandbox's spec is %+v", spec)
@@ -229,7 +229,7 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	first := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, "")))
 	identity := f.getIdentity(t, first.Sandbox.Name)
 	uid := identity.UID
-	changed := fmt.Sprintf(launch, `,"bootstrap":"different launch"`)
+	changed := fmt.Sprintf(launch, `,"wake_on_send":true`)
 	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, changed).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("changed launch failed %v, want sandbox_exists", kind)
 	}
@@ -269,7 +269,7 @@ func (e competingLaunchEnvironment) CreateEnvironment(ctx context.Context, reque
 		return nil, status.Error(codes.FailedPrecondition, "launch omitted its Identity UID")
 	}
 	competing := proto.CloneOf(request)
-	competing.Bootstrap = "competing launch"
+	competing.WakeOnSend = true
 	if _, err := e.EnvironmentServiceClient.CreateEnvironment(ctx, competing, options...); err != nil {
 		return nil, err
 	}
@@ -286,7 +286,7 @@ func TestRefusedLaunchPreservesItsIdentityAdoptedByACompetingLaunch(t *testing.T
 	if !found {
 		t.Fatal("losing launch deleted the winning launch's Identity")
 	}
-	if sandbox := f.sandbox(t, "test-worker"); sandbox.GetIdentityName() != identity.Name || sandbox.GetIdentityUid() != identity.UID || sandbox.GetConfiguration().GetBinding().GetBootstrap() != "competing launch" {
+	if sandbox := f.sandbox(t, "test-worker"); sandbox.GetIdentityName() != identity.Name || sandbox.GetIdentityUid() != identity.UID || !sandbox.GetConfiguration().GetWakeOnSend() {
 		t.Fatalf("winning launch = %v", sandbox)
 	}
 }
@@ -364,6 +364,18 @@ func TestThePresetsFillTheirActionsArguments(t *testing.T) {
 	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(launchArguments))).Sandbox
 	if launched.Name != "test-worker" || preset.CreateSession.Spec.Model == "" {
 		t.Fatal("missing launch or session defaults")
+	}
+}
+
+func TestLegacyPresetDropsRetiredScript(t *testing.T) {
+	presets, err := parsePresets(json.RawMessage(`{"p":{"title":"t","launch":{"template":"t","bootstrap":"exit 1"},
+		"create_session":{"spec":{"harness":"HARNESS_CODEX","model":"m","cwd":"/"},"setup_script":"echo setup"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch, err := json.Marshal(presets["p"].Launch)
+	if err != nil || string(launch) != `{"template":"t"}` || presets["p"].CreateSession.SetupScript != "echo setup" {
+		t.Fatalf("preset = %+v, launch = %s, err = %v", presets["p"], launch, err)
 	}
 }
 

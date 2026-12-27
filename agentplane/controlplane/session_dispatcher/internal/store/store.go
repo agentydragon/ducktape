@@ -42,7 +42,7 @@ var (
 	ErrNotFound           = errors.New("dispatch not found")
 	ErrNotCancellable     = errors.New("delivery already began")
 	ErrNotAuthorized      = errors.New("caller does not own the Session")
-	ErrSandboxDeleted     = errors.New("sandbox was deleted")
+	ErrEnvironmentDeleted = errors.New("sandbox was deleted")
 	ErrSessionUnconfirmed = errors.New("Session is not confirmed")
 	// ErrSessionClosed refuses new commands, mailbox appends and mailbox acknowledgements while the Session is closed.
 	ErrSessionClosed   = errors.New("Session admission is closed")
@@ -84,28 +84,28 @@ func sessionLock(ctx context.Context, q *sqlcdb.Queries, sessionID string) error
 	return q.AdvisoryXactLock(ctx, "session:"+sessionID)
 }
 
-// lockUnendedSandbox holds the Sandbox open until commit and refuses one the Dispatcher
-// has ended. EndSandbox takes the exclusive lock before recording a durable tombstone,
+// lockUnendedEnvironment holds the Sandbox open until commit and refuses one the Dispatcher
+// has ended. EndEnvironment takes the exclusive lock before recording a durable tombstone,
 // so stale inventory cannot resurrect work. Acquire this before Session, command and
 // ownership locks.
-func lockUnendedSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string) error {
-	if err := q.AdvisoryXactLockShared(ctx, "sandbox:"+sandboxUID); err != nil {
+func lockUnendedEnvironment(ctx context.Context, q *sqlcdb.Queries, environmentUID string) error {
+	if err := q.AdvisoryXactLockShared(ctx, "sandbox:"+environmentUID); err != nil {
 		return err
 	}
-	deleted, err := q.SandboxDeleted(ctx, sandboxUID)
+	deleted, err := q.SandboxDeleted(ctx, environmentUID)
 	if err != nil {
 		return err
 	}
 	if deleted {
-		return ErrSandboxDeleted
+		return ErrEnvironmentDeleted
 	}
 	return nil
 }
 
-// lockLiveSandbox admits new work. Beyond lockUnendedSandbox, it refuses a Sandbox whose
+// lockLiveEnvironment admits new work. Beyond lockUnendedEnvironment, it refuses a Sandbox whose
 // Environment record is gone or marked for deletion, so admission stops when teardown starts.
-func (s *Store) lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxUID string) error {
-	if err := lockUnendedSandbox(ctx, q, sandboxUID); err != nil {
+func (s *Store) lockLiveEnvironment(ctx context.Context, q *sqlcdb.Queries, environmentUID string) error {
+	if err := lockUnendedEnvironment(ctx, q, environmentUID); err != nil {
 		return err
 	}
 	if s.isolatedForTest {
@@ -113,8 +113,8 @@ func (s *Store) lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxU
 	}
 	// FOR SHARE also conflicts with non-key updates to the deletion timestamp.
 	// Hold the row through admission, never across a Runtime call.
-	if _, err := q.LockSandboxRecord(ctx, sandboxUID); errors.Is(err, sql.ErrNoRows) {
-		return ErrSandboxDeleted
+	if _, err := q.LockSandboxRecord(ctx, environmentUID); errors.Is(err, sql.ErrNoRows) {
+		return ErrEnvironmentDeleted
 	} else if err != nil {
 		return err
 	}
@@ -122,12 +122,12 @@ func (s *Store) lockLiveSandbox(ctx context.Context, q *sqlcdb.Queries, sandboxU
 	// READ COMMITTED snapshot after any wait: a join in the locking query
 	// could still see the old spec. Missing projections are storage errors,
 	// not proof of deletion (which would permanently cancel work).
-	deleted, err := q.EnvironmentDeleteRequested(ctx, sandboxUID)
+	deleted, err := q.EnvironmentDeleteRequested(ctx, environmentUID)
 	if err != nil {
 		return fmt.Errorf("read Environment deletion state: %w", err)
 	}
 	if deleted {
-		return ErrSandboxDeleted
+		return ErrEnvironmentDeleted
 	}
 	return nil
 }

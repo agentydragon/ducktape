@@ -104,3 +104,29 @@ test("refuse a new module at a path that an absolute import() requests", () => {
     if (status === 1) assert.match(verdict.reason, /`lazy\.mjs` is requested by import\(\)/);
   }
 });
+
+const app = hostFlags({ root_url: "/app/" });
+for (const [request, flags, status] of [
+  ["../app/new.mjs", app, 1],
+  ["/app/../app/new.mjs", app, 1],
+  ["/other/../app/new.mjs", app, 1],
+  ["../../../app/n%65w.mjs?x#y", app, 1],
+  ["../other/new.mjs", app, 0],
+  ["/app/../other/new.mjs", app, 0],
+  ["//app/new.mjs", app, 0],
+  ["../app/new.mjs", [], 0],
+  ["/app/../app/new.mjs", [], 0],
+]) {
+  test(`check new.mjs against import("${request}") ${flags.length ? "under /app/" : "without a root URL"}`, () => {
+    const { entry, operation, out } = stage(
+      `function load() { return import("${request}"); } const a = 1; export { load, a };`,
+      [1],
+      { target: "new.mjs", imports: { "entry.mjs": ["new.mjs"] } }
+    );
+    const verdict = certifyEquivalence([...flags, entry, operation, out], status);
+    if (status === 1) {
+      assert.match(verdict.reason, /`new\.mjs` is requested by import\(\)/);
+      assert.equal(existsSync(out), false);
+    }
+  });
+}

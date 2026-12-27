@@ -190,26 +190,6 @@ runtime_integration_test(
 )
 
 runtime_integration_test(
-    name = "test_initialize",
-    # Cold RBE runs load the real History test's Postgres image before the 8-case suite.
-    size = "medium",
-    srcs = ["test_initialize.py"],
-    data = ["//agentplane/env/native:pinned_clis"],  # keep
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "//agentplane/env/e2e/testing:config",
-        "//agentplane/env/e2e/testing:driver",
-        "//agentplane/env/e2e/testing:gateway",
-        "//agentplane/harness_host:harness_host_pb2",
-        "//agentplane/history_service/testing:go_service",
-        "//agentplane/proto:session_pb2",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pytest_bazel",
-    ],
-)
-
-runtime_integration_test(
     name = "test_instructions",
     # Two launches per agent harness; 16s on an idle worker.
     size = "medium",

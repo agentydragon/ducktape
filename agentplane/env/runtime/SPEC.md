@@ -1,6 +1,6 @@
 # Environment Runtime
 
-Environment Runtime owns one Sandbox environment lifetime: identity, bootstrap, environment lock,
+Environment Runtime owns one Sandbox environment lifetime: identity, environment lock,
 incarnation seal, proxy-facing control, Session management, retained records, journals, native
 harness controllers, History delivery and Execution. Components have direct dependencies and
 independent COSI observations inside Runtime's single engine. The `EnvironmentRuntime` API carries
@@ -8,33 +8,20 @@ Sandbox lifecycle and process diagnostics; `HarnessHost` carries Session creatio
 
 ## Durable state and recovery
 
-Runtime keeps its retained state on two volumes. The Runtime volume (`RuntimeDir`) belongs to one
-Environment and is deleted with it. The state volume (`StateDir`) holds Session journals, harness
-homes and the records a successor Environment needs to continue those Sessions; it can outlive the
-Environment and move to another one.
+The state volume (`StateDir`) holds Session journals, harness homes and the records a
+successor Environment needs to continue those Sessions. It can outlive the Environment
+and move to another one. The separate Runtime volume (`RuntimeDir`) belongs to one
+Environment and is deleted with it. Firecracker keeps its checkpoints there.
 
-Runtime opens one selective COSI store on each volume, each with an exclusive lock, before
-preparing native supervision, and holds both until native cleanup, delivery/worker joins and
-journal closure complete. Prior process exit or lock acquisition alone does not prove that an
-abnormal container's native descendants were fenced. The stores persist these protobuf resources,
-including their metadata, versions and finalizers:
+Before preparing native supervision, Runtime exclusively locks `StateDir/session-resources.db`
+or, when the launch sets `scope_runtime_state`, `StateDir/environments/<sandbox-uid>/session-resources.db`.
+Runtime holds the lock through native cleanup, worker joins and journal closure. Prior process exit
+or lock acquisition alone does not prove that an abnormal container's native descendants were fenced.
+The COSI store accepts only these protobuf resources, including their metadata, versions and finalizers.
 
-- `RuntimeDir/runtime-resources.db`:
-  - `BootstrapSelections`: the exact selected bootstrap bytes, committed before launching them.
-  - `BootstrapEvents`: dense ordered stdout/stderr chunks and the terminal result or interruption.
-- `StateDir/session-resources.db`, or `StateDir/environments/<sandbox-uid>/session-resources.db`
-  when the launch sets `scope_runtime_state`:
-  - `SessionRecords`: durable reservations, setup source and native Session identity.
-  - `IngressAcks`: the last durably acknowledged journal cursor and seal bit.
-  - `EnvironmentSeals`: the sealed incarnation UID, which a successor checks before taking over.
-
-Each store accepts only its own resource types; a record of another type in either file fails startup.
-
-Each bootstrap request selects 1–65536 bytes; later requests must match byte for byte. Output is
-retained without truncation, in script-runner chunks up to 64 KiB, with no existing-output-prefix
-rewrite. Replay orders by embedded sequence and rejects gaps or output after a terminal result.
-A selection without a terminal event becomes interrupted on restart, even if launch had not begun;
-Runtime never retries that uncertain attempt. Resource count and restart memory scale with output.
+- `SessionRecords` hold durable reservations, setup source and native Session identity.
+- `IngressAcks` hold the last durably acknowledged journal cursor and seal bit.
+- `EnvironmentSeals` hold the sealed incarnation UID, which a successor checks before taking over.
 
 Session journals remain SQLite databases under `StateDir/sessions/<id>/`; native continuations
 retain their existing paths, and Codex shares `StateDir/codex/`. Journal transactions commit before
@@ -126,8 +113,7 @@ reservation, without promising process readiness. Model lookup occurs outside th
 reservation rechecks its authorization and accepted revision before its retained write.
 Claude model lookup uses the local gRPC `model_config_target` without a bearer; the egress
 sidecar authenticates the upstream connection with the Sandbox's SVID.
-Accepted setup may finish after new admission closes. Canceling a setup's bootstrap waiter does
-not cancel the bootstrap operation. Public Execution mutations are counted and admitted against the
+Accepted setup may finish after new admission closes. Public Execution mutations are counted and admitted against the
 live Runtime-owned executor lifetime; backend loss closes admission without waiting for a COSI event.
 
 ## Startup, Quiesce and Close
@@ -181,8 +167,7 @@ Concurrent Close callers share one accepted worker. Caller cancellation ends onl
 Session recovery or History failure closes admission and starts cleanup without manufacturing a
 seal. During shutdown, a control-command lookup against a failed journal does not block native halt
 and process cleanup. The journal remains failed for durable writes and sealing. Failed native
-cleanup, engine failure or failed sealed delivery retains ownership. A terminal bootstrap error is
-a settled durable outcome and does not by itself mean cleanup failed.
+cleanup, engine failure or failed sealed delivery retains ownership.
 
 The [lifecycle contract](docs/lifecycle.md) and [COSI map](docs/cosi.md) describe the barriers and
 resource writers. The [public control contract](docs/control.md) describes caller-visible behavior.
@@ -202,8 +187,8 @@ Runtime declares volatile COSI systemd scopes only after opening its lifecycle s
 controller prepares the invocation marker, applies the aggregate budget and inventories/fences stale
 units before publishing readiness. Each process waits for its own scope's ready status. Readiness is
 latched for that owner lifetime: controller restarts and Execution retries cannot fence its live units.
-The Runtime unit holds state/workspace mounts until native cleanup and accepted bootstrap
-settle; its stop timeout is unlimited, while the lifecycle fence deadline is 150 seconds.
+The Runtime unit holds state/workspace mounts until native cleanup finishes.
+Its stop timeout is unlimited, while the lifecycle fence deadline is 150 seconds.
 
 Systemd supervision retains exact invocation IDs and cgroup paths until native fencing is proven.
 A stopped loaded unit with cleared `ControlGroup`, no main/control PID and no pending job supplies

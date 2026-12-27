@@ -333,6 +333,8 @@ async def _probe(
     else:
         source += f"findmnt -n -o FSTYPE,SOURCE,TARGET -T {WORKSPACE_DIR}\n"
         home_marker = "/state/home/storage-systest-home"
+        if initialize:
+            source += f"echo {shlex.quote(marker)} > {home_marker}\nsync\n"
         source += 'test "$HOME" = /state/home\ntest "$(stat -c \'%u:%g\' "$HOME")" = 107:107\n'
         source += 'test "$(stat -c \'%a\' "$HOME")" = 700\n'
         source += f'test "$(cat {home_marker})" = {shlex.quote(marker)}\nsha256sum {home_marker}\n'
@@ -388,10 +390,6 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
     template = name
     spec = copy.deepcopy(base["spec"])
     marker = f"storage-test-{uuid4().hex}"
-    bootstrap = f"set -eu\nprintf '%s\\n' {marker} > /state/storage-systest-state\nprintf '%s\\n' {marker} > {WORKSPACE_DIR}/storage-systest-workspace\n"
-    if vm:
-        bootstrap += f"printf '%s\\n' {marker} > /state/home/storage-systest-home\n"
-    bootstrap += "sync\n"
     policies = list(LAUNCH_DEFAULT_POLICY_SETS)
     evidence: dict = {
         "case": case,
@@ -426,7 +424,7 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
         with stage("create_sandbox"):
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
-                    name=name, template=template, acting_identity_uid=identity["uid"], bootstrap=bootstrap
+                    name=name, template=template, acting_identity_uid=identity["uid"]
                 )
             )
         uid = target.uid
@@ -467,8 +465,6 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
                 evidence["sandbox_controller_logs_error"] = str(diagnostic_error)
             save()
             raise
-        with stage("bootstrapped"):
-            await _condition(environment, target, "Bootstrapped", check_boot=check_boot)
         old_incarnation = await _incarnation(environment, target)
         before = await _volumes(cluster, environment, target)
         if vm:
@@ -501,7 +497,9 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
             original_workload_uid=workload_uid,
         )
         with stage("first_probe"):
-            evidence["first_probe"] = await _probe(platform, name, sandbox_uid, identity_ref(identity), marker, vm=vm)
+            evidence["first_probe"] = await _probe(
+                platform, name, sandbox_uid, identity_ref(identity), marker, vm=vm, initialize=True
+            )
         if vm:
             assert "\next4 " in evidence["first_probe"]["stdout"]
         save()
@@ -519,8 +517,6 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
             await environment.resume_environment(target)
         with stage("resumed_ready"):
             await _condition(environment, target, "Ready", check_boot=check_boot)
-        with stage("resumed_bootstrapped"):
-            await _condition(environment, target, "Bootstrapped", check_boot=check_boot)
         new_incarnation = await _incarnation(environment, target)
         assert new_incarnation["uid"] != old_incarnation["uid"]
         with stage("retained_volumes_after_resume"):
@@ -547,7 +543,6 @@ async def fresh_workspace_storage_survives_replacement(storage: StorageStack, ex
             assert await _volumes(cluster, environment, target) == before
             await environment.resume_environment(target)
             await _condition(environment, target, "Ready", check_boot=check_boot)
-            await _condition(environment, target, "Bootstrapped", check_boot=check_boot)
             replacement = await cluster.get_object("virtualmachine", name)
             assert replacement["metadata"]["uid"] != workload_uid
             replacement_incarnation = await _incarnation(environment, target)
@@ -589,8 +584,8 @@ async def _check_managed_launch(
         "sh",
         "-ec",
         """
-        test -s /runtime/runtime-resources.db
-        test -w /runtime/runtime-resources.db
+        test -w /runtime
+        test ! -e /runtime/runtime-resources.db
         cd /run/agentplane/sandbox
         test ! -e launch.json.harness-store-uid
         base64 launch.pb
@@ -676,14 +671,11 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
 
         first_uid = ""
         for suffix in ("original", "replacement"):
-            # Distinct bootstrap scripts exercise per-Environment selection on the same store.
-            bootstrap = f"echo {suffix}\n"
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
                     name=f"{name}-{suffix}",
                     template=name,
                     acting_identity_uid=identity["uid"],
-                    bootstrap=bootstrap,
                     harness_store_uid=state.request.uid,
                     workspace_volume_uid=workspace.request.uid,
                 )
@@ -692,7 +684,6 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                 assert target.uid != first_uid
                 first_uid = target.uid
                 await _condition(environment, target, "Ready", check_boot=None)
-                await _condition(environment, target, "Bootstrapped", check_boot=None)
                 await check_reservation(target.uid)
                 runtime_uid = await _check_managed_launch(cluster, target, state)
                 if suffix == "original":
@@ -701,7 +692,6 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                     await cluster.kubectl("wait", f"pod/{target.name}", "--for=delete", "--timeout=120s")
                     await environment.resume_environment(target)
                     await _condition(environment, target, "Ready", check_boot=None)
-                    await _condition(environment, target, "Bootstrapped", check_boot=None)
                     assert (await _incarnation(environment, target))["uid"] != old_pod["uid"]
                     await check_reservation(target.uid)
                     assert await _check_managed_launch(cluster, target, state) == runtime_uid

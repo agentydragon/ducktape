@@ -33,7 +33,7 @@ func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimep
 		f.GetIncarnationUid() != req.IncarnationUid || f.GetAcceptedBootId() != req.AcceptedBootId {
 		return nil, status.Error(codes.InvalidArgument, "Quiesce fence does not match route")
 	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_QUIESCE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*sessionpb.QuiesceResponse, error) {
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*sessionpb.QuiesceResponse, error) {
 		return c.Quiesce(ctx, req.Request)
 	})
 }

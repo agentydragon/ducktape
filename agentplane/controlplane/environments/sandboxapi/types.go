@@ -42,8 +42,6 @@ type SandboxSpec struct {
 	// InboxTags are the groups the Sandbox's Session inboxes take messages as: a `session_inbox_access` rule
 	// targeting one of them covers the Sandbox while it holds the tag.
 	InboxTags []string `json:"inboxTags,omitempty"`
-	// Bootstrap is the shell source the Sandbox's runner runs once, before its first Session.
-	Bootstrap string `json:"bootstrap,omitempty"`
 }
 
 // IdentityRef identifies the Sandbox's exact acting Identity. The record store persists the UID
@@ -108,7 +106,6 @@ const (
 	AutosuspendBlockerPendingCommand AutosuspendBlockerReason = "PendingCommand"
 	AutosuspendBlockerSetup          AutosuspendBlockerReason = "Setup"
 	AutosuspendBlockerActivation     AutosuspendBlockerReason = "Activation"
-	AutosuspendBlockerBootstrap      AutosuspendBlockerReason = "Bootstrap"
 	AutosuspendBlockerAdmission      AutosuspendBlockerReason = "Admission"
 	AutosuspendBlockerExecutorRelay  AutosuspendBlockerReason = "ExecutorRelay"
 )
@@ -128,7 +125,9 @@ func ValidateAutosuspendBlockers(blockers []AutosuspendBlocker) error {
 			if blocker.SessionID == nil || *blocker.SessionID == "" {
 				return fmt.Errorf("autosuspend blocker %q requires a session ID", blocker.Reason)
 			}
-		case AutosuspendBlockerBootstrap, AutosuspendBlockerAdmission, AutosuspendBlockerExecutorRelay:
+		// CLEANUP(added 2026-12-26): Remove "Bootstrap" when no pre-removal Runtime
+		// is still reporting its in-flight work over WatchState.
+		case "Bootstrap", AutosuspendBlockerAdmission, AutosuspendBlockerExecutorRelay:
 			if blocker.SessionID != nil {
 				return fmt.Errorf("autosuspend blocker %q cannot have a session ID", blocker.Reason)
 			}

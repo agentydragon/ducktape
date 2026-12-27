@@ -15,7 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
-const sandboxUID = "00000000-0000-4000-8000-000000000001"
+const environmentUID = "00000000-0000-4000-8000-000000000001"
 
 func testStore(t *testing.T, cap int) *Store {
 	t.Helper()
@@ -60,10 +60,10 @@ func input(id, value string) *commandpb.Command {
 }
 
 // enqueueWithSession seeds an already materialized Session for tests of command delivery.
-func enqueueWithSession(t *testing.T, store *Store, ctx context.Context, sessionID, sandboxName, sandboxUID string, command *commandpb.Command) (*Dispatch, error) {
+func enqueueWithSession(t *testing.T, store *Store, ctx context.Context, sessionID, environmentName, environmentUID string, command *commandpb.Command) (*Dispatch, error) {
 	t.Helper()
 	if _, err := store.GetSession(ctx, sessionID); errors.Is(err, ErrNotFound) {
-		if _, err := createSession(store, ctx, sessionID, sandboxName, sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(store, ctx, sessionID, environmentName, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			return nil, err
 		}
 		if _, err := store.DB.ExecContext(ctx, "UPDATE session SET state_value=$2 WHERE session_id=$1", sessionID, SessionAcceptedState); err != nil {
@@ -72,7 +72,7 @@ func enqueueWithSession(t *testing.T, store *Store, ctx context.Context, session
 	} else if err != nil {
 		return nil, err
 	}
-	return store.Enqueue(ctx, sessionID, sandboxName, sandboxUID, command, testStoreCaller())
+	return store.Enqueue(ctx, sessionID, environmentName, environmentUID, command, testStoreCaller())
 }
 
 // identityWakeKey is the budget key the lifecycle manager derives for an Identity caller of
@@ -88,7 +88,7 @@ func reserveWakeAttemptAsPreviousWriter(
 	ctx context.Context,
 	store *Store,
 	caller wake.WakeBudgetKey,
-	sandboxUID string,
+	environmentUID string,
 	generation int64,
 ) (time.Duration, error) {
 	var retryAfter time.Duration
@@ -109,7 +109,7 @@ func reserveWakeAttemptAsPreviousWriter(
 		var exists bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM wake_attempt
 			WHERE caller_namespace=$1 AND caller_name=$2 AND sandbox_uid=$3 AND wake_generation=$4)`,
-			caller.Namespace, caller.Name, sandboxUID, generation).Scan(&exists); err != nil {
+			caller.Namespace, caller.Name, environmentUID, generation).Scan(&exists); err != nil {
 			return err
 		}
 		if exists {
@@ -134,22 +134,22 @@ func reserveWakeAttemptAsPreviousWriter(
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO wake_attempt
 			(caller_namespace,caller_name,sandbox_uid,wake_generation,attempted_at)
-			VALUES ($1,$2,$3,$4,$5)`, caller.Namespace, caller.Name, sandboxUID, generation, now)
+			VALUES ($1,$2,$3,$4,$5)`, caller.Namespace, caller.Name, environmentUID, generation, now)
 		return err
 	})
 	return retryAfter, err
 }
 
-func assertWakeAttemptCount(t *testing.T, store *Store, caller wake.WakeBudgetKey, sandboxUID string, want int) {
+func assertWakeAttemptCount(t *testing.T, store *Store, caller wake.WakeBudgetKey, environmentUID string, want int) {
 	t.Helper()
 	var count int
 	if err := store.DB.QueryRow(`SELECT count(*) FROM wake_attempt
 		WHERE caller_namespace=$1 AND caller_name=$2 AND sandbox_uid=$3`,
-		caller.Namespace, caller.Name, sandboxUID).Scan(&count); err != nil {
+		caller.Namespace, caller.Name, environmentUID).Scan(&count); err != nil {
 		t.Fatal("count wake attempts:", err)
 	}
 	if count != want {
-		t.Fatalf("wake attempt count for %s/%s sandbox %s = %d, want %d", caller.Namespace, caller.Name, sandboxUID, count, want)
+		t.Fatalf("wake attempt count for %s/%s sandbox %s = %d, want %d", caller.Namespace, caller.Name, environmentUID, count, want)
 	}
 }
 

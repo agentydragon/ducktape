@@ -31,7 +31,7 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dis
 	if err != nil {
 		return nil, apiError(err)
 	}
-	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.SandboxUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity) || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
+	if row.Spec.GetPlacement().GetEnvironmentHosted() == nil || row.EnvironmentDeletedAt != nil || row.EnvironmentUID != req.EnvironmentUid || row.PlacementGeneration != req.PlacementGeneration || !store.SameIdentity(row.ExecutionIdentity, req.ExecutionIdentity) || row.Continuation.GetHarnessStoreUid() != req.HarnessStoreUid {
 		return nil, status.Error(codes.PermissionDenied, "native journal placement changed")
 	}
 	return &emptypb.Empty{}, nil
@@ -41,7 +41,7 @@ type NativeHistory = ingress.NativeJournalPlacementClient
 
 func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, req *dispatcherpb.AttachSessionRequest) (harnessHostTarget, error) {
 	var zero harnessHostTarget
-	current, err := s.sandbox(ctx, req.Destination.Name)
+	current, err := s.environment(ctx, req.Destination.Name)
 	if err != nil {
 		return zero, err
 	}
@@ -96,16 +96,16 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 		return nil, conflict
 	}
 	if h == nil || !h.Completed {
-		if row.PlacementGeneration != g || row.ClosedAt != nil || !row.RetainDetachedInput || row.SandboxUID == d.Uid || row.Continuation.GetNativeSessionId() == "" || row.Continuation.GetHarnessStoreUid() == "" {
+		if row.PlacementGeneration != g || row.ClosedAt != nil || !row.RetainDetachedInput || row.EnvironmentUID == d.Uid || row.Continuation.GetNativeSessionId() == "" || row.Continuation.GetHarnessStoreUid() == "" {
 			return nil, conflict
 		}
 		target, err := s.attachTarget(ctx, caller, row, req)
 		if err != nil {
 			return nil, err
 		}
-		inspect := &harnesshostpb.InspectHandoffRequest{SessionId: id, ExecutionIdentity: row.ExecutionIdentity, Destination: d, Previous: &harnesshostpb.DeliveryGuard{Continuation: row.Continuation, PlacementGeneration: g, EnvironmentUid: row.SandboxUID}}
+		inspect := &harnesshostpb.InspectHandoffRequest{SessionId: id, ExecutionIdentity: row.ExecutionIdentity, Destination: d, Previous: &harnesshostpb.DeliveryGuard{Continuation: row.Continuation, PlacementGeneration: g, EnvironmentUid: row.EnvironmentUID}}
 		if h == nil {
-			h = &store.Handoff{SessionID: id, Generation: g, PreviousUID: row.SandboxUID, Destination: d}
+			h = &store.Handoff{SessionID: id, Generation: g, PreviousUID: row.EnvironmentUID, Destination: d}
 			err = target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
 				result, err := client.InspectHandoff(ctx, inspect)
 				h.Seal = result.GetSeal()
@@ -158,7 +158,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 	if err != nil {
 		return nil, apiError(err)
 	}
-	if row.PlacementGeneration != g+1 || row.SandboxUID != d.Uid {
+	if row.PlacementGeneration != g+1 || row.EnvironmentUID != d.Uid {
 		return nil, conflict
 	}
 	session, err := DescribeSession(row)

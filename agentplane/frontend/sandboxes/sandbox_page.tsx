@@ -273,7 +273,7 @@ export function SandboxPage({
         "Only published messages reach the operator in this messenger. Ordinary output and tool activity are visible in Inspect Session.",
       ].join("\n");
     }
-    // Only the independent IDs survive reload. In particular, never persist instructions or bootstrap.
+    // Only the independent IDs survive reload. In particular, never persist instructions or setup.
     rememberCreateAttempt({ threadId });
     beginSessionCreate(threadId, name);
     setLaunching(false);
@@ -301,7 +301,7 @@ export function SandboxPage({
         await openThread(threadId, threadId);
       }
     } catch (reason: unknown) {
-      // Outcome may be ambiguous. Do not replay Create or bootstrap, even in this tab.
+      // Outcome may be ambiguous. Do not replay Create or setup, even in this tab.
       if (!createAccepted) {
         const rejectedStatus = sessionCreateRejected(reason);
         finishSessionCreate(threadId, rejectedStatus ? "rejected" : "unknown");

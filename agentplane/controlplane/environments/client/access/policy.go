@@ -67,7 +67,7 @@ func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 		if seen[bindSession] && selector.Sandbox != nil && selector.BoundIdentity == nil {
 			return Rule{}, fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
 		}
-		if selector.Sandbox != nil && !resolution.SandboxTargetPinned(selector.Sandbox) {
+		if selector.Sandbox != nil && !resolution.EnvironmentTargetPinned(selector.Sandbox) {
 			return Rule{}, fmt.Errorf("environments[%d].sandbox requires a UID", i)
 		}
 		if selector.BoundIdentity != nil {
@@ -135,7 +135,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 func matches(selector *resourcepb.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
 	if selector.Sandbox != nil {
 		target := selector.Sandbox
-		if !resolution.SandboxTargetMatches(target, environment.Name, string(environment.UID)) {
+		if !resolution.EnvironmentTargetMatches(target, environment.Name, string(environment.UID)) {
 			return false
 		}
 	}

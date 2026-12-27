@@ -21,6 +21,9 @@ steps each program takes is not part of it, and neither is what a program did be
 cells. This is [`Certified`](../checker/Compare/Certify.lean). [SPEC](SPEC.md#acceptance) says what else must
 hold before files are published.
 
+The [graph check](../checker/Graph/Module.lean) refuses to create a file that a literal `import()` may load. With
+`root_url`, it resolves the request against the importer's served URL before checking whether it falls under that root.
+
 ## The comparison
 
 1. **Line up.** [`certify`](../checker/Compare/Certify.lean) checks that both programs link to the same
@@ -74,6 +77,11 @@ leads a program to one of them, and it promises that content too. An unknown sta
 forgets them there. If a promise was given, the verdict [warns](README.md#host-promises) which statement that is.
 
 ## Refusals
+
+Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
+writes a catch parameter. In `catch (x) { var x = 5; }`, the declaration belongs to the module but
+`ResolveBinding` finds the catch parameter for the write. Renaming only the declaration redirects that write.
+This also applies to destructuring and `for-in`/`for-of` heads. A bare `var x;` performs no write.
 
 A refusal means that the checker cannot prove the orders equal. They may still be equal.
 [`Refusal`](../checker/Compare/Refusal.lean) says how the programs could differ:

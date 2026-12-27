@@ -12,7 +12,7 @@ import { MarkGlyph } from "../ui/mark_glyph";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { BINDING_STATE_MARKS } from "../ui/status_mark";
 import { TimeAgo } from "../ui/time_ago";
-import { IDENTITY_UID_LABEL, matchesPolicySetReference } from "./metadata";
+import { IDENTITY_UID_LABEL, policySetsByUid } from "./metadata";
 import { PolicySetBadge } from "./set_badge";
 import { bindingState, matchesPolicySetVersion } from "./state";
 
@@ -122,7 +122,7 @@ export function BindingsTable({
   useEffect(() => {
     if (selected && hasSelection) selectedRow.current?.focus();
   }, [selected, hasSelection]);
-  const sets = new Map(policySets.map((set) => [set.identity?.name ?? "", set]));
+  const setsByUid = policySetsByUid(policySets);
   const columns = onRevoke === null ? 5 : 6;
   return (
     <Table>
@@ -143,7 +143,7 @@ export function BindingsTable({
           const sandboxName = binding.ownerReferences.find((owner) => owner.kind === "Sandbox")?.name;
           const sourceLabel =
             source === "sandboxGrant" && sandboxName ? `Sandbox-owned: ${sandboxName}` : PROVENANCE[source];
-          const state = bindingState(binding, sets);
+          const state = bindingState(binding, setsByUid);
           const diagnostics = binding.egressDiagnostics;
           const expires = binding.spec?.expiresAt;
           const expiresAt = expires ? timestampDate(expires) : null;
@@ -156,17 +156,9 @@ export function BindingsTable({
                 </Text>
               )}
               {references.map((reference, index) => {
-                const currentSet = sets.get(reference.name);
-                const currentReference = matchesPolicySetReference(reference, currentSet);
-                const set = currentReference ? currentSet : undefined;
-                const missingSet = !currentSet;
-                const staleReference = !!currentSet && !currentReference;
-                const invalidSet = diagnostics?.invalidSets.find(
-                  (entry) => entry.identity?.name === reference.name && matchesPolicySetVersion(entry, set)
-                );
-                const resolvedSet = diagnostics?.resolvedSets.find(
-                  (entry) => entry.identity?.name === reference.name && matchesPolicySetVersion(entry, set)
-                );
+                const set = setsByUid.get(reference.uid);
+                const invalidSet = diagnostics?.invalidSets.find((entry) => matchesPolicySetVersion(entry, set));
+                const resolvedSet = diagnostics?.resolvedSets.find((entry) => matchesPolicySetVersion(entry, set));
                 const egressLabel = (index: number) =>
                   invalidSet
                     ? "does not grant egress"
@@ -175,30 +167,26 @@ export function BindingsTable({
                         ? "resolves for egress"
                         : "does not grant egress"
                       : "resolution unavailable for this version";
-                const status = missingSet
+                const status = !set
                   ? "missing"
-                  : staleReference
-                    ? "stale"
-                    : invalidSet
-                      ? "invalid for egress"
-                      : !resolvedSet
-                        ? "resolution unavailable"
-                        : undefined;
+                  : invalidSet
+                    ? "invalid for egress"
+                    : !resolvedSet
+                      ? "resolution unavailable"
+                      : undefined;
                 return (
                   <PolicySetBadge
-                    key={`${reference.name}-${reference.uid}-${index}`}
-                    name={reference.name}
+                    key={`${reference.uid}-${index}`}
+                    name={set?.identity?.name ?? reference.uid}
                     policySet={set}
                     status={status}
                     egressLabel={egressLabel}
                     diagnostic={
-                      staleReference
-                        ? `Binding references UID ${reference.uid || "(missing)"}; the current PolicySet has UID ${currentSet?.identity?.uid || "(missing)"}. Explicitly rebind the current UID to restore this grant.`
-                        : invalidSet
-                          ? `No egress rules resolve. ${invalidSet.reason}`
-                          : set && !resolvedSet
-                            ? "Egress resolution unavailable for this version."
-                            : undefined
+                      invalidSet
+                        ? `No egress rules resolve. ${invalidSet.reason}`
+                        : set && !resolvedSet
+                          ? "Egress resolution unavailable for this version."
+                          : undefined
                     }
                   />
                 );
@@ -239,7 +227,7 @@ export function BindingsTable({
               <Table.Td>
                 <Tooltip
                   label={
-                    subject?.identity ? `identity ${subject.identity.name}` : `${subject?.namespace}/${subject?.name}`
+                    subject?.identity ? `identity ${subject.identity.uid}` : `${subject?.namespace}/${subject?.name}`
                   }
                   withArrow
                 >

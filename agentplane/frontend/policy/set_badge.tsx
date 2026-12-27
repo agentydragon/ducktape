@@ -136,7 +136,7 @@ export function PolicySetBadge({
 }: {
   name: string;
   policySet: PolicySet | undefined;
-  status?: "missing" | "stale" | "invalid for egress" | "resolution unavailable";
+  status?: "missing" | "invalid for egress" | "resolution unavailable";
   egressLabel: (index: number) => string;
   diagnostic?: string;
   expiry?: number | null;
@@ -147,10 +147,8 @@ export function PolicySetBadge({
   const [mounted, setMounted] = useState(false);
   const unavailable =
     status === "missing"
-      ? "Policy set is missing."
-      : status === "stale"
-        ? "The binding's PolicySet UID is missing or no longer matches this name."
-        : "Rule details unavailable.";
+      ? "No current PolicySet has this UID, so it grants nothing. A set recreated under the same name needs a new binding."
+      : "Rule details unavailable.";
   const close = () => setOpened(false);
   return (
     <>
@@ -184,7 +182,7 @@ export function PolicySetBadge({
           component="button"
           type="button"
           variant="light"
-          color={status === "missing" || status === "stale" || status === "invalid for egress" ? "red" : undefined}
+          color={status === "missing" || status === "invalid for egress" ? "red" : undefined}
           aria-haspopup="dialog"
           style={{ cursor: "pointer", height: "auto", minHeight: "1.25rem" }}
           styles={{

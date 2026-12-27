@@ -407,6 +407,7 @@ One refused rename refuses the whole run. A rename is refused if
 - the binding is an import or parameter, not a top-level declaration of the module;
 - an inline `export` publishes it, or a shorthand property uses it, because the public name or the key would change;
 - opaque code may name a function or class after it;
+- a `var` declaration would [redirect a write](ALGORITHM.md#refusals) from a catch parameter to the module binding;
 - `to` is reserved, or already names a top-level binding, import, global or alias of the original module, wherever its
   parts are now;
 - `to` names a nested binding in a unit that declares or uses the renamed binding; or

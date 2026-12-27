@@ -10,7 +10,9 @@ INSERT INTO environment_spec (
     $4, $5, $6,
     $7, $8, $9,
     $10, $11, $12,
-    $13, $14
+    -- CLEANUP(added 2026-12-26): Drop bootstrap_utf8 in a new migration after
+    -- the last old reader retires. Historical backfills also require a non-null value.
+    $13, ''::bytea
 );
 
 -- name: ProjectCreateReceipt :exec

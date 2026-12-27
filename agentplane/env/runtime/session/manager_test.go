@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
 	lifecycle "github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/scripts"
@@ -156,22 +155,7 @@ func withTestSessionFacilities(t *testing.T, config Config) Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bootstrapHost, err := bootstrap.NewHost(bootstrap.Config{}, bootstrap.Dependencies{
-		Context: config.Context, State: config.State, Workers: &workers,
-		Admission: func(ctx context.Context, _ lifecycle.EnvironmentDesired, work func(context.Context) error) error {
-			return work(ctx)
-		},
-		OnError: func(err error) {
-			if err != nil {
-				t.Error(err)
-			}
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	config.Admission = testSessionAdmission(config.State)
-	config.WaitBootstrap = bootstrapHost.Wait
 	config.LaunchProcess = launch
 	config.EnsureWorkspace = func(_ context.Context, cwd string) (string, error) {
 		return workspace.Resolve(cwd, config.WorkspaceRoot)

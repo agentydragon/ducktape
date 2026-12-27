@@ -60,7 +60,7 @@ it("shows missing referenced sets", async () => {
     subjectIdentityUid: "caller-uid",
     spec: {
       subject: { identity: { name: "caller", uid: "caller-uid" } },
-      policySetRefs: [{ name: "removed", uid: "removed-uid" }],
+      policySetRefs: [{ uid: "removed-uid" }],
     },
   });
   watch.mockReturnValue({
@@ -70,7 +70,7 @@ it("shows missing referenced sets", async () => {
   });
   await render();
   expect(container.textContent).toContain("grant");
-  expect(container.textContent).toContain("removed · missing");
+  expect(container.textContent).toContain("removed-uid · missing");
   expect(container.querySelector('[aria-label="Binding has issues"]')).not.toBeNull();
 });
 it("waits for the grants, named for their watch, while the watch fails", async () => {
@@ -93,7 +93,7 @@ it("closes policy set details before Settings when Escape is pressed", async () 
     subjectIdentityUid: "caller-uid",
     spec: {
       subject: { identity: { name: "caller", uid: "caller-uid" } },
-      policySetRefs: [{ name: "shared", uid: "set-1" }],
+      policySetRefs: [{ uid: "set-1" }],
     },
     egressDiagnostics: {
       resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],

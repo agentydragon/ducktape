@@ -6,6 +6,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	runtimecontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/control"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
+	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -42,24 +43,30 @@ func (r *Runtime) PrepareSuspend(ctx context.Context, request *environmentruntim
 		if err != nil {
 			return err
 		}
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		if prepared, err := r.checkPrepareSuspendLocked(incarnation, request.Generation, idleSinceMicros); prepared || err != nil {
-			return err
-		}
-		if facts.IdleSince == nil || facts.IdleSince.AsTime().UnixMicro() != idleSinceMicros || len(facts.AutosuspendBlockers) != 0 ||
-			r.activeAdmissions != 0 || len(r.execCalls) != 0 || r.executionOwner.recovering() ||
-			r.idleSince == nil || r.idleSince.AsTime().UnixMicro() != idleSinceMicros {
-			return status.Error(codes.Aborted, "the Sandbox is busy or its idle_since differs")
-		}
-		r.suspension = suspensionAdmission{generation: request.Generation, idleSinceMicros: &idleSinceMicros}
-		r.changedLocked()
-		return nil
+		return r.commitSuspend(incarnation, request.Generation, idleSinceMicros, facts)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return &environmentruntimepb.PrepareSuspendResponse{}, nil
+}
+
+// Recheck the generation under the same lock that commits the observation.
+// Another PrepareSuspend may have won while we collected facts.
+func (r *Runtime) commitSuspend(incarnation string, generation, idleSinceMicros int64, facts *environmentruntimestatepb.EnvironmentRuntimeFacts) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if prepared, err := r.checkPrepareSuspendLocked(incarnation, generation, idleSinceMicros); prepared || err != nil {
+		return err
+	}
+	if facts.IdleSince == nil || facts.IdleSince.AsTime().UnixMicro() != idleSinceMicros || len(facts.AutosuspendBlockers) != 0 ||
+		r.activeAdmissions != 0 || len(r.execCalls) != 0 || r.executionOwner.recovering() ||
+		r.idleSince == nil || r.idleSince.AsTime().UnixMicro() != idleSinceMicros {
+		return status.Error(codes.Aborted, "the Sandbox is busy or its idle_since differs")
+	}
+	r.suspension = suspensionAdmission{generation: generation, idleSinceMicros: &idleSinceMicros}
+	r.changedLocked()
+	return nil
 }
 
 // A matching prepared attempt is already complete. Only a fresh generation

@@ -943,12 +943,12 @@ Record the exact guest image digest, node, storage class, and naturally observed
 Capture a warm follow-up on the same node/image if available; do not evict caches or discard state to
 manufacture a cold start. Correlate retained Kubernetes object timestamps/events and launcher, guest,
 Runner, and Session evidence across Sandbox request, PVC binding, VM/VMI scheduling and start, guest
-boot, Runner Ready/bootstrap, and first safe useful Session action. If an essential phase is missing,
+boot, Runner readiness, and first safe useful Session action. If an essential phase is missing,
 add only its smallest timestamp at the owning boundary. Keep test-fixture spans separate.
 
 **Exit:** retain a phase timeline that identifies the critical path and states whether a product
 bottleneck is demonstrated. If it is, propose one bounded change at the owning boundary, naming the
-mechanism and preserving KVM scheduling, storage/state ownership, and Runner/bootstrap/readiness
+mechanism and preserving KVM scheduling, storage/state ownership, and Runner readiness
 behavior; include matched same-image validation of the affected phase and first useful work. If no
 phase dominates, or a naturally cold image state was unavailable, record that limit and stop without
 choosing an image/layout redesign. Keep reusable environments supported. `RUNNER_LAYERING_VM` remains
@@ -2209,7 +2209,7 @@ on operator hold. Same-principal work can proceed.
 
 **Keep per Session for now (operator, 2026-11-17 06:28 UTC).** Revisit before
 `CENTRAL_SESSION_WITHOUT_ENVIRONMENT` and `SESSION_ENV_ATTACHMENTS`. Compare
-Session or attachment setup, Environment bootstrap, [workspace setup or instructions alone](session_environment_model.md#owner-unavailability).
+Session or attachment setup, [workspace setup or instructions alone](session_environment_model.md#owner-unavailability).
 Include removing initialization scripts. Preserve authorized delegation
 when a caller cannot execute the child's clone directly.
 
