@@ -102,6 +102,12 @@ test(
     const write = coldTrial(request, "rejected");
     assert.match(write.reason, /assignment to imported binding/);
     assert.deepEqual(await first.send({ ...request, id: "write" }, "rejected"), write);
+    writeFileSync(spec, readFileSync(path.join(root, "read.yaml")));
+    const duplicate = { ...request, id: "duplicate", chunks: [...chunks, chunks[0]] };
+    const refused = coldTrial(duplicate, "rejected");
+    assert.match(refused.reason, /chunk main is bound twice/);
+    assert.deepEqual(await first.send(duplicate, "rejected"), refused);
+    assert.deepEqual(await first.send({ ...request, id: "retry" }, "provisional"), read);
 
     await first.send("{", "error");
     await first.send({ ...request, id: "unknown", op: "publish" }, "error");
