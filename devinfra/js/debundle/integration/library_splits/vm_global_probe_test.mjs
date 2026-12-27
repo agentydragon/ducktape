@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
-import { hostFlags } from "../../cli/check_move.mjs";
+import {
+  authoredArgs,
+  firstStatementModule,
+  hostFlags,
+  readHostFlags,
+  selectorsModule,
+  writeAuthoredSpec,
+} from "./authored_spec.mjs";
 import { entryGraph, nativeSource } from "./entry_graph.mjs";
 
 const absent = { optionalService: "absent" };
@@ -48,21 +55,8 @@ async function check(source, globals, expected, stop) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "vm-global-"));
   const file = path.join(root, "entry.mjs");
   const config = path.join(root, "vm.json");
-  const moves = path.join(root, "move.json");
   const out = path.join(root, "out");
   writeFileSync(file, "const marker = 1; " + source);
-  writeFileSync(
-    moves,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "marker.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["marker.mjs"] },
-      },
-    ])
-  );
 
   // Always recheck realm identities. A deliberate write in a rejection
   // fixture can invalidate absence. Endpoint samples alone miss temporary writes.
@@ -72,8 +66,13 @@ async function check(source, globals, expected, stop) {
   const before = original.observations;
   assert.equal(original.api.result, expected);
   writeFileSync(config, JSON.stringify(before.deployment));
-  const flags = hostFlags({ builtins: ["ecmascript"], globals });
-  const args = ["--deployment", config, ...flags, file, moves, out];
+  const { host, args: flags } = readHostFlags(hostFlags({ builtins: ["ecmascript"], globals }));
+  const spec = writeAuthoredSpec(root, file, {
+    owner: "marker",
+    module: firstStatementModule(readFileSync(file, "utf8")),
+    host,
+  });
+  const args = authoredArgs(spec, file, out, ["--deployment", config, ...flags]);
   const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);
@@ -131,7 +130,6 @@ await check(
 // Moving the replacement ahead of the read changes which object is mutated.
 const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "cached-read-"));
 const input = path.join(dir, "entry.mjs");
-const moves = path.join(dir, "moves.json");
 const init = "const initial = globalThis.__record = { value: 1 };";
 const cache = "const cached = globalThis.__record;";
 const replace = "globalThis.__record = { value: 2 };";
@@ -154,17 +152,12 @@ assert.deepEqual(ordered, { savedFirst: true, savedLast: false, first: 11, last:
 assert.deepEqual(await observeCache(early), { savedFirst: false, savedLast: true, first: 1, last: 12 });
 
 for (const [name, units] of [
-  ["ordered", [0, 1]],
-  ["advanced", [0, 2]],
+  ["ordered", selectorsModule({ bindings: ["initial", "cached"] })],
+  ["advanced", selectorsModule({ bindings: ["initial"], matches: [replace] })],
 ]) {
-  writeFileSync(
-    moves,
-    JSON.stringify([
-      { source: "entry.mjs", target: "part.mjs", units, importOrder: [], imports: { "entry.mjs": ["part.mjs"] } },
-    ])
-  );
   const out = path.join(dir, name);
-  const args = ["--reference-fresh-global", "__record", input, moves, out];
+  const spec = writeAuthoredSpec(dir, input, { owner: "part", module: units });
+  const args = authoredArgs(spec, input, out, ["--reference-fresh-global", "__record"]);
   const run = spawnSync(process.env.DEBUNDLE, args, { encoding: "utf8" });
   assert.ifError(run.error);
   const verdict = JSON.parse(run.stdout);

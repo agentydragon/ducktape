@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { authoredArgs, memberModule, writeAuthoredSpec } from "./authored_spec.mjs";
 
 const tmp = process.env.TEST_TMPDIR;
 const worker = `
@@ -83,22 +84,15 @@ export const observations = [
 ];
 `
 );
-const move = path.join(tmp, "move.json");
+const spec = writeAuthoredSpec(tmp, entry, { owner: "worker", module: memberModule("Worker") });
 const out = path.join(tmp, "out");
-writeFileSync(
-  move,
-  JSON.stringify([
-    {
-      source: "entry.mjs",
-      target: "worker.mjs",
-      units: [0],
-      importOrder: [],
-      imports: { "entry.mjs": ["worker.mjs"] },
-    },
-  ])
+const verdict = JSON.parse(
+  execFileSync(process.env.DEBUNDLE, authoredArgs(spec, spec.entry, out), { encoding: "utf8" })
 );
-const verdict = JSON.parse(execFileSync(process.env.DEBUNDLE, [entry, move, out]));
-assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+assert.equal(verdict.status, "accepted", verdict.reason);
+assert.equal(verdict.mode, "certified_startup");
+assert.equal(verdict.guarantee, "all_outcomes");
+assert.ok(existsSync(path.join(out, "main", "worker.mjs")));
 
 const expected = [true, 1, 0, true, 1, 1, 1, 1, false, true];
 for (const file of [entry, path.join(out, "entry.mjs")]) {

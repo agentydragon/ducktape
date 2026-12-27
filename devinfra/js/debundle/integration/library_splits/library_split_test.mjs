@@ -217,12 +217,13 @@ if (library === "lodash") {
   assert.deepEqual(structuredClone(api.chunk([1, 2, 3], 2)), baseline.value.chunks);
   assert.deepEqual(structuredClone(api.groupBy([1, 2, 3], (n) => n % 2)), baseline.value.groups);
 
-  // Separate placement smoke only. Never use these files as strict output.
-  emitted = path.join(process.env.TEST_TMPDIR, "lodash-preview");
-  const preview = runSplit(["--placement-only"], spec, input, emitted);
-  assert.equal(preview.status, "accepted", preview.reason);
-  assert.equal(preview.mode, "placement_only");
-  assert.equal(preview.certificateStartup, undefined);
+  // The separate equivalence run publishes only after checking all modeled outcomes.
+  emitted = path.join(process.env.TEST_TMPDIR, "lodash-equivalence");
+  const equivalence = runSplit(["--equivalence-only"], spec, input, emitted, { renames: true });
+  assert.equal(equivalence.status, "accepted", equivalence.reason);
+  assert.equal(equivalence.mode, "equivalence_only");
+  assert.equal(equivalence.guarantee, "all_outcomes");
+  assert.equal(equivalence.certificateStartup, undefined);
 } else {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }

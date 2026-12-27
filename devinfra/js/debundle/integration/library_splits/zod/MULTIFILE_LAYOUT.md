@@ -130,9 +130,8 @@ normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
 `Object.freeze`, a Node error realm and string compilation, absence of
 `navigator`, and initially absent Zod global configuration and registry.
-It uses no browser profile, host mock, preview, or placement-only flag. These
-are test assumptions, not claims about all hosts. With just the ECMAScript
-promise, the [same placement](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
+These are test assumptions, not claims about all hosts. With just the
+ECMAScript promise, the [same placement](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
 stopped during reference startup at `Error.captureStackTrace` without output.
 
 The independent Node consumer loads the original and emitted public entry in

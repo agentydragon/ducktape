@@ -14,12 +14,13 @@ at entry and exit, then compares public API results with the ordinary import.
 These samples do not establish continued absence or supply source text to
 the checker.
 
-A **placement-only preview** uses the same input and spec in a separate
-directory. The test loads its entry, requires multiple modules in the graph
-and compares `chunk` and `groupBy` results with the original in Node.
-It checks that the preview has no startup certificate.
+The separate `--equivalence-only` run checks all modeled outcomes before
+publishing the same layout. The test loads its entry, requires multiple
+modules in the graph and compares `chunk` and `groupBy` results with the
+original in Node. This run has no startup certificate because the reference
+host still stops at `Function.prototype.toString`.
 
-The preview recovers 103 of 470 named functions. A separate comparison
+The equivalence-checked output recovers 103 of 470 named functions. A separate comparison
 against the [source map](https://app.buildbuddy.io/invocation/566bb557-b9db-4731-8b55-67fbd267c64d)
 matched all 103 to their upstream root files, including the leading underscores
 on private helpers. Emitted paths use lowercase names. This is partial recovery:

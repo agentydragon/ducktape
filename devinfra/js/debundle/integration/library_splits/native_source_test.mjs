@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { isArgumentsObject, isProxy } from "node:util/types";
 import { createContext, runInContext } from "node:vm";
 import { entryGraph, nativeSource, toStringCall, weakMapTag } from "./entry_graph.mjs";
-import { hostFlags, pageBuiltins, standardBuiltins } from "../../cli/check_move.mjs";
+import { authoredArgs, firstStatementModule, hostFlags, readHostFlags, writeAuthoredSpec } from "./authored_spec.mjs";
 
+const standardBuiltins = hostFlags({ builtins: ["ecmascript"] });
+const pageBuiltins = hostFlags({ builtins: ["ecmascript", "window"] });
 const probe = `
   const inspect = Function.prototype.toString;
   export const result = inspect.call(Object.prototype.hasOwnProperty);
@@ -24,26 +26,15 @@ function input(source) {
 function move(file, deployment, expectedExit, promises = standardBuiltins) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "native-move-"));
   const out = path.join(dir, "out");
-  const moves = path.join(dir, "moves.json");
-  writeFileSync(
-    moves,
-    JSON.stringify([
-      {
-        source: "entry.mjs",
-        target: "inspect.mjs",
-        units: [0],
-        importOrder: [],
-        imports: { "entry.mjs": ["inspect.mjs"] },
-      },
-    ])
-  );
-  const flags = [...promises];
+  const { host, args: flags } = readHostFlags(promises);
+  const module = firstStatementModule(readFileSync(file, "utf8"));
+  const spec = writeAuthoredSpec(dir, file, { owner: "inspect", module, host });
   if (deployment) {
     const config = path.join(dir, "profile.json");
     writeFileSync(config, JSON.stringify(deployment));
     flags.push("--deployment", config);
   }
-  const run = spawnSync(process.env.DEBUNDLE, [...flags, file, moves, out], { encoding: "utf8" });
+  const run = spawnSync(process.env.DEBUNDLE, authoredArgs(spec, spec.entry, out, flags), { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);
   const verdict = JSON.parse(run.stdout);
@@ -88,7 +79,7 @@ test("a verified intrinsic source can start the moved program only in the explic
   assert.equal(verdict.certificateStartup.world, "deployment");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: nativeSource });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, deployment);
   assert.equal(installed.api.result, original.api.result);
 });
@@ -183,7 +174,7 @@ test("one measured VM can call the saved compiled function before and after read
   assert.equal(verdict.certificateStartup.world, "deployment");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeNodeVm });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, vmProfile);
   assert.equal(installed.api.result, measuredVm.api.result);
 });
@@ -358,7 +349,7 @@ test("the measured WeakMap tag supports presence and a safe Get, but no nearby s
   assert.deepEqual(verdict.deployment, tagged);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: weakMapTag });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, tagged);
   assert.equal(installed.api.result, observed.api.result);
   const read = input("const ctor = WeakMap; export const result = ctor[Symbol.toStringTag];");
@@ -503,7 +494,7 @@ async function checkMethodTag(file, expected, ownDescriptor) {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.deployment, profile);
   const installed = await entryGraph(entry, { observe });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.present, expected);
   return profile;
@@ -610,7 +601,7 @@ test("only the measured method inherits the verified call identity", async () =>
     assert.deepEqual(verdict.deployment, profile);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe: toStringCall });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.equal(installed.api.result, true);
     assert.deepEqual(installed.observations.deployment, withCall);
   }
@@ -738,7 +729,7 @@ test("the measured zero-argument call survives a move and reads the live chain e
     assert.deepEqual(verdict.deployment, withBuiltin);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe: observeBuiltin });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.deepEqual(installed.observations.deployment, withBuiltin);
     assert.equal(installed.api.result, original.api.result);
   }
@@ -829,7 +820,7 @@ test("a saved method observes the original arguments through an Object alias", a
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: toStringCall });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.equal(installed.api.result, api.result);
 });
 
@@ -925,7 +916,7 @@ test("a converted intrinsic method uses its own callable classification and the 
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     assert.deepEqual(verdict.deployment, profile);
     const installed = await entryGraph(entry, { observe });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.deepEqual(installed.observations.deployment, profile);
     assert.equal(installed.api.result, original.api.result);
   }
@@ -1138,7 +1129,7 @@ test("both measured sources survive a move independently of tag lookup", async (
     assert.deepEqual(verdict.deployment, sources);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe: observeSources });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.deepEqual(installed.observations.deployment, sources);
     assert.deepEqual({ ...installed.api }, { ...original.api });
   }
@@ -1223,7 +1214,7 @@ test("the same VM uses each supplied observation independently", async () => {
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, vmBaseline.api.source);
 
@@ -1269,7 +1260,7 @@ test("the original method needs its own source even with a measured Function tag
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.deepEqual(verdict.deployment, profile);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, api.source);
 });
@@ -1299,7 +1290,7 @@ test("saved aliases keep the three original sources across replacement and a com
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeVmIntrinsics });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, deployment);
   assert.deepEqual({ ...installed.api }, { ...original.api });
   assert.equal(move(methodTagInput(false), profile, 1).verdict.reference.reason, missingMethodTag);
@@ -1440,7 +1431,7 @@ test("the isolated VM needs a separate observation for each ambient loader name"
   const { entry, verdict } = move(file, deployment, 0, loaderFlags);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeLoader });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual([...installed.api.result], [...api.result]);
 });
 
@@ -1574,7 +1565,7 @@ test("the isolated create probe needs separate presence, callable, call and sour
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe: observeCreate });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, original.api.source);
   for (const [field, reason] of [
@@ -1752,7 +1743,7 @@ test("isolated collection constructors require their own measured tag and source
     assert.deepEqual(verdict.deployment, profile);
     assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const installed = await entryGraph(entry, { observe });
-    assert.ok(installed.modules.has("inspect.mjs"));
+    assert.ok(installed.modules.has("main/inspect.mjs"));
     assert.equal(installed.api.source, api.source);
     assert.deepEqual(installed.observations.deployment, profile);
     const field = name.toLowerCase();
@@ -1866,7 +1857,7 @@ test("only the measured original Object constructor has its source, without tag 
   assert.deepEqual(verdict.deployment, profile);
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const installed = await entryGraph(entry, { observe });
-  assert.ok(installed.modules.has("inspect.mjs"));
+  assert.ok(installed.modules.has("main/inspect.mjs"));
   assert.notEqual(installed.observations.vm.native.object, observations.vm.native.object);
   assert.deepEqual(installed.observations.deployment, profile);
   assert.equal(installed.api.source, api.source);
