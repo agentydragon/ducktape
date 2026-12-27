@@ -105,7 +105,9 @@ func (s *Service) read(ctx context.Context) (*pb.WatchMigrationsResponse, error)
 		}}
 	}
 	for _, m := range current.Migrations {
-		migration := &pb.BackgroundMigration{Name: m.Name, Pass: m.Pass, RowsDone: m.RowsDone}
+		migration := &pb.BackgroundMigration{
+			Name: m.Name, Pass: m.Pass, RowsDone: m.RowsDone, UnknownToReplica: m.UnknownToReplica,
+		}
 		if m.Cursor != nil {
 			migration.Cursor = proto.String(string(m.Cursor))
 		}

@@ -90,6 +90,12 @@ func TestWatchSendsStatusThenEachChange(t *testing.T) {
 	if next := <-sent; next.GetBackgroundMigrations()[0].GetFinished() == nil || next.GetBackgroundMigrations()[0].GetRowsDone() != 4 {
 		t.Fatalf("next status %v, want test_copy finished with 4 rows", next)
 	}
+	// A newer replica can be running a job this one cannot drive.
+	testpostgres.Exec(t, db, `INSERT INTO test_background_migration (name, lease_until) VALUES ('new_job', now() + interval '1 hour')`)
+	jobs := (<-sent).GetBackgroundMigrations()
+	if len(jobs) != 2 || jobs[0].GetUnknownToReplica() || !jobs[1].GetUnknownToReplica() || jobs[1].GetRunning() == nil {
+		t.Fatalf("want only the running new job marked unknown, got %v", jobs)
+	}
 	close(stop)
 	if err := <-ended; status.Code(err) != codes.Unavailable {
 		t.Fatalf("watch ended with %v, want Unavailable once stopped", err)

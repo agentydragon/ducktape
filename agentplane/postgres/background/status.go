@@ -41,6 +41,8 @@ type MigrationStatus struct {
 	// Cursor is the last committed batch's cursor as JSON; nil at the start of a pass.
 	Cursor []byte
 	State  MigrationState
+	// UnknownToReplica means this Set has no batch registered for the stored name.
+	UnknownToReplica bool
 }
 
 // MigrationState is one of Waiting, Running, Failing or Finished.
@@ -106,14 +108,22 @@ func (s Set) Status(ctx context.Context, db *sql.DB, maxRetainedWAL int64) (Stat
 	if err := rows.Err(); err != nil {
 		return Status{}, err
 	}
-	order := func(name string) int {
-		if i := slices.IndexFunc(s.Migrations, func(m Migration) bool { return m.Name == name }); i >= 0 {
-			return i
+	positions := make(map[string]int, len(s.Migrations))
+	for i, migration := range s.Migrations {
+		positions[migration.Name] = i
+	}
+	for i := range migrations {
+		_, known := positions[migrations[i].Name]
+		migrations[i].UnknownToReplica = !known
+	}
+	order := func(m MigrationStatus) int {
+		if m.UnknownToReplica {
+			return len(s.Migrations)
 		}
-		return len(s.Migrations)
+		return positions[m.Name]
 	}
 	slices.SortFunc(migrations, func(a, b MigrationStatus) int {
-		return cmp.Or(cmp.Compare(order(a.Name), order(b.Name)), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(cmp.Compare(order(a), order(b)), cmp.Compare(a.Name, b.Name))
 	})
 	return Status{Pause: pause, Migrations: migrations}, nil
 }
