@@ -209,8 +209,8 @@ func serveEnvironmentService(
 
 func suspendedSandbox(policy *sandboxapi.ResumePolicy, running bool, by observedstate.SuspendedBy, generation int64) *sandboxapi.Sandbox {
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: testSandbox, UID: types.UID(testSandboxUID)},
-		Spec:       sandboxapi.SandboxSpec{Template: "runner", Running: running, WakeOnSend: true, ResumePolicy: policy, WakeGeneration: generation},
+		Namespace: testNamespace, Name: testSandbox, UID: types.UID(testSandboxUID),
+		Spec: sandboxapi.SandboxSpec{Template: "runner", Running: running, WakeOnSend: true, ResumePolicy: policy, WakeGeneration: generation},
 		Status: sandboxapi.SandboxStatus{
 			OperatingMode: sandboxapi.OperatingModeSuspended,
 			StopStage:     observedstate.StopStageStopped,

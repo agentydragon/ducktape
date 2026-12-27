@@ -57,7 +57,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	policy := policyservicetesting.New(t, key.Namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "worker")
 	sb := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name, Generation: 1},
+		Namespace: key.Namespace, Name: key.Name, Generation: 1,
 		Spec: sandboxapi.SandboxSpec{
 			Template: "runner", TemplateUID: "00000000-0000-4000-8000-000000000001",
 			Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},

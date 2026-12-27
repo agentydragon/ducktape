@@ -59,7 +59,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				OperatingMode: sandboxapi.OperatingModeSuspended, StopStage: observedstate.StopStageStopped,
 				SuspendedBy: &idle, SuspendedAtWakeGeneration: proto.Int64(3),
 			}
-			objects := readerWithObjects(t, sandbox)
+			objects := readerWithSandboxes(t, sandbox)
 			policy := newPolicy(t)
 			identity := policy.CreateIdentityAndWait(t, "test-owner")
 			sandbox.Spec.Identity.UID = identity.UID
@@ -158,7 +158,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 // Managers create directly; only launchers may attach an Action launch origin. Both roles
 // must reach the handler over mTLS without acquiring one another's authority.
 func TestServiceManagerCreateAdmission(t *testing.T) {
-	objects := readerWithObjects(t)
+	objects := readerWithSandboxes(t)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "owner")
 	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{

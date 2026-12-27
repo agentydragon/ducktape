@@ -115,14 +115,14 @@ service EnvironmentService {
   rpc DeleteEnvironmentTemplate(DeleteEnvironmentTemplateRequest) returns (DeleteEnvironmentTemplateResponse);
 }
 
-// The app resolves presets before sending this complete Environment request. The preset itself is only a label.
+// The app resolves presets before sending this complete Environment request. The preset name records the launch choice.
 message CreateEnvironmentRequest {
   string name = 1;
   string template = 2;
   reserved 7;
   reserved "bootstrap";
   string acting_identity_uid = 17;
-  // The app's preset this Environment was made from, recorded as a label; the controller never resolves it.
+  // The app's preset this Environment was made from. The controller never resolves it.
   optional string preset = 9;
   // Whether an incoming message may resume this Environment after suspension.
   bool wake_on_send = 10;

@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims/testing"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -207,8 +206,8 @@ func TestSyncClaimsOnlyTheSandboxesInTheControllersNamespace(t *testing.T) {
 	// The controller's Role is namespaced: a Sandbox elsewhere is not its own, even if it names the same Identity.
 	r, _, fake, _ := newClaimingReconciler(t, false)
 	recordLegacySandbox(t, r, &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "test-other-sandboxes", Name: sandboxName},
-		Spec:       sandboxapi.SandboxSpec{Template: templateName, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}},
+		Namespace: "test-other-sandboxes", Name: sandboxName,
+		Spec: sandboxapi.SandboxSpec{Template: templateName, Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}},
 	})
 	if err := r.Claims.Sync(context.Background(), r.listBindings); err != nil {
 		t.Fatal(err)

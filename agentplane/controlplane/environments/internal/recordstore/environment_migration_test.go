@@ -20,6 +20,49 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+func legacyJSON(s *sandboxapi.Sandbox) ([]byte, error) {
+	return json.Marshal(struct {
+		Metadata metav1.ObjectMeta        `json:"metadata"`
+		Spec     sandboxapi.SandboxSpec   `json:"spec"`
+		Status   sandboxapi.SandboxStatus `json:"status"`
+	}{
+		Metadata: metav1.ObjectMeta{
+			Namespace: s.Namespace, Name: s.Name, UID: s.UID,
+			Labels: s.Labels, Annotations: s.Annotations, Generation: s.Generation, ResourceVersion: s.Revision,
+			CreationTimestamp: s.CreationTimestamp, DeletionTimestamp: s.DeletionTimestamp,
+		},
+		Spec: s.Spec, Status: s.Status,
+	})
+}
+
+func TestLegacySandboxMetadataAndDeepCopy(t *testing.T) {
+	raw := []byte(`{"apiVersion":"agentplane.allegedly.works/v1alpha1","kind":"Sandbox",
+ "metadata":{"namespace":"placement","name":"worker","uid":"first","resourceVersion":"13","generation":7,
+ "creationTimestamp":"2026-01-01T00:00:00Z","deletionTimestamp":"2026-01-02T00:00:00Z",
+ "labels":{"agentplane.allegedly.works/preset":"legacy","other":"test"},"annotations":{"note":"keep"}},
+ "spec":{"template":"pod","inboxTags":["first"]},"status":{"incarnation":{"name":"runner","uid":"pod-uid"}}}`)
+	var sb sandboxapi.Sandbox
+	if err := decodeLegacySandbox(raw, &sb); err != nil {
+		t.Fatal(err)
+	}
+	if sb.Namespace != "placement" || sb.Name != "worker" || sb.UID != "first" || sb.Revision != "13" || sb.Generation != 7 || sb.CreationTimestamp.IsZero() || sb.DeletionTimestamp.IsZero() || sb.Status.Incarnation == nil || len(sb.Spec.InboxTags) != 1 {
+		t.Fatalf("decoded %+v", sb)
+	}
+	clone := sb.DeepCopy()
+	if sb.Preset == nil || *sb.Preset != "legacy" || len(sb.Labels) != 1 {
+		t.Fatalf("legacy preset: %+v", sb)
+	}
+	*clone.Preset = "other"
+	clone.Labels["other"] = "other"
+	clone.Annotations["note"] = "other"
+	clone.DeletionTimestamp.Time = time.Time{}
+	clone.Spec.InboxTags[0] = "other"
+	clone.Status.Incarnation.Name = "other"
+	if *sb.Preset != "legacy" || sb.Labels["other"] != "test" || sb.Annotations["note"] != "keep" || sb.DeletionTimestamp.IsZero() || sb.Spec.InboxTags[0] != "first" || sb.Status.Incarnation.Name != "runner" {
+		t.Fatalf("copy mutated original %+v", sb)
+	}
+}
+
 func TestEnvironmentFieldsUpgrade(t *testing.T) {
 	ctx := t.Context()
 	url := integrationDatabase.Clone(t)
@@ -81,7 +124,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 		t.Helper()
 		s := testSandbox(name, types.UID(uuid.NewString()), "template", "")
 		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: receipt}
-		raw, err := json.Marshal(s)
+		raw, err := legacyJSON(s)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +184,7 @@ func TestEnvironmentCatchUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := get(t, store, mixed)
-	if _, ok := after.Annotations[sandboxapi.CreateIntentAnnotation]; ok || before == after.ResourceVersion {
+	if _, ok := after.Annotations[sandboxapi.CreateIntentAnnotation]; ok || before == after.Revision {
 		t.Fatal("annotation retirement did not advance the record")
 	}
 	req.ActingIdentityUid = string(secondUID)
@@ -157,7 +200,7 @@ func seedLegacyInventory(t *testing.T, db *sql.DB, count int) *sandboxapi.Sandbo
 		s := testSandbox(fmt.Sprintf("env-%d", i), types.UID(uuid.NewString()), "template", "")
 		s.Spec.InboxTags = []string{"one", "two"}
 		s.Annotations = map[string]string{sandboxapi.CreateIntentAnnotation: fmt.Sprintf(`{"actor":{"kind":"service","service_spiffe_id":"spiffe://example.org/service"},"identity_uid":"%s","request":{"name":"%s","identity":"old","wake_on_send":true,"bootstrap":":"}}`, secondUID, s.Name)}
-		raw, err := json.Marshal(s)
+		raw, err := legacyJSON(s)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +289,8 @@ func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	ctx := t.Context()
 	store := openMigrated(t)
 	s := testSandbox("typed", "", "template", "")
-	s.Labels = map[string]string{"agentplane.allegedly.works/preset": "preset", "other": "keep"}
+	s.Preset = proto.String("preset")
+	s.Labels = map[string]string{"other": "keep"}
 	s.Spec.Identity = &sandboxapi.IdentityRef{Name: "agent", UID: uuid.NewString(), ClaimID: "claim"}
 	s.Spec.InboxTags = []string{"z", "a"}
 	s.Spec.ResumePolicy = &sandboxapi.ResumePolicy{}
@@ -265,7 +309,10 @@ func TestTypedReadsAfterObjectRemoval(t *testing.T) {
 	}
 	check := func(got *sandboxapi.Sandbox) {
 		t.Helper()
-		if ok, err := sameRecord(s, got); err != nil || !ok || got.UID != s.UID || got.ResourceVersion != s.ResourceVersion {
+		if got.Preset == nil || *got.Preset != "preset" || len(got.Labels) != 1 || got.Labels["other"] != "keep" {
+			t.Fatalf("preset and labels: %+v", got)
+		}
+		if ok, err := sameRecord(s, got); err != nil || !ok || got.UID != s.UID || got.Revision != s.Revision {
 			t.Fatalf("typed read: %v, %v", got, err)
 		}
 	}

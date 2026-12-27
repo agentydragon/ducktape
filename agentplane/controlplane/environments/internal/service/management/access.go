@@ -18,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
@@ -446,24 +445,14 @@ func sandboxForCreate(
 	namespace string,
 	identity auth.Identity,
 ) *sandboxapi.Sandbox {
-	labels := map[string]string{}
-	if request.Preset != nil {
-		labels[view.PresetLabel] = request.GetPreset()
-	}
 	inboxTags := uniqueSorted(request.GetInboxTags())
 	resource := &sandboxapi.Sandbox{
-		TypeMeta: metav1.TypeMeta{APIVersion: sandboxapi.GroupVersion.String(), Kind: reference.SandboxKind},
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: namespace, Name: request.GetName(),
-		},
+		Namespace: namespace, Name: request.GetName(), Preset: request.Preset,
 		Spec: sandboxapi.SandboxSpec{
 			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
 			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags,
 		},
-	}
-	if len(labels) > 0 {
-		resource.Labels = labels
 	}
 	if request.IdleSuspendAfter != nil {
 		resource.Spec.IdleSuspendAfter = &metav1.Duration{Duration: request.IdleSuspendAfter.AsDuration()}
@@ -482,8 +471,8 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest, minimumIdle
 	if request.GetActingIdentityUid() == "" {
 		return &InvalidSandboxError{Reason: "the exact Identity name and UID the Environment acts as are required"}
 	}
-	if request.Preset != nil && !validLabelValue(request.GetPreset()) {
-		return &InvalidSandboxError{Reason: "preset must be a valid label value"}
+	if request.Preset != nil && !validPreset(request.GetPreset()) {
+		return &InvalidSandboxError{Reason: "invalid preset name"}
 	}
 	if request.IdleSuspendAfter != nil {
 		if err := validateIdleSuspendAfter(request.IdleSuspendAfter, minimumIdleSuspend); err != nil {
@@ -501,7 +490,7 @@ func validateIdleSuspendAfter(value *durationpb.Duration, minimum time.Duration)
 	return nil
 }
 
-func validLabelValue(value string) bool {
+func validPreset(value string) bool {
 	if value == "" || len(value) > 63 {
 		return false
 	}

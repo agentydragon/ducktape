@@ -36,7 +36,7 @@ func publishIdleSince(t *testing.T, r *Reconciler, at *time.Time) {
 func reconnectRuntimeSnapshot(t *testing.T, r *Reconciler) {
 	t.Helper()
 	sandbox := getSandbox(t, r)
-	key := client.ObjectKeyFromObject(sandbox)
+	key := sandbox.Key()
 	r.States.mu.Lock()
 	defer r.States.mu.Unlock()
 	observation := r.States.active[key]
@@ -171,7 +171,7 @@ func TestIdleSuspendAtDoesNotCauseStatusWritesAsTheCountdownAdvances(t *testing.
 	if first.Status.IdleSuspendAt == nil || !first.Status.IdleSuspendAt.Equal(&wantDeadline) || first.Status.IdleSuspendAt.Nanosecond() != 0 {
 		t.Fatalf("published idleSuspendAt = %v, want whole-second %v", first.Status.IdleSuspendAt, wantDeadline)
 	}
-	resourceVersion := first.ResourceVersion
+	resourceVersion := first.Revision
 
 	*now = now.Add(time.Minute)
 	publishIdleSince(t, r, &runtimeIdleSince)
@@ -182,8 +182,8 @@ func TestIdleSuspendAtDoesNotCauseStatusWritesAsTheCountdownAdvances(t *testing.
 	if second.Status.IdleSuspendAt == nil || !second.Status.IdleSuspendAt.Equal(&wantDeadline) {
 		t.Fatalf("idleSuspendAt changed during countdown: got %v", second.Status.IdleSuspendAt)
 	}
-	if second.ResourceVersion != resourceVersion {
-		t.Fatalf("countdown wrote the Sandbox record: resourceVersion %q -> %q", resourceVersion, second.ResourceVersion)
+	if second.Revision != resourceVersion {
+		t.Fatalf("countdown wrote the Sandbox record: resourceVersion %q -> %q", resourceVersion, second.Revision)
 	}
 }
 

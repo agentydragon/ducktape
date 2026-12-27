@@ -67,19 +67,16 @@ type testObjects struct {
 	db      *sql.DB
 }
 
-// readerWithObjects records each Sandbox among objects as its row and serves the rest from a fake API server.
-func readerWithObjects(t *testing.T, objects ...client.Object) testObjects {
+// readerWithSandboxes records each Sandbox in PostgreSQL.
+func readerWithSandboxes(t *testing.T, sandboxes ...*sandboxapi.Sandbox) testObjects {
+	t.Helper()
+	return readerWithWorkloads(t, sandboxes)
+}
+
+func readerWithWorkloads(t *testing.T, sandboxes []*sandboxapi.Sandbox, objects ...client.Object) testObjects {
 	t.Helper()
 	rows, db := recordstoretesting.Listening(t)
-	builder := clientfake.NewClientBuilder().WithScheme(testscheme.New(t))
-	var sandboxes []*sandboxapi.Sandbox
-	for _, object := range objects {
-		if sandbox, ok := object.(*sandboxapi.Sandbox); ok {
-			sandboxes = append(sandboxes, sandbox)
-		} else {
-			builder.WithObjects(object)
-		}
-	}
+	builder := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...)
 	recorded := testObjects{objects: builder.Build(), rows: rows, db: db}
 	for _, sandbox := range sandboxes {
 		recorded.record(t, sandbox)
@@ -91,7 +88,7 @@ func readerWithObjects(t *testing.T, objects ...client.Object) testObjects {
 // version to the row's.
 func (o testObjects) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
-	sandbox.ResourceVersion = ""
+	sandbox.Revision = ""
 	recordstoretesting.Record(t, o.db, sandbox)
 }
 
@@ -247,7 +244,7 @@ func configureDelegatedIdentity(t *testing.T, policy *policyservicetesting.Fixtu
 
 func sandboxObject(uid types.UID) *sandboxapi.Sandbox {
 	return &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: sandboxName, UID: uid},
+		Namespace: discoveryNamespace, Name: sandboxName, UID: uid,
 		Spec: sandboxapi.SandboxSpec{
 			Template: "runner-vm", Running: true, ResumePolicy: &sandboxapi.ResumePolicy{AllowOwnServiceAccount: true},
 		},
@@ -258,7 +255,7 @@ func sandboxObject(uid types.UID) *sandboxapi.Sandbox {
 func baseReader(t *testing.T) testObjects {
 	t.Helper()
 	sandbox := sandboxObject(sandboxUID)
-	return readerWithObjects(t, sandbox)
+	return readerWithSandboxes(t, sandbox)
 }
 
 // Simulate a newly created Identity visible only after waiting for the Policy watch.
@@ -301,7 +298,7 @@ func TestIdentityChangeRequiresManagerAndCurrentSandbox(t *testing.T) {
 	resource.Spec.Running = false
 	resource.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	resource.Status.StopStage = observedstate.StopStageStopped
-	objects := readerWithObjects(t, resource)
+	objects := readerWithSandboxes(t, resource)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
@@ -367,7 +364,7 @@ func TestIdentityRecordIsOnlyTheCurrentSandboxsRegistration(t *testing.T) {
 		{name: "prior Sandbox of the name", holder: "00000000-0000-4000-8000-000000000099", identity: "old-agent"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			objects := readerWithObjects(t, sandboxObject(sandboxUID))
+			objects := readerWithSandboxes(t, sandboxObject(sandboxUID))
 			policy := policyservicetesting.NewWithEnvironmentWriter(t, discoveryNamespace)
 			if test.holder != "" {
 				identity := policy.CreateIdentityAndWait(t, test.identity)
@@ -465,7 +462,7 @@ func TestIdentityEnvironmentReadsFollowSandboxBindingWithoutActorPrivileges(t *t
 	second := sandboxObject(otherSandboxUID)
 	second.Name = "other"
 	second.Spec.Identity = &sandboxapi.IdentityRef{Name: "other-agent"}
-	objects := readerWithObjects(t, first, second)
+	objects := readerWithSandboxes(t, first, second)
 	policy := newPolicy(t)
 	identity := policy.CreateIdentityAndWait(t, "agent")
 	other := policy.CreateIdentityAndWait(t, "other-agent")
@@ -549,7 +546,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 	const credentialID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	for _, count := range []int{0, 1, 2} {
 		t.Run(fmt.Sprintf("attachments=%d", count), func(t *testing.T) {
-			objects := readerWithObjects(t)
+			objects := readerWithSandboxes(t)
 			policyFixture := newPolicy(t)
 			identity := policyFixture.CreateIdentityAndWait(t, "agent")
 			uri := policyFixture.RegisterStandingWorkload(t, identity, workloadid.ID{
@@ -649,7 +646,7 @@ func TestActionLauncherGrantDoesNotConferGeneralManagement(t *testing.T) {
 }
 
 func TestActionLauncherOriginRequiresExactlyOneCompleteCaller(t *testing.T) {
-	objects := readerWithObjects(t)
+	objects := readerWithSandboxes(t)
 	policy := newPolicy(t)
 	policy.CreateIdentityAndWait(t, "test-agent")
 	rpc, _ := serveDiscoveryWithOptions(t, policy, objects, runtimeconfig.Catalog{}, nil, nil)
@@ -754,7 +751,7 @@ func TestInventoryReaderDoesNotGrantServiceResumeAuthority(t *testing.T) {
 	by := observedstate.SuspendedByIdle
 	sandbox.Status.SuspendedBy = &by
 	sandbox.Status.SuspendedAtWakeGeneration = proto.Int64(7)
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, nil)
 	ctx := serviceContext(t, peertls.ActionsURI)
 	listed, err := rpc.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: 1})
@@ -783,7 +780,7 @@ func TestInventoryReaderDoesNotGrantServiceResumeAuthority(t *testing.T) {
 func TestDiscoveryReportsResumeDenialAndReadinessFactsWithoutEffects(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Spec.ResumePolicy = &sandboxapi.ResumePolicy{AllowOwnServiceAccount: false}
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, nil)
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
@@ -812,7 +809,7 @@ func TestComponentReaderDoesNotInheritOtherServiceWakeAuthority(t *testing.T) {
 	sandbox.Spec.ResumePolicy = &sandboxapi.ResumePolicy{AllowOwnServiceAccount: false}
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	sandbox.Status.StopStage = observedstate.StopStageStopped
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, []string{peertls.GitHubObserverURI})
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
 		EnvironmentUid: sandboxUID,
@@ -840,7 +837,7 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 	sandbox.CreationTimestamp = createdAt
 	sandbox.Spec.WakeOnSend = true
 	sandbox.Spec.IdleSuspendAfter = &metav1.Duration{Duration: 3 * time.Minute}
-	sandbox.Labels = map[string]string{"agentplane.allegedly.works/preset": "gpu-workbench"}
+	sandbox.Preset = proto.String("gpu-workbench")
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "vm-launcher", UID: "pod-uid-current"}
 	sandbox.Status.Conditions = []metav1.Condition{{
 		Type: sandboxapi.ConditionReady, Status: metav1.ConditionTrue, Reason: "RuntimeReady",
@@ -866,7 +863,7 @@ func TestGetReturnsTheCanonicalSandboxAndCurrentPodProjection(t *testing.T) {
 		Spec:   corev1.PodSpec{NodeName: "worker-a"},
 		Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.0.0.42"},
 	}
-	objects := readerWithObjects(t, sandbox, pod)
+	objects := readerWithWorkloads(t, []*sandboxapi.Sandbox{sandbox}, pod)
 	rpc := serveDiscoveryWithComponentReader(t, objects, runtimeconfig.Catalog{}, nil)
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
@@ -903,7 +900,7 @@ func TestGetDoesNotProjectAReplacedPodWithTheSameName(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: discoveryNamespace, Name: "runner", UID: "pod-uid-replacement",
 	}}
-	rpc := serveDiscoveryWithComponentReader(t, readerWithObjects(t, sandbox, pod), runtimeconfig.Catalog{}, nil)
+	rpc := serveDiscoveryWithComponentReader(t, readerWithWorkloads(t, []*sandboxapi.Sandbox{sandbox}, pod), runtimeconfig.Catalog{}, nil)
 	got, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
 		EnvironmentUid: sandboxUID,
 	})
@@ -1076,7 +1073,7 @@ func TestGetRejectsStaleAndDeletingSandboxIncarnations(t *testing.T) {
 		{name: "deleting Sandbox", sandbox: deletingSandbox(), requested: sandboxUID, wantListed: 1, wantGet: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			reader := readerWithObjects(t, test.sandbox)
+			reader := readerWithSandboxes(t, test.sandbox)
 			rpc := serveDiscoveryWithComponentReader(t, reader, runtimeconfig.Catalog{}, nil)
 			_, err := rpc.GetEnvironment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetEnvironmentRequest{
 				EnvironmentUid: test.requested,
@@ -1101,7 +1098,6 @@ func TestGetRejectsStaleAndDeletingSandboxIncarnations(t *testing.T) {
 
 func deletingSandbox() *sandboxapi.Sandbox {
 	sandbox := sandboxObject(sandboxUID)
-	sandbox.Finalizers = []string{"test.agentplane/finalizer"}
 	deletionTime := metav1.NewTime(time.Now())
 	sandbox.DeletionTimestamp = &deletionTime
 	return sandbox
@@ -1214,9 +1210,8 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 	terminating.Name = "deleting"
 	deletion := metav1.Now()
 	terminating.DeletionTimestamp = &deletion
-	terminating.Finalizers = []string{"test.example/retain"}
 	terminating.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-	objects := readerWithObjects(t, sandboxObject(sandboxUID), other, terminating)
+	objects := readerWithSandboxes(t, sandboxObject(sandboxUID), other, terminating)
 	service := newService(t, newPolicy(t), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)})
 	connection := serveFixture(t, fixtureMethods(t), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })
 	rpc := environmentpb.NewEnvironmentServiceClient(connection)
@@ -1251,7 +1246,7 @@ func TestDelegatedActorDoesNotLendInventoryReaderGrant(t *testing.T) {
 	other := sandboxObject(otherSandboxUID)
 	other.Name = "other"
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: "other-identity"}
-	objects := readerWithObjects(t, first, other)
+	objects := readerWithSandboxes(t, first, other)
 	policy := newPolicy(t)
 	ownedIdentity := policy.CreateIdentityAndWait(t, "owned-identity")
 	otherIdentity := policy.CreateIdentityAndWait(t, "other-identity")
@@ -1281,7 +1276,7 @@ func TestCollectionSnapshotSurvivesDeletionDuringEligibilityRead(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: discoveryNamespace, Name: "runner", UID: "pod-uid-current",
 	}}
-	base := readerWithObjects(t, sandbox, pod)
+	base := readerWithWorkloads(t, []*sandboxapi.Sandbox{sandbox}, pod)
 	reader := &changeAfterPodRead{WithWatch: base.objects, change: func(context.Context) error {
 		base.forget(t, sandbox.Name)
 		return nil
@@ -1305,7 +1300,7 @@ func TestGetFencesSandboxReplacementDuringProjection(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: discoveryNamespace, Name: "runner", UID: "pod-uid-current",
 	}}
-	base := readerWithObjects(t, sandbox, pod)
+	base := readerWithWorkloads(t, []*sandboxapi.Sandbox{sandbox}, pod)
 	replacement := sandboxObject(replacementSandboxUID)
 	reader := &changeAfterPodRead{WithWatch: base.objects, change: func(context.Context) error {
 		base.record(t, replacement)
@@ -1333,7 +1328,7 @@ func TestGetUsesRevalidatedIdentityAfterPodProjection(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: discoveryNamespace, Name: "runner", UID: "pod-uid-current",
 	}}
-	base := readerWithObjects(t, sandbox, pod)
+	base := readerWithWorkloads(t, []*sandboxapi.Sandbox{sandbox}, pod)
 	reader := &changeAfterPodRead{WithWatch: base.objects, change: func(context.Context) error {
 		current := base.sandbox(t, sandboxName)
 		current.Spec.Identity = &sandboxapi.IdentityRef{Name: "after-pod-read"}

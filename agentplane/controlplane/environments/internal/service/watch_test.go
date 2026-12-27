@@ -101,7 +101,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	// Each re-read of the Sandbox reads its incarnation Pod from the API server.
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "runner", UID: "pod-uid-current"}
-	base := readerWithObjects(t, sandbox)
+	base := readerWithSandboxes(t, sandbox)
 	objects := kubefault.New(base.objects, kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			reads.Add(1)
@@ -256,14 +256,14 @@ func (f watchFixture) sandbox(t *testing.T) *sandboxapi.Sandbox {
 // to the row's.
 func (f watchFixture) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
-	sandbox.ResourceVersion = ""
+	sandbox.Revision = ""
 	recordstoretesting.Record(t, f.db, sandbox)
 }
 
 // forget deletes sandbox's row, as its removal does.
 func (f watchFixture) forget(t *testing.T, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
-	recordstoretesting.Forget(t, f.db, client.ObjectKeyFromObject(sandbox))
+	recordstoretesting.Forget(t, f.db, sandbox.Key())
 }
 
 // recordAndAwaitRead records sandbox, then waits until the service has read it again: until it has made more

@@ -24,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/serving"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -65,9 +64,6 @@ func (c Config) run(ctx context.Context, ready chan<- EnvironmentAPI) error {
 	s := c.settings
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		return err
-	}
-	if err := sandboxapi.AddToScheme(scheme); err != nil {
 		return err
 	}
 	if err := kubevirtv1.AddToScheme(scheme); err != nil {

@@ -24,7 +24,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"google.golang.org/grpc"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -51,8 +50,8 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 
 	sandboxUID := types.UID("00000000-0000-4000-8000-00000000000c")
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "agentplane", Name: "workspace", UID: sandboxUID},
-		Spec:       sandboxapi.SandboxSpec{Template: "runner-vm"},
+		Namespace: "agentplane", Name: "workspace", UID: sandboxUID,
+		Spec: sandboxapi.SandboxSpec{Template: "runner-vm"},
 	}
 	rows, db := recordstoretesting.Listening(t)
 	recordstoretesting.Record(t, db, sandbox)

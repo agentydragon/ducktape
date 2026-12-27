@@ -22,7 +22,6 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/environments/client/observedstate",
-        "//agentplane/controlplane/environments/client/reference",
         "//agentplane/controlplane/environments/internal/createintent",
         "//agentplane/controlplane/environments/internal/recordstore/details:details_go_proto",
         "//agentplane/controlplane/environments/internal/recordstore/legacy",
@@ -39,7 +38,6 @@ go_library(
         "@io_k8s_apimachinery//pkg/api/meta",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
-        "@io_k8s_sigs_controller_runtime//pkg/client",
         "@org_golang_google_protobuf//proto",
     ],
 )
@@ -76,7 +74,6 @@ go_test(
         "@io_k8s_apimachinery//pkg/api/resource",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/types",
-        "@io_k8s_sigs_controller_runtime//pkg/client",
         "@io_kubevirt_api//core/v1:core",
         "@org_golang_google_protobuf//proto",
     ],

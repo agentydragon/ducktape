@@ -13,7 +13,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // idleTimers records, per Sandbox, when the controller first observed its Runtime idle, measured
@@ -83,7 +82,7 @@ type idleCheck struct {
 // that write fail on the stale resource version; the next reconcile finds the Runtime in lameduck
 // and replaces it rather than leaving the wake unanswered.
 func (r *Reconciler) suspendIfIdle(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (idleCheck, error) {
-	key := client.ObjectKeyFromObject(sandbox)
+	key := sandbox.Key()
 	pod := w.incarnation()
 	if pod == nil {
 		r.idle.forget(key)

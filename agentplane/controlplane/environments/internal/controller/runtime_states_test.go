@@ -17,7 +17,7 @@ import (
 )
 
 func runtimeStateWorkload() (*sandboxapi.Sandbox, *corev1.Pod) {
-	return &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"}},
+	return &sandboxapi.Sandbox{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"},
 		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "runner", UID: "pod-uid"}, Status: corev1.PodStatus{PodIP: "10.1.2.3"}}
 }
 

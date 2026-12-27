@@ -34,12 +34,9 @@ func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sa
 	spec, status := s.Spec, s.Status
 	fields := sqlcdb.ProjectSpecParams{
 		EnvironmentUID: uid, CreatedAt: instant(&s.CreationTimestamp), DeleteRequestedAt: instant(s.DeletionTimestamp),
-		SpecGeneration: s.Generation, TemplateName: spec.Template, DesiredRunning: spec.Running,
+		SpecGeneration: s.Generation, Preset: s.Preset, TemplateName: spec.Template, DesiredRunning: spec.Running,
 		WakeOnSend: spec.WakeOnSend, WakeGeneration: spec.WakeGeneration, ScopeRuntimeState: spec.ScopeRuntimeState,
 		AllowServiceAccountResume: spec.ResumePolicy != nil && spec.ResumePolicy.AllowOwnServiceAccount,
-	}
-	if preset, ok := s.Labels["agentplane.allegedly.works/preset"]; ok {
-		fields.Preset = &preset
 	}
 	if spec.Identity != nil {
 		fields.ClaimID = nonemptyText(spec.Identity.ClaimID)

@@ -44,13 +44,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			// Keep the Identity claim until teardown has removed the row.
 			return r.Claims.Drop(ctx, req.NamespacedName)
 		}
-		version := sb.ResourceVersion
+		version := sb.Revision
 		owned, err := r.Rows.ClaimController(ctx, sb, r.Ownership.Holder, r.Ownership.Duration)
 		if err != nil {
 			claimAttempts.WithLabelValues("error").Inc()
 			return err
 		}
-		if !owned || version != sb.ResourceVersion {
+		if !owned || version != sb.Revision {
 			r.States.Forget(req.NamespacedName)
 			r.idle.forget(req.NamespacedName)
 		}
@@ -61,7 +61,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			return nil
 		}
 		admitted = true
-		if version == sb.ResourceVersion {
+		if version == sb.Revision {
 			claimAttempts.WithLabelValues("renewed").Inc()
 		} else {
 			claimAttempts.WithLabelValues("acquired").Inc()

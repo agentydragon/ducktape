@@ -15,7 +15,7 @@ import (
 )
 
 func TestReadDuringVMTeardown(t *testing.T) {
-	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "worker", UID: "current"}}
+	sb := &sandboxapi.Sandbox{Namespace: "test", Name: "worker", UID: "current"}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Name: sb.Name, UID: "gone"}}
 	vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
 		Namespace: sb.Namespace, Name: sb.Name, UID: "instance",

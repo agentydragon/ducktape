@@ -8,7 +8,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // runtimeCredentialRequests loads the Identity view's answer and the current registration. The
@@ -20,7 +19,7 @@ func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, sandbox *san
 	}
 	requests := runtimecredentials.Requests{Requester: r.Credentials, Identity: identity}
 	if r.watchPending != nil {
-		owner := credentialOwner{key: client.ObjectKeyFromObject(sandbox), uid: sandbox.UID}
+		owner := credentialOwner{key: sandbox.Key(), uid: sandbox.UID}
 		requests.OnPending = func(retry time.Duration) { r.watchPending(owner, retry) }
 	}
 	requests.Record, err = r.Credentials.Inspect(ctx, runtimecredentials.Owner(sandbox))
@@ -29,11 +28,11 @@ func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, sandbox *san
 	}
 	// A surviving pass can inspect its successor's registration after
 	// losing the advisory lock. Validate the Sandbox after the inspection.
-	current, err := r.Rows.Get(ctx, client.ObjectKeyFromObject(sandbox))
+	current, err := r.Rows.Get(ctx, sandbox.Key())
 	if err != nil {
 		return requests, err
 	}
-	if current.UID != sandbox.UID || current.ResourceVersion != sandbox.ResourceVersion {
+	if current.UID != sandbox.UID || current.Revision != sandbox.Revision {
 		return requests, recordstore.ErrChanged
 	}
 	return requests, nil

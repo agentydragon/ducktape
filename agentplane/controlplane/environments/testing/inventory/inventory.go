@@ -22,7 +22,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -88,8 +87,8 @@ func Start(t *testing.T, databaseURL, namespace string, identities auth.Identity
 			t.Fatal(err)
 		}
 		box := &sandboxapi.Sandbox{
-			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-			Spec:       sandboxapi.SandboxSpec{Template: "pod", Identity: &sandboxapi.IdentityRef{Name: owner, UID: identityUID}},
+			Namespace: namespace, Name: name,
+			Spec: sandboxapi.SandboxSpec{Template: "pod", Identity: &sandboxapi.IdentityRef{Name: owner, UID: identityUID}},
 		}
 		if err := records.Create(t.Context(), box); err != nil {
 			t.Fatal(err)

@@ -66,7 +66,7 @@ type SeedSpec struct {
 func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *identitypb.EnvironmentTarget {
 	t.Helper()
 	sandbox := &sandboxapi.Sandbox{
-		ObjectMeta: metav1.ObjectMeta{Namespace: name.Namespace, Name: name.Name},
+		Namespace: name.Namespace, Name: name.Name,
 		Spec: sandboxapi.SandboxSpec{
 			Template: spec.Template, Running: spec.Running, WakeOnSend: spec.WakeOnSend,
 			Identity: &sandboxapi.IdentityRef{Name: spec.Identity.GetName(), UID: spec.Identity.GetUid()},

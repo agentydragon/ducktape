@@ -54,7 +54,7 @@ func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) 
 	sandbox := sandboxObject(types.UID(sandboxUID))
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "worker", UID: "current-pod"}
 	sandbox.Status.RunnerCredential = &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindVM, PodUID: "current-pod"}
-	objects := readerWithObjects(t, sandbox)
+	objects := readerWithSandboxes(t, sandbox)
 	policy := newPolicy(t)
 	host := &resourceReaderStub{}
 	service, err := New(discoveryNamespace, objects.objects, policy.View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), objects.options(Options{
