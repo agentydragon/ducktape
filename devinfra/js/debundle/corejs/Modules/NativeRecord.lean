@@ -22,7 +22,7 @@ def initial (url : String) (id : Nat) : Expr :=
 realm and cells, output, and the arbitrary world's entire state survive. The
 result has exactly two own data properties; its resolver captures no cells. -/
 theorem initial_heap (url : String) (id : Nat) (vars : List (Name × Addr)) (realm : Array Obj)
-    (cells : Array (Array Binding)) (out : Array String) (jobs : Array Job) (host : Host W) (display : Display)
+    (cells : Array (Array Binding)) (out : Array String) (jobs : JobQueue) (host : Host W) (display : Display)
     (errors : Array Val := #[]) :
     let s : State W := ⟨#[realm, #[]], cells, 1, out, jobs, errors, host, display⟩
     let a : Addr := ⟨1, 0⟩
