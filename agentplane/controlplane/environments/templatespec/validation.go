@@ -40,16 +40,18 @@ func ValidateTemplateSpec(spec *SandboxTemplateSpec) error {
 	if kinds != 1 {
 		return &TemplateInvalidError{Message: "must set exactly one of pod or vm"}
 	}
-	for _, v := range []struct {
-		role   string
-		volume StateVolume
-	}{{"state", spec.StateVolume}, {"Runtime", spec.RuntimeVolume}} {
-		if err := validateRetainedVolume(spec, v.role, v.volume); err != nil {
+	if err := validateRetainedVolume(spec, "state", spec.StateVolume); err != nil {
+		return err
+	}
+	if runtime := spec.RuntimeVolume; runtime != nil {
+		if err := validateRetainedVolume(spec, "Runtime", *runtime); err != nil {
 			return err
 		}
-	}
-	if spec.RuntimeVolume.Name == spec.StateVolume.Name {
-		return layoutMismatch("Runtime volume name conflicts with the state volume")
+		if runtime.Name == spec.StateVolume.Name {
+			return layoutMismatch("Runtime volume name conflicts with the state volume")
+		}
+	} else if spec.Pod == nil {
+		return layoutMismatch("VM templates require a Runtime volume")
 	}
 	return validateWorkspace(spec)
 }
@@ -73,7 +75,7 @@ func validateWorkspace(spec *SandboxTemplateSpec) error {
 	if w == nil {
 		return nil
 	}
-	if w.Name == "" || w.Name == spec.StateVolume.Name || w.Name == spec.RuntimeVolume.Name {
+	if w.Name == "" || w.Name == spec.StateVolume.Name || (spec.RuntimeVolume != nil && w.Name == spec.RuntimeVolume.Name) {
 		return layoutMismatch("workspace volume name is empty or conflicts with the state or Runtime volume")
 	}
 	switch w.Layout.Type {

@@ -62,6 +62,16 @@ private def testMatchColon : IO Unit := do
 def main : IO Unit := do
   testMatchColon
   testMultilineFlow
+  let plain ← IO.ofExcept <| Yaml.parse <| String.intercalate "\n" [
+    "team's: /team's/app/ # docs/",
+    "width: 2\" # inches",
+    "flow: [team's, # comment",
+    "  'quoted # value', {key: another's}]"]
+  check (plain == .mapping #[
+    ("team's", .scalar "/team's/app/"), ("width", .scalar "2\""),
+    ("flow", .sequence #[.scalar "team's", .scalar "quoted # value",
+      .mapping #[("key", .scalar "another's")]])])
+    "a quote inside plain text hid a comment or a delimiter"
   let quoted ← IO.ofExcept <| Yaml.parse <| String.intercalate "\n" [
     "'it''s: # a key': [\"a\\\" ] # b\",",
     "  'c'' ] # d'] # outside"]

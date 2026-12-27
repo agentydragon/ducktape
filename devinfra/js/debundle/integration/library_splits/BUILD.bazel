@@ -84,7 +84,7 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
 
 [
     js_test(
-        name = library + "_split_test",
+        name = library + suffix,
         size = "medium",
         args = ["$(rootpath :real_bundles/" + library + ".min.mjs)"],
         data = [
@@ -95,14 +95,27 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
             "smoke.mjs",
             ":real_bundles/" + library + ".min.mjs",
             "//devinfra/js/debundle",
-        ] + glob([library + "/modules/**/*.yaml"]),
-        entry_point = "library_split_test.mjs",
+        ] + glob([library + "/modules/**/*.yaml"]) + extra,
+        entry_point = entry,
         env = {
             "NODE_OPTIONS": "--experimental-vm-modules",
             "DEBUNDLE": "$(rootpath //devinfra/js/debundle)",
         },
+        tags = tags,
     )
     for library in _LIBRARY_VARIANTS
+    for suffix, entry, tags, extra in [
+        ("_split_test", "library_split_test.mjs", [], []),
+        (
+            "_refusals",
+            "refusals.mjs",
+            ["manual"],
+            [
+                ":node_modules/acorn",
+                "//:node_modules/yaml",
+            ],
+        ),
+    ]
 ]
 
 # The setup prefix runs before the location constructors and prototype write.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
@@ -28,11 +29,7 @@ type stateVolumeRecord struct {
 }
 
 // ensureStateVolume records a state PVC's layout and identity before a workload can use it.
-func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
-	pvc, err := r.Kube.stateVolume(ctx, sandbox)
-	if err != nil {
-		return nil, err
-	}
+func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, w *workload) (*unready, error) {
 	var binding *sandboxapi.StateBinding
 	if sandbox.Status.Volumes != nil {
 		binding = sandbox.Status.Volumes.State
@@ -40,39 +37,71 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 	// A stop uses the recorded volume and rendered workload. The template
 	// may have changed or disappeared since launch.
 	stopping := binding != nil && sandbox.DeletionTimestamp.IsZero() && !sandboxRunning(sandbox)
+	var volume *templatespec.StateVolume
+	if !stopping {
+		template, blocked, err := r.template(ctx, sandbox)
+		if err != nil || blocked != nil {
+			return blocked, err
+		}
+		w.template = template
+		volume = &template.Spec.StateVolume
+	}
 	if sandbox.Spec.HarnessStoreUID != "" {
+		pvc, err := r.Kube.stateVolume(ctx, sandbox)
+		if err != nil {
+			return nil, err
+		}
 		if stopping {
 			return checkAttachedClaim(pvc, binding.UID, binding.Layout), nil
 		}
 		if binding == nil {
 			return layoutMismatch("independent harness store has no binding"), nil
 		}
-		template, blocked, err := r.template(ctx, sandbox)
-		if err != nil || blocked != nil {
-			return blocked, err
-		}
-		if template.Spec.StateVolume.Layout != binding.Layout {
+		if volume.Layout != binding.Layout {
 			return layoutMismatch("harness store layout differs from the template"), nil
 		}
 		return checkAttachedClaim(pvc, binding.UID, binding.Layout), nil
 	}
-	return r.ensureOwnClaim(ctx, sandbox, pvc, ownClaim{
+	return r.ensureOwnClaim(ctx, sandbox, ownClaim{
 		role: "state", name: StateVolumeName(sandbox.Name), annotation: StateVolumeRecordAnnotation, conflict: "StateVolumeConflict",
-		volume:  func(t *recordstore.Template) templatespec.StateVolume { return t.Spec.StateVolume },
+		volume:  volume,
 		binding: func(v *sandboxapi.SandboxVolumes) **sandboxapi.StateBinding { return &v.State },
 	})
 }
 
 // ensureRuntimeVolume records the Sandbox's own Runtime PVC. Unlike the state claim, it is never an
 // independent Volume: it holds what the Sandbox's Environment Runtime keeps for itself.
-func (r *Reconciler) ensureRuntimeVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
-	pvc, err := r.Kube.claim(ctx, sandbox, RuntimeVolumeName(sandbox.Name))
-	if err != nil {
-		return nil, err
+func (r *Reconciler) ensureRuntimeVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, w *workload) (*unready, error) {
+	// An existing Pod must be able to seal using its rendered volumes even after a template
+	// change or deletion. A binding from an earlier incarnation can outlive its attachment.
+	if w.pod != nil && !slices.ContainsFunc(w.pod.Spec.Volumes, func(v corev1.Volume) bool {
+		return v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == RuntimeVolumeName(sandbox.Name)
+	}) {
+		return nil, nil
 	}
-	return r.ensureOwnClaim(ctx, sandbox, pvc, ownClaim{
+	stopping := sandbox.DeletionTimestamp.IsZero() && !sandboxRunning(sandbox)
+	if stopping && w.pod == nil && w.vm == nil && sandbox.Status.OperatingMode == sandboxapi.OperatingModeSuspended {
+		// The workload is gone. A previous, unused binding must not hold up suspension.
+		return nil, nil
+	}
+	var volume *templatespec.StateVolume
+	if !stopping || sandbox.Status.Volumes == nil || sandbox.Status.Volumes.Runtime == nil {
+		if w.template == nil {
+			template, blocked, err := r.template(ctx, sandbox)
+			if err != nil || blocked != nil {
+				return blocked, err
+			}
+			w.template = template
+		}
+		volume = w.template.Spec.RuntimeVolume
+		if volume == nil {
+			// Keep any previous claim and its UID pin for reuse or final teardown.
+			return nil, nil
+		}
+	}
+	return r.ensureOwnClaim(ctx, sandbox, ownClaim{
 		role: "Runtime", name: RuntimeVolumeName(sandbox.Name), annotation: RuntimeVolumeRecordAnnotation, conflict: "RuntimeVolumeConflict",
-		volume:  func(t *recordstore.Template) templatespec.StateVolume { return t.Spec.RuntimeVolume },
+		volume:  volume,
 		binding: func(v *sandboxapi.SandboxVolumes) **sandboxapi.StateBinding { return &v.Runtime },
 	})
 }
@@ -81,30 +110,26 @@ func (r *Reconciler) ensureRuntimeVolume(ctx context.Context, sandbox *sandboxap
 // +kubebuilder:object:generate=false
 type ownClaim struct {
 	role, name, annotation, conflict string
-	volume                           func(*recordstore.Template) templatespec.StateVolume
+	volume                           *templatespec.StateVolume // nil when stopping with a recorded binding
 	binding                          func(*sandboxapi.SandboxVolumes) **sandboxapi.StateBinding
 }
 
 // ensureOwnClaim creates the claim if it was never recorded, then checks it against its creation record and the
 // template, and persists its identity before a workload can use it.
-func (r *Reconciler) ensureOwnClaim(ctx context.Context, sandbox *sandboxapi.Sandbox, pvc *corev1.PersistentVolumeClaim, c ownClaim) (*unready, error) {
+func (r *Reconciler) ensureOwnClaim(ctx context.Context, sandbox *sandboxapi.Sandbox, c ownClaim) (*unready, error) {
 	var binding *sandboxapi.StateBinding
 	if sandbox.Status.Volumes != nil {
 		binding = *c.binding(sandbox.Status.Volumes)
 	}
-	// A stop uses the recorded volume and rendered workload. The template
-	// may have changed or disappeared since launch.
-	stopping := binding != nil && sandbox.DeletionTimestamp.IsZero() && !sandboxRunning(sandbox)
+	pvc, err := r.Kube.claim(ctx, sandbox, c.name)
+	if err != nil {
+		return nil, err
+	}
 	if pvc == nil {
 		if binding != nil {
 			return layoutMismatch(fmt.Sprintf("the recorded %s claim is missing", c.role)), nil
 		}
-		template, blocked, err := r.template(ctx, sandbox)
-		if err != nil || blocked != nil {
-			return blocked, err
-		}
-		volume := c.volume(template)
-		pvc, err = r.Kube.createClaim(ctx, sandbox, c.name, volume.Claim, c.annotation, stateVolumeRecord{Layout: volume.Layout})
+		pvc, err = r.Kube.createClaim(ctx, sandbox, c.name, c.volume.Claim, c.annotation, stateVolumeRecord{Layout: c.volume.Layout})
 		if err != nil {
 			return nil, err
 		}
@@ -128,15 +153,9 @@ func (r *Reconciler) ensureOwnClaim(ctx context.Context, sandbox *sandboxapi.San
 			(recorded.Layout.Type == templatespec.RawDiskImage && recorded.Layout.Filesystem == "ext4")) {
 		return layoutMismatch(fmt.Sprintf("PVC %s has no supported %s layout record", pvc.Name, c.role)), nil
 	}
-	if !stopping {
-		// Never reinterpret retained contents when a template changes backend.
-		template, blocked, err := r.template(ctx, sandbox)
-		if err != nil || blocked != nil {
-			return blocked, err
-		}
-		if !equality.Semantic.DeepEqual(recorded.Layout, c.volume(template).Layout) {
-			return layoutMismatch(fmt.Sprintf("%s PVC layout differs from the current template", c.role)), nil
-		}
+	// Never reinterpret retained contents when a template changes backend.
+	if c.volume != nil && !equality.Semantic.DeepEqual(recorded.Layout, c.volume.Layout) {
+		return layoutMismatch(fmt.Sprintf("%s PVC layout differs from the current template", c.role)), nil
 	}
 	if pvc.UID == "" {
 		return layoutMismatch(fmt.Sprintf("%s claim has no UID", c.role)), nil

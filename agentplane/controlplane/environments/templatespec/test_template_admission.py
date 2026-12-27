@@ -74,6 +74,20 @@ async def test_template_cel_relationships_and_opaque_fields(environment_template
         for index, (pod, vm) in enumerate([(False, False), (True, False), (False, True), (True, True)]):
             spec = _template_spec(pod=pod, vm=vm)
             await templates.check(f"kind-{index}", spec, sum((pod, vm)) == 1)
+
+        for backend, spec in (("pod", _template_spec(pod=True, vm=False)), ("vm", _template_spec())):
+            del spec["runtimeVolume"]
+            created = await templates.check(f"{backend}-no-runtime", spec, backend == "pod")
+            if created is not None:
+                assert "runtimeVolume" not in created
+
+        no_runtime = _template_spec(pod=True, vm=False)
+        del no_runtime["runtimeVolume"]
+        no_runtime["workspaceVolume"] = {"name": "workspace", "claim": {}, "layout": {"type": "DirectoryTree"}}
+        await templates.check("pod-no-runtime-with-workspace", no_runtime, True)
+        no_runtime["workspaceVolume"]["name"] = "state"
+        await templates.check("pod-no-runtime-shared-name", no_runtime, False)
+
         workspace_cases: list[tuple[dict[str, str], str | None, bool]] = [
             ({"type": "DirectoryTree"}, None, True),
             ({"type": "DirectoryTree"}, "Filesystem", True),

@@ -102,8 +102,8 @@ Pass `--workspace-volume-uid` and/or `--harness-store-uid` to
 `agentplane environments create NAME --identity-uid UID --template TEMPLATE`.
 
 A HarnessStore supplies the state volume at `/state`. The controller passes its Volume UID
-in `launch.pb`. The Environment owns a separate [Runtime volume](../../docs/sandbox_storage.md#roles-layouts-and-attachments)
-at `/runtime`. Suspension and resume preserve both claims. Deleting the Environment removes its Runtime claim.
+in `launch.pb`. If declared, the Environment owns a separate [Runtime volume](../../docs/sandbox_storage.md#roles-layouts-and-attachments)
+at `/runtime`. Suspension and resume preserve existing claims. Deleting the Environment removes its Runtime claim.
 A replacement can attach the retained HarnessStore and continue its Sessions.
 
 Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class

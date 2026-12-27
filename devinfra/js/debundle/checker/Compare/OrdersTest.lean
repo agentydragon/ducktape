@@ -68,12 +68,36 @@ public def main : IO Unit := do
   let loop := Stmt.loop [.expr (.assign (.var "i") (.num 0))] (.binary .lt (.var "i") (.var "n"))
     (.assignOp (.var "i") .add (.num 1)) (.block []) false
   check "loop over two bindings" .equal [index, bound, loop] [1, 0, 2]
+  let moved := const "moved" (.arr [.num 1])
+  let countLoop := Stmt.loop [.decl .let_ "i" (.num 0)] (.binary .lt (.var "i") (.num 2))
+    (.update (.var "i") true false) (.block [set "calls" (.binary .add (.var "calls") (.num 1))]) false
+  let seen := const "seen" (.var "calls")
+  check "cross a for-let loop" .equal [counter, countLoop, moved] [0, 2, 1]
+  check "read before loop increments" .memory [counter, countLoop, seen] [0, 2, 1]
+  let repeatCall := const "repeatCall" (arrow [] [countLoop])
+  check "cross a loop in a call" .equal [counter, repeatCall, run (call "repeatCall"), moved] [0, 1, 3, 2]
+  check "read before loop in a call" .memory [counter, repeatCall, run (call "repeatCall"), seen] [0, 1, 3, 2]
   -- Stage 2: every statement the interpreter follows, by its effect alone.
   let box := const "box" (record 1)
   let count := const "count" (arrow [] [set "calls" (.binary .add (.var "calls") (.num 1)), .ret (.num 7)])
   let twice := const "twice" (arrow ["x"] [.ret (.binary .add (.var "x") (.var "x"))])
   let cls := Stmt.decl .const "C" (.cls (.fixed "C") false (.mk (.fixed "C") .classCtor false [] [] none)
     [.method false (.str "m") (.mk (.fixed "m") .method false [] [.ret (.num 1)] none)])
+  let unpack := Stmt.bind .const (.object [(.str "v", .name "r")]) (.var "box")
+  check "cross object destructuring" .equal [box, unpack, moved] [0, 2, 1]
+  check "destructure before property write" .memory [box, put "box" (.num 3), unpack] [0, 2, 1]
+  let access := const "source" (.obj [.init (.str "v") (.num 3), .getter (.str "x")
+    (.mk (.fixed "get x") .method false [] [set "calls" (.num 1), .ret (.get .this (.str "v"))] none)])
+  let getX := const "x" (.get (.var "source") (.str "x"))
+  check "cross an own getter using this" .equal [counter, access, getX, moved] [0, 1, 3, 2]
+  check "read before getter writes" .memory [counter, access, getX, seen] [0, 1, 3, 2]
+  check "getter sees changed receiver" .memory [counter, access, put "source" (.num 2), getX] [0, 1, 3, 2]
+  let missing := Stmt.decl .let_ "calls" .undef
+  let fallback := run (.assignLogical (.var "calls") .nullish (.num 1))
+  check "cross nullish assignment" .equal [missing, fallback, moved] [0, 2, 1]
+  check "read before nullish assignment" .memory [missing, fallback, seen] [0, 2, 1]
+  check "zero skips the unknown fallback" .equal
+    [counter, run (.assignLogical (.var "calls") .nullish (host)), moved] [0, 2, 1]
   check "allocations" .equal [box, const "list" (.arr [.num 1, .num 2]), twice, cls] [3, 1, 2, 0]
   check "local calls" .equal [twice, const "a" (call "twice" [.num 1]), box, const "b" (call "twice" [.num 2])] [0, 3, 2, 1]
   check "calls that both count" .equal [counter, count, const "a" (call "count"), const "b" (call "count")] [0, 1, 3, 2]

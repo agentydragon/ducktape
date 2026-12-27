@@ -897,6 +897,11 @@ cli_test(
 )
 
 cli_test(
+    name = "construct_crossings_test",
+    src = "tests/scheduling/construct_crossings_test.mjs",
+)
+
+cli_test(
     name = "machine_exchange_test",
     src = "tests/scheduling/machine_exchange_test.mjs",
 )

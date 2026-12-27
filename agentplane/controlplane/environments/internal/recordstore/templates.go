@@ -55,24 +55,24 @@ func scanTemplate(row sqlcdb.TemplateField, err error) (Template, error) {
 	if err != nil {
 		return t, err
 	}
-	for _, v := range []struct {
-		volume     *templatespec.StateVolume
-		name       string
-		claim      []byte
-		layout     string
-		filesystem *string
-	}{
-		{&t.Spec.StateVolume, row.StateName, row.StateClaim, row.StateLayout, row.StateFilesystem},
-		{&t.Spec.RuntimeVolume, row.RuntimeName, row.RuntimeClaim, row.RuntimeLayout, row.RuntimeFilesystem},
-	} {
-		v.volume.Name = v.name
-		v.volume.Layout.Type = templatespec.VolumeLayoutType(v.layout)
-		if v.filesystem != nil {
-			v.volume.Layout.Filesystem = *v.filesystem
+	t.Spec.StateVolume.Name = row.StateName
+	t.Spec.StateVolume.Layout.Type = templatespec.VolumeLayoutType(row.StateLayout)
+	if row.StateFilesystem != nil {
+		t.Spec.StateVolume.Layout.Filesystem = *row.StateFilesystem
+	}
+	if err := json.Unmarshal(row.StateClaim, &t.Spec.StateVolume.Claim); err != nil {
+		return t, err
+	}
+	if row.RuntimeName != nil {
+		r := &templatespec.StateVolume{Name: *row.RuntimeName}
+		r.Layout.Type = templatespec.VolumeLayoutType(*row.RuntimeLayout)
+		if row.RuntimeFilesystem != nil {
+			r.Layout.Filesystem = *row.RuntimeFilesystem
 		}
-		if err := json.Unmarshal(v.claim, &v.volume.Claim); err != nil {
+		if err := json.Unmarshal(row.RuntimeClaim, &r.Claim); err != nil {
 			return t, err
 		}
+		t.Spec.RuntimeVolume = r
 	}
 	if row.WorkspaceName != nil {
 		w := &templatespec.WorkspaceVolume{Name: *row.WorkspaceName}
@@ -137,24 +137,28 @@ func (s *Store) TemplateCreatedBy(ctx context.Context, name string, key Template
 }
 
 func templateFields(name string, uid uuid.UUID, spec *templatespec.SandboxTemplateSpec) (sqlcdb.WriteTemplateParams, error) {
-	state, runtime := &spec.StateVolume, &spec.RuntimeVolume
+	state := &spec.StateVolume
 	row := sqlcdb.WriteTemplateParams{
 		Name: name, UID: uid,
 		StateName: state.Name, StateLayout: string(state.Layout.Type),
-		RuntimeName: runtime.Name, RuntimeLayout: string(runtime.Layout.Type),
 	}
 	if state.Layout.Filesystem != "" {
 		row.StateFilesystem = &state.Layout.Filesystem
-	}
-	if runtime.Layout.Filesystem != "" {
-		row.RuntimeFilesystem = &runtime.Layout.Filesystem
 	}
 	var err error
 	if row.StateClaim, err = json.Marshal(state.Claim); err != nil {
 		return row, err
 	}
-	if row.RuntimeClaim, err = json.Marshal(runtime.Claim); err != nil {
-		return row, err
+	if r := spec.RuntimeVolume; r != nil {
+		layout := string(r.Layout.Type)
+		row.RuntimeName = &r.Name
+		row.RuntimeLayout = &layout
+		if r.Layout.Filesystem != "" {
+			row.RuntimeFilesystem = &r.Layout.Filesystem
+		}
+		if row.RuntimeClaim, err = json.Marshal(r.Claim); err != nil {
+			return row, err
+		}
 	}
 	if w := spec.WorkspaceVolume; w != nil {
 		layout := string(w.Layout.Type)
