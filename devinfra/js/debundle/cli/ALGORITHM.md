@@ -77,7 +77,12 @@ For a member target (`for (obj[key] in src)`), each iteration evaluates the rece
 property expression before assigning the enumerated name and entering the body. Empty enumeration
 skips both expressions.
 
-For both classical `for` and `for-in`, a direct `var` declaration in the body block shares a module
+Synchronous top-level `for-of` uses the iterator protocol. A lexical head shadows outer bindings
+while evaluating the iterable and has fresh cells for each value. A `var` head shares the module
+binding. Identifier and member assignment targets are evaluated after each iterator step.
+An early exit closes an unfinished iterator. `for await` remains unsupported.
+
+For classical `for`, `for-in` and `for-of`, a direct `var` declaration in the body block shares a module
 binding across iterations. The binding exists even when there are no keys. As in standalone
 blocks, nested `var` declarations, destructuring and initializers that infer a function or class
 name stay on the opaque path.
