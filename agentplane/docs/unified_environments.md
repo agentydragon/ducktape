@@ -351,8 +351,11 @@ The Workspace Volume spec sets its capacity and storage class. Files under
 paths such as `/tmp` depend on the backend and image. The API promises no portable
 capacity or persistence for those paths and never substitutes them for a Workspace.
 
-Use `no_harness_store = {}` for a command host with only a Workspace. Require a
-HarnessStore for native harnesses. Keep attachments immutable for the first release.
+A command-only Pod can request `no_harness_store = {}`. Require a HarnessStore
+for native harnesses and for the [current KubeVirt guest](../env/images/vm.nix):
+even a command-only VM needs the virtiofs mount at `/state` as well as its Workspace
+disk. Reject `no_harness_store` for this guest. Keep attachments immutable for the
+first release.
 There is no Runtime PVC, Firecracker backend or [run-once launch script](adr_environment_bootstrap.md).
 
 ### Authority and approval
@@ -598,8 +601,10 @@ Inventory real readers, stored data and in-flight work before each removal. Pres
    launcher and mixed snapshot revisions on real Pods and VMs. Switch issuance and
    delivery per supported image only after readers agree. Keep support for still-live
    credentials in the new verifiers. Never reinterpret existing certificates.
-3. **Enable explicit compute and storage.** Test existing two-Volume hosts, Workspace-only
-   builds and rejection of absent Workspace UIDs on both backends. Relax the [Runtime configuration](../env/config.proto)
+3. **Enable explicit compute and storage.** Test two-Volume hosts, Workspace-only
+   Pod builds and rejection of absent Workspace UIDs on both backends. Only enable
+   Workspace-only VMs for a guest tested to boot and resume without a HarnessStore.
+   Relax the [Runtime configuration](../env/config.proto)
    dependency on Codex and state for standalone execution. Split
    [Session store initialization](../env/runtime/internal/coordinator/runtime.go) from
    process supervision. Exercise delayed binding, stolen claim names, suspend under load,
@@ -639,7 +644,9 @@ them. Never recreate storage or replay a command to simulate rollback.
   becomes important.
 - **Environment-owned Workspace.** Defer automatic deletion. A future design would
   need explicit ownership, behavior on failed creation and protection against deleting
-  a Volume that has since been reused. Today only `DeleteVolume` destroys a Workspace.
+  a Volume that has since been reused. For independent v2 Workspaces only
+  `DeleteVolume` destroys the Volume. Legacy Environment-owned PVCs retain their
+  existing deletion behavior.
 - **Open for review.** Decide initial image publication rules, numeric quotas and output
   retention and which interactive Executor
   operations merit first-class Actions. Compare explicit per-UID disposal grants with
