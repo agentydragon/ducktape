@@ -70,7 +70,10 @@ class FakeHistory implements HistoryReads {
     return Promise.resolve(create(ReadSessionEventsResponseSchema, this.page(request)));
   }
 
-  readEventBodies(request: MessageInitShape<typeof ReadEventBodiesRequestSchema>): Promise<ReadEventBodiesResponse> {
+  readEventBodies(
+    request: MessageInitShape<typeof ReadEventBodiesRequestSchema>,
+    _signal: AbortSignal
+  ): Promise<ReadEventBodiesResponse> {
     this.bodyReads.push(request);
     return this.bodies(request);
   }
@@ -101,6 +104,12 @@ class FakeHistory implements HistoryReads {
   caughtUp(through: number): void {
     this.send({ frame: { case: "caughtUp", value: {} }, throughCursor: BigInt(through) });
   }
+}
+
+function untilCancelled(_request: unknown, signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
 }
 
 function open(start: Opening = { case: "follow", afterCursor: 0n }): { history: FakeHistory; view: HistoryWindow } {
@@ -331,12 +340,7 @@ it("reads the commands it does not hold, however old", async () => {
 
 it.each(["before", "after"])("recovers a command read cancelled %s resuming the thread", async (when) => {
   const { history, view } = open();
-  const read = vi.spyOn(history, "readSessionEvents").mockImplementationOnce(
-    (_, signal) =>
-      new Promise((_, reject) => {
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-      })
-  );
+  const read = vi.spyOn(history, "readSessionEvents").mockImplementationOnce(untilCancelled);
   history.page = () => ({
     entries: [
       observed(1, {
@@ -413,6 +417,68 @@ it.each<{ name: string; start: Opening }>([
   expect(history.stream.request().windowHeld).toBe(false);
   history.caughtUp(100);
   expect(history.stream.request()).toMatchObject({ start: { case: "afterCursor", value: 100n }, windowHeld: true });
+});
+
+it.each(["before", "after"])("restores the initial page when cancellation arrives %s resume", async (when) => {
+  const history = new FakeHistory();
+  const page = vi.spyOn(history, "readSessionEvents").mockImplementationOnce(untilCancelled);
+  history.page = () => ({ entries: [started(8, "answer"), completed(9, "answer", "Recent answer")] });
+  const view = new HistoryWindow("test-session", history, null, { case: "tail", through: 9n });
+  view.suspend();
+  if (when === "before") await vi.waitUntil(() => page.mock.settledResults[0]?.type === "rejected");
+  view.resume();
+  await vi.waitFor(() => expect(history.streams).toHaveLength(1));
+  history.caughtUp(9);
+  expect(shown(view)).toContain("item/answer");
+  expect(view.getState().error).toBeNull();
+  expect(history.stream.request().start).toEqual({ case: "afterCursor", value: 9n });
+});
+
+it("resumes the initial page independently of a failed command lookup", async () => {
+  const history = new FakeHistory();
+  vi.spyOn(history, "readSessionEvents").mockImplementationOnce(untilCancelled);
+  history.page = ({ select }) => {
+    if (select?.case === "commands") throw new Error("command unavailable");
+    return { entries: [started(9, "answer")] };
+  };
+  const view = new HistoryWindow("test-session", history, null, { case: "tail", through: 9n });
+  view.selectCommands(["older"]);
+  await vi.waitFor(() => expect(view.getState().error).toBe("command unavailable"));
+  view.suspend();
+  view.resume();
+  await vi.waitFor(() => expect(history.streams).toHaveLength(1));
+  history.caughtUp(9);
+  expect(shown(view)).toContain("item/answer");
+  expect(view.getState().error).toBe("command unavailable");
+});
+
+it("pauses interrupted body downloads until the reader returns", async () => {
+  vi.useFakeTimers();
+  const { history, view } = open();
+  try {
+    history.entries(2, [started(1, "answer"), completed(2, "answer", "Test")], [textCut(2, 4, 11)]);
+    history.caughtUp(2);
+    const body = vi.spyOn(history, "readEventBodies").mockImplementationOnce(untilCancelled);
+    history.bodies = async () =>
+      create(ReadEventBodiesResponseSchema, {
+        bodies: [{ cursor: 2n, field: BodyField.TEXT, offset: 4n, text: " answer", fullBytes: 11n }],
+      });
+    const ref = textOf(view, "answer");
+    view.want(ref);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(body).toHaveBeenCalledTimes(1);
+    view.suspend();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(body).toHaveBeenCalledTimes(1);
+    expect(view.payload(ref)).toEqual({ body: "Test", error: null });
+    view.resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.payload(ref)).toEqual({ body: "Test answer", error: null });
+    expect(body).toHaveBeenCalledTimes(2);
+  } finally {
+    view.close();
+    vi.useRealTimers();
+  }
 });
 
 it("keeps holding its window across a suspension", () => {
