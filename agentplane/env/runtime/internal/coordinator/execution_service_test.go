@@ -19,7 +19,7 @@ func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 	want := backend.Readiness{Timeout: 725 * time.Millisecond, ProbeTimeout: 55 * time.Millisecond, ProbeInterval: 130 * time.Millisecond}
 	config := Config{
 		StateDir: "/state", Supervision: "pid1",
-		Launch:             &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test-namespace"), Name: proto.String("test-sandbox"), Uid: proto.String("test-sandbox-uid")}},
+		Launch:             &envconfig.Launch{Sandbox: &envconfig.Sandbox{ControlUri: proto.String("spiffe://agentplane/test-namespace/test-sandbox/credential-id"), Name: proto.String("test-sandbox"), Uid: proto.String("test-sandbox-uid")}},
 		HarnessEnvironment: map[string]string{"PATH": "/usr/bin"},
 		ExecutionBackend: &backend.Config{
 			Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
@@ -29,6 +29,9 @@ func TestRuntimeExecutionServiceConfigCarriesResolvedReadiness(t *testing.T) {
 	resolved, err := runtimeExecutionServiceConfig(config, "test-incarnation", nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if resolved.LegacyNamespace != "test-namespace" {
+		t.Fatalf("embedded service lost the launch credential namespace: %q", resolved.LegacyNamespace)
 	}
 	if resolved.Readiness != want {
 		t.Fatalf("embedded service readiness = %+v, want configured values %+v", resolved.Readiness, want)

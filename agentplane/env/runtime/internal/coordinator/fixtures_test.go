@@ -60,7 +60,7 @@ type runtimeTestConfig struct {
 func lifecycleConfig(t *testing.T, workspace string, binary string) runtimeTestConfig {
 	t.Helper()
 	root := t.TempDir()
-	launch := &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}}
+	launch := &envconfig.Launch{Sandbox: &envconfig.Sandbox{ControlUri: proto.String("spiffe://agentplane/test/sandbox/credential-id"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}}
 	config := Config{
 		StateDir: root, Launch: launch, Supervision: "pid1", Control: insecureControl(),
 		WorkspaceRoot:     workspace,

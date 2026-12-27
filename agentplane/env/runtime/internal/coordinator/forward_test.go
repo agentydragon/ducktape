@@ -9,15 +9,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -128,22 +127,31 @@ func testRuntimeHealthAndFencing(t *testing.T, mode environmentruntimetransport.
 	}
 }
 
-func TestRuntimeRejectsControlCertificateForAnotherEnvironment(t *testing.T) {
+func TestRuntimeRejectsMismatchedControlCertificate(t *testing.T) {
 	ca := environmentruntimetransporttesting.NewCA(t)
-	wrongURI, err := workloadid.ID{Namespace: "another-namespace", Name: "another-sandbox", CredentialID: "credential-id"}.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrongTLS := ca.Issue(t, wrongURI)
-	config := Config{
-		StateDir: t.TempDir(),
-		Launch:   &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}},
-		Control: &envconfig.EnvironmentRuntimeControl{
-			ListenAddress: proto.String("127.0.0.1:8090"), Security: mtlsSecurity(wrongTLS),
-		},
-	}
-	if _, err := New(config); err == nil {
-		t.Fatal("Environment Runtime accepted a control certificate for another Sandbox")
+	for _, tc := range []struct {
+		name, uri   string
+		workloadAPI bool
+	}{
+		{"another Environment", "spiffe://agentplane/other/another/credential-id", false},
+		{"rotated file credential", "spiffe://agentplane/test/sandbox/replaced", false},
+		{"rotated Workload API credential", "spiffe://agentplane/test/sandbox/replaced", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := lifecycleConfig(t, t.TempDir(), "/bin/false").Config
+			material := ca.Issue(t, tc.uri)
+			if tc.workloadAPI {
+				api := environmentruntimetransporttesting.NewWorkloadAPI(t, material, tc.uri)
+				config.Control.Security = &peertlsconfig.Security{Transport: &peertlsconfig.Security_Mtls{
+					Mtls: &peertlsconfig.TLS{WorkloadApiSocket: proto.String(api.Endpoint)},
+				}}
+			} else {
+				config.Control.Security = mtlsSecurity(material)
+			}
+			if _, err := New(config); err == nil || !strings.Contains(err.Error(), "control certificate does not match the launch") {
+				t.Fatalf("expected a control credential mismatch, got %v", err)
+			}
+		})
 	}
 }
 

@@ -9,8 +9,9 @@ Pods and VMs start the same executable with the same configuration contract:
 ```
 
 Both arguments are required. Unknown flags, positional arguments and unsupported versions fail before
-Runtime opens state; unknown settings are logged and ignored, and the binary launch reader skips unknown fields. Runtime can read files
-written for the next release. The executable name does not select a mode. Both file schemas, with their
+Runtime opens state. Unknown settings are logged and ignored. The binary launch reader skips unknown
+fields except the retired Sandbox namespace tag, which would supply a second identity pin.
+The executable name does not select a mode. Both file schemas, with their
 protovalidate rules, are in [`config.proto`](../../config.proto);
 [`configuration.go`](../../configuration/configuration.go) adds the address, URL and budget-headroom checks and
 composes them into the runtime configuration. The [protocol contract](../SPEC.md) covers Session behavior.
@@ -23,7 +24,7 @@ composes them into the runtime configuration. The [protocol contract](../SPEC.md
 2. The image supplies only explicitly inherited environment names. Provider `token_env` fields
    name Environment Runtime variables containing credential placeholders; tokens are not serialized in the file.
 3. The Sandbox Controller supplies `launch.pb`, a binary Launch protobuf containing the
-   Environment name and UID, expected control credential URI, Session storage scope, and optional HarnessStore Volume UID.
+   Environment name and UID, required control credential URI, Session storage scope and optional HarnessStore Volume UID.
    Pod and guest commands pass that file directly. A missing or invalid binary fails startup.
    Runtime validates the optional HarnessStore UID from this file. Deployment policy and
    platform instructions cannot be supplied by it.
@@ -105,10 +106,12 @@ templates select `mtls` with absolute TLS paths:
 }
 ```
 
-With `mtls`, Runtime checks the complete server certificate URI against `launch.pb`, including
-the credential ID, for both file and Workload API credentials. The registration name must match
-the Environment. An older launch without a URI must provide the matching registration namespace
-and name. A conflicting legacy value fails startup. The Environment UID is a separate fence.
+Every launch requires a canonical workload `sandbox.control_uri` whose registration name matches
+the Environment, including in plaintext tests. With `mtls`, Runtime checks the complete server
+certificate URI against that pin, including the credential ID, for both file and Workload API
+credentials. The Environment UID is a separate fence. See the
+[launch upgrade and rollback checks](../../../controlplane/environments/SPEC.md#rolling-upgrade-of-environment-addresses).
+
 The Environments proxy presents `spiffe://agentplane/runtime-proxy`, and the Controller presents
 `spiffe://agentplane/sandbox-controller` for observe-only state watches. Both directions require mTLS. `ca_file` verifies the local chain and the services the Runtime dials. The optional absolute
 `client_ca_file` replaces it for control client certificates, so the control listener can trust

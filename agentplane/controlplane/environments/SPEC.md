@@ -336,25 +336,45 @@ another transport. No per-Sandbox control Service is created.
 
 ### Rolling upgrade of Environment addresses
 
-1. Upgrade Runtime readers on all active and restartable Pod and KubeVirt images.
-   Upgrade History ingress and the sampler's retained configuration reader
-   before switching either writer. Include recovery starts and retained checkpoints in this
-   inventory. An old Runtime requires the old launch and executor fields.
-2. Enable the controller writer only when launch readers accept the control URI. The URI is
-   an opaque credential pin. The issuer's registration scope and Kubernetes object coordinates
-   remain backend concerns. A Runtime reading an old launch checks the name and registration
-   namespace against its credential. If both forms are present, both must agree.
-3. Enable the sampler writer once every execution and journal reader accepts exact name and UID.
-   The gateway checks the live assignment before returning a replacement incarnation. Runtime
-   also checks the destination and incarnation. Old destinations must carry both the namespace
-   and a matching owner. Neither selects an Identity. Retain the old sampler setting while old
-   binaries still need it. Python `EnvironmentControlClient` callers must supply resolved
-   proxy endpoints. Resolve any `{namespace}` template from deployment settings before
-   constructing the client. Destinations never select the endpoint.
-4. To roll back, stop the new writers first. Keep dual readers until new launches are regenerated
-   and affected Sessions and journals retire or undergo a coordinated migration. Do not rewrite
-   retained executor bytes, History pins or immutable checkpoint inputs in place. Remove legacy
-   decoders and reserve retired wire tags only after the last old artifact and writer is gone.
+The [Runtime launch reader](../../env/runtime/docs/config.md) requires the issued control URI.
+The URI pins a credential. Kubernetes coordinates remain a backend concern.
+Check these gates before deploying a runner disk that requires it. Image pins in Git alone cannot
+establish which binaries and launch files a restart will use.
+
+1. Confirm the controller in every active and restartable Sessions replica writes URI-only launches
+   ([#28424](https://github.com/agentydragon/ducktape/pull/28424)). Before that writer runs,
+   Pod and KubeVirt runner disks must already read URIs
+   ([#28311](https://github.com/agentydragon/ducktape/pull/28311)). Include saved templates,
+   running workloads, recovery and rollback candidates. Updating a template leaves running
+   workloads on their original disks.
+2. Decode `binaryData["launch.pb"]` in each owned launch ConfigMap as `agentplane.env.Launch`.
+   Check the Environment name and UID, the exact issued `sandbox.control_uri` including credential
+   ID and the absence of retired Sandbox tag 1. Check the actual mounted file too. A Pod projection
+   can lag, and restarting the service in a VM can reuse its boot-time launch disk. Wait for
+   projection or boot a fresh VMI under the URI writer as needed.
+3. For suspended, deleting and recovering Environments, verify the controller will regenerate
+   the file after issuance and before compute starts, including a restart to seal. Pending issuance
+   can leave the old file intact. Keep a dual reader wherever an old or unverified input can
+   still reach Runtime, including a checkpoint restore. Never patch an immutable input in place.
+4. To roll back, restore dual-reader runner disks first. Verify the mounted pin and authenticated
+   Runtime startup after reconciliation. Keep the URI writer until no URI-required Runtime can
+   start or restart. Recheck inputs after any writer rollback. A namespace-only reader cannot
+   start with URI-only files.
+
+Executor addresses roll out independently. Upgrade Runtime, History ingress and the sampler's
+retained configuration reader before enabling a sampler writer that omits the namespace and
+owner. Include recovery images and retained checkpoints when checking support for exact name
+and UID. The gateway checks the live assignment before returning a replacement incarnation.
+Runtime checks the destination and incarnation. Old destinations must carry both the namespace
+and a matching owner. Runtime derives the expected namespace from the launch URI. Neither
+field selects an Identity. Retain the old sampler setting while old binaries still need it.
+Python `EnvironmentControlClient` callers must supply resolved proxy endpoints. Resolve any
+`{namespace}` template from deployment settings before constructing the client. Destinations
+never select the endpoint.
+
+Roll back the sampler writer before its readers. Keep the readers until affected Sessions and
+journals retire or undergo a coordinated migration. Do not rewrite retained executor bytes,
+History pins or immutable checkpoint inputs in place.
 
 ## Deletion
 
