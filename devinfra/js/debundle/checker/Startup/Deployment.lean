@@ -24,17 +24,16 @@ structure NumberFormatting where
   radix : Nat
   text : String
 
-structure ArraySortObservation where
-  property : String
-  keys : List (List Nat)
-  order : List Nat
+abbrev ArraySortObservation := CoreJS.ArraySortObservation
 
 /-- Captures and consumption belong to the deployment, not to the ECMAScript realm. -/
 structure StartupReplay where
   random : Array UInt64 := #[]
   numberFormatting : Array NumberFormatting := #[]
   now : Array Nat := #[]
-  arraySorts : Array ArraySortObservation := #[]
+  /-- `none` selects the deterministic profile; `some #[]` records an empty
+  replay tape and refuses if execution requests an observation. -/
+  arraySorts : Option (Array ArraySortObservation) := none
   numericTupleSort : Bool := false
 
 structure StartupReplay.State where
@@ -53,14 +52,18 @@ def StartupReplay.services (tape : StartupReplay) : ECMAScriptStartup.Services S
     tape.now[s.nowConsumed]?.map fun ms => (Float.ofNat ms, {s with nowConsumed := s.nowConsumed + 1})
   formatNumber := fun n radix => (tape.format? n.toBits radix).map JSString.text
   sortPlan := fun s =>
-    match tape.arraySorts[s.arraySortsConsumed]? with
-    | some sample =>
-      (.permutation sample.property sample.keys sample.order, {s with arraySortsConsumed := s.arraySortsConsumed + 1})
+    match tape.arraySorts with
     | none => ((if tape.numericTupleSort then .numericTuples else .distinctStringRecords), s)
+    | some samples =>
+      match samples[s.arraySortsConsumed]? with
+      | some sample =>
+        (.permutation sample, {s with arraySortsConsumed := s.arraySortsConsumed + 1})
+      | none => (.replayExhausted, s)
 
 def StartupReplay.checkConsumed (tape : StartupReplay) (s : StartupReplay.State) : Except String Unit := do
   unless s.nowConsumed == tape.now.size do throw "unused Date.now deployment inputs"
-  unless s.arraySortsConsumed == tape.arraySorts.size do throw "unused Array.sort deployment inputs"
+  unless s.arraySortsConsumed == (tape.arraySorts.map Array.size).getD 0 do
+    throw "unused Array.sort deployment inputs"
   unless s.randomConsumed == tape.random.size do throw "unused Math.random deployment inputs"
 
 abbrev ReplayWindowState := Startup.RealmState StartupReplay.State
@@ -219,7 +222,7 @@ private def parseReplayFields (json : Json) : Except String StartupReplay := do
     random := random.getD #[]
     now := now.getD #[]
     numberFormatting := numberFormatting.getD #[]
-    arraySorts := arraySorts.getD #[]
+    arraySorts := arraySorts
     numericTupleSort := numericTupleSort.getD false }
 
 def StartupReplay.parse (json : Json) : Except String StartupReplay := do

@@ -2,6 +2,7 @@ module
 
 public import CoreJS.Machine.Iterator
 public import CoreJS.Runtime.ECMAScript.Error.Calls
+public import CoreJS.Runtime.ECMAScript.Startup.ArraySort
 public import CoreJS.Runtime.FunctionOps
 
 @[expose] public section
@@ -70,6 +71,10 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
     pure (.value (← toW (.obj addr)))
   | .newFunction part name length constructor => do
     pure (.value (← toW (← makeOpaque code part cells (.fixed name) length constructor)))
+  | .arraySortReplay observation receiver comparator => do
+    let value ← ECMAScriptStartup.ArraySort.replay observation.property observation.keys observation.order
+      (← fromW receiver) (← fromW comparator)
+    pure (.value (← toW value))
   | .prim (.privateSlot _) _ => unknown "private element operations require lexical access"
   | .prim .globalObject _ => unknown "global object record requires identifier resolution"
   | .prim p args => do

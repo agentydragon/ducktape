@@ -19,10 +19,12 @@ def main : IO Unit := do
     [("now", toJson [123, 123, 124]), ("numberFormatting", toJson [spelling half "0.i", spelling zero "0"]),
       ("arraySorts", .arr #[Json.mkObj [("property", .str "label"), ("keys", toJson [[90], [65]]),
         ("order", toJson [1, 0])]])]))
+  let some sorts := replay.arraySorts
+    | throw (IO.userError "supplied sort observations disappeared during decoding")
   unless replay.random.toList == [0x3fe0000000000000, 0, 0x3fe0000000000000] &&
       replay.format? 0x3fe0000000000000 36 == some "0.i" &&
       replay.now == #[123, 123, 124] &&
-      (replay.arraySorts[0]?.map (·.order)) == some [1, 0] do
+      (sorts[0]?.map (·.order)) == some [1, 0] do
     throw (IO.userError "startup inputs did not survive decoding in order")
   for invalid in [input ["3ff0000000000000"], input ["000000000000000g"], input ["00000000"],
       input [] [("rootId", .str "app")], -- Only a full Window deployment configures the page.

@@ -229,8 +229,6 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     return .obj (← alloc (templateArrayObject values raw))
   | .sortNumericTuples => ECMAScriptStartup.ArraySort.numericTuples (arg 0) (arg 1)
   | .sortDistinctStringRecords => ECMAScriptStartup.ArraySort.distinctStringRecords (arg 0) (arg 1)
-  | .replayArraySort property keys order =>
-    ECMAScriptStartup.ArraySort.replay property keys order (arg 0) (arg 1)
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
   | .mapValues => mapValues (arg 0)
