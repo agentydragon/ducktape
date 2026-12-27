@@ -19,7 +19,7 @@ def arrayPrototype : Obj :=
 
 /-- The spec-owned Array Iterator next function, reached through the
 spec-materialized `%ArrayIteratorPrototype%` object. -/
-def arrayIteratorNextAddr : Addr := SpecRealm.addr "%ArrayIteratorPrototype.next%"
+def arrayIteratorNextAddr : Addr := SpecRealm.addrFixed IntrinsicId.«%ArrayIteratorPrototype.next%»
 
 @[match_pattern] abbrev arrayIteratorNextValue : Val := .obj arrayIteratorNextAddr
 

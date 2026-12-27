@@ -61,7 +61,7 @@ identify the spec intrinsic (the ambient heritage link has the same code).
 The caller compares addresses before handing a derived target to the world.
 All arguments have run, even when the first is returned unchanged. -/
 def constructDirectObject (callee : Addr) (args : List Val) : M W Val :=
-  if callee != SpecRealm.addr "%Object%" then
+  if callee != SpecRealm.addrFixed IntrinsicId.«%Object%» then
     unknown "direct Object construction requires the intrinsic heap constructor"
   else
     let value := args.headD .undef
