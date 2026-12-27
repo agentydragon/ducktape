@@ -1,7 +1,7 @@
 module
 
 public import Checker.Graph.Transition
-import Checker.Graph.SourceIndex
+public import Checker.Graph.SourceIndex
 public import Checker.Ownership.Placement
 public import SplitPlan.Bundle
 public import SplitPlan.ResolverExport
@@ -145,9 +145,9 @@ def complete (chunks : List ChunkPlacement) (bindings : List ChunkModule) : Exce
     return { chunk := c.chunk, file := c.file, ownership := c.placement.ownership,
              members := c.placement.members, requests, owners }
 
-def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List ChunkPlan) := do
+def planStepsIndexed (input : GraphInput) (sources : Std.HashMap String SourceEntry)
+    (layout : CompleteLayout) : Except String (List ChunkPlan) := do
   let mut result := #[]
-  let sources := input.sourceIndex
   for placement in layout do
     let chunk := placement.chunk
     let file := placement.file
@@ -197,6 +197,10 @@ def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (Li
       } : Move)
     result := result.push ({ moves := moves.toList, imports := (file, placement.requests) } : ChunkPlan)
   return result.toList
+
+/-- Compatibility entry point for callers that do not retain the source index. -/
+def planSteps (input : GraphInput) (layout : CompleteLayout) : Except String (List ChunkPlan) :=
+  planStepsIndexed input input.sourceIndex layout
 
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (bindings : List ChunkModule) :
     Except String (List ChunkPlan) := do

@@ -1111,10 +1111,10 @@ lean_library(
     import_prefix = "Checker",
     module_system = True,
     private_deps = [
-        ":graph_source_index",
         "//devinfra/js/debundle/selector:source",
     ],
     deps = [
+        ":graph_source_index",
         ":graph_transition",
         ":ownership_placement",
         "//devinfra/js/debundle/split_plan:bundle",
