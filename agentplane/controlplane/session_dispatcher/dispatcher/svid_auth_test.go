@@ -84,7 +84,7 @@ func newSVIDFixture(t *testing.T) (workloadauthtesting.Workload, auth.Methods, *
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = policyConnection.Close() })
-	svids, err := policyservice.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), namespaces)
+	svids, err := policyservice.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), namespaces, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
