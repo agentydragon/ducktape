@@ -65,7 +65,7 @@ class FakeHistory implements HistoryReads {
     throw new Error("a window does not list turns");
   }
 
-  readSessionEvents(request: ReadRequest): Promise<ReadSessionEventsResponse> {
+  readSessionEvents(request: ReadRequest, _signal: AbortSignal): Promise<ReadSessionEventsResponse> {
     this.reads.push(request);
     return Promise.resolve(create(ReadSessionEventsResponseSchema, this.page(request)));
   }
@@ -327,6 +327,32 @@ it("reads the commands it does not hold, however old", async () => {
   expect(history.reads.map((request) => request.select)).toEqual([
     { case: "commands", value: { commandIds: ["test-command"], afterCursor: 0n } },
   ]);
+});
+
+it.each(["before", "after"])("recovers a command read cancelled %s resuming the thread", async (when) => {
+  const { history, view } = open();
+  const read = vi.spyOn(history, "readSessionEvents").mockImplementationOnce(
+    (_, signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      })
+  );
+  history.page = () => ({
+    entries: [
+      observed(1, {
+        case: "commandAdmitted",
+        value: { command: { commandId: "older", operation: { case: "submitInput", value: { text: "Test" } } } },
+      }),
+    ],
+  });
+  view.selectCommands(["older"]);
+  view.suspend();
+  if (when === "before") await vi.waitFor(() => expect(read.mock.settledResults[0]?.type).toBe("rejected"));
+  view.resume();
+  view.selectCommands(["older"]);
+  await vi.waitFor(() => expect(view.getState().held.some((row) => row.entityId === "older")).toBe(true));
+  expect(view.getState().error).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
 });
 
 it("retries every failed command read and drops recovered reads from the next retry", async () => {

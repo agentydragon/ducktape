@@ -37,7 +37,7 @@ import {
 import { HarnessAttachment_State, SessionSchema as HarnessSessionSchema } from "../../../harness_host/harness_host_pb";
 
 import type { ThreadView } from "../client";
-import type { ThreadState, ThreadSync } from "../thread_sync";
+import { confirmedCommandIds, type ThreadState, type ThreadSync } from "../thread_sync";
 
 type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeName" | "$unknown">>;
 
@@ -295,7 +295,7 @@ export function threadState({
   return {
     window: {
       rows,
-      held,
+      confirmedIds: confirmedCommandIds(held),
       caughtUp,
       olderAvailable: false,
       loadingOlderSince: null,

@@ -23,7 +23,7 @@ import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../proto/session_pb";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
-import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
+import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
@@ -269,13 +269,7 @@ function ConversationBody({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [admissionError, setAdmissionError] = useState<string | null>(null);
   const sessionClosed = thread.session?.status?.admission === SessionStatus_Admission.CLOSED;
-  const confirmedIds = useMemo(
-    () =>
-      new Set(
-        history.held.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
-      ),
-    [history.held]
-  );
+  const { confirmedIds } = history;
   const commands = useThreadCommands(thread, confirmedIds, delivery);
   const onInputEchoLoaded = useCallback(
     (commandId: string) => void commands.store.acknowledgeEcho(commandId),

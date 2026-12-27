@@ -5,7 +5,7 @@
 import { createContext, type JSX, type ReactNode, useContext, useSyncExternalStore } from "react";
 
 import type { ThreadEntity, ThreadPayloadReference } from "../../history_service/api/history_service_pb";
-import type { Payload, ThreadState, ThreadSync } from "../sessions/thread_sync";
+import { confirmedCommandIds, type Payload, type ThreadState, type ThreadSync } from "../sessions/thread_sync";
 import { Listeners } from "../transport/listeners";
 import type { StreamConnection } from "../transport/stream_reader";
 
@@ -62,7 +62,7 @@ export function fixtureThreadSync(threads: FixtureThreads): { sync: ThreadSync; 
     return {
       window: {
         rows,
-        held: rows,
+        confirmedIds: confirmedCommandIds(rows),
         caughtUp: shownState !== "catchingUp" && shownState !== "savedCatchingUp",
         olderAvailable: false,
         loadingOlderSince: null,

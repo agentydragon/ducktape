@@ -170,6 +170,7 @@ export class HistoryWindow extends Listeners {
   // Items followed whole, whatever their budgets: running items whose cut bodies a view wants.
   readonly #followed = new Set<string>();
   readonly #commands = new Set<string>();
+  readonly #interruptedCommands: string[][] = [];
   // Body reads by cut key: queued, reading, and failed with how many failures in a row.
   readonly #bodyQueue = new Map<string, BodyCut>();
   readonly #bodyReading = new Set<string>();
@@ -255,11 +256,24 @@ export class HistoryWindow extends Listeners {
     const unseen = [...new Set(ids)].filter((id) => !this.#commands.has(id) && !held.has(id));
     for (const id of unseen) this.#commands.add(id);
     for (let i = 0; i < unseen.length; i += READ_IDS) {
-      const commandIds = unseen.slice(i, i + READ_IDS);
-      void this.#attempt(() =>
-        this.#readPages((afterCursor) => ({ case: "commands", value: { commandIds, afterCursor } }))
-      );
+      this.#readCommands(unseen.slice(i, i + READ_IDS));
     }
+  }
+
+  // Selected IDs stay reserved across suspension. Restart an interrupted batch once
+  // the window is live, even if the cancellation reaches us after resume.
+  #readCommands(commandIds: string[]): void {
+    void this.#attempt(async () => {
+      const { signal } = this.#aborts;
+      try {
+        await this.#readPages((afterCursor) => ({ case: "commands", value: { commandIds, afterCursor } }));
+      } catch (error) {
+        if (!signal.aborted) throw error;
+        if (this.#closed) return;
+        if (this.#suspended) this.#interruptedCommands.push(commandIds);
+        else this.#readCommands(commandIds);
+      }
+    });
   }
 
   /** The referenced body as far as it has come, and why reading the rest failed. */
@@ -316,6 +330,7 @@ export class HistoryWindow extends Listeners {
     this.#caughtUp = false;
     this.#catchingUp = { phase: "connecting", since: Date.now() };
     this.#follow();
+    for (const ids of this.#interruptedCommands.splice(0)) this.#readCommands(ids);
     this.#publish();
   }
 
@@ -443,6 +458,7 @@ export class HistoryWindow extends Listeners {
   async #readPages(
     select: (afterCursor: bigint) => MessageInitShape<typeof ReadSessionEventsRequestSchema>["select"]
   ): Promise<void> {
+    const { signal } = this.#aborts;
     let afterCursor = 0n;
     for (;;) {
       const page = await this.#reads.readSessionEvents(
@@ -453,8 +469,9 @@ export class HistoryWindow extends Listeners {
           kinds: [...VIEW_KINDS],
           view: viewFilter(),
         },
-        this.#aborts.signal
+        signal
       );
+      signal.throwIfAborted();
       this.#hold(page);
       this.#changed();
       const last = page.entries.at(-1);
