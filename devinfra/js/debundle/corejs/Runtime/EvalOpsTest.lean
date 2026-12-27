@@ -18,6 +18,9 @@ private def noRealmCall : Call World.probe := fun _ _ _ => unknown "unexpected c
 private def divideByZero : M errorRealm Val :=
   applyBinary noCall .div (.bigint 42) (.bigint 0)
 
+private def remainderByZero : M errorRealm Val :=
+  applyBinary noCall .mod (.bigint 42) (.bigint 0)
+
 def main : IO Unit := do
   let .ok (.error (.obj first)) afterFirst := attempt divideByZero start
     | throw <| IO.userError "BigInt division by zero did not allocate a RangeError"
@@ -29,7 +32,17 @@ def main : IO Unit := do
     | throw <| IO.userError "first BigInt division error was not retained in the heap"
   unless firstObject.proto == some (errorFamilyProto true (some .range)) do
     throw <| IO.userError "BigInt division error has the wrong realm prototype"
-  let .ok () afterMutation := setOnReceiver (.obj first) (.str "message") (.str "changed") afterSecond
+  let .ok (.error (.obj remainder)) afterRemainder := attempt remainderByZero afterSecond
+    | throw <| IO.userError "BigInt remainder by zero did not allocate a RangeError"
+  unless remainder != first && remainder != second do
+    throw <| IO.userError "BigInt remainder failure reused another error object"
+  let some remainderObject := afterRemainder.objAt remainder
+    | throw <| IO.userError "BigInt remainder error was not retained in the heap"
+  unless remainderObject.proto == some (errorFamilyProto true (some .range)) do
+    throw <| IO.userError "BigInt remainder error has the wrong realm prototype"
+  let .unknown (.model _) _ := readOwnProperty first (.str "message") afterSecond
+    | throw <| IO.userError "unverified RangeError message became observable"
+  let .ok () afterMutation := setOnReceiver (.obj first) (.str "marker") (.str "changed") afterSecond
     | throw <| IO.userError "could not mutate the fresh RangeError"
   let .ok (.error (.obj rethrown)) afterRethrow :=
       attempt (throwVal (.obj first) : M errorRealm Unit) afterMutation
@@ -37,10 +50,13 @@ def main : IO Unit := do
   unless rethrown == first do
     throw <| IO.userError "rethrow changed the error identity"
   let .ok (some (.data (.str "changed") ..)) _ :=
-      readOwnProperty rethrown (.str "message") afterRethrow
+      readOwnProperty rethrown (.str "marker") afterRethrow
     | throw <| IO.userError "mutation did not survive rethrow"
   let .ok (.error (.error .range _)) _ :=
       attempt (applyBinary noRealmCall .div (.bigint 42) (.bigint 0)) (initialState World.probe 0 [])
     | throw <| IO.userError "division without Error realm evidence lost its opaque fallback"
+  let .ok (.error (.error .range _)) _ :=
+      attempt (applyBinary noRealmCall .mod (.bigint 42) (.bigint 0)) (initialState World.probe 0 [])
+    | throw <| IO.userError "remainder without Error realm evidence lost its opaque fallback"
 
 end
