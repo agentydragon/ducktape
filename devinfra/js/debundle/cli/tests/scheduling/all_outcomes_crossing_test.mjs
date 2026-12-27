@@ -162,7 +162,7 @@ test("a setter can replace the supplier before the call is saved", () => {
     "const alias = make;",
     marker,
   ];
-  const { entry, out, verdict } = split(source, statements, { expectedExit: 1 });
+  const { entry, verdict } = split(source, statements, { expectedExit: 1 });
   const reordered = split(program(marker, savedCall), statements).entry;
   assert.deepEqual(observeAlias(entry), observeAlias(reordered));
   const replace = path.join(path.dirname(entry), "replace.mjs");
@@ -194,7 +194,7 @@ test("a captured setter can replace the callee on an unrecorded branch", () => {
     'if (typeof replaceFactory !== "undefined") setFactory(() => moved);',
     marker,
   ];
-  const { entry, out, verdict } = split(source, statements, { expectedExit: 1 });
+  const { entry, verdict } = split(source, statements, { expectedExit: 1 });
   // The proposed order is a separate Node control, never published by the CLI.
   const reordered = split(program(marker, call), statements).entry;
   const original = observeAlias(entry);

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runSelectorSpec } from "./yaml_spec_helpers.mjs";
-import { observeModule } from "../../../testing/observe_module.mjs";
 
 function move(source, { host, expectedExit = 0, flags = [] } = {}) {
   return runSelectorSpec({

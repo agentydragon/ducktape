@@ -554,7 +554,7 @@ members:
   - name: last
     selector: {binding: {name: c, kind: variable_declarator}}
 `;
-  const { entry, out, status, verdict } = await runSpec(
+  const { out, status, verdict } = await runSpec(
     "interleaved",
     source,
     [["pair", pair], pin(["middle", "b", "second"])],
