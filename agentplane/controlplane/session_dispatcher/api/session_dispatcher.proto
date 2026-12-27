@@ -108,7 +108,7 @@ service SessionDispatcherService {
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      legacy_name: "create"
+      name: "create"
       description: "Create a Session with an explicit identity UID and initial spec including placement. Supply your own identity UID even for self. Submit input separately."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
@@ -117,7 +117,7 @@ service SessionDispatcherService {
   rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
-      legacy_name: "attach"
+      name: "attach"
       description: "Attach a detached Session to an Environment by UID. Retry only the same generation and UID after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;

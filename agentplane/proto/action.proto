@@ -12,7 +12,7 @@ message Action {
   }
   Effect effect = 1;
   // TODO: remove when the frontend and policy references use Service/Method names.
-  string legacy_name = 2;
+  string name = 2;
   // Required agent-facing help for this RPC.
   string description = 3;
 }
