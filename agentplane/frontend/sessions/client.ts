@@ -392,16 +392,9 @@ export function selectThreadWindow(
 ): ThreadWindow {
   const search = listing.search?.toLowerCase() ?? null;
   const sessionIds = new Set(sessions.map((session) => session.sessionId));
-  const liveCandidates: ThreadView[] = sessions.map((session) => {
-    const row = {
-      ...(metadata.get(session.sessionId) ??
-        create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt })),
-      archived: session.status?.archived ?? false,
-    };
-    const summary = summaries.get(session.sessionId) ?? create(SessionSummarySchema, { sessionId: session.sessionId });
-    validateThread(row, summary);
-    return { metadata: row, summary, session } satisfies ThreadView;
-  });
+  const liveCandidates = sessions.map((session) =>
+    sessionThreadView(session, metadata.get(session.sessionId), summaries.get(session.sessionId))
+  );
   const historicalCandidates: ThreadView[] = [...historical.values()]
     .filter((record) => !sessionIds.has(record.sessionId))
     .map((record) => {
@@ -514,4 +507,14 @@ export async function archiveThread(
     throw new Error(`Dispatcher returned an invalid historical Thread after ${action}`);
   }
   return thread;
+}
+
+export function sessionThreadView(session: Session, metadata?: ThreadMetadata, summary?: ThreadSummary): ThreadView {
+  const row = {
+    ...(metadata ?? create(ThreadMetadataSchema, { threadId: session.sessionId, createdAt: session.createdAt })),
+    archived: session.status?.archived ?? false,
+  };
+  const resolved = summary ?? create(SessionSummarySchema, { sessionId: session.sessionId });
+  validateThread(row, resolved);
+  return { metadata: row, summary: resolved, session };
 }

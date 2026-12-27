@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	pb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	notificationspb "github.com/agentydragon/ducktape/agentplane/subscriptions/api/notificationspb"
@@ -47,7 +48,9 @@ func TestReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s := store.New(db)
+	s := store.New(db, func(uid string) (auth.Identity, bool, error) {
+		return auth.Identity{Name: "coder", UID: "1"}, uid == "1", nil
+	})
 	id := uuid.NewString()
 	agent := &identitypb.Identity{Name: "coder", Uid: "1"}
 	if _, err := s.Create(ctx, &threadpb.CreateThreadRequest{ThreadId: id, Agent: agent}); err != nil {
@@ -75,9 +78,17 @@ func TestReplay(t *testing.T) {
 		p := Provider{DB: db, Client: notificationprovider.Client{Dispatcher: r}}
 		return p.Client.Reconcile(ctx, "threads", w, p.prepare)
 	}
+	for _, invalid := range []*identitypb.Identity{{Name: "coder", Uid: "2"}, {Name: "other", Uid: "1"}, {Name: "coder"}} {
+		w.Identity = invalid
+		if err := run(); !errors.Is(err, notificationprovider.ErrDenied) {
+			t.Fatalf("unexpected delivery to %v: %v", invalid, err)
+		}
+	}
+	w.Identity = &identitypb.Identity{Uid: agent.Uid}
 	if err := run(); !errors.Is(err, lost) {
 		t.Fatalf("delivery: %v", err)
 	}
+	w.Identity = agent
 	for range 2 {
 		if err := run(); err != nil {
 			t.Fatal(err)
@@ -86,8 +97,20 @@ func TestReplay(t *testing.T) {
 	if len(r.seen) != 3 || !proto.Equal(r.seen[0], r.seen[1]) || r.seen[2].SourceEventKey != "thread:"+id+":3" || !bytes.Contains(r.seen[2].Payload, []byte("message_edited")) || bytes.Contains(r.seen[2].Payload, []byte("private")) {
 		t.Fatalf("observations: %v", r.seen)
 	}
-	if err := s.Revoke(ctx, &threadpb.RevokeParticipantRequest{ThreadId: id, Agent: agent}); err != nil {
+	w.Identity = &identitypb.Identity{Uid: agent.Uid}
+	if _, err := s.Write(ctx, op, store.Mutation{ThreadID: id, Key: "later", Body: "new post"}); err != nil {
 		t.Fatal(err)
+	}
+	p := Provider{DB: db, Client: notificationprovider.Client{Dispatcher: r}}
+	follow, err := p.prepare(ctx, "threads", w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Revoke(ctx, &threadpb.RevokeParticipantRequest{ThreadId: id, Agent: w.Identity}); err != nil {
+		t.Fatal(err)
+	}
+	if err := follow(ctx); err == nil || len(r.seen) != 3 {
+		t.Fatalf("revoked after preparation: %v, observations: %v", err, r.seen)
 	}
 	if err := run(); !errors.Is(err, notificationprovider.ErrDenied) {
 		t.Fatalf("revoked: %v", err)

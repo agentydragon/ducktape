@@ -72,12 +72,14 @@ theorem withArgumentsTag.keeps {call call' : Call W} {callee this : Val} {fallba
   · exact hf
 
 
-theorem callableToString.keeps {this : Val} {args : List Val} :
-    Keeps (W := W) V (callableToString this args) (callableToString this args) :=
-  .read fun _ _ => by unfold callableToString; grind
+theorem dispatchHost.keeps {state : State W} {name : String} {this : Val} {args : List Val}
+    {fallback fallback' : M W Val} (zero : V 0) (ht : Visible V this) (ha : Visible V args)
+    (hf : Keeps V fallback fallback') :
+    Keeps V (dispatchHost state name this args (fun op => op) fallback)
+      (dispatchHost state name this args (fun op => op) fallback') := by
+  unfold dispatchHost
+  keeps
 
-keeps_rule hostCallRemaining
-keeps_rule hostCallWith
 keeps_rule constructCollectionParent
 keeps_rule constructHost
 keeps_rule settlePending

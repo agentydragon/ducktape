@@ -86,11 +86,14 @@ message Message {
 message CreateThreadRequest {
   // Caller-minted canonical UUID, also the creation retry key.
   string thread_id = 1;
+  // Omit for an operator-only Thread. Otherwise uid is required. An optional
+  // name must match the live Identity on creation or the retained agent on retry.
   agentplane.proto.Identity agent = 2;
 }
 message CreateThreadResponse { Thread thread = 1; }
 message RevokeParticipantRequest {
   string thread_id = 1;
+  // Required uid and optional name must match the retained agent, even after deletion.
   agentplane.proto.Identity agent = 2;
 }
 message RevokeParticipantResponse {}

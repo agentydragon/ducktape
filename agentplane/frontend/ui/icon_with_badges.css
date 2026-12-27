@@ -15,9 +15,11 @@
   display: inline-flex;
   transform: translateY(50%);
 }
+.agentplane-icon-upper-start,
 .agentplane-icon-lower-start {
   inset-inline-start: -0.125rem;
 }
+.agentplane-icon-upper-end,
 .agentplane-icon-lower-end {
   inset-inline-end: -0.125rem;
 }
@@ -37,10 +39,10 @@
   paint-order: stroke fill;
 }
 
+.agentplane-icon-upper-start,
 .agentplane-icon-upper-end {
   position: absolute;
   inset-block-start: 0;
-  inset-inline-end: -0.125rem;
   display: inline-flex;
   transform: translateY(-50%);
   color: var(--mantine-color-text);
@@ -49,7 +51,7 @@
 }
 
 /* A corner glyph is the size of the badge digits, not of the text the mark sits in (icon_size.css). */
-:is(.agentplane-icon-upper-end, .agentplane-icon-lower-start, .agentplane-icon-lower-end)
+:is(.agentplane-icon-upper-start, .agentplane-icon-upper-end, .agentplane-icon-lower-start, .agentplane-icon-lower-end)
   :is(.tabler-icon, .agentplane-icon) {
   width: var(--agentplane-icon-badge-size);
   height: var(--agentplane-icon-badge-size);

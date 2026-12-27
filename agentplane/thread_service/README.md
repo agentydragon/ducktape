@@ -16,6 +16,15 @@ The [staging Action group](../../cluster/cdk8s/agentplane/staging.py) uses `call
 [Action provenance](../proto/delegation.proto) identifies the request and execution, without proving
 which Session authored the message.
 
+For an agent Thread, send `agent.uid` to `CreateThread` and `RevokeParticipant`. A supplied
+`agent.name` must match. Omit `agent` entirely to create an operator-only Thread.
+Creation resolves the UID through the current PolicyService Identity view and saves the
+name for attribution. A missing or stale view cannot establish a new binding. Creation
+retries and revocations use the retained binding even after Identity deletion. Recreating
+the same name grants no access, and retrying creation never restores revoked membership.
+Roll out these readers to every Thread server before clients omit names. Older clients can
+keep sending both fields. The stored binding and response still include both.
+
 Use a fresh UUID for creation and keep it on retry. Posts and edits require a stable key per
 participant and Thread (up to 200 bytes); bodies are nonblank Markdown up to 32 KiB. Exact retries
 return the original revision. Changed input with the same key fails. An edit requires the current revision and preserves position.

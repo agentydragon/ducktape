@@ -1036,6 +1036,7 @@ lean_library(
     import_prefix = "CoreJS",
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/estree:__pkg__",
         "//devinfra/js/debundle/native_js:__pkg__",
     ],
 )

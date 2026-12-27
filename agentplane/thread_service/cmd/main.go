@@ -91,7 +91,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 		return fmt.Errorf("Threads PostgreSQL listener unavailable: %w", err)
 	}
 	defer changes.Close()
-	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db), Changes: changes, Timeout: timeout, Lease: c.GetWatchLease().AsDuration()})
+	pb.RegisterThreadServiceServer(server, &rpc.Service{Store: store.New(db, ids.LookupUID), Changes: changes, Timeout: timeout, Lease: c.GetWatchLease().AsDuration()})
 	if err := discovery.Register(server, &pb.ThreadService_ServiceDesc); err != nil {
 		return err
 	}

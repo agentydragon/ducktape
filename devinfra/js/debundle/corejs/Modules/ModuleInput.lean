@@ -112,7 +112,7 @@ def rebaseImportSpecifier (origin importer : String) (l : ESTree.Literal) : ESTr
   | some target =>
     let request := SplitPlan.relativeUrlSpecifier importer target
     if l.string? == some request then l
-    else { key := some ("s:" ++ request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
+    else { key := some (.string request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
            span := l.span }
   | none => l
 

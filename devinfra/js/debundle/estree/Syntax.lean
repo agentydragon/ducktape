@@ -72,10 +72,21 @@ structure RegExp where
   flags : String
   deriving Repr, BEq, Hashable, Inhabited
 
+/-- The dumper's lossless `lit` annotation. Numbers carry their canonical JS
+decimal spelling; `illFormed` keeps code points including isolated surrogates
+which JSON's string representation cannot preserve. -/
+inductive LiteralKey where
+  | null
+  | bool (value : Bool)
+  | number (decimal : String)
+  | bigint (value : Nat)
+  | string (text : String)
+  | illFormed (points : List Nat)
+  | regex (value : RegExp)
+  deriving Repr, BEq, Hashable, Inhabited
+
 structure Literal where
-  /-- `lit`: the dumper's lossless key, such as `s:text`, `n:1`, `b:true`, `null`, `r:pattern/flags`, `bi:1` or
-  `s16:d800` (code points of a string that is not well formed). -/
-  key : Option String := none
+  key : Option LiteralKey := none
   raw : Option String := none
   value : Option LiteralValue := none
   regex : Option RegExp := none
@@ -90,9 +101,9 @@ other literal, and for a string that is not well formed (`s16:`). The decoder ad
 requests and as quoted import or export names. -/
 def Literal.string? (l : Literal) : Option String :=
   match l.key, l.value with
-  | some k, _ => (k.dropPrefix? "s:").map (·.toString)
+  | some (.string text), _ => some text
   | none, some (.string s) => some s
-  | none, _ => none
+  | _, _ => none
 
 /-- One quasi of a template literal. A malformed escape is legal in a tagged template and leaves `cooked` empty. -/
 structure TemplateElement where
