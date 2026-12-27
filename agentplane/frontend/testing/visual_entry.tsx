@@ -904,7 +904,7 @@ registerRoutes(
       : [],
   })),
   rpcRoute(ThreadService.method.listThreads, () => ({
-    threads: [{ threadId: "demo", agent: { name: "public-coder" } }],
+    threads: [{ threadId: "demo", agent: { name: "public-coder", uid: "demo-coder" } }],
   })),
   rpcRoute(ThreadService.method.readThread, ({ threadId }) => ({
     thread: { threadId, agent: { name: "public-coder" } },
@@ -915,7 +915,7 @@ registerRoutes(
         position: 2n,
         revision: 1n,
         agent: { name: "public-coder" },
-        body: "The spike starts at the database restart. I’m checking the writers.",
+        body: "The spike starts at the **database restart**. I’m checking the writers.",
       },
       { messageId: "first", position: 1n, revision: 2n, body: "Compare the last **two days** of WAL growth." },
     ],
