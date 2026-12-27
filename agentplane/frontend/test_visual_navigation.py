@@ -881,7 +881,7 @@ async def test_authored_messenger(view: VisualPage, app: AgentplaneFixture) -> N
     await page.get_by_role("button", name="Edit", exact=True).click()
     await expect(page.get_by_label("Message", exact=True)).to_have_value("Compare the last **two days** of WAL growth.")
     await view.capture(name="authored-edit")
-    await app.mount_app("/threads")
+    await page.evaluate("location.hash = '/threads'")
     await expect(page.locator(".agentplane-shell-main-content").get_by_text("public-coder · demo")).to_be_visible()
     await view.capture(name="authored-index")
 
@@ -969,7 +969,7 @@ async def test_authored_retry(view: VisualPage, app: AgentplaneFixture) -> None:
     pending = await send.bounding_box()
     assert pending is not None
     assert pending["y"] == ready["y"]
-    await app.mount_app("/threads")
+    await page.evaluate("location.hash = '/threads'")
     await page.locator(".agentplane-shell-main-content").get_by_role("link", name="public-coder · demo").click()
     await expect(editor).to_have_value("Check the checkpoint times.")
     await expect(send).to_be_disabled()
@@ -980,7 +980,7 @@ async def test_authored_retry(view: VisualPage, app: AgentplaneFixture) -> None:
     assert first
     assert retry == first
     await expect(editor).to_have_value("Compare them to last week.")
-    await app.mount_app("/threads")
+    await page.evaluate("location.hash = '/threads'")
     await page.locator(".agentplane-shell-main-content").get_by_role("link", name="public-coder · demo").click()
     await expect(editor).to_have_value("Compare them to last week.")
     await expect(page.get_by_role("button", name=re.compile("^Drafts"))).to_have_accessible_name("Drafts")
