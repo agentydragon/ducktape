@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -10,8 +11,15 @@ from python.runfiles import runfiles
 from devinfra.js.debundle.cli.materialize import main
 
 
+@dataclass(frozen=True)
+class Artifacts:
+    entry: Path
+    output: Path
+    report: Path
+
+
 @pytest.fixture
-def authored_materialization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Path]:
+def authored_materialization(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Artifacts:
     entry = tmp_path / "main.js"
     config = tmp_path / "config.yaml"
     modules = tmp_path / "modules"
@@ -72,13 +80,13 @@ members:
             "off",
         ],
     )
-    return entry, out, report
+    return Artifacts(entry=entry, output=out, report=report)
 
 
-def test_bazel_tree_placeholder(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    entry, out, report = authored_materialization
+def test_bazel_tree_placeholder(authored_materialization: Artifacts, monkeypatch: pytest.MonkeyPatch) -> None:
+    entry = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     entry.write_text("const answer = 42; export { answer };")
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--bazel-tree-artifact"])
     out.mkdir()
@@ -91,8 +99,10 @@ def test_bazel_tree_placeholder(
     assert not report.exists()
 
 
-def test_materialize_certified_program(authored_materialization: tuple[Path, Path, Path]) -> None:
-    entry, out, report = authored_materialization
+def test_materialize_certified_program(authored_materialization: Artifacts) -> None:
+    entry = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     entry.write_text("const answer = 42; export { answer };")
     # An adjacent file not in the action inputs must not affect the split.
     (entry.parent / "modules/main/undeclared.yaml").write_text("invalid: [")
@@ -114,10 +124,10 @@ def test_materialize_certified_program(authored_materialization: tuple[Path, Pat
         ([], "import_order names a missing selector module"),
     ],
 )
-def test_rejects_unconsumed_selectors(
-    authored_materialization: tuple[Path, Path, Path], selectors: list[str], reason: str
-) -> None:
-    entry, out, report = authored_materialization
+def test_rejects_unconsumed_selectors(authored_materialization: Artifacts, selectors: list[str], reason: str) -> None:
+    entry = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     entry.write_text("const answer = 42; export { answer };")
     original = entry.parent / "modules/main/answer.yaml"
     contents = original.read_bytes()
@@ -138,10 +148,10 @@ def test_rejects_unconsumed_selectors(
     assert not report.exists()
 
 
-def test_entry_imports_without_selectors(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    entry, out, report = authored_materialization
+def test_entry_imports_without_selectors(authored_materialization: Artifacts, monkeypatch: pytest.MonkeyPatch) -> None:
+    entry = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     entry.write_text('import { answer } from "./dep.js"; export { answer };')
     entry.with_name("dep.js").write_text("export const answer = 42;")
     config = entry.with_name("config.yaml")
@@ -157,10 +167,10 @@ def test_entry_imports_without_selectors(
     assert "./dep.js" in (out / "main.js").read_text()
 
 
-def test_entry_below_the_graph_root(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    main_js, out, report = authored_materialization
+def test_entry_below_the_graph_root(authored_materialization: Artifacts, monkeypatch: pytest.MonkeyPatch) -> None:
+    main_js = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     root = main_js.parent
     (root / "workers").mkdir()
     entry = root / "workers" / "main.js"
@@ -176,8 +186,10 @@ def test_entry_below_the_graph_root(
     assert (out / "offset.js").is_file()
 
 
-def test_failed_retry_invalidates_previous_verdict(authored_materialization: tuple[Path, Path, Path]) -> None:
-    entry, out, report = authored_materialization
+def test_failed_retry_invalidates_previous_verdict(authored_materialization: Artifacts) -> None:
+    entry = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     entry.write_text("const answer = 42; export { answer };")
     main()
     assert json.loads(report.read_bytes())["status"] == "accepted"
@@ -196,9 +208,11 @@ def test_failed_retry_invalidates_previous_verdict(authored_materialization: tup
 
 
 def test_materialize_reads_window_deployment(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+    authored_materialization: Artifacts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    entry, out, report = authored_materialization
+    entry = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     entry.write_text('const answer = 42; if (navigator.userAgent !== "Test Agent") throw 0; export { answer };')
     deployment = {"version": 1, "profile": "window", "navigator": {"userAgent": "Test Agent"}}
     config = entry.with_name("deployment.json")
@@ -213,9 +227,11 @@ def test_materialize_reads_window_deployment(
 
 
 def test_materialize_checks_sort_observations_before_placement(
-    authored_materialization: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+    authored_materialization: Artifacts, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    entry, out, report = authored_materialization
+    entry = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     entry.write_text(
         'const answer = 42; const rows = [{rank: "b"}, {rank: "a"}];'
         'rows.sort((a, b) => a.rank > b.rank ? 1 : -1); if (rows[0].rank !== "a") throw 1; export { answer };'
@@ -245,10 +261,10 @@ def test_materialize_checks_sort_observations_before_placement(
     assert (out / "main" / "answer.mjs").is_file()
 
 
-def test_materialize_refuses_an_exact_split_with_incomplete_execution(
-    authored_materialization: tuple[Path, Path, Path],
-) -> None:
-    entry, out, report = authored_materialization
+def test_materialize_refuses_an_exact_split_with_incomplete_execution(authored_materialization: Artifacts) -> None:
+    entry = authored_materialization.entry
+    out = authored_materialization.output
+    report = authored_materialization.report
     entry.write_text("const answer = 42; typeof unmodeledGlobal; export { answer };")
     with pytest.raises(RuntimeError, match="Debundle exited 1") as exc:
         main()
