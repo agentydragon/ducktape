@@ -14,7 +14,7 @@ from uuid import UUID
 import pytest
 import pytest_bazel
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
 from agentplane.env.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.env.native.codex.testing.responses_sse import FunctionCall, Message, response_stream
@@ -157,7 +157,9 @@ async def _settled_cell(
     raise AssertionError("unreachable")
 
 
-async def _start_live_read(stack: GatewayStack, sandbox: SandboxCluster, tmp_path: Path, read_call_id: str) -> LiveRead:
+async def _start_live_read(
+    stack: GatewayStack, sandbox: EnvironmentCluster, tmp_path: Path, read_call_id: str
+) -> LiveRead:
     """Start a turn whose process prints `once` and waits; dispatch a blocking read of it to the executor."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -268,7 +270,7 @@ async def _finish_and_accept_next_input(
 
 @pytest.mark.parametrize("stop", ["roll", "crash"])
 async def test_live_read_resumes_across_runtime_proxy_outage(
-    sandbox: SandboxCluster, gateway_stack: GatewayStack, tmp_path: Path, stop: Literal["roll", "crash"]
+    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path, stop: Literal["roll", "crash"]
 ) -> None:
     """The in-flight read fails over to the same native session once a rolled or crashed proxy returns."""
     stack = gateway_stack
@@ -296,7 +298,7 @@ async def test_live_read_resumes_across_runtime_proxy_outage(
 
 @pytest.mark.parametrize("executor_reconnect_timeout_s", [3])
 async def test_outage_past_resume_budget_reports_unknown_outcome(
-    sandbox: SandboxCluster, gateway_stack: GatewayStack, tmp_path: Path
+    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path
 ) -> None:
     """An outage longer than the resume budget fails the read as uncertain; the next call resumes the session."""
     stack = gateway_stack
@@ -334,7 +336,7 @@ async def test_outage_past_resume_budget_reports_unknown_outcome(
 
 
 async def test_exec_server_loss_during_outage_notifies_model(
-    sandbox: SandboxCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
+    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, executor_companion: ExecutorCompanion, tmp_path: Path
 ) -> None:
     """The exec-server dies while the proxy is down; the model learns its session is gone and continues on a new one."""
     stack = gateway_stack

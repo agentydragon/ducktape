@@ -9,7 +9,7 @@ import pytest_bazel
 from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.driver import RunnerDriver
@@ -28,7 +28,7 @@ PROMPT = "In one short sentence, say what a checksum is. Do not use any tool."
 
 @pytest.fixture
 async def config(
-    harness: session_pb2.Harness, sandbox: SandboxCluster, tmp_path: Path
+    harness: session_pb2.Harness, sandbox: EnvironmentCluster, tmp_path: Path
 ) -> AsyncIterator[RunnerTestConfig]:
     """Keep the live credential on the host. The Runtime gets its ordinary fixture token."""
 

@@ -23,11 +23,11 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.system_tests.driver.action_cli import CLI, json_command, submission
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
-from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
+from agentplane.system_tests.driver.app_environment import suspend_and_delete, wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE, Environments
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, get_identity
 from agentplane.system_tests.driver.policy_objects import POLICY_SYNC_SECONDS, PolicyObjects
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.testing.retry import exception_attempts
@@ -41,7 +41,7 @@ async def launcher_drives_only_the_sandbox_it_launched(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
+    sandbox: Environments,
     harness: session_pb2.Harness,
     offered_model: str,
     scripted: ScriptedUpstream,

@@ -12,7 +12,7 @@ import pytest_bazel
 from google.protobuf.json_format import MessageToDict, MessageToJson
 from python.runfiles import Runfiles
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.egress.testing.sidecar_process import workload_cli_origin
@@ -31,7 +31,7 @@ policy_controllers = workload_policy_controllers(SESSIONS_URI)
 
 
 @pytest.fixture
-async def sessions_url(gateway_service: DispatcherProcess, sandbox: SandboxCluster) -> AsyncIterator[str]:
+async def sessions_url(gateway_service: DispatcherProcess, sandbox: EnvironmentCluster) -> AsyncIterator[str]:
     service = gateway_service.environment_service
     async with workload_cli_origin(
         ca=service.ca,
@@ -45,7 +45,7 @@ async def sessions_url(gateway_service: DispatcherProcess, sandbox: SandboxClust
 
 
 async def test_workload_session_binding(
-    sessions_url: str, sandbox: SandboxCluster, dispatcher: SessionDispatcherClient, tmp_path: Path
+    sessions_url: str, sandbox: EnvironmentCluster, dispatcher: SessionDispatcherClient, tmp_path: Path
 ) -> None:
     binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/cli/cmd/agentplane_/agentplane"
 

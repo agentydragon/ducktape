@@ -8,11 +8,11 @@ from constructs import Construct
 from agentplane.system_tests.deployment import fixture_chart
 from agentplane.system_tests.deployment.rendered_fixture import (
     Backend,
+    EnvironmentRuntime,
     LocalModel,
     Models,
     PublicLiteLLM,
     RenderedFixture,
-    SandboxRuntime,
     SelectedModelIds,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -62,7 +62,7 @@ def _backend(models: Models) -> Backend:
     raise TypeError(f"unsupported fixture model configuration: {type(models).__name__}")
 
 
-def _runtime(env: Environment) -> SandboxRuntime:
+def _runtime(env: Environment) -> EnvironmentRuntime:
     if env.vm_sandboxes:
-        return SandboxRuntime.KUBEVIRT
-    return SandboxRuntime.POD
+        return EnvironmentRuntime.KUBEVIRT
+    return EnvironmentRuntime.POD

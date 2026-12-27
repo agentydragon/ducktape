@@ -20,7 +20,7 @@ from agentplane.controlplane.environments.testing.environment_service_process im
     run_environment_service,
 )
 from agentplane.controlplane.session_dispatcher import config_pb2
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import (
     config as runtime_transport,
@@ -100,9 +100,9 @@ class DispatcherProcess:
 
     def environment_runtime_client(
         self, service: str = runtime_transport.SESSIONS_URI, *, request_timeout_s: float = 20
-    ) -> SandboxControlClient:
+    ) -> EnvironmentControlClient:
         """Call Runtime through this explicitly separate Environments listener."""
-        return SandboxControlClient(
+        return EnvironmentControlClient(
             control_target=self.environment_service.target,
             host_target=self.environment_service.runtime_target,
             request_timeout_s=request_timeout_s,

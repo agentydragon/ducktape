@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from python.runfiles import Runfiles
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import launches
@@ -86,7 +86,7 @@ def runtime_binary() -> Path:
 async def history_service(
     service_history_db_url: str,
     api_server: KubernetesApiServer,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
     policy_controllers: PolicyControllers,
     history_certificate_crd: None,
@@ -116,7 +116,7 @@ async def start_runtime(
     control: config_pb2.EnvironmentRuntimeControl,
     ingress: config_pb2.Endpoint,
     gateway_service: DispatcherProcess,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     runtime_binary: Path,
     tmp_path: Path,
 ) -> AsyncIterator[Callable[[], Awaitable[RunnerProcess]]]:

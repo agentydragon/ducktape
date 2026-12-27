@@ -703,7 +703,7 @@ http_file(
     urls = ["https://raw.githubusercontent.com/kyverno/kyverno/v1.20.0/config/crds/policies.kyverno.io/policies.kyverno.io_namespaceddeletingpolicies.yaml"],
 )
 
-# The k3s fixture's Kyverno (agentplane/system_tests/vm/sandboxes.py); keep the `kyverno_*` images'
+# The k3s fixture's Kyverno (agentplane/system_tests/vm/environments.py); keep the `kyverno_*` images'
 # tags equal.
 artifact_pins.file(
     name = "kyverno_install",

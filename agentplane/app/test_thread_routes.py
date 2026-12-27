@@ -11,7 +11,7 @@ from google.protobuf.json_format import MessageToDict, ParseDict
 from agentplane.app.api import app_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import rpc
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SANDBOX, SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import ENVIRONMENT, EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
@@ -30,7 +30,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.tes
 
 
 async def test_history_openings_do_not_create_app_thread_metadata(
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
     http: httpx.AsyncClient,
@@ -49,7 +49,7 @@ async def test_history_openings_do_not_create_app_thread_metadata(
                 history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id)),
             )
             assert summary.status_code == 200, summary.text
-            assert summary.json()["environmentName"] == SANDBOX
+            assert summary.json()["environmentName"] == ENVIRONMENT
     metadata = await rpc(
         http, "app", "GetThreadMetadata", app_service_pb2.GetThreadMetadataRequest(thread_id=str(session_id))
     )
@@ -66,7 +66,7 @@ async def test_history_openings_do_not_create_app_thread_metadata(
 
 
 async def test_app_session_route_records_the_exact_dispatcher_session_and_thread(
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
     runner: RunningRunner,
     http: httpx.AsyncClient,
@@ -111,7 +111,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
             )
             assert summary.status_code == 200, summary.text
             assert summary.json()["sessionId"] == str(session_id)
-            assert (summary.json()["environmentName"], summary.json()["environmentUid"]) == (SANDBOX, sandbox_uid)
+            assert (summary.json()["environmentName"], summary.json()["environmentUid"]) == (ENVIRONMENT, sandbox_uid)
 
 
 if __name__ == "__main__":

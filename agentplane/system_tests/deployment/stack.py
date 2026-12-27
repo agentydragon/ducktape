@@ -314,7 +314,7 @@ def _baseline_evidence(
         "workspace_storage_class_uid": (
             workspace_storage.storage_class_uid(k3s) if workspace_storage is not None else None
         ),
-        "layers_in_memory": fixture.runtime is rendered_fixture.SandboxRuntime.POD,
+        "layers_in_memory": fixture.runtime is rendered_fixture.EnvironmentRuntime.POD,
         "model_endpoint": models.url if isinstance(models, rendered_fixture.LocalModel) else None,
     }
 
@@ -363,7 +363,7 @@ def _capture_container_restarts(k3s: K3s, namespace: str, output: Path) -> None:
 
 
 @tracer.start_as_current_span("system_test.stack.baseline.clean")
-def _no_sandboxes_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
+def _no_environments_left(k3s: K3s, fixture: rendered_fixture.RenderedFixture) -> None:
     """Refuse to recycle a fixture whose Environments database still holds a Sandbox."""
     sandboxes = json.loads(k3s.kubectl("-n", fixture.namespace, *records_command(fixture.namespace)))
     if sandboxes:
@@ -501,7 +501,7 @@ def _certify_baseline(
 ) -> int:
     with tracer.start_as_current_span("system_test.stack.resources.close"):
         resources.close()
-    _no_sandboxes_left(k3s, fixture)
+    _no_environments_left(k3s, fixture)
     _baseline_clean(k3s, fixture)
     if guest is not None:
         guest.clean(k3s)
@@ -548,7 +548,7 @@ def running_stack(
     fixture = inputs.fixture
     # Virtualized suites keep image layers on disk: a 2026-10-30 tmpfs trial beside six VM guests
     # lost an executor without a reliable warm-start gain.
-    uses_guest_runtime = fixture.runtime is not rendered_fixture.SandboxRuntime.POD
+    uses_guest_runtime = fixture.runtime is not rendered_fixture.EnvironmentRuntime.POD
     cert_manager, trust_manager = pki_infrastructure.releases()
     pki_images = inputs.pki_image_layouts
     if uses_guest_runtime != (runtime_factory is not None):
@@ -630,7 +630,7 @@ def running_stack(
                     layers_in_memory=not uses_guest_runtime,
                     preserve_image_store=k3s.image_store_is_retainable(),
                     metadata_in_memory=(
-                        fixture.runtime is rendered_fixture.SandboxRuntime.KUBEVIRT
+                        fixture.runtime is rendered_fixture.EnvironmentRuntime.KUBEVIRT
                         and os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") == "1"
                     ),
                 )

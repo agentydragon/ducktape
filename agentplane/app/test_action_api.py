@@ -19,7 +19,7 @@ from agentplane.action_service.api import action_service_pb2
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.fake_action_service import FakeActionService, served_action_service
-from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, SandboxesAccess, app_process
+from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, OIDCProviderOptions, app_process
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
@@ -101,7 +101,7 @@ async def federation_review(
         async with app_process(
             db_url,
             history_service,
-            sandboxes=SandboxesAccess(api_server.kubeconfig, ACTION_POLICY_SUBJECT_NAMESPACE),
+            sandboxes=EnvironmentsAccess(api_server.kubeconfig, ACTION_POLICY_SUBJECT_NAMESPACE),
             gateway=None,
             oidc_provider_options=provider,
             config_for_oidc_issuer=action_federation,

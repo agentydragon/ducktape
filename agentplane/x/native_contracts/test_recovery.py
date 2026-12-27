@@ -12,8 +12,8 @@ import grpc
 import pytest
 import pytest_bazel
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     admitted,
@@ -41,7 +41,7 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     started_session: tuple[RunnerProcess, str],
@@ -86,7 +86,7 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     assert any(events.turn_completed(entry) for entry in after)
 
 
-async def runtime_ready(remote: SandboxControlClient, sandbox: SandboxCluster, session_id: str) -> None:
+async def runtime_ready(remote: EnvironmentControlClient, sandbox: EnvironmentCluster, session_id: str) -> None:
     async for attempt in assertion_attempts(timeout=20, interval=0.05, reraise=True):
         with attempt:
             sessions = await remote.list_sessions(sandbox.destination)
@@ -101,7 +101,7 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
@@ -166,7 +166,7 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     config: RunnerTestConfig,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     started_session: tuple[RunnerProcess, str],
@@ -239,7 +239,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
     gateway_service: DispatcherProcess,
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     started_session: tuple[RunnerProcess, str],
     model: ScriptedModel,
 ) -> None:
@@ -312,7 +312,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
 async def test_workload_reads_the_live_session_after_history_restarts(
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     control: config_pb2.EnvironmentRuntimeControl,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     model: ScriptedModel,

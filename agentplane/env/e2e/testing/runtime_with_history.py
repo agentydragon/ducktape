@@ -6,8 +6,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from agentplane.controlplane.environments.testing.environment_service_process import EnvironmentServiceProcess
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.env import config_pb2
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.gateway import Gateway
@@ -25,9 +25,9 @@ async def run_runtime_with_history(
     config: RunnerTestConfig,
     runner_gateway: Gateway,
     history_service: GoHistoryService,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     environment_service: EnvironmentServiceProcess,
-    sandbox_control: SandboxControlClient,
+    sandbox_control: EnvironmentControlClient,
     *,
     api: KubernetesApiServer,
     policy_controller: PolicyController,

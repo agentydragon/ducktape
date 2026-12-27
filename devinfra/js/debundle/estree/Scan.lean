@@ -1,6 +1,7 @@
 module
 
 public import ESTree.Node
+public import ESTree.PatternBindings
 public import Lean.Data.Json
 
 @[expose] public section
@@ -65,16 +66,8 @@ def outsideModel (item : ModuleItem) : Option String :=
   outsideModelNode false (.ofModuleItem item)
 
 /-- Names a pattern binds. -/
-partial def binders : Pattern → List String
-  | .identifier id => [id.name]
-  | .object properties =>
-    properties.toList.flatMap fun
-      | .rest argument => binders argument
-      | .property _ value _ => binders value
-  | .array elements => elements.toList.flatMap fun e => (e.map binders).getD []
-  | .assign left _ => binders left
-  | .rest argument => binders argument
-  | .member _ => []
+def binders (p : Pattern) : List String :=
+  p.bindingIds.toList.map (·.name)
 
 def idBinders (id : Option Identifier) : List String :=
   id.toList.map (·.name)

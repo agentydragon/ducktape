@@ -1,0 +1,36 @@
+load("@rules_lean//lean:defs.bzl", "lean_library")
+
+lean_library(
+    name = "error",
+    srcs = ["Yaml/Error.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "event",
+    srcs = ["Yaml/Event.lean"],
+    module_system = True,
+    deps = [":error"],
+)
+
+lean_library(
+    name = "scanner",
+    srcs = ["Yaml/Scanner.lean"],
+    module_system = True,
+    deps = [
+        ":error",
+        ":event",
+    ],
+)
+
+lean_library(
+    name = "parser",
+    srcs = ["Yaml/Parser.lean"],
+    module_system = True,
+    private_deps = [":scanner"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":error",
+        ":event",
+    ],
+)

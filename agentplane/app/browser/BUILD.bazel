@@ -61,7 +61,7 @@ py_test(
         "//agentplane/app/testing:thread_browser",
         "//agentplane/app/testing:thread_test_support",
         "//agentplane/app/testing:thread_view_marks",
-        "//agentplane/controlplane/environments/testing/sandboxcluster:kubernetes",
+        "//agentplane/controlplane/environments/testing/environmentcluster:kubernetes",
         "//agentplane/controlplane/session_dispatcher:client",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb2",
         "//agentplane/controlplane/session_dispatcher/dispatcher:testing_client",

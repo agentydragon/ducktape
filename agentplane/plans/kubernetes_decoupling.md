@@ -31,7 +31,7 @@ For each dependency, supply an alternative or keep the feature outside the workf
 Classify remaining API-server dependencies before moving suites.
 The [gateway stack](../sampler/test_gateway_integration.py) and
 [Runner driver](../env/e2e/README.md#test-infrastructure) can use a
-[loopback Pod record](../controlplane/environments/testing/sandboxcluster/kubernetes.py)
+[loopback Pod record](../controlplane/environments/testing/environmentcluster/kubernetes.py)
 and real processes without a kubelet. Consider this for more central-sampler,
 Runtime and delegation flows. Process replacement exercises drain and recovery.
 Keep Pod/VM lifecycle, Cilium, sidecars, kubelet readiness and endpoint switching

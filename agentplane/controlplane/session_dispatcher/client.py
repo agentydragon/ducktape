@@ -18,7 +18,7 @@ from agentplane.proto.identity_pb2 import SandboxDestination
 # gazelle:include_dep @pypi//grpcio
 
 
-class SandboxControlClient:
+class EnvironmentControlClient:
     """Calls the Environments Service on a fresh connection for each RPC; the proxy replica
     receiving the call uses the environment UID to select its local runner connection."""
 
@@ -38,8 +38,8 @@ class SandboxControlClient:
         self.channel_credentials = channel_credentials
         self.server_name = server_name
 
-    def runner(self, destination: SandboxDestination) -> SandboxRunner:
-        return SandboxRunner(self, destination)
+    def runner(self, destination: SandboxDestination) -> EnvironmentRunner:
+        return EnvironmentRunner(self, destination)
 
     def _metadata(
         self, destination: SandboxDestination, expected_incarnation_uid: str | None = None
@@ -145,15 +145,15 @@ class SandboxControlClient:
         return list(response.sessions)
 
 
-class SandboxRunner:
+class EnvironmentRunner:
     """One Sandbox's runner, reached through the shared Environments Service."""
 
     def __init__(
         self,
-        control: SandboxControlClient,
+        control: EnvironmentControlClient,
         destination: SandboxDestination,
         *,
-        host_control: SandboxControlClient | None = None,
+        host_control: EnvironmentControlClient | None = None,
     ) -> None:
         self.control = control
         self.destination = destination

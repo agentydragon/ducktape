@@ -8,9 +8,9 @@ import pytest_bazel
 from agentplane.app.testing.client import Client
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.native_platform import sandbox_harness_host
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.native_platform import environment_harness_host
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios import storage, suspend_resume
 from agentplane.system_tests.vm import guest_logs
@@ -40,11 +40,11 @@ async def test_two_harness_threads_keep_their_context_after_sandbox_suspend_resu
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    sandbox: Sandboxes,
+    sandbox: Environments,
     scripted: ScriptedUpstream,
     executor: Executor,
 ) -> None:
-    async with sandbox_harness_host(cluster) as control:
+    async with environment_harness_host(cluster) as control:
         await suspend_resume.two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
             cluster, client, dispatcher, control, sandbox, scripted, executor
         )

@@ -13,7 +13,7 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.system_tests.driver import scenario
 from agentplane.system_tests.driver.cleanup import close_resources, resource_scope
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.sandbox import Sandboxes
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 
@@ -22,7 +22,7 @@ from agentplane.system_tests.driver.tracing import tracer
 
 
 @dataclass(frozen=True)
-class SandboxCase:
+class EnvironmentCase:
     client: Client
     sandbox: environment_service_pb2.EnvironmentDescriptor
 
@@ -30,7 +30,7 @@ class SandboxCase:
 @dataclass(frozen=True)
 class FreshCase:
     client: Client
-    sandboxes: Sandboxes
+    sandboxes: Environments
 
 
 @dataclass
@@ -63,7 +63,7 @@ class Worker:
         await close_resources(self._owned.pop_all(), error)
 
     @asynccontextmanager
-    async def reused_sandbox(self) -> AsyncIterator[SandboxCase]:
+    async def reused_sandbox(self) -> AsyncIterator[EnvironmentCase]:
         try:
             async with (
                 scenario.open_resources(self.cluster, self.base_url, self.token, tracer, native_diagnostics=False) as (
@@ -86,7 +86,7 @@ class Worker:
                 assert current.kubernetes_diagnostics.pod.uid == self._sandbox.kubernetes_diagnostics.pod.uid, (
                     f"shared runner was replaced: {self._sandbox.name}"
                 )
-                yield SandboxCase(client, self._sandbox)
+                yield EnvironmentCase(client, self._sandbox)
         except BaseException as error:
             await self.discard(error)
             raise

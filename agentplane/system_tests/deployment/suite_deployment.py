@@ -10,8 +10,8 @@ from agentplane.system_tests.deployment.rendered_fixture import (
     OPERATOR_TOKEN_KEY_PLACEHOLDER,
     PLACEHOLDERS,
     Backend,
+    EnvironmentRuntime,
     RenderedFixture,
-    SandboxRuntime,
     SelectedModelIds,
 )
 from cluster.cdk8s.agentplane.environment import SandboxOwnership
@@ -20,14 +20,14 @@ from cluster.cdk8s.agentplane.service_database import Database
 # Crash suites wait for a killed controller's Sandbox claims to expire; the deployed 120 s claim only adds
 # idle time. A pass renews its claim when it starts, then requeues after a third of the claim: a 40 s claim
 # over 10 s passes keeps about 16 s of renewal headroom, above the 5-13 s RBE disk stalls seen in envtest.
-SHORT_SANDBOX_CLAIMS = SandboxOwnership(
+SHORT_ENVIRONMENT_CLAIMS = SandboxOwnership(
     writer_timeout=duration_pb2.Duration(seconds=10), duration=duration_pb2.Duration(seconds=40)
 )
 
 
 def render(
     *,
-    runtime: SandboxRuntime,
+    runtime: EnvironmentRuntime,
     backend: Backend,
     include_app: bool,
     include_mcp_edge: bool = False,
@@ -77,7 +77,7 @@ def render(
         mcp_edge=fixture_chart.mcp_edge_props(operator_oidc=operator_oidc, oauth_secret_name=None),
     )
     if short_sandbox_claims:
-        env = replace(env, sandbox_ownership=SHORT_SANDBOX_CLAIMS)
+        env = replace(env, sandbox_ownership=SHORT_ENVIRONMENT_CLAIMS)
 
     chart = fixture_chart.new_chart(env)
     databases = list(fixture_chart.BACKEND_DATABASES)
@@ -107,7 +107,7 @@ def render(
         fixture_chart.add_mcp_edge(chart, env)
 
     runner = fixture_chart.add_runner_templates(chart, env)
-    if runtime is SandboxRuntime.KUBEVIRT:
+    if runtime is EnvironmentRuntime.KUBEVIRT:
         fixture_chart.add_vm_templates(chart, env, runner, guest_root_host_disk=guest_root_host_disk)
     boxes = fixture_chart.add_command_templates(chart, env)
     fixture_chart.add_svid_box_template(boxes, env)

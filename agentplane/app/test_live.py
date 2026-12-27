@@ -22,10 +22,10 @@ from agentplane.app.testing.connect_stream import results, rpc_stream
 from agentplane.app.testing.egress_proxy import FakeEgressAdmin, decision
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.peer_tls import app_peer_tls
-from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
+from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.controlplane.environments.api.environment_service_pb2 import SetEnvironmentIdentityRequest
-from agentplane.controlplane.environments.testing.sandboxcluster.sandbox_namespace import SandboxNamespace
+from agentplane.controlplane.environments.testing.environmentcluster.environment_namespace import EnvironmentNamespace
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import (
@@ -45,7 +45,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 @pytest.fixture
-async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControllers) -> None:
+async def seeded(namespace: EnvironmentNamespace, policy_controllers: PolicyControllers) -> None:
     policy = await policy_controllers.serving(namespace.name)
     # PolicyService registers a Sandbox's runner only for the Identity the Sandbox names.
     runner = await policy.create_identity("test-live-runner-identity", "Test runner Identity")
@@ -72,7 +72,7 @@ async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControll
 
 
 @pytest.fixture
-def event_logs(history: History, namespace: SandboxNamespace) -> SessionHistory:
+def event_logs(history: History, namespace: EnvironmentNamespace) -> SessionHistory:
     return SessionHistory(history, sandbox_namespaces={"runner-1": namespace.name, "shelved": namespace.name})
 
 
@@ -83,7 +83,7 @@ def egress_admin() -> FakeEgressAdmin:
 
 @pytest.fixture
 async def app_config(
-    namespace: SandboxNamespace, seeded: None, egress_admin: FakeEgressAdmin, tmp_path: Path
+    namespace: EnvironmentNamespace, seeded: None, egress_admin: FakeEgressAdmin, tmp_path: Path
 ) -> AsyncIterator[dict[str, object]]:
     server = grpc.aio.server()
     egress_admin_pb2_grpc.add_EgressAdminServicer_to_server(egress_admin, server)
@@ -102,7 +102,7 @@ async def app_config(
 
 @pytest.fixture
 async def gateway_service(
-    namespace: SandboxNamespace, api_server: KubernetesApiServer, policy_controllers: PolicyControllers
+    namespace: EnvironmentNamespace, api_server: KubernetesApiServer, policy_controllers: PolicyControllers
 ) -> AsyncIterator[DispatcherProcess]:
     async with run_dispatcher_with_environment(
         api_server.kubeconfig, policy_controller=await policy_controllers.serving(namespace.name)
@@ -171,7 +171,7 @@ async def test_history_summary_watch_does_not_create_app_thread_metadata(
 async def test_thread_metadata_watch_does_not_depend_on_history(
     db_url: str,
     history_service: GoHistoryService,
-    namespace: SandboxNamespace,
+    namespace: EnvironmentNamespace,
     api_server: KubernetesApiServer,
     app_config: dict[str, object],
     refused_address: str,
@@ -181,7 +181,7 @@ async def test_thread_metadata_watch_does_not_depend_on_history(
         app_process(
             db_url,
             history_service,
-            sandboxes=SandboxesAccess(api_server.kubeconfig, namespace.name),
+            sandboxes=EnvironmentsAccess(api_server.kubeconfig, namespace.name),
             gateway=gateway_access,
             config=app_config | {"history_service_target": refused_address, "history_service_request_timeout": "0.5s"},
         ) as app,
@@ -196,7 +196,7 @@ async def test_thread_metadata_watch_does_not_depend_on_history(
 
 async def test_thread_metadata_watch_follows_replica_commits(
     http: httpx.AsyncClient,
-    namespace: SandboxNamespace,
+    namespace: EnvironmentNamespace,
     event_logs: SessionHistory,
     db_url: str,
     history_service: GoHistoryService,
@@ -210,7 +210,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
         app_process(
             db_url,
             history_service,
-            sandboxes=SandboxesAccess(api_server.kubeconfig, namespace.name),
+            sandboxes=EnvironmentsAccess(api_server.kubeconfig, namespace.name),
             gateway=gateway_access,
             config=app_config,
         ) as replica,
@@ -294,7 +294,7 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
     engine: AsyncEngine,
     database_reconnect_gate: tuple[str, asyncio.Event],
     history_service: GoHistoryService,
-    namespace: SandboxNamespace,
+    namespace: EnvironmentNamespace,
     app_config: dict[str, object],
     gateway_access: GatewayAccess,
 ) -> None:
@@ -303,7 +303,7 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
         app_process(
             database_url,
             history_service,
-            sandboxes=SandboxesAccess(namespace.kubeconfig, namespace.name),
+            sandboxes=EnvironmentsAccess(namespace.kubeconfig, namespace.name),
             gateway=gateway_access,
             config=app_config,
         ) as app,
@@ -391,7 +391,7 @@ async def database_reconnect_gate(db_url: str) -> AsyncIterator[tuple[str, async
 
 
 async def test_generated_egress_watch_streams_decisions_with_the_app_svid(
-    http: httpx.AsyncClient, namespace: SandboxNamespace, egress_admin: FakeEgressAdmin
+    http: httpx.AsyncClient, namespace: EnvironmentNamespace, egress_admin: FakeEgressAdmin
 ) -> None:
     subject = (namespace.name, "runner-1")
     egress_admin.decisions[subject] = [decision("2026-09-02T10:00:01Z", "GET", "api.github.com", "allow")]

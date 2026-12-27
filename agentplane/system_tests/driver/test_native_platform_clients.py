@@ -11,7 +11,7 @@ import pytest_bazel
 from google.protobuf.message import Message
 
 from agentplane.controlplane.session_dispatcher import client as gateway_client
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.runtime_proxy_metadata import (
     ENVIRONMENT_UID_HEADER,
     INCARNATION_UID_HEADER,
@@ -40,7 +40,7 @@ async def test_runner_proxy_names_the_environment_uid(monkeypatch: pytest.Monkey
         owner=identity_pb2.ServiceAccount(namespace="owner-ns", name="owner"),
         target=identity_pb2.EnvironmentTarget(namespace="sandbox-ns", name="sandbox", uid="sandbox-uid"),
     )
-    client = SandboxControlClient(control_target="sessions.{namespace}.svc:8080", request_timeout_s=10)
+    client = EnvironmentControlClient(control_target="sessions.{namespace}.svc:8080", request_timeout_s=10)
     await client.runner_unary(
         destination,
         lambda stub: stub.GetStatus,

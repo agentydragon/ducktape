@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.controlplane.environments.api import environment_service_pb2
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import event_log_pb2, identity_pb2, session_pb2
@@ -25,11 +25,11 @@ from agentplane.system_tests.driver.agent import (
     environment_runtime_startup_retries,
     history_through_turn,
 )
-from agentplane.system_tests.driver.app_sandbox import wait_until_running
+from agentplane.system_tests.driver.app_environment import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.offered_models import models_offered_for
-from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.suspension import assert_history_prefix, wait_until_suspended_without_pod
 from agentplane.system_tests.driver.tracing import tracer
@@ -89,7 +89,7 @@ class _ResumeRun:
     cluster: Cluster
     client: Client
     dispatcher: SessionDispatcherClient
-    control: SandboxControlClient
+    control: EnvironmentControlClient
     view: environment_service_pb2.EnvironmentDescriptor
     template: str
     original_incarnation: str
@@ -111,8 +111,8 @@ class _ResumeRun:
         cluster: Cluster,
         client: Client,
         dispatcher: SessionDispatcherClient,
-        control: SandboxControlClient,
-        sandbox: Sandboxes,
+        control: EnvironmentControlClient,
+        sandbox: Environments,
         *,
         template: str,
     ) -> _ResumeRun:
@@ -318,8 +318,8 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(
     cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
-    control: SandboxControlClient,
-    sandbox: Sandboxes,
+    control: EnvironmentControlClient,
+    sandbox: Environments,
     scripted: ScriptedUpstream,
     executor: Executor,
 ) -> None:

@@ -176,7 +176,7 @@ current value.
 - The composition root opens and closes the channel and passes it to the client. Python
   fixtures yield inside an `async with` on the loop that uses the channel, including test apps
   served on another loop. Share a channel for services on the same test server.
-  [`SandboxControlClient`](../controlplane/session_dispatcher/client.py) dials the Environments proxy per RPC.
+  [`EnvironmentControlClient`](../controlplane/session_dispatcher/client.py) dials the Environments proxy per RPC.
 - [Python `dial`](../grpc/calls.py) sets the large-event receive limit and a local subchannel
   pool. The local pool prevents a fresh per-RPC channel from inheriting the closed channel's
   replica connection. Keep transport retries disabled for calls requiring caller reconciliation.

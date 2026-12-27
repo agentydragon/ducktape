@@ -65,7 +65,7 @@ from util.net import Listener, listen_tcp
 
 
 @dataclass(frozen=True)
-class SandboxesAccess:
+class EnvironmentsAccess:
     kubeconfig: Path
     namespace: str
 
@@ -644,7 +644,7 @@ async def app_process(
     database_url: str,
     history: GoHistoryService,
     *,
-    sandboxes: SandboxesAccess,
+    sandboxes: EnvironmentsAccess,
     gateway: GatewayAccess | None,
     environment_service: EnvironmentServiceProcess | None = None,
     browser_login: bool = False,

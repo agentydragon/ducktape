@@ -5,7 +5,7 @@ from pathlib import Path
 
 from agentplane.system_tests.deployment import suite_deployment
 from agentplane.system_tests.deployment.render_fixture import write_fixture
-from agentplane.system_tests.deployment.rendered_fixture import MODEL_PLACEHOLDERS, Backend, SandboxRuntime
+from agentplane.system_tests.deployment.rendered_fixture import MODEL_PLACEHOLDERS, Backend, EnvironmentRuntime
 
 
 def main() -> None:
@@ -16,7 +16,7 @@ def main() -> None:
     def render(
         filename: str,
         *,
-        runtime: SandboxRuntime = SandboxRuntime.POD,
+        runtime: EnvironmentRuntime = EnvironmentRuntime.POD,
         backend: Backend = Backend.LOCAL_MODEL,
         include_app: bool,
         include_mcp_edge: bool = False,
@@ -37,14 +37,14 @@ def main() -> None:
 
     render("pod_manifests.json", include_app=True)
     render("probe_manifests.json", include_app=True, include_mcp_edge=True)
-    render("vm_manifests.json", runtime=SandboxRuntime.KUBEVIRT, include_app=True)
+    render("vm_manifests.json", runtime=EnvironmentRuntime.KUBEVIRT, include_app=True)
     render("real_model_manifests.json", backend=Backend.PUBLIC_LITELLM, include_app=True, include_mcp_edge=True)
     render("pod_native_manifests.json", include_app=False)
     render("dispatcher_manifests.json", include_app=False, short_sandbox_claims=True)
-    render("vm_native_manifests.json", runtime=SandboxRuntime.KUBEVIRT, include_app=False)
+    render("vm_native_manifests.json", runtime=EnvironmentRuntime.KUBEVIRT, include_app=False)
     render(
         "vm_native_host_root_manifests.json",
-        runtime=SandboxRuntime.KUBEVIRT,
+        runtime=EnvironmentRuntime.KUBEVIRT,
         include_app=False,
         guest_root_host_disk=True,
     )

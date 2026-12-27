@@ -7,14 +7,14 @@ import pytest_bazel
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto.identity_pb2 import EnvironmentTarget
-from agentplane.system_tests.driver.sandbox_ownership import release_owned_sandboxes, remember_sandbox
+from agentplane.system_tests.driver.environment_ownership import release_owned_environments, remember_environment
 
 
 def test_remember_sandbox_keeps_the_acknowledged_incarnation() -> None:
     created = EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
     owned: list[EnvironmentTarget] = []
 
-    remember_sandbox(owned, created)
+    remember_environment(owned, created)
     created.uid = "replacement-uid"
 
     assert len(owned) == 1
@@ -35,7 +35,7 @@ async def test_release_waits_for_every_target_before_propagating_cancellation() 
         await release.wait()
         finished.add(target.uid)
 
-    closing = asyncio.create_task(release_owned_sandboxes(owned, delete))
+    closing = asyncio.create_task(release_owned_environments(owned, delete))
     await asyncio.wait_for(all_started.wait(), timeout=5)
     closing.cancel("cancel during Sandbox release")
     assert not closing.done()

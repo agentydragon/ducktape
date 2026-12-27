@@ -15,8 +15,8 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 from agentplane.proto import environment_lifecycle_pb2, session_pb2
 from agentplane.system_tests.deployment import launch_preset
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, Agent
-from agentplane.system_tests.driver.app_sandbox import wait_until_running
-from agentplane.system_tests.driver.sandbox import SANDBOX_READY_SECONDS, Sandboxes
+from agentplane.system_tests.driver.app_environment import wait_until_running
+from agentplane.system_tests.driver.environment import ENVIRONMENT_READY_SECONDS, Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.testing.retry import assertion_attempts
@@ -30,7 +30,7 @@ def _polling(seconds: float) -> AsyncRetrying:
 
 
 async def a_preset_launches_an_initialized_editable_codex_thread(
-    client: Client, dispatcher: SessionDispatcherClient, sandbox: Sandboxes, scripted: ScriptedUpstream
+    client: Client, dispatcher: SessionDispatcherClient, sandbox: Environments, scripted: ScriptedUpstream
 ) -> None:
     with tracer.start_as_current_span(
         "system_test.launch_preset.resolve", record_exception=False, set_status_on_exception=False
@@ -95,7 +95,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         "system_test.launch_preset.suspend_queue", record_exception=False, set_status_on_exception=False
     ):
         await client.suspend_sandbox(view)
-        async for attempt in _polling(SANDBOX_READY_SECONDS):
+        async for attempt in _polling(ENVIRONMENT_READY_SECONDS):
             with attempt:
                 suspended = await client.get_environment(view)
                 assert suspended.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED

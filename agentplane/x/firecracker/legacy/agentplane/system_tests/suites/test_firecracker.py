@@ -7,8 +7,8 @@ import pytest_bazel
 
 from agentplane.system_tests.deployment.stack import StackInputs
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.environment import Environments
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
-from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios import workload_trust
 from agentplane.system_tests.scenarios.firecracker import preserves_live_guest
@@ -22,7 +22,7 @@ pytest_plugins = ("agentplane.system_tests.firecracker.pytest_plugin", "agentpla
 async def test_firecracker_preserves_live_guest(
     cluster: Cluster,
     native_platform: NativePlatformClients,
-    native_sandbox: Sandboxes,
+    native_sandbox: Environments,
     scripted: ScriptedUpstream,
     stack_inputs: StackInputs,
 ) -> None:

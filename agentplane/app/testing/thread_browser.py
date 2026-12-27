@@ -22,7 +22,7 @@ from agentplane.app.testing import history_probe, thread_view_marks
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.history import SessionHistory
 from agentplane.app.testing.http2_proxy import Ingress, http2_proxy
-from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
+from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, GatewayAccess, app_process
 from agentplane.app.testing.replication_source import (
     SANDBOX,
     SESSION,
@@ -31,10 +31,10 @@ from agentplane.app.testing.replication_source import (
     add_replication_source,
 )
 from agentplane.app.testing.thread_test_support import ThreadHTTP
-from agentplane.controlplane.environments.testing.controller_site import SandboxSite
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.controller_site import EnvironmentSite
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
-from agentplane.controlplane.session_dispatcher.client import SandboxControlClient
+from agentplane.controlplane.session_dispatcher.client import EnvironmentControlClient
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import (
     SessionDispatcherClient,
     accepted_session,
@@ -259,9 +259,9 @@ class ThreadBrowser:
 @asynccontextmanager
 async def scripted_runner(
     source: ReplicationSource,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: SandboxControlClient,
+    sandbox_control: EnvironmentControlClient,
     tmp_path: Path,
 ) -> AsyncIterator[None]:
     """`source`'s scripted Runtime, observed by Environments as `sandbox`'s Runtime."""
@@ -289,7 +289,7 @@ type BrowserApp = AbstractAsyncContextManager[tuple[AppProcess, Ingress]]
 def browser_app(
     db_url: str,
     history_service: GoHistoryService,
-    sandbox: SandboxSite,
+    sandbox: EnvironmentSite,
     gateway_access: GatewayAccess,
     gateway_service: DispatcherProcess,
     certificate: BrowserCertificate,
@@ -303,7 +303,7 @@ def browser_app(
             app_process(
                 db_url,
                 history_service,
-                sandboxes=SandboxesAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
+                sandboxes=EnvironmentsAccess(kubeconfig=sandbox.server.kubeconfig, namespace=sandbox.namespace),
                 gateway=gateway_access,
                 environment_service=gateway_service.environment_service,
                 browser_login=True,
@@ -318,7 +318,7 @@ def browser_app(
 
 
 @pytest.fixture
-def thread_source(sandbox: SandboxCluster) -> ReplicationSource:
+def thread_source(sandbox: EnvironmentCluster) -> ReplicationSource:
     source = ReplicationSource(sandbox_uid=sandbox.uid)
     source.attached.active_turn_id = "test-browser-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
@@ -339,7 +339,7 @@ def thread_source(sandbox: SandboxCluster) -> ReplicationSource:
 
 
 async def create_browser_session(
-    dispatcher: SessionDispatcherClient, thread_id: UUID, source: ReplicationSource, sandbox: SandboxCluster
+    dispatcher: SessionDispatcherClient, thread_id: UUID, source: ReplicationSource, sandbox: EnvironmentCluster
 ) -> None:
     """Submit the scripted source's spec. Only tests with a running peer wait for acceptance."""
     await dispatcher.unary(
@@ -368,9 +368,9 @@ def thread_browser_session(
     content: SessionHistory,
     thread_source: ReplicationSource,
     history: History,
-    sandbox: SandboxCluster,
+    sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
-    sandbox_control: SandboxControlClient,
+    sandbox_control: EnvironmentControlClient,
     session_dispatcher: SessionDispatcherClient,
     tmp_path: Path,
 ) -> Callable[[Page], AbstractAsyncContextManager[ThreadBrowser]]:

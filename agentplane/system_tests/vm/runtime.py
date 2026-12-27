@@ -17,10 +17,10 @@ from agentplane.system_tests.vm import (
     block_storage,
     boot_interrupts,
     boot_rcu,
+    environments as vm_sandboxes,
     guest_logs,
     host_qemu,
     infrastructure as vm_infrastructure,
-    sandboxes as vm_sandboxes,
     stopped,
 )
 from agentplane.system_tests.vm.env_flags import strict_env_flag

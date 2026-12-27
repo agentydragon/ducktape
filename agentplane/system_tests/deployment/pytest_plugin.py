@@ -11,7 +11,7 @@ import pytest
 from python.runfiles import Runfiles
 
 from agentplane.system_tests.deployment import rendered_fixture
-from agentplane.system_tests.deployment.rendered_fixture import Backend, LocalModel, PublicLiteLLM, SandboxRuntime
+from agentplane.system_tests.deployment.rendered_fixture import Backend, EnvironmentRuntime, LocalModel, PublicLiteLLM
 from agentplane.system_tests.deployment.stack import Stack, StackInputs, running_stack
 from agentplane.system_tests.deployment.virtualization import RuntimeFactory
 from agentplane.system_tests.driver import scripted_upstream
@@ -70,9 +70,9 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
 def runtime_factory(request: pytest.FixtureRequest, stack_inputs: StackInputs) -> RuntimeFactory | None:
     """Resolve the runtime declared in the manifest from the suite's pytest fixtures."""
     match stack_inputs.fixture.runtime:
-        case SandboxRuntime.POD:
+        case EnvironmentRuntime.POD:
             return None
-        case SandboxRuntime.KUBEVIRT:
+        case EnvironmentRuntime.KUBEVIRT:
             fixture_name = "kubevirt_runtime_factory"
     factory: RuntimeFactory = request.getfixturevalue(fixture_name)
     return factory

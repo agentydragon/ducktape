@@ -284,7 +284,7 @@ The required `test_vm` creates Claude and Codex sessions through the native Envi
 Dispatcher and History services. It shares `vm_native_manifests.json` with the manual TCG
 comparison. The manual storage and OOM suites use `vm_manifests.json` for their App calls.
 Both fixtures install production's KubeVirt release and Kyverno's admission controller through
-[`sandboxes.py`](../vm/sandboxes.py). The required suite
+[`environments.py`](../vm/environments.py). The required suite
 uses nested KVM on the hosted workers. The manual `test_vm_tcg` comparison and managed diagnostics
 use QEMU software emulation. Kyverno adds the egress relay to each launcher Pod as in
 production. The fixture applies once KubeVirt's VirtualMachine API is served: the Sandbox Controller

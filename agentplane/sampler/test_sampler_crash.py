@@ -7,7 +7,7 @@ from uuid import UUID
 
 import pytest_bazel
 
-from agentplane.controlplane.environments.testing.sandboxcluster.kubernetes import SandboxCluster
+from agentplane.controlplane.environments.testing.environmentcluster.kubernetes import EnvironmentCluster
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import admitted, create_and_wait
 from agentplane.env.native.codex.testing.responses_sse import Message, response_stream
 from agentplane.harness_host import harness_host_pb2
@@ -57,7 +57,7 @@ async def _host_session(stack: GatewayStack, session_id: str) -> harness_host_pb
 
 
 async def test_sampler_crash_settles_live_work_once_and_continues_the_turn(
-    sandbox: SandboxCluster, gateway_stack: GatewayStack, tmp_path: Path
+    sandbox: EnvironmentCluster, gateway_stack: GatewayStack, tmp_path: Path
 ) -> None:
     stack = gateway_stack
     workspace = tmp_path / "workspace"

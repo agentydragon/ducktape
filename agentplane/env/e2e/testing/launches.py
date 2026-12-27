@@ -9,9 +9,9 @@ from pathlib import Path
 from google.protobuf import json_format, struct_pb2
 from python.runfiles import Runfiles
 
-from agentplane.controlplane.environments.testing.sandboxcluster.identity import SandboxIdentity
+from agentplane.controlplane.environments.testing.environmentcluster.identity import EnvironmentIdentity
 from agentplane.env import config_pb2
-from agentplane.env.e2e.testing.config import NativeLaunch, RunnerTestConfig, SandboxLaunch
+from agentplane.env.e2e.testing.config import EnvironmentLaunch, NativeLaunch, RunnerTestConfig
 from agentplane.env.native.claude.testing import model as claude_model
 from agentplane.env.native.codex.testing import model as codex_model
 from agentplane.proto import session_pb2
@@ -35,7 +35,7 @@ CODEX_RETRY_CONFIG = {
 PLATFORM_INSTRUCTIONS = "Test platform guidance."
 
 
-def write_launch(path: Path, sandbox: SandboxIdentity) -> None:
+def write_launch(path: Path, sandbox: EnvironmentIdentity) -> None:
     """Write the Sandbox launch file the Sandbox controller would."""
     launch = config_pb2.Launch(
         sandbox=config_pb2.Sandbox(namespace=sandbox.namespace, name=sandbox.name, uid=sandbox.uid)
@@ -53,7 +53,7 @@ def _codex_retry_config() -> struct_pb2.Struct:
     return values
 
 
-def spec(harness: session_pb2.Harness, cwd: Path, sandbox: SandboxIdentity) -> session_pb2.SessionSpec:
+def spec(harness: session_pb2.Harness, cwd: Path, sandbox: EnvironmentIdentity) -> session_pb2.SessionSpec:
     if harness == session_pb2.HARNESS_CLAUDE:
         model = claude_model.MODEL
     elif harness == session_pb2.HARNESS_CODEX:
@@ -87,7 +87,7 @@ def config(
     harness: session_pb2.Harness,
     endpoint: str,
     *,
-    sandbox: SandboxIdentity,
+    sandbox: EnvironmentIdentity,
     state_dir: Path,
     home: Path,
     executor_url: str | None = None,
@@ -95,7 +95,7 @@ def config(
 ) -> RunnerTestConfig:
     return RunnerTestConfig(
         state_dir=state_dir,
-        launch=SandboxLaunch(sandbox=sandbox, platform_instructions=PLATFORM_INSTRUCTIONS),
+        launch=EnvironmentLaunch(sandbox=sandbox, platform_instructions=PLATFORM_INSTRUCTIONS),
         harness_environment=environment(home),
         claude=claude_launch(endpoint) if harness == session_pb2.HARNESS_CLAUDE else None,
         codex=codex_launch(endpoint) if harness == session_pb2.HARNESS_CODEX else None,
@@ -116,7 +116,7 @@ def runner_command(
     harness: session_pb2.Harness,
     endpoint: str,
     *,
-    sandbox: SandboxIdentity,
+    sandbox: EnvironmentIdentity,
     state_dir: Path,
     control: config_pb2.EnvironmentRuntimeControl,
     ingress: config_pb2.Endpoint,

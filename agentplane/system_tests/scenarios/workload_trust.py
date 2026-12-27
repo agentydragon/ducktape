@@ -26,11 +26,11 @@ from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
+from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
+from agentplane.system_tests.driver.environment_cleanup import delete_environment
 from agentplane.system_tests.driver.environment_transport import is_ready
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
 from agentplane.system_tests.driver.native_platform import native_environment_client, template_writer_client
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
-from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
 from agentplane.system_tests.driver.tls import service_root_certificates
 from agentplane.system_tests.driver.workload_registrations import live_registration
 
@@ -297,7 +297,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
             )
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")
-        cleanup.push_async_callback(delete_sandbox, environment, target)
+        cleanup.push_async_callback(delete_environment, environment, target)
         # The Sandbox's registration, once issued, names the Runtime's URI and its own key pair's Secret.
         async with asyncio.timeout(READY_SECONDS):
             while True:

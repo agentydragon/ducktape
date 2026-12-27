@@ -5,7 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class SandboxIdentity(BaseModel):
+class EnvironmentIdentity(BaseModel):
     """The Sandbox namespace, name and immutable UID used by test fixtures."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
