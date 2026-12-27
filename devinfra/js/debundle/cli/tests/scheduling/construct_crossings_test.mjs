@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { observeModule } from "../../../test_support/observe_module.mjs";
+import { movedLeaf, runDebundle, stageMove } from "../../check_move.mjs";
+
+// Move the prefix and the array together. Only the array crosses the statement.
+// Run each order in a fresh Node process, even when the checker publishes nothing.
+function compare(prefix, statement, element, result, before, after) {
+  const array = `const moved = [${element}];`;
+  const expose = `export const observed = [moved, ${result}];`;
+  const units = [...prefix.keys(), prefix.length + 1];
+  const { entry, operation, out } = stageMove([...prefix, statement, array, expose].join("\n"), units, movedLeaf);
+  const reordered = path.join(path.dirname(entry), "early.mjs");
+  writeFileSync(reordered, [...prefix, array, statement, expose].join("\n"));
+  const original = observeModule(entry);
+  assert.deepEqual(original, before);
+  assert.deepEqual(observeModule(reordered), after);
+
+  const run = runDebundle(["--equivalence-only", entry, operation, out]);
+  const verdict = JSON.parse(run.stdout);
+  if (run.status === 0) {
+    assert.deepEqual(original, after);
+    assert.equal(verdict.guarantee, "all_outcomes");
+    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
+  } else {
+    assert.equal(run.status, 1, run.stderr);
+    assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+    assert.equal(existsSync(out), false);
+  }
+}
+
+const base = ["const src = { a: 1 };", "const alias = src;"];
+const value = (element, result) => ({ output: "", exports: { observed: [[element], result] } });
+const write = "alias.a = 2";
+function pair(statement, result, initial, mutation, before, after, setup = []) {
+  test([...setup, statement].join(" "), () => {
+    const prefix = base.concat(setup);
+    const unchanged = value(1, initial);
+    compare(prefix, statement, "1", result, unchanged, unchanged);
+    compare(prefix, statement, mutation, result, before, after);
+  });
+}
+
+for (const [statement, result, setup] of [
+  ["const { a: r } = src;", "r"],
+  ["const [r] = [src.a];", "r"],
+  ["const r = { ...src };", "r.a"],
+  ["const r = [...[src.a]];", "r[0]"],
+  ["const r = new K();", "r.a", ["class K { constructor(){ this.a=src.a; } }"]],
+  ["const r = new K();", "r.a", ["class K { a=src.a; }"]],
+  ["const r = new K();", "r.a", ["class Parent { a=src.a; }", "class K extends Parent {}"]],
+  ["class K { static { this.a=src.a; } }", "K.a"],
+  ["const r = ({get a(){ return src.a; }}).a;", "r"],
+])
+  pair(statement, result, 1, write, value(2, 1), value(2, 2), setup);
+
+pair('const r = "a" in src;', "r", true, "delete alias.a", value(true, true), value(true, false));
+pair("const r = delete src.a;", "r", true, "alias.a === 1", value(false, true), value(true, true));
+pair("const r = src.a instanceof K;", "r", false, "alias.a = new K()", value({}, false), value({}, true), [
+  "class K {}",
+]);
+pair("src.b ??= 2;", "src.b", 2, "alias.b === 2", value(true, 2), value(false, 2));
+
+const loop = "for (let i = 0; i < 1; i++) { src.a++; }";
+for (const statement of [loop, `(() => { ${loop} })();`]) {
+  pair(statement, "src.a", 2, "alias.a", value(2, 2), value(1, 2));
+}
+
+test("a getter throws only after the alias write", () => {
+  compare(
+    base,
+    "const r = ({ get x() { if (src.a === 2) throw new RangeError(); return src.a; } }).x;",
+    write,
+    "r",
+    value(2, 1),
+    { error: "RangeError", output: "" }
+  );
+});
+
+test("a queued reader observes the last write through the alias", () => {
+  compare(
+    [...base, "Promise.resolve().then(() => { src.seen = src.a; });"],
+    "src.a = 3;",
+    write,
+    "src",
+    value(2, { a: 2, seen: 2 }),
+    value(2, { a: 3, seen: 3 })
+  );
+});
