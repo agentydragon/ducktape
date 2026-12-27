@@ -1,6 +1,6 @@
 ---
 name: session_logs
-description: Discover and read the complete current Claude Code or Codex CLI conversation, including user turns, nearby agent context, tool activity, and compaction boundaries.
+description: Recover the current Agentplane, Claude Code or Codex CLI conversation across context resets.
 ---
 
 # Session transcript recovery
@@ -9,13 +9,42 @@ Use this skill when a task depends on what the user said earlier, when `/followu
 needs to find loose threads, or when the in-context conversation may have been
 compacted. The harness transcript is the durable source for the conversation.
 
-The procedure is intentionally local and read-only. Find the transcript belonging
-to this agent's own harness, then read every human/user turn together with the two
-preceding assistant/agent messages. Use the result as conversation context; do not
-only inspect the last few turns or trust a compaction summary to preserve the
-original problem.
+## Agentplane
 
-## Paved commands
+If `AGENTPLANE_SESSION_ID` is set and the `agentplane` CLI is available, use this procedure
+for `/backtrace` and `/followups` instead of looking for a local CLI transcript. The sampler
+may run outside the workspace.
+
+1. For an authored conversation, use `threads__read_thread` with the **Thread ID from
+   launch instructions**. Page backward with `before_position`, read in chronological
+   order and check `after_change` from the saved `thread.last_change` for edits. This is
+   where the operator's requests and the replies they actually saw live.
+2. Combine that with this Session's History for direct inputs, assistant updates and
+   turn outcomes. Start with `after=0` and page locally:
+
+   ```bash
+   agentplane history read-session-events "$AGENTPLANE_SESSION_ID" --after "$after" --limit 1000 --json
+   ```
+
+   Capture the first page's `lastCursor` as the stopping point. Advance `after` to the
+   last **entry** cursor on each page. Keep cursor order across pages. Stop and report
+   gaps if progress stalls, access fails or ranges are missing.
+
+3. Filter **before** sending text to the model. Keep `event.harnessUserMessageConfirmed.text`
+   (skip routine inbox notices), `turnCompleted` status and assistant text. Match
+   `itemStarted.kind == ITEM_KIND_ASSISTANT_TEXT` to `itemCompleted.text` by `itemId`
+   across pages. Use `textDelta` only for incomplete assistant messages. Skip tool calls,
+   arguments, outputs and raw boundary records by default. Inspect individual calls only
+   when needed to resolve a specific question.
+4. Read the combined conversation, distinguishing proposed work from decisions. Report
+   Session and Thread coverage and any gaps. Local transcript counters are inapplicable;
+   do not infer zero compactions from absent markers. For later followups, resume from
+   the saved History cursor and Thread change while earlier context is still available.
+
+## Local CLI transcripts
+
+Read every user turn together with the two preceding assistant messages, including
+turns before compaction.
 
 The packaged skill contains three Python helpers. Invoke them with `python3`:
 

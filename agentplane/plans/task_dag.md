@@ -844,6 +844,7 @@ flowchart LR
     PLATFORM_SERVICE_NAMES_DESIGN -. related naming and transport choices .-> PLATFORM_SERVICE_ROUTING_DESIGN
     SESSION_RUNTIME_MODEL_DESIGN[Decision, unscheduled: Sessions, harness placement and execution attachments]
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
+    AUTHORED_THREAD_SEARCH[Low priority: search all accessible Threads]
     AUTHORED_THREAD_WINDOWED_STREAM[Unscheduled: stream an authored Thread's window like History]
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
@@ -975,6 +976,13 @@ and public UUIDs. Review independently of execution and delegation work.
 **Exit** — reviewed vocabulary, lifecycle and API examples for native CLI use,
 shared hosts, restarts and zero, one or multiple central targets. Specify a
 data-preserving transition. Implementation and live migration need separate review.
+
+### `AUTHORED_THREAD_SEARCH` — search beyond loaded Threads
+
+**Low priority, unscheduled.** Find a message in an older Thread without paging through
+the list. Start with text search; consider embeddings only if matching by meaning adds
+value. Verify that a result opens the matching message and that snippets and titles
+respect Thread access, revocation and operator-private titles.
 
 ### `AUTHORED_THREAD_WINDOWED_STREAM` — stream an authored Thread's window like History
 

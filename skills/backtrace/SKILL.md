@@ -11,7 +11,11 @@ Before producing a backtrace, use the `session_logs` skill. Do not assume that t
 visible context, a post-compaction summary, or the last few turns contains the full
 task history.
 
-1. Identify the current harness (Claude Code or Codex CLI) and use
+In Agentplane, use the `session_logs` Agentplane procedure (Thread plus filtered
+Session History) for steps 1–2. Report coverage and gaps instead of local transcript
+statistics. Missing local JSONL alone is not a blocker.
+
+1. For Claude Code or Codex CLI outside Agentplane, use
    `session_logs` to find the current parent transcript. If the session-id helper
    finds multiple candidates, follow `session_logs`'s disambiguation procedure;
    never guess from recency alone when the candidates are ambiguous.
