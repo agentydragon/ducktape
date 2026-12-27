@@ -29,6 +29,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrationstatus/migrationspb"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
@@ -244,7 +245,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	options = append(options, grpc.Creds(security))
-	server := grpc.NewServer(options...)
+	server := grpc.NewServer(append(options, grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	statspb.RegisterJournalStatsServiceServer(server, stats.History(readDB))
 	schemaVersions, err := migrations.Schema(background.OptionsFromConfig(c.settings.GetBackgroundMigrations())).Provider(readDB)
 	if err != nil {

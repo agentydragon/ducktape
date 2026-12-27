@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package agentplane.proto;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/proto/actionpb";
+
+message Action {
+  enum Effect {
+    EFFECT_UNSPECIFIED = 0;
+    READ = 1;
+    WRITE = 2;
+  }
+  Effect effect = 1;
+  // TODO: remove when the frontend and policy references use Service/Method names.
+  string legacy_name = 2;
+  // Replaces the RPC comment when agents need different guidance.
+  string description = 3;
+}
+
+extend google.protobuf.ServiceOptions {
+  string action_group = 51002;
+}
+
+extend google.protobuf.MethodOptions {
+  // Only explicitly annotated unary methods are Actions.
+  Action action = 51003;
+}
+
+extend google.protobuf.FieldOptions {
+  string action_description = 51004;
+  // Exclude fields shared with other RPCs that have no meaning for this Action.
+  bool action_omit = 51005;
+}

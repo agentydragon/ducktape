@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/pgwire"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/tunnelconn"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
 	"github.com/jackc/pgx/v5/pgproto3"
 )
@@ -69,7 +70,7 @@ func (p *Proxy) connectPostgres(w http.ResponseWriter, req *http.Request, client
 	if _, err := io.WriteString(conn, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}
-	transport := &readBufferedConn{Conn: conn, reader: buffered.Reader}
+	transport := &tunnelconn.Buffered{Conn: conn, Reader: buffered.Reader}
 	err = pgwire.ServeConn(req.Context(), transport, func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		if hello.ServerName == "" {
 			return nil, errors.New("PostgreSQL requires an SNI hostname")

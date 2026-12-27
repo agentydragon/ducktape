@@ -35,18 +35,18 @@ func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.Session
 
 func (a *commands) attachSessionCommand() *cobra.Command {
 	return &cobra.Command{
-		Use:   "attach SESSION_ID GENERATION ENVIRONMENT_NAME ENVIRONMENT_UID",
+		Use:   "attach SESSION_ID GENERATION ENVIRONMENT_UID",
 		Short: "Resume a detached native Session on an exact Environment with its retained storage",
 		Long:  "Use the placement generation from list. After a timeout repeat the same arguments. Queued input resumes on success.",
-		Args:  cobra.ExactArgs(4),
+		Args:  cobra.ExactArgs(3),
 		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			generation, err := strconv.ParseInt(args[1], 10, 64)
-			if err != nil || generation < 1 || !canonicaluuid.Valid(args[0]) || args[2] == "" || !canonicaluuid.Valid(args[3]) {
-				return invocation.UsageFailure("expected a Session UUID, positive generation, Environment name and Environment UUID")
+			if err != nil || generation < 1 || !canonicaluuid.Valid(args[0]) || !canonicaluuid.Valid(args[2]) {
+				return invocation.UsageFailure("expected a Session UUID, positive generation and Environment UUID")
 			}
 			response, err := client.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
 				SessionId: args[0], ExpectedGeneration: generation,
-				Destination: &sessionpb.ExactEnvironment{Name: args[2], Uid: args[3]},
+				EnvironmentUid: args[2],
 			})
 			if err != nil {
 				return invocation.GRPCFailure(ctx, err)
@@ -60,12 +60,12 @@ func (a *commands) createSessionCommand() *cobra.Command {
 	var environment, environmentUID, identity, identityUID, specSource, additionalInstructions, setupScript string
 	var setupScriptSet bool
 	command := &cobra.Command{
-		Use:   "create SESSION_ID --sandbox NAME --spec JSON|@FILE|- [--sandbox-uid UID] [--identity NAME [--identity-uid UID]] [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
+		Use:   "create SESSION_ID --sandbox NAME --spec JSON|@FILE|- [--sandbox-uid UID] --identity-uid UID [--identity NAME] [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
 		Short: "Create a Session in an existing Sandbox",
 		Long: `Calls SessionDispatcherService.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
 --spec is a SessionSpec in ProtoJSON and chooses the placement kind. The CLI fills in missing
-placement and acting Identity values from EnvironmentService. An existing placement UID or
---sandbox-uid pins the Sandbox. Pass --identity-uid UID to pin the acting Identity.
+placement values from EnvironmentService. An existing placement UID or
+--sandbox-uid pins the Sandbox. Always pass --identity-uid UID, even for your own Identity.
 The Dispatcher checks both UIDs under the current caller's authority.
 --additional-instructions appends standing context to spec.instructions, separated by a blank line.
 Send model input separately with submit-input. A setup script may execute during materialization.
@@ -127,7 +127,7 @@ The command prints the Session resource and materialization status reported by D
 				}
 				request.SetupScript = new(string(contents))
 			}
-			discovered := target.GetUid() == "" || request.GetIdentity().GetUid() == ""
+			discovered := target.GetUid() == ""
 			if discovered {
 				if err := a.resolveCreateTarget(ctx, target, request.Identity); err != nil {
 					return err
@@ -160,6 +160,7 @@ The command prints the Session resource and materialization status reported by D
 	command.Flags().StringVar(&setupScript, "setup-script", "", "setup script text, @FILE or - for stdin; may execute during materialization")
 	command.Flags().StringVar(&additionalInstructions, "additional-instructions", "", "append standing context to spec.instructions")
 	_ = command.MarkFlagRequired("spec")
+	_ = command.MarkFlagRequired("identity-uid")
 	return command
 }
 
@@ -186,12 +187,7 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 	}
 	defer connection.Close()
 	client := environmentpb.NewEnvironmentServiceClient(connection)
-	var descriptor *environmentpb.EnvironmentDescriptor
-	if target.GetUid() == "" {
-		descriptor, err = environments.LookupByName(ctx, client, target.GetName())
-	} else {
-		descriptor, err = environments.ReadExact(ctx, client, target)
-	}
+	descriptor, err := environments.LookupByName(ctx, client, target.GetName())
 	if err != nil {
 		return err
 	}
@@ -202,18 +198,13 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 		return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
 			"Sandbox %s UID %s acts as Identity %s, expected %s", target.GetName(), target.GetUid(), name, identity.GetName())
 	}
-	if identity.GetUid() != "" {
-		if uid != "" && identity.GetUid() != uid {
-			return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
-				"Sandbox %s UID %s acts as Identity UID %s, expected %s", target.GetName(), target.GetUid(), uid, identity.GetUid())
-		}
-		return nil
-	}
-	if name == "" || uid == "" {
+	if uid != "" && identity.GetUid() != uid {
 		return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
-			"Sandbox %s UID %s did not report an exact acting Identity", target.GetName(), target.GetUid())
+			"Sandbox %s UID %s acts as Identity UID %s, expected %s", target.GetName(), target.GetUid(), uid, identity.GetUid())
 	}
-	identity.Name, identity.Uid = name, uid
+	if identity.Name == "" && uid == identity.Uid {
+		identity.Name = name
+	}
 	return nil
 }
 

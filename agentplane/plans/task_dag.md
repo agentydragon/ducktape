@@ -519,7 +519,7 @@ for direct service calls. Caller Identity delegation and profile-aware Action ap
 
 **Later design decision.** Compare a handwritten adapter with a generated Action, MCP tool and JSON
 Schema for one unary RPC. Start with [`ListEnvironments`](../controlplane/environments/api/environment_service.proto)
-and its [Action input](../action_service/environments/contract/inputs.go). Show the tool an
+and its [Action input](../controlplane/environments/api/environment_service.proto). Show the tool an
 agent would discover, a sample call, and its result.
 
 - Trace a method comment and a request field comment into MCP tool and JSON Schema `description`

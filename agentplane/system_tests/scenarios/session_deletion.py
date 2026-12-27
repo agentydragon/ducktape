@@ -544,15 +544,12 @@ async def deployed_session_command_cannot_cross_deletion(
         )
         assert queued.dispatch.state == session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER
         attach = session_dispatcher_pb2.AttachSessionRequest(
-            session_id=session,
-            expected_generation=retained.session.placement_generation,
-            destination=session_pb2.ExactEnvironment(name=name, uid=replacement),
+            session_id=session, expected_generation=retained.session.placement_generation, environment_uid=replacement
         )
         with pytest.raises(grpc.aio.AioRpcError) as mismatch:
             await dispatcher.AttachSession(attach, timeout=15)
         assert mismatch.value.code() == grpc.StatusCode.FAILED_PRECONDITION
-        attach.destination.name = destination.name
-        attach.destination.uid = destination.uid
+        attach.environment_uid = destination.uid
         for _ in range(2):
             # The Dispatcher inventory may still lag the Environment ready watch.
             async with asyncio.timeout(60):
@@ -570,7 +567,9 @@ async def deployed_session_command_cannot_cross_deletion(
                         await asyncio.sleep(1)
             assert restored.session.session_id == session
             assert restored.session.placement_generation == attach.expected_generation + 1
-            assert restored.session.placement.environment_hosted.environment == attach.destination
+            assert restored.session.placement.environment_hosted.environment == session_pb2.ExactEnvironment(
+                name=destination.name, uid=destination.uid
+            )
         async with asyncio.timeout(120):
             while True:
                 receipt = await dispatcher.GetDispatch(

@@ -12,9 +12,8 @@ export function fixedActionNotification(actionTitle: string): ActionNotification
 
 export function environmentTargetNotification(actionTitle: string): ActionNotificationFormatter {
   return (request) => {
-    const target = actionArguments(request).target;
-    const name = target !== null && typeof target === "object" && !Array.isArray(target) ? target.name : undefined;
-    return fixedActionNotification(typeof name === "string" && name ? actionTitle + " " + name : actionTitle)(request);
+    const uid = actionArguments(request).environment_uid;
+    return fixedActionNotification(typeof uid === "string" && uid ? actionTitle + " " + uid : actionTitle)(request);
   };
 }
 

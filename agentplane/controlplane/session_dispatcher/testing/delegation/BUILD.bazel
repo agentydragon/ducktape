@@ -8,9 +8,11 @@ go_library(
     visibility = ["//agentplane/mcp_edge/cmd:__pkg__"],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
+        "//agentplane/controlplane/environments/client/access",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher",
         "//agentplane/controlplane/session_dispatcher/migrations",
+        "//agentplane/grpc/actionstatus",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

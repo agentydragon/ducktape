@@ -133,7 +133,7 @@ func TestCreateSessionFromEnvironmentNamePinsExactEnvironmentAndIdentity(t *test
 	env := environmentVars(environmentEndpoint(t, environments))
 	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-		"--sandbox", "sandbox-one", "--spec", `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`)
+		"--sandbox", "sandbox-one", "--identity-uid", "acting-uid", "--spec", `{"placement":{"environmentHosted":{"harness":"HARNESS_CODEX"}}}`)
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "sandbox-uid-1") || !strings.Contains(stdout, "acting-uid") {
 		t.Fatalf("create by name: exit %d, stdout %q, stderr %q; want both resolved UIDs", code, stdout, stderr)
 	}
@@ -150,22 +150,16 @@ func TestCreateSessionFromEnvironmentNamePinsExactEnvironmentAndIdentity(t *test
 }
 
 func TestCreateSessionNeverFollowsNameForAPinnedPlacement(t *testing.T) {
-	environments := &environmentFixture{getErr: status.Error(codes.NotFound, "environment not found")}
-	sessions := &createSessionFixture{}
-	env := environmentVars(environmentEndpoint(t, environments))
-	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
+	sessions := &createSessionFixture{createErr: status.Error(codes.NotFound, "environment not found")}
+	env := map[string]string{"AGENTPLANE_SESSIONS_URL": sessionCreateEndpoint(t, sessions)}
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-		"--sandbox", "sandbox-one", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironment":{"name":"sandbox-one","uid":"old-uid"}}}}`)
+		"--sandbox", "sandbox-one", "--identity-uid", "acting-uid", "--spec", `{"placement":{"centralSamplerV1":{"executorEnvironment":{"name":"sandbox-one","uid":"old-uid"}}}}`)
 	if code != invocation.ExitNotFound || stdout != "" {
 		t.Fatalf("create with stale placement: exit %d, stdout %q, stderr %q; want NotFound", code, stdout, stderr)
 	}
-	target := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &environments.unaryLog).GetEnvironmentUid()
-	if target != "old-uid" {
-		t.Fatalf("pinned lookup target = %v; want sandbox-one/old-uid", target)
-	}
-	if len(received[*environmentpb.GetEnvironmentByNameRequest](&environments.unaryLog)) != 0 ||
-		len(received[*dispatcherpb.CreateSessionRequest](&sessions.unaryLog)) != 0 {
-		t.Fatal("stale placement triggered unpinned discovery or a Dispatcher write")
+	target := onlyRequest[*dispatcherpb.CreateSessionRequest](t, &sessions.unaryLog).GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	if target.GetUid() != "old-uid" {
+		t.Fatalf("pinned placement = %v; want old-uid", target)
 	}
 }
 
@@ -176,7 +170,7 @@ func TestCreateSessionRefusesAnUnpinnedActingIdentity(t *testing.T) {
 	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
 	code, stdout, stderr := invoke(env, "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
 		"--sandbox", "sandbox-one", "--spec", `{"placement":{"centralSamplerV1":{}}}`)
-	if code != invocation.ExitRefused || stdout != "" || !strings.Contains(stderr, "did not report an exact acting Identity") {
+	if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, "identity-uid") {
 		t.Fatalf("create without pin: exit %d, stdout %q, stderr %q; want refusal before write", code, stdout, stderr)
 	}
 	if len(received[*dispatcherpb.CreateSessionRequest](&sessions.unaryLog)) != 0 {
@@ -190,7 +184,7 @@ func TestCreateSessionReportsOriginalPinsWhenDispatcherRefuses(t *testing.T) {
 	env := environmentVars(environmentEndpoint(t, environments))
 	env["AGENTPLANE_SESSIONS_URL"] = sessionCreateEndpoint(t, sessions)
 	code, stdout, stderr := invoke(env, "--json", "session-dispatcher", "create", "58cae82c-453d-4de7-ae5b-17a8f7596077",
-		"--sandbox", "sandbox-one", "--spec", `{"placement":{"centralSamplerV1":{}}}`)
+		"--sandbox", "sandbox-one", "--identity-uid", "original-identity", "--spec", `{"placement":{"centralSamplerV1":{}}}`)
 	if code != invocation.ExitRefused || stdout != "" || !strings.Contains(stderr, "sandbox-uid-1") || !strings.Contains(stderr, "original-identity") {
 		t.Fatalf("create after replacement: exit %d, stdout %q, stderr %q; want failure with original UIDs", code, stdout, stderr)
 	}

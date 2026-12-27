@@ -61,7 +61,7 @@ class OpenAIResponses(ModelEndpoint[ResponsesRequest]):
     def _add_routes(self, app: web.Application) -> None:
         super()._add_routes(app)
         app.router.add_get("/agentplane/codex/models", self._catalog_response)
-        app.router.add_get("/v1/responses", self._socket)
+        app.router.add_get("/v1/responses", self.serve_socket)
 
     def _response_headers(self) -> Mapping[str, str]:
         return {} if self._catalog is None else {"X-Models-Etag": self._catalog.etag}
@@ -76,7 +76,8 @@ class OpenAIResponses(ModelEndpoint[ResponsesRequest]):
             body=self._catalog.body, content_type="application/json", headers={"ETag": self._catalog.etag}
         )
 
-    async def _socket(self, request: web.Request) -> web.WebSocketResponse:
+    async def serve_socket(self, request: web.Request) -> web.WebSocketResponse:
+        """Accept one Responses WebSocket; a router that never starts this endpoint calls it directly."""
         socket = len(self.socket_handshakes)
         self.socket_handshakes.append(dict(request.headers))
         connection = web.WebSocketResponse()

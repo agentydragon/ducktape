@@ -49,6 +49,15 @@ type CompiledSchema struct {
 	patternBudget time.Duration
 }
 
+// GeneratedInput compiles the tool schema emitted by protoc-gen-actions.
+func GeneratedInput(description, title string, read bool, document json.RawMessage, budget time.Duration) (ActionDefinition, error) {
+	validation, compiled := inspectSchema(document, budget)
+	if compiled == nil {
+		return ActionDefinition{}, errUncompiledSchema
+	}
+	return ActionDefinition{Description: description, Title: &title, InputSchema: document, InputSchemaValidation: validation, Arguments: compiled, Annotations: &ToolAnnotations{ReadOnlyHint: &read, OpenWorldHint: new(false)}}, nil
+}
+
 // Validate rejects the whole validation when a regexp evaluation fails. Concurrent validations of a schema with
 // patterns queue for its gate until ctx ends, which returns ctx's error; the pattern budget starts once the gate is
 // held, so queueing behind other validations never spends it.
@@ -193,7 +202,7 @@ func DecodeArguments(ctx context.Context, schema *CompiledSchema, arguments json
 	if err == nil {
 		err = schema.Validate(ctx, value)
 	}
-	if err == nil {
+	if err == nil && args != nil {
 		err = json.Unmarshal(arguments, args)
 	}
 	if errors.Is(err, ErrPatternEvaluation) || (err != nil && ctx.Err() != nil) {

@@ -382,9 +382,9 @@ describe("service worker notifications", () => {
       group: "environments",
       name: "get",
       profile: "inventory",
-      input: { target },
-      change: { target: { ...target, other: true } },
-      scope: "box · UID uid-1",
+      input: { environment_uid: target.uid },
+      change: { target },
+      scope: "UID uid-1",
     },
     {
       group: "environments",
@@ -440,7 +440,7 @@ describe("service worker notifications", () => {
       action: { group: "environments", name: "resume" },
       title: "Resume",
       description: "Wake the environment",
-      arguments: { target, resume_token: "wake" },
+      arguments: { environment_uid: target.uid, resume_token: "wake" },
     });
     const worker = loadWorker({ pending: [pending] });
     expect((await show(worker)).actions).toBeUndefined();

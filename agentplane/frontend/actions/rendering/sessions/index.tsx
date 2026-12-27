@@ -24,17 +24,30 @@ const dispatchResult = defineResultPreview(z.object({ dispatch }), ({ result }) 
 
 const createSession = definePreview(
   sessionId.strict().extend({
-    target: target.strict(),
-    spec: sessionSpec,
+    identity: target.strict(),
+    spec: sessionSpec.omit({ harness: true }).extend({
+      instructions: z.string().optional(),
+      placement: z.union([
+        z.strictObject({ environment_hosted: z.strictObject({ environment: target.strict(), harness: name }) }),
+        z.strictObject({ central_sampler_v1: z.strictObject({ executor_environment: target.strict() }) }),
+      ]),
+    }),
     setup_script: z.string().nullish(),
-    additional_instructions: z.string().optional(),
   }),
-  ({ args }) => (
-    <Stack gap="xs">
-      <EnvironmentName value={args.target} />
-      <SessionSetup spec={args.spec} setupScript={args.setup_script} instructions={args.additional_instructions} />
-    </Stack>
-  )
+  ({ args }) => {
+    const { placement, instructions, ...spec } = args.spec;
+    const { environment, harness } =
+      "environment_hosted" in placement
+        ? placement.environment_hosted
+        : { environment: placement.central_sampler_v1.executor_environment, harness: "HARNESS_CENTRAL_SAMPLER" };
+    return (
+      <Stack gap="xs">
+        <Text size="sm">Identity UID {args.identity.uid}</Text>
+        <EnvironmentName value={environment} />
+        <SessionSetup spec={{ ...spec, harness }} setupScript={args.setup_script} instructions={instructions} />
+      </Stack>
+    );
+  }
 );
 
 function sessionResult(label: string) {

@@ -154,6 +154,7 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcherService_ListDispatches_FullMethodName:        rule,
 		dispatcherpb.SessionDispatcherService_BatchGetDispatches_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_CancelInput_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcherService_CancelDispatch_FullMethodName:        rule,
 		dispatcherpb.SessionDispatcherService_ReadMailbox_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcherService_FollowMailbox_FullMethodName:         rule,
@@ -394,6 +395,23 @@ func required(values ...string) error {
 	return nil
 }
 
+func (s *Service) environmentName(ctx context.Context, uid string) (string, error) {
+	catalog, ok := s.Environments.(EnvironmentCatalog)
+	if !ok {
+		return "", status.Error(codes.Unavailable, "sandbox catalog unavailable")
+	}
+	items, err := catalog.ListEnvironments(ctx)
+	if err != nil {
+		return "", rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
+	}
+	for _, item := range items {
+		if item.UID == uid && item.Name != "" {
+			return item.Name, nil
+		}
+	}
+	return "", status.Error(codes.NotFound, "sandbox not found")
+}
+
 func (s *Service) environment(ctx context.Context, name string) (EnvironmentSnapshot, error) {
 	current, found, err := s.Environments.GetEnvironmentSnapshot(ctx, name)
 	if err != nil {
@@ -543,22 +561,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		return nil, apiError(err)
 	}
 	if target.GetName() == "" && target.GetUid() != "" {
-		catalog, ok := s.Environments.(EnvironmentCatalog)
-		if !ok {
-			return nil, status.Error(codes.Unavailable, "sandbox catalog unavailable")
-		}
-		items, err := catalog.ListEnvironments(ctx)
+		target.Name, err = s.environmentName(ctx, target.Uid)
 		if err != nil {
-			return nil, rpcerror.Fail(ctx, codes.Unavailable, "sandbox inventory unavailable", err)
-		}
-		for _, item := range items {
-			if item.UID == target.Uid {
-				target.Name = item.Name
-				break
-			}
-		}
-		if target.Name == "" {
-			return nil, status.Error(codes.NotFound, "sandbox not found")
+			return nil, err
 		}
 	}
 	sessionPlacement, err := placement.PlacementFromRequest(request)
@@ -751,24 +756,43 @@ func (s *Service) GetDispatch(ctx context.Context, request *dispatcherpb.GetDisp
 	return &dispatcherpb.GetDispatchResponse{Dispatch: dispatch}, nil
 }
 
+func (s *Service) CancelInput(ctx context.Context, request *dispatcherpb.CancelInputRequest) (*dispatcherpb.CancelInputResponse, error) {
+	if !canonicaluuid.Valid(request.GetSessionId()) || !canonicaluuid.Valid(request.GetCommandId()) {
+		return nil, status.Error(codes.InvalidArgument, "Session and command UUIDs required")
+	}
+	response, err := s.cancelDispatch(ctx, request.CommandId, request.SessionId)
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.CancelInputResponse{Dispatch: response.Dispatch}, nil
+}
+
 func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.CancelDispatchRequest) (*dispatcherpb.CancelDispatchResponse, error) {
-	if err := required(request.GetCommandId()); err != nil {
+	return s.cancelDispatch(ctx, request.GetCommandId(), "")
+}
+
+// A nonempty inputSession restricts cancellation to a submitted input for that Session.
+func (s *Service) cancelDispatch(ctx context.Context, commandID, inputSession string) (*dispatcherpb.CancelDispatchResponse, error) {
+	if err := required(commandID); err != nil {
 		return nil, err
 	}
 	caller, err := s.controlCaller(ctx)
 	if err != nil {
 		return nil, err
 	}
-	queued, err := s.Store.GetDispatchForCaller(ctx, request.GetCommandId(), caller)
+	queued, err := s.Store.GetDispatchForCaller(ctx, commandID, caller)
 	if err != nil {
 		return nil, apiError(err)
+	}
+	if inputSession != "" && (queued.SessionID != inputSession || queued.Command.GetSubmitInput() == nil) {
+		return nil, status.Error(codes.NotFound, "submitted input not found")
 	}
 	if !store.Privileged(caller) {
 		if _, err := s.commandTarget(ctx, queued.SessionID, caller, queued.Command.GetSubmitInput() != nil); err != nil {
 			return nil, err
 		}
 	}
-	row, err := s.Store.CancelForCaller(ctx, request.GetCommandId(), caller)
+	row, err := s.Store.CancelForCaller(ctx, commandID, caller)
 	if err != nil {
 		return nil, apiError(err)
 	}

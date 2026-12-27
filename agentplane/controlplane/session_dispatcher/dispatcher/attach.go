@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
@@ -37,13 +39,13 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dis
 
 type NativeHistory = ingress.NativeJournalPlacementServiceClient
 
-func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, req *dispatcherpb.AttachSessionRequest) (harnessHostTarget, error) {
+func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, destination *sessionpb.ExactEnvironment) (harnessHostTarget, error) {
 	var zero harnessHostTarget
-	current, err := s.environment(ctx, req.Destination.Name)
+	current, err := s.environment(ctx, destination.Name)
 	if err != nil {
 		return zero, err
 	}
-	if current.UID != req.Destination.Uid {
+	if current.UID != destination.Uid {
 		return zero, status.Error(codes.NotFound, "destination not found")
 	}
 	if c, ok := caller.(store.IdentityCaller); ok {
@@ -70,8 +72,8 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 }
 
 func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSessionRequest) (*dispatcherpb.AttachSessionResponse, error) {
-	id, g, d := req.GetSessionId(), req.GetExpectedGeneration(), req.GetDestination()
-	if !canonicaluuid.Valid(id) || g < 1 || d.GetName() == "" || !canonicaluuid.Valid(d.GetUid()) {
+	id, g, uid := req.GetSessionId(), req.GetExpectedGeneration(), req.GetEnvironmentUid()
+	if !canonicaluuid.Valid(id) || g < 1 || !canonicaluuid.Valid(uid) {
 		return nil, status.Error(codes.InvalidArgument, "Session ID, positive generation and exact destination required")
 	}
 	caller, err := s.caller(ctx)
@@ -90,14 +92,24 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, apiError(err)
 	}
-	if h != nil && (h.Destination.Name != d.Name || h.Destination.Uid != d.Uid) {
+	if h != nil && h.Destination.Uid != uid {
 		return nil, conflict
 	}
 	if h == nil || !h.Completed {
-		if row.PlacementGeneration != g || row.ClosedAt != nil || !row.RetainDetachedInput || row.EnvironmentUID == d.Uid || row.Continuation.GetNativeSessionId() == "" || row.Continuation.GetHarnessStoreUid() == "" {
+		if row.PlacementGeneration != g || row.ClosedAt != nil || !row.RetainDetachedInput || row.EnvironmentUID == uid || row.Continuation.GetNativeSessionId() == "" || row.Continuation.GetHarnessStoreUid() == "" {
 			return nil, conflict
 		}
-		target, err := s.attachTarget(ctx, caller, row, req)
+		var d *sessionpb.ExactEnvironment
+		if h != nil {
+			d = h.Destination
+		} else {
+			name, err := s.environmentName(ctx, uid)
+			if err != nil {
+				return nil, err
+			}
+			d = &sessionpb.ExactEnvironment{Name: name, Uid: uid}
+		}
+		target, err := s.attachTarget(ctx, caller, row, d)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +143,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 				return nil, apiError(err)
 			}
 		}
-		target, err = s.attachTarget(ctx, caller, row, req)
+		target, err = s.attachTarget(ctx, caller, row, d)
 		if err != nil {
 			return nil, err
 		}
@@ -156,7 +168,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 	if err != nil {
 		return nil, apiError(err)
 	}
-	if row.PlacementGeneration != g+1 || row.EnvironmentUID != d.Uid {
+	if row.PlacementGeneration != g+1 || row.EnvironmentUID != uid {
 		return nil, conflict
 	}
 	session, err := DescribeSession(row)

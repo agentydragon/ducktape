@@ -1,27 +1,28 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("//agentplane/action_service/protoc_gen_actions:actions.bzl", "action_bindings")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
 
+action_bindings(
+    name = "bindings",
+    proto = "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_proto",
+)
+
 go_library(
     name = "session_dispatcher",
-    srcs = ["executor.go"],
+    srcs = [
+        "executor.go",
+        ":bindings",
+    ],  # keep
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher",
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
-        "//agentplane/action_service/environments",
-        "//agentplane/action_service/environments/contract",
+        "//agentplane/action_service/internal/admission/catalog",
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/session_dispatcher/contract",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/github_observer/api:reads_go_proto",
-        "//agentplane/policy/api:policy_service_go_proto",
-        "//agentplane/proto:command_go_proto",
-        "//agentplane/proto:identity_go_proto",
-        "//agentplane/proto:session_go_proto",
-        "//agentplane/proto/sessionplacement",
-        "@org_golang_google_grpc//codes",
-        "@org_golang_google_grpc//status",
     ],
 )
 
@@ -35,7 +36,6 @@ go_test(
     embed = [":session_dispatcher"],
     tags = ["requires_docker"],
     deps = [
-        "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/session_dispatcher/contract",
@@ -44,6 +44,7 @@ go_test(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/controlplane/session_dispatcher/dispatcher",
         "//agentplane/controlplane/session_dispatcher/migrations",
+        "//agentplane/grpc/actionstatus",
         "//agentplane/grpc/svidclient",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/grpc",
@@ -72,16 +73,14 @@ go_test(
     deps = [
         "//agentplane/action_service/api:action_service_go_proto",
         "//agentplane/action_service/client/executionprofile",
-        "//agentplane/action_service/environments/contract",
         "//agentplane/action_service/internal/serviceexec",
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
         "//agentplane/action_service/session_dispatcher/contract",
+        "//agentplane/action_service/testing/executortest",
         "//agentplane/action_service/testing/serviceexec",
-        "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_go_proto",
         "//agentplane/github_observer/api:reads_go_proto",
-        "//agentplane/policy/api:policy_service_go_proto",
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
         "//agentplane/proto:identity_go_proto",

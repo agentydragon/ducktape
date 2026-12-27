@@ -49,7 +49,7 @@ EXAMPLE_COMMAND = "81000000-0000-4000-8000-000000000002"
 
 COMPACT_SCOPED_READS = {
     "environments.list": ("Up to 12 environments",),
-    "environments.get": ("review-box", "UID environment-1"),
+    "environments.get": ("UID environment-1",),
     "tana.read_node": ("Plan review", "Include descendants"),
     "tana.get_children": ("Direct children of Plan review",),
     "tana.list_workspaces": ("List loaded Tana workspaces",),

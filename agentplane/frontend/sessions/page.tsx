@@ -134,7 +134,7 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const attach = useMutation({
     ...attachChange,
     mutationFn: ({ generation, environment }: { generation: bigint; environment: EnvironmentDescriptor }) =>
-      attachSession(threadId, generation, environment.name, environment.uid),
+      attachSession(threadId, generation, environment.uid),
   });
   const attaching = useMutationProgress(attachChange.mutationKey);
   const session = thread?.session;

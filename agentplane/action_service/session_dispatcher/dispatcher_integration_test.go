@@ -1,4 +1,4 @@
-package sessiondispatcher
+package sessions
 
 import (
 	"context"
@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
@@ -15,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
@@ -75,16 +75,6 @@ type recordingDispatcher struct {
 }
 
 // namedEnvironment answers GetEnvironment with the Identity every Sandbox in the test acts as.
-type namedEnvironment struct {
-	name, uid string
-	environmentpb.UnimplementedEnvironmentServiceServer
-	identity *identitypb.Identity
-}
-
-func (s namedEnvironment) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.GetEnvironmentResponse, error) {
-	return &environmentpb.GetEnvironmentResponse{Environment: &environmentpb.EnvironmentDescriptor{Name: s.name, Uid: s.uid, IdentityName: proto.String(s.identity.GetName()), IdentityUid: proto.String(s.identity.GetUid())}}, nil
-}
-
 func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
@@ -146,7 +136,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := grpc.NewServer(append(served.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	server := grpc.NewServer(append(served.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)), grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	dispatcherpb.RegisterSessionDispatcherServiceServer(server, recording)
 	serverAddr := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
@@ -162,9 +152,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = appConnection.Close() })
 	app := dispatcherpb.NewSessionDispatcherServiceClient(appConnection)
-	environmentServer := grpc.NewServer()
-	environmentpb.RegisterEnvironmentServiceServer(environmentServer, namedEnvironment{identity: ownerIdentity, name: inventory[owner.Environment.Name].environment.GetName(), uid: inventory[owner.Environment.Name].environment.GetUid()})
-	executor, err := NewExecutor(serviceexec.Peers{Environment: environmentpb.NewEnvironmentServiceClient(grpcserver.ConnectInMemory(t, environmentServer)), Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(connection)}, serviceexec.Peers{}, time.Second)
+	executor, err := NewExecutor(serviceexec.Peers{Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(connection)}, serviceexec.Peers{}, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +192,6 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		}
 		return outcome, request
 	}
-	target := map[string]string{"name": snapshot.Name, "uid": snapshot.UID}
 	command := uuid.NewString()
 
 	submitted, request := run(contract.ActionSubmitInput, map[string]any{
@@ -238,7 +225,11 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	if record.GetSession().GetSessionId() != owned || record.GetSession().GetStatus() == nil {
 		t.Fatalf("Dispatcher Session record = %v", record)
 	}
-	if hidden, _ := run(contract.ActionDispatcherSession, map[string]any{"session_id": foreign}); hidden.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
+	notFound := func(out store.ExecutionOutcome) bool {
+		var result actionstatus.Result
+		return out.State == store.ExecutionSucceeded && json.Unmarshal(out.Result, &result) == nil && result.RPCError.Code == "NOT_FOUND"
+	}
+	if hidden, _ := run(contract.ActionDispatcherSession, map[string]any{"session_id": foreign}); !notFound(hidden) {
 		t.Fatalf("foreign Session lookup = %+v", hidden)
 	}
 	dispatch := &dispatcherpb.GetDispatchResponse{}
@@ -264,14 +255,11 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 		t.Fatalf("visible Session IDs = %v, final token = %v", visible, args["page_token"])
 	}
 
-	if refused, _ := run(contract.ActionSubmitInput, map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); refused.State != store.ExecutionFailed || refused.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND {
+	if refused, _ := run(contract.ActionSubmitInput, map[string]any{"session_id": foreign, "command_id": uuid.NewString(), "text": "foreign"}); !notFound(refused) {
 		t.Fatalf("submit_input for another Identity's Session: %+v", refused)
 	}
-	if refused, _ := run(contract.ActionCreateSession, map[string]any{
-		"target": target, "session_id": uuid.NewString(),
-		"spec": map[string]any{"harness": "HARNESS_CODEX", "model": "test-model", "cwd": "/workspace"},
-	}); refused.State != store.ExecutionFailed || refused.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_BACKEND_REFUSED {
-		t.Fatalf("create for an Identity: %+v", refused)
+	if refused, _ := run(contract.ActionCancelInput, map[string]any{"session_id": foreign, "command_id": command}); !notFound(refused) {
+		t.Fatalf("cancel_input with mismatched session: %+v", refused)
 	}
 	if cancelled, _ := run(contract.ActionCancelInput, map[string]any{"session_id": owned, "command_id": command}); cancelled.State != store.ExecutionSucceeded {
 		t.Fatalf("cancel_input of the Identity's own input: %+v", cancelled)

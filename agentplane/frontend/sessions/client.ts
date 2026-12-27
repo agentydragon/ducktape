@@ -259,16 +259,11 @@ export async function getDispatch(threadId: string, commandId: string, signal?: 
   return receipt === null ? null : confirmedDispatch(receipt.dispatch, threadId, commandId);
 }
 
-export async function attachSession(
-  sessionId: string,
-  expectedGeneration: bigint,
-  name: string,
-  uid: string
-): Promise<void> {
+export async function attachSession(sessionId: string, expectedGeneration: bigint, uid: string): Promise<void> {
   const { session } = await sessionDispatcherClient.attachSession({
     sessionId,
     expectedGeneration,
-    destination: { name, uid },
+    environmentUid: uid,
   });
   if (
     session?.sessionId !== sessionId ||

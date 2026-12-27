@@ -1,132 +1,17 @@
 package environments
 
 import (
-	"context"
-	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/environments/contract"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	"google.golang.org/genproto/googleapis/rpc/code"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	pb "github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 )
 
-type executor struct{ inputs contract.Inputs }
-
-func NewExecutor(delegated, service serviceexec.Peers, patternBudget time.Duration) (*serviceexec.Executor, error) {
-	inputs, err := contract.NewInputs(patternBudget)
-	if err != nil {
-		return nil, err
-	}
-	e := executor{inputs: inputs}
-	return serviceexec.New(delegated, service, RequiredServicePeers, inputs.EnvironmentActions(), e.dispatch), nil
-}
-
 func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
-	switch action {
-	case contract.ActionListEnvironments, contract.ActionGetEnvironment, contract.ActionResumeEnvironment:
-		return serviceexec.ServicePeerRequirements{Environment: true}
-	}
-	return serviceexec.ServicePeerRequirements{}
+	_, ok := bindings[action]
+	return serviceexec.ServicePeerRequirements{Environment: ok}
 }
 
-func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
-	switch request.Action.Name {
-	case contract.ActionListEnvironments:
-		args, err := e.inputs.ListEnvironments.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		var pageToken string
-		if args.PageToken != nil {
-			pageToken = *args.PageToken
-		}
-		response, err := peers.Environment.ListEnvironments(ctx, &environmentpb.ListEnvironmentsRequest{Limit: uint32(args.Limit), PageToken: pageToken})
-		if err != nil {
-			return nil, serviceexec.ReadFailure("Environment Service", err)
-		}
-		return serviceexec.ProtoResult(response)
-	case contract.ActionResumeEnvironment:
-		args, err := e.inputs.ResumeEnvironment.Decode(ctx, request.Arguments)
-		if err != nil {
-			return nil, err
-		}
-		resume := &environmentpb.ResumeEnvironmentRequest{ResumeToken: args.ResumeToken}
-		if args.Target.Name != "" {
-			if _, err := Descriptor(ctx, peers, args.Target); err != nil {
-				return nil, err
-			}
-		}
-		resume.EnvironmentUid = args.Target.UID
-		response, err := peers.Environment.ResumeEnvironment(ctx, resume)
-		if err != nil {
-			return nil, resumeWriteFailure(err)
-		}
-		return serviceexec.ProtoResult(response)
-	case contract.ActionGetEnvironment:
-		return e.getEnvironment(ctx, request, peers)
-	default:
-		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
-	}
-}
-
-func Descriptor(ctx context.Context, p serviceexec.SelectedPeers, target contract.TargetRef) (*environmentpb.EnvironmentDescriptor, error) {
-	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.UID})
-	if status.Code(err) == codes.NotFound {
-		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
-	}
-	if err != nil {
-		return nil, serviceexec.ReadFailure("Environment Service", err)
-	}
-	descriptor := response.GetEnvironment()
-	if p.Service || target.Name != "" {
-		if descriptor.GetName() == "" || target.Name != "" && descriptor.GetName() != target.Name || descriptor.GetUid() != target.UID {
-			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
-		}
-	}
-	return descriptor, nil
-}
-
-func (e *executor) getEnvironment(ctx context.Context, request store.ExecutionRequest, peers serviceexec.SelectedPeers) (any, error) {
-	args, err := e.inputs.GetEnvironment.Decode(ctx, request.Arguments)
-	if err != nil {
-		return nil, err
-	}
-	response, err := Descriptor(ctx, peers, args.Target)
-	if err != nil {
-		return nil, err
-	}
-	return serviceexec.ProtoResult(response)
-}
-
-// resumeWriteFailure keeps the lifecycle protobuf details that explain a denial, a bounded retry, or an uncertain
-// mutation. A serviceexec.Refusal is a failed Execution; an unclassified status keeps the worker's execution_unknown semantics.
-func resumeWriteFailure(err error) error {
-	converted := status.Convert(err)
-	classified := serviceexec.WriteFailure("Environment Service", err)
-	resume := &action_servicepb.ResumeFailure{GrpcCode: code.Code(converted.Code())}
-	failure := &action_servicepb.ExecutionError{Detail: &action_servicepb.ExecutionError_Resume{Resume: resume}}
-	state := store.ExecutionFailed
-	var refused *serviceexec.Refusal
-	if errors.As(classified, &refused) {
-		failure.Kind, failure.Message = refused.Kind, refused.Message
-	} else {
-		state = store.ExecutionUnknown
-		failure.Kind = action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_EXECUTION_OUTCOME_UNKNOWN
-		failure.Message = "resume outcome is unknown; not replayed"
-	}
-	for _, detail := range converted.Details() {
-		switch typed := detail.(type) {
-		case *environmentlifecyclepb.ResumeEligibility:
-			resume.ResumeEligibility = typed
-		case *environmentlifecyclepb.WakeAssessment:
-			resume.WakeAssessment = typed
-		}
-	}
-	return &serviceexec.OutcomeError{Outcome: store.ExecutionOutcome{State: state, Error: failure}}
+func NewExecutor(delegated, service serviceexec.Peers, budget time.Duration) (*serviceexec.Executor, error) {
+	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.SelectedPeers) pb.EnvironmentServiceClient { return p.Environment })
 }
