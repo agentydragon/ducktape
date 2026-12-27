@@ -24,14 +24,14 @@ import (
 
 // Start serves Session creation and lookup, without a delivery worker. The caller supplies the
 // Environment inventory used for admission.
-func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, ca *peertlstesting.CA, sandboxes dispatcher.SandboxReader) string {
+func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, ca *peertlstesting.CA, environments dispatcher.EnvironmentSnapshotReader) string {
 	t.Helper()
 	if err := migrate.Run(t.Context(), databaseURL, migrations.Up); err != nil {
 		t.Fatal(err)
 	}
 	handler := dispatcher.NewIsolatedServiceForTest(postgres.Open(t, databaseURL), 10)
 	handler.DispatcherServices = sets.New(peertls.AppURI)
-	handler.Sandboxes = sandboxes
+	handler.Environments = environments
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -64,19 +64,19 @@ type Inventory struct {
 	Identity *identitypb.Identity
 }
 
-func (i Inventory) GetSandbox(ctx context.Context, name string) (dispatcher.SandboxSnapshot, bool, error) {
+func (i Inventory) GetEnvironmentSnapshot(ctx context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
 	if name != i.Target.Name {
-		return dispatcher.SandboxSnapshot{}, false, nil
+		return dispatcher.EnvironmentSnapshot{}, false, nil
 	}
 	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
-		return dispatcher.SandboxSnapshot{}, false, err
+		return dispatcher.EnvironmentSnapshot{}, false, err
 	}
-	return dispatcher.SandboxSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
+	return dispatcher.EnvironmentSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
 }
 
-func (i Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
-	if sandbox.UID != i.Target.Uid || sandbox.Name != i.Target.Name || sandbox.Namespace != i.Target.Namespace {
+func (i Inventory) GetExecutionIdentity(ctx context.Context, environment dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
+	if environment.UID != i.Target.Uid || environment.Name != i.Target.Name || environment.Namespace != i.Target.Namespace {
 		return nil, false, nil
 	}
 	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})

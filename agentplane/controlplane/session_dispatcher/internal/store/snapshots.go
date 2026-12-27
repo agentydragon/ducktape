@@ -27,7 +27,7 @@ func DescribeDispatch(row *Dispatch, includeCommand bool) (*dispatcherpb.Dispatc
 	}
 	result := &dispatcherpb.Dispatch{
 		CommandId: row.CommandID, SessionId: row.SessionID,
-		EnvironmentUid: row.SandboxUID, Operation: row.Operation, State: dispatchstate.NormalizeDeliveryState(row.State),
+		EnvironmentUid: row.EnvironmentUID, Operation: row.Operation, State: dispatchstate.NormalizeDeliveryState(row.State),
 		Admission: row.Admission, CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
 		DeliveryBlocker: row.DeliveryBlocker, WakeAssessment: row.WakeAssessment,
 	}

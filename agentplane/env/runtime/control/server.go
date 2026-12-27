@@ -38,11 +38,11 @@ const (
 )
 
 type Config struct {
-	Interceptor   grpc.UnaryServerInterceptor
-	SandboxUID    string
-	BootID        string
-	ListenAddress string
-	Security      *environmentruntimetransport.OpenedSecurity
+	Interceptor    grpc.UnaryServerInterceptor
+	EnvironmentUID string
+	BootID         string
+	ListenAddress  string
+	Security       *environmentruntimetransport.OpenedSecurity
 
 	IsClosing        func() bool
 	AdoptIncarnation func(context.Context, string) error
@@ -53,14 +53,14 @@ type Config struct {
 type watch struct {
 	ctx            context.Context
 	cancel         context.CancelFunc
-	sandboxUID     string
+	environmentUID string
 	incarnationUID string
 }
 
 // incarnation is the Runtime workload incarnation the Sandbox Controller bound. It is bound once per
 // process and never revoked.
 type incarnation struct {
-	sandboxUID     string
+	environmentUID string
 	incarnationUID string
 }
 
@@ -71,7 +71,7 @@ type Authorization struct {
 	identity *incarnation
 }
 
-func (a *Authorization) SandboxUID() string { return a.identity.sandboxUID }
+func (a *Authorization) EnvironmentUID() string { return a.identity.environmentUID }
 
 func (a *Authorization) IncarnationUID() string { return a.identity.incarnationUID }
 
@@ -135,7 +135,7 @@ func (s *Server) directWatchContext(req *environmentruntimepb.WatchStateRequest,
 	if req == nil || req.EnvironmentUid == "" || req.IncarnationUid == "" {
 		return nil, status.Error(codes.InvalidArgument, "environment UID and incarnation UID are required")
 	}
-	if req.EnvironmentUid != s.config.SandboxUID {
+	if req.EnvironmentUid != s.config.EnvironmentUID {
 		return nil, status.Error(codes.PermissionDenied, "watch request names another Environment")
 	}
 	s.mu.RLock()
@@ -147,7 +147,7 @@ func (s *Server) directWatchContext(req *environmentruntimepb.WatchStateRequest,
 		return nil, status.Error(codes.FailedPrecondition, "Gateway watch cannot replace the Runtime incarnation")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	return &watch{ctx: ctx, cancel: cancel, sandboxUID: req.EnvironmentUid, incarnationUID: req.IncarnationUid}, nil
+	return &watch{ctx: ctx, cancel: cancel, environmentUID: req.EnvironmentUid, incarnationUID: req.IncarnationUid}, nil
 }
 
 // Authorize checks the authenticated peer and fencing metadata for a direct
@@ -163,13 +163,13 @@ func (s *Server) Authorize(ctx context.Context) (*Authorization, error) {
 	value := func(name string) (string, bool) {
 		return oneMetadataValue(values.Get(name))
 	}
-	sandboxUID, sandboxOK := value(SandboxMetadata)
+	environmentUID, environmentOK := value(SandboxMetadata)
 	incarnationUID, incarnationOK := value(IncarnationMetadata)
 	bootID, bootOK := value(BootMetadata)
-	if !sandboxOK || !incarnationOK || !bootOK {
+	if !environmentOK || !incarnationOK || !bootOK {
 		return nil, status.Error(codes.Unauthenticated, "Environment Runtime control metadata is incomplete or invalid")
 	}
-	if sandboxUID != s.config.SandboxUID {
+	if environmentUID != s.config.EnvironmentUID {
 		return nil, status.Error(codes.PermissionDenied, "Environment Runtime control metadata names another Sandbox")
 	}
 	if s.config.IsClosing() {
@@ -178,7 +178,7 @@ func (s *Server) Authorize(ctx context.Context) (*Authorization, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	current := s.identity
-	if current == nil || current.sandboxUID != sandboxUID ||
+	if current == nil || current.environmentUID != environmentUID ||
 		current.incarnationUID != incarnationUID || bootID != s.config.BootID {
 		// A process restart can leave a caller briefly holding the previous boot's
 		// connection. Reject before admission with a retryable status.
@@ -276,7 +276,7 @@ func (s *Server) WatchState(
 			}
 			return &environmentruntimepb.WatchStateResponse{
 				Resources:      resources,
-				EnvironmentUid: current.sandboxUID, IncarnationUid: current.incarnationUID,
+				EnvironmentUid: current.environmentUID, IncarnationUid: current.incarnationUID,
 				EnvironmentRuntimeBootId: s.config.BootID, Facts: facts,
 			}, nil
 		},
@@ -290,11 +290,11 @@ func (s *Server) passiveWatchContext(req *environmentruntimepb.WatchStateRequest
 	if req.EnvironmentUid == "" || req.IncarnationUid == "" {
 		return nil, status.Error(codes.InvalidArgument, "observe-only watch requires environment UID and incarnation UID")
 	}
-	if req.EnvironmentUid != s.config.SandboxUID {
+	if req.EnvironmentUid != s.config.EnvironmentUID {
 		return nil, status.Error(codes.PermissionDenied, "watch request names another Environment")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	return &watch{ctx: ctx, cancel: cancel, sandboxUID: req.EnvironmentUid, incarnationUID: req.IncarnationUid}, nil
+	return &watch{ctx: ctx, cancel: cancel, environmentUID: req.EnvironmentUid, incarnationUID: req.IncarnationUid}, nil
 }
 
 func (s *Server) authorizeControllerPeer(ctx context.Context) error {
@@ -335,7 +335,7 @@ func (s *Server) bindControllerWatch(current *watch) error {
 	if s.identity == nil {
 		// Observer loss and another Gateway replica do not end identity-bound work.
 		// The caller stream and Runtime lifecycle retain their own cancellation.
-		s.identity = &incarnation{sandboxUID: current.sandboxUID, incarnationUID: current.incarnationUID}
+		s.identity = &incarnation{environmentUID: current.environmentUID, incarnationUID: current.incarnationUID}
 	}
 	s.mu.Unlock()
 	if err := current.ctx.Err(); err != nil {

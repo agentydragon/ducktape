@@ -22,7 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
-func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing.T) {
+func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedEnvironment(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		broker   bool
@@ -46,7 +46,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			generation := int64(19)
 			records := servicetest.NewRecords(t)
 			records.SeedTemplate(t, "fake-template")
-			sandbox := records.Seed(t, types.NamespacedName{Namespace: namespace, Name: "fake-action-sandbox"},
+			seeded := records.Seed(t, types.NamespacedName{Namespace: namespace, Name: "fake-action-sandbox"},
 				servicetest.SeedSpec{
 					Template: "fake-template", Identity: identity,
 					Running: true, WakeOnSend: true, IdleWakeGeneration: &generation,
@@ -59,10 +59,10 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			}
 			plane := servicetest.NewControlPlane(t, namespace, objects, policy, records, wakeServiceCallers)
 			environment := plane.Sessions
-			if _, err := plane.App.WakeEnvironment(ctx, &environmentpb.WakeEnvironmentRequest{EnvironmentUid: sandbox.GetUid(), ExpectedWakeGeneration: generation, Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: peertls.AppURI}}); status.Code(err) != codes.PermissionDenied {
+			if _, err := plane.App.WakeEnvironment(ctx, &environmentpb.WakeEnvironmentRequest{EnvironmentUid: seeded.GetUid(), ExpectedWakeGeneration: generation, Requester: &environmentpb.WakeEnvironmentRequest_ServiceSpiffeId{ServiceSpiffeId: peertls.AppURI}}); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("App executing a wake: %v", err)
 			}
-			before, err := plane.Remote.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandbox.GetUid()})
+			before, err := plane.Remote.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: seeded.GetUid()})
 			if err != nil || before.GetActions().GetWakeGeneration() != generation {
 				t.Fatalf("after denied wake: %v %v", before, err)
 			}
@@ -74,7 +74,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 
 			sessionID, commandID := uuid.NewString(), uuid.NewString()
 			spec := &sessionpb.SessionSpec{}
-			testPlacement(spec, sandbox.Name, sandbox.GetUid())
+			testPlacement(spec, seeded.Name, seeded.GetUid())
 			caller := store.IdentityCaller{
 				Identity: identity,
 				Proof: store.IdentityServiceDelegation{
@@ -82,11 +82,11 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 					Action:        store.ActionCorrelation{RequestID: uuid.NewString(), ExecutionID: uuid.NewString()},
 				},
 			}
-			if _, err := createSessionForCaller(queueStore, ctx, sessionID, sandbox.Name, sandbox.GetUid(), spec, nil,
+			if _, err := createSessionForCaller(queueStore, ctx, sessionID, seeded.Name, seeded.GetUid(), spec, nil,
 				identity, caller); err != nil {
 				t.Fatal("create Action-owned Session:", err)
 			}
-			row, err := queueStore.Enqueue(ctx, sessionID, sandbox.Name, sandbox.GetUid(),
+			row, err := queueStore.Enqueue(ctx, sessionID, seeded.Name, seeded.GetUid(),
 				input(commandID, "fake action send"), caller)
 			if err != nil {
 				t.Fatal("enqueue Action-attributed send:", err)
@@ -95,8 +95,8 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			worker := &DeliveryWorker{Store: queueStore, Wake: manager}
 			worker.init()
 			t.Cleanup(worker.queue.ShutDown)
-			ready, err := worker.prepareDispatch(ctx, row, SandboxSnapshot{
-				Namespace: namespace, Name: sandbox.Name, UID: sandbox.GetUid(),
+			ready, err := worker.prepareDispatch(ctx, row, EnvironmentSnapshot{
+				Namespace: namespace, Name: seeded.Name, UID: seeded.GetUid(),
 				Incarnation: "fake-old-incarnation", Blocker: "sandbox_suspended", WakeOnSend: true,
 				WakeGeneration: generation,
 			}, owner)
@@ -108,7 +108,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			if err != nil {
 				t.Fatal("read wake assessment:", err)
 			}
-			current, err := environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandbox.GetUid()})
+			current, err := environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: seeded.GetUid()})
 			if err != nil {
 				t.Fatal(err)
 			}

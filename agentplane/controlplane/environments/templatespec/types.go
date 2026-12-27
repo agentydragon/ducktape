@@ -68,9 +68,11 @@ type FirecrackerTemplate struct {
 // SandboxTemplateSpec sets the Sandbox's kind: exactly one of Pod, VM and Firecracker.
 // +kubebuilder:validation:ExactlyOneOf=pod;vm;firecracker
 // +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || !has(self.pod) || self.workspaceVolume.layout.type == 'DirectoryTree'",message="Pod workspaces require DirectoryTree layout"
-// +kubebuilder:validation:XValidation:rule="!has(self.firecracker) || (self.stateVolume.layout.type == 'RawDiskImage' && self.stateVolume.layout.filesystem == 'ext4' && self.runtimeVolume.layout.type == 'RawDiskImage' && self.runtimeVolume.layout.filesystem == 'ext4')",message="Firecracker state and Runtime volumes require an ext4 RawDiskImage"
-// +kubebuilder:validation:XValidation:rule="has(self.firecracker) || (self.stateVolume.layout.type == 'DirectoryTree' && !has(self.stateVolume.layout.filesystem) && self.runtimeVolume.layout.type == 'DirectoryTree' && !has(self.runtimeVolume.layout.filesystem))",message="Pod and VM state and Runtime volumes require DirectoryTree without a filesystem"
-// +kubebuilder:validation:XValidation:rule="self.runtimeVolume.name != self.stateVolume.name && (!has(self.workspaceVolume) || (self.workspaceVolume.name != self.stateVolume.name && self.workspaceVolume.name != self.runtimeVolume.name))",message="state, Runtime and workspace volumes need distinct names"
+// +kubebuilder:validation:XValidation:rule="has(self.pod) || has(self.runtimeVolume)",message="VM and Firecracker templates require a Runtime volume"
+// +kubebuilder:validation:XValidation:rule="!has(self.firecracker) || (self.stateVolume.layout.type == 'RawDiskImage' && has(self.runtimeVolume) && self.runtimeVolume.layout.type == 'RawDiskImage')",message="Firecracker state and Runtime volumes require an ext4 RawDiskImage"
+// +kubebuilder:validation:XValidation:rule="has(self.firecracker) || (self.stateVolume.layout.type == 'DirectoryTree' && (!has(self.runtimeVolume) || self.runtimeVolume.layout.type == 'DirectoryTree'))",message="Pod and VM state and Runtime volumes require DirectoryTree without a filesystem"
+// +kubebuilder:validation:XValidation:rule="!has(self.runtimeVolume) || (self.runtimeVolume.name != self.stateVolume.name && (!has(self.workspaceVolume) || self.workspaceVolume.name != self.runtimeVolume.name))",message="Runtime volume name must differ from state and workspace"
+// +kubebuilder:validation:XValidation:rule="!has(self.workspaceVolume) || self.workspaceVolume.name != self.stateVolume.name",message="state and workspace volumes need distinct names"
 // +kubebuilder:validation:XValidation:rule="!has(self.firecracker) || !has(self.workspaceVolume) || (self.workspaceVolume.layout.type != 'DirectoryTree' && self.workspaceVolume.layout.filesystem == 'ext4')",message="Firecracker workspace requires an ext4 disk layout"
 // +kubebuilder:validation:XValidation:rule="!has(self.firecracker) || has(self.workspaceVolume)",message="Firecracker requires a workspace volume"
 type SandboxTemplateSpec struct {
@@ -87,9 +89,8 @@ type SandboxTemplateSpec struct {
 	// StateVolume holds Session journals, harness homes and Session records. A Sandbox may attach an
 	// independent HarnessStore Volume here, which can move to another Sandbox.
 	StateVolume StateVolume `json:"stateVolume"`
-	// RuntimeVolume holds what belongs to this Sandbox alone: the Environment Runtime's bootstrap
-	// records and, for Firecracker, the launcher's checkpoints. It is always the Sandbox's own claim,
-	// deleted with the Sandbox.
-	RuntimeVolume   StateVolume      `json:"runtimeVolume"`
+	// RuntimeVolume is a Sandbox-owned claim deleted with the Sandbox. Native Pods may omit it.
+	// KubeVirt and Firecracker require it for the guest Runtime and, on Firecracker, checkpoints.
+	RuntimeVolume   *StateVolume     `json:"runtimeVolume,omitempty"`
 	WorkspaceVolume *WorkspaceVolume `json:"workspaceVolume,omitempty"`
 }

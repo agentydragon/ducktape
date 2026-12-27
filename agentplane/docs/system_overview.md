@@ -561,9 +561,8 @@ flowchart LR
       runtime[Runtime admission and lifecycle]
       sessions[Session manager, adapters and journals]
       execution[Execution API]
-      bootstrap[Bootstrap]
       delivery[History delivery worker]
-      runtime -->|construct and own| sessions & execution & bootstrap & delivery
+      runtime -->|construct and own| sessions & execution & delivery
       sessions -->|journal inventory| delivery
     end
     history[History ingress]

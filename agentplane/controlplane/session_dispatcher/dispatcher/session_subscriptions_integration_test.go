@@ -43,7 +43,7 @@ func TestSessionSubscriptionDelivery(t *testing.T) {
 	ctx := t.Context()
 	inbox, target := uuid.NewString(), uuid.NewString()
 	for _, id := range []string{inbox, target} {
-		if _, err := createSessionForCaller(db, ctx, id, "sandbox", sandboxUID, &sessionpb.SessionSpec{}, proto.String("private setup script"), peers.owner, testStoreCaller()); err != nil {
+		if _, err := createSessionForCaller(db, ctx, id, "sandbox", environmentUID, &sessionpb.SessionSpec{}, proto.String("private setup script"), peers.owner, testStoreCaller()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -123,7 +123,7 @@ func TestSessionSubscriptionDelivery(t *testing.T) {
 	stopWorker()
 	// A restart after a gap uses current state. Repeated observations and
 	// timestamp-only writes must not wake the recipient.
-	owner, err := db.AcquireActivity(ctx, sandboxUID)
+	owner, err := db.AcquireActivity(ctx, environmentUID)
 	if err != nil {
 		t.Fatal(err)
 	}

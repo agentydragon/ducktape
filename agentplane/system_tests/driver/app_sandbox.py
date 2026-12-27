@@ -112,7 +112,6 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
             template: str | None = None,
             policies: list[str] | None = None,
             preset: str | None = None,
-            bootstrap: str = "",
             idle_suspend_after_seconds: int | None = None,
         ) -> environment_service_pb2.EnvironmentDescriptor:
             if template is None:
@@ -120,9 +119,7 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
             with phase_tracer.start_as_current_span(
                 "system_test.sandbox.create", attributes={"sandbox.name": name, "sandbox.template": template}
             ):
-                request = environment_service_pb2.CreateEnvironmentRequest(
-                    name=name, template=template, bootstrap=bootstrap
-                )
+                request = environment_service_pb2.CreateEnvironmentRequest(name=name, template=template)
                 if preset is not None:
                     request.preset = preset
                 if idle_suspend_after_seconds is not None:

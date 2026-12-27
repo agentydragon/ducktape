@@ -7480,12 +7480,6 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-codex
-        bootstrap: |
-          marker=/state/workspaces/.agentplane-public-coder-ready
-          mkdir -p /state/workspaces
-          if [ ! -f "$marker" ]; then
-            printf '%s\n' 'public-coder workspace initialized' > "$marker"
-          fi
       - name: haku
         title: Haku
         template: environment-tools
@@ -7524,7 +7518,6 @@ data:
         inbox_tags:
           - haku
         thread_preset: haku-codex
-        bootstrap: ""
       - name: finance-agent
         title: Finance agent
         template: environment-tools
@@ -7554,7 +7547,6 @@ data:
         inbox_tags:
           - finance-agent
         thread_preset: finance-agent-codex
-        bootstrap: ""
       - name: public-coder-ducktape
         title: Public coder / ducktape
         template: environment-tools
@@ -7581,12 +7573,6 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-ducktape-codex
-        bootstrap: |
-          marker=/state/workspaces/.agentplane-public-coder-ready
-          mkdir -p /state/workspaces
-          if [ ! -f "$marker" ]; then
-            printf '%s\n' 'public-coder workspace initialized' > "$marker"
-          fi
       - name: public-coder-ducktape-ssd
         title: Public coder / ducktape / SSD
         template: environment-tools-ssd
@@ -7613,12 +7599,6 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-ducktape-codex
-        bootstrap: |
-          marker=/state/workspaces/.agentplane-public-coder-ready
-          mkdir -p /state/workspaces
-          if [ ! -f "$marker" ]; then
-            printf '%s\n' 'public-coder workspace initialized' > "$marker"
-          fi
       - name: public-coder-threads
         title: Public coder / Threads
         template: environment-tools
@@ -7645,12 +7625,6 @@ data:
         inbox_tags:
           - public-coder
         thread_preset: public-coder-threads
-        bootstrap: |
-          marker=/state/workspaces/.agentplane-public-coder-ready
-          mkdir -p /state/workspaces
-          if [ ! -f "$marker" ]; then
-            printf '%s\n' 'public-coder workspace initialized' > "$marker"
-          fi
       - name: firecracker
         title: Firecracker
         template: environment-firecracker
@@ -7659,7 +7633,6 @@ data:
           - inference-experiments
           - k8s-account-shared-diagnostics
         thread_preset: firecracker-codex
-        bootstrap: ""
     session_dispatcher_request_timeout: 20s
     history_service_request_timeout: 20s
     egress_admin_request_timeout: 5s
@@ -12645,7 +12618,6 @@ data:
                   model: chatgpt-sub/oai-responses/gpt-6-luna
                   reasoning_effort: medium
               launch:
-                bootstrap: ""
                 inbox_tags:
                   - finance-agent
                 policy_sets:
@@ -12683,7 +12655,6 @@ data:
                   model: chatgpt-sub/oai-responses/gpt-6-luna
                   reasoning_effort: medium
               launch:
-                bootstrap: ""
                 inbox_tags: []
                 policy_sets:
                   - basic
@@ -12726,7 +12697,6 @@ data:
                   model: basalt/oai-chat/muse-glimmer-1.5-30b-nvfp4-1m
                   reasoning_effort: high
               launch:
-                bootstrap: ""
                 inbox_tags:
                   - haku
                 policy_sets:
@@ -12828,12 +12798,6 @@ data:
                   model: chatgpt-sub/oai-responses/gpt-6-luna
                   reasoning_effort: medium
               launch:
-                bootstrap: |
-                  marker=/state/workspaces/.agentplane-public-coder-ready
-                  mkdir -p /state/workspaces
-                  if [ ! -f "$marker" ]; then
-                    printf '%s\n' 'public-coder workspace initialized' > "$marker"
-                  fi
                 inbox_tags:
                   - public-coder
                 policy_sets:
@@ -12976,12 +12940,6 @@ data:
                   model: chatgpt-sub/oai-responses/gpt-6-luna
                   reasoning_effort: medium
               launch:
-                bootstrap: |
-                  marker=/state/workspaces/.agentplane-public-coder-ready
-                  mkdir -p /state/workspaces
-                  if [ ! -f "$marker" ]; then
-                    printf '%s\n' 'public-coder workspace initialized' > "$marker"
-                  fi
                 inbox_tags:
                   - public-coder
                 policy_sets:
@@ -13124,12 +13082,6 @@ data:
                   model: chatgpt-sub/oai-responses/gpt-6-luna
                   reasoning_effort: medium
               launch:
-                bootstrap: |
-                  marker=/state/workspaces/.agentplane-public-coder-ready
-                  mkdir -p /state/workspaces
-                  if [ ! -f "$marker" ]; then
-                    printf '%s\n' 'public-coder workspace initialized' > "$marker"
-                  fi
                 inbox_tags:
                   - public-coder
                 policy_sets:
@@ -13304,12 +13256,6 @@ data:
                   model: chatgpt-sub/oai-responses/gpt-6-luna
                   reasoning_effort: medium
               launch:
-                bootstrap: |
-                  marker=/state/workspaces/.agentplane-public-coder-ready
-                  mkdir -p /state/workspaces
-                  if [ ! -f "$marker" ]; then
-                    printf '%s\n' 'public-coder workspace initialized' > "$marker"
-                  fi
                 inbox_tags:
                   - public-coder
                 policy_sets:

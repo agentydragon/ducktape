@@ -165,7 +165,7 @@ func TestCreateNamesTheIdentityAndCallerIntentAndIsIdempotent(t *testing.T) {
 	}
 	preset := "selected-preset"
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "created-sandbox", Template: "pod-template", Bootstrap: "echo < start",
+		Name: "created-sandbox", Template: "pod-template",
 		Preset: &preset, WakeOnSend: true,
 		IdleSuspendAfter: durationpb.New(time.Minute), InboxTags: []string{"team-b", "team-a", "team-b"},
 	}
@@ -252,7 +252,6 @@ func TestCreateRejectsAMissingIdentityAndInvalidRequests(t *testing.T) {
 		{Name: "valid-name", Template: ""},
 		{Name: "empty-preset", Template: "pod", Preset: &emptyPreset},
 		{Name: "unicode-preset", Template: "pod", Preset: &nonASCIIPreset},
-		{Name: "valid-name", Template: "pod", Bootstrap: string(make([]byte, maxBootstrapCharacters+1))},
 	} {
 		if _, err := access.Create(context.Background(), request); !isInvalid(err) {
 			t.Errorf("Create(%q) = %v, want InvalidSandboxError", request.GetName(), err)
@@ -439,10 +438,36 @@ func isInvalid(err error) bool {
 	return errors.As(err, &target)
 }
 
+func TestRetiredLaunchFieldOnlyRecoversAnExactReceipt(t *testing.T) {
+	access, rows := newAccess(t)
+	request := &environmentpb.CreateEnvironmentRequest{Name: "legacy", Template: "pod"}
+	setCreateIdentityUID(t, access, request)
+	legacy := proto.CloneOf(request)
+	// Old CreateEnvironmentRequest field 7, a length-delimited script.
+	script := []byte{0x3a, 0x01, ':'}
+	legacy.ProtoReflect().SetUnknown(script)
+	if _, err := access.Create(t.Context(), legacy); !isInvalid(err) {
+		t.Fatalf("new launch with retired field: %v", err)
+	}
+	created, err := access.Create(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rows.db.ExecContext(t.Context(), "UPDATE environment_create_receipt SET request_proto=request_proto || $1::bytea WHERE environment_uid=$2", script, created.GetUid()); err != nil {
+		t.Fatal(err)
+	}
+	if retry, err := access.Create(t.Context(), legacy); err != nil || retry.GetUid() != created.GetUid() {
+		t.Fatalf("legacy retry = %v, %v", retry, err)
+	}
+	if _, err := access.Create(t.Context(), request); !isConflict(err) {
+		t.Fatalf("adopted a different launch: %v", err)
+	}
+}
+
 func TestCreateRetryMatchesRecordedIntentSemantically(t *testing.T) {
 	access, rows := newAccess(t)
 	request := &environmentpb.CreateEnvironmentRequest{
-		Name: "unicode-sandbox", Template: "pod", Bootstrap: "echo '<b>&amp;</b> snowman ☃ 😀'",
+		Name: "unicode-sandbox", Template: "pod", InboxTags: []string{"<b>&amp;</b> snowman ☃ 😀"},
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(context.Background(), request)
@@ -486,7 +511,7 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "uncertain", Template: "pod",
-		Bootstrap: "echo test\x00script", InboxTags: []string{"test\x00tag"},
+		InboxTags: []string{"test\x00tag"},
 	}
 	setCreateIdentityUID(t, access, request)
 	created, err := access.Create(t.Context(), request)
@@ -494,7 +519,7 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := rows.read(t, request.Name)
-	if created.GetUid() != string(stored.UID) || stored.Spec.Bootstrap != request.Bootstrap ||
+	if created.GetUid() != string(stored.UID) ||
 		!slices.Equal(stored.Spec.InboxTags, request.InboxTags) {
 		t.Fatalf("Create after a lost response = %#v, stored spec = %#v", created, stored.Spec)
 	}

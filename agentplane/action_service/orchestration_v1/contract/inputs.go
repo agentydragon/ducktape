@@ -19,7 +19,7 @@ const (
 
 type NoArgs struct{}
 
-type SandboxRef struct {
+type EnvironmentRef struct {
 	Name string    `json:"name,omitempty" jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
 	UID  types.UID `json:"uid" jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
 }
@@ -29,7 +29,6 @@ type LaunchArgs struct {
 	Template                string   `json:"template" jsonschema_description:"The SandboxTemplate it runs from. When using a reviewed launch preset, copy its launch fields from list_launch_presets; Actions do not infer or merge a preset." jsonschema:"minLength=1"`
 	PolicySets              []string `json:"policy_sets,omitempty" jsonschema_description:"The complete PolicySet grant list for the new Sandbox Identity. No implicit deployment defaults are added." jsonschema:"uniqueItems=true"`
 	InboxTags               []string `json:"inbox_tags,omitempty" jsonschema_description:"Groups its Session inboxes take messages as." jsonschema:"uniqueItems=true"`
-	Bootstrap               string   `json:"bootstrap,omitempty" jsonschema_description:"Shell source its runner runs once, before its first Session." jsonschema:"maxLength=65536"`
 	WakeOnSend              bool     `json:"wake_on_send,omitempty" jsonschema_description:"Whether an inbox message or a submitted input resumes it once it is suspended."`
 	IdleSuspendAfterSeconds *int     `json:"idle_suspend_after_seconds,omitempty" jsonschema_description:"How long its runner stays idle before it is suspended. Absent, it never is." jsonschema:"minimum=60,maximum=31536000"`
 	LauncherGrants          []string "json:\"launcher_grants,omitempty\" jsonschema_description:\"What you may then do to this Sandbox without asking again, bound to your authenticated ServiceAccount or Identity incarnation and deleted with the Sandbox: `send_message` to its Session inboxes, session_read or session_control over all Sessions of the launched Identity, session_create including discovery and placement on this Sandbox.\" jsonschema:\"uniqueItems=true\""
@@ -45,7 +44,7 @@ type SessionSpec struct {
 
 type Inputs struct {
 	ListLaunchPresets catalog.Input[NoArgs]
-	LaunchSandbox     catalog.Input[LaunchArgs]
+	LaunchEnvironment catalog.Input[LaunchArgs]
 }
 
 // patternBudget bounds each input schema's regex matches, as catalog.CompileSchema takes it.
@@ -55,7 +54,7 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.ListLaunchPresets, err = catalog.NewServiceInput[NoArgs](patternBudget, ActionListLaunchPresets, fmt.Sprintf("The reviewed launch presets, each as the %s and %s fields it stands for. Copy them into those Actions' arguments, adding your own name, launcher_grants, target and session_id: a preset is not an argument of either, so what you launch is what you name.", ActionLaunchSandbox, "sessions/create"), "List launch presets", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)}); err != nil {
 		return Inputs{}, err
 	}
-	inputs.LaunchSandbox, err = launchInput(patternBudget)
+	inputs.LaunchEnvironment, err = launchInput(patternBudget)
 	if err != nil {
 		return Inputs{}, fmt.Errorf("%s input: %w", ActionLaunchSandbox, err)
 	}
@@ -94,6 +93,6 @@ func configureLauncherGrants(schema *jsonschema.Schema) error {
 func (inputs Inputs) Actions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
 		inputs.ListLaunchPresets.Name(): inputs.ListLaunchPresets.Definition(),
-		inputs.LaunchSandbox.Name():     inputs.LaunchSandbox.Definition(),
+		inputs.LaunchEnvironment.Name(): inputs.LaunchEnvironment.Definition(),
 	}
 }

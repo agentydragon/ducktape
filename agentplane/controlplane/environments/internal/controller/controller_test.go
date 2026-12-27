@@ -89,7 +89,7 @@ func testTemplate(image string) *recordstore.Template {
 				}}},
 			},
 			StateVolume:   templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: testClaim()},
-			RuntimeVolume: templatespec.StateVolume{Name: "runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: testClaim()},
+			RuntimeVolume: &templatespec.StateVolume{Name: "runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: testClaim()},
 		},
 	}
 }
@@ -386,58 +386,31 @@ func TestSandboxIsReadyWhileItsPodIsReadyAndItsRuntimeConnected(t *testing.T) {
 	}
 }
 
-func TestReadyWaitsForTheBootstrapAndStopsOnItsFailure(t *testing.T) {
+func TestReconcileRetiresPersistedBootstrapCondition(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		name, reason string
-		bootstrap    BootstrapState
-		bootstrapped bool
-		ready        metav1.ConditionStatus
-	}{
-		{"none reported", "BootstrapNotReported", BootstrapNone, false, metav1.ConditionUnknown},
-		{"running", "BootstrapRunning", BootstrapRunning, false, metav1.ConditionFalse},
-		{"succeeded", "BootstrapSucceeded", BootstrapSucceeded, true, metav1.ConditionTrue},
-		{"failed", "BootstrapFailed", BootstrapFailed, false, metav1.ConditionFalse},
-		{"interrupted", "BootstrapFailed", BootstrapInterrupted, false, metav1.ConditionFalse},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, c := newReconciler(t, true, testTemplate("test-image:v1"))
-			setBootstrap(t, r, "echo test-bootstrap")
-			reconcileOnce(t, r)
-			pod := getPod(t, c)
-			pod.UID = "uid-pod"
-			if err := c.Update(context.Background(), pod); err != nil {
-				t.Fatal(err)
-			}
-			setPodReady(t, c, getPod(t, c), corev1.ConditionTrue)
-			publishSnapshot(t, r, "uid-pod", EnvironmentRuntimeFacts{Bootstrap: tc.bootstrap})
-			reconcileOnce(t, r)
-			bootstrapped, ready := getCondition(t, r, sandboxapi.ConditionBootstrapped), getReadyCondition(t, r)
-			if bootstrapped.Reason != tc.reason || (bootstrapped.Status == metav1.ConditionTrue) != tc.bootstrapped {
-				t.Errorf("Bootstrapped = %s/%s, want %v/%s", bootstrapped.Status, bootstrapped.Reason, tc.bootstrapped, tc.reason)
-			}
-			if ready.Status != tc.ready || (tc.ready != metav1.ConditionTrue && ready.Reason != tc.reason) {
-				t.Errorf("Ready = %s/%s, want %s with the bootstrap's reason", ready.Status, ready.Reason, tc.ready)
-			}
-		})
+	r, c := runningWithRuntime(t)
+	setPodReady(t, c, getPod(t, c), corev1.ConditionTrue)
+	sandbox := getSandbox(t, r)
+	sandbox.Status.Conditions = append(sandbox.Status.Conditions, metav1.Condition{Type: "Bootstrapped", Status: metav1.ConditionFalse, Reason: "BootstrapFailed"})
+	if err := r.Rows.WriteStatus(t.Context(), sandbox); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestSandboxWithoutABootstrapIsBootstrapped(t *testing.T) {
-	t.Parallel()
-	r, _ := newReconciler(t, true, testTemplate("test-image:v1"))
 	reconcileOnce(t, r)
-	if got := getCondition(t, r, sandboxapi.ConditionBootstrapped); got.Status != metav1.ConditionTrue || got.Reason != "NoBootstrap" {
-		t.Errorf("Bootstrapped = %s/%s, want True/NoBootstrap", got.Status, got.Reason)
+	for _, condition := range getSandbox(t, r).Status.Conditions {
+		if condition.Type == "Bootstrapped" {
+			t.Fatalf("retained retired condition: %v", condition)
+		}
+	}
+	if got := getReadyCondition(t, r); got.Status != metav1.ConditionTrue {
+		t.Fatalf("Ready = %s/%s", got.Status, got.Reason)
 	}
 }
 
 func TestStatusConditionsUseRuntimeStateSnapshot(t *testing.T) {
 	t.Parallel()
 	r, _ := newReconciler(t, true, testTemplate("test-image:v1"))
-	setBootstrap(t, r, "echo test-bootstrap")
 	sandbox := getSandbox(t, r)
-	publishSnapshot(t, r, "uid-pod", EnvironmentRuntimeFacts{Bootstrap: BootstrapSucceeded})
+	publishSnapshot(t, r, "uid-pod", EnvironmentRuntimeFacts{})
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: "uid-pod"},
 		Status:     corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
@@ -445,7 +418,7 @@ func TestStatusConditionsUseRuntimeStateSnapshot(t *testing.T) {
 	if _, err := r.updateStatus(context.Background(), sandbox, workload{pod: pod, runtimeIncarnationPublished: true}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, conditionType := range []string{sandboxapi.ConditionEnvironmentRuntimeConnected, sandboxapi.ConditionBootstrapped} {
+	for _, conditionType := range []string{sandboxapi.ConditionEnvironmentRuntimeConnected, sandboxapi.ConditionReady} {
 		condition := getCondition(t, r, conditionType)
 		if condition.Status != metav1.ConditionTrue {
 			t.Errorf("%s = %s/%s, want True from the current Runtime snapshot", conditionType, condition.Status, condition.Reason)
@@ -458,18 +431,17 @@ func TestAutosuspendBlockersRequireTheCurrentConnectedIncarnationAndDoNotChurn(t
 	r, c := runningWithRuntime(t)
 	setPodReady(t, c, getPod(t, c), corev1.ConditionTrue)
 	setIdleSuspendAfter(t, r, durationPtr(idleSuspendAfter))
-	setBootstrap(t, r, "echo test-bootstrap")
 	facts := EnvironmentRuntimeFacts{AutosuspendBlockers: []sandboxapi.AutosuspendBlocker{{
-		Reason: sandboxapi.AutosuspendBlockerBootstrap,
-	}}, Bootstrap: BootstrapRunning}
+		Reason: sandboxapi.AutosuspendBlockerAdmission,
+	}}}
 	publishSnapshot(t, r, "uid-pod", facts)
 	reconcileOnce(t, r)
 	sandbox := getSandbox(t, r)
-	if got := getReadyCondition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "BootstrapRunning" {
-		t.Fatalf("Ready = %s/%s with a running bootstrap, want False/BootstrapRunning", got.Status, got.Reason)
+	if got := getReadyCondition(t, r); got.Status != metav1.ConditionTrue {
+		t.Fatalf("Ready = %s/%s during command admission, want True", got.Status, got.Reason)
 	}
-	if len(sandbox.Status.IdleSuspendBlockers) != 1 || sandbox.Status.IdleSuspendBlockers[0].Reason != sandboxapi.AutosuspendBlockerBootstrap {
-		t.Fatalf("blockers = %+v while the current Environment Runtime is connected during bootstrap", sandbox.Status.IdleSuspendBlockers)
+	if len(sandbox.Status.IdleSuspendBlockers) != 1 || sandbox.Status.IdleSuspendBlockers[0].Reason != sandboxapi.AutosuspendBlockerAdmission {
+		t.Fatalf("blockers = %+v while the current Environment Runtime is connected during admission", sandbox.Status.IdleSuspendBlockers)
 	}
 	resourceVersion := sandbox.ResourceVersion
 	reconcileOnce(t, r)
@@ -717,6 +689,81 @@ func TestStartingPodReportsWhatItsLatestEventSaysItWaitsOn(t *testing.T) {
 	}
 }
 
+func TestPodWithoutRuntimeVolume(t *testing.T) {
+	t.Parallel()
+	template := workspaceTemplate("pod", templatespec.DirectoryTree)
+	template.Spec.RuntimeVolume = nil
+	r, c := newReconciler(t, false, template)
+	reconcileOnce(t, r)
+	if getPVC(t, c) == nil || getRuntimePVC(t, c) != nil {
+		t.Fatal("stopped Pod template should provision only the state claim")
+	}
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+	pod := getPod(t, c)
+	if pod == nil || getWorkspacePVC(t, c) == nil || getRuntimePVC(t, c) != nil ||
+		getSandbox(t, r).Status.Volumes.Runtime != nil || slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool {
+		return v.Name == "runtime" || (v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == RuntimeVolumeName(sandboxName))
+	}) {
+		t.Fatalf("unexpected Pod or retained volumes: %v, %+v", pod, getSandbox(t, r).Status.Volumes)
+	}
+	connect(t, r, string(pod.UID))
+	deleteSandbox(t, r)
+	reconcileOnce(t, r)
+	if r.Quiescer.(*fakeQuiescer).calls == 0 || getRuntimePVC(t, c) != nil || getPod(t, c) == nil {
+		t.Fatal("deletion must quiesce without provisioning a Runtime claim")
+	}
+	quiesceSessions(t, r)
+	reconcileOnce(t, r)
+	reconcileOnce(t, r)
+	reconcileOnce(t, r)
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) || getPVC(t, c) != nil ||
+		getRuntimePVC(t, c) != nil || getWorkspacePVC(t, c) != nil || getPod(t, c) != nil {
+		t.Fatalf("teardown incomplete: %v", err)
+	}
+}
+
+func TestPodOmittingRuntimeVolumeRetainsPriorClaimAndBinding(t *testing.T) {
+	t.Parallel()
+	r, c := runningWithRuntime(t)
+	retained := getRuntimePVC(t, c)
+	template := testTemplate("test-image:v2")
+	template.Spec.RuntimeVolume = nil
+	replaceTemplate(t, r, template)
+	setRunning(t, r, false)
+	quiesceSessions(t, r)
+	reconcileOnce(t, r)
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+	pod := getPod(t, c)
+	if pod == nil || slices.ContainsFunc(pod.Spec.Volumes, func(v corev1.Volume) bool { return v.Name == "runtime" }) {
+		t.Fatalf("new incarnation still requires the Runtime PVC: %v", pod)
+	}
+	if claim, binding := getRuntimePVC(t, c), getSandbox(t, r).Status.Volumes.Runtime; claim == nil || claim.UID != retained.UID ||
+		binding == nil || binding.UID != string(retained.UID) {
+		t.Fatalf("lost retained Runtime claim or pin: %v, %+v", claim, binding)
+	}
+
+	// Losing an unused claim cannot block stopping the new Pod. A later declaration
+	// must still respect the original UID pin and refuse to create a replacement.
+	if err := c.Delete(t.Context(), retained); err != nil {
+		t.Fatal(err)
+	}
+	setRunning(t, r, false)
+	quiesceSessions(t, r)
+	reconcileOnce(t, r)
+	reconcileOnce(t, r)
+	if getPod(t, c) != nil || getSandbox(t, r).Status.StopStage != observedstate.StopStageStopped {
+		t.Fatalf("unused Runtime claim blocked suspension: %s", runningReason(t, r))
+	}
+	replaceTemplate(t, r, testTemplate("test-image:v3"))
+	setRunning(t, r, true)
+	reconcileOnce(t, r)
+	if getPod(t, c) != nil || getRuntimePVC(t, c) != nil || runningReason(t, r) != "VolumeLayoutMismatch" {
+		t.Fatal("redeclaring the lost claim bypassed its recorded binding")
+	}
+}
+
 func TestStoppedSandboxKeepsStateVolumeWithoutPod(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, false, testTemplate("test-image:v1"))
@@ -905,6 +952,10 @@ func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
 	stateVolumeDefined.Spec.Pod.Spec.Volumes = []corev1.Volume{{Name: "state", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
 	noRuntimeContainer := testTemplate("test-image:v1")
 	noRuntimeContainer.Spec.Pod.Spec.Containers[0].Name = "not-the-runner"
+	vmWithoutRuntime := testVMTemplate("test-guest:v1")
+	vmWithoutRuntime.Spec.RuntimeVolume = nil
+	firecrackerWithoutRuntime := firecrackerTemplate()
+	firecrackerWithoutRuntime.Spec.RuntimeVolume = nil
 	bothKinds := testVMTemplate("test-guest:v1")
 	bothKinds.Spec.Pod = testTemplate("test-image:v1").Spec.Pod
 	workspaceVolumeDefined := testWorkspaceVMTemplate("test-guest:v1")
@@ -932,6 +983,8 @@ func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
 			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: LaunchConfigMapName(sandboxName)}},
 		}},
 		{name: "TemplateWithoutAnEnvironmentRuntimeContainerIsRefused", reason: "TemplateInvalid", template: noRuntimeContainer},
+		{name: "VMRequiresRuntimeVolume", reason: "VolumeLayoutMismatch", template: vmWithoutRuntime, noStatePVC: true},
+		{name: "FirecrackerRequiresRuntimeVolume", reason: "VolumeLayoutMismatch", template: firecrackerWithoutRuntime, noStatePVC: true},
 		{name: "TemplateWithBothKindsIsRefused", reason: "TemplateInvalid", template: bothKinds, noStatePVC: true},
 		{name: "VMTemplateWithoutKubeVirtStaysUnreadyWithoutStartingWorkload", reason: "KubeVirtMissing", template: testVMTemplate("test-guest:v1"), noKubeVirt: true},
 		{name: "WorkspaceVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "VolumeLayoutMismatch", template: testWorkspaceVMTemplate("test-guest:v1"), objects: []client.Object{
@@ -1362,52 +1415,6 @@ func publishQuiesceStage(t *testing.T, r *Reconciler, stage QuiesceStage) {
 	})
 }
 
-func publishBootstrap(t *testing.T, r *Reconciler, state BootstrapState) {
-	t.Helper()
-	updateRuntimeFacts(t, r, func(facts *EnvironmentRuntimeFacts) {
-		facts.Bootstrap = state
-	})
-}
-
-func TestSuspensionWaitsForARunningBootstrapAndThenQuiesces(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name  string
-		state BootstrapState
-	}{
-		{name: "succeeded", state: BootstrapSucceeded},
-		{name: "failed", state: BootstrapFailed},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r, c := runningWithRuntime(t)
-			publishBootstrap(t, r, BootstrapRunning)
-			setRunning(t, r, false)
-			reconcileOnce(t, r)
-			if calls := r.Quiescer.(*fakeQuiescer).calls; calls != 0 || getPod(t, c) == nil || runningReason(t, r) != "SuspendPending" {
-				t.Fatalf("quiesce calls = %d, Running reason = %s, want 0 and SuspendPending with the Pod kept", calls, runningReason(t, r))
-			}
-			if got := getReadyCondition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "SuspendPending" {
-				t.Errorf("Ready = %s/%s, want False/SuspendPending", got.Status, got.Reason)
-			}
-			quiescer := r.Quiescer.(*fakeQuiescer)
-			quiescer.before = func() {
-				persisted := getSandbox(t, r)
-				if persisted.Status.OperatingMode != sandboxapi.OperatingModeSuspended || persisted.Status.StopStage != observedstate.StopStageQuiescing {
-					t.Fatalf("Quiesce saw status %s/%s, want Suspended/Quiescing", persisted.Status.OperatingMode, persisted.Status.StopStage)
-				}
-				if attempt := persisted.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != "uid-pod" {
-					t.Fatalf("Quiesce ran without a persisted attempt for uid-pod: %v", attempt)
-				}
-			}
-			publishBootstrap(t, r, tc.state)
-			reconcileOnce(t, r)
-			if getSandbox(t, r).Status.StopStage != observedstate.StopStageQuiescing {
-				t.Errorf("stopStage = %q once the bootstrap %s, want Quiescing", getSandbox(t, r).Status.StopStage, tc.name)
-			}
-		})
-	}
-}
-
 func TestSuspensionWaitsForARunningSetup(t *testing.T) {
 	t.Parallel()
 	r, _ := runningWithRuntime(t)
@@ -1425,17 +1432,6 @@ func TestSuspensionWaitsForARunningSetup(t *testing.T) {
 	reconcileOnce(t, r)
 	if getSandbox(t, r).Status.StopStage != observedstate.StopStageQuiescing {
 		t.Errorf("stopStage = %q once the setup ended, want Quiescing", getSandbox(t, r).Status.StopStage)
-	}
-}
-
-func TestDeletionDoesNotWaitForARunningBootstrap(t *testing.T) {
-	t.Parallel()
-	r, _ := runningWithRuntime(t)
-	publishBootstrap(t, r, BootstrapRunning)
-	deleteSandbox(t, r)
-	reconcileOnce(t, r)
-	if calls := r.Quiescer.(*fakeQuiescer).calls; calls == 0 {
-		t.Error("a delete waited for the bootstrap instead of quiescing")
 	}
 }
 

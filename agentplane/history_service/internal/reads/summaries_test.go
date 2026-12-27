@@ -17,8 +17,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// sandboxName is a Sandbox name no other test's Sessions have.
-func sandboxName(prefix string) string { return prefix + uuid.NewString()[:8] }
+// environmentName is a Sandbox name no other test's Sessions have.
+func environmentName(prefix string) string { return prefix + uuid.NewString()[:8] }
 
 func idsOf(sessionIDs ...uuid.UUID) []string {
 	ids := make([]string, len(sessionIDs))
@@ -50,11 +50,11 @@ func startedAt(after time.Duration) *eventlogpb.EventEntry {
 
 func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 	f := newFixture(t)
-	sandbox := sandboxName("folded-")
-	folded := f.session(t, f.history, sandbox, startedAt(20*time.Minute))
+	environment := environmentName("folded-")
+	folded := f.session(t, f.history, environment, startedAt(20*time.Minute))
 	f.fold(t, folded)
 	// Committed after the fold ran, so the fold lags it.
-	lagging := f.session(t, f.history, sandboxName("lagging-"), startedAt(30*time.Minute))
+	lagging := f.session(t, f.history, environmentName("lagging-"), startedAt(30*time.Minute))
 
 	summaries := batch(t, f, idsOf(folded, lagging)...)
 
@@ -65,8 +65,8 @@ func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 	if !got.FirstEventAt.AsTime().Equal(testOrigin.Add(20 * time.Minute)) {
 		t.Fatalf("first event at %v", got.FirstEventAt.AsTime())
 	}
-	if got.GetEnvironmentName() != sandbox {
-		t.Fatalf("environment name = %q, want %q", got.GetEnvironmentName(), sandbox)
+	if got.GetEnvironmentName() != environment {
+		t.Fatalf("environment name = %q, want %q", got.GetEnvironmentName(), environment)
 	}
 	lag := summaries[lagging.String()]
 	if lag.ProjectionEpoch != nil || lag.FoldedThrough != 0 || lag.CommittedCursor != 1 || lag.FirstEventAt != nil {
@@ -76,7 +76,7 @@ func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 
 func TestSummaryFieldsComeFromTheirColumns(t *testing.T) {
 	f := newFixture(t)
-	sessionID := f.session(t, f.history, sandboxName("columns-"))
+	sessionID := f.session(t, f.history, environmentName("columns-"))
 	moment := func(seconds int) time.Time { return testOrigin.Add(time.Duration(seconds) * time.Second) }
 	if _, err := f.db.Exec(`UPDATE thread_history_summary SET first_event_at = $2, last_event_at = $3,
 		last_model_activity_at = $4, idle_since = $5, last_turn_status = $6 WHERE thread_id = $1`,
@@ -119,7 +119,7 @@ func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			sessionID := f.session(t, f.history, sandboxName("feed-"))
+			sessionID := f.session(t, f.history, environmentName("feed-"))
 			if _, err := f.db.Exec(`UPDATE thread_history_summary SET attached = $2, "end" = $3::jsonb WHERE thread_id = $1`,
 				sessionID, test.attached, test.end); err != nil {
 				t.Fatal(err)
@@ -143,10 +143,10 @@ func TestTheFeedStatusFollowsHowTheStreamEnded(t *testing.T) {
 func TestABatchReadLeavesOutSessionsWithoutHistory(t *testing.T) {
 	f := newFixture(t)
 	named := []uuid.UUID{
-		f.session(t, f.history, sandboxName("named-"), harnessStarted(1)),
-		f.session(t, f.history, sandboxName("named-"), harnessStarted(1)),
+		f.session(t, f.history, environmentName("named-"), harnessStarted(1)),
+		f.session(t, f.history, environmentName("named-"), harnessStarted(1)),
 	}
-	f.session(t, f.history, sandboxName("unnamed-"), harnessStarted(1))
+	f.session(t, f.history, environmentName("unnamed-"), harnessStarted(1))
 
 	summaries := batch(t, f, append(idsOf(named...), named[0].String(), uuid.NewString())...)
 
@@ -207,7 +207,7 @@ func findIDs(t *testing.T, f fixture, request *historypb.FindSessionsRequest) []
 	return ids
 }
 
-func TestSessionsAreFoundByTheNameOfTheSandboxThatWroteThem(t *testing.T) {
+func TestSessionsAreFoundByTheNameOfTheEnvironmentThatWroteThem(t *testing.T) {
 	f := newFixture(t)
 	unique := uuid.NewString()[:8]
 	// Text with LIKE wildcards must match only itself.
@@ -228,26 +228,26 @@ func TestSessionsAreFoundByTheNameOfTheSandboxThatWroteThem(t *testing.T) {
 	}
 }
 
-func TestSessionsExposeAndFilterBySandboxUID(t *testing.T) {
+func TestSessionsExposeAndFilterByEnvironmentUID(t *testing.T) {
 	f := newFixture(t)
 	first, second := uuid.New(), uuid.New()
-	for index, sandboxUID := range []string{"sandbox-uid-first", "sandbox-uid-replacement"} {
+	for index, environmentUID := range []string{"sandbox-uid-first", "sandbox-uid-replacement"} {
 		sessionID := []uuid.UUID{first, second}[index]
 		writer := storage.ServiceAccountWriter{
-			Namespace: "test-sandbox-namespace", Name: "same-name", UID: "writer-account-" + sandboxUID,
+			Namespace: "test-sandbox-namespace", Name: "same-name", UID: "writer-account-" + environmentUID,
 		}
-		if _, err := f.history.BindWriter(t.Context(), sessionID, writer, sandboxUID); err != nil {
+		if _, err := f.history.BindWriter(t.Context(), sessionID, writer, environmentUID); err != nil {
 			t.Fatal(err)
 		}
 		summary, err := f.reader.GetSessionSummary(t.Context(), &historypb.GetSessionSummaryRequest{SessionId: sessionID.String()})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := summary.GetEnvironmentUid(); got != sandboxUID {
-			t.Errorf("summary UID = %q, want %q", got, sandboxUID)
+		if got := summary.GetEnvironmentUid(); got != environmentUID {
+			t.Errorf("summary UID = %q, want %q", got, environmentUID)
 		}
 		for _, request := range []*historypb.FindSessionsRequest{
-			{Environment: &historypb.FindSessionsRequest_EnvironmentUid{EnvironmentUid: sandboxUID}},
+			{Environment: &historypb.FindSessionsRequest_EnvironmentUid{EnvironmentUid: environmentUID}},
 		} {
 			if found := findIDs(t, f, request); !slices.Equal(found, []string{sessionID.String()}) {
 				t.Errorf("FindSessions(%v) = %v, want only %s", request, found, sessionID)
@@ -272,7 +272,7 @@ func TestFindingSessionsNeedsANonEmptyName(t *testing.T) {
 
 func TestFindSessionsPagesOnlyVisibleRows(t *testing.T) {
 	f := newFixture(t)
-	name := sandboxName("paged-")
+	name := environmentName("paged-")
 	owner := storage.Identity{Name: "owner", UID: uuid.NewString()}
 	if _, err := f.db.ExecContext(t.Context(), `INSERT INTO session_history
  (id,last_cursor,environment_name,execution_identity_name,execution_identity_uid)

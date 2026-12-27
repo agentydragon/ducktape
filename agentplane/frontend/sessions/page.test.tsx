@@ -672,7 +672,6 @@ it("explains every runner blocker and links sessions outside the loaded thread l
           create(AutosuspendBlockerSchema, { reason: "PendingCommand", sessionId: unlistedSession }),
           create(AutosuspendBlockerSchema, { reason: "Setup", sessionId: unlistedSession }),
           create(AutosuspendBlockerSchema, { reason: "Activation", sessionId: unlistedSession }),
-          create(AutosuspendBlockerSchema, { reason: "Bootstrap", sessionId: undefined }),
           create(AutosuspendBlockerSchema, { reason: "Admission", sessionId: undefined }),
         ],
       },
@@ -688,7 +687,6 @@ it("explains every runner blocker and links sessions outside the loaded thread l
   const details = document.querySelector('[role="dialog"]');
   expect(details?.textContent).toContain("Setup running");
   expect(details?.textContent).toContain("Session starting");
-  expect(details?.textContent).toContain("Sandbox bootstrap running");
   expect(details?.textContent).toContain("Command being admitted");
   expect(details?.querySelector(`a[href="/threads/${THREAD.metadata.threadId}"]`)?.textContent).toBe(
     THREAD.metadata.name
@@ -769,18 +767,18 @@ it.each([
   expect(hint?.tagName).not.toBe("BUTTON");
 });
 
-it("explains bootstrap work before the Sandbox becomes ready", async () => {
+it("explains executor activity before the Sandbox becomes ready", async () => {
   sandboxes = [
     changedSandbox(autosuspendSandbox(null), {
       observedState: {
         readiness: create(ReadinessSchema, { state: ReadinessState.NOT_READY }),
-        autosuspendBlockers: [create(AutosuspendBlockerSchema, { reason: "Bootstrap", sessionId: undefined })],
+        autosuspendBlockers: [create(AutosuspendBlockerSchema, { reason: "ExecutorRelay", sessionId: undefined })],
       },
       kubernetesDiagnostics: { recordStatus: { conditions: [{ type: "Ready", status: "False" }] } },
     }),
   ];
   const hint = (await render()).querySelector(".agentplane-composer-autosuspend");
-  expect(hint?.textContent).toBe("Autosuspend waiting: Sandbox bootstrap running");
+  expect(hint?.textContent).toBe("Autosuspend waiting: Executor connected");
 });
 
 it("reports stale timing as unavailable and does not call a missing loading sandbox disabled", async () => {

@@ -47,27 +47,27 @@ type ThreadOpener interface {
 }
 
 type Dependencies struct {
-	SandboxPresets map[string]*publicconfig.SandboxPreset
-	ThreadPresets  map[string]*publicconfig.ThreadPreset
-	Environments   EnvironmentReader
-	Identities     IdentityReader
-	Dispatcher     Dispatcher
-	ThreadOpener   ThreadOpener
+	EnvironmentPresets map[string]*publicconfig.SandboxPreset
+	ThreadPresets      map[string]*publicconfig.ThreadPreset
+	Environments       EnvironmentReader
+	Identities         IdentityReader
+	Dispatcher         Dispatcher
+	ThreadOpener       ThreadOpener
 }
 
 // Handler implements the Session browser operation.
 type Handler struct {
-	sandboxPresets map[string]*publicconfig.SandboxPreset
-	threadPresets  map[string]*publicconfig.ThreadPreset
-	environments   EnvironmentReader
-	identities     IdentityReader
-	dispatcher     Dispatcher
-	thread         ThreadOpener
+	environmentPresets map[string]*publicconfig.SandboxPreset
+	threadPresets      map[string]*publicconfig.ThreadPreset
+	environments       EnvironmentReader
+	identities         IdentityReader
+	dispatcher         Dispatcher
+	thread             ThreadOpener
 }
 
 func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
-		sandboxPresets: dependencies.SandboxPresets, threadPresets: dependencies.ThreadPresets,
+		environmentPresets: dependencies.EnvironmentPresets, threadPresets: dependencies.ThreadPresets,
 		environments: dependencies.Environments, identities: dependencies.Identities, dispatcher: dependencies.Dispatcher,
 		thread: dependencies.ThreadOpener,
 	}
@@ -101,25 +101,25 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 			return nil, status.Error(codes.InvalidArgument, "setup_script must be a string or null")
 		}
 	}
-	sandbox, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
+	environment, err := h.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: request.GetEnvironmentUid()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
-	if !reference.IsValidSandboxName(sandbox.GetName()) || sandbox.GetUid() != request.GetEnvironmentUid() {
+	if !reference.IsValidSandboxName(environment.GetName()) || environment.GetUid() != request.GetEnvironmentUid() {
 		return nil, status.Error(codes.NotFound, "Sandbox not found")
 	}
-	if sandbox.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != sandbox.GetIdentityUid() {
+	if environment.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Sandbox runs as")
 	}
 	// Confirm the recorded binding against PolicyService before creating Thread metadata.
-	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: sandbox.GetIdentityName()})
+	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: environment.GetIdentityName()})
 	if err != nil {
 		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
 	}
-	if sandbox.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetUid() != sandbox.GetIdentityUid() {
+	if environment.GetIdentityUid() == "" || identity.GetIdentity().GetDeletionTimestamp() != nil || identity.GetIdentity().GetIdentity().GetUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the Sandbox's bound Identity incarnation is unavailable")
 	}
-	defaults, setupScript, err := sessionDefaults(h.sandboxPresets, h.threadPresets, sandbox, request.GetSetupScript() != nil, setupScript)
+	defaults, setupScript, err := sessionDefaults(h.environmentPresets, h.threadPresets, environment, request.GetSetupScript() != nil, setupScript)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
@@ -131,9 +131,9 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, status.Error(codes.InvalidArgument, "setup script exceeds maximum length")
 	}
 	if exact := sessionplacement.Target(spec.GetPlacement()); exact != nil && exact.GetName() == "" {
-		exact.Name = sandbox.GetName()
+		exact.Name = environment.GetName()
 	}
-	if !matchesSandbox(sandbox.GetName(), sandbox.GetUid(), spec.GetPlacement()) {
+	if !matchesEnvironment(environment.GetName(), environment.GetUid(), spec.GetPlacement()) {
 		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Sandbox")
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
@@ -143,7 +143,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	}
 	opening := &dispatcherpb.CreateSessionRequest{
 		SessionId: id.String(), Spec: spec, SetupScript: setupScript,
-		Identity: &identitypb.Identity{Name: sandbox.GetIdentityName(), Uid: sandbox.GetIdentityUid()},
+		Identity: &identitypb.Identity{Name: environment.GetIdentityName(), Uid: environment.GetIdentityUid()},
 	}
 	dispatchCtx, dispatchSpan := observability.Start(ctx, "agentplane.dispatcher.create_session")
 	response, err := h.dispatcher.CreateSession(dispatchCtx, opening)
@@ -152,14 +152,14 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, sessionRPCError(err, "Session Dispatcher could not confirm Thread creation; check this attempt before retrying")
 	}
 	session := response.GetSession()
-	if session.GetSessionId() != id.String() || !matchesSandbox(sandbox.GetName(), sandbox.GetUid(), session.GetPlacement()) {
+	if session.GetSessionId() != id.String() || !matchesEnvironment(environment.GetName(), environment.GetUid(), session.GetPlacement()) {
 		slog.ErrorContext(ctx, "Dispatcher session response did not confirm requested identity", "session_id", id)
 		return nil, status.Errorf(codes.Unknown, "Dispatcher result for session %s was not confirmed; reconcile this identity", id)
 	}
 	return &apppb.CreateSessionResponse{Session: session}, nil
 }
 
-func matchesSandbox(name, uid string, placement *sessionpb.SessionPlacement) bool {
+func matchesEnvironment(name, uid string, placement *sessionpb.SessionPlacement) bool {
 	target := sessionplacement.Target(placement)
 	return target.GetName() == name && target.GetUid() == uid
 }
@@ -190,11 +190,11 @@ func sessionUpstreamRPCError(code codes.Code, message string, cause error, opera
 	}
 }
 
-func sessionDefaults(sandboxPresets map[string]*publicconfig.SandboxPreset, threadPresets map[string]*publicconfig.ThreadPreset, sandbox *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
+func sessionDefaults(environmentPresets map[string]*publicconfig.SandboxPreset, threadPresets map[string]*publicconfig.ThreadPreset, environment *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
 	defaults := &sessionpb.SessionSpec{}
 	var setupScript *string
-	if presetName := sandbox.GetConfiguration().GetPreset(); presetName != "" {
-		preset, ok := sandboxPresets[presetName]
+	if presetName := environment.GetConfiguration().GetPreset(); presetName != "" {
+		preset, ok := environmentPresets[presetName]
 		if !ok {
 			return nil, nil, errors.New("Sandbox names preset " + quote(presetName) + ", but it is not in the app's preset catalog")
 		}
@@ -202,7 +202,7 @@ func sessionDefaults(sandboxPresets map[string]*publicconfig.SandboxPreset, thre
 		if !ok {
 			return nil, nil, errors.New("Sandbox preset " + quote(presetName) + " names an unknown ThreadPreset")
 		}
-		exact := &sessionpb.ExactEnvironment{Name: sandbox.GetName(), Uid: sandbox.GetUid()}
+		exact := &sessionpb.ExactEnvironment{Name: environment.GetName(), Uid: environment.GetUid()}
 		defaults.Placement = sessionplacement.ForHarness(thread.GetHarness(), exact)
 		defaults.Model = thread.GetModel()
 		defaults.Cwd = thread.GetCwd()

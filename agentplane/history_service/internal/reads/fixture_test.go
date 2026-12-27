@@ -41,10 +41,10 @@ func newFixture(t *testing.T) fixture {
 
 // session records a Session written by a Sandbox called `sandbox`, with the summary row the fold's discovery gives it.
 // Its entries are stored with `history`.
-func (f fixture) session(t *testing.T, history *storage.Store, sandbox string, entries ...*eventlogpb.EventEntry) uuid.UUID {
+func (f fixture) session(t *testing.T, history *storage.Store, environment string, entries ...*eventlogpb.EventEntry) uuid.UUID {
 	t.Helper()
 	sessionID := uuid.New()
-	writer := storage.ServiceAccountWriter{Namespace: "test-sandbox-namespace", Name: sandbox, UID: "test-runner-account-uid"}
+	writer := storage.ServiceAccountWriter{Namespace: "test-sandbox-namespace", Name: environment, UID: "test-runner-account-uid"}
 	if _, err := history.BindWriter(t.Context(), sessionID, writer, ""); err != nil {
 		t.Fatal(err)
 	}

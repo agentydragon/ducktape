@@ -65,7 +65,7 @@ func versionOf(record registration.Registration) string {
 
 // Owner is whose a registration is: the record is Namespace/Name, and Holder is how the
 // requester tells that record from another's. A Sandbox's record takes the Sandbox's name
-// (ForSandbox); an owner of several workloads names each record after its workload, as the Action
+// (ForEnvironment); an owner of several workloads names each record after its workload, as the Action
 // Service names a box's after the box. A record of the name held by a gone Environment of the same
 // name is a predecessor's, which Ensure revokes; any other holder's is never adopted or revoked.
 type Owner struct {
@@ -82,8 +82,8 @@ type Owner struct {
 	ExpectedCredentialID string
 }
 
-// ForSandbox names the Sandbox as the holder of the record of its own name.
-func ForSandbox(namespace, name string, uid types.UID) Owner {
+// ForEnvironment names the Sandbox as the holder of the record of its own name.
+func ForEnvironment(namespace, name string, uid types.UID) Owner {
 	return Owner{Namespace: namespace, Name: name, Holder: registration.Environment{Name: name, UID: uid}}
 }
 

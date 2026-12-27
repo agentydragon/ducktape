@@ -388,7 +388,7 @@ func (s *Service) GetEnvironmentIdentityRecord(ctx context.Context, request *env
 	if s.workloadInspector == nil {
 		return nil, status.Error(codes.Unavailable, "Environment credentials are not served here")
 	}
-	owner := requester.ForSandbox(s.namespace, descriptor.GetName(), types.UID(descriptor.GetUid()))
+	owner := requester.ForEnvironment(s.namespace, descriptor.GetName(), types.UID(descriptor.GetUid()))
 	record, err := s.workloadInspector.Inspect(ctx, owner)
 	if err != nil {
 		slog.ErrorContext(ctx, "Environment registration read failed", "error", err)

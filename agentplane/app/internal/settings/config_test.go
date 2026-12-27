@@ -421,7 +421,7 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	refused(t, func(s map[string]any) { s["http_read_header_timeout"] = "61s" }, "http_read_header_timeout")
 }
 
-func TestSandboxPresetsKeepTheListOrder(t *testing.T) {
+func TestEnvironmentPresetsKeepTheListOrder(t *testing.T) {
 	preset := func(name string) map[string]any {
 		return map[string]any{"name": name, "title": name, "template": "linux", "thread_preset": "default-thread"}
 	}

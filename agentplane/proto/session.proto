@@ -10,39 +10,6 @@ package agentplane.proto;
 import "google/protobuf/timestamp.proto";
 import "agentplane/proto/identity.proto";
 
-enum InitializationStream {
-  INITIALIZATION_STREAM_UNSPECIFIED = 0;
-  INITIALIZATION_STREAM_STDOUT = 1;
-  INITIALIZATION_STREAM_STDERR = 2;
-}
-
-message InitializationOutput {
-  InitializationStream stream = 1;
-  bytes data = 2;
-}
-
-message InitializeResult {
-  bool executed = 1;
-  int32 exit_code = 2;
-}
-
-// The attempt stopped without a result, e.g. its runner died, so the script may have run any part
-// of itself. It is never run again: a fresh initialization needs a new Sandbox.
-message InitializationInterrupted {}
-
-message InitializationEvent {
-  // Sandbox-scoped, dense, and persisted across runner restarts.
-  uint64 sequence = 1;
-  // 1 for the one attempt. Logs from older runners, which retried failed attempts, count higher.
-  uint32 attempt = 2;
-  oneof observation {
-    InitializationOutput output = 3;
-    // A result or an interruption ends the attempt; nothing follows either.
-    InitializeResult result = 4;
-    InitializationInterrupted interrupted = 5;
-  }
-}
-
 enum Harness {
   HARNESS_UNSPECIFIED = 0;
   HARNESS_CLAUDE = 1;
@@ -239,7 +206,8 @@ enum EnvironmentRuntimeLifecycleBlockerKind {
   ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_SESSION_PROCESS = 3;
   ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_CODEX_APP_SERVER = 4;
   ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_CODEX_EXEC_SERVER = 5;
-  ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_BOOTSTRAP = 6;
+  reserved 6;
+  reserved "ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_BOOTSTRAP";
   ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_PROCESS_CLEANUP = 7;
   ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_SESSION_INSPECTION = 8;
   ENVIRONMENT_RUNTIME_LIFECYCLE_BLOCKER_KIND_JOURNAL_SEAL = 9;

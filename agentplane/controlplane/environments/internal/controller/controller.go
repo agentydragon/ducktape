@@ -126,6 +126,8 @@ func (u *unready) retryAfterOrZero() time.Duration {
 //
 // +kubebuilder:object:generate=false
 type workload struct {
+	// Use one template snapshot for claim selection and the new incarnation it will serve.
+	template *recordstore.Template
 	pod      *corev1.Pod
 	vm       *kubevirtv1.VirtualMachine
 	vmi      *kubevirtv1.VirtualMachineInstance
@@ -192,12 +194,12 @@ func (r *Reconciler) reconcileOwned(ctx context.Context, sandbox *sandboxapi.San
 		return ctrl.Result{}, err
 	}
 	r.trackRuntime(sandbox, w)
-	blocked, err := r.ensureStateVolume(ctx, sandbox)
+	blocked, err := r.ensureStateVolume(ctx, sandbox, &w)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	if blocked == nil {
-		if blocked, err = r.ensureRuntimeVolume(ctx, sandbox); err != nil {
+		if blocked, err = r.ensureRuntimeVolume(ctx, sandbox, &w); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -275,11 +277,11 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 	if needsQuiesce {
 		var blocked *unready
 		if sandbox.Spec.HarnessStoreUID != "" {
-			if blocked, err := r.ensureStateVolume(ctx, sandbox); blocked != nil || err != nil {
+			if blocked, err := r.ensureStateVolume(ctx, sandbox, &w); blocked != nil || err != nil {
 				return w, blocked, err
 			}
 		}
-		if blocked, err := r.ensureRuntimeVolume(ctx, sandbox); blocked != nil || err != nil {
+		if blocked, err := r.ensureRuntimeVolume(ctx, sandbox, &w); blocked != nil || err != nil {
 			return w, blocked, err
 		}
 		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Session Dispatcher
@@ -406,16 +408,11 @@ func (r *Reconciler) quiesceBeforeStop(ctx context.Context, sandbox *sandboxapi.
 	return r.quiesce(ctx, sandbox, w, runtimeUID)
 }
 
-// holdSuspend holds a suspend that has not begun quiescing while the incarnation's bootstrap or any
-// Session's setup runs, keeping delivery fenced while initialization finishes. The
-// Environment Runtime's next fact enqueues the Sandbox, so no retry is set. A delete does not
-// come here.
+// holdSuspend keeps delivery fenced until Session setup finishes. The next
+// Runtime fact enqueues the Sandbox. Deletion bypasses this check.
 func (r *Reconciler) holdSuspend(sandbox *sandboxapi.Sandbox, runtimeUID string) *unready {
 	facts := r.States.Snapshot(sandbox, runtimeUID).Facts
-	switch {
-	case facts.Bootstrap == BootstrapRunning:
-		return &unready{reason: "SuspendPending", message: "the Sandbox's bootstrap is running; the suspend waits for it"}
-	case facts.SetupsRunning:
+	if facts.SetupsRunning {
 		return &unready{reason: "SuspendPending", message: "a Session's setup is running; the suspend waits for it"}
 	}
 	return nil
@@ -519,7 +516,7 @@ func validTemplate(template *recordstore.Template) *unready {
 // yet, and stops the one of a Sandbox that is not. A running incarnation keeps its kind and spec
 // whatever the template now says. It returns the workload the Sandbox now has.
 func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
-	var template *recordstore.Template
+	template := w.template
 	decide := func() workloadDecision { return decideWorkload(sandbox, w, running, gate, template, r.Kube.kubeVirt) }
 	d := decide()
 	if d.action == loadTemplate {
@@ -607,10 +604,17 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 		podTemplate = template.Spec.Pod
 	}
 	spec := podTemplate.Spec.DeepCopy()
-	volume, runtimeVolume := template.Spec.StateVolume.Name, template.Spec.RuntimeVolume.Name
-	for _, name := range []string{volume, runtimeVolume} {
-		if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == name }) {
-			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, name)}
+	type managedVolume struct{ name, claim string }
+	managed := []managedVolume{{template.Spec.StateVolume.Name, stateClaimName(sandbox)}}
+	if runtime := template.Spec.RuntimeVolume; runtime != nil {
+		managed = append(managed, managedVolume{runtime.Name, RuntimeVolumeName(sandbox.Name)})
+	}
+	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
+		managed = append(managed, managedVolume{workspace.Name, workspaceClaimName(sandbox)})
+	}
+	for _, volume := range managed {
+		if slices.ContainsFunc(spec.Volumes, func(v corev1.Volume) bool { return v.Name == volume.name }) {
+			return nil, &unready{reason: "TemplateInvalid", message: fmt.Sprintf("template %s defines the managed volume %s itself", template.Name, volume.name)}
 		}
 	}
 	// A Sandbox acts as its Identity through its workload credential, never a ServiceAccount token.
@@ -626,22 +630,11 @@ func render(sandbox *sandboxapi.Sandbox, template *recordstore.Template, credent
 			return nil, blocked
 		}
 	}
-	spec.Volumes = append(spec.Volumes, corev1.Volume{
-		Name: volume,
-		VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-			ClaimName: stateClaimName(sandbox),
-		}},
-	}, corev1.Volume{
-		Name: runtimeVolume,
-		VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-			ClaimName: RuntimeVolumeName(sandbox.Name),
-		}},
-	})
-	if workspace := template.Spec.WorkspaceVolume; workspace != nil {
+	for _, volume := range managed {
 		spec.Volumes = append(spec.Volumes, corev1.Volume{
-			Name: workspace.Name,
+			Name: volume.name,
 			VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: workspaceClaimName(sandbox),
+				ClaimName: volume.claim,
 			}},
 		})
 	}
@@ -745,13 +738,11 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 	if sandbox.Spec.IdleSuspendAfter != nil && snapshot.fresh(r.Now()) {
 		status.IdleSuspendBlockers = snapshot.Facts.AutosuspendBlockers
 	}
-	bootstrapped := runtimeBootstrappedCondition(sandbox, incarnation, snapshot)
-	meta.SetStatusCondition(&status.Conditions, bootstrapped)
+	// CLEANUP(added 2026-12-26): Remove after all old controllers retire and
+	// every Environment has reconciled without the persisted condition.
+	meta.RemoveStatusCondition(&status.Conditions, "Bootstrapped")
 	if workloadReady.Status == metav1.ConditionTrue {
 		ready = connected
-		if connected.Status == metav1.ConditionTrue && bootstrapped.Status != metav1.ConditionTrue {
-			ready = bootstrapped
-		}
 	}
 	status.RuntimeAssignment = expectedRuntime(sandbox, w, snapshot, ready.Status == metav1.ConditionTrue, r.Now())
 	ready.Type = sandboxapi.ConditionReady
@@ -811,36 +802,6 @@ func runtimeConnectedCondition(sandbox *sandboxapi.Sandbox, workload metav1.Cond
 	}
 	condition.Reason, condition.Message = "ConnectionLost", "the Sandbox Controller has lost Runtime state observation"
 	return condition, 0
-}
-
-func runtimeBootstrappedCondition(sandbox *sandboxapi.Sandbox, incarnation *corev1.Pod, snapshot RuntimeSnapshot) metav1.Condition {
-	condition := metav1.Condition{Type: sandboxapi.ConditionBootstrapped, Status: metav1.ConditionFalse, ObservedGeneration: sandbox.Generation}
-	if sandbox.Spec.Bootstrap == "" {
-		condition.Status, condition.Reason, condition.Message = metav1.ConditionTrue, "NoBootstrap", "the Sandbox has no bootstrap"
-		return condition
-	}
-	if incarnation != nil && sandbox.Status.Incarnation != nil && sandbox.Status.Incarnation.UID == string(incarnation.UID) {
-		previous := meta.FindStatusCondition(sandbox.Status.Conditions, sandboxapi.ConditionBootstrapped)
-		if previous != nil && previous.Reason == "BootstrapFailed" {
-			condition.Reason, condition.Message = previous.Reason, previous.Message
-			return condition
-		}
-	}
-	facts := snapshot.Facts
-	switch facts.Bootstrap {
-	case BootstrapNone:
-		condition.Status = metav1.ConditionUnknown
-		condition.Reason, condition.Message = "BootstrapNotReported", "the Sandbox Controller has not received bootstrap status from the Environment Runtime"
-	case BootstrapRunning:
-		condition.Reason, condition.Message = "BootstrapRunning", "the bootstrap is running"
-	case BootstrapSucceeded:
-		condition.Status, condition.Reason, condition.Message = metav1.ConditionTrue, "BootstrapSucceeded", "the bootstrap ran to success"
-	case BootstrapFailed:
-		condition.Reason, condition.Message = "BootstrapFailed", "the bootstrap failed and never runs again; the Sandbox is to be replaced"
-	case BootstrapInterrupted:
-		condition.Reason, condition.Message = "BootstrapFailed", "the bootstrap was interrupted and never runs again; the Sandbox is to be replaced"
-	}
-	return condition
 }
 
 func podReady(pod *corev1.Pod) bool {

@@ -83,10 +83,10 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 
 	pod := types.UID("11111111-1111-4111-8111-111111111111")
 	subject := registration.Identity{Name: subjectIdentity, UID: types.UID(identity.UID)}
-	managed := register(t, fixture, ca, servedNamespace, "resolve-managed", sandboxHolder("owner-managed"), subject, podBinding(pod), credentialIDs[0])
+	managed := register(t, fixture, ca, servedNamespace, "resolve-managed", environmentHolder("owner-managed"), subject, podBinding(pod), credentialIDs[0])
 	proof := resolve(managed, identity.UID)
 	owner := proof.GetOwner()
-	if holder := sandboxHolder("owner-managed").(registration.Environment); owner.GetApiVersion() != reference.SandboxAPIVersion || owner.GetKind() != reference.SandboxKind ||
+	if holder := environmentHolder("owner-managed").(registration.Environment); owner.GetApiVersion() != reference.SandboxAPIVersion || owner.GetKind() != reference.SandboxKind ||
 		owner.GetName() != holder.Name || owner.GetUid() != string(holder.UID) || !owner.GetController() {
 		t.Fatalf("managed owner proof = %v, want %+v", owner, holder)
 	}
@@ -95,7 +95,7 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	}
 
 	const vmiUID = types.UID("22222222-2222-4222-8222-222222222222")
-	vm := register(t, fixture, ca, servedNamespace, "resolve-vmi", sandboxHolder("owner-vm"), subject, registration.VMI{UID: vmiUID}, credentialIDs[0])
+	vm := register(t, fixture, ca, servedNamespace, "resolve-vmi", environmentHolder("owner-vm"), subject, registration.VMI{UID: vmiUID}, credentialIDs[0])
 	proof = resolve(vm, identity.UID)
 	if proof.GetVmiUid() != string(vmiUID) || proof.GetPod() != nil || proof.GetOwner().GetKind() != reference.SandboxKind {
 		t.Fatalf("VMI before launcher Pod = %v", proof)
@@ -150,7 +150,7 @@ func TestPolicyServiceResolvesLiveRegistration(t *testing.T) {
 	fixture.RevokeWorkload(t, servedNamespace, managed.record.Name)
 	refuse(managed)
 	refuse(rotated)
-	replacement := register(t, fixture, ca, servedNamespace, managed.record.Name, sandboxHolder("replacement-managed"), subject, podBinding(pod), "11112222333344445555666677778888")
+	replacement := register(t, fixture, ca, servedNamespace, managed.record.Name, environmentHolder("replacement-managed"), subject, podBinding(pod), "11112222333344445555666677778888")
 	if replacement.record.UID == managed.record.UID {
 		t.Fatal("same-name record was not replaced")
 	}

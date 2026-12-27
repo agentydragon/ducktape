@@ -21,13 +21,13 @@ import (
 )
 
 type Session struct {
-	Continuation                       *harnesshostpb.NativeContinuation
-	ActivityLive                       bool
-	Activity                           []byte
-	Version                            int64
-	SessionID, SandboxName, SandboxUID string
-	Placement                          placement.SessionPlacement
-	PlacementGeneration                int64
+	Continuation                               *harnesshostpb.NativeContinuation
+	ActivityLive                               bool
+	Activity                                   []byte
+	Version                                    int64
+	SessionID, EnvironmentName, EnvironmentUID string
+	Placement                                  placement.SessionPlacement
+	PlacementGeneration                        int64
 	// ExecutionIdentity is the exact Identity incarnation the Session's Sandbox named at creation.
 	// It is immutable.
 	ExecutionIdentity    *identitypb.Identity
@@ -54,7 +54,7 @@ type Session struct {
 func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	r := row.Session
 	o := &Session{
-		SessionID: r.SessionID, SandboxName: r.SandboxName, SandboxUID: r.SandboxUID,
+		SessionID: r.SessionID, EnvironmentName: r.SandboxName, EnvironmentUID: r.SandboxUID,
 		WakeFromIncarnation: optionalString(r.WakeFromIncarnation), WakeRequestedAt: optionalTime(r.WakeRequestedAt),
 		SetupScript: optionalString(r.SetupScript), State: dispatcherpb.SessionStatus_Materialization(r.StateValue),
 		Reason: r.Reason.String, Traceparent: r.Traceparent, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -105,7 +105,7 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 		return nil, errors.New("stored Session has no placement")
 	}
 	target := sessionplacement.Target(o.Spec.GetPlacement())
-	if target.GetName() != o.SandboxName || target.GetUid() != o.SandboxUID {
+	if target.GetName() != o.EnvironmentName || target.GetUid() != o.EnvironmentUID {
 		return nil, errors.New("stored Session placement disagrees with executor projection")
 	}
 	return o, nil
@@ -173,7 +173,7 @@ func lockSessionForCaller(ctx context.Context, q *sqlcdb.Queries, id string, cal
 
 // CreateSessionWithAdmissionCheck stores the immutable execution Identity separately from the verified
 // caller attribution. Retrying a concurrently inserted session requires retained read authority.
-func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, sandboxName, sandboxUID string, placement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
+func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, environmentName, environmentUID string, placement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
 	if callerAttribution(caller) == nil {
 		return nil, errors.New("creator identity is required")
 	}
@@ -183,7 +183,7 @@ func (s *Store) CreateSessionWithAdmissionCheck(ctx context.Context, sessionID, 
 	if identity := execution.Identity; identity != nil && (identity.GetName() == "" || identity.GetUid() == "") {
 		return nil, errors.New("execution identity requires a name and UID")
 	}
-	return s.openSession(ctx, sessionID, sandboxName, sandboxUID, placement, spec, setupScript, execution, caller, check)
+	return s.openSession(ctx, sessionID, environmentName, environmentUID, placement, spec, setupScript, execution, caller, check)
 }
 
 // authorizeRetry uses retained read authority: a receipt retry performs no new execution.
@@ -223,7 +223,7 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 
 func (o *Session) CreationEnvironmentName() (string, error) {
 	if o.creationSpec == nil {
-		return o.SandboxName, nil
+		return o.EnvironmentName, nil
 	}
 	var spec sessionpb.SessionSpec
 	if err := proto.Unmarshal(o.creationSpec, &spec); err != nil {
@@ -232,7 +232,7 @@ func (o *Session) CreationEnvironmentName() (string, error) {
 	return sessionplacement.Target(spec.GetPlacement()).GetName(), nil
 }
 
-func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
+func (o *Session) MatchRequest(environmentName, environmentUID string, placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
 	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) {
 		return ErrSessionConflict
 	}
@@ -248,14 +248,14 @@ func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placeme
 		oldBytes = o.creationSpec
 	}
 	target := sessionplacement.Target(spec.GetPlacement())
-	if target.GetName() != sandboxName || target.GetUid() != sandboxUID || o.Placement != placement || !bytes.Equal(oldBytes, data) || !ptr.Equal(o.SetupScript, setupScript) {
+	if target.GetName() != environmentName || target.GetUid() != environmentUID || o.Placement != placement || !bytes.Equal(oldBytes, data) || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
 	return nil
 }
 
-func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandboxUID string, sessionPlacement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
-	if sessionID == "" || sandboxName == "" || spec == nil {
+func (s *Store) openSession(ctx context.Context, sessionID, environmentName, environmentUID string, sessionPlacement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string, execution SessionExecution, caller Caller, check func(context.Context) error) (*Session, error) {
+	if sessionID == "" || environmentName == "" || spec == nil {
 		return nil, errors.New("session_id, sandbox and spec are required")
 	}
 	if execution.Identity == nil || execution.Identity.GetName() == "" || execution.Identity.GetUid() == "" {
@@ -268,7 +268,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 		return nil, errors.New("Session placement does not match spec")
 	}
 	target := sessionplacement.Target(spec.GetPlacement())
-	if target.GetName() != sandboxName || target.GetUid() != sandboxUID {
+	if target.GetName() != environmentName || target.GetUid() != environmentUID {
 		return nil, errors.New("Session placement does not match executor projection")
 	}
 	data, err := Wire(spec)
@@ -281,7 +281,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 	}
 	var result *Session
 	err = s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := s.lockLiveSandbox(ctx, q, sandboxUID); err != nil {
+		if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, sessionID); err != nil {
@@ -292,7 +292,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
 			}
-			if err := existing.MatchRequest(sandboxName, sandboxUID, sessionPlacement, execution.Identity, spec, setupScript); err != nil {
+			if err := existing.MatchRequest(environmentName, environmentUID, sessionPlacement, execution.Identity, spec, setupScript); err != nil {
 				return err
 			}
 			result = existing
@@ -311,7 +311,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 			return err
 		}
 		err = q.InsertSession(ctx, sqlcdb.InsertSessionParams{
-			SessionID: sessionID, SandboxName: sandboxName, SandboxUID: sandboxUID, Spec: data,
+			SessionID: sessionID, SandboxName: environmentName, SandboxUID: environmentUID, Spec: data,
 			SetupScript: ptrString(setupScript), StateValue: int32(SessionWaitingState),
 			Traceparent: observability.Traceparent(ctx), WakeAssessment: wakeAssessment,
 			ExecutionIdentityName: execution.Identity.GetName(), ExecutionIdentityUID: execution.Identity.GetUid(),
@@ -368,9 +368,9 @@ func (s *Store) ListSessionsForCaller(ctx context.Context, after string, limit i
 	return sessionsFrom(rows)
 }
 
-// SandboxSessions limits a catalog invalidation to the affected incarnation.
-func (s *Store) SandboxSessions(ctx context.Context, sandboxUID string) ([]string, error) {
-	return s.q.SandboxSessions(ctx, sandboxUID)
+// EnvironmentSessions limits a catalog invalidation to the affected incarnation.
+func (s *Store) EnvironmentSessions(ctx context.Context, environmentUID string) ([]string, error) {
+	return s.q.SandboxSessions(ctx, environmentUID)
 }
 
 func ptrString(s *string) sql.NullString {

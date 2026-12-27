@@ -53,7 +53,7 @@ contract; Dispatcher delivery uses a timed per-Session PostgreSQL lease.
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
   `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
   methods. Environments owns its own roles and delegation settings.
-- `internal/sandboxinventory/`: a `WatchEnvironments` inventory and uncached EnvironmentService reads, with
+- `internal/environmentinventory/`: a `WatchEnvironments` inventory and uncached EnvironmentService reads, with
   Identity lookups through the PolicyService view. Sessions accesses the local Environment API.
 - `dispatcher/`: durable admission, watch, delivery, guarded wake and scheduling ownership.
 - `internal/store/`: Session and dispatch persistence, leases, retention and notification reads.

@@ -103,7 +103,7 @@ Raw evidence; the fold does not change runner Events or command admission.
 | Runner session / harness incarnation | Attachment and execution provenance within an Event log                                                                                                            | Does not create a new conversation or a new Event counter                                      |
 | Runner command journal               | Exact immutable `Command`, identified by `command_id` within its execution scope                                                                                   | Serialized admission; operation-specific execution                                             |
 | Runner Event log and history copy    | Runner appends and pushes; the History Service keys the copy by the public Session ID and records the authenticated Identity and writer provenance                 | One sequence per log across supported harness incarnations; history and browser track prefixes |
-| Sandbox and bootstrap state          | Environments database record and Kubernetes workload observations; bootstrap's own log                                                                             | Separate operational state, with its own provenance                                            |
+| Sandbox state                        | Environments database record and Kubernetes workload observations                                                                                                  | Separate operational state, with its own provenance                                            |
 | Conversation view                    | Pure projection of runner Events                                                                                                                                   | Cards anchored to their causal Event; streaming may compact several Events                     |
 
 One Sandbox can host multiple Threads. A Session can span native process restarts.
@@ -480,7 +480,7 @@ The Thread page combines three views with different meanings:
 - **Pending commands:** Dispatcher states before a terminal result, plus runner admissions without
   terminal outcomes. Local unconfirmed submissions are visibly local until matched with a durable
   Dispatcher receipt.
-- **Operational state:** Sandbox desired/observed state, bootstrap output, and runner
+- **Operational state:** Sandbox desired/observed state and runner
   connection health, including staleness. These can explain blocked work.
 
 The normal conversation approximates what the harness exposes. A native acknowledgement

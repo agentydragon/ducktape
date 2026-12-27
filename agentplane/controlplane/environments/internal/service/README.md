@@ -54,8 +54,7 @@ only when the target's exact template has a published mapping; custom templates 
 these fields as unavailable. The workspace descriptor says whether the configured root is enforced
 by that template's Runner; it does not add a cwd restriction. The current Runner creates missing
 requested cwd directories while materializing a Session.
-Per-target instructions are absent because the Sandbox API has no such field; bootstrap scripts are
-not treated as instructions. Platform guidance is a separate source.
+Per-target instructions are absent because the Sandbox API has no such field. Platform guidance is a separate source.
 
 Readiness, operating mode, stop stage, automatic wake-on-send status and explicit-resume eligibility
 are separate current facts. Explicit-resume eligibility includes a denial reason and is evaluated

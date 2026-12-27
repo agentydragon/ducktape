@@ -168,6 +168,9 @@ protobuf results readable until we decide what agents should see on replay.
 - [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#sandbox-resource-readings) to
       Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
+- [ ] Low priority: explore retaining multiple [Firecracker checkpoints](firecracker/SPEC.md)
+      per Environment. Keep one default resume point and make rollback to an older checkpoint
+      explicit: restoring guest memory and disks cannot undo external effects.
 - [ ] Verify that [staging's enabled Mimir queries](controlplane/environments/SPEC.md#sandbox-resource-readings)
       return fresh cAdvisor memory and kubelet filesystem PVC readings for a running Sandbox.
 - [ ] Show recent OOM and eviction evidence with its source and retain it across workload replacement.

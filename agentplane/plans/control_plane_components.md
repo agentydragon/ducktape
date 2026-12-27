@@ -115,7 +115,6 @@ type Launch struct {
     Profile     ProfileRevision
     Credential  CredentialRef
     Mounts      []ReservedMount
-    Bootstrap   BootstrapSpec
 }
 
 type ComputeState struct {
@@ -230,8 +229,7 @@ If cross-replica diagnostics need reports again, first decide which observations
 - Show expected and observed endpoints, boot, generation, freshness and errors separately. Inventory cannot wake compute or prove shutdown. Test absent and disagreeing replicas, partial snapshots, withdrawal during reconnect, stale reports after replacement and active Sessions during takeover.
 
 `Resolve` requires the assigned incarnation, boot and committed Session continuation.
-A new boot invalidates old calls and idle evidence. Preserve terminal bootstrap failure
-for the incarnation. Reconnect must not replay a possibly delivered command.
+A new boot invalidates old calls and idle evidence. Reconnect must not replay a possibly delivered command.
 `BeginStop` closes admission for the whole affected host, drains calls and collects
 the matching Quiesce or PrepareSuspend receipt. Persist the barrier across retries.
 A permit binds the assignment, desired generation, incarnation, boot and operation;

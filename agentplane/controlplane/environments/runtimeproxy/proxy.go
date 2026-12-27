@@ -33,7 +33,7 @@ func (p *gatewayLifecycle) Quiesce(ctx context.Context, req *environmentruntimep
 		f.GetIncarnationUid() != req.IncarnationUid || f.GetAcceptedBootId() != req.AcceptedBootId {
 		return nil, status.Error(codes.InvalidArgument, "Quiesce fence does not match route")
 	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_QUIESCE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*sessionpb.QuiesceResponse, error) {
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*sessionpb.QuiesceResponse, error) {
 		return c.Quiesce(ctx, req.Request)
 	})
 }
@@ -42,7 +42,7 @@ func (p *gatewayLifecycle) PrepareSuspend(ctx context.Context, f *environmentrun
 	if f.GetSuspensionGeneration() <= 0 || !f.GetIfIdleSince().IsValid() {
 		return nil, status.Error(codes.InvalidArgument, "PrepareSuspend requires generation and idle guard")
 	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_PREPARE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecyclePrepareSuspendResponse, error) {
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_PREPARE, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecyclePrepareSuspendResponse, error) {
 		if _, err := c.PrepareSuspend(ctx, &environmentruntimepb.PrepareSuspendRequest{Generation: f.SuspensionGeneration, IfIdleSince: f.IfIdleSince}); err != nil {
 			return nil, err
 		}
@@ -54,7 +54,7 @@ func (p *gatewayLifecycle) ResumeAdmission(ctx context.Context, f *environmentru
 	if f.GetSuspensionGeneration() <= 0 || f.IfIdleSince != nil {
 		return nil, status.Error(codes.InvalidArgument, "ResumeAdmission requires a generation only")
 	}
-	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_RESUME, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecycleResumeAdmissionResponse, error) {
+	return forwardLifecycle(ctx, p, f, environmentruntimepb.LifecycleFence_OPERATION_RESUME, func(ctx context.Context, c environmentruntimepb.EnvironmentRuntimeClient) (*environmentruntimepb.GatewayLifecycleResumeAdmissionResponse, error) {
 		if _, err := c.ResumeAdmission(ctx, &environmentruntimepb.ResumeAdmissionRequest{Generation: f.SuspensionGeneration}); err != nil {
 			return nil, err
 		}

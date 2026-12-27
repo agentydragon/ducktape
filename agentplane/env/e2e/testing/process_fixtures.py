@@ -189,7 +189,6 @@ async def start_runner(
         async def start(
             *,
             test_debug_checkpoint: tuple[str, str] | None = None,
-            bootstrap: str | None = None,
             home: Path = tmp_path / "home",
             codex_binary: Path | None = None,
             harness_env: Sequence[str] = (),
@@ -205,7 +204,6 @@ async def start_runner(
                 ingress=ingress,
                 model_config_target=model_endpoint,
                 test_debug_checkpoint=test_debug_checkpoint,
-                bootstrap=bootstrap,
                 codex_binary=codex_binary,
                 harness_env=harness_env,
                 runner_binary=runner_binary,

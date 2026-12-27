@@ -259,7 +259,7 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
   exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
   recorded either way. An exact retry of a committed create is a read and registers nothing; a retry that races the original
   registers the same claim again, which is idempotent.
-- **Release.** After `EndSandbox` commits, release only the claims no longer needed. A failed release is logged and
+- **Release.** After `EndEnvironment` commits, release only the claims no longer needed. A failed release is logged and
   left to the sync.
 - **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims from `ListOpenSessionClaims`,
   repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
@@ -627,7 +627,7 @@ Sandbox inventory adds, updates and removals enqueue the exact Sandbox UID. The 
 `WatchEnvironments`; the snapshot after a reconnect replaces the view and enqueues every Sandbox it
 changed or no longer lists, so a watch gap retains deletion detection. Reconciliation reads only that
 UID's Sessions and enqueues them; absence confirmed by an uncached `GetEnvironment` (only its
-`NotFound`) runs `EndSandbox` for that UID. Cached absence and a same-name replacement
+`NotFound`) runs `EndEnvironment` for that UID. Cached absence and a same-name replacement
 cannot authorize delivery or bypass the deletion fence. Database and API failures retry the affected
 Sandbox key.
 

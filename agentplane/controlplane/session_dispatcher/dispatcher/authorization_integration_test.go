@@ -40,30 +40,30 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-const authoritySandboxUID = "00000000-0000-4000-8000-000000009013"
+const authorityEnvironmentUID = "00000000-0000-4000-8000-000000009013"
 
 type authorityInventory struct {
 	mu              sync.Mutex
-	sandbox         SandboxSnapshot
+	snapshot        EnvironmentSnapshot
 	identity        *identitypb.Identity
 	environment     *environmentpb.EnvironmentDescriptor
 	identityMissing bool
-	sandboxErr      error
+	snapshotErr     error
 }
 
-func (i *authorityInventory) GetSandbox(_ context.Context, name string) (SandboxSnapshot, bool, error) {
+func (i *authorityInventory) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.sandboxErr != nil {
-		return SandboxSnapshot{}, false, i.sandboxErr
+	if i.snapshotErr != nil {
+		return EnvironmentSnapshot{}, false, i.snapshotErr
 	}
-	return i.sandbox, name == i.sandbox.Name, nil
+	return i.snapshot, name == i.snapshot.Name, nil
 }
 
-func (i *authorityInventory) GetExecutionIdentity(_ context.Context, sandbox SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (i *authorityInventory) GetExecutionIdentity(_ context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if sandbox.Name != i.sandbox.Name || sandbox.UID != i.sandbox.UID {
+	if environment.Name != i.snapshot.Name || environment.UID != i.snapshot.UID {
 		return nil, false, nil
 	}
 	if i.identityMissing {
@@ -75,17 +75,17 @@ func (i *authorityInventory) GetExecutionIdentity(_ context.Context, sandbox San
 	return i.identity, true, nil
 }
 
-func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
+func (i *authorityInventory) GetEnvironment(_ context.Context, snapshot EnvironmentSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if sandbox.Name != i.sandbox.Name || sandbox.UID != i.sandbox.UID {
+	if snapshot.Name != i.snapshot.Name || snapshot.UID != i.snapshot.UID {
 		return nil, false, nil
 	}
 	if i.environment != nil {
 		return proto.CloneOf(i.environment), true, nil
 	}
 	environment := &environmentpb.EnvironmentDescriptor{
-		Name: i.sandbox.Name, Uid: i.sandbox.UID,
+		Name: i.snapshot.Name, Uid: i.snapshot.UID,
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
 	}
 	identity := i.identity
@@ -99,10 +99,10 @@ func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSn
 	return environment, true, nil
 }
 
-func (i *authorityInventory) failSandboxRead(err error) {
+func (i *authorityInventory) failEnvironmentRead(err error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.sandboxErr = err
+	i.snapshotErr = err
 }
 
 type authorityPeers struct {
@@ -128,7 +128,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	}
 	service := &Service{
 		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI),
-		Sandboxes: inventory, Hub: hub, WatchLease: 10 * time.Second,
+		Environments: inventory, Hub: hub, WatchLease: 10 * time.Second,
 		SubscriptionLimits: &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(1), SessionsPerIdentity: proto.Int32(1)},
 		EnvironmentRules:   access.NewIndex(), PolicyReady: func() error { return nil },
 	}
@@ -223,8 +223,8 @@ func serveAuthoritySVIDServer(
 	queueStore, databaseURL := testStoreWithURL(t, 10)
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	service := &Service{
-		Store:     queueStore,
-		Sandboxes: inventory, EnvironmentRules: environmentRules, PolicyReady: func() error { return nil },
+		Store:        queueStore,
+		Environments: inventory, EnvironmentRules: environmentRules, PolicyReady: func() error { return nil },
 		Hub: hub, WatchLease: 10 * time.Second,
 	}
 	counted := &countingAuthorityDispatcher{SessionDispatcherServer: service}
@@ -273,26 +273,26 @@ func requireRejectedLeavesAndMixedAuthentication(t *testing.T, server authorityS
 	}
 }
 
-func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testing.T) {
+func TestDispatcherServiceAccountSVIDDoesNotOwnEnvironmentIdentitySessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	policy := policyservice.New(t, caller.Namespace, peertls.SessionDispatcherURI)
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
-	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
 	authority := serveAuthoritySVIDServer(t, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
-	request := nativeCreateRequest(sessionID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity)
+	request := nativeCreateRequest(sessionID, ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity)
 	if _, err := ownerClient.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ServiceAccount SVID created a Session: %v, want PermissionDenied", err)
 	}
 	identity := &identitypb.Identity{Name: "svid-session-owner", Uid: "00000000-0000-4000-8000-00000000a002"}
-	if _, err := createSessionForCaller(authority.queueStore, t.Context(), sessionID, ownerSandbox.Name, ownerSandbox.UID,
+	if _, err := createSessionForCaller(authority.queueStore, t.Context(), sessionID, ownerEnvironment.Name, ownerEnvironment.UID,
 		request.GetSpec(), nil,
 		identity, store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatalf("seed Identity-owned Session: %v", err)
@@ -313,15 +313,15 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
 	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
-	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
+	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
 	authority := serveAuthoritySVIDServer(t, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
-	_, err := ownerClient.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, ownerSandbox.Name, ownerSandbox.UID, ownerIdentity))
+	_, err := ownerClient.CreateSession(authoritySVIDContext(t), nativeCreateRequest(sessionID, ownerEnvironment.Name, ownerEnvironment.UID, ownerIdentity))
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("Identity SVID inherited its same-named ServiceAccount's CreateSession authority: %v", err)
 	}
@@ -343,14 +343,14 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 10)
 	ownerIdentity := &identitypb.Identity{Name: "authority-owner", Uid: "00000000-0000-4000-8000-00000000a003"}
 	inventory := &authorityInventory{
-		sandbox:  SandboxSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: authoritySandboxUID},
+		snapshot: EnvironmentSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: authorityEnvironmentUID},
 		identity: ownerIdentity,
 	}
 	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	peers := authorityClients(t, queueStore, inventory, hub)
 	client := peers.component
 
-	request := nativeCreateRequest(uuid.NewString(), caller.Name, authoritySandboxUID, ownerIdentity)
+	request := nativeCreateRequest(uuid.NewString(), caller.Name, authorityEnvironmentUID, ownerIdentity)
 	if _, err := peers.sameNamedIdentity.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-named workload Identity created a Session: %v, want NotFound", err)
 	}
@@ -377,15 +377,15 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 	}
 }
 
-func TestCreateSessionRejectsMissingIdentityEvenWhenSandboxLookupSucceeds(t *testing.T) {
+func TestCreateSessionRejectsMissingIdentityEvenWhenEnvironmentLookupSucceeds(t *testing.T) {
 	queueStore := testStore(t, 3)
 	inventory := &authorityInventory{
-		sandbox:         SandboxSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: authoritySandboxUID},
+		snapshot:        EnvironmentSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: authorityEnvironmentUID},
 		identityMissing: true,
 	}
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component
-	request := nativeCreateRequest(uuid.NewString(), caller.Name, authoritySandboxUID, &identitypb.Identity{Name: "unbound-identity", Uid: uuid.NewString()})
+	request := nativeCreateRequest(uuid.NewString(), caller.Name, authorityEnvironmentUID, &identitypb.Identity{Name: "unbound-identity", Uid: uuid.NewString()})
 	if _, err := client.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("CreateSession with a successful lookup but no Identity = %v, want FailedPrecondition", err)
 	}
@@ -397,8 +397,8 @@ func TestCreateSessionRejectsMissingIdentityEvenWhenSandboxLookupSucceeds(t *tes
 func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	queueStore := testStore(t, 3)
 	identity := &identitypb.Identity{Name: "durable-retry-identity", Uid: "00000000-0000-4000-8000-00000000a005"}
-	snapshot := SandboxSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: uuid.NewString()}
-	inventory := &authorityInventory{sandbox: snapshot, identity: identity}
+	snapshot := EnvironmentSnapshot{Name: caller.Name, Namespace: caller.Namespace, UID: uuid.NewString()}
+	inventory := &authorityInventory{snapshot: snapshot, identity: identity}
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component
 	setup := "echo retained"
@@ -424,7 +424,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	}
 
 	// An accepted receipt retry does not need live inventory or rebind the execution Identity.
-	inventory.failSandboxRead(errors.New("inventory unavailable after accepted opening"))
+	inventory.failEnvironmentRead(errors.New("inventory unavailable after accepted opening"))
 	again, err := client.CreateSession(authoritySVIDContext(t), request)
 	if err != nil || !proto.Equal(first, again) {
 		t.Fatalf("privileged receipt retry: %v %v", again, err)
@@ -454,8 +454,8 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 			t.Fatalf("receipt retry changed durable state: %+v %v", after, err)
 		}
 	}
-	inventory.failSandboxRead(nil)
-	if err := queueStore.EndSandbox(t.Context(), snapshot.UID); err != nil {
+	inventory.failEnvironmentRead(nil)
+	if err := queueStore.EndEnvironment(t.Context(), snapshot.UID); err != nil {
 		t.Fatal(err)
 	}
 	read := &dispatcherpb.GetDispatchRequest{CommandId: commandID}
@@ -476,7 +476,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("retained Session accepted work for deleted UID: %v", err)
 	}
-	if row, err := queueStore.GetSession(t.Context(), stored.SessionID); err != nil || row.EnvironmentDeletedAt == nil || row.SandboxUID != snapshot.UID {
+	if row, err := queueStore.GetSession(t.Context(), stored.SessionID); err != nil || row.EnvironmentDeletedAt == nil || row.EnvironmentUID != snapshot.UID {
 		t.Fatalf("retained Session lost its exact placement: %+v %v", row, err)
 	}
 	if _, err := peers.sameNamedIdentity.GetSession(authoritySVIDContext(t), &dispatcherpb.GetSessionRequest{SessionId: stored.SessionID}); status.Code(err) != codes.NotFound {
@@ -512,7 +512,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 	if row, err := queueStore.SettleSession(t.Context(), failedID, deliveryOwner, []dispatcherpb.SessionStatus_Materialization{store.SessionWaitingState}, store.SessionFailedState, "runner_rejected"); err != nil || row == nil {
 		t.Fatalf("reject opening: %+v %v", row, err)
 	}
-	inventory := &authorityInventory{sandboxErr: errors.New("sandbox inventory unavailable")}
+	inventory := &authorityInventory{snapshotErr: errors.New("sandbox inventory unavailable")}
 	peers := authorityClients(t, queueStore, inventory, nil)
 	client := peers.component
 	first, err := client.ListSessions(authoritySVIDContext(t), &dispatcherpb.ListSessionsRequest{Limit: 1})
@@ -576,7 +576,7 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	for _, command := range []string{"test-first", "test-second", "test-third"} {
 		enqueue(command)
 	}
-	peers := authorityClients(t, queueStore, &authorityInventory{sandboxErr: errors.New("inventory unavailable")}, nil)
+	peers := authorityClients(t, queueStore, &authorityInventory{snapshotErr: errors.New("inventory unavailable")}, nil)
 	page := func(token string, limit uint32) *dispatcherpb.ListSessionDispatchesResponse {
 		t.Helper()
 		result, err := peers.component.ListSessionDispatches(authoritySVIDContext(t), &dispatcherpb.ListSessionDispatchesRequest{SessionId: id, PageToken: token, Limit: limit})
@@ -670,10 +670,10 @@ func TestBatchGetDispatchesRetainsOriginalsAcrossEnvironmentDeletionAndLimitsRes
 			t.Fatal(err)
 		}
 	}
-	if err := queueStore.EndSandbox(ctx, uid); err != nil {
+	if err := queueStore.EndEnvironment(ctx, uid); err != nil {
 		t.Fatal(err)
 	}
-	peers := authorityClients(t, queueStore, &authorityInventory{sandboxErr: errors.New("inventory down")}, nil)
+	peers := authorityClients(t, queueStore, &authorityInventory{snapshotErr: errors.New("inventory down")}, nil)
 	req := &dispatcherpb.BatchGetDispatchesRequest{SessionId: id, CommandIds: []string{"one", "two"}}
 	if _, err := peers.component.BatchGetDispatches(authoritySVIDContext(t), req); status.Code(err) != codes.ResourceExhausted {
 		t.Fatalf("batch byte limit: %v", err)

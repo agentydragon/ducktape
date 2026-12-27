@@ -185,7 +185,7 @@ func TestWatchSessionsReportsMaterializationAndEnvironmentDeletion(t *testing.T)
 	if failed.GetSessionId() != failedID || failed.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_FAILED {
 		t.Fatalf("failed materialization update = %v", failed.GetStatus())
 	}
-	if err := queueStore.EndSandbox(ctx, environmentUID); err != nil {
+	if err := queueStore.EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
 	}
 	deleted := map[string]*dispatcherpb.Session{}
@@ -328,9 +328,9 @@ func TestSessionWatchScopeBindsTokensAndReadsToIdentity(t *testing.T) {
 	owner := store.IdentityCaller{Identity: &identitypb.Identity{Name: "test-watch-owner", Uid: uuid.NewString()}, Proof: store.IdentitySVID{}}
 	other := store.IdentityCaller{Identity: &identitypb.Identity{Name: "test-watch-other", Uid: uuid.NewString()}, Proof: store.IdentitySVID{}}
 	for _, caller := range []store.IdentityCaller{owner, other} {
-		id, sandboxUID := uuid.NewString(), uuid.NewString()
+		id, environmentUID := uuid.NewString(), uuid.NewString()
 		spec := &sessionpb.SessionSpec{}
-		if _, err := createSessionForCaller(queueStore, ctx, id, "test-watch-identity-"+id, sandboxUID, spec, nil,
+		if _, err := createSessionForCaller(queueStore, ctx, id, "test-watch-identity-"+id, environmentUID, spec, nil,
 			caller.Identity, caller); err != nil {
 			t.Fatal(err)
 		}

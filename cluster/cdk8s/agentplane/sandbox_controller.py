@@ -254,7 +254,7 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             RolePolicyRule(
                 resources=[custom_resource("kubevirt.io", "virtualmachineinstances")], verbs=["get", "list", "watch"]
             ),
-            # Each Sandbox's launch ConfigMap (its identity and bootstrap), kept current while it lives.
+            # Each Sandbox's launch ConfigMap (its identity and storage scope), kept current while it lives.
             RolePolicyRule(
                 resources=[custom_resource("", "configmaps")],
                 verbs=["get", "list", "watch", "create", "patch", "delete"],

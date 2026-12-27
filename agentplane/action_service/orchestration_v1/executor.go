@@ -88,7 +88,7 @@ func dispatch(ctx context.Context, request store.ExecutionRequest, e *Executor) 
 			return PresetList{Presets: e.presets}, nil
 		})
 	case contract.ActionLaunchSandbox:
-		return run(ctx, request, e.inputs.LaunchSandbox, func(ctx context.Context, args contract.LaunchArgs) (Launched, error) {
+		return run(ctx, request, e.inputs.LaunchEnvironment, func(ctx context.Context, args contract.LaunchArgs) (Launched, error) {
 			return e.launch(ctx, request.Caller, args)
 		})
 	default:

@@ -89,23 +89,15 @@ and [Runtime proxy routing](../environments/runtimeproxy/SPEC.md#runtime-observa
 
 Facts have different truth sources, so each gets its own condition and `Ready` is their AND:
 
-| Condition                     | Source of truth                                               | Meaning                                                                                                                                 |
-| ----------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `Running`                     | controller (Pod or VMI)                                       | an incarnation exists and runs                                                                                                          |
-| `WorkloadReady`               | controller (Pod Ready)                                        | the incarnation's Pod is Ready                                                                                                          |
-| `EnvironmentRuntimeConnected` | Controller (direct observe-only `WatchState`)                 | a fresh snapshot is observed from the Runtime of this incarnation                                                                       |
-| `Bootstrapped`                | runner (bootstrap result, republished at each connect)        | the Sandbox's bootstrap ran to success; Sandbox-lifetime; False with reason `BootstrapFailed` if it failed or was interrupted           |
-| `Ready`                       | controller                                                    | all of the above for the current incarnation; reason `BootstrapFailed` if bootstrap failed, `SuspendPending` while a suspend waits (D3) |
-| `Quiesced`                    | controller, from the runner's directly observed quiesce stage | False with reason `Draining`, then `Flushing`; True once every final cursor is acknowledged                                             |
+| Condition                     | Source of truth                                               | Meaning                                                                                     |
+| ----------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Running`                     | controller (Pod or VMI)                                       | an incarnation exists and runs                                                              |
+| `WorkloadReady`               | controller (Pod Ready)                                        | the incarnation's Pod is Ready                                                              |
+| `EnvironmentRuntimeConnected` | Controller (direct observe-only `WatchState`)                 | a fresh snapshot is observed from the Runtime of this incarnation                           |
+| `Ready`                       | controller                                                    | all of the above for the current incarnation; `SuspendPending` while a suspend waits (D3)   |
+| `Quiesced`                    | controller, from the runner's directly observed quiesce stage | False with reason `Draining`, then `Flushing`; True once every final cursor is acknowledged |
 
-The Sandbox's bootstrap runs once, at runner start and before any Session opens, and
-`Ready` includes `Bootstrapped`. Its outcome lives on the [Runtime volume](../environments/docs/sandbox_storage.md#roles-layouts-and-attachments), so each incarnation's runner republishes
-it when it connects; `Bootstrapped` is the one condition that is a Sandbox-lifetime fact rather than an
-incarnation's. A failed or interrupted bootstrap never runs again (the runner raises `BootstrapFailedError`), so
-`Ready` reads False with the terminal reason `BootstrapFailed`: the controller does not retry it and the
-Sandbox is replaced, not repaired. The per-Session step is called "setup" and is not part of `Ready`.
-
-Two rules make this safe. Conditions other than `Bootstrapped` are keyed to the incarnation UID, so a connection or boot
+Session setup is independent of Sandbox readiness. Conditions are keyed to the incarnation UID, so a connection or boot
 fact from incarnation N is never read as incarnation N+1's. And a condition is written by exactly
 one actor: the controller writes them all; every other layer publishes a fact the controller reads.
 
@@ -113,8 +105,7 @@ one actor: the controller writes them all; every other layer publishes a fact th
 `Runner.WatchState` stream to each accepted Runtime incarnation. Complete snapshots arrive on
 changes and periodically. Facts stay in memory, fenced by Sandbox UID, Pod UID, boot ID and local
 stream generation. Leadership takeover and reconnect start fresh observation and idle timers.
-Stale facts cannot establish connectivity, idleness or quiescence; persisted quiesce attempts and
-terminal bootstrap failures survive leader changes. See [runner control](../../docs/runner_control.md) for the
+Stale facts cannot establish connectivity, idleness or quiescence; persisted quiesce attempts survive leader changes. See [runner control](../../docs/runner_control.md) for the
 current Controller and Environments proxy observation contract.
 
 ## D3. Quiescing is one operation; names say which stage a Sandbox is in
@@ -197,20 +188,19 @@ Rollout, reader before writer:
 
 The legacy shape carries a removal node.
 
-**Setup and bootstrap meet quiesce**. Orderly suspension, deletion quiesce and runner shutdown let
-running Sandbox bootstrap and Session setup finish naturally. They must not deliberately interrupt
+**Session setup during quiesce**. Orderly suspension, deletion quiesce and runner shutdown let
+running Session setup finish naturally. They must not deliberately interrupt
 non-transactional initialization. Unexpected process loss can still leave a script interrupted;
-that outcome is terminal and the script is never silently rerun. Running setup and bootstrap also
-count as busy for idle suspension.
+that outcome is terminal and the script is never silently rerun. Running setup also
+counts as busy for idle suspension.
 
 How the wait works. `EnvironmentRuntimeFacts` carries a Sandbox-level fact for the setups running.
-While an operator suspend waits for it and for the bootstrap, the controller holds `Ready` False with reason
+While an operator suspend waits for it, the controller holds `Ready` False with reason
 `SuspendPending`. The Dispatcher already waits on `Ready`, so it stops delivering, new `OpenSession` included, and
 the wait is bounded by the setups already running; the runner needs no mode of its own. That bound holds only if the
 Dispatcher is the only caller of the runner's `OpenSession` (D4). A
 setup that never ends keeps orderly suspension or deletion draining until it completes. An automatic
-suspend needs none of it: a running setup is busy, so the conditional `Quiesce` refuses. The runner
-also waits for bootstrap when there are no Session journals to seal.
+suspend needs none of it: a running setup is busy, so the conditional `Quiesce` refuses.
 
 ### Reopening a sealed journal
 
@@ -358,7 +348,7 @@ passes runner codes through. The first row is already true on `devel`, where the
 | ---------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Runner in lameduck refuses work                                  | `ABORTED`             | back to `QUEUED_IN_DISPATCHER`, retry after resume                                                                                        |
 | Conditional `Quiesce` refused (`if_idle_since` differs, or busy) | `ABORTED`             | none: the controller resets its idle timer                                                                                                |
-| Journal sealed, setup failed, harness stopped, `BootstrapFailed` | `FAILED_PRECONDITION` | terminal: `FAILED` on the command's first delivery attempt; `UNKNOWN` after an earlier attempt, which may have admitted it                |
+| Journal sealed, setup failed, harness stopped                    | `FAILED_PRECONDITION` | terminal: `FAILED` on the command's first delivery attempt; `UNKNOWN` after an earlier attempt, which may have admitted it                |
 | Redelivered `command_id` already admitted                        | success               | `RUNNER_ADMITTED`, or later, from the runner's answer                                                                                     |
 | Runner `OpenSession` returns `ALREADY_EXISTS`                    | `ALREADY_EXISTS`      | terminal: `FAILED`; the runner returns the existing attachment for exact retries, so this status means a requested spec or setup conflict |
 
@@ -431,10 +421,9 @@ stateDiagram-v2
 | ----------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | Creating                      | `CREATING` until the Pod or VM exists                                                | `Running` False, `Starting`                                                                    |
 | Starting                      | `RUNNING` once the Pod or VM exists (`status.incarnation` is set even while Pending) | `Running` False, `Starting`                                                                    |
-| Booting                       | `RUNNING`                                                                            | `Ready` False while the runner connects and the bootstrap runs                                 |
+| Booting                       | `RUNNING`                                                                            | `Ready` False while the runner connects                                                        |
 | Ready                         | `RUNNING`                                                                            | `Ready` True                                                                                   |
 | Degraded                      | `RUNNING`                                                                            | `Ready` False, `Degraded` (runner crash loop; nothing replaced)                                |
-| BootstrapFailed               | `RUNNING`                                                                            | `Ready` False, `BootstrapFailed` (terminal)                                                    |
 | SuspendPending                | `SUSPENDING`                                                                         | `Ready` False, `SuspendPending`                                                                |
 | Quiescing                     | `QUIESCING`                                                                          | `Quiesced` False, `Draining` then `Flushing`                                                   |
 | Quiesced, workload going away | `SUSPENDING`                                                                         | `Quiesced` True                                                                                |
@@ -453,34 +442,6 @@ delete from a state with a runner that connected in this incarnation quiesces fi
 record by hand is the only break-glass out of a stuck `QUIESCING` or `TEARING_DOWN`. The phase derives from the
 controller's published effective mode (below), not from `spec.running` alone, or an idle drain would read `RUNNING`
 and an idle-suspended Sandbox `CREATING`. The wake helper's refusal to resume applies to `QUIESCING`, not to any one edge.
-
-**Sandbox bootstrap.** The bootstrap is the launch file's script, run once per Sandbox, not per incarnation
-The runner starts it when it starts, before any Session opens (`Runner.startup`; a
-Sandbox with no bootstrap succeeds trivially). Its outcome and log live on the Runtime volume, so a later
-incarnation's runner reports the recorded outcome and does not rerun it.
-
-```mermaid
-stateDiagram-v2
-    [*] --> NotRun
-    NotRun --> Running: runner starts
-    NotRun --> Succeeded: Sandbox has no bootstrap
-    Running --> Succeeded: script exits 0
-    Running --> Failed: script exits non-zero
-    Running --> Interrupted: runner process dies mid-script
-    Succeeded --> [*]
-    Failed --> BootstrapFailed
-    Interrupted --> BootstrapFailed
-    BootstrapFailed --> [*]
-```
-
-- `Bootstrapped` is True from `Succeeded`, False with reason `BootstrapFailed` from `Failed` or `Interrupted`, and
-  False with the progress reason while `NotRun` or `Running`. `Ready` includes `Bootstrapped`.
-- `BootstrapFailed` is terminal: never retried, and the Sandbox is replaced rather than repaired. The runner
-  refuses every `OpenSession` that would create a Session with `FAILED_PRECONDITION`.
-- While `Running`, an `OpenSession` waits for the script today. The Dispatcher waits for `Ready`, so it does not
-  reach the runner before then.
-- Suspend is refused until the bootstrap is `Succeeded` or `BootstrapFailed`, so a suspend never interrupts it,
-  and it also waits for every Session's setup to finish. Delete is always allowed and interrupts both.
 
 **How idle suspension expresses itself.** Desired state stays in `spec.running`, and layers acting on CRs do not
 edit them, so the controller's idle timer does not write the spec. It writes a status fact,
@@ -574,7 +535,7 @@ sequenceDiagram
 | Quiescing is one operation on the whole runner and interrupts inside it; the renames of D3                       | Decided                            | 2026-10-13 | D3            |
 | Resume is refused while a Sandbox is quiescing                                                                   | Decided                            | 2026-10-13 | D3            |
 | Automatic suspend is a conditional `Quiesce` carrying `if_idle_since`; no ingress-health gate                    | Decided                            | 2026-10-14 | D3            |
-| Suspend waits for the bootstrap and every Session's setup; delete does not                                       | Decided                            | 2026-10-13 | D3            |
+| Suspend waits for every Session's setup; delete does not                                                         | Decided                            | 2026-10-13 | D3            |
 | A waiting suspend holds `Ready` False with `SuspendPending`                                                      | Decided                            | 2026-10-14 | D3            |
 | Refusal codes: `ABORTED` for lameduck and a failed conditional `Quiesce`, `FAILED_PRECONDITION` terminal         | Decided                            | 2026-10-14 | D3            |
 | `InterruptTurn` uses the queue and retains its exact-turn guard                                                  | Decided                            | 2026-11-03 | D3            |

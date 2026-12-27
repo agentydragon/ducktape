@@ -266,7 +266,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 	template, err := rows.CreateTemplate(ctx, "environment-runtime", &templatespec.SandboxTemplateSpec{
 		Pod:           &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer, Image: "example.invalid/runner:v1"}}}},
 		StateVolume:   templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: claim},
-		RuntimeVolume: templatespec.StateVolume{Name: "runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: claim},
+		RuntimeVolume: &templatespec.StateVolume{Name: "runtime", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, Claim: claim},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -321,7 +321,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	agent := policy.CreateIdentityAndWait(t, "integration-agent")
 	acting := &sandboxapi.IdentityRef{Name: agent.Name, UID: agent.UID}
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{
-		Template: template.Name, Running: true, Identity: acting, Bootstrap: "echo desired",
+		Template: template.Name, Running: true, Identity: acting,
 	}}
 	if err := rows.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)

@@ -34,7 +34,7 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
 	const session = "test-admission-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-admission-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), session, "test-admission-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI, peertls.GitHubObserverURI)}
@@ -114,7 +114,7 @@ func TestAppControlsAdmissionAndNotificationsCannot(t *testing.T) {
 	if _, err := app.CloseSession(ctx, &dispatcherpb.CloseSessionRequest{SessionId: session}); err != nil {
 		t.Fatal(err)
 	}
-	if err := queueStore.EndSandbox(ctx, sandboxUID); err != nil {
+	if err := queueStore.EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.ReopenSession(ctx, &dispatcherpb.ReopenSessionRequest{SessionId: session}); status.Code(err) != codes.FailedPrecondition {
@@ -128,14 +128,14 @@ type recordingDelivery struct {
 	err      error
 }
 
-func (d *recordingDelivery) Deliver(_ context.Context, _ SandboxSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (d *recordingDelivery) Deliver(_ context.Context, _ EnvironmentSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.commands = append(d.commands, command)
 	return nil, d.err
 }
 
-func (d *recordingDelivery) CreateSession(context.Context, SandboxSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
+func (d *recordingDelivery) CreateSession(context.Context, EnvironmentSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
 	return nil
 }
 
@@ -149,8 +149,8 @@ func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *tes
 			defer cancel()
 			queueStore, databaseURL := testStoreWithURL(t, 3)
 			const sessionID, commandID = "close-delivering-session", "close-delivering-command"
-			sandbox := SandboxSnapshot{Name: "sandbox-m", UID: sandboxUID}
-			head, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandbox.Name, sandbox.UID, input(commandID, "hello"))
+			environment := EnvironmentSnapshot{Name: "sandbox-m", UID: environmentUID}
+			head, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, environment.UID, input(commandID, "hello"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -179,7 +179,7 @@ func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *tes
 			closePID := postgres.BackendPID(t, ctx, closeDB)
 			closer := store.NewIsolatedStoreForTest(closeDB, 3)
 			host := &recordingDelivery{}
-			worker := &DeliveryWorker{Store: store.NewIsolatedStoreForTest(deliveryDB, 3), Catalog: testCatalog{sandbox: sandbox}, Delivery: host}
+			worker := &DeliveryWorker{Store: store.NewIsolatedStoreForTest(deliveryDB, 3), Catalog: testCatalog{environment: environment}, Delivery: host}
 			worker.init()
 			defer worker.queue.ShutDown()
 
@@ -193,7 +193,7 @@ func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *tes
 				t.Fatal(err)
 			}
 			delivered := make(chan bool, 1)
-			go func() { delivered <- worker.deliverCommand(ctx, head, sandbox, owner, session) }()
+			go func() { delivered <- worker.deliverCommand(ctx, head, environment, owner, session) }()
 			postgres.WaitForBlocker(t, ctx, queueStore.DB, deliveryPID, gatePID)
 			// The worker is claiming the dispatch under the Session lock. Queue close
 			// behind that claim so it acquires the lock before the worker can mark.
@@ -225,7 +225,7 @@ func TestCloseBetweenCommandClaimAndForwardingReturnsTheCommandToTheQueue(t *tes
 			if err != nil || head == nil || head.CommandID != commandID || head.DeliveryBlocker != nil {
 				t.Fatalf("head after reopen: %+v, %v", head, err)
 			}
-			if continued := worker.deliverCommand(ctx, head, sandbox, owner, session); !continued || len(host.commands) != 1 {
+			if continued := worker.deliverCommand(ctx, head, environment, owner, session); !continued || len(host.commands) != 1 {
 				t.Fatalf("reopened command continued=%t, host calls=%d", continued, len(host.commands))
 			}
 		})
@@ -239,7 +239,7 @@ type gatedIdentityCatalog struct {
 	continueLookup chan struct{}
 }
 
-func (c *gatedIdentityCatalog) GetExecutionIdentity(ctx context.Context, sandbox SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (c *gatedIdentityCatalog) GetExecutionIdentity(ctx context.Context, environment EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	c.lookups++
 	if c.lookups == 2 {
 		close(c.entered)
@@ -249,7 +249,7 @@ func (c *gatedIdentityCatalog) GetExecutionIdentity(ctx context.Context, sandbox
 			return nil, false, ctx.Err()
 		}
 	}
-	return c.testCatalog.GetExecutionIdentity(ctx, sandbox)
+	return c.testCatalog.GetExecutionIdentity(ctx, environment)
 }
 
 func TestCloseDuringFinalIdentityLookupHoldsMaterializationUntilReopen(t *testing.T) {
@@ -257,12 +257,12 @@ func TestCloseDuringFinalIdentityLookupHoldsMaterializationUntilReopen(t *testin
 	defer cancel()
 	const sessionID = "closing-materialization-session"
 	queueStore := testStore(t, 3)
-	sandbox := SandboxSnapshot{Name: "sandbox-materialization", UID: sandboxUID}
-	if _, err := createSession(queueStore, ctx, sessionID, sandbox.Name, sandbox.UID, &sessionpb.SessionSpec{}, nil); err != nil {
+	environment := EnvironmentSnapshot{Name: "sandbox-materialization", UID: environmentUID}
+	if _, err := createSession(queueStore, ctx, sessionID, environment.Name, environment.UID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	catalog := &gatedIdentityCatalog{
-		testCatalog: testCatalog{sandbox: sandbox}, entered: make(chan struct{}), continueLookup: make(chan struct{}),
+		testCatalog: testCatalog{environment: environment}, entered: make(chan struct{}), continueLookup: make(chan struct{}),
 	}
 	host := &placingRuntime{placed: make(chan store.SessionExecution, 2)}
 	worker := &DeliveryWorker{Store: queueStore, Catalog: catalog, Delivery: host}
@@ -301,7 +301,7 @@ func TestCloseDuringFinalIdentityLookupHoldsMaterializationUntilReopen(t *testin
 	}
 }
 
-func TestClosedSessionTurnIsInterruptedOnceSandboxIsReady(t *testing.T) {
+func TestClosedSessionTurnIsInterruptedOnceEnvironmentIsReady(t *testing.T) {
 	const sessionID = "closed-turn-session"
 	activity, err := store.Wire(&dispatcherpb.SessionActivity{
 		RecordedAt: timestamppb.Now(),
@@ -315,22 +315,22 @@ func TestClosedSessionTurnIsInterruptedOnceSandboxIsReady(t *testing.T) {
 	}
 	session := &store.Session{SessionID: sessionID, Placement: placement.EnvironmentHosted, Activity: activity, ActivityLive: true}
 	for _, test := range []struct {
-		name    string
-		session *store.Session
-		sandbox SandboxSnapshot
-		deliver error
-		want    []string
+		name        string
+		session     *store.Session
+		environment EnvironmentSnapshot
+		deliver     error
+		want        []string
 	}{
-		{"running turn", session, SandboxSnapshot{}, nil, []string{"turn-7"}},
-		{"Sandbox not ready, no wake", session, SandboxSnapshot{Blocker: "suspended"}, nil, nil},
-		{"no activity", &store.Session{SessionID: sessionID, Placement: placement.EnvironmentHosted}, SandboxSnapshot{}, nil, nil},
-		{"delivery fails and retries", session, SandboxSnapshot{}, errors.New("runner down"), []string{"turn-7"}},
+		{"running turn", session, EnvironmentSnapshot{}, nil, []string{"turn-7"}},
+		{"Sandbox not ready, no wake", session, EnvironmentSnapshot{Blocker: "suspended"}, nil, nil},
+		{"no activity", &store.Session{SessionID: sessionID, Placement: placement.EnvironmentHosted}, EnvironmentSnapshot{}, nil, nil},
+		{"delivery fails and retries", session, EnvironmentSnapshot{}, errors.New("runner down"), []string{"turn-7"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			delivery := &recordingDelivery{err: test.deliver}
 			worker := &DeliveryWorker{Delivery: delivery, Logger: slog.Default()}
 			worker.init()
-			if err := worker.abortClosedTurn(t.Context(), test.session, test.sandbox); err != nil {
+			if err := worker.abortClosedTurn(t.Context(), test.session, test.environment); err != nil {
 				t.Fatal(err)
 			}
 			var got []string

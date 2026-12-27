@@ -65,7 +65,7 @@ func testWriterLoss(t *testing.T, duringInspect bool, want error) {
 	}
 	recordstoretesting.Record(t, db, sb)
 	credentials := policy.WorkloadLifecycle(t)
-	owner := requester.ForSandbox(key.Namespace, key.Name, sb.UID)
+	owner := requester.ForEnvironment(key.Namespace, key.Name, sb.UID)
 	if _, err := credentials.Ensure(ctx, requester.Request{
 		Owner: owner, Subject: registration.Identity{Name: identity.Name, UID: types.UID(identity.UID)},
 	}); err != nil {

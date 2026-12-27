@@ -40,15 +40,15 @@ func (s openingFixture) GetSession(context.Context, string) (*store.Session, err
 
 // A host must see only Dispatcher routing; the SVID is the only caller credential. A nil Sandbox means
 // the central sampler, which must not receive any proxy headers.
-func checkHostMetadata(t *testing.T, ctx context.Context, sandbox *SandboxSnapshot) {
+func checkHostMetadata(t *testing.T, ctx context.Context, environment *EnvironmentSnapshot) {
 	t.Helper()
 	md, _ := metadata.FromIncomingContext(ctx)
 	if len(md.Get("authorization")) != 0 {
 		t.Error("unexpected HarnessHost authorization metadata")
 	}
-	var route SandboxSnapshot
-	if sandbox != nil {
-		route = *sandbox
+	var route EnvironmentSnapshot
+	if environment != nil {
+		route = *environment
 	}
 	for key, value := range map[string]string{
 		environmentruntimeclient.EnvironmentUIDMetadataKey: route.UID,
@@ -97,13 +97,13 @@ func centralSampler(target string, tls *peertls.ClientTLS) *dispatcherconfig.Cen
 
 type deliveryHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer
-	t        *testing.T
-	sandbox  *SandboxSnapshot
-	requests chan proto.Message
+	t           *testing.T
+	environment *EnvironmentSnapshot
+	requests    chan proto.Message
 }
 
 func (h *deliveryHost) record(ctx context.Context, request proto.Message) {
-	checkHostMetadata(h.t, ctx, h.sandbox)
+	checkHostMetadata(h.t, ctx, h.environment)
 	if _, ok := ctx.Deadline(); !ok {
 		h.t.Errorf("missing RPC deadline on %T", request)
 	}
@@ -158,35 +158,35 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 }
 
 func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
-	sandbox := SandboxSnapshot{PlacementGeneration: 7, Name: "test-executor", Namespace: "test", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
-	proxy := &deliveryHost{t: t, sandbox: &sandbox, requests: make(chan proto.Message, 1)}
+	environment := EnvironmentSnapshot{PlacementGeneration: 7, Name: "test-executor", Namespace: "test", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
+	proxy := &deliveryHost{t: t, environment: &environment, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
-	env := &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: sandbox.UID}
+	env := &sessionpb.ExactEnvironment{Name: environment.Name, Uid: environment.UID}
 	harness := sessionpb.Harness_HARNESS_CODEX
 	if kind == placement.CentralSampler {
 		// Logical admission does not need an execution Pod.
-		sandbox.Incarnation, sandbox.Blocker = "", "sandbox_suspended"
+		environment.Incarnation, environment.Blocker = "", "sandbox_suspended"
 		harness = sessionpb.Harness_HARNESS_CENTRAL_SAMPLER
 		selected = sampler
 	}
 	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, env)}
-	host := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: time.Second}
+	host := &HarnessHostClient{Namespace: environment.Namespace, Timeout: time.Second}
 	host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.RuntimeProxyURI, proxy)
 	target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
 	central := centralSampler(target, tls)
 	var guard *harnesshostpb.DeliveryGuard
 	if kind == placement.EnvironmentHosted {
-		guard = &harnesshostpb.DeliveryGuard{PlacementGeneration: 7, EnvironmentUid: sandbox.UID}
+		guard = &harnesshostpb.DeliveryGuard{PlacementGeneration: 7, EnvironmentUid: environment.UID}
 	}
 	router := &SessionDeliveryRouter{
 		Host: host, Target: central,
-		Store: openingFixture{&store.Session{SandboxName: sandbox.Name, SandboxUID: sandbox.UID, PlacementGeneration: 7, Placement: kind}},
+		Store: openingFixture{&store.Session{EnvironmentName: environment.Name, EnvironmentUID: environment.UID, PlacementGeneration: 7, Placement: kind}},
 	}
 	execution := store.SessionExecution{Identity: &identitypb.Identity{Name: "test-identity", Uid: "00000000-0000-4000-8000-00000000a008"}}
 	setup := "printf test-setup"
 	ctx := callerContext(t)
-	if err := router.CreateSession(ctx, sandbox, "test-session", spec, &setup, execution); err != nil {
+	if err := router.CreateSession(ctx, environment, "test-session", spec, &setup, execution); err != nil {
 		t.Fatal(err)
 	}
 	selected.expect(&harnesshostpb.CreateSessionRequest{Guard: guard, SessionId: "test-session", Spec: spec, SetupScript: &setup, ExecutionIdentity: execution.Identity})
@@ -219,17 +219,17 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	}
 
 	for _, test := range commands {
-		admission, err := router.Deliver(ctx, sandbox, "test-session", test.command)
+		admission, err := router.Deliver(ctx, environment, "test-session", test.command)
 		if err != nil || admission.GetCursor() != test.cursor {
 			t.Fatalf("%s admission = %v, %v, want cursor %d", test.command.CommandId, admission, err, test.cursor)
 		}
 		selected.expect(test.want)
 	}
-	if _, err := router.Deliver(ctx, sandbox, "test-session", &commandpb.Command{}); status.Code(err) != codes.InvalidArgument {
+	if _, err := router.Deliver(ctx, environment, "test-session", &commandpb.Command{}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("unsupported command = %v", err)
 	}
 	valid := commands[0].command
-	changed := sandbox
+	changed := environment
 	changed.PlacementGeneration++
 	if _, err := router.Deliver(ctx, changed, "test-session", valid); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("obsolete generation delivery = %v", err)
@@ -237,7 +237,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	if err := router.CreateSession(ctx, changed, "test-session", spec, nil, execution); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("obsolete generation creation = %v", err)
 	}
-	changed = sandbox
+	changed = environment
 	changed.UID = "test-replacement"
 	if _, err := router.Deliver(ctx, changed, "test-session", valid); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("replacement Sandbox = %v", err)
@@ -246,7 +246,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 		t.Fatalf("replacement creation = %v", err)
 	}
 	router.Store = openingFixture{}
-	if _, err := router.Deliver(ctx, sandbox, "missing", valid); !errors.Is(err, store.ErrNotFound) {
+	if _, err := router.Deliver(ctx, environment, "missing", valid); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("missing Session = %v", err)
 	}
 	if len(proxy.requests) != 0 || len(sampler.requests) != 0 {
@@ -255,26 +255,26 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 }
 
 func TestCentralDeliveryRequiresConfiguredTarget(t *testing.T) {
-	sandbox := SandboxSnapshot{Name: "test-sandbox", UID: "test-uid", Incarnation: "test-pod"}
-	router := &SessionDeliveryRouter{Host: &HarnessHostClient{Timeout: time.Second}, Store: openingFixture{&store.Session{SandboxName: sandbox.Name, SandboxUID: sandbox.UID, Placement: placement.CentralSampler}}}
+	environment := EnvironmentSnapshot{Name: "test-sandbox", UID: "test-uid", Incarnation: "test-pod"}
+	router := &SessionDeliveryRouter{Host: &HarnessHostClient{Timeout: time.Second}, Store: openingFixture{&store.Session{EnvironmentName: environment.Name, EnvironmentUID: environment.UID, Placement: placement.CentralSampler}}}
 	execution := store.SessionExecution{Identity: &identitypb.Identity{Name: "test-identity", Uid: "test-identity-uid"}}
-	if err := router.CreateSession(t.Context(), sandbox, "test-session", nil, nil, execution); status.Code(err) != codes.FailedPrecondition {
+	if err := router.CreateSession(t.Context(), environment, "test-session", nil, nil, execution); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("disabled creation = %v", err)
 	}
 	input := &commandpb.Command{Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test"}}}
-	if _, err := router.Deliver(t.Context(), sandbox, "test-session", input); status.Code(err) != codes.FailedPrecondition {
+	if _, err := router.Deliver(t.Context(), environment, "test-session", input); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("disabled delivery = %v", err)
 	}
 }
 
 func TestHarnessHostPinsRuntimeGateway(t *testing.T) {
 	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.SandboxControllerURI}, TargetTemplate: "runtime-gateway:8082"}
-	if _, err := host.proxyTarget(SandboxSnapshot{UID: "existing"}); err == nil {
+	if _, err := host.proxyTarget(EnvironmentSnapshot{UID: "existing"}); err == nil {
 		t.Fatal("accepted EnvironmentService peer for HarnessHost")
 	}
 	host.GatewayTLS.ServerURI = peertls.RuntimeProxyURI
 	for _, uid := range []string{"existing", "new", "existing"} {
-		target, err := host.proxyTarget(SandboxSnapshot{UID: uid})
+		target, err := host.proxyTarget(EnvironmentSnapshot{UID: uid})
 		if err != nil {
 			t.Fatal(err)
 		}

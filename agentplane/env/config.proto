@@ -51,16 +51,15 @@ message Configuration {
     (buf.validate.field).required = true,
     (buf.validate.field).string.prefix = "/"
   ];
-  // The Runtime volume's mount: the Runtime's own retained records, which never move to another Environment.
+  // The Runtime volume's mount: owned by this Environment and used for Firecracker checkpoints.
   string runtime_dir = 19 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.prefix = "/"
   ];
   string workspace_root = 5 [(buf.validate.field).string.prefix = "/"];
-  string initialization_cwd = 6 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.prefix = "/"
-  ];
+  // CLEANUP(added 2026-12-26): Stop rendering this field once no Pod or VM
+  // can restart a Runtime that requires it. New Runtimes ignore it.
+  string initialization_cwd = 6 [(buf.validate.field).string.prefix = "/"];
   EnvironmentRuntimeControl control = 7 [(buf.validate.field).required = true];
   Endpoint ingress = 8 [(buf.validate.field).required = true];
   // Local sidecar gRPC target (host:port) for Claude model configuration.
@@ -472,8 +471,8 @@ message Launch {
   Sandbox sandbox = 1 [(buf.validate.field).required = true];
   // Scope the Session records on the state volume to this Sandbox's UID.
   bool scope_runtime_state = 2;
-  // Runs once before the Sandbox's first Session.
-  string bootstrap = 3 [(buf.validate.field).string.min_len = 1];
+  reserved 3;
+  reserved bootstrap;
   // Pin the independent HarnessStore volume across Runtime restarts.
   string harness_store_uid = 4;
 }

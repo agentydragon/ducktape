@@ -1,4 +1,4 @@
-package sandboxinventory
+package environmentinventory
 
 import (
 	"context"
@@ -14,11 +14,11 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-const sandboxTestUID = "00000000-0000-4000-8000-000000000001"
+const environmentTestUID = "00000000-0000-4000-8000-000000000001"
 
 func idleSuspended() *environmentpb.EnvironmentDescriptor {
 	return &environmentpb.EnvironmentDescriptor{
-		Name: "test-box", Uid: sandboxTestUID,
+		Name: "test-box", Uid: environmentTestUID,
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: true, WakeOnSend: true},
 		ObservedState: &environmentpb.EnvironmentObservedState{
 			Readiness:     &environmentpb.Readiness{State: environmentpb.ReadinessState_READINESS_STATE_NOT_READY, Reason: "Stopped", Detail: "idle"},
@@ -30,25 +30,25 @@ func idleSuspended() *environmentpb.EnvironmentDescriptor {
 	}
 }
 
-func TestSandboxSnapshotPreservesWakeAndStopFacts(t *testing.T) {
+func TestEnvironmentSnapshotPreservesWakeAndStopFacts(t *testing.T) {
 	environment := idleSuspended()
 	inventory := &Inventory{namespace: "test-namespace"}
-	view := inventory.sandboxSnapshot(environment)
-	if view.Blocker != "sandbox_suspended" || view.UID != sandboxTestUID || view.Namespace != "test-namespace" ||
+	view := inventory.environmentSnapshot(environment)
+	if view.Blocker != "sandbox_suspended" || view.UID != environmentTestUID || view.Namespace != "test-namespace" ||
 		!view.WakeOnSend || view.WakeGeneration != 4 || view.ManualStop || view.Deleting {
 		t.Fatalf("wrong live Sandbox view: %+v", view)
 	}
 	environment.ObservedState.SuspendedBy = new(string(observedstate.SuspendedByRequested))
-	if view := inventory.sandboxSnapshot(environment); !view.ManualStop {
+	if view := inventory.environmentSnapshot(environment); !view.ManualStop {
 		t.Fatalf("requested stop was not preserved: %+v", view)
 	}
 	// A Sandbox still stopping is not ready, but cannot be woken yet.
 	environment.ObservedState.StopStage = string(observedstate.StopStageQuiescing)
-	if view := inventory.sandboxSnapshot(environment); view.Blocker != "sandbox_not_ready" {
+	if view := inventory.environmentSnapshot(environment); view.Blocker != "sandbox_not_ready" {
 		t.Fatalf("quiescing Sandbox blocker = %q", view.Blocker)
 	}
 	environment.ObservedState.Readiness.State = environmentpb.ReadinessState_READINESS_STATE_READY
-	if view := inventory.sandboxSnapshot(environment); view.Blocker != "" {
+	if view := inventory.environmentSnapshot(environment); view.Blocker != "" {
 		t.Fatalf("ready Sandbox blocker = %q", view.Blocker)
 	}
 }
@@ -82,7 +82,7 @@ func TestFollowOpensFromUpsertsAndKeepsChangesThroughACheckpoint(t *testing.T) {
 		namespace: "test-namespace", synced: make(chan struct{}),
 		// test-gone is from an earlier stream: the opening upserts replace it.
 		current:  map[string]*environmentpb.EnvironmentDescriptor{"uid-gone": {Name: "test-gone", Uid: "uid-gone"}},
-		handlers: map[int]func(dispatcher.SandboxKey){},
+		handlers: map[int]func(dispatcher.EnvironmentKey){},
 	}
 	if synced, err := inventory.follow(t.Context()); !synced || !errors.Is(err, io.EOF) {
 		t.Fatalf("follow = %v, %v; want a synced stream that ended", synced, err)

@@ -31,7 +31,7 @@ import (
 func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
-	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", "test-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", "test-mailbox-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour}, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}, DispatcherServices: sets.New(peertls.AppURI)}
@@ -128,7 +128,7 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-notice-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-notice-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), session, "test-notice-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	worker := &MailboxNoticeWorker{
@@ -173,7 +173,7 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-status-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-status-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), session, "test-status-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	service := &Service{
@@ -230,11 +230,11 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
 	sender := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	ownerEnvironment := EnvironmentSnapshot{Name: owner.Environment.Name, Namespace: owner.Environment.Namespace, UID: string(owner.Environment.UID)}
 	// The recipient's Environment carries the inbox tag the grant names, as staging's inbox groups do.
 	const inboxTag = "test-mailbox-group"
-	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity, environment: &environmentpb.EnvironmentDescriptor{
-		Name: ownerSandbox.Name, Uid: ownerSandbox.UID, IdentityName: new(ownerIdentity.GetName()), IdentityUid: new(ownerIdentity.GetUid()),
+	inventory := &authorityInventory{snapshot: ownerEnvironment, identity: ownerIdentity, environment: &environmentpb.EnvironmentDescriptor{
+		Name: ownerEnvironment.Name, Uid: ownerEnvironment.UID, IdentityName: new(ownerIdentity.GetName()), IdentityUid: new(ownerIdentity.GetUid()),
 		Configuration: &environmentpb.EnvironmentConfiguration{Running: true, InboxTags: []string{inboxTag}},
 	}}
 	sendRules := inboxaccess.NewRules()
@@ -246,7 +246,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 			service.MailboxLimits = store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
 		})
 	const session = "test-mailbox-send-session"
-	if _, err := createSessionForCaller(queueStore, t.Context(), session, ownerSandbox.Name, ownerSandbox.UID, &sessionpb.SessionSpec{}, nil,
+	if _, err := createSessionForCaller(queueStore, t.Context(), session, ownerEnvironment.Name, ownerEnvironment.UID, &sessionpb.SessionSpec{}, nil,
 		ownerIdentity, store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}); err != nil {
 		t.Fatal(err)
 	}
@@ -259,21 +259,21 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	// The Session's own Identity needs no grant, and its sender comes from its credential.
 	own, err := send(owner.URI, "own")
 	if err != nil || own.GetEntry().GetMessage().GetSender().GetUid() != ownerIdentity.GetUid() ||
-		own.GetEntry().GetMessage().GetSenderEnvironmentName() != owner.Sandbox.Name || own.GetEntry().GetMessage().GetSenderEnvironmentUid() != string(owner.Sandbox.UID) {
+		own.GetEntry().GetMessage().GetSenderEnvironmentName() != owner.Environment.Name || own.GetEntry().GetMessage().GetSenderEnvironmentUid() != string(owner.Environment.UID) {
 		t.Fatalf("own Identity's message: %v %v", own, err)
 	}
 	if _, err := send(sender.URI, "ungranted"); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("another Identity without a grant: %v", err)
 	}
 	if _, err := dial(owner.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
-		SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "spoof-uid", Body: "hello", SenderEnvironmentUid: string(sender.Sandbox.UID)},
+		SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "spoof-uid", Body: "hello", SenderEnvironmentUid: string(sender.Environment.UID)},
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("a spoofed sender Environment UID: %v", err)
 	}
 	// A named sender is refused: the credential is the only sender.
 	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
 		SessionId: session, Message: &dispatcherpb.MailboxMessage{
-			IdempotencyKey: "spoof", Body: "hello", Sender: ownerIdentity, SenderEnvironmentName: owner.Sandbox.Name,
+			IdempotencyKey: "spoof", Body: "hello", Sender: ownerIdentity, SenderEnvironmentName: owner.Environment.Name,
 		},
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("a spoofed sender: %v", err)
@@ -341,7 +341,7 @@ func TestMailboxWatchesAsApp(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-app-mailbox-session"
-	if _, err := createSession(queueStore, admitted(t), session, "test-app-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, admitted(t), session, "test-app-mailbox-environment", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := queueStore.AppendMailboxEvent(t.Context(), session, store.MailboxEvent{

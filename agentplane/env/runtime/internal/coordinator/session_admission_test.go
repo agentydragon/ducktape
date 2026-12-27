@@ -94,7 +94,7 @@ func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
 
 func TestSharedStoreQuiescesWithOneUnexportedJournal(t *testing.T) {
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	const host = "12c15980-b11d-4628-86a2-899d5660b621"
 	config.Launch.Sandbox.Uid = proto.String(host)
 	config.Launch.ScopeRuntimeState = proto.Bool(true)
@@ -140,7 +140,7 @@ func TestSharedStoreQuiescesWithOneUnexportedJournal(t *testing.T) {
 func TestOpenSessionReservesLazilyAndIsIdempotent(t *testing.T) {
 	var lookups atomic.Int32
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.ModelConfigClient = fixtureModelConfig{beforeLookup: func(context.Context) error {
 		lookups.Add(1)
 		return nil
@@ -179,7 +179,7 @@ func TestOpenSessionReservesLazilyAndIsIdempotent(t *testing.T) {
 
 func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 	workspace := t.TempDir()
-	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	ctx := sessionCallContext(r, t.Context())
 	request := openLifecycleSession("identity", filepath.Join(workspace, "project"))
 	request.ExecutionIdentity = &identitypb.Identity{Name: "sandbox-identity", Uid: "identity-uid"}
@@ -213,7 +213,7 @@ func TestOpenSessionRetainsItsExecutionIdentity(t *testing.T) {
 
 func TestLegacySessionCannotBeAssignedAnIdentityOnRetry(t *testing.T) {
 	workspace := t.TempDir()
-	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	record, err := retained.NewRecord(openLifecycleSession("legacy", filepath.Join(workspace, "project")).GetSpec(), "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +233,7 @@ func TestLegacySessionCannotBeAssignedAnIdentityOnRetry(t *testing.T) {
 
 func TestOpenSessionComparesConfirmedConfiguration(t *testing.T) {
 	workspace := t.TempDir()
-	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	request := openLifecycleSession("configuration", filepath.Join(workspace, "project"))
 	ctx := sessionCallContext(r, t.Context())
 	if _, err := (&harnessHost{runtime: r}).CreateSession(ctx, request); err != nil {
@@ -268,7 +268,7 @@ func TestOpenSessionRetryUsesPersistedSetupAfterAcknowledgementReadFailure(t *te
 		failure: failure,
 	}
 	resources.fail.Store(true)
-	r := newSessionTestRuntimeWithState(t, lifecycleConfig(t, workspace, nil, "/bin/false"), resources)
+	r := newSessionTestRuntimeWithState(t, lifecycleConfig(t, workspace, "/bin/false"), resources)
 
 	marker := filepath.Join(t.TempDir(), "setup-runs")
 	script := fmt.Sprintf("printf setup >> %s", shellQuote(marker))
@@ -343,7 +343,7 @@ func TestOpenSessionRetryUsesPersistedSetupAfterAcknowledgementReadFailure(t *te
 
 func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.StateDir = filepath.Join(t.TempDir(), "state")
 	const sessionID = "setup-restart"
 	marker := filepath.Join(t.TempDir(), "setup-ran")
@@ -439,7 +439,7 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 
 func TestInvalidInputAndStaleTurnNeverAdmitCommands(t *testing.T) {
 	workspace := t.TempDir()
-	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, "/bin/false"))
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("bad/session", workspace)); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("invalid session ID error = %v, want InvalidArgument", err)
 	}
@@ -463,7 +463,7 @@ func TestInvalidInputAndStaleTurnNeverAdmitCommands(t *testing.T) {
 
 func TestStartupFailureSettlesAdmissionAndReturnsToIdle(t *testing.T) {
 	workspace := t.TempDir()
-	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, nil, filepath.Join(t.TempDir(), "missing-harness")))
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, filepath.Join(t.TempDir(), "missing-harness")))
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
@@ -551,7 +551,7 @@ func TestOpenSessionFailsWhenOwnerPublicationFails(t *testing.T) {
 			workspace := t.TempDir()
 			failure := errors.New("injected Session publication failure")
 			resources := &failSessionOwnerPublication{State: state.WrapCore(inmem.NewState()), typ: resourceType, failure: failure}
-			config := lifecycleConfig(t, workspace, nil, "/bin/false")
+			config := lifecycleConfig(t, workspace, "/bin/false")
 			config.expectCloseError = true
 			r := newSessionTestRuntimeWithState(t, config, resources)
 			resources.armed.Store(true)
@@ -636,7 +636,7 @@ func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *ini
 	}
 	store.failInitial.Store(true)
 	store.failTeardown.Store(failTeardown)
-	config := lifecycleConfig(t, workspace, nil, binary)
+	config := lifecycleConfig(t, workspace, binary)
 	config.expectCloseError = true
 	r := newLifecycleRuntimeWithState(t, config, store)
 	startDirectExecutionTestClient(t, r, "test-incarnation")
@@ -709,7 +709,7 @@ func testRevokedDuringLookup(t *testing.T, revoke func(*Runtime)) {
 	t.Helper()
 	modelConfig, started, releaseLookup := blockModelConfig()
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, "/bin/false")
 	config.ModelConfigClient = modelConfig
 	r := newSessionTestRuntime(t, config)
 	if !sessionAdmissionOpen(r) {
@@ -789,7 +789,7 @@ func TestOpenSessionRevokedAdmissionDoesNotWriteAfterModelLookup(t *testing.T) {
 
 func TestScriptOutputFailureStopsProcessAndReturnsCause(t *testing.T) {
 	r := newBareRuntime(t)
-	failure := fmt.Errorf("bootstrap output storage failed")
+	failure := errors.New("Session setup output storage failed")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_, err := r.sessionScripts.Run(ctx, "test-script-output-failure", "printf output; exec sleep 1000", t.TempDir(), func(bool, []byte) error { return failure })
@@ -804,7 +804,7 @@ func TestScriptOutputFailureStopsProcessAndReturnsCause(t *testing.T) {
 func TestScriptRunPreservesEnvironmentStreamsAndExitStatus(t *testing.T) {
 	t.Setenv("SCRIPT_RUNNER_INHERITED", "before")
 	t.Setenv("SCRIPT_RUNNER_CONFIG", "ambient")
-	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), "/bin/false")
 	config.HarnessEnvironment = map[string]string{"SCRIPT_RUNNER_CONFIG": "configured"}
 	r := newSessionTestRuntime(t, config)
 	t.Setenv("SCRIPT_RUNNER_INHERITED", "after")

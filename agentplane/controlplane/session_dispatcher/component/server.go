@@ -18,7 +18,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher/wake"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/sandboxinventory"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/environmentinventory"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
@@ -127,7 +127,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	if err != nil {
 		return err
 	}
-	catalog, err := sandboxinventory.NewSource(local, s.GetSandboxNamespace(), identities)
+	catalog, err := environmentinventory.NewSource(local, s.GetSandboxNamespace(), identities)
 	if err != nil {
 		return err
 	}
@@ -199,7 +199,7 @@ func (c Config) Serve(ctx context.Context, rpcListener net.Listener, db *sql.DB,
 	service := &dispatcher.Service{
 		Host: host, History: history,
 		Store: queueStore, DispatcherServices: sets.New(s.GetDispatcherServiceCallers()...),
-		Sandboxes:    catalog,
+		Environments: catalog,
 		SessionRules: sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.dispatcherWatchLease,
 		SubscriptionLimits: s.GetSubscriptionLimits(),

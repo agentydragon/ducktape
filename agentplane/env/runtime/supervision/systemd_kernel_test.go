@@ -58,7 +58,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 	if err := os.Remove(supervisionResultPath); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	config, sandboxUID := loadSystemdProofConfiguration(t)
+	config, environmentUID := loadSystemdProofConfiguration(t)
 	environment := config.GetEnvironment()
 	if environment.GetSupervision() != "systemd" {
 		t.Fatalf("systemd proof requires environment.supervision=systemd, got %q", environment.GetSupervision())
@@ -75,9 +75,9 @@ func TestSystemdKernelFixture(t *testing.T) {
 	}
 	stateDir := "/state/testing/supervision/proof"
 	runtimeOwner := RuntimeOwner(SystemdEnvironmentRuntimeScopeID)
-	supervisor := reconcileKernelSystemdScope(t, launcher, stateDir, sandboxUID, runtimeOwner)
+	supervisor := reconcileKernelSystemdScope(t, launcher, stateDir, environmentUID, runtimeOwner)
 	// These cases deliberately inject stale markers and uncertain launch replies.
-	if err := launcher.configureScope(stateDir, sandboxUID, runtimeOwner); err != nil {
+	if err := launcher.configureScope(stateDir, environmentUID, runtimeOwner); err != nil {
 		t.Fatal(err)
 	}
 	dir, err := os.MkdirTemp("/tmp", "systemd-proof-")
@@ -101,7 +101,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 		commandLauncher := *launcher
 		commandLauncher.Slice = CommandSlice
 		commandLauncher.ProcessLimits = ResourceLimits{}
-		commandSupervisor := reconcileKernelSystemdScope(t, &commandLauncher, stateDir, sandboxUID, RuntimeOwner("command-proof"))
+		commandSupervisor := reconcileKernelSystemdScope(t, &commandLauncher, stateDir, environmentUID, RuntimeOwner("command-proof"))
 		testCommandRelease(t, ctx, commandSupervisor, supervisor, dir, runtimeOwner.LifetimeDirectory)
 	})
 
@@ -228,7 +228,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 			},
 		}
 		stateDir := filepath.Join("/state/testing/supervision/invocation-fence", ownerSuffix)
-		supervisorA := reconcileKernelSystemdScope(t, syntheticLauncher, stateDir, sandboxUID, owner)
+		supervisorA := reconcileKernelSystemdScope(t, syntheticLauncher, stateDir, environmentUID, owner)
 		if _, err := os.Stat(markerA); err != nil {
 			t.Fatalf("COSI scope reconciliation did not create owner A marker %s: %v", markerA, err)
 		}
@@ -291,7 +291,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 			t.Fatalf("synthetic owner B RuntimeDirectory is absent: %v", err)
 		}
 		t.Setenv("INVOCATION_ID", ownerB.InvocationID)
-		reconcileKernelSystemdScope(t, syntheticLauncher, stateDir, sandboxUID, owner)
+		reconcileKernelSystemdScope(t, syntheticLauncher, stateDir, environmentUID, owner)
 		if _, err := os.Stat(markerB); err != nil {
 			t.Fatalf("successor COSI reconciliation did not create owner B marker %s: %v", markerB, err)
 		}
@@ -487,7 +487,7 @@ func TestSystemdKernelFixture(t *testing.T) {
 			}
 		}
 		recovered := *launcher
-		reconcileKernelSystemdScope(t, &recovered, stateDir, sandboxUID, runtimeOwner)
+		reconcileKernelSystemdScope(t, &recovered, stateDir, environmentUID, runtimeOwner)
 		assertSystemdProofEmpty(t, ctx, conn, ownedName)
 		props, err := conn.GetUnitPropertiesContext(ctx, unrelatedName)
 		if err != nil {
@@ -893,14 +893,14 @@ func systemdErrorKind(err error) string {
 	return fmt.Sprintf("error_type=%T", err)
 }
 
-func reconcileKernelSystemdScope(t *testing.T, launcher *SystemdLauncher, stateDir, sandboxUID string, owner SystemdOwner) *Supervisor {
+func reconcileKernelSystemdScope(t *testing.T, launcher *SystemdLauncher, stateDir, environmentUID string, owner SystemdOwner) *Supervisor {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	store := state.WrapCore(inmem.NewState())
 	var workers sync.WaitGroup
 	host := NewHost(ctx, store, "systemd-kernel-proof", RuntimeDomain, &workers, func(err error) { t.Error(err) })
-	supervisor, err := host.DeclareSystemdScope(ctx, launcher, stateDir, sandboxUID, owner)
+	supervisor, err := host.DeclareSystemdScope(ctx, launcher, stateDir, environmentUID, owner)
 	if err != nil {
 		t.Fatal(err)
 	}

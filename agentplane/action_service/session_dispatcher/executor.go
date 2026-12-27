@@ -64,7 +64,7 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if !strings.HasPrefix(args.Spec.Cwd, "/") {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "spec.cwd must be an absolute path")
 		}
-		identity, err := sandboxIdentity(ctx, peers, request, args.Target, args.ExecutionIdentity)
+		identity, err := environmentIdentity(ctx, peers, request, args.Target, args.ExecutionIdentity)
 		if err != nil {
 			return nil, err
 		}
@@ -209,9 +209,9 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 	}
 }
 
-// sandboxIdentity names the Identity the exact target Environment runs as. The Dispatcher rechecks
+// environmentIdentity names the Identity the exact target Environment runs as. The Dispatcher rechecks
 // the binding and incarnation when committing a new Session.
-func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request store.ExecutionRequest, target envcontract.TargetRef, named *contract.ExecutionIdentity) (*identitypb.Identity, error) {
+func environmentIdentity(ctx context.Context, p serviceexec.SelectedPeers, request store.ExecutionRequest, target envcontract.TargetRef, named *contract.ExecutionIdentity) (*identitypb.Identity, error) {
 	// Dispatcher validates the exact placement and execution Identity at commit.
 	// No additional Environment read grant is needed for an explicit pair.
 	if named != nil && !p.Service {

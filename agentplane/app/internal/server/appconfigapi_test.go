@@ -156,7 +156,7 @@ func (r *appConfigPolicySetNames) ListPolicySetNames(context.Context, *policypb.
 	return &policypb.ListPolicySetNamesResponse{Names: r.names}, nil
 }
 
-func TestSandboxFormReturnsUnavailableWhenPolicyServiceFails(t *testing.T) {
+func TestEnvironmentFormReturnsUnavailableWhenPolicyServiceFails(t *testing.T) {
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)

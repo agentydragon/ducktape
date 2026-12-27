@@ -41,7 +41,7 @@ import (
 	"k8s.io/client-go/util/workqueue"
 )
 
-const sandboxUID = "00000000-0000-4000-8000-000000000001"
+const environmentUID = "00000000-0000-4000-8000-000000000001"
 
 // caller supplies the legacy account provenance and namespace used by retained-row fixtures.
 var caller = auth.Account{Namespace: "test-callers", Name: "test-app"}
@@ -113,18 +113,18 @@ func captureAdmission(t *testing.T, rule auth.Rule, uri string) context.Context 
 	return captured
 }
 
-// oneSandbox is an inventory of the single Sandbox "sandbox-api", with the given delivery blocker.
-type oneSandbox struct{ blocker string }
+// oneEnvironment is an inventory of the single Sandbox "sandbox-api", with the given delivery blocker.
+type oneEnvironment struct{ blocker string }
 
-func (oneSandbox) GetExecutionIdentity(context.Context, SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (oneEnvironment) GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	return testExecutionIdentity(), true, nil
 }
 
-func (s oneSandbox) GetSandbox(_ context.Context, name string) (SandboxSnapshot, bool, error) {
+func (s oneEnvironment) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
 	if name != "sandbox-api" {
-		return SandboxSnapshot{}, false, nil
+		return EnvironmentSnapshot{}, false, nil
 	}
-	return SandboxSnapshot{Name: name, Namespace: caller.Namespace, UID: sandboxUID, Blocker: s.blocker}, true, nil
+	return EnvironmentSnapshot{Name: name, Namespace: caller.Namespace, UID: environmentUID, Blocker: s.blocker}, true, nil
 }
 
 type rejectingRuntime struct {
@@ -132,12 +132,12 @@ type rejectingRuntime struct {
 	err     error
 }
 
-func (r *rejectingRuntime) Deliver(_ context.Context, _ SandboxSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (r *rejectingRuntime) Deliver(_ context.Context, _ EnvironmentSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	r.command = command
 	return nil, r.err
 }
 
-func (r *rejectingRuntime) CreateSession(context.Context, SandboxSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
+func (r *rejectingRuntime) CreateSession(context.Context, EnvironmentSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
 	return r.err
 }
 
@@ -175,10 +175,10 @@ func input(id, value string) *commandpb.Command {
 }
 
 // enqueueWithSession seeds an already materialized Session for tests of command delivery.
-func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Context, sessionID, sandboxName, sandboxUID string, command *commandpb.Command) (*store.Dispatch, error) {
+func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Context, sessionID, environmentName, environmentUID string, command *commandpb.Command) (*store.Dispatch, error) {
 	t.Helper()
 	if _, err := queueStore.GetSession(ctx, sessionID); errors.Is(err, store.ErrNotFound) {
-		if _, err := createSession(queueStore, ctx, sessionID, sandboxName, sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		if _, err := createSession(queueStore, ctx, sessionID, environmentName, environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			return nil, err
 		}
 		if _, err := queueStore.DB.ExecContext(ctx, "UPDATE session SET state_value=$2 WHERE session_id=$1", sessionID, store.SessionAcceptedState); err != nil {
@@ -187,10 +187,10 @@ func enqueueWithSession(t *testing.T, queueStore *store.Store, ctx context.Conte
 	} else if err != nil {
 		return nil, err
 	}
-	return queueStore.Enqueue(ctx, sessionID, sandboxName, sandboxUID, command, testStoreCaller())
+	return queueStore.Enqueue(ctx, sessionID, environmentName, environmentUID, command, testStoreCaller())
 }
 
-func TestDeletedSandboxRetainsSessionsAndSettlesUnfinishedMaterialization(t *testing.T) {
+func TestDeletedEnvironmentRetainsSessionsAndSettlesUnfinishedMaterialization(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
 	uid := uuid.NewString()
@@ -213,15 +213,15 @@ func TestDeletedSandboxRetainsSessionsAndSettlesUnfinishedMaterialization(t *tes
 			t.Fatal(err)
 		}
 	}
-	if err := queueStore.EndSandbox(ctx, uid); err != nil {
+	if err := queueStore.EndEnvironment(ctx, uid); err != nil {
 		t.Fatal(err)
 	}
-	if uids, err := queueStore.ListSandboxUIDs(ctx); err != nil || len(uids) != 0 {
+	if uids, err := queueStore.ListEnvironmentUIDs(ctx); err != nil || len(uids) != 0 {
 		t.Fatalf("retained Sessions re-entered cleanup inventory: %+v %v", uids, err)
 	}
 	for i, state := range states {
 		row, err := queueStore.GetSession(ctx, ids[i])
-		if err != nil || row.EnvironmentDeletedAt == nil || row.SandboxUID != uid || row.State != state.after {
+		if err != nil || row.EnvironmentDeletedAt == nil || row.EnvironmentUID != uid || row.State != state.after {
 			t.Fatalf("retained Session %d: %+v %v", i, row, err)
 		}
 		if state.before == store.SessionWaitingState || state.before == store.SessionInProgressState {
@@ -237,7 +237,7 @@ func TestDeletedSandboxRetainsSessionsAndSettlesUnfinishedMaterialization(t *tes
 			projection.GetStatus().GetRequiredEnvironment() != dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED {
 			t.Fatalf("retained Session availability %d: %+v %v", i, projection, err)
 		}
-		if err := queueStore.EndSandbox(ctx, uid); err != nil {
+		if err := queueStore.EndEnvironment(ctx, uid); err != nil {
 			t.Fatal(err)
 		}
 		after, err := queueStore.GetSession(ctx, ids[i])
@@ -250,15 +250,15 @@ func TestDeletedSandboxRetainsSessionsAndSettlesUnfinishedMaterialization(t *tes
 func TestRPCAdmissionReturnsSameQueuedReceiptAndConflicts(t *testing.T) {
 	queueStore := testStore(t, 3)
 	service := &Service{
-		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{},
+		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{},
 	}
 	ctx := admitted(t)
-	if _, err := createSession(queueStore, ctx, "api-session", "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(queueStore, ctx, "api-session", "sandbox-api", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	request := &dispatcherpb.SubmitInputRequest{CommandId: "api-a", SessionId: "api-session", Text: "hello"}
 	first, err := service.SubmitInput(ctx, request)
-	if err != nil || first.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || first.GetDispatch().GetEnvironmentUid() != sandboxUID {
+	if err != nil || first.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || first.GetDispatch().GetEnvironmentUid() != environmentUID {
 		t.Fatalf("first receipt: %+v %v", first, err)
 	}
 	again, err := service.SubmitInput(ctx, request)
@@ -328,7 +328,7 @@ func TestWatchSendsMatchingDispatchesThenCaughtUp(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	for _, id := range []string{"watch-a", "watch-b", "watch-c"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, "watch-session", "sandbox-api", sandboxUID, input(id, "x")); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, "watch-session", "sandbox-api", environmentUID, input(id, "x")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -499,8 +499,8 @@ func TestWatchDispatchesEndsBlockedWriteOnLeaseOrCancellation(t *testing.T) {
 func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{}}
-	if _, err := createSession(queueStore, ctx, "api-session", "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
+	if _, err := createSession(queueStore, ctx, "api-session", "sandbox-api", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	request := &dispatcherpb.InterruptTurnRequest{CommandId: "interrupt-stale-turn", SessionId: "api-session", TurnId: "turn-stale"}
@@ -535,7 +535,7 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	worker := &DeliveryWorker{Store: queueStore, Delivery: runtime, Catalog: testCatalog{}}
 	worker.init()
 	defer worker.queue.ShutDown()
-	if !worker.deliverCommand(ctx, head, SandboxSnapshot{UID: sandboxUID}, deliveryOwner, session) {
+	if !worker.deliverCommand(ctx, head, EnvironmentSnapshot{UID: environmentUID}, deliveryOwner, session) {
 		t.Fatal("worker did not attempt interrupt")
 	}
 	row, err := queueStore.GetDispatch(ctx, request.CommandId)
@@ -544,58 +544,60 @@ func TestInterruptTurnQueuesAndReconcilesExactTurn(t *testing.T) {
 	}
 }
 
-type testCatalog struct{ sandbox SandboxSnapshot }
+type testCatalog struct{ environment EnvironmentSnapshot }
 
-func (testCatalog) GetExecutionIdentity(context.Context, SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (testCatalog) GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	return testExecutionIdentity(), true, nil
 }
 
-func (c testCatalog) GetSandbox(_ context.Context, name string) (SandboxSnapshot, bool, error) {
-	return c.sandbox, name == c.sandbox.Name, nil
+func (c testCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
+	return c.environment, name == c.environment.Name, nil
 }
 
-func (c testCatalog) ListSandboxes(context.Context) ([]SandboxSnapshot, error) {
-	return []SandboxSnapshot{c.sandbox}, nil
+func (c testCatalog) ListEnvironments(context.Context) ([]EnvironmentSnapshot, error) {
+	return []EnvironmentSnapshot{c.environment}, nil
 }
 
-func (c testCatalog) CurrentSandboxUIDs(context.Context) (map[string]struct{}, error) {
-	return map[string]struct{}{c.sandbox.UID: {}}, nil
+func (c testCatalog) CurrentEnvironmentUIDs(context.Context) (map[string]struct{}, error) {
+	return map[string]struct{}{c.environment.UID: {}}, nil
 }
-func (testCatalog) WatchSandboxes(func(SandboxKey)) (func(), error) { return func() {}, nil }
-func (c testCatalog) SandboxExists(_ context.Context, key SandboxKey) (bool, error) {
-	return c.sandbox.UID == key.UID, nil
+func (testCatalog) WatchEnvironments(func(EnvironmentKey)) (func(), error) { return func() {}, nil }
+func (c testCatalog) EnvironmentExists(_ context.Context, key EnvironmentKey) (bool, error) {
+	return c.environment.UID == key.UID, nil
 }
 func (testCatalog) WaitSynced(context.Context) bool { return true }
 
-type growingCatalog struct{ sandboxes []SandboxSnapshot }
+type growingCatalog struct{ environments []EnvironmentSnapshot }
 
-func (*growingCatalog) GetExecutionIdentity(context.Context, SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (*growingCatalog) GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	return testExecutionIdentity(), true, nil
 }
 
-func (c *growingCatalog) GetSandbox(_ context.Context, name string) (SandboxSnapshot, bool, error) {
-	for _, sandbox := range c.sandboxes {
-		if sandbox.Name == name {
-			return sandbox, true, nil
+func (c *growingCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
+	for _, environment := range c.environments {
+		if environment.Name == name {
+			return environment, true, nil
 		}
 	}
-	return SandboxSnapshot{}, false, nil
+	return EnvironmentSnapshot{}, false, nil
 }
 
-func (c *growingCatalog) ListSandboxes(context.Context) ([]SandboxSnapshot, error) {
-	return c.sandboxes, nil
+func (c *growingCatalog) ListEnvironments(context.Context) ([]EnvironmentSnapshot, error) {
+	return c.environments, nil
 }
 
-func (c *growingCatalog) CurrentSandboxUIDs(context.Context) (map[string]struct{}, error) {
-	result := make(map[string]struct{}, len(c.sandboxes))
-	for _, sandbox := range c.sandboxes {
-		result[sandbox.UID] = struct{}{}
+func (c *growingCatalog) CurrentEnvironmentUIDs(context.Context) (map[string]struct{}, error) {
+	result := make(map[string]struct{}, len(c.environments))
+	for _, environment := range c.environments {
+		result[environment.UID] = struct{}{}
 	}
 	return result, nil
 }
-func (*growingCatalog) WatchSandboxes(func(SandboxKey)) (func(), error) { return func() {}, nil }
-func (c *growingCatalog) SandboxExists(_ context.Context, key SandboxKey) (bool, error) {
-	for _, s := range c.sandboxes {
+
+func (*growingCatalog) WatchEnvironments(func(EnvironmentKey)) (func(), error) { return func() {}, nil }
+
+func (c *growingCatalog) EnvironmentExists(_ context.Context, key EnvironmentKey) (bool, error) {
+	for _, s := range c.environments {
 		if s.UID == key.UID {
 			return true, nil
 		}
@@ -609,7 +611,7 @@ type blockedSessionRuntime struct {
 	release chan struct{}
 }
 
-func (r *blockedSessionRuntime) Deliver(ctx context.Context, _ SandboxSnapshot, sessionID string, _ *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (r *blockedSessionRuntime) Deliver(ctx context.Context, _ EnvironmentSnapshot, sessionID string, _ *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	r.entered <- sessionID
 	select {
 	case <-r.release:
@@ -619,25 +621,25 @@ func (r *blockedSessionRuntime) Deliver(ctx context.Context, _ SandboxSnapshot, 
 	}
 }
 
-func (*blockedSessionRuntime) CreateSession(context.Context, SandboxSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
+func (*blockedSessionRuntime) CreateSession(context.Context, EnvironmentSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
 	return nil
 }
 
-func TestWorkersProcessDifferentSessionsOnSameSandboxConcurrently(t *testing.T) {
+func TestWorkersProcessDifferentSessionsOnSameEnvironmentConcurrently(t *testing.T) {
 	ctx := context.Background()
 	queueStore := testStore(t, 3)
-	const sandboxName = "shared-sandbox"
-	const sandboxUID = "00000000-0000-4000-8000-000000000084"
+	const environmentName = "shared-sandbox"
+	const environmentUID = "00000000-0000-4000-8000-000000000084"
 	for _, sessionID := range []string{"parallel-session-a", "parallel-session-b"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandboxName, sandboxUID, input(sessionID+"-input", "hello")); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environmentName, environmentUID, input(sessionID+"-input", "hello")); err != nil {
 			t.Fatal(err)
 		}
 	}
 	runtime := &blockedSessionRuntime{entered: make(chan string, 2), release: make(chan struct{}, 2)}
-	sandbox := SandboxSnapshot{Name: sandboxName, Namespace: "agentplane", UID: sandboxUID, Incarnation: "pod-1"}
+	environment := EnvironmentSnapshot{Name: environmentName, Namespace: "agentplane", UID: environmentUID, Incarnation: "pod-1"}
 	workers := []*DeliveryWorker{
-		{Store: queueStore, Catalog: testCatalog{sandbox: sandbox}, Wake: testWake{}, Delivery: runtime},
-		{Store: queueStore, Catalog: testCatalog{sandbox: sandbox}, Wake: testWake{}, Delivery: runtime},
+		{Store: queueStore, Catalog: testCatalog{environment: environment}, Wake: testWake{}, Delivery: runtime},
+		{Store: queueStore, Catalog: testCatalog{environment: environment}, Wake: testWake{}, Delivery: runtime},
 	}
 	for _, worker := range workers {
 		worker.init()
@@ -709,7 +711,7 @@ func TestWorkerRetainsBackoffAcrossUncertainReplies(t *testing.T) {
 	recorded := &recordingDelayQueue{TypedRateLimitingInterface: worker.queue}
 	worker.queue = recorded
 	for attempt, delay := range []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second} {
-		state, reason := worker.deliveryFailure("session", "command", sandboxUID, "pod-1",
+		state, reason := worker.deliveryFailure("session", "command", environmentUID, "pod-1",
 			status.Error(codes.Unavailable, "uncertain reply"))
 		if state != store.QueueState || reason != "runner_unreachable: Unavailable: uncertain reply" {
 			t.Fatalf("attempt %d: %s %s", attempt+1, state, reason)
@@ -729,12 +731,12 @@ func TestWorkerRetainsBackoffAcrossUncertainReplies(t *testing.T) {
 
 type acceptingRuntime struct{ calls chan string }
 
-func (r *acceptingRuntime) Deliver(_ context.Context, _ SandboxSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (r *acceptingRuntime) Deliver(_ context.Context, _ EnvironmentSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	r.calls <- command.GetCommandId()
 	return &eventlogpb.EventEntry{Cursor: 1}, nil
 }
 
-func (r *acceptingRuntime) CreateSession(_ context.Context, _ SandboxSnapshot, sessionID string, _ *sessionpb.SessionSpec, _ *string, _ store.SessionExecution) error {
+func (r *acceptingRuntime) CreateSession(_ context.Context, _ EnvironmentSnapshot, sessionID string, _ *sessionpb.SessionSpec, _ *string, _ store.SessionExecution) error {
 	r.calls <- "opening:" + sessionID
 	return nil
 }
@@ -749,7 +751,7 @@ func TestWorkerNotificationPreservesFailureBackoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	runtime := &acceptingRuntime{calls: make(chan string, 1)}
-	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{SandboxSnapshot{
+	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{EnvironmentSnapshot{
 		Name: "sandbox-rpc-backoff", Namespace: "agentplane", UID: uid, Incarnation: "pod-1",
 	}}, Wake: testWake{}, Delivery: runtime}
 	worker.init()
@@ -782,12 +784,12 @@ func TestWorkerNotificationPreservesFailureBackoff(t *testing.T) {
 func TestWorkerRequiresFreshLeaseBeforeDelivery(t *testing.T) {
 	ctx := context.Background()
 	queueStore := testStore(t, 3)
-	if _, err := enqueueWithSession(t, queueStore, ctx, "fenced-session", "sandbox-fenced", sandboxUID, input("fenced-input", "hello")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, "fenced-session", "sandbox-fenced", environmentUID, input("fenced-input", "hello")); err != nil {
 		t.Fatal(err)
 	}
 	runtime := &retryRuntime{commandID: "fenced-input"}
-	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{SandboxSnapshot{
-		Name: "sandbox-fenced", Namespace: "agentplane", UID: sandboxUID, Incarnation: "pod-1",
+	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{EnvironmentSnapshot{
+		Name: "sandbox-fenced", Namespace: "agentplane", UID: environmentUID, Incarnation: "pod-1",
 	}}, Wake: testWake{}, Delivery: runtime}
 	worker.init()
 	defer worker.queue.ShutDown()
@@ -802,7 +804,7 @@ func TestWorkerRequiresFreshLeaseBeforeDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if worker.deliverCommand(ctx, head, SandboxSnapshot{UID: sandboxUID}, stale, session) {
+	if worker.deliverCommand(ctx, head, EnvironmentSnapshot{UID: environmentUID}, stale, session) {
 		t.Fatal("stale Session lease attempted delivery")
 	}
 	runtime.mu.Lock()
@@ -811,7 +813,7 @@ func TestWorkerRequiresFreshLeaseBeforeDelivery(t *testing.T) {
 	if calls != 0 {
 		t.Fatalf("stale Session lease allowed %d Runner calls", calls)
 	}
-	if !worker.deliverCommand(ctx, head, SandboxSnapshot{UID: sandboxUID}, successor, session) {
+	if !worker.deliverCommand(ctx, head, EnvironmentSnapshot{UID: environmentUID}, successor, session) {
 		t.Fatal("current Session lease did not attempt delivery")
 	}
 	runtime.mu.Lock()
@@ -822,12 +824,12 @@ func TestWorkerRequiresFreshLeaseBeforeDelivery(t *testing.T) {
 	}
 }
 
-func (r *retryRuntime) Deliver(_ context.Context, sandbox SandboxSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (r *retryRuntime) Deliver(_ context.Context, environment EnvironmentSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	wantID := r.commandID
 	if wantID == "" {
 		wantID = "worker-input"
 	}
-	if sandbox.UID != sandboxUID || command.GetCommandId() != wantID {
+	if environment.UID != environmentUID || command.GetCommandId() != wantID {
 		return nil, errors.New("wrong delivery identity")
 	}
 	r.mu.Lock()
@@ -839,19 +841,19 @@ func (r *retryRuntime) Deliver(_ context.Context, sandbox SandboxSnapshot, _ str
 	return &eventlogpb.EventEntry{Cursor: 1}, nil
 }
 
-func (*retryRuntime) CreateSession(context.Context, SandboxSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
+func (*retryRuntime) CreateSession(context.Context, EnvironmentSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
 	return errors.New("unexpected opening")
 }
 
 func TestWorkerRetriesUncertainRunnerReplyUnderCurrentOwner(t *testing.T) {
 	ctx := context.Background()
 	queueStore := testStore(t, 3)
-	if _, err := enqueueWithSession(t, queueStore, ctx, "worker-session", "sandbox-worker", sandboxUID, input("worker-input", "hello")); err != nil {
+	if _, err := enqueueWithSession(t, queueStore, ctx, "worker-session", "sandbox-worker", environmentUID, input("worker-input", "hello")); err != nil {
 		t.Fatal(err)
 	}
 	runtime := &retryRuntime{}
-	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{SandboxSnapshot{
-		Name: "sandbox-worker", Namespace: "agentplane", UID: sandboxUID, Incarnation: "pod-1",
+	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{EnvironmentSnapshot{
+		Name: "sandbox-worker", Namespace: "agentplane", UID: environmentUID, Incarnation: "pod-1",
 	}}, Wake: testWake{}, Delivery: runtime}
 	worker.init()
 	workerCtx, cancel := context.WithCancel(ctx)
@@ -901,7 +903,7 @@ type orderedRuntime struct {
 	peak    int
 }
 
-func (r *orderedRuntime) Deliver(_ context.Context, _ SandboxSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (r *orderedRuntime) Deliver(_ context.Context, _ EnvironmentSnapshot, _ string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	r.mu.Lock()
 	r.active++
 	if r.active > r.peak {
@@ -916,7 +918,7 @@ func (r *orderedRuntime) Deliver(_ context.Context, _ SandboxSnapshot, _ string,
 	return &eventlogpb.EventEntry{Cursor: 1}, nil
 }
 
-func (*orderedRuntime) CreateSession(context.Context, SandboxSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
+func (*orderedRuntime) CreateSession(context.Context, EnvironmentSnapshot, string, *sessionpb.SessionSpec, *string, store.SessionExecution) error {
 	return errors.New("unexpected opening")
 }
 
@@ -925,13 +927,13 @@ func TestWorkerSerializesCommandsPerSession(t *testing.T) {
 	defer cancel()
 	queueStore := testStore(t, 3)
 	for _, id := range []string{"ordered-1", "ordered-2"} {
-		if _, err := enqueueWithSession(t, queueStore, ctx, "ordered-session", "sandbox-ordered", sandboxUID, input(id, id)); err != nil {
+		if _, err := enqueueWithSession(t, queueStore, ctx, "ordered-session", "sandbox-ordered", environmentUID, input(id, id)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	runtime := &orderedRuntime{entered: make(chan string, 2), release: make(chan struct{}, 2)}
-	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{SandboxSnapshot{
-		Name: "sandbox-ordered", Namespace: "agentplane", UID: sandboxUID, Incarnation: "pod-1",
+	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{EnvironmentSnapshot{
+		Name: "sandbox-ordered", Namespace: "agentplane", UID: environmentUID, Incarnation: "pod-1",
 	}}, Wake: testWake{}, Delivery: runtime}
 	worker.init()
 	defer worker.queue.ShutDown()
@@ -965,27 +967,27 @@ func TestWorkerSerializesCommandsPerSession(t *testing.T) {
 func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	spec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "sandbox-api", sandboxUID)
-	opening, err := createSession(queueStore, ctx, "central-unready-session", "sandbox-api", sandboxUID, spec, nil)
+	spec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "sandbox-api", environmentUID)
+	opening, err := createSession(queueStore, ctx, "central-unready-session", "sandbox-api", environmentUID, spec, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, err := enqueueWithSession(t, queueStore, ctx, opening.SessionID, "sandbox-api", sandboxUID, input("central-unready-input", "hello"))
+	row, err := enqueueWithSession(t, queueStore, ctx, opening.SessionID, "sandbox-api", environmentUID, input("central-unready-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sandbox, _, _ := (oneSandbox{blocker: "sandbox_suspended"}).GetSandbox(ctx, "sandbox-api")
+	environment, _, _ := (oneEnvironment{blocker: "sandbox_suspended"}).GetEnvironmentSnapshot(ctx, "sandbox-api")
 	worker := &DeliveryWorker{Store: queueStore}
 	worker.init()
 	defer worker.queue.ShutDown()
 	deliveryOwner := claimSessionOwner(t, queueStore, opening.SessionID)
-	if ready, err := worker.prepareSession(ctx, opening, sandbox, deliveryOwner); err != nil || !ready {
+	if ready, err := worker.prepareSession(ctx, opening, environment, deliveryOwner); err != nil || !ready {
 		t.Fatalf("central opening readiness %v %v", ready, err)
 	}
-	if ready, err := worker.prepareDispatch(ctx, row, sandbox, deliveryOwner); err != nil || !ready {
+	if ready, err := worker.prepareDispatch(ctx, row, environment, deliveryOwner); err != nil || !ready {
 		t.Fatalf("central command readiness %v %v", ready, err)
 	}
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "sandbox_suspended"}}
 	result, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{CommandId: "central-interrupt", SessionId: opening.SessionID, TurnId: "active-turn"})
 	if err != nil || result.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatalf("central interrupt: %v %v", result, err)
@@ -995,11 +997,11 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{blocker: "sandbox_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: testExecutionIdentity(),
 		Spec: &sessionpb.SessionSpec{
-			Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, &sessionpb.ExactEnvironment{Name: "sandbox-api", Uid: sandboxUID}),
+			Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, &sessionpb.ExactEnvironment{Name: "sandbox-api", Uid: environmentUID}),
 			Model:     "test-model", Cwd: "/test",
 		},
 	}
@@ -1007,7 +1009,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opened.GetSession().GetPlacementGeneration() != 1 || opened.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != sandboxUID {
+	if opened.GetSession().GetPlacementGeneration() != 1 || opened.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != environmentUID {
 		t.Fatalf("central opening lost its owner or initial executor: %v", opened.GetSession())
 	}
 	// Simulate a pre-upgrade stored spec containing retired field 6.
@@ -1027,7 +1029,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	if err != nil {
 		t.Fatalf("retry with retired metadata: %v", err)
 	}
-	if retried.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != sandboxUID {
+	if retried.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != environmentUID {
 		t.Fatalf("central retry changed placement: %v", retried.GetSession())
 	}
 	service.CentralTarget = nil
@@ -1067,21 +1069,21 @@ func TestCreateSessionRejectsNonCanonicalUUIDBeforeRecording(t *testing.T) {
 }
 
 type deletedDuringLookup struct {
-	snapshot SandboxSnapshot
+	snapshot EnvironmentSnapshot
 	cleanup  func()
 }
 
-func (s deletedDuringLookup) GetSandbox(context.Context, string) (SandboxSnapshot, bool, error) {
+func (s deletedDuringLookup) GetEnvironmentSnapshot(context.Context, string) (EnvironmentSnapshot, bool, error) {
 	// The inventory read preceded cleanup, but its caller resumes afterward.
 	s.cleanup()
 	return s.snapshot, true, nil
 }
 
-func (deletedDuringLookup) GetExecutionIdentity(context.Context, SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (deletedDuringLookup) GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	return testExecutionIdentity(), true, nil
 }
 
-func TestSandboxCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
+func TestEnvironmentCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 	for _, existing := range []bool{false, true} {
 		t.Run(fmt.Sprintf("existing=%t", existing), func(t *testing.T) {
 			queueStore, databaseURL := testStoreWithURL(t, 3)
@@ -1099,10 +1101,10 @@ func TestSandboxCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 			restarted := store.NewIsolatedStoreForTest(db, 3)
 			service := &Service{
 				Store: restarted, DispatcherServices: sets.New(peertls.AppURI),
-				Sandboxes: deletedDuringLookup{
-					snapshot: SandboxSnapshot{Name: "sandbox-api", Namespace: caller.Namespace, UID: uid},
+				Environments: deletedDuringLookup{
+					snapshot: EnvironmentSnapshot{Name: "sandbox-api", Namespace: caller.Namespace, UID: uid},
 					cleanup: func() {
-						if err := queueStore.EndSandbox(ctx, uid); err != nil {
+						if err := queueStore.EndEnvironment(ctx, uid); err != nil {
 							t.Fatal(err)
 						}
 					},
@@ -1127,7 +1129,7 @@ func TestSandboxCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 					t.Fatalf("Session lost during cleanup: %+v %v", retained, err)
 				}
 			}
-			if uids, err := restarted.ListSandboxUIDs(ctx); err != nil || len(uids) != 0 {
+			if uids, err := restarted.ListEnvironmentUIDs(ctx); err != nil || len(uids) != 0 {
 				t.Fatalf("live queue/ownership state resurrected: %v %v", uids, err)
 			}
 			// There is no UUID tombstone. This deliberately reuses the ID to test the
@@ -1145,17 +1147,17 @@ type deletionCheckCatalog struct {
 	currentError  error
 }
 
-func (c *deletionCheckCatalog) ListSandboxes(context.Context) ([]SandboxSnapshot, error) {
-	before := slices.Clone(c.sandboxes)
+func (c *deletionCheckCatalog) ListEnvironments(context.Context) ([]EnvironmentSnapshot, error) {
+	before := slices.Clone(c.environments)
 	c.afterSnapshot()
 	return before, nil
 }
 
-func (c *deletionCheckCatalog) CurrentSandboxUIDs(ctx context.Context) (map[string]struct{}, error) {
+func (c *deletionCheckCatalog) CurrentEnvironmentUIDs(ctx context.Context) (map[string]struct{}, error) {
 	if c.currentError != nil {
 		return nil, c.currentError
 	}
-	return c.growingCatalog.CurrentSandboxUIDs(ctx)
+	return c.growingCatalog.CurrentEnvironmentUIDs(ctx)
 }
 
 func TestCleanupConfirmsAbsenceAfterReadingStoredWork(t *testing.T) {
@@ -1169,7 +1171,7 @@ func TestCleanupConfirmsAbsenceAfterReadingStoredWork(t *testing.T) {
 				// A live environment and its opening appear after the worker's first
 				// inventory snapshot, before it enumerates the database's stored UIDs.
 				if currentState == "live" {
-					catalog.sandboxes = []SandboxSnapshot{{Name: "new-sandbox", UID: uid}}
+					catalog.environments = []EnvironmentSnapshot{{Name: "new-sandbox", UID: uid}}
 				}
 				if _, err := createSession(queueStore, ctx, sessionID, "new-sandbox", uid, &sessionpb.SessionSpec{}, nil); err != nil {
 					t.Fatal(err)
@@ -1190,7 +1192,7 @@ func TestCleanupConfirmsAbsenceAfterReadingStoredWork(t *testing.T) {
 				if err != nil || row.EnvironmentDeletedAt == nil || row.State != store.SessionFailedState {
 					t.Fatalf("absent environment Session not retained and settled: %+v %v", row, err)
 				}
-				if _, err := createSession(queueStore, ctx, uuid.NewString(), "new-sandbox", uid, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrSandboxDeleted) {
+				if _, err := createSession(queueStore, ctx, uuid.NewString(), "new-sandbox", uid, &sessionpb.SessionSpec{}, nil); !errors.Is(err, store.ErrEnvironmentDeleted) {
 					t.Fatalf("absent environment not fenced: %v", err)
 				}
 				return
@@ -1210,7 +1212,7 @@ type openingOutcomeRuntime struct {
 	err error
 }
 
-func (r *openingOutcomeRuntime) CreateSession(_ context.Context, _ SandboxSnapshot, id string, _ *sessionpb.SessionSpec, _ *string, _ store.SessionExecution) error {
+func (r *openingOutcomeRuntime) CreateSession(_ context.Context, _ EnvironmentSnapshot, id string, _ *sessionpb.SessionSpec, _ *string, _ store.SessionExecution) error {
 	r.calls <- "opening:" + id
 	return r.err
 }
@@ -1241,17 +1243,17 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				ctx := t.Context()
 				queueStore := testStore(t, 3)
 				sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-				sandbox := SandboxSnapshot{Name: "test-materialization", Namespace: "test-namespace", UID: uid, Incarnation: "test-incarnation"}
-				spec := sessionSpecFor(harness, sandbox.Name, uid)
-				if _, err := createSession(queueStore, ctx, sessionID, sandbox.Name, uid, spec, nil); err != nil {
+				environment := EnvironmentSnapshot{Name: "test-materialization", Namespace: "test-namespace", UID: uid, Incarnation: "test-incarnation"}
+				spec := sessionSpecFor(harness, environment.Name, uid)
+				if _, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil {
 					t.Fatal(err)
 				}
 				command := input(commandID, "queued before owner response")
-				if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandbox.Name, uid, command); err != nil {
+				if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, uid, command); err != nil {
 					t.Fatal(err)
 				}
 				runtime := &openingOutcomeRuntime{acceptingRuntime: acceptingRuntime{calls: make(chan string, 3)}, err: status.Error(test.code, "test owner response")}
-				worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{sandbox: sandbox}, Delivery: runtime}
+				worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{environment: environment}, Delivery: runtime}
 				worker.init()
 				defer worker.queue.ShutDown()
 				if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER && test.code == codes.InvalidArgument {
@@ -1275,13 +1277,13 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				if len(runtime.calls) != 1 || <-runtime.calls != "opening:"+sessionID {
 					t.Fatal("opening did not reach owner exactly once")
 				}
-				if retry, err := createSession(queueStore, ctx, sessionID, sandbox.Name, uid, spec, nil); err != nil || retry.State != test.openingState {
+				if retry, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil || retry.State != test.openingState {
 					t.Fatalf("opening receipt retry: %+v %v", retry, err)
 				} else if test.openingState == store.SessionUnknownState && (!strings.HasPrefix(retry.Reason, "session_materialization_unconfirmed: ") || !strings.Contains(retry.Reason, "test owner response")) {
 					t.Fatalf("uncertain Session reason lost owner evidence: %q", retry.Reason)
 				}
 				if test.openingState == store.SessionFailedState || test.openingState == store.SessionUnknownState {
-					if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandbox.Name, uid, input(uuid.NewString(), "after owner response")); !errors.Is(err, store.ErrSessionUnconfirmed) || status.Code(apiError(err)) != codes.FailedPrecondition {
+					if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, uid, input(uuid.NewString(), "after owner response")); !errors.Is(err, store.ErrSessionUnconfirmed) || status.Code(apiError(err)) != codes.FailedPrecondition {
 						t.Fatalf("new command accepted after terminal opening: %v", err)
 					}
 					deliveryOwner := claimSessionOwner(t, queueStore, sessionID)
@@ -1292,8 +1294,8 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 						t.Fatal(err)
 					}
 					// A later suspended environment must not cause wake or redelivery.
-					sandbox.Blocker, sandbox.WakeOnSend = "sandbox_suspended", true
-					worker.Catalog = testCatalog{sandbox: sandbox}
+					environment.Blocker, environment.WakeOnSend = "sandbox_suspended", true
+					worker.Catalog = testCatalog{environment: environment}
 				}
 				wake := &scriptedWake{}
 				worker.Wake = wake
@@ -1311,7 +1313,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				if err != nil || row.State != test.commandState {
 					t.Fatalf("dependent command: %+v %v", row, err)
 				}
-				if retry, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandbox.Name, uid, command); err != nil || retry.State != row.State || retry.Position != row.Position {
+				if retry, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, uid, command); err != nil || retry.State != row.State || retry.Position != row.Position {
 					t.Fatalf("existing command receipt retry: %+v %v", retry, err)
 				}
 				if test.commandState == store.FailedState && row.Reason != "session_rejected" {
@@ -1348,16 +1350,16 @@ func TestUnprovenSessionFailureHoldsCommandsAndPreservesOtherPaths(t *testing.T)
 			ctx := t.Context()
 			queueStore := testStore(t, 3)
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-			sandbox := SandboxSnapshot{Name: "test-unproven", Namespace: "test-namespace", UID: uid, Incarnation: "test-incarnation"}
-			spec := sessionSpecFor(harness, sandbox.Name, uid)
-			if _, err := createSession(queueStore, ctx, sessionID, sandbox.Name, uid, spec, nil); err != nil {
+			environment := EnvironmentSnapshot{Name: "test-unproven", Namespace: "test-namespace", UID: uid, Incarnation: "test-incarnation"}
+			spec := sessionSpecFor(harness, environment.Name, uid)
+			if _, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, sandbox.Name, uid, input(commandID, "pending")); err != nil {
+			if _, err := enqueueWithSession(t, queueStore, ctx, sessionID, environment.Name, uid, input(commandID, "pending")); err != nil {
 				t.Fatal(err)
 			}
 			runtime := &acceptingRuntime{calls: make(chan string, 1)}
-			worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{sandbox: sandbox}, Delivery: runtime}
+			worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{environment: environment}, Delivery: runtime}
 			worker.init()
 			defer worker.queue.ShutDown()
 			if err := worker.reconcile(ctx); err != nil {
@@ -1390,7 +1392,7 @@ func TestUnprovenSessionFailureHoldsCommandsAndPreservesOtherPaths(t *testing.T)
 func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{}}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
 	for _, invoke := range []func() error{
 		func() error {
 			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: "missing-input", SessionId: "missing", Text: "input"})
@@ -1413,7 +1415,7 @@ func TestEveryCommandAdmissionRequiresSession(t *testing.T) {
 			t.Fatalf("missing Session command: %v", err)
 		}
 	}
-	if _, err := queueStore.Enqueue(ctx, "missing", "sandbox-api", sandboxUID, input(uuid.NewString(), "input"), testStoreCaller()); !errors.Is(err, store.ErrNotFound) {
+	if _, err := queueStore.Enqueue(ctx, "missing", "sandbox-api", environmentUID, input(uuid.NewString(), "input"), testStoreCaller()); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("store missing Session: %v", err)
 	}
 	if rows, err := queueStore.ListDispatchesForCaller(ctx, testSessionDispatchFilter("missing"), testStoreCaller()); err != nil || len(rows) != 0 {
@@ -1428,7 +1430,7 @@ func TestPrivilegedCommandsRequireLiveSessionPlacement(t *testing.T) {
 	if _, err := createSession(queueStore, ctx, sessionID, "different-sandbox", uuid.NewString(), &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{}}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: oneEnvironment{}}
 	for _, invoke := range []func() error{
 		func() error {
 			_, err := service.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{CommandId: uuid.NewString(), SessionId: sessionID, Text: "input"})
@@ -1469,7 +1471,7 @@ func TestCommandAdmissionRechecksSessionAfterConcurrentDeletion(t *testing.T) {
 				admission = store.IdentityCaller{Identity: testExecutionIdentity(), Proof: store.IdentitySVID{}}
 			}
 			sessionID := uuid.NewString()
-			if _, err := createSession(queueStore, ctx, sessionID, "test-deletion", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+			if _, err := createSession(queueStore, ctx, sessionID, "test-deletion", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 				t.Fatal(err)
 			}
 			// Simulate the API's successful read before the concurrent delete.
@@ -1490,7 +1492,7 @@ func TestCommandAdmissionRechecksSessionAfterConcurrentDeletion(t *testing.T) {
 			admissionPID := postgres.BackendPID(t, ctx, db)
 			result := make(chan error, 1)
 			go func() {
-				_, err := store.NewIsolatedStoreForTest(db, 3).Enqueue(ctx, sessionID, "test-deletion", sandboxUID, input(uuid.NewString(), "input"), admission)
+				_, err := store.NewIsolatedStoreForTest(db, 3).Enqueue(ctx, sessionID, "test-deletion", environmentUID, input(uuid.NewString(), "input"), admission)
 				result <- err
 			}()
 			postgres.WaitForBlocker(t, ctx, queueStore.DB, admissionPID, deletionPID)
@@ -1508,14 +1510,14 @@ func TestCommandAdmissionRechecksSessionAfterConcurrentDeletion(t *testing.T) {
 }
 
 type deletingSessionInventory struct {
-	oneSandbox
+	oneEnvironment
 	queueStore *store.Store
 	sessionID  string
 	identity   *identitypb.Identity
 	calls      int
 }
 
-func (i *deletingSessionInventory) GetExecutionIdentity(ctx context.Context, _ SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (i *deletingSessionInventory) GetExecutionIdentity(ctx context.Context, _ EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	i.calls++
 	_, err := i.queueStore.DB.ExecContext(ctx, "DELETE FROM session WHERE session_id=$1", i.sessionID)
 	return i.identity, true, err
@@ -1533,11 +1535,11 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	admission := store.IdentityCaller{Identity: identity, Proof: store.IdentitySVID{}}
 	sessionID := uuid.NewString()
 	spec := &sessionpb.SessionSpec{}
-	if _, err := createSessionForCaller(queueStore, ctx, sessionID, "sandbox-api", sandboxUID, spec, nil, identity, admission); err != nil {
+	if _, err := createSessionForCaller(queueStore, ctx, sessionID, "sandbox-api", environmentUID, spec, nil, identity, admission); err != nil {
 		t.Fatal(err)
 	}
 	inventory := &deletingSessionInventory{queueStore: queueStore, sessionID: sessionID, identity: identity}
-	service := &Service{Store: queueStore, Sandboxes: inventory}
+	service := &Service{Store: queueStore, Environments: inventory}
 	if _, err := service.InterruptTurn(ctx, &dispatcherpb.InterruptTurnRequest{SessionId: sessionID, CommandId: "deleted-interrupt", TurnId: "turn"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("deleted Session interrupt: %v", err)
 	}
@@ -1556,15 +1558,15 @@ type attemptProbeRuntime struct {
 	before func()
 }
 
-func (r *attemptProbeRuntime) Deliver(ctx context.Context, sandbox SandboxSnapshot, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (r *attemptProbeRuntime) Deliver(ctx context.Context, environment EnvironmentSnapshot, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	r.before()
-	return r.retryRuntime.Deliver(ctx, sandbox, sessionID, command)
+	return r.retryRuntime.Deliver(ctx, environment, sessionID, command)
 }
 
 func TestDeletionAfterLostCommandReplyRemainsUnknown(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
-	head, err := enqueueWithSession(t, queueStore, ctx, "lost-reply-session", "sandbox-worker", sandboxUID, input("worker-input", "hello"))
+	head, err := enqueueWithSession(t, queueStore, ctx, "lost-reply-session", "sandbox-worker", environmentUID, input("worker-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1581,7 +1583,7 @@ func TestDeletionAfterLostCommandReplyRemainsUnknown(t *testing.T) {
 	}}}
 	worker.init()
 	defer worker.queue.ShutDown()
-	if !worker.deliverCommand(ctx, head, SandboxSnapshot{Name: "sandbox-worker", UID: sandboxUID, Incarnation: "pod-1"}, deliveryOwner, session) {
+	if !worker.deliverCommand(ctx, head, EnvironmentSnapshot{Name: "sandbox-worker", UID: environmentUID, Incarnation: "pod-1"}, deliveryOwner, session) {
 		t.Fatal("worker did not attempt delivery")
 	}
 	queued, err := queueStore.GetDispatch(ctx, head.CommandID)
@@ -1594,7 +1596,7 @@ func TestDeletionAfterLostCommandReplyRemainsUnknown(t *testing.T) {
 	if _, err := queueStore.RecoverSession(ctx, deliveryOwner); err != nil {
 		t.Fatal(err)
 	}
-	if err := queueStore.EndSandbox(ctx, sandboxUID); err != nil {
+	if err := queueStore.EndEnvironment(ctx, environmentUID); err != nil {
 		t.Fatal(err)
 	}
 	var state dispatcherpb.DeliveryState
@@ -1609,7 +1611,7 @@ func TestDeletionAfterLostCommandReplyRemainsUnknown(t *testing.T) {
 func TestUncertainAttemptCannotBecomeKnownFailedOnRetryRefusal(t *testing.T) {
 	ctx := t.Context()
 	queueStore := testStore(t, 3)
-	head, err := enqueueWithSession(t, queueStore, ctx, "retry-refusal-session", "sandbox-worker", sandboxUID, input("retry-refusal-input", "hello"))
+	head, err := enqueueWithSession(t, queueStore, ctx, "retry-refusal-session", "sandbox-worker", environmentUID, input("retry-refusal-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1634,7 +1636,7 @@ func TestUncertainAttemptCannotBecomeKnownFailedOnRetryRefusal(t *testing.T) {
 	worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{}, Delivery: &rejectingRuntime{err: status.Error(codes.FailedPrecondition, "receiver sealed")}}
 	worker.init()
 	defer worker.queue.ShutDown()
-	if !worker.deliverCommand(ctx, head, SandboxSnapshot{UID: sandboxUID}, deliveryOwner, session) {
+	if !worker.deliverCommand(ctx, head, EnvironmentSnapshot{UID: environmentUID}, deliveryOwner, session) {
 		t.Fatal("retry did not run")
 	}
 	row, err := queueStore.GetDispatch(ctx, head.CommandID)
@@ -1660,7 +1662,7 @@ func TestFirstCommandAttemptFailsOnlyOnRefusal(t *testing.T) {
 		t.Run(test.code.String(), func(t *testing.T) {
 			ctx := t.Context()
 			queueStore := testStore(t, 3)
-			head, err := enqueueWithSession(t, queueStore, ctx, "first-attempt-session", "sandbox-worker", sandboxUID, input("first-attempt-input", "hello"))
+			head, err := enqueueWithSession(t, queueStore, ctx, "first-attempt-session", "sandbox-worker", environmentUID, input("first-attempt-input", "hello"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1673,7 +1675,7 @@ func TestFirstCommandAttemptFailsOnlyOnRefusal(t *testing.T) {
 			worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{}, Delivery: runtime}
 			worker.init()
 			defer worker.queue.ShutDown()
-			if !worker.deliverCommand(ctx, head, SandboxSnapshot{UID: sandboxUID}, deliveryOwner, session) {
+			if !worker.deliverCommand(ctx, head, EnvironmentSnapshot{UID: environmentUID}, deliveryOwner, session) {
 				t.Fatal("worker did not attempt delivery")
 			}
 			if runtime.command.GetCommandId() != head.CommandID {

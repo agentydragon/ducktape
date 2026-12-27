@@ -12,10 +12,7 @@ import (
 // runSetup performs one claimed script operation. The Session controller owns
 // whether it runs; cancellation of an admission or preparation cannot cancel it.
 func (s *Session) runSetup(ctx context.Context, script string) error {
-	err := s.deps.waitBootstrap(ctx)
-	if err == nil {
-		err = s.Emit(ctx, harness.Observation(&eventpb.SetupStarted{}), nil)
-	}
+	err := s.Emit(ctx, harness.Observation(&eventpb.SetupStarted{}), nil)
 	if err == nil {
 		cwd, e := s.deps.ensureWorkspace(ctx, s.Session().Cwd)
 		err = e

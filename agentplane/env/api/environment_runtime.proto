@@ -19,7 +19,7 @@ service EnvironmentRuntime {
   // Informational live snapshot; never starts a process or wakes a Sandbox.
   rpc GetStatus(agentplane.proto.GetStatusRequest)
       returns (agentplane.proto.EnvironmentRuntimeStatus);
-  // Sandbox teardown: durably refuse new Sessions and execution, let setup/bootstrap finish, stop harnesses,
+  // Sandbox teardown: durably refuse new Sessions and execution, let setup finish, stop harnesses,
   // and seal every journal at its final cursor. Unary: it returns once teardown is requested, without waiting
   // for it, with the current `QuiesceStage` (at least `DRAINING`); WatchState facts carry the same stage.
   // Idempotent: a repeat reports the current stage and restarts a failed attempt, so teardown repeats it
@@ -79,10 +79,10 @@ message LifecycleFence {
   string resource_version = 4;
   uint64 assignment_generation = 5;
   enum Operation {
-    UNSPECIFIED = 0;
-    QUIESCE = 1;
-    PREPARE = 2;
-    RESUME = 3;
+    OPERATION_UNSPECIFIED = 0;
+    OPERATION_QUIESCE = 1;
+    OPERATION_PREPARE = 2;
+    OPERATION_RESUME = 3;
   }
   Operation operation = 6;
   string incarnation_uid = 7;

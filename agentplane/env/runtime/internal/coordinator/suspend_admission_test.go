@@ -42,13 +42,9 @@ func TestPrepareSuspendRechecksGenerationAfterObservingIdle(t *testing.T) {
 		{name: "newer generation", generation: 2, want: codes.Aborted},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			script := ":"
-			r, read := newHeldBootstrapStatusRead(t, lifecycleConfig(t, t.TempDir(), &script, "/bin/false"))
+			r := newLifecycleRuntime(t, lifecycleConfig(t, t.TempDir(), "/bin/false"))
 			ctx, cancel := context.WithTimeout(t.Context(), lifecycleTestTimeout)
 			defer cancel()
-			if err := r.bootstrapHost.Wait(ctx); err != nil {
-				t.Fatal(err)
-			}
 			observation := &firstRuntimeObservation{ctx: ctx}
 			if err := r.control.WatchState(&environmentruntimepb.WatchStateRequest{
 				EnvironmentUid: "sandbox-uid", IncarnationUid: "test-incarnation", ObserveOnly: true,
@@ -64,23 +60,13 @@ func TestPrepareSuspendRechecksGenerationAfterObservingIdle(t *testing.T) {
 				_, err := r.PrepareSuspend(callCtx, &environmentruntimepb.PrepareSuspendRequest{Generation: generation, IfIdleSince: idleSince})
 				return err
 			}
-			// Prepare has read the idle timestamp when it reaches the bootstrap read.
-			// Both calls use that timestamp, so only the generation fences the loser.
-			read.arm(context.Background())
-			delayed := make(chan error, 1)
-			go func() { delayed <- prepare(1) }()
-			waitSignal(t, read.entered, "PrepareSuspend did not reach the held bootstrap status read")
+			// Commit the older observation after another call has won with the same idle timestamp.
 			if err := prepare(tc.generation); err != nil {
 				t.Fatalf("concurrent PrepareSuspend(%d): %v", tc.generation, err)
 			}
-			read.unblock()
-			select {
-			case err := <-delayed:
-				if status.Code(err) != tc.want {
-					t.Fatalf("delayed PrepareSuspend(1) = %v, want %s", err, tc.want)
-				}
-			case <-ctx.Done():
-				t.Fatalf("waiting for delayed PrepareSuspend: %v", ctx.Err())
+			err := r.commitSuspend("test-incarnation", 1, idleSince.AsTime().UnixMicro(), observation.response.GetFacts())
+			if status.Code(err) != tc.want {
+				t.Fatalf("delayed PrepareSuspend(1) = %v, want %s", err, tc.want)
 			}
 			if _, err := r.GetStatus(callCtx, &sessionpb.GetStatusRequest{}); status.Code(err) != codes.Unavailable {
 				t.Fatalf("GetStatus while prepared = %v, want Unavailable", err)
@@ -97,7 +83,7 @@ func TestPrepareSuspendRechecksGenerationAfterObservingIdle(t *testing.T) {
 
 func TestSuspendAdmissionFencePersistsAcrossIndependentWatchAndGeneration(t *testing.T) {
 	workspace := t.TempDir()
-	r, peers := startControl(t, lifecycleConfig(t, workspace, nil, "/bin/false"), environmentruntimetransport.Insecure)
+	r, peers := startControl(t, lifecycleConfig(t, workspace, "/bin/false"), environmentruntimetransport.Insecure)
 	conn := peers.dial(t, "")
 	client := environmentruntimepb.NewEnvironmentRuntimeClient(conn)
 	host := harnesshostpb.NewHarnessHostClient(conn)

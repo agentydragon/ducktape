@@ -57,7 +57,7 @@ func (a *commands) attachSessionCommand() *cobra.Command {
 }
 
 func (a *commands) createSessionCommand() *cobra.Command {
-	var sandbox, sandboxUID, identity, identityUID, specSource, additionalInstructions, setupScript string
+	var environment, environmentUID, identity, identityUID, specSource, additionalInstructions, setupScript string
 	var setupScriptSet bool
 	command := &cobra.Command{
 		Use:   "create SESSION_ID --sandbox NAME --spec JSON|@FILE|- [--sandbox-uid UID] [--identity NAME [--identity-uid UID]] [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
@@ -105,17 +105,17 @@ The command prints the Session resource and materialization status reported by D
 			if err != nil {
 				return err
 			}
-			if name := target.GetName(); sandbox != "" && name != "" && name != sandbox {
+			if name := target.GetName(); environment != "" && name != "" && name != environment {
 				return invocation.UsageFailure("--spec placement name must match --sandbox")
 			}
-			if uid := target.GetUid(); uid != "" && sandboxUID != "" && uid != sandboxUID {
+			if uid := target.GetUid(); uid != "" && environmentUID != "" && uid != environmentUID {
 				return invocation.UsageFailure("--spec placement UID must match --sandbox-uid")
 			}
-			if sandbox != "" {
-				target.Name = sandbox
+			if environment != "" {
+				target.Name = environment
 			}
-			if sandboxUID != "" {
-				target.Uid = sandboxUID
+			if environmentUID != "" {
+				target.Uid = environmentUID
 			}
 			if target.Name == "" && target.Uid == "" {
 				return invocation.UsageFailure("sandbox UID or name is required")
@@ -152,8 +152,8 @@ The command prints the Session resource and materialization status reported by D
 			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Session{response.GetSession()}, line, protojson.MarshalOptions{})
 		}),
 	}
-	command.Flags().StringVar(&sandbox, "sandbox", "", "name of the existing Sandbox")
-	command.Flags().StringVar(&sandboxUID, "sandbox-uid", "", "pin the exact Sandbox UID")
+	command.Flags().StringVar(&environment, "sandbox", "", "name of the existing Sandbox")
+	command.Flags().StringVar(&environmentUID, "sandbox-uid", "", "pin the exact Sandbox UID")
 	command.Flags().StringVar(&identity, "identity", "", "expected name of the Identity the Sandbox runs as")
 	command.Flags().StringVar(&identityUID, "identity-uid", "", "pin the exact Identity UID")
 	command.Flags().StringVar(&specSource, "spec", "", "SessionSpec ProtoJSON, @FILE or - for stdin")

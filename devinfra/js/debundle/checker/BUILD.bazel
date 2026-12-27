@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_library", "lean_proof_test")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
@@ -272,6 +273,7 @@ lean_library(
         "//devinfra/js/debundle/estree:class_self",
         "//devinfra/js/debundle/estree:map",
         "//devinfra/js/debundle/estree:node",
+        "//devinfra/js/debundle/estree:stand_in_summary",
         "//devinfra/js/debundle/operation_log:operation",
         "//devinfra/js/debundle/split_plan:emit",
     ],
@@ -1181,6 +1183,25 @@ executable_test(
     import_prefix = "Checker",
     module_system = True,
     deps = [":spec_yaml"],
+)
+
+test_runner(
+    name = "spec_yaml_probe",
+    src = "Spec/YamlProbe.lean",
+    import_prefix = "Checker",
+    module_system = True,
+    deps = [":spec_yaml"],
+)
+
+js_test(
+    name = "spec_yaml_differential_test",
+    size = "small",
+    data = [
+        ":spec_yaml_probe",
+        "//:node_modules/yaml",
+    ],
+    entry_point = "Spec/yaml_differential_test.mjs",
+    env = {"YAML_PROBE": "$(rootpath :spec_yaml_probe)"},
 )
 
 lean_library(

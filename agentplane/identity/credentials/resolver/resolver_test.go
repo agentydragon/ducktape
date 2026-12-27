@@ -35,7 +35,7 @@ func TestMain(m *testing.M) { os.Exit(policyservice.RunTests(m.Run)) }
 
 // The Sandbox a record names as its holder is data: no Sandbox exists here, and the resolver never
 // looks for one.
-func sandboxHolder(name string) registration.Holder {
+func environmentHolder(name string) registration.Holder {
 	return registration.Environment{Name: name, UID: "0f0e0d0c-0b0a-4908-8706-050403020100"}
 }
 
@@ -143,7 +143,7 @@ func TestAnAcceptedIncarnationResolvesToItsIdentity(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("11111111-1111-4111-8111-111111111111")
 	world := newWorld(t)
-	owned := issue(t, ca, servedNamespace, "test-accepted", sandboxHolder("test-accepted"), world.subject(), podBinding(pod), registration.PodIncarnation{UID: pod}, credentialIDs[0])
+	owned := issue(t, ca, servedNamespace, "test-accepted", environmentHolder("test-accepted"), world.subject(), podBinding(pod), registration.PodIncarnation{UID: pod}, credentialIDs[0])
 	peer, err := world.resolver(t, stored).Resolve(t.Context(), owned.leaf)
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +216,7 @@ func TestRefusals(t *testing.T) {
 	// An Identity of the same name in another PolicyService has another UID.
 	foreign := newWorld(t)
 	owned := func(name string, subject registration.Identity, binding registration.Binding, accepted registration.Incarnation, id string) issued {
-		return issue(t, ca, servedNamespace, name, sandboxHolder(name), subject, binding, accepted, id)
+		return issue(t, ca, servedNamespace, name, environmentHolder(name), subject, binding, accepted, id)
 	}
 
 	for name, leaf := range map[string]func(t *testing.T) *x509.Certificate{
@@ -240,7 +240,7 @@ func TestRefusals(t *testing.T) {
 			return leaf
 		},
 		"a namespace the verifier does not serve": func(t *testing.T) *x509.Certificate {
-			return issue(t, ca, unservedNamespace, "test-unserved", sandboxHolder("test-unserved"), world.subject(), podBinding(pod), accepted, credentialIDs[0]).leaf
+			return issue(t, ca, unservedNamespace, "test-unserved", environmentHolder("test-unserved"), world.subject(), podBinding(pod), accepted, credentialIDs[0]).leaf
 		},
 		"no record": func(t *testing.T) *x509.Certificate {
 			uri, err := workloadid.ID{Namespace: servedNamespace, Name: "test-missing", CredentialID: credentialIDs[0]}.URI()
@@ -293,7 +293,7 @@ func TestAStaleCredentialIsRefusedAfterNameReuse(t *testing.T) {
 	pod := types.UID("44444444-4444-4444-8444-444444444444")
 	accepted := registration.PodIncarnation{UID: pod}
 	world := newWorld(t)
-	first := issue(t, ca, servedNamespace, "test-reused", sandboxHolder("test-reused"), world.subject(), podBinding(pod), accepted, credentialIDs[0])
+	first := issue(t, ca, servedNamespace, "test-reused", environmentHolder("test-reused"), world.subject(), podBinding(pod), accepted, credentialIDs[0])
 	resolves := world.resolver(t, stored)
 	if _, err := resolves.Resolve(t.Context(), first.leaf); err != nil {
 		t.Fatal(err)
@@ -302,7 +302,7 @@ func TestAStaleCredentialIsRefusedAfterNameReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireRefused(t, resolves, first.leaf)
-	second := issue(t, ca, servedNamespace, "test-reused", sandboxHolder("test-reused"), world.subject(), podBinding(pod), accepted, credentialIDs[1])
+	second := issue(t, ca, servedNamespace, "test-reused", environmentHolder("test-reused"), world.subject(), podBinding(pod), accepted, credentialIDs[1])
 	requireRefused(t, resolves, first.leaf)
 	if _, err := resolves.Resolve(t.Context(), second.leaf); err != nil {
 		t.Fatal(err)
@@ -320,7 +320,7 @@ func TestAStoreErrorIsUnavailableNotRefused(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("66666666-6666-4666-8666-666666666666")
 	world := newWorld(t)
-	record := issue(t, ca, servedNamespace, "test-unavailable", sandboxHolder("test-unavailable"), world.subject(), podBinding(pod), registration.PodIncarnation{UID: pod}, credentialIDs[0])
+	record := issue(t, ca, servedNamespace, "test-unavailable", environmentHolder("test-unavailable"), world.subject(), podBinding(pod), registration.PodIncarnation{UID: pod}, credentialIDs[0])
 	if _, err := world.resolver(t, failingRecords{}).Resolve(t.Context(), record.leaf); !errors.Is(err, resolver.ErrUnavailable) {
 		t.Fatalf("a store error resolved as %v", err)
 	}

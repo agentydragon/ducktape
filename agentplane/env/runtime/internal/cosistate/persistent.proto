@@ -7,16 +7,6 @@ import "agentplane/harness_host/harness_host.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
-message BootstrapSelectionSpec {
-  // The selected script is compared and executed byte for byte.
-  bytes script = 1;
-}
-
-message BootstrapEventSpec {
-  // One ordered output or terminal observation from the Sandbox's single bootstrap attempt.
-  .agentplane.proto.InitializationEvent event = 1;
-}
-
 message SessionRecordSpec {
   reserved 1;
   reserved "harness";

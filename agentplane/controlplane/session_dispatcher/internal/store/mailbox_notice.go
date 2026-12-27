@@ -92,9 +92,9 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 	if err != nil {
 		return err
 	}
-	sandboxName, sandboxUID := address.SandboxName, address.SandboxUID
+	environmentName, environmentUID := address.SandboxName, address.SandboxUID
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := s.lockLiveSandbox(ctx, q, sandboxUID); err != nil {
+		if err := s.lockLiveEnvironment(ctx, q, environmentUID); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, sessionID); err != nil {
@@ -140,7 +140,7 @@ func (s *Store) prepareMailboxNotice(ctx context.Context, sessionID string, call
 		if err != nil {
 			return err
 		}
-		if _, err := s.enqueueLocked(ctx, tx, q, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller); err != nil {
+		if _, err := s.enqueueLocked(ctx, tx, q, sessionID, environmentName, environmentUID, command, op, data, wakeAssessment, caller); err != nil {
 			return err
 		}
 		return q.RecordMailboxNotice(ctx, last, command.GetCommandId(), sessionID)

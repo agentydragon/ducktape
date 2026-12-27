@@ -8,5 +8,6 @@ go_library(
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",
         "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//encoding/protowire",
     ],
 )

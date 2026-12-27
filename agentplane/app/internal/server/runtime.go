@@ -167,14 +167,14 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer closeConnections(healthConnections)
 
-	sandboxPresetsByName := map[string]*publicconfig.SandboxPreset{}
+	environmentPresetsByName := map[string]*publicconfig.SandboxPreset{}
 	for _, preset := range s.GetSandboxPresetList() {
-		sandboxPresetsByName[preset.GetName()] = preset
+		environmentPresetsByName[preset.GetName()] = preset
 	}
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
-		SandboxPresets: sandboxPresetsByName,
-		ThreadPresets:  s.GetThreadPresets(), Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
+		EnvironmentPresets: environmentPresetsByName,
+		ThreadPresets:      s.GetThreadPresets(), Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
 		ThreadOpener: threadStore,
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
@@ -184,7 +184,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
 	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats), server.DrainDone())
 	streams := streamhttp.Dependencies{
-		Auth: appAuth, SandboxNamespace: s.GetSandboxNamespace(), Sandboxes: environments,
+		Auth: appAuth, EnvironmentNamespace: s.GetSandboxNamespace(), Environments: environments,
 		Federator: federator, Console: consoleConnector, Logger: logger,
 	}
 	if err := configureFacades(facadeContext, config, &streams); err != nil {

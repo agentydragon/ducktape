@@ -37,7 +37,6 @@ func projectEnvironment(ctx context.Context, q *sqlcdb.Queries, s *sandboxapi.Sa
 		SpecGeneration: s.Generation, TemplateName: spec.Template, DesiredRunning: spec.Running,
 		WakeOnSend: spec.WakeOnSend, WakeGeneration: spec.WakeGeneration, ScopeRuntimeState: spec.ScopeRuntimeState,
 		AllowServiceAccountResume: spec.ResumePolicy != nil && spec.ResumePolicy.AllowOwnServiceAccount,
-		BootstrapUtf8:             []byte(spec.Bootstrap),
 	}
 	if preset, ok := s.Labels["agentplane.allegedly.works/preset"]; ok {
 		fields.Preset = &preset

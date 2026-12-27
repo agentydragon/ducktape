@@ -44,8 +44,9 @@ scan. [Layout changes](sandbox_storage.md#formatting-and-conversion) require exp
 [Staging](../../../../cluster/cdk8s/agentplane/staging.py) sizes new state, Runtime and workspace
 images at 2, 1 and 8 GiB respectively. The [chart](../../../../cluster/cdk8s/agentplane/template_storage.py)
 requests 5 GiB for state and 100 GiB for Runtime. Size the Runtime claim for the guest Runtime
-disk, staged root and runner images, and two full generations of RAM and **all** backing
-disks during checkpoint replacement. Protect both generations like retained state. They
+disk, private rootfs, config, launch and trust ISOs, and two full generations of RAM, VM state
+and writable disks during checkpoint replacement. The kernel, optional initramfs and runner
+remain on the OCI mounts. Protect both generations like retained state. They
 contain private keys and workload memory.
 
 The launcher requests guest RAM plus 512 MiB for the VMM and supervisor. Its container
@@ -67,7 +68,7 @@ sequenceDiagram
     C->>P: annotation firecracker-running=false
     P->>P: Fence guest networking
     P->>V: Pause; capture full RAM and device state
-    P->>P: Copy every backing disk; fsync; publish manifest
+    P->>P: Verify immutable inputs, copy writable disks, fsync and publish manifest
     P->>V: Terminate VMM; release guest RAM
     C->>P: Read /state through Kubernetes pods/proxy
     P-->>C: suspended, exact Pod UID
@@ -92,7 +93,8 @@ launcher remains present while the controller waits and until it records the sea
 The supervisor holds an exclusive `flock` on the Runtime claim throughout its lifetime.
 The [launcher contract](../../../firecracker/SPEC.md) defines the continuation fence, atomic
 manifest publication and full restore. A missing, incomplete or incompatible generation
-cannot authorize replay. File type and size checks cannot detect same-sized content corruption.
+cannot authorize replay. The launcher verifies immutable input digests before restoring writable
+disks. Size checks on generation files cannot detect same-sized content corruption.
 
 **RAM recovery is limited to the same launcher Pod.** Pod deletion, node loss, launcher failure
 while running, CPU changes, image/config changes or storage exhaustion are failures requiring

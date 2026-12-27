@@ -9,7 +9,7 @@ import (
 )
 
 func TestSealedIncarnationReopensOnlyForItsSuccessor(t *testing.T) {
-	r := newLifecycleRuntime(t, lifecycleConfig(t, t.TempDir(), nil, "/bin/false"))
+	r := newLifecycleRuntime(t, lifecycleConfig(t, t.TempDir(), "/bin/false"))
 	if _, err := r.Quiesce(t.Context(), &sessionpb.QuiesceRequest{}); err != nil {
 		t.Fatal(err)
 	}

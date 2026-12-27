@@ -668,21 +668,21 @@ func (s *Store) RetireLostExecutorSession(ctx context.Context, owner Owner, sess
 // RebindExecutorIncarnation accepts an authenticated execution-owner observation for the same
 // Sandbox UID. The new fence, handle retirement and model notice commit atomically before any
 // command can use the replacement incarnation.
-func (s *Store) RebindExecutorIncarnation(ctx context.Context, owner Owner, sandboxUID, previousUID, replacementUID, notDispatchedProcessID string) error {
-	return s.rebindExecutorIncarnation(ctx, owner, sandboxUID, previousUID, replacementUID, notDispatchedProcessID, "", nil)
+func (s *Store) RebindExecutorIncarnation(ctx context.Context, owner Owner, environmentUID, previousUID, replacementUID, notDispatchedProcessID string) error {
+	return s.rebindExecutorIncarnation(ctx, owner, environmentUID, previousUID, replacementUID, notDispatchedProcessID, "", nil)
 }
 
 // RebindExecutorIncarnationWithSession atomically retires the old scope and binds an
 // authenticated, newly opened empty execution session at the replacement incarnation.
-func (s *Store) RebindExecutorIncarnationWithSession(ctx context.Context, owner Owner, sandboxUID, previousUID, replacementUID, sessionID string, shell *string) error {
+func (s *Store) RebindExecutorIncarnationWithSession(ctx context.Context, owner Owner, environmentUID, previousUID, replacementUID, sessionID string, shell *string) error {
 	if sessionID == "" {
 		return protocol.ErrInvalid
 	}
-	return s.rebindExecutorIncarnation(ctx, owner, sandboxUID, previousUID, replacementUID, "", sessionID, shell)
+	return s.rebindExecutorIncarnation(ctx, owner, environmentUID, previousUID, replacementUID, "", sessionID, shell)
 }
 
-func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, sandboxUID, previousUID, replacementUID, notDispatchedProcessID, replacementSessionID string, shell *string) error {
-	if sandboxUID == "" || previousUID == "" || replacementUID == "" || previousUID == replacementUID {
+func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, environmentUID, previousUID, replacementUID, notDispatchedProcessID, replacementSessionID string, shell *string) error {
+	if environmentUID == "" || previousUID == "" || replacementUID == "" || previousUID == replacementUID {
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.rebind_executor_incarnation", func(ctx context.Context, tx *sql.Tx) error {
@@ -698,7 +698,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, sand
 		if err := proto.Unmarshal(session.Configuration, request); err != nil {
 			return err
 		}
-		if request.GetExecutor().GetTarget().GetUid() != sandboxUID || request.GetExpectedIncarnationUid() != previousUID {
+		if request.GetExecutor().GetTarget().GetUid() != environmentUID || request.GetExpectedIncarnationUid() != previousUID {
 			return protocol.ErrPrecondition
 		}
 		request.ExpectedIncarnationUid = replacementUID
@@ -711,12 +711,12 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, sand
 		}
 		session.Configuration = wire
 		if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_EXECUTOR, eventpb.ExecutionProgress_PHASE_INCARNATION_CHANGED, map[string]any{
-			"sandbox_uid": sandboxUID, "previous_incarnation_uid": previousUID, "replacement_incarnation_uid": replacementUID,
+			"sandbox_uid": environmentUID, "previous_incarnation_uid": previousUID, "replacement_incarnation_uid": replacementUID,
 			"remote_outcome": NestedUnknown, "automatic_replay": false,
 		}); err != nil {
 			return err
 		}
-		notice := fmt.Sprintf("The execution Sandbox changed incarnation from %s to %s while retaining Sandbox UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Check required workspace files and run git status in repositories. Recreate missing temporary files and processes as needed.", previousUID, replacementUID, sandboxUID)
+		notice := fmt.Sprintf("The execution Sandbox changed incarnation from %s to %s while retaining Sandbox UID %s (for example, after suspend and resume). A fresh execution session is being used. Old process and file handles cannot be reused; unfinished process outcomes remain unknown and no previous command was replayed. Check required workspace files and run git status in repositories. Recreate missing temporary files and processes as needed.", previousUID, replacementUID, environmentUID)
 		if err := s.retireExecutorSession(ctx, tx, conversation, session, notDispatchedProcessID, notice); err != nil {
 			return err
 		}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/encoding/protowire"
 )
 
 type Receipt struct {
@@ -38,6 +39,15 @@ func Decode(recorded string) (*Receipt, *environmentpb.CreateEnvironmentRequest)
 		return nil, nil
 	}
 	delete(fields, "identity")
+	// Preserve the original request for exact retry comparisons during the
+	// legacy JSON-to-binary receipt migration, including retired field 7.
+	var script string
+	if raw, ok := fields["bootstrap"]; ok {
+		if json.Unmarshal(raw, &script) != nil {
+			return nil, nil
+		}
+		delete(fields, "bootstrap")
+	}
 	canonical, err := json.Marshal(fields)
 	if err != nil {
 		return nil, nil
@@ -45,6 +55,9 @@ func Decode(recorded string) (*Receipt, *environmentpb.CreateEnvironmentRequest)
 	var request environmentpb.CreateEnvironmentRequest
 	if protojson.Unmarshal(canonical, &request) != nil || request.GetActingIdentityUid() != "" {
 		return nil, nil
+	}
+	if script != "" {
+		request.ProtoReflect().SetUnknown(protowire.AppendString(protowire.AppendTag(nil, 7, protowire.BytesType), script))
 	}
 	return &intent, &request
 }

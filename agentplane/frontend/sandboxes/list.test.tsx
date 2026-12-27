@@ -94,7 +94,6 @@ async function render(
     policySets: ["test-basic"],
     inboxTags: ["test-group"],
     threadPreset: "test-thread-preset",
-    bootstrap: "mkdir -p /state/workspaces",
   });
   vi.spyOn(appConfigClient, "listSandboxPresets").mockResolvedValue(
     create(ListSandboxPresetsResponseSchema, {
@@ -156,7 +155,7 @@ function options(container: HTMLElement, label: string): HTMLElement[] {
 it("keeps session defaults in the app config instead of writing them onto a Sandbox", async () => {
   const { container } = await render();
   expect(input(container, "Runtime template").value).toBe("test-template");
-  expect(container.textContent).toContain("session defaults stay in app configuration");
+  expect(container.textContent).toContain("Session defaults stay in app configuration");
   expect(container.textContent).not.toContain("Session launch defaults");
 });
 
@@ -179,7 +178,6 @@ it("pre-fills the preset's policy sets and inbox tags, hides picked sets, and se
       template: "test-template",
       preset: "test-preset",
       inboxTags: ["test-group"],
-      bootstrap: "mkdir -p /state/workspaces",
       wakeOnSend: false,
     }),
     "picked",
