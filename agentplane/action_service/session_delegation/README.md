@@ -36,7 +36,7 @@ and `bind_session` on the Environment. Always supply `identity.uid`, even for se
 Dispatcher checks the Environment and execution Identity at admission. Attachment takes only
 `environment_uid`, `session_id` and a decimal-string `expected_generation`.
 Input, interrupt, model and reasoning-effort commands go directly to Dispatcher by Session ID.
-Caller Identity requires control of the Session's execution Identity. Dispatcher checks the command's Session and kind before cancelling input.
+Caller Identity requires control of the Session's execution Identity. Dispatcher resolves the command's Session from the stored receipt before checking control.
 
 Environment discovery lists native runtime choices. Obtain a central model name from the operator
 when selecting `HARNESS_CENTRAL_SAMPLER`.
@@ -53,7 +53,7 @@ direct tool as `<group>__<action>`:
 | `environments/resume`              | `environments__resume`              |
 | `sessions/create`                  | `sessions__create`                  |
 | `sessions/submit_input`            | `sessions__submit_input`            |
-| `sessions/cancel_input`            | `sessions__cancel_input`            |
+| `sessions/cancel_dispatch`         | `sessions__cancel_dispatch`         |
 | `sessions/get_session`             | `sessions__get_session`             |
 | `sessions/list_sessions`           | `sessions__list_sessions`           |
 | `sessions/get_dispatch`            | `sessions__get_dispatch`            |
@@ -110,8 +110,7 @@ Only policies already bound to the caller can auto-approve these Actions. Receiv
 Identity or component grants for the selected authority.
 
 Session creation and input submission retain caller-held Session/command UUIDs for backend idempotent
-lookup. Cancellation verifies the authorized receipt's command ID, Session ID and input operation
-before requesting queued cancellation. Resume refusals preserve structured eligibility or
+lookup. Cancellation takes only the command ID and fails once forwarding may have started. Resume refusals preserve structured eligibility or
 wake-assessment details. An ambiguous resume reply becomes `execution_unknown`. Refresh the exact
 target before issuing another explicit resume request.
 

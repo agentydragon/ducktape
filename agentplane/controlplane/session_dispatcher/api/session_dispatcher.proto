@@ -183,13 +183,11 @@ service SessionDispatcherService {
   rpc ListSessionDispatches(ListSessionDispatchesRequest) returns (ListSessionDispatchesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
-  // Cancel queued input only when the command is a submitted input belonging to this Session.
-  rpc CancelInput(CancelInputRequest) returns (CancelInputResponse) {
-    option (agentplane.proto.action) = { effect: EFFECT_WRITE };
-  }
-  // Only before possible forwarding. QUEUED alone is insufficient: a lost reply or recovery
-  // can requeue an attempted command. Such cancellation fails FAILED_PRECONDITION.
+  // Cancel a queued command by ID. Requires control of the command's Session.
+  // QUEUED alone is insufficient: a lost reply or recovery can requeue an attempted
+  // command. Cancellation after possible forwarding fails FAILED_PRECONDITION.
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
+    option (agentplane.proto.action) = { effect: EFFECT_WRITE };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // Report safe diagnostic fields for an accepted assignment.
@@ -477,17 +475,8 @@ message ListSessionDispatchesResponse {
   reserved "retains_commands_after_environment_deletion";
 }
 
-message CancelInputRequest {
-  string session_id = 1 [(buf.validate.field).string.uuid = true];
-  string command_id = 2 [(buf.validate.field).string.uuid = true];
-}
-
-message CancelInputResponse {
-  Dispatch dispatch = 1;
-}
-
 message CancelDispatchRequest {
-  string command_id = 1;
+  string command_id = 1 [(buf.validate.field).string.min_len = 1];
 }
 
 message CancelDispatchResponse {

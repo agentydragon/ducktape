@@ -559,7 +559,7 @@ action_groups:
 	}{
 		{"environments", "list", environment, "environment_service"},
 		{"sessions", "create", dispatcher, "session_service_dispatcher"},
-		{"sessions", "cancel_input", dispatcher, "session_service_dispatcher"},
+		{"sessions", "cancel_dispatch", dispatcher, "session_service_dispatcher"},
 		{"sessions", "get_dispatch", dispatcher, "session_service_dispatcher"},
 		{"history", "wait_for_turn", history, "session_service_history"},
 		{"history", "get_session_summary", history, "session_service_history"},

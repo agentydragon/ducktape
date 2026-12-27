@@ -21,7 +21,7 @@ const (
 	ActionListSessions      = "list_sessions"
 	ActionGitHubWatch       = "get_github_watch"
 	ActionGetDispatch       = "get_dispatch"
-	ActionCancelInput       = "cancel_input"
+	ActionCancelDispatch    = "cancel_dispatch"
 	ActionInterruptTurn     = "interrupt_turn"
 	ActionChangeModel       = "change_model"
 	ActionChangeEffort      = "change_reasoning_effort"

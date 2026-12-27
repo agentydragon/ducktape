@@ -475,7 +475,7 @@ token. Environment Service evaluates the Identity's `resume` grant and target li
 caller execution. Service execution requires the configured direct `ResumeEnvironment` operator
 grant. Automatic wake follows the separate wake-on-send policy. The `sessions` group
 exposes creation, input submission with caller-minted command IDs, input-delivery and History
-observation, cancellation of only a queued input whose durable receipt matches the supplied Session,
+observation, cancellation by command ID before possible forwarding,
 interruption of the exact observed turn, retained Dispatcher Session and History-summary reads, and
 paginated retained turns with explicit coverage and source errors. For `sessions/create`, both
 execution modes require an explicit `identity.uid`, including for self. Caller execution requires

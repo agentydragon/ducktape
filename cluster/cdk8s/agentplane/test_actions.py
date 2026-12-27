@@ -273,7 +273,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     assert set(groups["sessions"]["direct_tools"]) == {
         "change_model",
         "change_reasoning_effort",
-        "cancel_input",
+        "cancel_dispatch",
         "create",
         "get_dispatch",
         "get_session",
