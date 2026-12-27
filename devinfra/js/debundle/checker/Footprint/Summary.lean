@@ -2,7 +2,6 @@ module
 
 public import Checker.Footprint.Interpreter
 
-
 public section
 
 /-! One proved footprint per linked statement. -/

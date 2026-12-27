@@ -218,13 +218,6 @@ def alloc (o : Obj) : M W Addr := fun s =>
   | some objs => .ok ⟨s.region, objs.size⟩ { s with heap := s.heap.set! s.region (objs.push o) }
   | none => .unknown (.model "model: no such region") s
 
-theorem alloc_region {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
-    a.region = s.region := by
-  unfold alloc at h
-  split at h
-  · cases h; rfl
-  · cases h
-
 theorem alloc_objAt {s t : State W} {o : Obj} {a : Addr} (h : alloc o s = .ok a t) :
     t.objAt a = some o := by
   unfold alloc at h

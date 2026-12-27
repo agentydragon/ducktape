@@ -3,6 +3,7 @@ module
 public import Checker.Compare.Effect
 public import Checker.Compare.Refusal
 public import Checker.Statement.Segments
+import CoreJS.Equivalence.UnitMatch
 
 public section
 
@@ -70,13 +71,10 @@ private theorem _root_.CoreJS.Machine.Suspending.SameEnd.append {w : World} {t :
       exact ⟨m, by rw [MachineExchange.append, M.bind_apply, other]; exact ran, nf⟩
   exact fun r => ⟨one first rest, one (fun r => (first r).symm) fun mid h r => (rest mid ((first _).mpr h) r).symm⟩
 
-/-- Both orders run corresponding statements from the same state, so nothing
+/-- Both orders run the same statements from the same state, so nothing
 about them has to be known. -/
-private theorem Equal.common (same : MachineExchange.Ordered as bs) (rest : Equal ps used ready (pre ++ as) us vs) :
-    Equal ps used ready pre (as ++ us) (bs ++ vs) := fun w hw t reach =>
-  .append (.of_eventually 2 fun n le => by
-    obtain ⟨m, rfl⟩ : ∃ m, n = m+2 := ⟨n-2, by omega⟩
-    exact congrFun (same.runs w m) t) fun mid ran => rest w hw mid (reach_more reach ran)
+private theorem Equal.common (rest : Equal ps used ready (pre ++ as) us vs) : Equal ps used ready pre (as ++ us) (as ++ vs) :=
+  fun w hw t reach => .append (fun _ => .rfl) fun mid ran => rest w hw mid (reach_more reach ran)
 
 /-! ## Statements the orders run differently -/
 
@@ -235,16 +233,15 @@ private def product (root : ready.region = 0) : Nat → {pre : List LinkedUnit} 
           let ⟨other, ⟨rest⟩⟩ ← product root gas k left right
           return ⟨used || other, ⟨lift other rest⟩⟩
     else
-      let ⟨same⟩ ← (MachineExchange.checkOrdered (us.take n) (vs.take n)).mapError
-        ({ why := .scope · })
+      let some ⟨same⟩ := sameUnits? (us.take n) (vs.take n) | throw { why := .scope "changed suffix" }
       -- Nothing has to be known about statements that no comparison follows.
       let ⟨used, ⟨rest⟩⟩ : (used : Bool) × PLift (Equal ps used ready (_ ++ us.take n) (us.drop n) (vs.drop n)) ←
         if done : us.drop n = [] ∧ vs.drop n = [] then
           pure ⟨false, ⟨by rw [done.1, done.2]; exact fun _ _ _ _ _ => .rfl⟩⟩
         else product root gas (k.extend (us.take n)) (us.drop n) (vs.drop n)
       return ⟨used, ⟨by
-        have := Equal.common same rest
-        rwa [List.take_append_drop, List.take_append_drop] at this⟩⟩
+        have := Equal.common rest
+        rwa [List.take_append_drop, same, List.take_append_drop] at this⟩⟩
 
 /-- Compare two orders from the state in which startup begins. The flag says
 whether the result relies on a host promise. -/

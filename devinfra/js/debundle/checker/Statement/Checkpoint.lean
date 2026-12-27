@@ -2,7 +2,7 @@ module
 
 public import CoreJS.Machine.Basic
 public import CoreJS.State.Transition
-public import CoreJS.Fuel.Suspending
+public import CoreJS.Preserve.Fuel
 
 @[expose] public section
 

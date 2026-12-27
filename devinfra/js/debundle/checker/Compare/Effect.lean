@@ -1,7 +1,7 @@
 module
 
 public import Checker.Footprint.Known
-public import CoreJS.Fuel.Suspending
+public import CoreJS.Preserve.Fuel
 
 public section
 

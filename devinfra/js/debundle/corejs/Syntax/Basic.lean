@@ -199,6 +199,11 @@ inductive AwaitTarget where
   | declare (kind : DeclKind) (x : Name)
   deriving DecidableEq, Repr
 
+/-- The binding that the resumed value goes to. -/
+def AwaitTarget.names : AwaitTarget → List Name
+  | .discard => []
+  | .assign x | .declare _ x => [x]
+
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
 inductive Prim where
   /-- A BigInt literal. -/
@@ -691,6 +696,7 @@ def Expr.free : Expr → List Name
   | .callMethod o k args => o.free ++ (k.free ++ freeExprs args)
   | .callSuper k args => k.free ++ freeExprs args
   | .new f args => f.free ++ freeExprs args
+  | .prim (.await target) args => target.names ++ freeExprs args
   | .prim _ args => freeExprs args
   | .unary _ e => e.free
   | .binary _ a b => a.free ++ b.free
