@@ -107,8 +107,8 @@ private def createOnReceiver (n : Nat) {a : Addr} {o : Obj} (name : String) (v :
     rfl⟩
 
 /-- Own and inherited setters both get the original receiver and RHS.
-Only a complete miss can create a property on the receiver. -/
-private def setterOrFresh? (n : Nat) (call : Invoke n) {a : Addr} (name : String) (v : Val) (info : Lookup s a (.str name))
+A miss or inherited writable data can create an own property. -/
+private def ordinaryWrite? (n : Nat) (call : Invoke n) {a : Addr} (name : String) (v : Val) (info : Lookup s a (.str name))
     (create : Search (Run s (fun w =>
       (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome)))) :
     AfterLookup info (fun w => (ordinarySetOutcome (Machine.call n) a (.obj a) (.str name) v
@@ -118,6 +118,7 @@ private def setterOrFresh? (n : Nat) (call : Invoke n) {a : Addr} (name : String
   cases p with
   | some descriptor =>
     exact match descriptor with
+    | .data _ true .. | .named _ true .. => create
     | .accessor _ (.obj setter) .. => by
       refine compose (do return (← call s (.obj setter) (.obj a) [v]).run) (fun _ {_} => ?_)
       exact pure (.ret SetOutcome.applied)
@@ -149,7 +150,7 @@ def setProperty? (n : Nat) (call : Invoke n) (base key v : Val) :
             o.integerView = none then do
           let result ← lookup? s a (.str name)
           let ⟨_, own, plain, ordinary, view⟩ := ok
-          let step := setterOrFresh? n call name v result <|
+          let step := ordinaryWrite? n call name v result <|
             if fresh : prop = none ∧ o.extensible = true then
               pure (createOnReceiver n name v found (field.trans fresh.1) own plain ordinary view fresh.2)
             else failure

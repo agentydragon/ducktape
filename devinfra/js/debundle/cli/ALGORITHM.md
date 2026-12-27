@@ -107,8 +107,10 @@ all conversions succeed does it define the properties in that same order, bypass
 A conversion throw leaves getter effects but installs no definitions. A later rejected definition can
 leave earlier writes in place; the checker declines the summary when the error depends on the realm.
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
-once and follows the right-hand side and write only if the operator requires them. Creating a property by
-assignment requires a proven miss on the whole chain and an extensible ordinary receiver with a non-index key.
+once and follows the right-hand side and write only if the operator requires them. An extensible ordinary
+receiver can shadow an inherited writable data property. Assignment creates a writable, enumerable,
+configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss
+can also create a property for a non-index key.
 For an ordinary receiver, an own or inherited local setter can also handle a numeric string key
 such as `"0"`, even when the receiver is non-extensible. The checker declines canonical numeric
 misses and lookups through typed arrays. The setter receives the original receiver as `this` and the

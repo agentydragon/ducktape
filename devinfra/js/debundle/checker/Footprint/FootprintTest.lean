@@ -237,6 +237,16 @@ public def main : IO Unit := do
   check "own getter blocks inherited setter" .opaque
     [counter, const "box" (.obj [.proto (.obj [setV store]), getV]), put 2, label]
   check "own setter reaching the host" .opaque [const "box" (.obj [setV [.expr (host)]]), put 2, label]
+  let parent := const "parent" (record 1)
+  let receiver := const "box" (.obj [.proto (.var "parent")])
+  check "shadowing leaves the prototype value alone" .swap
+    [parent, receiver, put 2, const "seen" (read "parent")]
+  check "shadowing changes reads through aliases" .keep
+    [parent, receiver, const "alias" (.var "box"), put 2, const "seen" (read "alias")]
+  unless (← lastSummary [parent, receiver, .block [put 2, expect (read "box") (.num 2),
+      expect (read "parent") (.num 1), .expr (.delete (.var "box") (.str "v")),
+      expect (read "box") (.num 1)]]) matches some (some false) do
+    throw (IO.userError "deleting the shadow must reveal the original prototype value")
   let numeric := PropDef.setter (.str "0") (.mk (.fixed "set 0") .method false ["x"] store none)
   let writeIndex := Expr.assign (.member (.var "box") (.str "0")) (.num 2)
   for (kind, prop) in [("own", numeric), ("inherited", PropDef.proto (.obj [numeric]))] do
