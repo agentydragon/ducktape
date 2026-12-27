@@ -95,22 +95,23 @@ def readProperty? (n : Nat) (call : Invoke n) (a : Addr) (key : Val) :
 
 private def createOnReceiver (n : Nat) {a : Addr} {o : Obj} (name : String) (v : Val)
     (found : s.objAt a = some o) (field : o.props.lookup (.str name) = none)
-    (own : a.region ≠ 0) (plain : o.proxy = none) (ordinary : o.array = false)
-    (view : o.integerView = none) :
+    (own : a.region ≠ 0) (plain : o.proxy = none)
+    (ordinary : (o.array && ((.str name : PropertyKey) == .str "length")) = false)
+    (view : o.integerView = none) {growth : Option Nat} (index : ownIndexWrite o (.str name) = some growth) :
     Run s (fun w => (setOnReceiverWithOutcome (Machine.call n) (.obj a) (.str name) v : M w SetOutcome)) :=
   if extensible : o.extensible = true then
-    let f := Obj.withWrite (Obj.replaceData name v true true)
+    let f := Obj.withWrite (Obj.replaceData growth name v true true)
     ⟨[.object a], [.replace a (f o)], .ok .applied, fun w t _ agree => by
       have here := (agree.object (a := a) (by simp)).trans ((s.state_objAt a).trans found)
       refine ⟨⟨by simp only [Edit.Fits, here, Option.isSome_some], trivial⟩, fun _ => ?_⟩
-      rw [setOnReceiverWithOutcome_fresh name v _ here plain ordinary view field, ite_eq_left extensible,
+      rw [setOnReceiverWithOutcome_fresh name v _ here plain ordinary view index field, ite_eq_left extensible,
         M.bind_apply, writeObj_of_region own, modifyObj_at here]
       rfl⟩
   else
     ⟨[.object a], [], .ok (.rejected "cannot add property to a non-extensible object"), fun w t _ agree => by
       have here := (agree.object (a := a) (by simp)).trans ((s.state_objAt a).trans found)
       exact ⟨trivial, fun _ => by
-        rw [setOnReceiverWithOutcome_fresh name v _ here plain ordinary view field, ite_eq_right extensible]; rfl⟩⟩
+        rw [setOnReceiverWithOutcome_fresh name v _ here plain ordinary view index field, ite_eq_right extensible]; rfl⟩⟩
 
 /-- Own and inherited setters both get the original receiver and RHS.
 A miss or inherited writable data can create an own property. -/
@@ -147,14 +148,14 @@ private def setString? (n : Nat) (call : Invoke n) (base key v : Val) :
       match field : o.props.lookup (.str name) with
       | some (.data _ true ..) => setOwn? n (.obj a) (.str text) v
       | prop =>
-        if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧ o.array = false ∧
-            o.integerView = none then do
+        if ok : text = (name : JSString) ∧ a.region ≠ 0 ∧ o.proxy = none ∧
+            (o.array && ((.str name : PropertyKey) == .str "length")) = false ∧ o.integerView = none then do
           let result ← lookup? s a (.str name)
           let ⟨_, own, plain, ordinary, view⟩ := ok
           let step := ordinaryWrite? n call name v result <|
-            if fresh : prop = none then
-              pure (createOnReceiver n name v found (field.trans fresh) own plain ordinary view)
-            else failure
+            match prop, index : ownIndexWrite o (.str name) with
+            | none, some _ => pure (createOnReceiver n name v found field own plain ordinary view index)
+            | _, _ => failure
           let write ← compose step.run
             (g := fun w outcome => (outcome.requireSuccess : M w Unit)) fun outcome {_} =>
               match outcome with
