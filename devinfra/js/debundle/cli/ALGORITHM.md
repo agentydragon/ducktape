@@ -66,6 +66,9 @@ The checker follows the loop's test, body and update in execution order. It copi
 bindings into fresh cells before the first test and before each update. Closures can therefore keep a previous
 iteration's value. A loop that exceeds the checker's work bound gets no summary.
 
+Top-level `for-in` loops with a simple `let` or `const` head and no hoisted body declarations can
+use the same lowering as function bodies. The head shadows the outer name while evaluating the
+source and supplies a fresh binding for each iteration.
 A modeled `for-in` loop snapshots ordered enumerable names along the prototype chain, including shadowing
 by non-enumerable keys. The checker tracks the runtime's revision watches on every visited object.
 A changed revision before the next key prevents a summary, even if the original keys were restored.
