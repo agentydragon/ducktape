@@ -221,17 +221,6 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 	}
 }
 
-// CLEANUP(added 2026-12-27): Remove with delegatedMethods.
-func TestDispatcherServiceDelegationAcceptsThePreSuffixServiceName(t *testing.T) {
-	settings := `dispatcher_service_delegation:
-  actors: [{spiffe_id: "spiffe://agentplane/actions"}]
-  methods: [/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput]
-`
-	if _, err := loadTestConfig(t, requiredFile+settings); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestHostProcessTargetsAreAccepted(t *testing.T) {
 	settings := strings.Replace(requiredFile, "listen_address: ':8080'", "listen_address: 127.0.0.1:41001", 1)
 	settings = strings.Replace(settings, "runner_control_target_template: 'runtime-gateway.{namespace}.svc:8082'",
