@@ -13,7 +13,7 @@ import (
 func mailboxFixture(t *testing.T, sessionID string) *Store {
 	t.Helper()
 	store := testStore(t, 3)
-	if _, err := createSession(store, t.Context(), sessionID, "sandbox-m", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+	if _, err := createSession(store, t.Context(), sessionID, "sandbox-m", environmentUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return store

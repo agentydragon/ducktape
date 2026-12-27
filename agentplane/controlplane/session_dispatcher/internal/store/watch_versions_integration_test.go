@@ -18,7 +18,7 @@ func TestVersionWatchCheckpointWaitsForLowerAllocatedVersion(t *testing.T) {
 	store := testStore(t, 5)
 	filter := storeDispatchFilter("test-order-session")
 	for _, id := range []string{"test-order-a", "test-order-b"} {
-		if _, err := enqueueWithSession(t, store, ctx, filter.GetSessionId(), "test-order-sandbox", sandboxUID, input(id, "test-input")); err != nil {
+		if _, err := enqueueWithSession(t, store, ctx, filter.GetSessionId(), "test-order-sandbox", environmentUID, input(id, "test-input")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestVersionWatchSnapshotQueryDoesNotBlockDispatchWriter(t *testing.T) {
 	defer cancel()
 	store := testStore(t, 5)
 	filter := storeDispatchFilter("test-nonblocking-session")
-	if _, err := enqueueWithSession(t, store, ctx, filter.GetSessionId(), "test-nonblocking-sandbox", sandboxUID, input("test-nonblocking-command", "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, store, ctx, filter.GetSessionId(), "test-nonblocking-sandbox", environmentUID, input("test-nonblocking-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	// Only the batch query joins session. Hold that query here while the frontier
@@ -152,7 +152,7 @@ func TestDispatchReadersPreserveLegacyCursorFloor(t *testing.T) {
 	ctx := t.Context()
 	queue := testStore(t, 5)
 	filter := storeDispatchFilter("test-cursor-floor-session")
-	if _, err := enqueueWithSession(t, queue, ctx, filter.GetSessionId(), "test-cursor-floor-sandbox", sandboxUID, input("test-cursor-floor-command", "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, queue, ctx, filter.GetSessionId(), "test-cursor-floor-sandbox", environmentUID, input("test-cursor-floor-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	const legacyFloor = int64(96822)

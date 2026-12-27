@@ -29,34 +29,36 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-type queueCatalog struct{ sandbox dispatcher.SandboxSnapshot }
+type queueCatalog struct {
+	sandbox dispatcher.EnvironmentSnapshot
+}
 
 const (
 	queueIdentityName = "queue-identity"
 	queueIdentityUID  = "be36780a-b018-4d42-96a3-e8cc68bbe76a"
 )
 
-func (queueCatalog) GetExecutionIdentity(context.Context, dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
+func (queueCatalog) GetExecutionIdentity(context.Context, dispatcher.EnvironmentSnapshot) (*identitypb.Identity, bool, error) {
 	return &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}, true, nil
 }
 
-func (c queueCatalog) GetSandbox(_ context.Context, name string) (dispatcher.SandboxSnapshot, bool, error) {
+func (c queueCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
 	return c.sandbox, name == c.sandbox.Name, nil
 }
 
-func (c queueCatalog) ListSandboxes(context.Context) ([]dispatcher.SandboxSnapshot, error) {
-	return []dispatcher.SandboxSnapshot{c.sandbox}, nil
+func (c queueCatalog) ListEnvironments(context.Context) ([]dispatcher.EnvironmentSnapshot, error) {
+	return []dispatcher.EnvironmentSnapshot{c.sandbox}, nil
 }
 
-func (c queueCatalog) CurrentSandboxUIDs(context.Context) (map[string]struct{}, error) {
+func (c queueCatalog) CurrentEnvironmentUIDs(context.Context) (map[string]struct{}, error) {
 	return map[string]struct{}{c.sandbox.UID: {}}, nil
 }
 
-func (queueCatalog) WatchSandboxes(func(dispatcher.SandboxKey)) (func(), error) {
+func (queueCatalog) WatchEnvironments(func(dispatcher.EnvironmentKey)) (func(), error) {
 	return func() {}, nil
 }
 
-func (c queueCatalog) SandboxExists(_ context.Context, key dispatcher.SandboxKey) (bool, error) {
+func (c queueCatalog) EnvironmentExists(_ context.Context, key dispatcher.EnvironmentKey) (bool, error) {
 	return c.sandbox.UID == key.UID, nil
 }
 func (queueCatalog) WaitSynced(context.Context) bool { return true }
@@ -133,11 +135,11 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	const commandID = "queue-runner-command"
 	f := newSandboxFixture(t)
 	sandboxUID := string(f.sandbox.UID)
-	catalog := queueCatalog{dispatcher.SandboxSnapshot{
+	catalog := queueCatalog{dispatcher.EnvironmentSnapshot{
 		Name: testSandbox, Namespace: f.namespace, UID: sandboxUID, Incarnation: string(f.pod.UID),
 	}}
 	service := dispatcher.NewIsolatedServiceForTest(db, 4)
-	service.Sandboxes = catalog
+	service.Environments = catalog
 	service.DispatcherServices = sets.New(peertls.AppURI)
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {

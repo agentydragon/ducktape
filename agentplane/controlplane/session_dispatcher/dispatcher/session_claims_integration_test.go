@@ -38,30 +38,30 @@ func (o *observingClaims) Register(ctx context.Context, identity auth.Identity, 
 }
 
 type claimsFixture struct {
-	service   *Service
-	store     *store.Store
-	inventory *authorityInventory
-	sandbox   SandboxSnapshot
-	identity  auth.Identity
-	claims    *SessionClaims
-	observed  *observingClaims
+	service     *Service
+	store       *store.Store
+	inventory   *authorityInventory
+	environment EnvironmentSnapshot
+	identity    auth.Identity
+	claims      *SessionClaims
+	observed    *observingClaims
 }
 
 // newClaimsFixture serves a Service whose Sandbox runs as identity, with claims over client.
 func newClaimsFixture(t *testing.T, client identityclaims.Claims, identity auth.Identity) *claimsFixture {
 	t.Helper()
 	queueStore := testStore(t, 3)
-	sandbox := SandboxSnapshot{Name: "claims-target", Namespace: caller.Namespace, UID: uuid.NewString()}
-	inventory := &authorityInventory{sandbox: sandbox, identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
+	environment := EnvironmentSnapshot{Name: "claims-target", Namespace: caller.Namespace, UID: uuid.NewString()}
+	inventory := &authorityInventory{snapshot: environment, identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
 	observed := &observingClaims{Claims: client}
 	claims := NewSessionClaims(observed, queueStore, claimTimeout, claimTimeout)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: inventory, Claims: claims}
-	return &claimsFixture{service: service, store: queueStore, inventory: inventory, sandbox: sandbox, identity: identity, claims: claims, observed: observed}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: inventory, Claims: claims}
+	return &claimsFixture{service: service, store: queueStore, inventory: inventory, environment: environment, identity: identity, claims: claims, observed: observed}
 }
 
 func (f *claimsFixture) create(t *testing.T, sessionID string) error {
 	t.Helper()
-	_, err := f.service.CreateSession(admitted(t), nativeCreateRequest(sessionID, f.sandbox.Name, f.sandbox.UID, &identitypb.Identity{Name: f.identity.Name, Uid: f.identity.UID}))
+	_, err := f.service.CreateSession(admitted(t), nativeCreateRequest(sessionID, f.environment.Name, f.environment.UID, &identitypb.Identity{Name: f.identity.Name, Uid: f.identity.UID}))
 	return err
 }
 
@@ -245,7 +245,7 @@ func TestDetachedInputRetainsClaimThroughSyncUntilClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker := &DeliveryWorker{Store: f.store, Claims: f.claims}
-	if err := worker.endSandbox(ctx, f.sandbox.UID); err != nil {
+	if err := worker.endEnvironment(ctx, f.environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	requireClaimKeys(t, fake, id)
@@ -262,7 +262,7 @@ func TestDetachedInputRetainsClaimThroughSyncUntilClose(t *testing.T) {
 	requireClaimKeys(t, fake)
 }
 
-func TestEndingTheSandboxReleasesItsSessionsClaims(t *testing.T) {
+func TestEndingTheEnvironmentReleasesItsSessionsClaims(t *testing.T) {
 	fake := claimstesting.New()
 	identity := fake.CreateIdentity("claimed-identity")
 	f := newClaimsFixture(t, fake, identity)
@@ -270,7 +270,7 @@ func TestEndingTheSandboxReleasesItsSessionsClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	worker := &DeliveryWorker{Store: f.store, Claims: f.claims}
-	if err := worker.endSandbox(t.Context(), f.sandbox.UID); err != nil {
+	if err := worker.endEnvironment(t.Context(), f.environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	requireClaimKeys(t, fake)
@@ -279,7 +279,7 @@ func TestEndingTheSandboxReleasesItsSessionsClaims(t *testing.T) {
 	}
 	// The ended Session is no longer open: a sync lists nothing.
 	if open, err := f.store.ListOpenSessionClaims(t.Context()); err != nil || len(open) != 0 {
-		t.Fatalf("open Sessions after EndSandbox = %v, %v", open, err)
+		t.Fatalf("open Sessions after EndEnvironment = %v, %v", open, err)
 	}
 }
 
@@ -315,7 +315,7 @@ func TestSessionClaimsAgainstThePolicyServiceDatabase(t *testing.T) {
 		t.Fatalf("DeleteIdentity while a Session is open = %v, want FailedPrecondition", err)
 	}
 	worker := &DeliveryWorker{Store: f.store, Claims: f.claims}
-	if err := worker.endSandbox(t.Context(), f.sandbox.UID); err != nil {
+	if err := worker.endEnvironment(t.Context(), f.environment.UID); err != nil {
 		t.Fatal(err)
 	}
 	if err := deleteIdentity(); err != nil {

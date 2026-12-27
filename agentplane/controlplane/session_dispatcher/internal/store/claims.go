@@ -27,10 +27,10 @@ func (s *Store) ListOpenSessionClaims(ctx context.Context) ([]SessionClaim, erro
 	return claims, nil
 }
 
-// ListSandboxSessionClaims lists only Sessions that no longer need their claim. Call it after
-// EndSandbox to release the claims of the Sessions that call ended.
-func (s *Store) ListSandboxSessionClaims(ctx context.Context, sandboxUID string) ([]SessionClaim, error) {
-	rows, err := s.q.ListSandboxSessionClaims(ctx, sandboxUID)
+// ListEnvironmentSessionClaims lists only Sessions that no longer need their claim. Call it after
+// EndEnvironment to release the claims of the Sessions that call ended.
+func (s *Store) ListEnvironmentSessionClaims(ctx context.Context, environmentUID string) ([]SessionClaim, error) {
+	rows, err := s.q.ListSandboxSessionClaims(ctx, environmentUID)
 	if err != nil {
 		return nil, err
 	}

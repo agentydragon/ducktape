@@ -14,25 +14,25 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-func createSessionIdentityFixture(t *testing.T) (*Service, *store.Store, SandboxSnapshot, *identitypb.Identity) {
+func createSessionIdentityFixture(t *testing.T) (*Service, *store.Store, EnvironmentSnapshot, *identitypb.Identity) {
 	t.Helper()
 	queueStore := testStore(t, 3)
 	runsAs := &identitypb.Identity{Name: "runs-as-identity", Uid: uuid.NewString()}
-	sandbox := SandboxSnapshot{Name: "identity-target", Namespace: caller.Namespace, UID: uuid.NewString()}
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: &authorityInventory{sandbox: sandbox, identity: runsAs}}
-	return service, queueStore, sandbox, runsAs
+	environment := EnvironmentSnapshot{Name: "identity-target", Namespace: caller.Namespace, UID: uuid.NewString()}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Environments: &authorityInventory{snapshot: environment, identity: runsAs}}
+	return service, queueStore, environment, runsAs
 }
 
 func TestCreateSessionRequiresIdentityUID(t *testing.T) {
 	ctx := admitted(t)
-	service, queueStore, sandbox, runsAs := createSessionIdentityFixture(t)
+	service, queueStore, environment, runsAs := createSessionIdentityFixture(t)
 	for name, identity := range map[string]*identitypb.Identity{
 		"nil":       nil,
 		"empty":     {},
 		"empty UID": {Name: runsAs.GetName()},
 	} {
 		t.Run(name, func(t *testing.T) {
-			request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
+			request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, identity)
 			if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.InvalidArgument {
 				t.Fatalf("CreateSession naming Identity %v = %v, want InvalidArgument", identity, err)
 			}
@@ -43,16 +43,16 @@ func TestCreateSessionRequiresIdentityUID(t *testing.T) {
 	}
 }
 
-func TestCreateSessionRejectsAnIdentityTheSandboxDoesNotRunAs(t *testing.T) {
+func TestCreateSessionRejectsAnIdentityTheEnvironmentDoesNotRunAs(t *testing.T) {
 	ctx := admitted(t)
-	service, queueStore, sandbox, runsAs := createSessionIdentityFixture(t)
+	service, queueStore, environment, runsAs := createSessionIdentityFixture(t)
 	for name, identity := range map[string]*identitypb.Identity{
 		"different name":           {Name: "another-identity", Uid: runsAs.GetUid()},
 		"same name, different UID": {Name: runsAs.GetName(), Uid: uuid.NewString()},
 		"different name and UID":   {Name: "another-identity", Uid: uuid.NewString()},
 	} {
 		t.Run(name, func(t *testing.T) {
-			request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
+			request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, identity)
 			if _, err := service.CreateSession(ctx, request); status.Code(err) != codes.FailedPrecondition {
 				t.Fatalf("CreateSession naming Identity %v = %v, want FailedPrecondition", identity, err)
 			}
@@ -65,8 +65,8 @@ func TestCreateSessionRejectsAnIdentityTheSandboxDoesNotRunAs(t *testing.T) {
 
 func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 	ctx := admitted(t)
-	service, queueStore, sandbox, runsAs := createSessionIdentityFixture(t)
-	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, runsAs)
+	service, queueStore, environment, runsAs := createSessionIdentityFixture(t)
+	request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, runsAs)
 	first, err := service.CreateSession(ctx, request)
 	if err != nil || !proto.Equal(first.GetSession().GetIdentity(), runsAs) {
 		t.Fatalf("CreateSession = %v, %v; want a Session executing as %v", first, err, runsAs)
@@ -93,9 +93,9 @@ func TestCreateSessionRetryMustNameTheSameIdentity(t *testing.T) {
 
 func TestCreateSessionByUID(t *testing.T) {
 	ctx := admitted(t)
-	service, _, sandbox, _ := createSessionIdentityFixture(t)
-	service.Sandboxes = testCatalog{sandbox: sandbox}
-	request := nativeCreateRequest(uuid.NewString(), "", sandbox.UID, &identitypb.Identity{Uid: testExecutionIdentity().GetUid()})
+	service, _, environment, _ := createSessionIdentityFixture(t)
+	service.Environments = testCatalog{environment: environment}
+	request := nativeCreateRequest(uuid.NewString(), "", environment.UID, &identitypb.Identity{Uid: testExecutionIdentity().GetUid()})
 	opened, err := service.CreateSession(ctx, request)
 	if err != nil {
 		t.Fatal(err)

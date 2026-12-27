@@ -15,7 +15,7 @@ func TestDispatchVersionsCaptureOldWriterUpdates(t *testing.T) {
 	queue := testStore(t, 4)
 	commandID := "test-version-old-writer-update"
 	const sessionID = "test-version-old-writer-session"
-	if _, err := enqueueWithSession(t, queue, ctx, sessionID, "test-version-old-writer-sandbox", sandboxUID, input(commandID, "test-input")); err != nil {
+	if _, err := enqueueWithSession(t, queue, ctx, sessionID, "test-version-old-writer-sandbox", environmentUID, input(commandID, "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	initial := dispatchVersion(t, queue.DB, commandID)

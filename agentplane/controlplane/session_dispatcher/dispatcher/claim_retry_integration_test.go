@@ -18,13 +18,13 @@ func TestFailedClaimAloneSchedulesDelivery(t *testing.T) {
 			defer cancel()
 			queueStore := testStore(t, 3)
 			const id = "test-claim-retry-session"
-			sandbox := SandboxSnapshot{Name: "test-claim-retry-sandbox", Namespace: "test-namespace", UID: sandboxUID}
+			environment := EnvironmentSnapshot{Name: "test-claim-retry-sandbox", Namespace: "test-namespace", UID: environmentUID}
 			var command *store.Dispatch
 			var err error
 			if opening {
-				_, err = createSession(queueStore, ctx, id, sandbox.Name, sandbox.UID, &sessionpb.SessionSpec{}, nil)
+				_, err = createSession(queueStore, ctx, id, environment.Name, environment.UID, &sessionpb.SessionSpec{}, nil)
 			} else {
-				command, err = enqueueWithSession(t, queueStore, ctx, id, sandbox.Name, sandbox.UID, input("test-claim-retry-command", "test input"))
+				command, err = enqueueWithSession(t, queueStore, ctx, id, environment.Name, environment.UID, input("test-claim-retry-command", "test input"))
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -49,16 +49,16 @@ func TestFailedClaimAloneSchedulesDelivery(t *testing.T) {
 				t.Fatal(err)
 			}
 			runtime := &acceptingRuntime{calls: make(chan string, 1)}
-			worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{sandbox: sandbox}, Delivery: runtime, Wake: testWake{}}
+			worker := &DeliveryWorker{Store: queueStore, Catalog: testCatalog{environment: environment}, Delivery: runtime, Wake: testWake{}}
 			worker.init()
 			defer worker.queue.ShutDown()
 			// No listener, resync or explicit enqueue runs in this test. Only the failed
 			// claim can schedule the work that runQueue must eventually deliver.
 			var progressed bool
 			if opening {
-				progressed = worker.deliverSession(ctx, session, sandbox, *owner)
+				progressed = worker.deliverSession(ctx, session, environment, *owner)
 			} else {
-				progressed = worker.deliverCommand(ctx, command, sandbox, *owner, session)
+				progressed = worker.deliverCommand(ctx, command, environment, *owner, session)
 			}
 			if progressed {
 				t.Fatal("injected claim error advanced work")

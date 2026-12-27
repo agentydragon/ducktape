@@ -36,11 +36,11 @@ type SessionDeliveryRouter struct {
 	Target *dispatcherconfig.CentralSampler
 }
 
-func validateSessionExecutor(session *store.Session, sandbox SandboxSnapshot) error {
-	if session.PlacementGeneration != sandbox.PlacementGeneration {
+func validateSessionExecutor(session *store.Session, environment EnvironmentSnapshot) error {
+	if session.PlacementGeneration != environment.PlacementGeneration {
 		return status.Error(codes.FailedPrecondition, "session placement generation changed")
 	}
-	if session.SandboxName != sandbox.Name || session.SandboxUID != sandbox.UID {
+	if session.EnvironmentName != environment.Name || session.EnvironmentUID != environment.UID {
 		return status.Error(codes.FailedPrecondition, "session executor identity changed")
 	}
 	return nil
@@ -59,11 +59,11 @@ func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string,
 	return nil
 }
 
-func (r *SessionDeliveryRouter) hostTarget(session *store.Session, sandbox SandboxSnapshot) (harnessHostTarget, error) {
+func (r *SessionDeliveryRouter) hostTarget(session *store.Session, environment EnvironmentSnapshot) (harnessHostTarget, error) {
 	if session.Placement == placement.EnvironmentHosted {
-		target, err := r.Host.proxyTarget(sandbox)
+		target, err := r.Host.proxyTarget(environment)
 		target.guard = &harnesshostpb.DeliveryGuard{
-			Continuation: session.Continuation, PlacementGeneration: session.PlacementGeneration, EnvironmentUid: session.SandboxUID,
+			Continuation: session.Continuation, PlacementGeneration: session.PlacementGeneration, EnvironmentUid: session.EnvironmentUID,
 		}
 		return target, err
 	}
@@ -76,7 +76,7 @@ func (r *SessionDeliveryRouter) hostTarget(session *store.Session, sandbox Sandb
 	return centralHostTarget(r.Target, r.Host.Timeout), nil
 }
 
-func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox SandboxSnapshot, id string, spec *sessionpb.SessionSpec, setup *string, execution store.SessionExecution) error {
+func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, environment EnvironmentSnapshot, id string, spec *sessionpb.SessionSpec, setup *string, execution store.SessionExecution) error {
 	if execution.Identity == nil || execution.Identity.GetName() == "" || execution.Identity.GetUid() == "" {
 		return status.Error(codes.FailedPrecondition, "central Session requires a complete execution Identity")
 	}
@@ -84,28 +84,28 @@ func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox Sandb
 	if err != nil {
 		return err
 	}
-	if err := validateSessionExecutor(session, sandbox); err != nil {
+	if err := validateSessionExecutor(session, environment); err != nil {
 		return err
 	}
 	if err := ValidateRuntime(session.Placement, setup, r.Target); err != nil {
 		return err
 	}
-	target, err := r.hostTarget(session, sandbox)
+	target, err := r.hostTarget(session, environment)
 	if err != nil {
 		return err
 	}
 	return target.createSession(ctx, id, spec, setup, execution)
 }
 
-func (r *SessionDeliveryRouter) Deliver(ctx context.Context, sandbox SandboxSnapshot, id string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (r *SessionDeliveryRouter) Deliver(ctx context.Context, environment EnvironmentSnapshot, id string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	session, err := r.Store.GetSession(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateSessionExecutor(session, sandbox); err != nil {
+	if err := validateSessionExecutor(session, environment); err != nil {
 		return nil, err
 	}
-	target, err := r.hostTarget(session, sandbox)
+	target, err := r.hostTarget(session, environment)
 	if err != nil {
 		return nil, err
 	}

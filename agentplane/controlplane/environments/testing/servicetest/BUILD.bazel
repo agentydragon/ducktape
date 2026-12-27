@@ -12,7 +12,7 @@ go_library(
     visibility = [
         "//agentplane/action_service/orchestration_v1:__pkg__",
         "//agentplane/controlplane/session_dispatcher/dispatcher:__pkg__",
-        "//agentplane/controlplane/session_dispatcher/internal/sandboxinventory:__pkg__",
+        "//agentplane/controlplane/session_dispatcher/internal/environmentinventory:__pkg__",
     ],
     deps = [
         "//agentplane/controlplane/environments/api:environment_service_go_proto",

@@ -138,7 +138,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 type samplerActivityFixture struct{ client *activityClient }
 
 func (c samplerActivityFixture) WatchActivity(ctx context.Context, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
-	return c.client.WatchActivity(ctx, SandboxSnapshot{}, apply)
+	return c.client.WatchActivity(ctx, EnvironmentSnapshot{}, apply)
 }
 
 func TestCentralActivityObserverSnapshotReconnectAndWatch(t *testing.T) {
