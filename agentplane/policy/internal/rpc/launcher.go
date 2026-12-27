@@ -41,14 +41,14 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		if grant != "session_read" && grant != "session_control" && grant != "session_create" {
 			continue
 		}
-		if request.GetSubject().GetIdentity() == nil || request.GetExecutionIdentityUid() == "" || environment.identity == "" {
+		if request.GetExecutionIdentityUid() == "" || (environment.identity == "" && environment.identityUID == "") {
 			return nil, status.Error(codes.InvalidArgument, "Session grants require a launcher Identity and exact execution Identity")
 		}
-		child, err := s.getIdentity(ctx, environment.identity, errIdentityNotFound)
+		child, err := s.mutationIdentity(ctx, "", request.GetExecutionIdentityUid())
 		if err != nil {
 			return nil, err
 		}
-		if child.UID.String() != request.GetExecutionIdentityUid() {
+		if child.UID.String() != request.GetExecutionIdentityUid() || !environment.matchesIdentity(child.Name, child.UID.String()) {
 			return nil, errIdentityNotFound
 		}
 		target = &resourcepb.SessionIdentity{Uid: child.UID.String()}
@@ -58,21 +58,22 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	if err != nil {
 		return nil, err
 	}
-	subject := proto.CloneOf(request.GetSubject())
-	if err := validateSubject(subject); err != nil {
-		return nil, err
-	}
 	identityUID, err := uuid.Parse(request.GetIdentityUid())
 	if err != nil || identityUID == uuid.Nil {
 		return nil, status.Error(codes.InvalidArgument, "identity_uid is required for an Identity subject")
 	}
-	identity, err := s.getIdentity(ctx, subject.GetIdentity().GetName(), errIdentityNotFound)
-	if err != nil {
+	// The transaction pins the live launcher by UID and checks any legacy
+	// name before comparing a retry or inserting the binding.
+	subject := proto.CloneOf(request.GetSubject())
+	if subject == nil {
+		subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{}}
+	} else if err := validateSubject(subject); err != nil {
 		return nil, err
 	}
-	if identity.UID != identityUID {
-		return nil, errIdentityNotFound
+	if pin := subject.Identity.GetUid(); pin != "" && pin != identityUID.String() {
+		return nil, status.Error(codes.InvalidArgument, "conflicting launcher Identity UIDs")
 	}
+	subject.Identity.Uid = identityUID.String()
 
 	name := environment.name + ".launcher"
 	owners := []*kubernetespb.OwnerReference{{

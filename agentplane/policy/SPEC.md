@@ -136,18 +136,17 @@ claim's owner kind is derived from the caller's entry, never from a request fiel
 register, release nor sync another kind's claims. It defaults to empty,
 which denies the methods.
 
-- `RegisterIdentityClaim{identity_name, identity_uid, claim_key}`: `NOT_FOUND` unless a live Identity has that
-  name and UID (a wrong or tombstoned UID is refused), so no claim ever names a deleted incarnation; a repeat
-  is OK. It answers the record-set revision and does not bump it. The claim row is written under a shared row
-  lock on the Identity, which `DeleteIdentity` takes for update before it reads
-  the claims: of a concurrent register and delete exactly one wins.
+- `RegisterIdentityClaim` takes `identity_uid` and `claim_key`. An unknown or deleted UID or a mismatched
+  optional name returns `NOT_FOUND`. A retry returns the record-set revision without advancing it.
+  The transaction holds a shared lock on the Identity. `DeleteIdentity` takes the same row for
+  update before reading claims, so only one of two concurrent operations can succeed.
 - `ReleaseIdentityClaim{identity_uid, claim_key}`: idempotent; an unknown claim, or one of a deleted
   Identity, is OK.
 - `SyncIdentityClaims`: client-streaming chunks, the one with `last` completing the sync in one transaction;
   a stream that ends without `last` is `INVALID_ARGUMENT` and changes nothing. The caller kind's claims
   registered before the stream was opened (the fence, on the database clock) become exactly the live claims
   sent; claims registered after the fence stay, so an owner opens the stream before it lists its objects.
-  Claims naming a dead incarnation are not stored and are returned in `gone`.
+  The service returns claims with a dead UID or mismatched optional name in `gone` and omits them from the live set.
 
 ### Deleting an Identity
 

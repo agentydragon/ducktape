@@ -38,11 +38,12 @@ func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *pol
 		Type: reported.GetType(), Status: reported.GetStatus(), Reason: reported.GetReason(), Message: reported.GetMessage(),
 		ObservedGeneration: request.GetGeneration(),
 	}
-	if request.GetName() == "" || request.GetUid() == "" || condition.GetReason() == "" || !slices.Contains([]string{"True", "False", "Unknown"}, condition.GetStatus()) {
-		return nil, status.Error(codes.InvalidArgument, "binding name, UID and condition are required")
+	uid, err := parseRecordUID(request.GetUid())
+	if err != nil || condition.GetReason() == "" || !slices.Contains([]string{"True", "False", "Unknown"}, condition.GetStatus()) {
+		return nil, status.Error(codes.InvalidArgument, "binding UID and condition are required")
 	}
 	err = s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(identitystore.Binding, request.GetName())
+		record, err := tx.PolicyByUID(identitystore.Binding, uid)
 		if err != nil {
 			return err
 		}
@@ -50,7 +51,7 @@ func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *pol
 		if err != nil {
 			return err
 		}
-		if record.UID.String() != request.GetUid() || binding.GetGeneration() != request.GetGeneration() {
+		if (request.GetName() != "" && request.GetName() != record.Name) || record.UID.String() != request.GetUid() || binding.GetGeneration() != request.GetGeneration() {
 			return identitystore.ErrPolicyChanged
 		}
 		if binding.Status == nil {

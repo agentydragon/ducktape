@@ -49,7 +49,7 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 		return nil, err
 	}
 	subject := request.GetIdentityName()
-	if len(validation.IsDNS1123Subdomain(subject)) != 0 {
+	if subject != "" && len(validation.IsDNS1123Subdomain(subject)) != 0 {
 		return nil, status.Error(codes.InvalidArgument, "standing registration requires a valid Identity name")
 	}
 	if uid := request.GetRecordUid(); uid != "" && !canonicaluuid.Valid(uid) {
@@ -66,35 +66,27 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if request.GetRecordUid() != "" && (missing || record.UID.String() != request.GetRecordUid()) {
 		return nil, status.Error(codes.Aborted, "standing registration was removed or replaced")
 	}
-	if !missing {
-		if !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
-			return nil, status.Error(codes.AlreadyExists, "registration belongs to another writer or declaration")
-		}
-		if record.Subject.Name != subject {
-			return nil, status.Error(codes.FailedPrecondition, "revoke the exact standing registration before retargeting")
-		}
+	if !missing && !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
+		return nil, status.Error(codes.AlreadyExists, "registration belongs to another writer or declaration")
 	}
-	uid, found, err := s.GetIdentityUID(ctx, subject)
+	pinned, err := s.workloadIdentity(ctx, subject, request.GetIdentityUid())
 	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
-	if !found || request.GetIdentityUid() != uid {
-		return nil, status.Error(codes.FailedPrecondition, "standing workload Identity is missing or was replaced")
+		return nil, err
 	}
 	if missing {
 		record, err = s.policies.CreateWorkloadRegistration(ctx, registration.Registration{
 			Namespace: key.Namespace, Name: key.Name, Holder: registration.Standing{DeclarationUID: types.UID(owner.GetDeclarationUid())},
-			Subject: registration.Identity{Name: subject, UID: types.UID(uid)},
+			Subject: pinned,
 		})
 		if errors.Is(err, registration.ErrExists) {
 			return nil, status.Error(codes.Aborted, "registration appeared; reconcile again")
 		} else if err != nil {
 			return nil, unavailable(ctx, err)
 		}
-	} else if string(record.Subject.UID) != uid {
+	} else if record.Subject != pinned {
 		return nil, status.Error(codes.FailedPrecondition, "revoke the exact standing registration before retargeting")
 	}
-	return &policypb.EnsureStandingWorkloadRegistrationResponse{Registration: registrationIdentity(record), IdentityUid: uid}, nil
+	return &policypb.EnsureStandingWorkloadRegistrationResponse{Registration: registrationIdentity(record), IdentityUid: string(pinned.UID)}, nil
 }
 
 func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, request *policypb.RevokeStandingWorkloadRegistrationRequest) (*policypb.RevokeStandingWorkloadRegistrationResponse, error) {

@@ -107,7 +107,7 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 		result.Holder = registration.Environment{Name: owner.GetName(), UID: types.UID(owner.GetEnvironmentUid())}
 	case peertls.ActionsURI:
 		if owner.GetEnvironmentUid() != "" || !canonicaluuid.Valid(owner.GetSubject().GetUid()) ||
-			len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0 {
+			(owner.GetSubject().GetName() != "" && len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0) {
 			return result, status.Error(codes.InvalidArgument, "an Action box must name a pinned Identity and no Sandbox owner")
 		}
 		result.Holder = registration.ActionBox{Caller: registration.Identity{Name: owner.GetSubject().GetName(), UID: types.UID(owner.GetSubject().GetUid())}}
@@ -153,30 +153,39 @@ func (s *Service) inspectWorkloadRegistration(ctx context.Context, request *poli
 	return response, status.ObservedGeneration == record.Generation && status.Ready != nil && status.Ready.True, nil
 }
 
+// Registration records retain the live Identity label. A legacy name is
+// an additional check on the UID and never selects a replacement Identity.
+func (s *Service) workloadIdentity(ctx context.Context, name, uid string) (registration.Identity, error) {
+	identity, err := s.mutationIdentity(ctx, "", uid)
+	if err != nil && status.Code(err) != codes.NotFound {
+		return registration.Identity{}, err
+	}
+	if err != nil || (name != "" && name != identity.Name) {
+		return registration.Identity{}, status.Error(codes.FailedPrecondition, "Identity incarnation is not live or its name differs")
+	}
+	return registration.Identity{Name: identity.Name, UID: types.UID(identity.UID.String())}, nil
+}
+
 func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *policypb.EnsureWorkloadRegistrationRequest) (*policypb.EnsureWorkloadRegistrationResponse, error) {
 	owner := request.GetOwner()
 	caller, err := s.workloadWriter(ctx, owner)
 	if err != nil {
 		return nil, err
 	}
-	if subject := owner.GetSubject(); subject.GetName() == "" && subject.GetUid() != "" {
-		record, err := s.mutationIdentity(ctx, "", subject.GetUid())
-		if status.Code(err) == codes.NotFound {
-			return nil, status.Error(codes.FailedPrecondition, "Identity incarnation is not live")
-		}
-		if err != nil {
-			return nil, err
-		}
-		owner = proto.CloneOf(owner)
-		owner.Subject.Name = record.Name
-	}
 	resolved, err := workloadOwner(caller, owner, request.GetExpectedRecordUid())
 	if err != nil {
 		return nil, err
 	}
-	subject := owner.GetSubject()
-	if !canonicaluuid.Valid(subject.GetUid()) || len(validation.IsDNS1123Subdomain(subject.GetName())) != 0 {
+	ref := owner.GetSubject()
+	if !canonicaluuid.Valid(ref.GetUid()) || (ref.GetName() != "" && len(validation.IsDNS1123Subdomain(ref.GetName())) != 0) {
 		return nil, status.Error(codes.InvalidArgument, "a valid Identity UID and optional valid name are required")
+	}
+	subject, err := s.workloadIdentity(ctx, ref.GetName(), ref.GetUid())
+	if err != nil {
+		return nil, err
+	}
+	if caller == peertls.ActionsURI {
+		resolved.Holder = registration.ActionBox{Caller: subject}
 	}
 	if caller == peertls.SandboxControllerURI {
 		environment, err := s.environment(ctx, owner.GetEnvironmentUid())
@@ -188,16 +197,9 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 		}
 		// A deleting Sandbox is still served: its Environment Runtime runs once more to seal its
 		// Sessions, with the credential registered here. Its controller revokes after teardown.
-		if environment.identity != subject.GetName() {
+		if !environment.matchesIdentity(subject.Name, string(subject.UID)) {
 			return nil, status.Error(codes.FailedPrecondition, "Sandbox does not name that Identity")
 		}
-	}
-	live, found, err := s.GetIdentityUID(ctx, subject.GetName())
-	if err != nil {
-		return nil, unavailable(ctx, err)
-	}
-	if !found || live != subject.GetUid() {
-		return nil, status.Error(codes.FailedPrecondition, "Identity incarnation is not live")
 	}
 	binding, err := registrationBinding(caller, request)
 	if err != nil {
@@ -207,7 +209,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	resolved.ExpectedVersion = request.GetExpectedResourceVersion()
 	credential, err := requester.ForRecords(records).Ensure(ctx, requester.Request{
 		RequireAbsent: request.GetRequireAbsent(),
-		Owner:         resolved, Subject: registration.Identity{Name: subject.GetName(), UID: types.UID(subject.GetUid())},
+		Owner:         resolved, Subject: subject,
 		Binding: binding, ExpectedCredentialID: request.GetExpectedCredentialId(),
 		RequireExisting: binding != nil, WaitForGC: true,
 	})
