@@ -279,6 +279,8 @@ function Migrations({ backend }: { backend: MigrationsBackend }): JSX.Element {
   );
 }
 
+const EXECUTOR_UIDS = "session_executor_uids";
+
 function MigrationStatus({ service, status }: { service: string; status: WatchMigrationsResponse }): JSX.Element {
   const { schemaVersion: applied, knownSchemaVersion: known } = status;
   return (
@@ -326,6 +328,11 @@ function MigrationStatus({ service, status }: { service: string; status: WatchMi
           </Table.Tbody>
         </Table>
       )}
+      {status.backgroundMigrations.some((job) => job.name === EXECUTOR_UIDS && job.state.case === "finished") && (
+        <Text size="xs" c="dimmed">
+          Check the retained-data census for remaining legacy executors.
+        </Text>
+      )}
     </Stack>
   );
 }
@@ -343,7 +350,7 @@ function pauseText({ reason }: BackgroundPause): string {
   }
 }
 
-function MigrationState({ migration: { state, pass } }: { migration: BackgroundMigration }): JSX.Element {
+function MigrationState({ migration: { name, state, pass } }: { migration: BackgroundMigration }): JSX.Element {
   const passText = pass > 1 && state.case !== "finished" ? `, pass ${pass}` : "";
   switch (state.case) {
     case "waiting":
@@ -358,11 +365,16 @@ function MigrationState({ migration: { state, pass } }: { migration: BackgroundM
       );
     case "finished": {
       const at = state.value.finishedAt;
-      return at === undefined ? (
-        <>Finished</>
-      ) : (
+      const selectedBatch = name === EXECUTOR_UIDS;
+      return (
         <>
-          Finished <TimeAgo value={timestampDate(at)} />
+          {selectedBatch ? "Selected batch finished" : "Finished"}
+          {at !== undefined && (
+            <>
+              {" "}
+              <TimeAgo value={timestampDate(at)} />
+            </>
+          )}
         </>
       );
     }
