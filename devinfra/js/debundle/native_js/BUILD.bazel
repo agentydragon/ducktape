@@ -93,6 +93,7 @@ lean_library(
     import_prefix = "NativeJS",
     module_system = True,
     visibility = [
+        "//devinfra/js/debundle/checker:__pkg__",
         "//devinfra/js/debundle/selector:__pkg__",
     ],
     deps = ["//devinfra/js/debundle/estree:syntax"],

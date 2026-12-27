@@ -36,19 +36,32 @@ structure DisplayKey where
   spelling : Name
   deriving DecidableEq, Hashable, Repr
 
+/-- Lexical cells live in the same frames as generated slots and module bindings.
+Reserve a disjoint namespace for the original unit and its canonical binder number.
+The final component is the immutable source spelling used by diagnostics. -/
+def localCell (unit binder : Nat) (spelling : String) : Name :=
+  s!":local:{unit}:{binder}:{spelling}"
+
+def bindingSpelling (x : Name) : String :=
+  if x.startsWith ":local:" then (x.splitOn ":").getLast?.getD x else x
+
 /-- The name a function or class gets (`SetFunctionName`). The presentation (`Display`, `Value.lean`) decides how a
 binding-derived name reads; a fixed name reads as written. -/
 inductive DisplayName where
   /-- Derived from a module-scope binding: a declaration, or an anonymous definition that initializes or is
   assigned to the binding. -/
   | binding (key : DisplayKey)
+  /-- An explicitly named nested function or class. A module class's immutable
+  inner cell shares the outer declaration's presentation. -/
+  | scoped (cell : Name) (key : Option DisplayKey)
   /-- Fixed by the text: a property key, `"default"`, a nested-scope or global name, or `""`. -/
   | fixed (text : String)
   deriving DecidableEq, Repr
 
-/-- The original spelling, which also binds the name inside a self-named function or class. -/
-def DisplayName.spelling : DisplayName → Name
+/-- The lexical cell of a declaration or self-named expression. -/
+def DisplayName.cell : DisplayName → Name
   | .binding key => key.spelling
+  | .scoped x _ => x
   | .fixed text => text
 
 inductive DeclKind where
@@ -496,7 +509,7 @@ def Func.display : Func → DisplayName
 
 /-- The name a self-named function binds, and a declaration declares. -/
 def Func.name (f : Func) : Name :=
-  f.display.spelling
+  f.display.cell
 
 def Func.kind : Func → FuncKind
   | .mk _ k .. | .withDefaults _ k .. | .withRest _ k .. | .opaque _ k .. => k
@@ -601,7 +614,10 @@ def Stmt.varNames : Stmt → List Name
   | .breakScope body => body.varNames
   | .labelScope _ body | .labelContinue _ body => body.varNames
   | .forOf kind pattern _ body => (if kind == .var then pattern.names else []) ++ body.varNames
-  | .tryCatch body _ handler => body.varNames ++ handler.varNames
+  | .tryCatch body param handler =>
+    -- A var initializer may target the catch cell. Its distinct hoisted
+    -- declaration is carried by a varDecl in the handler.
+    body.varNames ++ handler.varNames.filter (fun x => param != some x)
   | .tryFinally body finalizer => body.varNames ++ finalizer.varNames
   | .opaque _ decls _ _ _ => decls.filterMap fun (x, kind) => if kind == .var then some x else none
   | .expr (.prim (.await (.declare .var x)) _) => [x]
@@ -661,6 +677,10 @@ def freeFunctionNames (params : List Name) (body : List Stmt) (names : List Name
   let lex := lexNames body
   names.filter fun x => !(params.contains x || vars.contains x || lex.contains x)
 
+/-- In strict modules only an ordinary callable can introduce `arguments`. -/
+def isArgumentsCell (x : Name) : Bool :=
+  x == "arguments" || (x.startsWith ":local:" && x.endsWith ":arguments")
+
 /-- The receiver binding shared by pre-super arrows, outside the source identifier namespace. -/
 def derivedReceiverName : Name :=
   ":derived-this"
@@ -678,10 +698,10 @@ def Expr.free : Expr → List Name
   | .arr elems => freeExprs elems
   | .spreadArg source => source.free
   | .cls name self ctor members =>
-    (ctor.free ++ freeMembers members).filter fun x => !(self && x == name.spelling)
+    (ctor.free ++ freeMembers members).filter fun x => !(self && x == name.cell)
   | .derived name self parent members ctor =>
     ((parent.free ++ freeMembers members) ++ derivedCtorFree ctor).filter fun x =>
-      !(self && x == name.spelling)
+      !(self && x == name.cell)
   | .get o k => o.free ++ k.free
   | .chain base steps _ => base.free ++ freeChain steps
   | .getSuper k => k.free
@@ -733,23 +753,23 @@ The forwarding form checks the fresh arguments object's intrinsic iterator. -/
 def derivedCtorFree : Option (List Stmt × SuperCall × Func) → List Name
   | some (before, args, .mk _ _ _ params body _) |
     some (before, args, .withDefaults _ _ _ params _ body _) =>
-    freeFunctionNames ("arguments" :: derivedReceiverName :: newTargetName :: params)
-      (before ++ body) (freeStmts before ++ freeSuperArgs args ++ freeStmts body)
+    freeFunctionNames (derivedReceiverName :: newTargetName :: params)
+      (before ++ body) ((freeStmts before ++ freeSuperArgs args ++ freeStmts body).filter (!isArgumentsCell ·))
   | some (before, args, .withRest _ _ _ fixed rest body _) =>
-    freeFunctionNames ("arguments" :: derivedReceiverName :: newTargetName :: fixed ++ [rest])
-      (before ++ body) (freeStmts before ++ freeSuperArgs args ++ freeStmts body)
+    freeFunctionNames (derivedReceiverName :: newTargetName :: fixed ++ [rest])
+      (before ++ body) ((freeStmts before ++ freeSuperArgs args ++ freeStmts body).filter (!isArgumentsCell ·))
   | some (before, args, .opaque ..) =>
     freeFunctionNames [] before (freeStmts before ++ freeSuperArgs args)
   | none => []
 /-- The names of the scope around a function that its code can mean. -/
 def Func.free : Func → List Name
-  | .opaque name _ self _ _ _ free _ => free.filter fun x => !(self && x == name.spelling)
+  | .opaque name _ self _ _ _ free _ => free.filter fun x => !(self && x == name.cell)
   | .mk name kind self params body _ | .withDefaults name kind self params _ body _ =>
-    freeFunctionNames (if self then name.spelling :: params else params) body
-      ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && x != "arguments"))
+    freeFunctionNames (if self then name.cell :: params else params) body
+      ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && !isArgumentsCell x))
   | .withRest name kind self fixed rest body _ =>
-    freeFunctionNames ((if self then name.spelling :: fixed else fixed) ++ [rest]) body
-      ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && x != "arguments"))
+    freeFunctionNames ((if self then name.cell :: fixed else fixed) ++ [rest]) body
+      ((freeStmts body).filter fun x => kind.isArrow || (x != newTargetName && !isArgumentsCell x))
 def BindingPattern.free : BindingPattern → List Name
   | .name x => [x]
   | .object ps => freeObjectBindings ps

@@ -643,6 +643,35 @@ assert.deepEqual(
 );
 assert.deepEqual([withScripts.end, withScripts.detail], ["throw", "string:first:second"]);
 
+// The script receives the enclosing parameter cell, including its later write.
+// The same-named parameter of a nested arrow belongs to the scripted body.
+const capturedSource = `
+  function make(value) {
+    const read = () => ((value) => value)(value);
+    value = "updated";
+    return read;
+  }
+  throw make("initial")();`;
+const [captured] = run([
+  {
+    ...dumpSource(capturedSource, { includeOpaqueCaptures: true }),
+    scripts: [
+      {
+        code: 0,
+        part: 2,
+        steps: [
+          ["readVar", 0],
+          ["done", ["r", 2]],
+        ],
+      },
+    ],
+  },
+]);
+assert.deepEqual(
+  [captured.end, captured.detail],
+  await nodeOutcome(`data:text/javascript,${encodeURIComponent(capturedSource)}`)
+);
+
 const guardedScripts = [
   { source: 'eval("value");', part: 0, reason: /direct .eval./ },
   { source: "await 1;", part: 0, reason: /top-level .await./ },

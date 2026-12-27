@@ -49,7 +49,9 @@ attribute [local grind =] PromiseReaction.job inspectsHost Promise.pendingObject
 @[grind =] theorem capture_this {env : Env} {names : List Name} : (env.capture names).this = env.this := rfl
 
 @[grind ←] theorem visible_displayName {name : DisplayName} : Visible V name.property := by
-  cases name <;> simp [DisplayName.property]
+  cases name with
+  | «scoped» _ key => cases key <;> simp [DisplayName.property]
+  | _ => simp [DisplayName.property]
 
 theorem objectIdentity.keeps {arg : Val} (h : Visible V arg) : Keeps (W := W) V (objectIdentity arg) (objectIdentity arg) :=
   .read fun _ _ => by unfold objectIdentity; grind

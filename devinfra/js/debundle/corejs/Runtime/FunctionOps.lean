@@ -73,11 +73,14 @@ def strictArgumentsObject (vs : List Val) : Obj :=
           (PropertyKey.symbol (.wellKnown .iterator),
             Property.data (.host (.intrinsic .«%Array.prototype.values%»)) true false true)] }
 
+def argumentsCell (f : Func) : Option Name :=
+  if f.kind.isArrow then none else (freeStmts f.body).find? isArgumentsCell
+
 /-- Arrow functions resolve arguments through the environment captured at creation. -/
 def strictArgumentsBindings (f : Func) (vs : List Val) : M W (List (Name × Binding)) := do
-  if !f.kind.isArrow && (freeStmts f.body).contains "arguments" then
+  if (argumentsCell f).isSome then
     let a ← alloc (strictArgumentsObject vs)
-    return [("arguments", { value := some (.obj a), mutable := true })]
+    return [((argumentsCell f).getD "arguments", { value := some (.obj a), mutable := true })]
   return []
 
 /-- Enter a function body: the parameters, the `var` names, then the scope of the body. An arrow keeps the `this` it closed over. -/

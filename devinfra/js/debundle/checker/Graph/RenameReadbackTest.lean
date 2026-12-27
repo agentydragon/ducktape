@@ -5,6 +5,7 @@ import Checker.Graph.Transition
 import Checker.Graph.Rename
 import Checker.Graph.Emit
 import CoreJS.Modules.ConstructedOutput
+import ESTree.Map
 import ESTree.OutputCheck
 import ESTree.Print
 import NativeJS.Input
@@ -52,4 +53,59 @@ private def check : Except String Unit := do
       CoreJS.ConstructedOutput.checkConstructedOutput (files.insert file.name restored) graph.program .openWorldReferences |
     throw "expected a CoreJS identity mismatch for the retargeted export"
 
-public def main : IO Unit := IO.ofExcept check
+/-- Check CoreJS identity independently of the ESTree partition check. Reparse
+after another unit's binders disappear. Redirecting just one use to an
+outer parameter of the same spelling must change the constructed program. -/
+private def nested : Except String Unit := do
+  let source := "const make = x => (x => () => x);"
+  let original ← NativeJS.resolveSource ("const earlier = y => y; " ++ source)
+  let reread ← NativeJS.resolveSource source (identifierSpans := true)
+  let #[_, unit] := original.program.body | throw "expected two declaration units"
+  let name := "entry.mjs"
+  let m ← CoreJS.LinkedInput.parseLinkedModuleWithOrdinals name #[unit] [1]
+  let program : CoreJS.Program := ⟨name, [m]⟩
+  let verify (ast : ESTree.Program) :=
+    CoreJS.ConstructedOutput.checkConstructedOutput ((∅ : ESTree.Files).insert name ast) program
+  discard <| verify reread.program
+  let #[top] := reread.program.body | throw "expected one declaration unit"
+  let .statement (.declaration (.variable { declarations := #[{ init := some (.arrow outer), .. }], .. })) :=
+    top.item | throw "expected arrow"
+  let #[.identifier { binder := some binder, .. }] := outer.params | throw "expected parameter"
+  let .expression (.arrow { body := .expression (.arrow {
+      body := .expression (.identifier { span := some span, .. }), .. }), .. }) := outer.body |
+    throw "expected closure"
+  let item := Id.run <| ESTree.Map.moduleItem {
+    identifier := fun id => if id.span == some span then { id with binder := some binder } else id
+    function := pure
+    taggedQuasi := pure } top.item
+  let .error "reread output differs from the constructed CoreJS program" :=
+      verify { reread.program with body := #[{ top with item }] } |
+    throw "accepted same-spelling capture in CoreJS"
+
+/-- Distinguish a bare declaration from a write, including the implicit
+writes in iteration heads. Class self references use the method's scopes. -/
+private def captureSites : Except String Unit := do
+  let op : RenameOperation := ⟨"entry.mjs", "x", "y"⟩
+  let checkSite (source : String) (expected : Option RenameRefusal.Category) := do
+    let parsed ← NativeJS.resolveSource source
+    let facts := RenameFacts.ofNodes parsed.program.body
+    match op.check facts [] (fun _ => true) (fun _ => false), expected with
+    | .ok "x", none => pure ()
+    | .error err, some expected => unless err.category == expected do throw err.reason
+    | _, _ => throw s!"wrong rename verdict: {source}"
+  checkSite "try {} catch (y) { var x; }" none
+  checkSite "try {} catch (y) { var x = 1; }" (some .collision)
+  checkSite "try {} catch (x) { var x; }" none
+  checkSite "try {} catch (x) { var [x] = [1]; }" (some .catchWrite)
+  checkSite "try {} catch (x) { for (var x in {}) {} }" (some .catchWrite)
+  checkSite "try {} catch (x) { for (var x of []) {} }" (some .catchWrite)
+  checkSite "class x { a(y) { return y; } b() { return x; } }" none
+  checkSite "class x { a(y) { return x; } }" (some .collision)
+  checkSite "let x; function f(a = x) { var y; }" none
+  checkSite "let x; function f(a = x, y) {}" (some .collision)
+  checkSite "let x; function f(y) { x++; }" (some .collision)
+
+public def main : IO Unit := do
+  IO.ofExcept check
+  IO.ofExcept nested
+  IO.ofExcept captureSites

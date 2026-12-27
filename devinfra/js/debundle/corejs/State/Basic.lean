@@ -448,24 +448,24 @@ def declare (env : Env) (bs : List (Name × Binding)) : M W Env := do
 def readVar (env : Env) (x : Name) : M W Val := do
   match env.vars.lookup x with
   | none =>
-    throwErr .reference s!"{x} is not defined"
+    throwErr .reference s!"{bindingSpelling x} is not defined"
   | some a =>
     match (← getState).cellAt a with
     | some { value := some v, .. } =>
       pure v
     | some { value := none, .. } =>
-      Error.raiseNative .reference s!"cannot access '{x}' before initialization"
+      Error.raiseNative .reference s!"cannot access '{bindingSpelling x}' before initialization"
     | none =>
       -- A dangling address is not a TDZ. Preserve the old diagnostic in opaque worlds.
       match W.errorRealm with
-      | none => throwErr .reference s!"cannot access '{x}' before initialization"
+      | none => throwErr .reference s!"cannot access '{bindingSpelling x}' before initialization"
       | some _ => unknown "model: missing binding cell"
 
 /-- An assignment to a name. In strict code one that does not resolve throws. -/
 def writeVar (env : Env) (x : Name) (v : Val) : M W Unit := do
   match env.vars.lookup x with
   | none =>
-    throwErr .reference s!"{x} is not defined"
+    throwErr .reference s!"{bindingSpelling x} is not defined"
   | some a =>
     match (← getState).cellAt a with
     | some { value := some _, mutable := true } =>
@@ -473,7 +473,7 @@ def writeVar (env : Env) (x : Name) (v : Val) : M W Unit := do
     | some { value := some _, mutable := false } =>
       throwErr .type "assignment to constant variable"
     | _ =>
-      throwErr .reference s!"cannot access '{x}' before initialization"
+      throwErr .reference s!"cannot access '{bindingSpelling x}' before initialization"
 
 /-- The declaration of a name gives it its first value. -/
 def initVar (env : Env) (x : Name) (v : Val) : M W Unit :=

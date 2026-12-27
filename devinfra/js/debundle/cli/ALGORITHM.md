@@ -60,6 +60,16 @@ Both `b, a, start(a), c` and the original order reach `start(a)` with the same t
 though nobody knows what `start` does. Moving `c` ahead of `start(a)` is refused. If `start` throws, `c` is set in one
 program and not in the other.
 
+### Lexical cells
+
+[Lowering](../corejs/Lowering/Locals.lean) uses the original source unit and a canonical
+binder number for each nested binding. A parameter initializer that reads an outer variable
+therefore reaches that cell even when the function body declares a variable of the same name.
+The two halves of a derived constructor share these keys. Opaque calls still receive captured
+cells in the resolver's order. On readback, the staged syntax check compares the partition of
+identifier sites into binders; the independent CoreJS decode reconstructs the keys using the
+original unit ordinals.
+
 ### Following a machine step
 
 The [interpreter](../checker/Footprint/Interpreter.lean) uses the [machine](../corejs/Machine/Basic.lean)
@@ -203,7 +213,12 @@ selector position and its ordinal among the module's claims. Only named targets 
 After checking the resolved layout, the CLI enforces the optional
 [import depth limit](README.md#import-depth) on the final graph. This host stack limit is outside the proof.
 
-Before publication, the [rename check](../checker/Graph/Rename.lean) rejects a module `var` whose declaration
+The [rename check](../checker/Graph/Rename.lean) tests the proposed name in the lexical environment of
+each module reference, including writes, references in parameter defaults and references to a class
+declaration's inner name. A sibling scope cannot capture a reference. For a hoisted `var`, an
+intervening lexical declaration can also make the new declaration invalid.
+
+Before publication, the check rejects a module `var` whose declaration
 writes a catch parameter. In `catch (x) { var x = 5; }`, the declaration belongs to the module but
 `ResolveBinding` finds the catch parameter for the write. Renaming only the declaration redirects that write.
 This also applies to destructuring and `for-in`/`for-of` heads. A bare `var x;` performs no write.

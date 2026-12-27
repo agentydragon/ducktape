@@ -58,6 +58,8 @@ go_library(
         "//agentplane/postgres",
         "//agentplane/postgres/background",
         "//agentplane/postgres/migrate",
+        "//agentplane/postgres/migrationstatus",
+        "//agentplane/postgres/migrationstatus:migrations_go_proto",
         "//agentplane/postgres/probes",
         "//agentplane/postgres/wakeups",
         "//agentplane/protosettings",

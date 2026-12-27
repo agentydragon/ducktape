@@ -55,3 +55,57 @@ for (const source of [
   const run = check(JSON.parse(result.stdout));
   assert.equal(run.end, "normal", JSON.stringify(run));
 }
+
+// The body scope does not exist during parameter initialization. In a derived
+// constructor the same body cells must survive across the super call.
+for (const source of [
+  `let x = 7;
+   function read(value = x, callback = () => x) {
+     var x = 9;
+     return value + callback() + x;
+   }
+   if (read() !== 23) throw "body captured a default";`,
+  `let x = 7;
+   class Base { constructor(value) { this.value = value; } }
+   class Child extends Base {
+     constructor(read = () => x) {
+       const x = 9;
+       super(read());
+       this.body = x;
+     }
+   }
+   const child = new Child();
+   if (child.value !== 7 || child.body !== 9) throw "wrong constructor cells";`,
+  `function read() {
+     let saved;
+     try { throw 3; } catch (value) {
+       var value = 4;
+       saved = () => value;
+       for (var value of [5]) {}
+     }
+     if (value !== undefined || saved() !== 5) throw "redirected catch write";
+   }
+   read();`,
+  `function names(callback = () => 1) {
+     function local() { return callback; }
+     const other = function inner() { return inner; };
+     class Box { static self() { return Box; } }
+     const inferred = class {};
+     if (local.name !== "local" || local().name !== "callback" || other().name !== "inner" ||
+         Box.self() !== Box || Box.name !== "Box" || inferred.name !== "inferred") throw "wrong name";
+   }
+   names();`,
+  `function check() {
+     try { let value = value; } catch (e) {
+       if (!e.message.includes("value") || e.message.includes(":local:")) throw "wrong TDZ name";
+       return;
+     }
+     throw "expected TDZ";
+   }
+   check();`,
+]) {
+  const result = native(source);
+  assert.equal(result.status, 0, result.stderr);
+  const run = check(JSON.parse(result.stdout));
+  assert.equal(run.end, "normal", JSON.stringify({ source, run }));
+}

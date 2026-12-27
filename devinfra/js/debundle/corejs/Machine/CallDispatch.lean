@@ -135,7 +135,7 @@ abbrev dispatchCall {m : Type → Type} [Monad m] (sync : {α : Type} → M W α
     (opaqueBody : Nat → List (Option Addr) → Told → m Val) (callee this : Val) (args : List Val) :
     m Val :=
   dispatchCallWithDeferred sync localBody
-    (fun f _ _ _ reason => sync (unknown s!"deferred function {f.name}: {reason}")) opaqueBody
+    (fun f _ _ _ reason => sync (unknown s!"deferred function {bindingSpelling f.name}: {reason}")) opaqueBody
     callee this args
 
 end CoreJS

@@ -61,10 +61,10 @@ stable. Remove resolved items. Priorities live in the [work queue](../TODO.md#re
 - [ ] **C2. Replies.** Extend the [observed read proof](../corejs/Runtime/HostCall/Properties.lean)
       to `writeHostProperty`. Specify who supplies each reply and when it is
       legal. Prove a missing answer cannot silently certify a program.
-- [ ] **C3. Assumptions.** Separate world restrictions (sealed properties,
-      absent keys, error realm) from implementations. Test a property
-      replacement against a stable read. Compare [global binding replacement](../model/writable_global_test.mjs).
-      Reject contradicted premises. Specify [which promises survive unknown calls](checker_steps.md#step-1-contracts-for-outside-calls).
+- [ ] **C3. Assumptions.** Separate [starting realm facts](checker_steps.md#patches-to-built-ins)
+      from invariants such as a non-writable, non-configurable data property. Test an initially patched realm
+      separately from a legal [replacement during execution](../model/writable_global_test.mjs).
+      Specify [which facts the checker can still use after an unknown call](checker_steps.md#step-1-contracts-for-outside-calls).
 - [ ] **C4. Values.** Consolidate [boundary conversions](../docs/modeling.md#builtins-and-web-apis)
       while preserving object identity and limiting access to handed handles.
 - [ ] **C5. Built-ins.** Trace one built-in through CoreJS and [startup continuations](../corejs/Runtime/ECMAScript/Startup/Basic.lean). Pick one implementation after checking callbacks, exceptions and observable property reads.

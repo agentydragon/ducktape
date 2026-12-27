@@ -108,11 +108,11 @@ def enter (h : Hooks W) : Control → M W Next
     | .arr elems => pure (.args env elems, [.arrayDone])
     | .spreadArg _ => unknown "spread outside an element or argument list"
     | .cls name self ctor members => do
-      let env ← selfScope env self name.spelling
+      let env ← selfScope env self name.cell
       let (proto, c, closed) ← baseClassStart env name ctor members
       pure (.members env proto c members, [.baseClassMembers env name self ctor members c closed])
     | .derived name self parent members ctor => do
-      let env ← selfScope env self name.spelling
+      let env ← selfScope env self name.cell
       pure (.expr env parent, [.derivedParent env name self members ctor])
     | .get o key => pure (.expr env o, [.getBase env key])
     | .getSuper key => pure (.expr env key, [.superGetKey env])
