@@ -22,6 +22,10 @@ structure Expando where
   key : String
   kind : ExpandoKind
 
+structure RootElement where
+  domId : String
+  hostIdentity : HostIdentity
+
 /-- Whether [HostEnsureCanCompileStrings](https://tc39.es/ecma262/#sec-hostensurecancompilestrings)
 permits the Function constructor, for example under a Content Security Policy
 without `'unsafe-eval'`. -/
@@ -34,7 +38,7 @@ inductive StringCompilation where
 ECMAScript runtime. The parent configuration contains the ECMAScript inputs. -/
 structure Config extends ECMAScriptStartup.Config where
   dom : DOM.Features := {}
-  root : Option (String × String) := none
+  root : Option RootElement := none
   readOnlyRefs : List (HostRef × HostValue) := []
   readOnlyValues : List ((String × String) × Primitive) := []
   undefinedGlobals : List String := []
@@ -55,7 +59,7 @@ structure Events extends EventTarget.State where
 def eventTargetKind (config : Config) : String → Option EventTarget.TargetKind
   | "window" => some .window
   | "document" => some .document
-  | name => if (config.root.map Prod.snd) == some name then some .other else none
+  | name => if config.root.any (·.hostIdentity == .embedder name) then some .other else none
 
 inductive Frame where
   | enqueueMicrotask (callback : WVal)
@@ -154,7 +158,7 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
   if let some (next, channels) := MessageChannels.talk msg s.channels then
     return ⟨next, {s with channels, calls := s.calls.push "MessageChannel"}, none⟩
   if let some next := MutationObserver.start
-      (fun name => config.root.any (fun root => root.2 == name) || DOM.isNode s.dom name)
+      (fun name => config.root.any (fun root => root.hostIdentity == .embedder name) || DOM.isNode s.dom name)
       msg s.mutationObservers then
     return mutationObserverStep s next
   let .host (.embedder name) self args false := msg | none
@@ -164,8 +168,8 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
     return ⟨.prim .valueTypeof [callback], s, some (.enqueueMicrotask callback)⟩
   | .getElementById, .host (.embedder "document"), [.prim (.str key)] =>
     match config.root with
-    | some (id, name) =>
-      if key == id then return ⟨.done (.host (.embedder name)), s, none⟩
+    | some root =>
+      if key == root.domId then return ⟨.done (.host root.hostIdentity), s, none⟩
       else return ⟨.unknown "document.getElementById queries an unmodeled element", s, none⟩
     | none => return ⟨.unknown "no modeled element for document.getElementById", s, none⟩
   | .addEventListener, _, _ =>
@@ -207,7 +211,7 @@ def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue ×
     if let some value := s.mutationObservers.ref owner key then return (value, s)
     if let some value := MessageChannels.portRef s.channels owner key then
       return (value, {s with calls := s.calls.push key})
-    if (config.root.map Prod.snd) == some owner then
+    if config.root.any (·.hostIdentity == .embedder owner) then
       match key with
       | "nodeType" => return (.number 0x3ff0000000000000, s)
       | "ownerDocument" => return (.identity (.embedder "document"), s)
@@ -243,13 +247,13 @@ def windowObject (config : Config) (name : String) : Option HostObjectIdentity :
   if callable name ||
       ["window", "document", "location", "navigator", "performance", WebName.abortController,
         WebName.requestAnimationFrame].contains name || HostPremises.windowFeatureFunctions.contains name ||
-      (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
+      config.root.any (·.hostIdentity == .embedder name) || MutationObserver.isObserverIdentity name ||
       name == MutationObserver.observe then some {identity := .embedder name}
   else (MessageChannels.identity? name).orElse fun _ => DOM.hostObject config.dom name
 
 def windowTypeof (config : Config) (name : String) : Option String :=
   if callable name then some "function"
-  else if (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
+  else if config.root.any (·.hostIdentity == .embedder name) || MutationObserver.isObserverIdentity name ||
       (MessageChannels.identity? name).isSome then some "object"
   else DOM.hostTypeof config.dom name
 
