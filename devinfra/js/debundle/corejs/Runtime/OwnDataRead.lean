@@ -39,15 +39,15 @@ private theorem lookup_own {s : State W} {a : Addr} {o : Obj} {key : String} {p 
     proxyLookup s a key = none ∧ lookupProp a key s = .ok (some p) s := by
   have noProxy : proxyLookup s a key = none := by
     cases count : s.objectCount with
-    | zero => simp [proxyLookup, count, findOnPrototype]
-    | succ n => simp [proxyLookup, count, findOnPrototype, hObj, proxyLookupStep, ordinary, hp]
+    | zero => simp [proxyLookup, count, findOnPrototype_zero]
+    | succ n => simp [proxyLookup, count, findOnPrototype_succ, hObj, proxyLookupStep, ordinary, hp]
   have hLookup : lookupProp a key s = .ok (some p) s := by
     simp only [lookupProp, noProxy]
     have hCount := State.objectCount_pos_of_objAt hObj
     cases hFuel : s.objectCount with
     | zero => simp [hFuel] at hCount
     | succ n => simp [findProp, hObj, hp, hostConstructorLookup, hostConstructorLookupStep,
-        hFuel, findOnPrototype]
+        hFuel, findOnPrototype_succ]
   exact ⟨noProxy, hLookup⟩
 
 /-- An own data property resolves on the first lookup step in every world. Reading it

@@ -89,15 +89,43 @@ def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option PropertyResu
         | some value => some (.known (some (.data (.num value) true true true)))
     | _, _ => none
 
-def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → Addr → Option α
-  | 0, _ => none
-  | steps + 1, a =>
-    match s.objAt a with
-    | none => none
-    | some o =>
-      match test a o with
-      | some result => some result
-      | none => o.proto.bind (findOnPrototype s test steps)
+/-- One prototype search for both execution and read tracking. Inspection
+decides how to handle a missing object and may record the address. Exhaustion
+is separate from reaching the end of the chain: a bounded observer cannot
+infer absence when its own budget runs out. -/
+@[specialize] def findOnPrototypeWith (inspect : Addr → (Obj → β) → β) (test : Addr → Obj → Option α)
+    (finish : Option α → β) (exhausted : β) : Nat → Addr → β
+  | 0, _ => exhausted
+  | steps + 1, a => inspect a fun o =>
+    match test a o with
+    | some result => finish (some result)
+    | none =>
+      match o.proto with
+      | none => finish none
+      | some b => findOnPrototypeWith inspect test finish exhausted steps b
+
+def findOnPrototype (s : State W) (test : Addr → Obj → Option α) : Nat → Addr → Option α :=
+  findOnPrototypeWith (fun a k => (s.objAt a).bind k) test id none
+
+theorem findOnPrototype_zero (s : State W) (test : Addr → Obj → Option α) (a : Addr) :
+    findOnPrototype s test 0 a = none := rfl
+
+/-- The concrete instance satisfies the original evaluator equation at
+every fuel bound, including missing objects and null prototypes. -/
+theorem findOnPrototype_succ (s : State W) (test : Addr → Obj → Option α) (steps : Nat) (a : Addr) :
+    findOnPrototype s test (steps + 1) a =
+      match s.objAt a with
+      | none => none
+      | some o =>
+        match test a o with
+        | some result => some result
+        | none => o.proto.bind (findOnPrototype s test steps) := by
+  rw [findOnPrototype, findOnPrototypeWith]
+  cases s.objAt a with
+  | none => rfl
+  | some o =>
+    simp only [Option.bind_some]
+    cases test a o <;> cases o.proto <;> rfl
 
 /-- The first property named `k` on `a` and its prototypes. `steps` bounds the walk: a chain has no cycle, so the count of objects is enough. -/
 def findProp (s : State W) (steps : Nat) (a : Addr) (key : PropertyKey) : PropertyResult :=
