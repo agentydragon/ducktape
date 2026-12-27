@@ -49,33 +49,32 @@ function kind(k) {
 const list = (items, indent) => (items.length === 0 ? "[]" : `[\n${items.map((i) => `${indent}  ${i}`).join(",\n")}]`);
 
 /** Reject broken links before emitting Lean that would panic during heap materialization. */
-export function validateReferences(realm) {
+function validateReferences(realm) {
   const ids = new Set(realm.objects.map((object) => object.id));
-  const references = [];
-  const addValue = (owner, value) => {
-    if (value?.intrinsic !== undefined) references.push([owner, value.intrinsic]);
-  };
-  const addProperty = (owner, property) => {
-    if (property.type === "data") addValue(owner, property.value);
-    else {
-      if (property.get) references.push([owner, property.get.intrinsic]);
-      if (property.set) references.push([owner, property.set.intrinsic]);
+  function check(owner, id) {
+    if (!ids.has(id)) {
+      throw new Error(
+        `generated intrinsic reference ${JSON.stringify(id)} from ${JSON.stringify(owner)} has no table row`
+      );
     }
-  };
+  }
+
+  function checkProperties(owner, properties) {
+    for (const property of properties) {
+      if (property.type === "data") {
+        if (property.value.intrinsic !== undefined) check(owner, property.value.intrinsic);
+      } else {
+        if (property.get) check(owner, property.get.intrinsic);
+        if (property.set) check(owner, property.set.intrinsic);
+      }
+    }
+  }
 
   for (const object of realm.objects) {
-    if (object.proto !== null) references.push([object.id, object.proto]);
-    for (const property of object.properties) addProperty(object.id, property);
+    if (object.proto !== null) check(object.id, object.proto);
+    checkProperties(object.id, object.properties);
   }
-  for (const property of realm.global.properties) addProperty("global object", property);
-
-  const missing = references.find(([, id]) => !ids.has(id));
-  if (missing) {
-    const [owner, id] = missing;
-    throw new Error(
-      `generated intrinsic reference ${JSON.stringify(id)} from ${JSON.stringify(owner)} has no table row`
-    );
-  }
+  checkProperties("global object", realm.global.properties);
 }
 
 /** Keep in sync with `@ecma262_spec`. */
