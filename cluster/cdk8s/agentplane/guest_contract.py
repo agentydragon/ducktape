@@ -1,4 +1,4 @@
-"""The guest image contracts used by VM configuration and templates."""
+"""The KubeVirt guest image contract used by VM configuration and templates."""
 
 from __future__ import annotations
 
@@ -7,13 +7,5 @@ from typing import Any, cast
 
 from python.runfiles import Runfiles
 
-GuestContract = dict[str, Any]
-
-
-def _load_contract(name: str) -> GuestContract:
-    path = Runfiles.CreateOrRaise().root() / f"ducktape/agentplane/env/images/{name}"
-    return cast(GuestContract, json.loads(path.read_text(encoding="utf-8")))
-
-
-KUBEVIRT = _load_contract("vm_guest_contract.json")
-FIRECRACKER = _load_contract("firecracker_guest_contract.json")
+_PATH = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/env/images/vm_guest_contract.json"
+KUBEVIRT = cast(dict[str, Any], json.loads(_PATH.read_text(encoding="utf-8")))

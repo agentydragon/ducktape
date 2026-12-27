@@ -52,8 +52,7 @@ SVIDs and delegation grant no proxy admission.
 - The [gateway method grants](server.go) admit Sessions for HarnessHost (including
   inspection and restore during handoff) and Central Sampler for Executor.
 - On Environments, `environment_service.runtime_proxy.readers` grants EnvironmentRuntime
-  `GetStatus`. The `controller_callers` list grants `Quiesce`, `PrepareSuspend` and
-  `ResumeAdmission`. `WatchState` remains private to Runtime observation.
+  `GetStatus`. The `controller_callers` list grants `Quiesce`. `WatchState` remains private to Runtime observation.
 
 Runtime Session creation and commands, including queued interrupts, are writes: the proxy
 refuses forwarding once its inventory observes `Quiescing` or deletion. Diagnostics
@@ -103,7 +102,7 @@ an old Runtime appear compatible. Unavailable status must remain unknown to thos
 
 ## Contracted Runtime API
 
-EnvironmentRuntime forwards only `GetStatus`, `Quiesce`, `PrepareSuspend` and `ResumeAdmission`;
+EnvironmentRuntime forwards only `GetStatus` and `Quiesce`;
 `WatchState` remains the private observation transport. Session creation, commands and inventory
 use HarnessHost exclusively. An old Runtime can keep serving until its Sandbox restarts: its
 HarnessHost, lifecycle and diagnostic methods remain compatible. Calls to the removed

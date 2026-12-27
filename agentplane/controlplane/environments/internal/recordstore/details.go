@@ -184,9 +184,6 @@ func typedSandbox(row sqlcdb.ReadEnvironmentsRow) (*sandboxapi.Sandbox, error) {
 		}
 		st.RunnerCredential = &sandboxapi.RunnerCredential{Kind: kind, PodUID: optionalText(row.PodUID), LastVMIUID: optionalText(row.LastVmiUID)}
 	}
-	if row.SuspendGeneration.Valid {
-		st.FirecrackerSuspension = &sandboxapi.FirecrackerSuspension{Generation: row.SuspendGeneration.Int64, IdleSince: metav1.NewMicroTime(*row.IdleSince), Phase: sandboxapi.FirecrackerSuspensionPhase(row.SuspendStep)}
-	}
 	for _, data := range d.ConditionProto {
 		var c metav1.Condition
 		if err := c.Unmarshal(data); err != nil {

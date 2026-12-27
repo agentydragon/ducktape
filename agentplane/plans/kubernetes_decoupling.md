@@ -45,7 +45,7 @@ For a standalone Runtime on a test host, developer machine or external VM, resol
   EnvironmentService and CLI. Register a Runtime address outside Sandbox
   reconciliation. Keep the proxy dialing Runtime. Do not restore reverse dialing.
 - **Identity and fencing.** Attest the host without a Pod, e.g. exchange a
-  join token for a certificate. Consider the [Workload API](../firecracker/workloadidentity/server.go)
+  join token for a certificate. Consider the [Workload API](../net/peertls/workload_source.go)
   for delivery.
   Fence each incarnation by Runtime boot ID.
 - **Lifecycle and storage.** Keep `state_dir` on the host. Delegate wake-on-send

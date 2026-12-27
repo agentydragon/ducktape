@@ -691,9 +691,7 @@ func runtimeProxyEnvironmentCaller(method string) string {
 	switch method {
 	case environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:
 		return peertls.AppURI
-	case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName,
-		environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName,
-		environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:
+	case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:
 		return peertls.SandboxControllerURI
 	case environmentruntimepb.EnvironmentRuntime_WatchState_FullMethodName:
 		return ""

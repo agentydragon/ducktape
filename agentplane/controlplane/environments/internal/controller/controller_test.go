@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
@@ -954,8 +956,6 @@ func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
 	noRuntimeContainer.Spec.Pod.Spec.Containers[0].Name = "not-the-runner"
 	vmWithoutRuntime := testVMTemplate("test-guest:v1")
 	vmWithoutRuntime.Spec.RuntimeVolume = nil
-	firecrackerWithoutRuntime := firecrackerTemplate()
-	firecrackerWithoutRuntime.Spec.RuntimeVolume = nil
 	bothKinds := testVMTemplate("test-guest:v1")
 	bothKinds.Spec.Pod = testTemplate("test-image:v1").Spec.Pod
 	workspaceVolumeDefined := testWorkspaceVMTemplate("test-guest:v1")
@@ -984,7 +984,6 @@ func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
 		}},
 		{name: "TemplateWithoutAnEnvironmentRuntimeContainerIsRefused", reason: "TemplateInvalid", template: noRuntimeContainer},
 		{name: "VMRequiresRuntimeVolume", reason: "VolumeLayoutMismatch", template: vmWithoutRuntime, noStatePVC: true},
-		{name: "FirecrackerRequiresRuntimeVolume", reason: "VolumeLayoutMismatch", template: firecrackerWithoutRuntime, noStatePVC: true},
 		{name: "TemplateWithBothKindsIsRefused", reason: "TemplateInvalid", template: bothKinds, noStatePVC: true},
 		{name: "VMTemplateWithoutKubeVirtStaysUnreadyWithoutStartingWorkload", reason: "KubeVirtMissing", template: testVMTemplate("test-guest:v1"), noKubeVirt: true},
 		{name: "WorkspaceVolumeTheSandboxDoesNotOwnIsNotUsed", reason: "VolumeLayoutMismatch", template: testWorkspaceVMTemplate("test-guest:v1"), objects: []client.Object{
@@ -2006,58 +2005,6 @@ func TestUnconfirmedCreateBlocksDeletionUntilLiveEvidence(t *testing.T) {
 	}
 }
 
-func TestLauncherReceiptSurvivesFirstStatusConflict(t *testing.T) {
-	t.Parallel()
-	r, c := newReconciler(t, true, firecrackerTemplate())
-	r.Kube.client = interceptor.NewClient(c, interceptor.Funcs{Create: func(ctx context.Context, api client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-		if err := api.Create(ctx, obj, opts...); err != nil {
-			return err
-		}
-		if _, ok := obj.(*corev1.Pod); ok {
-			changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) { spec.WakeGeneration++ })
-		}
-		return nil
-	}})
-	conflicted := false
-	for range 5 {
-		issueCredential(t, r, sandboxKey)
-		_, err := r.Reconcile(t.Context(), request)
-		if errors.Is(err, recordstore.ErrChanged) {
-			conflicted = true
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	pod := getPod(t, c)
-	if pod == nil || !conflicted {
-		t.Fatal("expected created launcher and failed write")
-	}
-	pending, err := r.Rows.PendingChildCreate(t.Context(), getSandbox(t, r).UID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pending == nil {
-		t.Fatal("lost create receipt before launcher UID was durable")
-	}
-	restart := restartController(r, c, &fakeQuiescer{})
-	if err := restart.Kube.recoverCreate(t.Context(), getSandbox(t, r)); err != nil {
-		t.Fatal(err)
-	}
-	bound := getSandbox(t, r).Status.RunnerCredential
-	if bound == nil || bound.PodUID != string(pod.UID) {
-		t.Fatal("recovery did not pin launcher")
-	}
-	if err := c.Delete(t.Context(), pod); err != nil {
-		t.Fatal(err)
-	}
-	reconcileOnce(t, restart)
-	if getPod(t, c) != nil || runningReason(t, r) != "FirecrackerLauncherLost" {
-		t.Fatal("restarted after launcher loss")
-	}
-}
-
 func TestThrottleDoesNotStrandCreate(t *testing.T) {
 	t.Parallel()
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
@@ -2084,32 +2031,27 @@ func TestThrottleDoesNotStrandCreate(t *testing.T) {
 	}
 }
 
-func TestCheckpointWithMismatchedIdentityCannotWake(t *testing.T) {
-	t.Parallel()
-	r, c := newReconciler(t, true, firecrackerTemplate())
-	status := &testFirecrackerStatus{state: FirecrackerState{PodUID: "uid-pod", Phase: "running"}}
-	r.FirecrackerStatus = status
-	reconcileOnce(t, r)
-	setRunning(t, r, false)
-	reconcileOnce(t, r)
-	status.state.Phase = "suspended"
-	reconcileOnce(t, r)
-	if getSandbox(t, r).Status.StopStage != observedstate.StopStageStopped {
-		t.Fatal("expected stopped checkpoint")
+// racingBind is a Lifecycle that runs race once an Ensure has bound the record to a new Pod.
+type racingBind struct {
+	requester.Lifecycle
+	race func(context.Context) error
+}
+
+func (r racingBind) Ensure(ctx context.Context, request requester.Request) (requester.Credential, error) {
+	before, err := r.Inspect(ctx, request.Owner)
+	if err != nil {
+		return nil, err
 	}
-	next := policyOf(t, r).CreateIdentityAndWait(t, "new-actor")
-	changeSpec(t, r, func(spec *sandboxapi.SandboxSpec) {
-		spec.Identity = &sandboxapi.IdentityRef{Name: next.Name, UID: next.UID}
-	})
-	setRunning(t, r, true)
-	for range 3 {
-		reconcileOnce(t, r)
+	credential, err := r.Lifecycle.Ensure(ctx, request)
+	if err != nil {
+		return nil, err
 	}
-	p := getPod(t, c)
-	if p == nil || p.Annotations[FirecrackerRunningAnnotation] != "false" {
-		t.Errorf("credential mismatch did not block wake: status=%s", runningReason(t, r))
+	after, err := r.Inspect(ctx, request.Owner)
+	if err != nil {
+		return nil, err
 	}
-	if runningReason(t, r) != "RunnerCredentialMismatch" {
-		t.Fatal(runningReason(t, r))
+	if before != nil && after != nil && after.RequestedPodUID != "" && after.RequestedPodUID != before.RequestedPodUID {
+		return credential, r.race(ctx)
 	}
+	return credential, nil
 }

@@ -6,12 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/harness_host"
+
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -373,15 +374,6 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	if got := runtime.quiesceCalls.Load(); got != 1 {
 		t.Fatalf("Runtime received %d Quiesce calls, want 1", got)
 	}
-	if _, err := client.PrepareSuspend(f.callerContext(peertls.SandboxControllerURI), &environmentruntimepb.PrepareSuspendRequest{Generation: 1}); status.Code(err) != codes.Unimplemented {
-		t.Fatalf("controller PrepareSuspend in held suspend = %v, want forwarded", err)
-	}
-	if _, err := client.ResumeAdmission(f.callerContext(peertls.SandboxControllerURI), &environmentruntimepb.ResumeAdmissionRequest{Generation: 1}); status.Code(err) != codes.Unimplemented {
-		t.Fatalf("controller ResumeAdmission in held suspend = %v, want forwarded", err)
-	}
-	if _, err := client.PrepareSuspend(f.callerContext(peertls.AppURI), &environmentruntimepb.PrepareSuspendRequest{Generation: 1}); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("app PrepareSuspend = %v, want PermissionDenied", err)
-	}
 	if _, err := client.Quiesce(f.callerContext(peertls.AppURI), &sessionpb.QuiesceRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("app Quiesce in held suspend = %v, want PermissionDenied", err)
 	}
@@ -441,59 +433,5 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	server.connections.remove(connection, errSupersededConnection)
 	if _, err := fencedWatch.Recv(); status.Code(err) != codes.Aborted {
 		t.Fatalf("invalidated HarnessHost watch = %v, want Aborted", err)
-	}
-}
-
-func (r *quiesceRuntime) PrepareSuspend(_ context.Context, req *environmentruntimepb.PrepareSuspendRequest, _ ...grpc.CallOption) (*environmentruntimepb.PrepareSuspendResponse, error) {
-	r.calls++
-	if req.Generation != 5 || req.GetIfIdleSince().GetNanos() != 12000 {
-		return nil, status.Error(codes.Aborted, "lost checkpoint guard")
-	}
-	return &environmentruntimepb.PrepareSuspendResponse{}, nil
-}
-
-func (r *quiesceRuntime) ResumeAdmission(_ context.Context, req *environmentruntimepb.ResumeAdmissionRequest, _ ...grpc.CallOption) (*environmentruntimepb.ResumeAdmissionResponse, error) {
-	r.calls++
-	if req.Generation != 5 {
-		return nil, status.Error(codes.Aborted, "lost checkpoint generation")
-	}
-	return &environmentruntimepb.ResumeAdmissionResponse{}, nil
-}
-
-func TestGatewayCheckpointRequiresAuthorizedPhaseAndIdleGuard(t *testing.T) {
-	runtime := &quiesceRuntime{}
-	id := &sandboxreader.Identity{Namespace: "test", Name: "box", Uid: "uid"}
-	gateway := assignedGateway(t, &runtimeConnection{
-		destination: runtimeDestination{identity: id, podUID: "pod", target: "localhost:9090"},
-		podUID:      "pod", bootID: "boot", runtime: runtime,
-	})
-	a := gateway.observer.assignments[id.Uid]
-	a.Admission = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
-	authority := &testAuthority{}
-	gateway.Authority = authority
-	service := &gatewayLifecycle{gateway: gateway}
-	f := &environmentruntimepb.LifecycleFence{
-		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
-		Operation: environmentruntimepb.LifecycleFence_OPERATION_PREPARE, SuspensionGeneration: 5,
-	}
-	if _, err := service.PrepareSuspend(t.Context(), f); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("missing idle guard: %v", err)
-	}
-	f.IfIdleSince = &timestamppb.Timestamp{Seconds: 42, Nanos: 12000}
-	if _, err := service.PrepareSuspend(t.Context(), f); err != nil {
-		t.Fatal(err)
-	}
-	f.IfIdleSince = nil
-	if _, err := service.ResumeAdmission(t.Context(), f); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("prepare authorization reused for resume: %v", err)
-	}
-	f.Operation = environmentruntimepb.LifecycleFence_OPERATION_RESUME
-	authority.err = status.Error(codes.FailedPrecondition, "superseded checkpoint")
-	if _, err := service.ResumeAdmission(t.Context(), f); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("stale resume: %v", err)
-	}
-	authority.err = nil
-	if _, err := service.ResumeAdmission(t.Context(), f); err != nil || runtime.calls != 2 {
-		t.Fatalf("resume: %v, total calls %d", err, runtime.calls)
 	}
 }

@@ -63,10 +63,6 @@ def _backend(models: Models) -> Backend:
 
 
 def _runtime(env: Environment) -> EnvironmentRuntime:
-    if env.vm_sandboxes and env.firecracker_sandboxes:
-        raise ValueError("the fixture cannot use KubeVirt and Firecracker at the same time")
-    if env.firecracker_sandboxes:
-        return EnvironmentRuntime.FIRECRACKER
     if env.vm_sandboxes:
         return EnvironmentRuntime.KUBEVIRT
     return EnvironmentRuntime.POD

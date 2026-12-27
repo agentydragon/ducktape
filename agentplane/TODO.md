@@ -79,8 +79,7 @@ protobuf results readable until we decide what agents should see on replay.
     (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History
     asks EnvironmentService when it records each event.
   - Decide one noun, Session or Thread, for the same object across the APIs.
-  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`,
-    `firecracker/config.proto`'s `sandbox_uid`) wait for protobuf settings adoption: settings
+  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`) wait for protobuf settings adoption: settings
     files are keyed by field name.
   - Rename the `environments/sandboxapi` package last, once nothing uses the old names.
 
@@ -166,7 +165,7 @@ protobuf results readable until we decide what agents should see on replay.
       (showing the upstream text is acceptable). Design TBD.
 
 - [ ] Expand [Sandbox resource readings](controlplane/environments/SPEC.md#sandbox-resource-readings) to
-      Firecracker checkpoint headroom, custom guest mounts, and writable scratch pressure. Keep guest,
+      custom guest mounts, and writable scratch pressure. Keep guest,
       launcher, backing filesystem, and storage pool readings separate.
 - [ ] Low priority: explore retaining multiple [Firecracker checkpoints](firecracker/SPEC.md)
       per Environment. Keep one default resume point and make rollback to an older checkpoint

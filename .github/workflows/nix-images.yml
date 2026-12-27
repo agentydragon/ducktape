@@ -19,9 +19,6 @@ on:
       - "agentplane/env/images/container-disk.nix"
       - "agentplane/env/images/ducktape_image_smoke.sh"
       - "agentplane/env/images/ducktape_tools_check.nix"
-      - "agentplane/env/images/firecracker-image.nix"
-      - "agentplane/env/images/firecracker.nix"
-      - "agentplane/env/images/firecracker_guest_contract.json"
       - "agentplane/env/images/home_prepare"
       - "agentplane/env/images/image.nix"
       - "agentplane/env/images/sandbox.nix"
@@ -89,7 +86,6 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     environment: ${{ needs.fork-context.outputs.environment || null }}
     runs-on: ubuntu-latest
-    # A cold firecracker kernel alone took ~2h, and the other images build alongside it.
     timeout-minutes: 330
     permissions:
       contents: read

@@ -24,11 +24,6 @@ not replace its canonical fields.
 `identity_name` projects the Sandbox spec's selected Identity name, if any. It is a requested
 binding, not proof that a current or prior runtime used that Identity.
 
-A Firecracker Sandbox retains its launcher Pod and incarnation UID while RAM is checkpointed.
-`stopStage: Stopped` therefore projects `Suspended` even with an incarnation; `Suspending`
-applies only until that checkpoint is reported. The same Pod projection remains available for
-diagnostics while suspended.
-
 ## Caller and object authorization
 
 - List, get, both watches and explicit resume admit workload SVIDs naming the exact live Identity.

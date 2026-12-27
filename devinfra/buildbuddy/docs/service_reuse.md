@@ -31,7 +31,7 @@ not require retaining its service process.
 | Hosted K3s tests                     | Infrastructure-derived family, explicit remote-snapshot permission and retention permission; fresh workloads                    | [Macro](../../../agentplane/system_tests/k3s/defs.bzl), [baseline helper](../../../agentplane/system_tests/k3s/baseline.py) |
 | App browser/bridge tests             | Dedicated image families; servers and test data still follow fresh fixture lifetimes                                            | [BUILD](../../../agentplane/app/BUILD.bazel)                                                                                |
 | Shared Python/Go PostgreSQL fixtures | Digest-checked image loading, session migration templates and fresh database clones; containers stop when their action finishes | [Python](../../../testing/postgres_fixtures.py), [Go](../../../agentplane/testing/postgres/postgres.go)                     |
-| Self-hosted `kvm-vm` tests           | Docker runners in KubeVirt VMs. Required suites retain the image store (VM) or a validated K3s baseline (Firecracker).          | [Suite settings](../../../agentplane/system_tests/suites/BUILD.bazel)                                                       |
+| Self-hosted `kvm-vm` tests           | Docker runners in KubeVirt VMs. The required VM suite retains the image store and restarts K3s.                                 | [Suite settings](../../../agentplane/system_tests/suites/BUILD.bazel)                                                       |
 
 The browser suites share one family key; a further consumer must load all four
 infrastructure images in every possible first action. Mean Bazel elapsed on

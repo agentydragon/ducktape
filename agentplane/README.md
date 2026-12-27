@@ -31,7 +31,7 @@ Staging runs one Deployment per row.
 Inside each Environment, the [Environment Runtime](env/README.md) and its [native drivers](env/native/README.md)
 run Claude Code or Codex and journal Session activity in SQLite; Runtime delivers those journals to History. It hosts
 the [execution service](env/runtime/execution/README.md), a typed process/filesystem API. The images are
-`agentplane-runner-disk`, `agentplane-firecracker-launcher` (`firecracker/`) and `agentplane-egress-sidecar`
+`agentplane-runner-disk` and `agentplane-egress-sidecar`
 (`egress/sidecar/`). [Indexing](x/indexing/README.md) (Git semantic search) is parked and not deployed.
 
 A future SSH proxy for access to machines could use [sshpiper](https://github.com/tg123/sshpiper)

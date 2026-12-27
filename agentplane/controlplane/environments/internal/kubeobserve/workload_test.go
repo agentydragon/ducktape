@@ -50,10 +50,6 @@ func TestCandidateRequiresLiveIncarnation(t *testing.T) {
 	if got := w.State(a); got.Candidate == nil || got.Workload.IncarnationUID != "pod" {
 		t.Fatal(got)
 	}
-	pod.Annotations = map[string]string{sandboxapi.FirecrackerRunningAnnotation: "false"}
-	if got := w.State(a); got.Candidate != nil || got.Phase != compute.RecoveryRequired {
-		t.Fatalf("checkpoint intent observation = %+v; want recovery required and no route", got)
-	}
 	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{UID: "replacement"}}
 	w = Workload{VM: vm, VMI: &kubevirtv1.VirtualMachineInstance{}, Launcher: pod}
 	if got := w.State(a); got.Phase != compute.Unknown || got.Candidate != nil {

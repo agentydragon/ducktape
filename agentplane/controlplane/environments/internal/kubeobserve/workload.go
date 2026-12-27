@@ -153,11 +153,6 @@ func (w Workload) State(a compute.Assignment) compute.ComputeState {
 	case pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded:
 		s.Phase = compute.Stopped
 	case pod.Status.Phase == corev1.PodRunning:
-		// A retained launcher does not prove that a checkpointed guest is running.
-		if intent, ok := pod.Annotations[sandboxapi.FirecrackerRunningAnnotation]; ok && intent != "true" {
-			s.Phase = compute.RecoveryRequired
-			return s
-		}
 		s.Phase = compute.Running
 		if pod.Status.PodIP != "" && credential != "" {
 			s.Candidate = &compute.RuntimeCandidate{Address: pod.Status.PodIP, CredentialID: credential}

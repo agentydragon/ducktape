@@ -215,17 +215,6 @@ def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
     return {image for doc in objects if doc["kind"] == "PodTemplate" for image in _pod_images(doc["template"]["spec"])}
 
 
-def _firecracker_container_images(objects: list[dict[str, Any]]) -> set[str]:
-    configs = [
-        config
-        for doc in objects
-        if doc["kind"] == "EnvironmentTemplate"
-        if (config := doc["spec"]["forProvider"].get("firecracker")) is not None
-    ]
-    disks = {config[field] for config in configs for field in ("bootImage", "runnerImage")}
-    return {image for config in configs for image in _container_images(config["pod"]["spec"])} - disks
-
-
 async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
     async with policy_manager_client(cluster) as client:
         for obj in objects:
@@ -560,14 +549,10 @@ def running_stack(
     # Virtualized suites keep image layers on disk: a 2026-10-30 tmpfs trial beside six VM guests
     # lost an executor without a reliable warm-start gain.
     uses_guest_runtime = fixture.runtime is not rendered_fixture.EnvironmentRuntime.POD
-    if (fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER) and os.environ.get(
-        "AGENTPLANE_K3S_REQUIRE_KVM"
-    ) != "1":
-        raise ValueError("the Firecracker fixture requires a KVM-enabled executor")
     cert_manager, trust_manager = pki_infrastructure.releases()
     pki_images = inputs.pki_image_layouts
     if uses_guest_runtime != (runtime_factory is not None):
-        raise ValueError("VM/Firecracker deployment and lifecycle extension do not match")
+        raise ValueError("VM deployment and lifecycle extension do not match")
     work = Path(tempfile.mkdtemp())
     runtime = runtime_factory(work) if runtime_factory is not None else None
     stopped_baseline = runtime.stopped_baseline if runtime is not None else None
@@ -585,7 +570,7 @@ def running_stack(
     fixture_images = inputs.image_layouts
     guest_images = inputs.guest_image_layouts
     if uses_guest_runtime != bool(guest_images):
-        raise ValueError("VM/Firecracker deployment and guest image inputs do not match")
+        raise ValueError("VM deployment and guest image inputs do not match")
     staged_guest_root = guest_root.staged_disk()
     if guest_root.referenced_by(fixture.objects) != (staged_guest_root is not None):
         raise ValueError(f"guest root host disk and its staged image do not match: {staged_guest_root=}")
@@ -644,7 +629,6 @@ def running_stack(
                 process = k3s.start(
                     layers_in_memory=not uses_guest_runtime,
                     preserve_image_store=k3s.image_store_is_retainable(),
-                    database_in_memory=(fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER),
                     metadata_in_memory=(
                         fixture.runtime is rendered_fixture.EnvironmentRuntime.KUBEVIRT
                         and os.environ.get("AGENTPLANE_K3S_EXECUTOR_PERSISTENCE") == "1"
@@ -698,19 +682,14 @@ def running_stack(
                 raise ValueError(f"Fixture workloads lack OCI layouts for: {sorted(missing)}")
             install_baseline = not baseline_warm
             # Templates do not start Pods when published. Overlap their private container images
-            # with Deployment startup, keeping cold Firecracker disk unpack ahead of workload writes.
+            # with Deployment startup.
             template_images = _pod_template_images(fixture.objects) if runtime is None else set()
-            if install_baseline and fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER:
-                template_images = _firecracker_container_images(fixture.objects)
             deferred_images = {
                 image: layout
-                for image, layout in (fixture_images | guest_images).items()
+                for image, layout in fixture_images.items()
                 if image in template_images and image not in deployment_images
             }
             startup_images = {image: layout for image, layout in fixture_images.items() if image not in deferred_images}
-            startup_guest_images = {
-                image: layout for image, layout in guest_images.items() if image not in deferred_images
-            }
             # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
             namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
             # Records the Crossplane provider would write; the fixture seeds them through the services.
@@ -802,18 +781,12 @@ def running_stack(
                         _start_containerd_import_profiles(
                             k3s, cleanup, enabled=profile_image_imports, cold_baseline=False
                         )
-                    guest_import = importing.submit(
-                        contextvars.copy_context().run, k3s.import_images, startup_guest_images
-                    )
+                    guest_import = importing.submit(contextvars.copy_context().run, k3s.import_images, guest_images)
                 deferred_import = (
                     importing.submit(contextvars.copy_context().run, k3s.import_images, deferred_images)
                     if deferred_images
                     else None
                 )
-                if guest_import is not None and fixture.runtime is rendered_fixture.EnvironmentRuntime.FIRECRACKER:
-                    # The raw boot disk's cold unpack competes with PostgreSQL initialization and
-                    # k3s SQLite writes on the KVM worker. Finish it before starting app workloads.
-                    guest_import.result()
                 if apis is not None:
                     apis.result()
                 if runtime_setup is not None:

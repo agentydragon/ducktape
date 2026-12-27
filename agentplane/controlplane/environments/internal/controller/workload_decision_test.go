@@ -29,20 +29,6 @@ func TestReplacementRequiresStorageCheck(t *testing.T) {
 	}
 }
 
-func TestMissingLauncherPrecedesStartGate(t *testing.T) {
-	t.Parallel()
-	sb := &sandboxapi.Sandbox{}
-	sb.Status.RunnerCredential = &sandboxapi.RunnerCredential{PodUID: "gone"}
-	gate := &unready{reason: "RunnerCredentialMissing"}
-	if got := decideWorkload(sb, workload{}, true, gate, nil, false); got.action != loadTemplate {
-		t.Fatalf("lost launcher requires template inspection: %+v", got)
-	}
-	got := decideWorkload(sb, workload{}, true, gate, firecrackerTemplate(), false)
-	if got.action != keepWorkload || got.checkWorkspace || got.status == nil || got.status.reason != "FirecrackerLauncherLost" {
-		t.Fatalf("lost checkpoint must block cold boot: %+v", got)
-	}
-}
-
 func TestPodTransitionWaitsForVMIAndPreservesDisks(t *testing.T) {
 	t.Parallel()
 	sb := &sandboxapi.Sandbox{}

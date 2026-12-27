@@ -35,10 +35,6 @@ images:
     newTag: devel-20261227055403-74e5b17 # {"$imagepolicy": "flux-system:agentplane-thread-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
     newTag: devel-20261227061844-f3667e3 # {"$imagepolicy": "flux-system:agentplane-history-service:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker
-    newTag: devel-20261226091043-91856e0 # {"$imagepolicy": "flux-system:agentplane-environment-firecracker:tag"}
-  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher
-    newTag: devel-20261227061959-f3667e3 # {"$imagepolicy": "flux-system:agentplane-firecracker-launcher:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
     newTag: devel-20261226091031-91856e0 # {"$imagepolicy": "flux-system:agentplane-environment-vm:tag"}
   # The `agentplane` command disk beside the VM guest and as an image volume in the environment Pod.

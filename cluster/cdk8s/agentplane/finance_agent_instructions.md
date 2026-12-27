@@ -45,8 +45,7 @@ psql "host=plaid-mcp-db-rw.plaid-mcp.svc.cluster.local hostaddr=127.0.0.1 port=1
   -X -v ON_ERROR_STOP=1 -c 'SELECT 1 AS probe'
 ```
 
-Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; Firecracker:
-`192.0.2.1`).
+In a KubeVirt VM, use the guest relay address `10.0.2.1` instead of loopback.
 
 Do not use direct database credentials or bypass the egress proxy. Never commit transaction data,
 account numbers, or balances to either repo's git history.

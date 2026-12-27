@@ -145,7 +145,7 @@ Both supervision modes support an optional `executor` with required loopback `ur
 where that executor runs native commands. The native implementation also requires `shell` with
 `name` (`bash`, `sh` or `zsh`) and `path` (an absolute executable path in that environment).
 Staging sets `bash` at `/bin/bash` in the Pod companion and at `/run/current-system/sw/bin/bash`
-in KubeVirt and Firecracker guests. The upstream `codex` implementation discovers its own shell
+in KubeVirt guests. The upstream `codex` implementation discovers its own shell
 and rejects this setting.
 
 | Owner                                 | Required settings                                                                          | Allowed placement                                    |
@@ -175,12 +175,12 @@ the harness environment. Lifecycle, recovery and scope are documented in
 Version 3 replaces `environment.kind` with explicit `environment.supervision`, moves
 the companion socket under `executor.owner`, and requires `owner` and `placement` for
 every configured executor. Version 2 and version 3 readers reject the other wire version.
-Deploy the matching runner disk, KubeVirt root, Firecracker boot image, and ConfigMaps in one cutover.
-The guest roots consume `environment.supervision` in their boot settings and supply
+Deploy the matching runner disk, KubeVirt root and ConfigMaps in one cutover.
+The guest root consumes `environment.supervision` in its boot settings and supplies
 `agentplane-commands.slice`.
 
-For the native executor shell rollout, first deploy compatible reader images for the runner disk,
-KubeVirt and Firecracker while the ConfigMaps still omit `executor.shell`. Verify their pins before
+For the native executor shell rollout, first deploy compatible reader images for the runner disk
+and KubeVirt while the ConfigMaps still omit `executor.shell`. Verify their pins before
 applying ConfigMaps with the field. The images that require the field can roll out once the ConfigMaps
 supply it. To roll back, restore the compatible reader images before removing `executor.shell`, then
 verify fresh Pod and guest executor sessions can open before rolling farther back.

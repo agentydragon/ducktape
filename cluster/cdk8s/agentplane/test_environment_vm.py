@@ -14,7 +14,7 @@ from python.runfiles import Runfiles
 from agentplane.controlplane.environments.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.env import config_pb2
 from cluster.cdk8s import piraeus_storage
-from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, launcher_relay, staging
+from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.testing.manifests import find_resource
 
@@ -82,8 +82,6 @@ def test_runtime_overrides_reach_the_vm_guest() -> None:
     )
     data = environment_guest.guest_config_data(
         replace(staging.ENV, vm_console_autologin=True),
-        gateway=launcher_relay.GUEST_GATEWAY,
-        guest_contract=guest_contract.KUBEVIRT,
         session_reconcile_concurrency=2048,
         codex_readiness=readiness,
         codex_config_values=PRODUCTION_CONFIG,

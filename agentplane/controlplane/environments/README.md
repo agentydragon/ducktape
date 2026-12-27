@@ -14,8 +14,7 @@ The standalone [Runtime Gateway](../../runtime_gateway/SPEC.md) serves HarnessHo
 Environment), `access` (environment lifecycle rules) and `observedstate` (the descriptor's suspension values).
 
 The controller reconciles each Sandbox record into state, Runtime and optional workspace
-PVCs. While the Sandbox runs, its template selects a Pod, KubeVirt VM or Firecracker launcher
-Pod running as the Identity named in the spec.
+PVCs. While the Sandbox runs, its template selects a Pod or KubeVirt VM running as the Identity named in the spec.
 Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this
 controller reconciles each Sandbox and owns its status. Each runner serves mTLS on its workload network, and the Environments proxy connects to the
 current incarnation using its per-incarnation certificate. The Sandbox owner binds the workload and boot directly with a narrow SVID, then uses [matching gateway observations](../../runtime_gateway/SPEC.md#controller-lifecycle). Proxy watches cannot replace the binding. History and telemetry
@@ -67,8 +66,7 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
 - [`internal/runtimecredentials`](internal/runtimecredentials): credential decisions, Identity subject fences
   and WorkloadCredential requests. It receives object snapshots and holds no Kubernetes client.
   The controller reads those objects and applies its closed outcomes, with VM writes in `vm.go`,
-  Pod replacement through the existing delete path and credential binding in the final status write
-  (the Firecracker launcher UID is persisted earlier for launcher-loss recovery).
+  Pod replacement through the existing delete path and credential binding in the final status write.
 - [`environment_runtime_credential.go`](internal/controller/environment_runtime_credential.go): credential mounts.
 - [`state_volume.go`](internal/controller/state_volume.go): the state layout contract, PVC creation record and identity binding.
 - [`workspace.go`](internal/controller/workspace.go): workspace layout validation, its PVC creation record and persisted claim binding.
@@ -308,14 +306,13 @@ older servers ignore the revision preconditions. Roll back in reverse order.
 
 Each Sandbox-owned Kubernetes create first reserves a unique attempt in
 `sandbox_child_create`. Recovery checks the live child's Sandbox UID and attempt.
-The reservation prevents finalization until confirmed. Firecracker launcher
-confirmation also requires a durable Pod UID. A throttle rejection can retry;
+The reservation prevents finalization until confirmed. A throttle rejection can retry;
 an uncertain create reports `ChildCreateUnconfirmed` when no matching object
 is found, incrementing `agentplane_sandbox_unconfirmed_create_total`. Independent volumes use
 their existing provisioning attempts. Deletes target exact UIDs. Quiescence
-and checkpoint requests retain their own persisted attempts and Runtime fences.
+requests retain their own persisted attempts and Runtime fences.
 
-For a blocked create, inspect `environment_records.sandbox_child_create` by Sandbox UID, name, attempt and `started_at`. Match the live object's Sandbox UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage and Firecracker checkpoints for inspection.
+For a blocked create, inspect `environment_records.sandbox_child_create` by Sandbox UID, name, attempt and `started_at`. Match the live object's Sandbox UID and create-attempt annotation. If the object is absent, investigate the API server outcome. Only remove that exact UID and attempt after stopping writers and proving the POST cannot still land. Preserve uncertain storage for inspection.
 
 Each replica repairs missed events by requeuing all rows at the Identity sync
 interval (one minute with claims disabled), plus up to 20% jitter. It also reports
@@ -390,3 +387,12 @@ The browser reads runtime process and lifecycle evidence via
 `EnvironmentService.GetRuntimeDiagnostics` over Connect. App forwards the request over its
 existing gRPC connection with the App service SVID. The Controller needs no HTTP listener.
 See the [diagnostic contract](SPEC.md#live-runtime-diagnostics).
+
+## Retiring the experimental backend
+
+Before upgrading, stop submissions for Firecracker templates. Use the previous
+controller to retire their Environments, wait for launcher and storage teardown,
+then remove the templates. Verify there are no remaining templates with
+`backend = 'firecracker'` in `environment_template` before switching controllers.
+There is no cold-start conversion of a checkpoint to a Pod or VM. See the
+[archived design](../../x/firecracker/README.md) for the storage constraints.
