@@ -98,7 +98,7 @@ def exprIdentifier (mode : Mode) (id : Identifier) : Except String Tree := do
   if mode == .pattern then
     match holeKind? id.name with
     | some .anything | some .expr => return .any .expression
-    | some _ => invalidHole id.name "expression position"
+    | some kind => invalidHole kind.keyword "expression position"
     | none => pure ()
   return referenceIdentifier id
 
@@ -121,11 +121,13 @@ def bindingPredicateAnchor (mode : Mode) (callee : Identifier) (arguments : Arra
 def listHole (mode : Mode) (runHole : HoleKind) (id : Identifier) :
     Except String (Option TreePart) := do
   if mode != .pattern then return none
-  if holeKind? id.name == some runHole then return some TreePart.gap
   match holeKind? id.name with
   | none => return none
-  | some .anything | some .expr => return some (item (.any .expression))
-  | some _ => throw s!"selector hole {id.name} is invalid in this list"
+  | some kind =>
+    if kind == runHole then return some TreePart.gap
+    match kind with
+    | .anything | .expr => return some (item (.any .expression))
+    | _ => throw s!"selector hole {kind.keyword} is invalid in this list"
 
 def literalValue (literal : ESTree.Literal) : Except String Selector.Match.Literal := do
   match literal.key with

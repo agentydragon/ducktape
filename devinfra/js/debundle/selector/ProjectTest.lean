@@ -66,6 +66,18 @@ def main : IO Unit := do
     let invalid ← parseProgram s!"const selected = {hole}_suffix;"
     check (failed (Selector.Project.pattern (← firstTop invalid)))
       s!"{hole} was accepted in an expression position"
+  let invalidExpr ← parseProgram "const selected = STMT_LIST_suffix;"
+  let exprError ← match Selector.Project.pattern (← firstTop invalidExpr) with
+    | .error message => pure message
+    | .ok _ => throw (IO.userError "STMT_LIST suffix was accepted in an expression position")
+  check (exprError == "selector hole STMT_LIST is not supported in expression position")
+    s!"expression hole diagnostic lost its canonical keyword: {exprError}"
+  let invalidList ← parseProgram "const selected = fn(ARRAY_ELEMENTS_tail);"
+  let listError ← match Selector.Project.pattern (← firstTop invalidList) with
+    | .error message => pure message
+    | .ok _ => throw (IO.userError "ARRAY_ELEMENTS suffix was accepted in an argument list")
+  check (listError == "selector hole ARRAY_ELEMENTS is invalid in this list")
+    s!"list hole diagnostic lost its canonical keyword: {listError}"
 
   for (pattern, target) in [
       ("obj?.open();", "obj.open?.();"),
