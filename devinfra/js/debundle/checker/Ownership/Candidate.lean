@@ -172,6 +172,7 @@ private structure SettledChunk where
   sourceSha256 : String
   sourceEntities : Array Selector.Resolution.Entity
   sourceResults : Array Selector.Resolution.Result
+  replayMisses : Std.HashMap Nat UnmatchedWindow
   resolved : settleWithEntities candidates = .ok (sourceEntities, sourceResults)
   infos : Array Selector.Export.EntityInfo
   table : Selector.Resolution.DecisionTable
@@ -319,9 +320,9 @@ private def settlePrepared (p : Prepared) (extra : ExtraPins) : Except String Se
   let sourceSha256 ← match candidates.sourceSha256 with
     | some digest => pure digest
     | none => throw s!"chunk {candidates.chunk} has no source fingerprint"
-  let ⟨(sourceEntities, sourceResults), resolved⟩ ←
-    (show Except String { pair // settleWithEntities candidates = .ok pair } from
-      match settleWithEntities candidates with
+  let ⟨((sourceEntities, sourceResults), replayMisses), saved⟩ ←
+    (show Except String { pair // settleWithEvidence candidates = .ok pair } from
+      match settleWithEvidence candidates with
       | .ok pair => .ok ⟨pair, rfl⟩
       | .error why => .error why)
   let sourceInfos ← candidates.entities.mapM (sourceEntityInfo candidates)
@@ -341,7 +342,8 @@ private def settlePrepared (p : Prepared) (extra : ExtraPins) : Except String Se
     sourceSha256
     sourceEntities
     sourceResults
-    resolved
+    replayMisses
+    resolved := by unfold settleWithEntities; rw [saved]; rfl
     infos := sourceInfos ++ pinInfos
     table
     sourceChoices := ⟨sourceChoices, rfl⟩
@@ -418,7 +420,7 @@ private def firstConflictingCapture? (settled : SettledChunk)
 unsupported comparison suppresses the hint, never the original refusal. -/
 private def firstMismatch? (settled : SettledChunk) : Option Json := do
   for (candidate, i) in settled.candidates.entities.zipIdx do
-    let some window := candidate.unmatched | continue
+    let some window := candidate.unmatched <|> settled.replayMisses[i]? | continue
     let .error .noMatch := settled.sourceResults[i]! | continue
     let some miss ← ((window.locate settled.candidates.context).run' 4096).toOption | none
     let bodyIndex := miss.bodyIndex

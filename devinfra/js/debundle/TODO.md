@@ -40,7 +40,7 @@ shows where each check lives.
    needs implementation-defined function text for strict startup.
 3. **Make selector failures actionable.** Extend the bounded
    [first mismatch hint](SPEC.md#outcomes) to windows with multiple top-level
-   statement gaps or deferred binding predicates. Keep the interactive budget.
+   statement gaps. Keep the interactive budget.
 4. **Identify exhausted resources.** Carry the source site, operation and
    limit through the [verdict](cli/STARTUP.md).
    Start with [string expansion and Proxy dispatch](TODO.md#implementation-limits-that-can-block-a-certificate).

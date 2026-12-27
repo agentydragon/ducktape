@@ -86,8 +86,8 @@ structure DeferredReplay where
   claim : Bool
   deriving Inhabited
 
-/-- Retain projected items only for a failed direct window. The diagnostic
-can then reuse the matcher without parsing the template or chunk again. -/
+/-- Retain resolved items from a failed direct match or deferred replay.
+The diagnostic reuses the matcher without parsing or resolving anchors again. -/
 structure UnmatchedWindow where
   items : Array Selector.Match.ResolvedPattern
   /-- Number of fixed items before the gap. Spans still include the gap. -/
@@ -590,6 +590,22 @@ private def exportGuard (template : Program) (source : List (String × String)) 
     | _ => pure ()
   return (template, {})
 
+/-- Use the same eligibility limits on direct and replayed patterns. -/
+private def unmatchedWindow? (template : Program) (parts : Array (Selector.Align.Part Selector.Match.ResolvedPattern))
+    (freeNames : Array String) (rows : Array Selector.Resolution.Row) : Option UnmatchedWindow := do
+  guard (rows.isEmpty && parts.size >= 2 && parts.size <= 16)
+  let mut items := #[]
+  let mut gap := none
+  for part in parts do
+    match part with
+    | .item item => items := items.push item
+    | .gap =>
+      guard gap.isNone
+      gap := some items.size
+    | .floating _ => none
+  guard (items.size >= 2)
+  return { items, gap, spans := template.body.map (·.span), free := freeNames.toList }
+
 private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
     (selectorIndex claimOrdinal : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
   let claimStatement := match sourceMatch.kind with
@@ -640,19 +656,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   let (rows, unmatched) ← if anchors.isEmpty then do
     let parts ← Selector.Match.bindPartAnchors parts []
     let rows ← makeRows context template targets freeNames parts mode budget claimStatement useIndex exports
-    let unmatched : Option UnmatchedWindow := do
-      guard (rows.isEmpty && parts.size >= 2 && parts.size <= 16)
-      let mut items := #[]
-      let mut gap := none
-      for part in parts do
-        match part with
-        | .item item => items := items.push item
-        | .gap =>
-          guard gap.isNone
-          gap := some items.size
-        | .floating _ => none
-      guard (items.size >= 2)
-      return { items, gap, spans := template.body.map (·.span), free := freeNames.toList }
+    let unmatched := unmatchedWindow? template parts freeNames rows
     pure (rows, unmatched)
   else pure (#[], none)
   let identity : Identity := {
@@ -850,8 +854,9 @@ def generate (inputs : Array ChunkProgram) (budget := Selector.Match.defaultBudg
 /-- Resolve ordinary candidates, then replay guarded candidates as their named
 anchors settle. The source program is retained by `ChunkCandidates`, so replay
 uses the exact AST and selector context from candidate generation. -/
-def settleWithEntities (chunk : ChunkCandidates) :
-    Except String (Array Selector.Resolution.Entity × Array Selector.Resolution.Result) := do
+def settleWithEvidence (chunk : ChunkCandidates) :
+    Except String ((Array Selector.Resolution.Entity × Array Selector.Resolution.Result) ×
+      Std.HashMap Nat UnmatchedWindow) := do
   let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
     candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
   let exportIndex := chunk.exports
@@ -876,9 +881,14 @@ def settleWithEntities (chunk : ChunkCandidates) :
       | some data => pure data
       | none => throw s!"selector entity {entityIndex} was replayed without deferred context"
     let parts ← Selector.Match.bindPartAnchors data.window.parts bindings
-    makeRows context data.template data.targets data.freeNames parts data.mode data.budget
+    let rows ← makeRows context data.template data.targets data.freeNames parts data.mode data.budget
       data.claim data.useIndex data.exports
-  Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+    return (rows, unmatchedWindow? data.template parts data.freeNames rows)
+  Selector.Deferred.settleWithEvidence (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+
+@[expose] def settleWithEntities (chunk : ChunkCandidates) :
+    Except String (Array Selector.Resolution.Entity × Array Selector.Resolution.Result) :=
+  (settleWithEvidence chunk).map Prod.fst
 
 def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) :=
   (settleWithEntities chunk).map Prod.snd
