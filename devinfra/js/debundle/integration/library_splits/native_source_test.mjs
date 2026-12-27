@@ -1366,7 +1366,7 @@ test("a loader type observation neither reads the value nor overrides a local bi
   assert.equal(refused.reference?.cause, "engine_error", refused.reason);
 });
 
-test("temporary inherited bindings invalidate an isolated type observation before deletion", async () => {
+test("a temporary inherited binding stops startup before its deletion", async () => {
   for (const [install, expected] of [
     ["alias.exports = 7;", "number"],
     ['Object.defineProperty(alias, "exports", { configurable: true, get() { throw 37; } });', 37],
@@ -1384,8 +1384,11 @@ test("temporary inherited bindings invalidate an isolated type observation befor
     const { api, observations } = await entryGraph(file, { observe: observeLoader });
     assert.equal(api.result, expected);
     const { verdict } = move(file, observations.deployment, 1, loaderHost);
-    assert.equal(verdict.reference?.cause, "promise_violated", verdict.reason);
-    assert.equal(verdict.reference.reason, "global_property_undefined:exports");
+    assert.equal(verdict.reference?.cause, "model", verdict.reason);
+    assert.equal(
+      verdict.reference.reason,
+      "unsupported inherited global lookup after Object.prototype write: global_property_undefined:exports"
+    );
   }
 });
 
@@ -1422,8 +1425,11 @@ test("only a global stated absent is guarded", async () => {
   const { entry } = move(file, observations.deployment, 0);
   assert.equal((await entryGraph(entry, { observe: observeLoader })).api.result, api.result);
   const { verdict } = move(file, observations.deployment, 1, absentLoader(["require"]));
-  assert.equal(verdict.reference?.cause, "promise_violated", verdict.reason);
-  assert.equal(verdict.reference.reason, "global_property_undefined:require");
+  assert.equal(verdict.reference?.cause, "model", verdict.reason);
+  assert.equal(
+    verdict.reference.reason,
+    "unsupported inherited global lookup after Object.prototype write: global_property_undefined:require"
+  );
 });
 
 const createProbe = input(`
