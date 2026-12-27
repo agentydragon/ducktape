@@ -8,13 +8,11 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/rpc"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -77,22 +75,8 @@ func (e testEnvironments) GetEnvironment(
 func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 	store := openControllerStore(t)
 	const namespace = "policy-test"
-	owned := func(name string, environment types.UID) {
-		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
-			Generation: 1,
-			OwnerReferences: []*kubernetespb.OwnerReference{{
-				ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: "test-sandbox-" + name, Uid: string(environment),
-			}},
-			Spec: &resourcepb.PolicyBindingSpec{
-				Subject: &resourcepb.Subject{Namespace: namespace, Name: "bound"}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uuid.NewString()}},
-			},
-		})
-	}
 	live, gone, unanswered := types.UID(uuid.NewString()), types.UID(uuid.NewString()), types.UID(uuid.NewString())
-	owned("test-live", live)
-	owned("test-gone", gone)
-	owned("test-unanswered", unanswered)
-	for name, uid := range map[string]types.UID{"typed-live": live, "typed-gone": gone, "typed-unanswered": unanswered} {
+	for name, uid := range map[string]types.UID{"live": live, "gone": gone, "unanswered": unanswered} {
 		owner := &policypb.PolicyEnvironmentOwner{Uid: string(uid)}
 		insertPolicy(t, store, identitystore.Set, name, &recordspb.PolicySet{Generation: 1, EnvironmentOwner: owner, Spec: &resourcepb.PolicySetSpec{}})
 		insertPolicy(t, store, identitystore.Binding, name, &recordspb.PolicyBinding{
@@ -108,17 +92,11 @@ func TestPolicyRecordsGoWithTheirEnvironment(t *testing.T) {
 		t.Fatal("a Sandbox owner EnvironmentService did not answer for went unreported")
 	}
 	for _, kind := range []identitystore.PolicyKind{identitystore.Binding, identitystore.Set} {
-		for name, kept := range map[string]bool{"typed-live": true, "typed-gone": false, "typed-unanswered": true} {
+		for name, kept := range map[string]bool{"live": true, "gone": false, "unanswered": true} {
 			_, err := store.Policy(t.Context(), kind, name)
 			if (kept && err != nil) || (!kept && !errors.Is(err, identitystore.ErrPolicyNotFound)) {
 				t.Errorf("%s %s: read %v, want it kept: %v", kind, name, err, kept)
 			}
-		}
-	}
-	for name, kept := range map[string]bool{"test-live": true, "test-gone": false, "test-unanswered": true} {
-		_, err := store.Policy(t.Context(), identitystore.Binding, name)
-		if errors.Is(err, identitystore.ErrPolicyNotFound) == kept {
-			t.Errorf("binding %s: read %v, want it kept: %v", name, err, kept)
 		}
 	}
 }

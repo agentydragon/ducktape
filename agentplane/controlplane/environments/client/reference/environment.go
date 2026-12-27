@@ -6,7 +6,7 @@ const (
 	EnvironmentGroup   = "agentplane.allegedly.works"
 	EnvironmentVersion = "v1alpha1"
 
-	// EnvironmentAPIVersion identifies the owner in existing workload registrations and launcher grants.
+	// EnvironmentAPIVersion identifies the owner in existing workload registrations.
 	EnvironmentAPIVersion = EnvironmentGroup + "/" + EnvironmentVersion
 
 	// SandboxLabel and SandboxUIDLabel attach a Kubernetes object to its Environment.

@@ -68,6 +68,14 @@ it.each([
   });
 });
 
+it("does not infer accounts from a retired Sandbox owner", () => {
+  const legacy = create(PolicyBindingSchema, {
+    spec: binding("shared-use").spec,
+    ownerReferences: [{ kind: "Sandbox", uid: "environment-uid" }],
+  });
+  expect(kubernetesAccounts([legacy], sets, credentials)).toEqual({ accounts: [], complete: false });
+});
+
 it("is incomplete before the credential inventory arrives", () => {
   expect(kubernetesAccounts([binding("shared-use")], sets, null)).toEqual({ accounts: [], complete: false });
 });

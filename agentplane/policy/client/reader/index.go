@@ -140,7 +140,7 @@ func (i *Index[R]) replaceBindings(bindings []*policypb.PolicyBinding, removed [
 // putBinding is called with mu held.
 func (i *Index[R]) putBinding(binding *policypb.PolicyBinding) {
 	name := binding.GetIdentity().GetName()
-	if !resolution.ValidOwnership(binding) {
+	if !resolution.ValidGrantOwnership(binding) {
 		// A malformed replacement must also withdraw the previous grant.
 		delete(i.bindings, name)
 		return

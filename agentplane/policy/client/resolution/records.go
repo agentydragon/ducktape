@@ -2,9 +2,11 @@ package resolution
 
 import (
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
@@ -39,10 +41,18 @@ func HasOwner(record Ownership) bool {
 }
 
 // ValidOwnership rejects ambiguous owner encodings and malformed Environment
-// pins. Legacy owners retain their kind-specific checks.
+// pins. Credential definitions have their own legacy ownership rules.
 func ValidOwnership(record Ownership) bool {
 	owner := record.GetEnvironmentOwner()
 	return owner == nil || (len(record.GetOwnerReferences()) == 0 && canonicaluuid.Valid(owner.GetUid()))
+}
+
+// ValidGrantOwnership also rejects retired Sandbox references on sets and
+// bindings. A matching Identity label does not authorize a retired grant.
+func ValidGrantOwnership(record Ownership) bool {
+	return ValidOwnership(record) && !slices.ContainsFunc(record.GetOwnerReferences(), func(ref *kubernetespb.OwnerReference) bool {
+		return ref.GetKind() == reference.SandboxKind
+	})
 }
 
 // MatchesUID reports whether a pinned UID names the live incarnation. The zero UID pins nothing.
