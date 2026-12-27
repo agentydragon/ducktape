@@ -49,7 +49,7 @@ function stage(source, members, layout = {}, files = {}) {
 
 test("read absolute requests below the root URL as requests for graph files", () => {
   const middle = 'import { leaf } from "/$app/root/leaf.mjs"; export { leaf };\n';
-  const { entry, args, out } = stage(
+  const { args, out } = stage(
     `import { leaf } from "/$app/root/middle.mjs";
     function read() { return leaf; }
     export const seen = read();`,
@@ -95,7 +95,7 @@ for (const [name, host, request] of [
 }
 
 test("move an absolute import() below the root URL to another directory", async () => {
-  const { entry, args, out } = stage(
+  const { args, out } = stage(
     `const load = () => import("/$app/root/lazy.mjs");
     const elsewhere = () => import("/$other/lazy.mjs");
     export { load, elsewhere };`,
@@ -232,7 +232,7 @@ for (const [request, host, status, target = "part.mjs"] of [
 }
 
 test("a YAML comment cannot hide a requested target after an apostrophe in the root URL", () => {
-  const { root, config, args, out } = stage(
+  const { config, args, out } = stage(
     `function load() { return import("/team's/app/main/new.mjs"); } const a = 1; export { load, a };`,
     ["a"],
     { target: "new.mjs", host: undefined }

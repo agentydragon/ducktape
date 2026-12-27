@@ -91,7 +91,7 @@ test("read an entry's absolute requests below the graph root URL", () => {
 
 test("refuse an effect moved ahead of a file above the entry's directory", () => {
   const source = 'import "../first.mjs"; globalThis.effect = 1;';
-  const { tree, args, out } = stage(source, [], {
+  const { args, out } = stage(source, [], {
     sourceMatches: [{ match: "globalThis.effect = 1;", claim_statement: true }],
     files: { "first.mjs": "globalThis.hook?.();\n" },
     entryFiles: ["first.mjs"],

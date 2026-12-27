@@ -11,7 +11,7 @@ const fixtures = path.join(import.meta.dirname, "../../fixtures", "import_cycles
 const tmp = process.env.TEST_TMPDIR;
 const logChunk = { id: "log", file: "log.mjs", roots: [], importOrder: [], imports: [] };
 
-function split(name, { run = name, flags = [], chunks, modules, edit = () => {}, source = "entry.mjs" }) {
+function split(name, { run = name, flags = [], chunks, modules, edit = () => {} }) {
   const input = path.join(tmp, `${run}-input`);
   cpSync(path.join(fixtures, name), input, { recursive: true, dereference: true });
   if (!existsSync(path.join(input, "log.mjs"))) cpSync(path.join(fixtures, "log.mjs"), path.join(input, "log.mjs"));
