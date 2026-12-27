@@ -278,7 +278,8 @@ private def parseStartup (window : WindowEnvironment) (dom : DOM.Features) (json
   let recordListenerArguments ← optionalField path json "recordListenerArguments" Json.getBool?
   let replay ← parseReplayFields json
   return ({
-    dom, errorRealm, root := root.map (·, "root")
+    dom, errorRealm, root := root.map fun domId =>
+      ({ domId, hostIdentity := .embedder "root" } : Startup.RootElement)
     readOnlyRefs := (windowUndefined.getD []).map fun key => (.property (.embedder "window") key, .undef)
     readOnlyValues := windowStrings.getD [], undefinedGlobals := undefinedGlobals.getD []
     expandos := expandos.getD []

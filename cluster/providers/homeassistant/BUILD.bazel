@@ -1,0 +1,49 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_test")
+load("//cluster/providers:crossplane_provider.bzl", "crossplane_provider_image")
+load("//devinfra/python:defs.bzl", "py_binary")
+
+exports_files([
+    "go.mod",
+    "go.sum",
+])
+
+crossplane_provider_image(
+    name = "image",
+    binary = "//cluster/providers/homeassistant/cmd/provider",
+    crds = "//cluster/providers/homeassistant/apis/v1alpha1:crds",
+    license_dir = "provider-homeassistant",
+    visibility = ["//visibility:public"],
+)
+
+py_binary(
+    name = "ha",
+    testonly = True,
+    main_module = "homeassistant.__main__",
+    deps = ["@pypi_homeassistant//homeassistant"],
+)
+
+go_test(
+    name = "test_installation",
+    size = "large",
+    srcs = ["installation_test.go"],
+    data = [
+        ":ha",
+        "//cluster/providers/homeassistant/apis/v1alpha1:crds",
+        "//cluster/providers/homeassistant/cmd/provider",
+    ],
+    env = {
+        "HA_BIN": "$(rlocationpath :ha)",
+        "PROVIDER_BIN": "$(rlocationpath //cluster/providers/homeassistant/cmd/provider)",
+        "CRD_DIR": "$(rlocationpath //cluster/providers/homeassistant/apis/v1alpha1:crds)",
+    },
+    deps = [
+        "//cluster/providers/crdtest",
+        "@io_bazel_rules_go//go/runfiles",
+        "@io_k8s_api//core/v1:core",
+        "@io_k8s_apimachinery//pkg/api/errors",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1/unstructured",
+        "@io_k8s_apimachinery//pkg/util/wait",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+    ],
+)

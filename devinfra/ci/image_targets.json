@@ -55,6 +55,11 @@
       "test": "//cluster/providers/attic/...",
       "registries": ["gitlab"]
     },
+    "crossplane-provider-homeassistant": {
+      "target": "//cluster/providers/homeassistant:image",
+      "test": "//cluster/providers/homeassistant/...",
+      "registries": ["gitlab"]
+    },
     "crossplane-provider-agentplane": {
       "target": "//cluster/providers/agentplane:image",
       "test": "//cluster/providers/agentplane/...",

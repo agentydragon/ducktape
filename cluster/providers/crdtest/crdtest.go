@@ -11,7 +11,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 )
@@ -19,8 +18,8 @@ import (
 const Namespace = "test"
 
 type Server struct {
-	Config *rest.Config
-	Client client.Client
+	KubeConfig []byte
+	Client     client.Client
 }
 
 // Start installs the test's generated CRDs in a fresh control plane.
@@ -56,7 +55,7 @@ func Start(t *testing.T) *Server {
 	if err := c.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: Namespace}}); err != nil {
 		t.Fatal(err)
 	}
-	return &Server{Config: cfg, Client: c}
+	return &Server{KubeConfig: env.KubeConfig, Client: c}
 }
 
 // Resource keeps the submitted fields untyped so even malformed specs reach admission.

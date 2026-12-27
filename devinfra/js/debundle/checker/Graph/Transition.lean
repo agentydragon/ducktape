@@ -304,7 +304,7 @@ private def LinkedGraph.settle (state : LinkedGraph) (parts : Array GraphPart) :
 private abbrev BatchPlan := Array GraphPart × List (List GraphUnitId)
 
 private def planningError (k : Nat) (why : String) : Refusal :=
-  { reason := s!"move {k}: {why}", implicated := some [k], planned := true }
+  { reason := s!"move {k}: {why}", phase := .planning [k] }
 
 /-- Validate in authored creation order, then construct each touched file in
 source order. An import can refer to a later target in this layout. -/
@@ -330,13 +330,13 @@ private def LinkedGraph.planDeclared (state : LinkedGraph) (parts : Array GraphP
     (part.finishDeclared draft).mapError fun why =>
       match draft.requests.toList with
       | [(k, request)] => planningError k (inFile part request why)
-      | requests => { reason := s!"{part.file.name}: {why}", implicated := some (requests.map Prod.fst) : Refusal }
+      | requests => { reason := s!"{part.file.name}: {why}", phase := .planning (requests.map Prod.fst) }
   return (result, selected.toList)
 
 private def batchRefusal (selected : List (List GraphUnitId)) (kind : RefusalKind)
     (refused : Refused) : Refusal :=
   let implicated := (selected.zipIdx.filter fun (units, _) => units.any refused.units.contains).map (·.2 + 1)
-  { refused.toRefusal kind with implicated := if implicated.isEmpty then none else some implicated }
+  { refused.toRefusal kind with phase := .checking (if implicated.isEmpty then none else some implicated) }
 
 private def checkRows (imports : List (String × List String)) : Except Refusal Unit := do
   let mut seen : Std.HashSet String := {}

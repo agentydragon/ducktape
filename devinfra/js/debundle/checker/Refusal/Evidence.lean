@@ -40,18 +40,18 @@ structure CandidateVisit where
 `entered` is reverse discovery order. Of the modules entered before an owner,
 exactly its ancestors finish after it. A later direct import cannot replace
 the importer that first entered a cycle. Keep each shared ancestor once. -/
-private def candidateVisits (candidate : Program) (entered evaluated owners : List String) :
+private def candidateVisits (candidate : Program) (visits : SplitPlan.VisitState) (owners : List String) :
     List CandidateVisit := Id.run do
-  let positions : Std.HashMap String Nat := .ofList evaluated.zipIdx
+  let positions : Std.HashMap String Nat := .ofList visits.postorder.zipIdx
   let mut parents : Std.HashMap String (Option String) := {}
   for owner in owners.eraseDups do
     let some finish := positions[owner]? | continue
     let mut parent := none
-    for name in (entered.dropWhile (· != owner)).reverse do
+    for name in (visits.entered.dropWhile (· != owner)).reverse do
       if positions[name]?.any (· ≥ finish) then
         parents := parents.insert name parent
         parent := some name
-  return evaluated.zipIdx.filterMap fun (name, position) => do
+  return visits.postorder.zipIdx.filterMap fun (name, position) => do
     let firstImporter ← parents[name]?
     let m ← candidate.find name
     let requests := m.imports.zipIdx.filterMap fun (req, i) =>
@@ -82,8 +82,8 @@ def ScheduleFailure.locate (refusal : Relational.Refusal) (source candidate : Pr
     { id
       source := { module := sourceModules.getD id "no module", position := sourcePositions[id]?, range := range id }
       candidate := { module := candidateModules.getD id "no module", position := candidatePositions[id]? } }
-  let (entered, evaluated) := candidate.visit (candidate.modules.length + 1) candidate.entry ([], [])
-  { refusal, units, candidateOrder := candidateVisits candidate entered evaluated (units.map (·.candidate.module)) }
+  let visits := candidate.visit (candidate.modules.length + 1) candidate.entry {}
+  { refusal, units, candidateOrder := candidateVisits candidate visits (units.map (·.candidate.module)) }
 
 end Debundle.Checker
 

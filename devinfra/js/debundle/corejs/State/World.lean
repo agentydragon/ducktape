@@ -111,7 +111,7 @@ inductive Request where
   chooses its prototype and address. The reply is an ordinary handed handle. -/
   | newError (kind : Option NativeErrorKind) (message : Option JSString)
   /-- A view with the fixed prototype of the observed native constructor. -/
-  | newIntegerView (kind : String) (backing : HostIdentity) (length : Nat) (target : WVal)
+  | newIntegerView (kind : IntegerViewKind) (backing : HostIdentity) (length : Nat) (target : WVal)
   /-- A function whose body is part `part` of the code that runs; it keeps the bindings that code was handed. -/
   | newFunction (part : Nat) (name : String) (length : Nat) (constructor : Bool)
   | prim (p : Prim) (args : List WVal)
@@ -148,6 +148,17 @@ def TypeofTag.text : TypeofTag → String
   | .symbol => "symbol"
   | .function => "function"
   | .bigint => "bigint"
+
+def TypeofTag.parse? : String → Option TypeofTag
+  | "undefined" => some .undefined
+  | "object" => some .object
+  | "boolean" => some .boolean
+  | "number" => some .number
+  | "string" => some .string
+  | "symbol" => some .symbol
+  | "function" => some .function
+  | "bigint" => some .bigint
+  | _ => none
 
 /-- A direct host read can return an opaque identity or the exact bits of a Number.
 Neither result grants a handle to a CoreJS heap object. -/

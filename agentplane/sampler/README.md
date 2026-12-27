@@ -713,33 +713,4 @@ respective RPC services; `rpc.spiffe.ca_file` verifies their SVIDs. Both default
 no caller. RPCs require a verified client SVID and do not accept bearer tokens or perform
 account/Pod lookup.
 
-Sessions authenticates to Sampler as `spiffe://agentplane/sessions`. To give it access to Sessions
-still owned by a legacy ServiceAccount UID, use the ownership commands in the `central-sampler`
-Deployment's image. Run the command as a Job with `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` from
-the Deployment's Secret (in staging, key `uri` in `postgres-central-sampler`). Pass the legacy
-ServiceAccount's UID to `--account-uid`.
-
-```text
-central-sampler ownership inventory --account-uid <account-uid>
-central-sampler ownership forward --account-uid <account-uid> --manifest <session-ids.json>
-central-sampler ownership reverse --account-uid <account-uid> --manifest <session-ids.json>
-```
-
-- `inventory` prints the account's Session IDs as a sorted JSON array. An empty array means there is
-  nothing to forward. Review and save the array as the rollback manifest, for example in a uniquely
-  named ConfigMap mounted at `--manifest`.
-- `forward` assigns the listed Sessions to the Sessions service. It locks `sampler_session` against
-  concurrent writers and requires the manifest to match the entire account-owned set. A retry succeeds
-  if the account owns no Sessions and the Sessions service owns every listed ID. Check that inventory
-  still prints `[]` after commit. Review any IDs created after the lock was released separately.
-- `reverse` restores the listed Sessions to the account. Each must belong to the Sessions service or
-  already belong to the account. Preserve a separate reviewed manifest for Sessions created under the
-  service identity if a bearer-only caller needs access to them after rollback.
-
-Both commands update only `account_uid` and `service_spiffe_id` and preserve conversation data.
-
-Keep the Job's Pod outside the sampler's selectors: the Service matches the Deployment's
-`cdk8s.io/metadata.addr`, while the PDB and the sampler's `CiliumNetworkPolicy` match
-`app.kubernetes.io/name: central-sampler`. Label it `app.kubernetes.io/name: sampler-owner-maintenance`
-with a unique `app.kubernetes.io/instance: sampler-owner-<run-id>`, and give it a run-scoped
-`CiliumNetworkPolicy` that allows only cluster DNS and the CNPG `postgres` cluster's port 5432.
+Sessions authenticates to Sampler as `spiffe://agentplane/sessions`.
