@@ -33,6 +33,21 @@ const (
 	bytesPerMiB           = 1024 * 1024
 )
 
+// Guest device order and write access determine both VMM configuration and checkpoint ownership.
+var guestDrives = []struct {
+	name     string
+	readonly bool
+}{
+	{"rootfs", false},
+	{"runner", true},
+	{"state", false},
+	{"workspace", false},
+	{"config", true},
+	{"launch", true},
+	{"trust", true},
+	{"runtime_volume", false},
+}
+
 type FileRecord struct {
 	Size int64 `json:"size"`
 }
@@ -46,6 +61,7 @@ type Manifest struct {
 	FirecrackerSHA256 string                `json:"firecracker_sha256"`
 	Generation        string                `json:"generation"`
 	Files             map[string]FileRecord `json:"files"`
+	InputSHA256       map[string]string     `json:"input_sha256"`
 }
 
 type Storage struct {
@@ -56,6 +72,8 @@ type Storage struct {
 	ManifestPath string
 	ActivePath   string
 
+	// Pinned before boot or snapshot load. Never adopt changed inputs at suspend.
+	inputSHA256           map[string]string
 	liveDirectory         string
 	configSourceDirectory string
 	launchSourceDirectory string
@@ -80,9 +98,9 @@ func NewStorage(config *firecrackerconfig.Config, binary string) *Storage {
 		launchSourceDirectory: launchSourceDirectory,
 		trustSourceDirectory:  trustSourceDirectory,
 		Paths: map[string]string{
-			"kernel":         filepath.Join(live, "vmlinux"),
+			"kernel":         filepath.Join(config.GetBootDirectory(), "vmlinux"),
 			"rootfs":         filepath.Join(live, "rootfs.ext4"),
-			"runner":         filepath.Join(live, "runner.img"),
+			"runner":         filepath.Join(config.GetRunnerDirectory(), "disk", "runner.img"),
 			"state":          filepath.Join(stateDirectory, "disk.img"),
 			"runtime_volume": filepath.Join(runtimeDirectory, "disk.img"),
 			"workspace":      workspace,
@@ -121,9 +139,6 @@ func (lock *ownerLock) Close() error {
 }
 
 func (storage *Storage) Prepare(ctx context.Context) error {
-	if err := storage.selectInitrd(); err != nil {
-		return err
-	}
 	for _, path := range []string{storage.ManifestPath, storage.ActivePath} {
 		if _, err := os.Stat(path); err == nil {
 			return nil
@@ -134,32 +149,16 @@ func (storage *Storage) Prepare(ctx context.Context) error {
 	if err := os.MkdirAll(storage.liveDirectory, 0o700); err != nil {
 		return err
 	}
-	for _, image := range []struct {
-		name   string
-		source string
-	}{
-		{name: "kernel", source: filepath.Join(storage.config.GetBootDirectory(), "vmlinux")},
-		{name: "rootfs", source: filepath.Join(storage.config.GetBootDirectory(), "rootfs.ext4")},
-		{name: "runner", source: filepath.Join(storage.config.GetRunnerDirectory(), "disk", "runner.img")},
-		{name: "initrd", source: filepath.Join(storage.config.GetBootDirectory(), "initramfs.cpio")},
-	} {
-		destination, present := storage.Paths[image.name]
-		if !present {
-			continue
-		}
-		if _, err := os.Stat(destination); err == nil {
-			continue
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err := installStaged(destination, func(staging string) error {
-			if err := copyAndSync(ctx, image.source, staging); err != nil {
-				return fmt.Errorf("copy %s image: %w", image.name, err)
-			}
-			return nil
+	rootfs := storage.Paths["rootfs"]
+	if _, err := os.Stat(rootfs); errors.Is(err, os.ErrNotExist) {
+		seed := filepath.Join(storage.config.GetBootDirectory(), "rootfs.ext4")
+		if err := installStaged(rootfs, func(staging string) error {
+			return copyAndSync(ctx, seed, staging)
 		}); err != nil {
-			return err
+			return fmt.Errorf("copy rootfs image: %w", err)
 		}
+	} else if err != nil {
+		return err
 	}
 	if err := createExt4(ctx, storage.Paths["state"], int64(storage.config.GetStateSizeMib())*bytesPerMiB, "APSTATE"); err != nil {
 		return err
@@ -190,25 +189,67 @@ func (storage *Storage) Prepare(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
-}
-
-// Boot images may supply an initramfs for kernels with modular boot drivers.
-// Include it in the same checkpoint file set on cold boot and launcher restart.
-func (storage *Storage) selectInitrd() error {
-	path := filepath.Join(storage.config.GetBootDirectory(), "initramfs.cpio")
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		delete(storage.Paths, "initrd")
-		return nil
-	}
+	inputs, err := storage.inputDigests()
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("boot initramfs must be a regular file: %s", path)
+	storage.inputSHA256 = inputs
+	return nil
+}
+
+func (storage *Storage) drivePaths(readonly bool) map[string]string {
+	disks := make(map[string]string)
+	for _, drive := range guestDrives {
+		if drive.readonly == readonly {
+			disks[drive.name] = storage.Paths[drive.name]
+		}
 	}
-	storage.Paths["initrd"] = filepath.Join(storage.liveDirectory, "initramfs.cpio")
+	return disks
+}
+
+// Rediscover the optional initramfs even on a launcher restart that skips Prepare.
+func (storage *Storage) inputDigests() (map[string]string, error) {
+	paths := storage.drivePaths(true)
+	paths["kernel"] = storage.Paths["kernel"]
+	paths["initrd"] = filepath.Join(storage.config.GetBootDirectory(), "initramfs.cpio")
+	inputs := make(map[string]string)
+	for name, path := range paths {
+		info, err := os.Lstat(path)
+		if name == "initrd" && errors.Is(err, os.ErrNotExist) {
+			delete(storage.Paths, name)
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspect immutable input %s: %w", name, err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("immutable input %s is not a regular file: %s", name, path)
+		}
+		sum, err := digest(path)
+		if err != nil {
+			return nil, fmt.Errorf("hash immutable input %s: %w", name, err)
+		}
+		if name == "initrd" {
+			storage.Paths[name] = path
+		}
+		inputs[name] = sum
+	}
+	return inputs, nil
+}
+
+func (storage *Storage) verifyInputs(expected map[string]string) error {
+	current, err := storage.inputDigests()
+	if err != nil {
+		return err
+	}
+	for name, hash := range current {
+		if expected[name] != hash {
+			return fmt.Errorf("immutable input changed: %s", name)
+		}
+	}
+	if len(current) != len(expected) {
+		return fmt.Errorf("immutable input set changed")
+	}
 	return nil
 }
 
@@ -256,6 +297,9 @@ func (storage *Storage) ReadManifest() (*Manifest, error) {
 	if !validGeneration(manifest.Generation) {
 		return nil, fmt.Errorf("invalid checkpoint generation")
 	}
+	if manifest.InputSHA256 == nil {
+		return nil, fmt.Errorf("checkpoint lacks immutable input digests")
+	}
 	return &manifest, nil
 }
 
@@ -284,14 +328,15 @@ func (storage *Storage) ClearActive() error {
 }
 
 func (storage *Storage) Restore(ctx context.Context, manifest *Manifest) error {
-	if err := storage.selectInitrd(); err != nil {
-		return err
-	}
 	if manifest == nil || !validGeneration(manifest.Generation) {
 		return fmt.Errorf("invalid checkpoint generation")
 	}
-	expected := make(map[string]struct{}, len(storage.Paths)+2)
-	for name := range storage.Paths {
+	if err := storage.verifyInputs(manifest.InputSHA256); err != nil {
+		return err
+	}
+	disks := storage.drivePaths(false)
+	expected := make(map[string]struct{}, len(disks)+2)
+	for name := range disks {
 		expected[name] = struct{}{}
 	}
 	expected["memory"] = struct{}{}
@@ -317,7 +362,7 @@ func (storage *Storage) Restore(ctx context.Context, manifest *Manifest) error {
 			return fmt.Errorf("checkpoint file has invalid type or size: %s", name)
 		}
 	}
-	for name, target := range storage.Paths {
+	for name, target := range disks {
 		source := filepath.Join(generation, name)
 		block, err := isBlockDevice(target)
 		if err != nil {
@@ -335,23 +380,28 @@ func (storage *Storage) Restore(ctx context.Context, manifest *Manifest) error {
 			return err
 		}
 	}
+	storage.inputSHA256 = manifest.InputSHA256
 	return nil
 }
 
-// Checkpoint commits a generation of the live disks plus the captured RAM and VM state. It takes ownership
+// Checkpoint commits a generation of the writable disks plus the captured RAM and VM state. It takes ownership
 // of the `memory` and `vmstate` files: they are renamed into the generation, so both must be on
-// the filesystem holding `storage.Work`. Live disks are copied, because the VM keeps writing them.
+// the filesystem holding `storage.Work`. Live disks need private copies independent of later writes.
 func (storage *Storage) Checkpoint(ctx context.Context, memory, vmstate, bootID string) (*Manifest, error) {
 	if bootID == "" {
 		return nil, fmt.Errorf("checkpoint boot ID must be non-empty")
+	}
+	if err := storage.verifyInputs(storage.inputSHA256); err != nil {
+		return nil, err
 	}
 	generation := randomName("checkpoint-")
 	directory := filepath.Join(storage.Work, generation)
 	if err := os.Mkdir(directory, 0o700); err != nil {
 		return nil, err
 	}
-	files := make(map[string]FileRecord, len(storage.Paths)+2)
-	for name, source := range storage.Paths {
+	disks := storage.drivePaths(false)
+	files := make(map[string]FileRecord, len(disks)+2)
+	for name, source := range disks {
 		record, err := copyDurable(ctx, source, filepath.Join(directory, name))
 		if err != nil {
 			return nil, fmt.Errorf("checkpoint %s disk: %w", name, err)
@@ -384,6 +434,7 @@ func (storage *Storage) Checkpoint(ctx context.Context, memory, vmstate, bootID 
 		FirecrackerSHA256: binaryDigest,
 		Generation:        generation,
 		Files:             files,
+		InputSHA256:       storage.inputSHA256,
 	}
 	data, err := json.Marshal(manifest)
 	if err != nil {
@@ -444,7 +495,6 @@ func validGeneration(generation string) bool {
 		filepath.Base(generation) == generation && strings.HasPrefix(generation, "checkpoint-")
 }
 
-// The Firecracker binary is small and its exact contents determine snapshot compatibility.
 func digest(path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {

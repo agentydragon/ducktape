@@ -23,29 +23,34 @@ The image values identify immutable OCI inputs; the mounted files are under `/im
 and `1024` MiB.
 The boot image supplies `vmlinux`, `rootfs.ext4`, and an `init` file naming one absolute guest
 init path. An optional `initramfs.cpio` loads modular boot drivers before starting that init.
-When present, the launcher stages the initramfs and includes it in checkpoint verification
-and restoration along with the kernel and disks.
+Firecracker reads the kernel, optional initramfs and read-only `disk/runner.img` directly from
+the OCI mounts. The launcher copies the rootfs seed to a private writable disk and builds the
+read-only config, launch and trust ISOs once. Resume uses those same ISOs even if the projected
+source directories have changed.
 
 The Sandbox's state claim at `/var/lib/agentplane/state` holds only the guest state disk, which can
 move with its Sessions to another Sandbox. The Sandbox's own Runtime claim at
 `/var/lib/agentplane/runtime` holds the guest's Runtime disk and the launcher's work directory
-`firecracker/`: staged images, checkpoints and the owner lock.
+`firecracker/` with the private rootfs, ISOs, checkpoints and owner lock.
 
 `/var/lib/agentplane/runtime/firecracker/owner.lock` is held with `flock` across boot, checkpoint,
-and resume. A full checkpoint records VM state, guest RAM, and every backing disk at the same
-paused boundary, then atomically publishes a manifest with Pod/Sandbox identity, configuration
-and VMM digests, and the complete file set and sizes. The marker `active` is durable before any VM
+and resume. A full checkpoint records VM state, guest RAM and all writable disks (rootfs, state,
+workspace and Runtime) at the same paused boundary. The launcher atomically publishes a manifest
+with Pod and Sandbox identity, launcher configuration, VMM digest, generation file names and sizes,
+and SHA-256 digests of the immutable inputs. The marker `active` is durable before any VM
 continuation. A launcher crash while it exists is an uncertain continuation and fails closed on
 restart. A different Pod or changed
 VMM cannot resume a checkpoint. A failed new checkpoint leaves the prior manifest intact, but
 the uncertain active marker blocks automatic retry. The current checkpoint remains on the Runtime
 PVC across same-Pod suspension; its predecessor is removed after the next VMM exits.
 The guest thaw acknowledgement must carry the checkpoint's boot ID before network admission.
-A same-Pod restore checks that every generation file is regular and has its recorded size before
-restoring any backing disk. It always restores disks from the committed generation: regular files
-are copied, synced and atomically replaced; block workspaces are copied and synced. It does not
-compare or reuse existing live disk contents. RAM, VMM state and disk contents are not checksummed;
-same-sized corruption is outside this local checkpoint contract. The paused capture, owner lock,
+Cold boot pins the kernel, optional initramfs, runner and three ISOs by content. Checkpoint and
+restore require the same set of regular files with identical digests. A missing ISO or a change
+in initramfs presence fails closed. Before writing any disk, restore also verifies that every
+generation file is regular and has its recorded size. It restores all writable disks from the
+committed generation. Regular files are copied, synced and atomically replaced. Block workspaces
+are copied and synced. RAM, VMM state and writable disks have no checksums, so same-sized
+corruption of those files is outside this local checkpoint contract. The paused capture, owner lock,
 active-continuation fence and durable manifest publication establish consistency.
 VMM control requests have a 20-second deadline. Snapshot create/load requests have a separate
 two-minute deadline for RAM file I/O and synchronization; an expired request is never retried.
@@ -93,6 +98,5 @@ construction, and firewall setup. The VMM uses its built-in seccomp filters, but
 does not yet use Firecracker's jailer. The image and rule tests do not establish a KVM runtime
 boot or an end-to-end isolated tenant boundary; those require the live Pod acceptance run.
 
-Launcher configuration digests are domain-separated by implementation version. The size-record
-manifest replaces the earlier experimental content-digest format; old manifests are rejected
-rather than migrated. Replace the disposable proof Pod before using this format.
+Checkpoints without immutable input digests cannot resume. Replace disposable proof Pods before
+using this format.

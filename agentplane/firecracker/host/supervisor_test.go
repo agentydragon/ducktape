@@ -59,7 +59,12 @@ func TestConfigureOptionalInitrd(t *testing.T) {
 				t.Fatal(err)
 			}
 			if withInitrd {
-				storage.Paths["initrd"] = filepath.Join(storage.liveDirectory, "initramfs.cpio")
+				if err := os.WriteFile(filepath.Join(storage.config.GetBootDirectory(), "initramfs.cpio"), []byte("modules"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := storage.Prepare(t.Context()); err != nil {
+					t.Fatal(err)
+				}
 			}
 			s := newTestSupervisor(t, storage.config)
 			s.storage = storage
