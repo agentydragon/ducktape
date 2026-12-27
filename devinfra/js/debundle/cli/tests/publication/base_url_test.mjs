@@ -106,6 +106,19 @@ test("refuse a new module at a path that an absolute import() requests", () => {
 });
 
 const app = hostFlags({ root_url: "/app/" });
+test("a YAML comment cannot hide a requested target after an apostrophe in the root URL", () => {
+  const { entry, operation, out } = stage(
+    `function load() { return import("/team's/app/new.mjs"); } const a = 1; export { load, a };`,
+    [1],
+    { target: "new.mjs", imports: { "entry.mjs": ["new.mjs"] } }
+  );
+  const host = path.join(path.dirname(entry), "host.yaml");
+  writeFileSync(host, "host:\n  root_url: /team's/app/ # docs/\n");
+  const verdict = certifyEquivalence(["--host", host, entry, operation, out], 1);
+  assert.equal(verdict.rootUrl, "/team's/app/");
+  assert.match(verdict.reason, /`new\.mjs` is requested by import\(\)/);
+});
+
 for (const [request, flags, status] of [
   ["../app/new.mjs", app, 1],
   ["/app/../app/new.mjs", app, 1],
