@@ -19,7 +19,8 @@ The lists sort by last activity (creation time for an empty Thread), then Thread
 They retain the last complete window through reconnects and expansion until `caught_up`.
 Each preview is cached by Thread ID and change number.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
-when their subscriptions are available.
+when their subscriptions are available. Session links follow Dispatcher subscription updates
+and expire at the subscription deadline.
 
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused
