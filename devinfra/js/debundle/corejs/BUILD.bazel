@@ -2440,9 +2440,8 @@ executable_test(
     name = "exe_run_test",
     src = "Exe/RunTest.lean",
     import_prefix = "CoreJS",
-    meta_deps = [":exe_run"],
     module_system = True,
-    deps = [],
+    deps = [":exe_run"],
 )
 
 lean_library(

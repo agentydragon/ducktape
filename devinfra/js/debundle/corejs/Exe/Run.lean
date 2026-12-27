@@ -470,10 +470,6 @@ def hostRefs (j : Json) : Except String (List (HostRef × HostIdentity)) := do
     | .error _ => pure []
   return symbolRefs ++ keyFor ++ members
 
-end Decode
-
-namespace Decode
-
 /-- Decode a complete recording into a named value so its components cannot be reordered. -/
 def replayInput (j : Json) (decode : Json → Scripts → Except String Program) : Except String ReplayInput := do
   let scripts ← Decode.scripts j

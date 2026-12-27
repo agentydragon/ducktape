@@ -1,10 +1,10 @@
 module
 
-meta import CoreJS.Exe.Run
+import CoreJS.Exe.Run
 
 open CoreJS Lean
 
-#eval do
+public def main : IO Unit := do
   let tags : List (String × TypeofTag) := [
     ("undefined", .undefined), ("object", .object), ("boolean", .boolean), ("number", .number),
     ("string", .string), ("symbol", .symbol), ("function", .function), ("bigint", .bigint)]
