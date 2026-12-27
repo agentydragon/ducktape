@@ -41,7 +41,7 @@ run each order in a fresh Node process. They include a getter that throws after
 an alias write and a queued reader that observes the last write. Agreement on
 one run cannot establish equivalence for every host.
 
-Add `--test_arg=--require-acceptance` to the CLI check to require published
-splits for the independent moves. At `4a53791b` this fails all 15: Node
-agrees on both orders, but the checker refuses them. Both modes require
-refusal of all 17 moves where the Node observations differ.
+The CLI check requires publication and a matching emitted entry for all 15
+independent moves. At `4a53791b` the checker refused all 15 despite matching
+Node observations. The check also requires refusal of the 17 moves where
+the Node observations differ.

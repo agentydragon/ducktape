@@ -5,8 +5,6 @@ import { test } from "node:test";
 import { observeModule } from "../../../test_support/observe_module.mjs";
 import { movedLeaf, runDebundle, stageMove } from "../../check_move.mjs";
 
-const requireAcceptance = process.argv.includes("--require-acceptance");
-
 // Move the prefix and the array together. Only the array crosses the statement.
 // Run each order in a fresh Node process, even when the checker publishes nothing.
 function compare(prefix, statement, element, result, before, after, mustAccept = false) {
@@ -42,7 +40,7 @@ function pair(statement, result, initial, mutation, before, after, setup = []) {
   const name = [...setup, statement].join(" ");
   test(`independent: ${name}`, () => {
     const unchanged = value(1, initial);
-    compare(prefix, statement, "1", result, unchanged, unchanged, requireAcceptance);
+    compare(prefix, statement, "1", result, unchanged, unchanged, true);
   });
   test(`alias: ${name}`, () => {
     compare(prefix, statement, mutation, result, before, after);
