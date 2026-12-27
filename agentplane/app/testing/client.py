@@ -161,7 +161,7 @@ class Client:
             wait=wait_fixed(1),
             reraise=True,
         )
-        response = await read(self._rpc, "environments", "GetEnvironment", request)
+        response: bytes = await read(self._rpc, "environments", "GetEnvironment", request)
         environment = environment_service_pb2.GetEnvironmentResponse.FromString(response).environment
         if environment.uid != request.environment_uid:
             raise RuntimeError("EnvironmentService returned a different Environment UID")
