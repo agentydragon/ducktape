@@ -52,7 +52,7 @@ WORKLOAD = "sessions"
 DATABASE = "session_dispatcher"
 BOUND_SECONDS = 300
 WAKE_SECONDS = 120
-type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
+type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceAsyncStub
 
 
 class DispatchFailedError(RuntimeError):

@@ -125,7 +125,7 @@ class Peer:
 async def peer(tmp_path: Path) -> AsyncIterator[Peer]:
     service = Dispatcher()
     server = grpc.aio.server()
-    session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(service, server)
+    session_dispatcher_pb2_grpc.add_SessionDispatcherServiceServicer_to_server(service, server)
     tls = app_peer_tls(tmp_path / "dispatcher", SESSION_DISPATCHER_URI)
     port = server.add_secure_port("127.0.0.1:0", tls.server_credentials)
     await server.start()

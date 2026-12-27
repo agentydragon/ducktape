@@ -290,7 +290,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
             )
         )
-        dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub = (
+        dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherServiceAsyncStub = (
             session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
         )
         runner: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)

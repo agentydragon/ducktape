@@ -45,7 +45,7 @@ SERVICE = "central-sampler"
 
 @dataclass(frozen=True)
 class CentralStack:
-    dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
+    dispatcher: session_dispatcher_pb2_grpc.SessionDispatcherServiceAsyncStub
     sampler_host: harness_host_pb2_grpc.HarnessHostStub
     history: HistoryServiceClient
     sandbox: str
