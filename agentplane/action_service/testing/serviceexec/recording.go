@@ -43,7 +43,7 @@ const (
 
 type RecordingBackend struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	historypb.UnimplementedHistoryServiceServer
 	T      *testing.T
 	Direct bool
@@ -278,7 +278,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	}
 	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(serverTLS)))
 	environmentpb.RegisterEnvironmentServiceServer(server, backend)
-	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	historypb.RegisterHistoryServiceServer(server, backend)
 	serverAddr := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
@@ -289,7 +289,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	t.Cleanup(func() { _ = connection.Close() })
 	delegated := Peers{
 		Environment: environmentpb.NewEnvironmentServiceClient(connection),
-		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(connection),
+		Dispatcher:  dispatcherpb.NewSessionDispatcherServiceClient(connection),
 		History:     historypb.NewHistoryServiceClient(connection),
 	}
 	if omitDispatcher {
@@ -310,12 +310,12 @@ func NewServiceProfileExecutor(t *testing.T, backend *RecordingBackend, construc
 	backend.Direct = true
 	server := grpc.NewServer()
 	environmentpb.RegisterEnvironmentServiceServer(server, backend)
-	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, backend)
 	historypb.RegisterHistoryServiceServer(server, backend)
 	conn := grpcserver.ConnectInMemory(t, server)
 	service := Peers{
 		Environment: environmentpb.NewEnvironmentServiceClient(conn),
-		Dispatcher:  dispatcherpb.NewSessionDispatcherClient(conn),
+		Dispatcher:  dispatcherpb.NewSessionDispatcherServiceClient(conn),
 		History:     historypb.NewHistoryServiceClient(conn),
 		Identities:  identities,
 	}

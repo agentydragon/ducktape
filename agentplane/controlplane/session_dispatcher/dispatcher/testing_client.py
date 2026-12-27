@@ -22,7 +22,7 @@ class SessionDispatcherClient:
 
     def __init__(self, channel: grpc.aio.Channel, *, request_timeout_s: float) -> None:
         self.stub: session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub = (
-            session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
+            session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
         )
         self.request_timeout_s = request_timeout_s
 

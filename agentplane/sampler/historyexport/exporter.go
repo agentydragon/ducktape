@@ -56,7 +56,7 @@ func (s Snapshot) checkProtection(ctx context.Context, target string, tls *peert
 		return false, err
 	}
 	defer conn.Close()
-	response, err := ingresspb.NewSamplerJournalRetentionClient(conn).GetProtection(ctx, &ingresspb.GetProtectionRequest{Binding: s.Pin.Binding})
+	response, err := ingresspb.NewSamplerJournalRetentionServiceClient(conn).GetProtection(ctx, &ingresspb.GetProtectionRequest{Binding: s.Pin.Binding})
 	if err != nil {
 		return false, fmt.Errorf("verify reclaimed journal protection: %w", err)
 	}

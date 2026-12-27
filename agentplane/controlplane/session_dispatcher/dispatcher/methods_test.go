@@ -17,7 +17,7 @@ import (
 )
 
 func registerStandIn(server *grpc.Server) {
-	dispatcherpb.RegisterSessionDispatcherServer(server, dispatcherpb.UnimplementedSessionDispatcherServer{})
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, dispatcherpb.UnimplementedSessionDispatcherServiceServer{})
 }
 
 func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
@@ -48,7 +48,7 @@ func TestEveryRPCAdmitsOnlyConfiguredServiceSVIDs(t *testing.T) {
 	notifications := grpcmethods.AsCaller(connection, peertls.GitHubObserverURI)
 	stranger := grpcmethods.AsCaller(connection, peertls.ActionsURI)
 	anonymous := grpcmethods.AsCaller(connection, "")
-	for _, method := range grpcmethods.Of(dispatcherpb.SessionDispatcher_ServiceDesc) {
+	for _, method := range grpcmethods.Of(dispatcherpb.SessionDispatcherService_ServiceDesc) {
 		t.Run(method.Name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()

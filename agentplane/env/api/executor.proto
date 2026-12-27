@@ -231,6 +231,8 @@ message ExecutionNativeFrame {
 }
 
 // Typed execution operations; no caller-owned transport tunnel.
+// Runtimes in running Sandboxes serve this name; renaming it would break them.
+// buf:lint:ignore SERVICE_SUFFIX
 service Executor {
   rpc OpenSession(OpenSessionRequest) returns (stream OpenSessionResponse);
   rpc StartProcess(StartProcessRequest) returns (StartProcessResponse);

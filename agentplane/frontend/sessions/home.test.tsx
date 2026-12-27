@@ -10,7 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanupMounted, renderWithMantine } from "../../../util/frontend/testing/react";
 import { createAppQueryClient } from "../transport/query";
 import { threadMetadataRoute } from "../testing/thread_metadata";
-import { SessionDispatcher } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { Home } from "./home";
 import { RoutedThreadsLiveProvider } from "./live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
@@ -48,7 +48,7 @@ const THREADS = [
 
 /** Renders Home beside the Sidebar, the way the shell lays them out on desktop. */
 async function render() {
-  const mailboxRoute = rpcWatchRoute(SessionDispatcher.method.watchMailboxStatus, (watch) => {
+  const mailboxRoute = rpcWatchRoute(SessionDispatcherService.method.watchMailboxStatus, (watch) => {
     watch.send({ frame: { case: "status", value: {} } });
   });
   const environmentsRoute = rpcWatchRoute(EnvironmentService.method.watchEnvironments, (watch) => {

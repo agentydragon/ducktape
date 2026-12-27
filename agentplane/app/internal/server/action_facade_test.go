@@ -241,7 +241,7 @@ func (s *generatedPushService) ListPushSubscriptions(ctx context.Context, _ *web
 }
 
 type generatedDispatcherService struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	authorization []string
 	unaryStarted  chan struct{}
 	unaryCanceled chan struct{}
@@ -250,7 +250,7 @@ type generatedDispatcherService struct {
 }
 
 type generatedMetadataDispatcherService struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 }
 
 func (s *generatedDispatcherService) GetDispatch(ctx context.Context, request *dispatcherpb.GetDispatchRequest) (*dispatcherpb.GetDispatchResponse, error) {
@@ -446,10 +446,10 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 
 func TestDispatcherConnectStream(t *testing.T) {
 	backend := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(backend, &generatedMetadataDispatcherService{})
+	dispatcherpb.RegisterSessionDispatcherServiceServer(backend, &generatedMetadataDispatcherService{})
 	upstream := appFacadesForTest(t, grpcserver.Serve(t, backend), &appconfig.Settings{}).DispatcherHTTP
 	server := connectTestServer(t, upstream, "")
-	client := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](server.Client(), server.URL+dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName)
+	client := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](server.Client(), server.URL+dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName)
 	stream, err := client.CallServerStream(t.Context(), connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{}))
 	if err != nil {
 		t.Fatal(err)
@@ -486,10 +486,10 @@ func (s *generatedMetadataDispatcherService) ListSessionDispatches(ctx context.C
 
 func TestDispatcherConnectUsesAppCredentialsAndDeadline(t *testing.T) {
 	address, tls := appMTLSPeer(t, peertls.SessionDispatcherURI, func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, &generatedMetadataDispatcherService{})
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, &generatedMetadataDispatcherService{})
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{SessionDispatcherTls: tls}).DispatcherHTTP
-	const procedure = dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName
+	const procedure = dispatcherpb.SessionDispatcherService_ListSessionDispatches_FullMethodName
 	response := forwardConnect(t, upstream, "/upstream/dispatcher", procedure, &dispatcherpb.ListSessionDispatchesRequest{SessionId: "session-a", PageToken: "cursor", Limit: 5})
 	var page dispatcherpb.ListSessionDispatchesResponse
 	if err := proto.Unmarshal(response.Body.Bytes(), &page); err != nil || page.GetNextPageToken() != "next" {
@@ -570,11 +570,11 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 		watchCanceled: make(chan struct{}),
 	}
 	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	upstream := appFacadesForTest(t, grpcserver.Serve(t, server), &appconfig.Settings{SessionDispatcherRequestTimeout: durationpb.New(unaryTimeout)}).DispatcherHTTP
 
 	proxy := connectTestServer(t, upstream, "")
-	get := connect.NewClient[dispatcherpb.GetDispatchRequest, dispatcherpb.GetDispatchResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcher_GetDispatch_FullMethodName)
+	get := connect.NewClient[dispatcherpb.GetDispatchRequest, dispatcherpb.GetDispatchResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcherService_GetDispatch_FullMethodName)
 	if _, err := get.CallUnary(t.Context(), connect.NewRequest(&dispatcherpb.GetDispatchRequest{CommandId: "command-a"})); connect.CodeOf(err) != connect.CodeDeadlineExceeded {
 		t.Fatalf("unary deadline: %v", err)
 	}
@@ -582,7 +582,7 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	watch := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcher_WatchDispatches_FullMethodName)
+	watch := connect.NewClient[dispatcherpb.WatchDispatchesRequest, dispatcherpb.WatchDispatchesResponse](proxy.Client(), proxy.URL+dispatcherpb.SessionDispatcherService_WatchDispatches_FullMethodName)
 	watchDone := make(chan struct{})
 	go func() {
 		if stream, err := watch.CallServerStream(ctx, connect.NewRequest(&dispatcherpb.WatchDispatchesRequest{})); err == nil {

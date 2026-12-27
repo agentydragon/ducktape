@@ -58,7 +58,7 @@ func (a *commands) subscribeRequestCommand() *cobra.Command {
 		Short: "Create a subscription from a protobuf JSON request",
 		Long:  "Read a CreateSubscriptionRequest as protobuf JSON from FILE, or - for stdin. Supply sessionId, idempotencyKey and source; retry with the identical request.",
 		Args:  cobra.NoArgs,
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, _ []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, _ []string) error {
 			data, err := a.ReadFile("--request-file", filename)
 			if err != nil {
 				return err
@@ -246,7 +246,7 @@ func addGitHubSubscriptionFlags(command *cobra.Command, events *[]string, checks
 	command.Flags().StringVar(session, "session", "", "Session ID, instead of AGENTPLANE_SESSION_ID")
 }
 
-func (a *commands) createGitHubSubscription(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, source *notificationspb.GitHubSource, key, sessionFlag string, lifetime optionalInt) error {
+func (a *commands) createGitHubSubscription(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, source *notificationspb.GitHubSource, key, sessionFlag string, lifetime optionalInt) error {
 	if key == "" {
 		key = subscriptionKey(source)
 	}
@@ -263,7 +263,7 @@ func (a *commands) subscribeSessionCommand() *cobra.Command {
 setup, failures and admission. Short turns may be missed. Requires read access to the watched
 Session and ownership of a different receiving Session. No History or conversation content is sent.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			if key == "" {
 				key = "session:" + args[0]
 			}
@@ -277,7 +277,7 @@ Session and ownership of a different receiving Session. No History or conversati
 	return command
 }
 
-func (a *commands) createSubscription(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, source *notificationspb.Source, key, sessionFlag string, lifetime optionalInt) error {
+func (a *commands) createSubscription(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, source *notificationspb.Source, key, sessionFlag string, lifetime optionalInt) error {
 	sessionID, err := a.notificationSessionID(sessionFlag)
 	if err != nil {
 		return err
@@ -302,7 +302,7 @@ func (a *commands) subscribePullRequestCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "pr OWNER/REPO#NUMBER [--poll-after-merge] [--feedback] [--conflicts] [--lifecycle] [--checks] [--event NAME[:ACTION[,ACTION]]]...",
 		Short: "Follow a pull request",
-		Long: `SessionDispatcher.CreateSubscription for a GitHub pull request, delivering to the inbox named by
+		Long: `SessionDispatcherService.CreateSubscription for a GitHub pull request, delivering to the inbox named by
 AGENTPLANE_SESSION_ID or --session ID, which wins.
 Subscribe first, then read the pull request's current state: this follows from creation, not from history.
 
@@ -317,7 +317,7 @@ and a transient failure (3) is retried by running it again. Pass --key to overri
 Exit 4 when a changed --lifetime-days (1-30, default 7) meets the same key, because renew changes the
 lifetime. A cancelled subscription also exits 4, and requires a new --key.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			match := pullRequestPattern.FindStringSubmatch(args[0])
 			if match == nil {
 				return invocation.UsageFailure("want OWNER/REPO#NUMBER, got %q", args[0])
@@ -365,7 +365,7 @@ unfiltered check_run and status webhook activity. The flags combine, so --checks
 without ref events. Branch and commit CI activity is webhook-backed and is not periodically repaired.
 --event adds granular selectors with interest flags and replaces the defaults when used alone.`,
 		Args: cobra.ExactArgs(2),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			match := repositoryPattern.FindStringSubmatch(args[0])
 			if match == nil {
 				return invocation.UsageFailure("want OWNER/REPO, got %q", args[0])
@@ -402,7 +402,7 @@ func (a *commands) subscribeCommitCommand() *cobra.Command {
 is webhook-backed and is not periodically repaired. --event adds granular selectors with --checks and
 replaces the defaults when used alone.`,
 		Args: cobra.ExactArgs(2),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			match := repositoryPattern.FindStringSubmatch(args[0])
 			if match == nil {
 				return invocation.UsageFailure("want OWNER/REPO, got %q", args[0])
@@ -443,7 +443,7 @@ func (a *commands) subscriptionsCommand() *cobra.Command {
 		Short: "List this Session's subscriptions",
 		Long:  "List the Session's subscriptions in revision order. To continue, pass the last version as --after.",
 		Args:  cobra.NoArgs,
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, _ []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, _ []string) error {
 			session, err := a.notificationSessionID(a.target)
 			if err != nil {
 				return err
@@ -481,9 +481,9 @@ func (a *commands) subscriptionCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "subscription ID",
 		Short: "Show one subscription",
-		Long:  "SessionDispatcher.GetSubscription: its source, version and expiry. Exit 5 if it is not this Session's.",
+		Long:  "SessionDispatcherService.GetSubscription: its source, version and expiry. Exit 5 if it is not this Session's.",
 		Args:  cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			session, err := a.notificationSessionID(a.target)
 			if err != nil {
 				return err
@@ -504,10 +504,10 @@ func (a *commands) renewCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "renew ID [--lifetime-days N]",
 		Short: "Extend a subscription",
-		Long: `SessionDispatcher.GetSubscription, then RenewSubscription with the version just read and the lifetime (1-30 days,
+		Long: `SessionDispatcherService.GetSubscription, then RenewSubscription with the version just read and the lifetime (1-30 days,
 default 7). A version that changed in between exits 4: read the subscription and decide again.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			session, err := a.notificationSessionID(a.target)
 			if err != nil {
 				return err
@@ -533,10 +533,10 @@ func (a *commands) cancelSubscriptionCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "cancel ID",
 		Short: "Cancel a subscription",
-		Long: `SessionDispatcher.CancelSubscription. Idempotent. It does not cancel an Action, and accepted notices stay in
+		Long: `SessionDispatcherService.CancelSubscription. Idempotent. It does not cancel an Action, and accepted notices stay in
 the inbox.`,
 		Args: cobra.ExactArgs(1),
-		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherClient, args []string) error {
+		RunE: a.mailboxCall(func(ctx context.Context, svc dispatcherpb.SessionDispatcherServiceClient, args []string) error {
 			session, err := a.notificationSessionID(a.target)
 			if err != nil {
 				return err

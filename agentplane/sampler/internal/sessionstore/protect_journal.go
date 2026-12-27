@@ -70,7 +70,7 @@ type journalProofPage struct {
 // ProtectJournalPrefix attempts one bounded page after the last locally verified
 // cursor. No database lock is held across an RPC. A lost reply leaves the pin
 // in place so the same destination must re-verify the page on retry.
-func (s *Store) ProtectJournalPrefix(ctx context.Context, client ingresspb.SamplerJournalRetentionClient, sessionID, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
+func (s *Store) ProtectJournalPrefix(ctx context.Context, client ingresspb.SamplerJournalRetentionServiceClient, sessionID, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
 	var result JournalProtectionResult
 	id, err := uuid.Parse(sessionID)
 	if err != nil || id == uuid.Nil || id.String() != sessionID || destination == "" || client == nil {
@@ -90,7 +90,7 @@ func (s *Store) ProtectJournalPrefix(ctx context.Context, client ingresspb.Sampl
 
 // The bulk runner supplies the exact state from its eligibility check. A
 // concurrent advance cannot shift a bounded request past the reviewed end.
-func (s *Store) protectJournalPage(ctx context.Context, client ingresspb.SamplerJournalRetentionClient, state journalProtectionState, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
+func (s *Store) protectJournalPage(ctx context.Context, client ingresspb.SamplerJournalRetentionServiceClient, state journalProtectionState, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
 	var result JournalProtectionResult
 	result.After, result.VerifiedThrough, result.Checkpoint = state.verified, state.verified, state.checkpoint
 	result.StoreID = state.storeID.UUID

@@ -43,7 +43,7 @@ func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.Runtime
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	watch, err := w.Gateway.client.Observe(streamCtx, &environmentruntimepb.GatewayLifecycleObserveRequest{
+	watch, err := w.Gateway.client.Observe(streamCtx, &environmentruntimepb.GatewayLifecycleServiceObserveRequest{
 		EnvironmentUid: pin.EnvironmentUID, IncarnationUid: pin.IncarnationUID, Host: pin.Address,
 		ExpectedPeerUri: peer, BootId: boot,
 	})
@@ -52,7 +52,7 @@ func (w RuntimeWatcher) Watch(ctx context.Context, pin sandboxcontroller.Runtime
 	}
 	return streaming.ReceiveWithHeartbeat(streamCtx, runtimeWatchHeartbeatTimeout,
 		errors.New("gateway Runtime observation timed out"), watch.Recv, nil,
-		func(observed *environmentruntimepb.GatewayLifecycleObserveResponse) error {
+		func(observed *environmentruntimepb.GatewayLifecycleServiceObserveResponse) error {
 			frame := observed.GetState()
 			if frame.GetEnvironmentRuntimeBootId() != boot || frame.GetEnvironmentUid() != pin.EnvironmentUID ||
 				frame.GetIncarnationUid() != pin.IncarnationUID || frame.GetFacts() == nil {

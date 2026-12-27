@@ -178,11 +178,11 @@ func requireServing(t *testing.T, conn *grpc.ClientConn) {
 func requireAdminOnly(t *testing.T, conn *grpc.ClientConn) {
 	t.Helper()
 	requireServing(t, conn)
-	health, err := egressadminpb.NewEgressAdminClient(conn).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{})
+	health, err := egressadminpb.NewEgressAdminServiceClient(conn).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{})
 	if err != nil || !health.GetReady() {
 		t.Fatalf("admin health: %v, %v", health, err)
 	}
-	if _, err := egressrulespb.NewEgressRulesClient(conn).GetRules(t.Context(), &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.PermissionDenied {
+	if _, err := egressrulespb.NewEgressRulesServiceClient(conn).GetRules(t.Context(), &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("service peer rules access: %v, want PermissionDenied", err)
 	}
 }
@@ -214,7 +214,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 
 	allowed := dial(t, serviceTLS(peertls.ActionsURI))
 	requireAdminOnly(t, allowed)
-	if _, err := egressadminpb.NewEgressAdminClient(allowed).GetHealth(
+	if _, err := egressadminpb.NewEgressAdminServiceClient(allowed).GetHealth(
 		metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+testToken),
 		&egressadminpb.GetHealthRequest{},
 	); status.Code(err) != codes.Unauthenticated {
@@ -222,7 +222,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	}
 
 	unlisted := dial(t, serviceTLS(peertls.GitHubObserverURI))
-	if _, err := egressadminpb.NewEgressAdminClient(unlisted).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.PermissionDenied {
+	if _, err := egressadminpb.NewEgressAdminServiceClient(unlisted).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("unlisted service peer called EgressAdmin: %v", err)
 	}
 
@@ -232,7 +232,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	}
 	bearer := dial(t, bearerTLS)
 	requireServing(t, bearer)
-	for _, method := range grpcmethods.Of(egressadminpb.EgressAdmin_ServiceDesc) {
+	for _, method := range grpcmethods.Of(egressadminpb.EgressAdminService_ServiceDesc) {
 		if err := method.Call(metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+testToken), bearer); status.Code(err) != codes.Unauthenticated {
 			t.Fatalf("%s accepted a valid legacy bearer without a certificate: %v", method.Name, err)
 		}
@@ -263,7 +263,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	// Use a new connection so the previous handshake failure cannot mask this check.
 	mixed := dial(t, untrustedTLS)
 	withToken := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+testToken)
-	if _, err := egressadminpb.NewEgressAdminClient(mixed).GetHealth(withToken, &egressadminpb.GetHealthRequest{}); err == nil {
+	if _, err := egressadminpb.NewEgressAdminServiceClient(mixed).GetHealth(withToken, &egressadminpb.GetHealthRequest{}); err == nil {
 		t.Fatal("service certificate from an untrusted CA was admitted")
 	}
 }
@@ -280,13 +280,13 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	workload := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+workloadToken)
-	if _, err := egressrulespb.NewEgressRulesClient(connection).GetRules(workload, &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := egressrulespb.NewEgressRulesServiceClient(connection).GetRules(workload, &egressrulespb.GetRulesRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("workload bearer rules access: %v, want Unauthenticated", err)
 	}
-	if _, err := egressadminpb.NewEgressAdminClient(connection).GetHealth(workload, &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
+	if _, err := egressadminpb.NewEgressAdminServiceClient(connection).GetHealth(workload, &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("workload admin access: %v, want Unauthenticated", err)
 	}
-	stream, err := egressadminpb.NewEgressAdminClient(connection).WatchDecisions(
+	stream, err := egressadminpb.NewEgressAdminServiceClient(connection).WatchDecisions(
 		t.Context(),
 		&egressadminpb.WatchDecisionsRequest{Filter: &egressadminpb.DecisionFilter{
 			Scope: &egressadminpb.DecisionFilter_Unauthenticated{Unauthenticated: &egressadminpb.Unauthenticated{}},
@@ -322,7 +322,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			conn := ca.Connect(t, address, tc.uri, peertls.EgressProxyURI)
-			response, err := egressrulespb.NewEgressRulesClient(conn).GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
+			response, err := egressrulespb.NewEgressRulesServiceClient(conn).GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -335,7 +335,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 				t.Fatalf("rules from Identity binding: %v", policies)
 			}
 
-			adminClient := egressadminpb.NewEgressAdminClient(conn)
+			adminClient := egressadminpb.NewEgressAdminServiceClient(conn)
 			if _, err := adminClient.GetHealth(t.Context(), &egressadminpb.GetHealthRequest{}); status.Code(err) != codes.Unauthenticated {
 				t.Fatalf("workload SVID admin access: %v, want Unauthenticated", err)
 			}
@@ -434,7 +434,7 @@ func TestAdminListenerServesHealthWithoutTheAdminGRPCAPI(t *testing.T) {
 	}
 	connection := grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(probeTLS)))
 	requireServing(t, connection)
-	_, err = egressadminpb.NewEgressAdminClient(connection).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{})
+	_, err = egressadminpb.NewEgressAdminServiceClient(connection).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{})
 	if status.Code(err) != codes.Unimplemented {
 		t.Fatalf("GetHealth without the admin gRPC API configured: %v, want Unimplemented", err)
 	}

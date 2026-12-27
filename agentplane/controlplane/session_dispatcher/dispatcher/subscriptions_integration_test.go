@@ -251,9 +251,9 @@ func TestSubscriptionReadsUnavailableWhileDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+		dispatcherpb.RegisterSessionDispatcherServiceServer(server, service)
 	}, peertls.AppURI)
-	app := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.AppURI))
+	app := dispatcherpb.NewSessionDispatcherServiceClient(grpcmethods.AsCaller(conn, peertls.AppURI))
 	list := &dispatcherpb.ListSubscriptionsRequest{SessionId: "test-legacy-session"}
 	if _, err := app.ListSubscriptions(t.Context(), list); status.Code(err) != codes.Unavailable {
 		t.Fatalf("list: %v", err)

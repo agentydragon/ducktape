@@ -19,7 +19,7 @@ from agentplane.testing.tls import issue_leaf, make_ca
 # gazelle:include_dep @pypi//protobuf
 
 
-class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
+class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServiceServicer):
     def __init__(self) -> None:
         self.requests: list[session_dispatcher_pb2.SubmitInputRequest] = []
         self.failure: grpc.StatusCode | None = None

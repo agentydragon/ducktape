@@ -58,7 +58,7 @@ type Index interface {
 
 // Service is the admin gRPC API. Methods admits its callers.
 type Service struct {
-	egressadminpb.UnimplementedEgressAdminServer
+	egressadminpb.UnimplementedEgressAdminServiceServer
 	decisions     Decisions
 	changes       Changes
 	windows       *decisionWindows
@@ -85,10 +85,10 @@ func Methods(serviceCallers []string) (auth.Methods, error) {
 		return nil, err
 	}
 	return auth.Methods{
-		egressadminpb.EgressAdmin_ListDecisions_FullMethodName:    rule,
-		egressadminpb.EgressAdmin_WatchDecisions_FullMethodName:   rule,
-		egressadminpb.EgressAdmin_GetHealth_FullMethodName:        rule,
-		egressadminpb.EgressAdmin_WatchCredentials_FullMethodName: rule,
+		egressadminpb.EgressAdminService_ListDecisions_FullMethodName:    rule,
+		egressadminpb.EgressAdminService_WatchDecisions_FullMethodName:   rule,
+		egressadminpb.EgressAdminService_GetHealth_FullMethodName:        rule,
+		egressadminpb.EgressAdminService_WatchCredentials_FullMethodName: rule,
 	}, nil
 }
 

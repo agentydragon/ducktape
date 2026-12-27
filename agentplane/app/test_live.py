@@ -86,7 +86,7 @@ async def app_config(
     namespace: EnvironmentNamespace, seeded: None, egress_admin: FakeEgressAdmin, tmp_path: Path
 ) -> AsyncIterator[dict[str, object]]:
     server = grpc.aio.server()
-    egress_admin_pb2_grpc.add_EgressAdminServicer_to_server(egress_admin, server)
+    egress_admin_pb2_grpc.add_EgressAdminServiceServicer_to_server(egress_admin, server)
     tls = app_peer_tls(tmp_path / "egress", EGRESS_PROXY_URI)
     port = server.add_secure_port("127.0.0.1:0", tls.server_credentials)
     await server.start()

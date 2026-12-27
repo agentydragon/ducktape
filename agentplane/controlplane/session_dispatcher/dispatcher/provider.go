@@ -24,10 +24,10 @@ import (
 // ProviderMethods is separate from Methods so it cannot inherit Identity delegation.
 func ProviderMethods(providerServices auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_ReportProviderStatus_FullMethodName:       providerServices,
-		dispatcherpb.SessionDispatcher_WatchProviderSubscriptions_FullMethodName: providerServices,
-		dispatcherpb.SessionDispatcher_DecideProviderSubscription_FullMethodName: providerServices,
-		dispatcherpb.SessionDispatcher_DeliverProviderObservation_FullMethodName: providerServices,
+		dispatcherpb.SessionDispatcherService_ReportProviderStatus_FullMethodName:       providerServices,
+		dispatcherpb.SessionDispatcherService_WatchProviderSubscriptions_FullMethodName: providerServices,
+		dispatcherpb.SessionDispatcherService_DecideProviderSubscription_FullMethodName: providerServices,
+		dispatcherpb.SessionDispatcherService_DeliverProviderObservation_FullMethodName: providerServices,
 	}
 }
 

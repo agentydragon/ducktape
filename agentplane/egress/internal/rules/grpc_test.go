@@ -39,7 +39,7 @@ import (
 // rulesFixture serves the production Rules authentication policy over verified TLS, with live
 // WorkloadCredential and Identity reads from envtest. Its second client has no certificate.
 type rulesFixture struct {
-	client, noCertificate egressrulespb.EgressRulesClient
+	client, noCertificate egressrulespb.EgressRulesServiceClient
 	reader                *rulesReader
 }
 
@@ -94,13 +94,13 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods := auth.Methods{egressrulespb.EgressRules_GetRules_FullMethodName: auth.AnySubject(authentication)}
+	methods := auth.Methods{egressrulespb.EgressRulesService_GetRules_FullMethodName: auth.AnySubject(authentication)}
 	server := grpc.NewServer(append(methods.ServerOptions(0), grpc.Creds(credentials))...)
-	egressrulespb.RegisterEgressRulesServer(server, NewService(index))
+	egressrulespb.RegisterEgressRulesServiceServer(server, NewService(index))
 	go func() { _ = server.Serve(socket) }()
 	t.Cleanup(server.Stop)
 	callerFiles := ca.Issue(t, workload.URI)
-	dial := func(certificate bool) egressrulespb.EgressRulesClient {
+	dial := func(certificate bool) egressrulespb.EgressRulesServiceClient {
 		clientTLS, err := callerFiles.ClientTLSConfig(peertls.EgressProxyURI)
 		if err != nil {
 			t.Fatal(err)
@@ -111,7 +111,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 			}
 		}
 		connection := grpcserver.NewClient(t, socket.Addr().String(), grpc.WithTransportCredentials(grpccredentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-		return egressrulespb.NewEgressRulesClient(connection)
+		return egressrulespb.NewEgressRulesServiceClient(connection)
 	}
 	return rulesFixture{client: dial(true), noCertificate: dial(false), reader: reader}
 }

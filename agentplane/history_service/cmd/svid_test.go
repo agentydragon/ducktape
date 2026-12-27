@@ -344,7 +344,7 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 	}
 	ctx := callContext(t)
 	sampler := connect(peertls.CentralSamplerURI)
-	for _, method := range grpcmethods.Of(session_ingresspb.SamplerJournalRetention_ServiceDesc) {
+	for _, method := range grpcmethods.Of(session_ingresspb.SamplerJournalRetentionService_ServiceDesc) {
 		for _, tc := range []struct {
 			name string
 			ctx  context.Context
@@ -383,7 +383,7 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 		ExecutionIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID},
 		Executor:          &identitypb.EnvironmentTarget{Namespace: "test", Name: executor.Name, Uid: executor.UID},
 	}
-	retention := session_ingresspb.NewSamplerJournalRetentionClient(sampler)
+	retention := session_ingresspb.NewSamplerJournalRetentionServiceClient(sampler)
 	initialResponse, err := retention.GetProtection(ctx, &session_ingresspb.GetProtectionRequest{Binding: req})
 	initial := initialResponse.GetProtection()
 	if err != nil || initial.GetStoreId() == "" || initial.GetProtectedThrough() != 0 || initial.GetLastCursor() != 1 || initial.GetSealed() {

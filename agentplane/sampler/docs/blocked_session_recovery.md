@@ -10,7 +10,7 @@ by itself block the Session. The sampler never automatically replays a possibly 
 operation.
 
 Read current status with HarnessHost and exported evidence with History. Recovery requires a
-separate `admin_service_callers` grant for `SamplerAdmin.RecoverSession` and the original
+separate `admin_service_callers` grant for `SamplerAdminService.RecoverSession` and the original
 Session owner’s identity.
 
 ## Investigate a PostgreSQL lock wait
@@ -208,7 +208,7 @@ Do not resubmit an uncertain operation or edit the database to clear `blocked` o
 reviewing the evidence, an authorized caller may explicitly abandon a blocked cell/runtime failure:
 
 ```text
-SamplerAdmin.RecoverSession(session_id, expected_cursor=reviewed_last_cursor, operator_note=review_summary)
+SamplerAdminService.RecoverSession(session_id, expected_cursor=reviewed_last_cursor, operator_note=review_summary)
 ```
 
 Recovery requires an expired owner lease and an exact match with Sampler’s current cursor.

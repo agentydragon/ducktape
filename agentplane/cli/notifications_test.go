@@ -41,7 +41,7 @@ func TestSubscribeCreateAcceptsActionSourceAsProtoJSON(t *testing.T) {
 }
 
 type notificationsServer struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 
 	subscription *dispatcherpb.MailboxSubscription
 	err          error
@@ -78,7 +78,7 @@ func (s *notificationsServer) CancelSubscription(_ context.Context, request *dis
 func serveNotifications(t *testing.T, servicer *notificationsServer) string {
 	t.Helper()
 	server := servicer.newServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, servicer)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, servicer)
 	address := grpcserver.Serve(t, server)
 	return "http://" + address
 }
@@ -560,7 +560,7 @@ func TestNotificationClientOmitsBearerWhenCredentialIsUnset(t *testing.T) {
 }
 
 type subscriptionDispatcher struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
+	dispatcherpb.UnimplementedSessionDispatcherServiceServer
 	unaryLog
 }
 
@@ -574,7 +574,7 @@ func (s *subscriptionDispatcher) ListSubscriptions(_ context.Context, r *dispatc
 func TestDispatcherSubscriptionCursorAndNoFallback(t *testing.T) {
 	f := new(subscriptionDispatcher)
 	srv := f.newServer()
-	dispatcherpb.RegisterSessionDispatcherServer(srv, f)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(srv, f)
 	old := &notificationsServer{subscription: pullRequestSubscription(1, false)}
 	env := notificationsEnv(serveNotifications(t, old))
 	env["AGENTPLANE_NOTIFICATIONS_GRPC_URL"] = env["AGENTPLANE_SESSIONS_URL"]

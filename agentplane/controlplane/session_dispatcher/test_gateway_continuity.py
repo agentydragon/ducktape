@@ -247,7 +247,7 @@ class TestGatewayContinuity:
             await asyncio.wait_for(dispatcher_channel.channel_ready(), timeout=10)
             executor_a = executor_pb2_grpc.ExecutorStub(original_channel)
             executor_b = executor_pb2_grpc.ExecutorStub(sibling_channel)
-            dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherStub(dispatcher_channel)
+            dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(dispatcher_channel)
             management = environment_service_pb2_grpc.EnvironmentServiceStub(dispatcher_channel)
             request = environment_service_pb2.GetEnvironmentRequest(environment_uid=sandbox.uid)
             assert (await management.GetEnvironment(request, timeout=5)).uid == sandbox.uid

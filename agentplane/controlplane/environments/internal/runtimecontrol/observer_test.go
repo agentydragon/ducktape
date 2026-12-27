@@ -39,13 +39,13 @@ func (r *passiveRuntime) WatchState(
 }
 
 type observationGateway struct {
-	environmentruntimepb.UnimplementedGatewayLifecycleServer
-	binding chan *environmentruntimepb.GatewayLifecycleObserveRequest
+	environmentruntimepb.UnimplementedGatewayLifecycleServiceServer
+	binding chan *environmentruntimepb.GatewayLifecycleServiceObserveRequest
 }
 
-func (g *observationGateway) Observe(req *environmentruntimepb.GatewayLifecycleObserveRequest, stream grpc.ServerStreamingServer[environmentruntimepb.GatewayLifecycleObserveResponse]) error {
+func (g *observationGateway) Observe(req *environmentruntimepb.GatewayLifecycleServiceObserveRequest, stream grpc.ServerStreamingServer[environmentruntimepb.GatewayLifecycleServiceObserveResponse]) error {
 	g.binding <- req
-	if err := stream.Send(&environmentruntimepb.GatewayLifecycleObserveResponse{State: &environmentruntimepb.WatchStateResponse{
+	if err := stream.Send(&environmentruntimepb.GatewayLifecycleServiceObserveResponse{State: &environmentruntimepb.WatchStateResponse{
 		EnvironmentUid: req.EnvironmentUid, IncarnationUid: req.IncarnationUid, EnvironmentRuntimeBootId: req.BootId,
 		Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{}, Resources: &environmentruntimepb.RuntimeResources{},
 	}}); err != nil {
@@ -96,9 +96,9 @@ func TestRuntimeWatcherBindsDirectlyAndForwardsOnlyGatewayFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway := &observationGateway{binding: make(chan *environmentruntimepb.GatewayLifecycleObserveRequest, 1)}
+	gateway := &observationGateway{binding: make(chan *environmentruntimepb.GatewayLifecycleServiceObserveRequest, 1)}
 	proxy := grpc.NewServer(grpc.Creds(gatewayCredentials))
-	environmentruntimepb.RegisterGatewayLifecycleServer(proxy, gateway)
+	environmentruntimepb.RegisterGatewayLifecycleServiceServer(proxy, gateway)
 	client, err := NewLifecycleGateway(grpcserver.Serve(t, proxy), ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SandboxControllerURI), "owner")
 	if err != nil {
 		t.Fatal(err)

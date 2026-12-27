@@ -451,7 +451,7 @@ func (o *AssignmentObserver) waitForDrain(ctx context.Context, uid string, gener
 
 // A controller can observe before admission. Its own authenticated binding
 // supplies the boot; the gateway cannot choose another endpoint or boot.
-func (o *AssignmentObserver) boundRuntime(req *environmentruntimepb.GatewayLifecycleObserveRequest) (*runtimeConnection, error) {
+func (o *AssignmentObserver) boundRuntime(req *environmentruntimepb.GatewayLifecycleServiceObserveRequest) (*runtimeConnection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	a := o.assignments[req.EnvironmentUid]
@@ -464,7 +464,7 @@ func (o *AssignmentObserver) boundRuntime(req *environmentruntimepb.GatewayLifec
 	return c, nil
 }
 
-func (p *gatewayLifecycle) Observe(req *environmentruntimepb.GatewayLifecycleObserveRequest, stream grpc.ServerStreamingServer[environmentruntimepb.GatewayLifecycleObserveResponse]) error {
+func (p *gatewayLifecycle) Observe(req *environmentruntimepb.GatewayLifecycleServiceObserveRequest, stream grpc.ServerStreamingServer[environmentruntimepb.GatewayLifecycleServiceObserveResponse]) error {
 	o := p.gateway.observer
 	c, err := o.boundRuntime(req)
 	if err != nil {
@@ -488,6 +488,6 @@ func (p *gatewayLifecycle) Observe(req *environmentruntimepb.GatewayLifecycleObs
 				frame.GetEnvironmentRuntimeBootId() != req.BootId || frame.GetFacts() == nil {
 				return status.Error(codes.Aborted, "Runtime observation changed")
 			}
-			return stream.Send(&environmentruntimepb.GatewayLifecycleObserveResponse{State: frame})
+			return stream.Send(&environmentruntimepb.GatewayLifecycleServiceObserveResponse{State: frame})
 		})
 }

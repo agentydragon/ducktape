@@ -31,7 +31,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 # gazelle:include_dep @pypi//protobuf
 
 
-class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
+class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServiceServicer):
     def __init__(self) -> None:
         self.authorization: list[str] = []
         self.requests: list[session_dispatcher_pb2.ListDispatchesRequest] = []

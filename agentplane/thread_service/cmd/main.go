@@ -107,7 +107,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 			return err
 		}
 		defer conn.Close()
-		provider := delivery.Provider{DB: db, Client: notificationprovider.Client{Dispatcher: dispatcherpb.NewSessionDispatcherClient(conn)}}
+		provider := delivery.Provider{DB: db, Client: notificationprovider.Client{Dispatcher: dispatcherpb.NewSessionDispatcherServiceClient(conn)}}
 		work, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		defer func() { cancel(); <-done }()

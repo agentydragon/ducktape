@@ -37,11 +37,11 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 		t.Fatal(err)
 	}
 	methods := auth.Methods{
-		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName: rule,
-		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName: rule,
+		dispatcherpb.SessionDispatcherService_GetSession_FullMethodName:    rule,
 	}
 	methods, err = methods.WithServiceDelegation(
-		[]string{dispatcherpb.SessionDispatcher_CreateSession_FullMethodName},
+		[]string{dispatcherpb.SessionDispatcherService_CreateSession_FullMethodName},
 		[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
 	)
 	if err != nil {
@@ -53,7 +53,7 @@ func Start(t *testing.T, databaseURL string, identities auth.IdentityUIDReader, 
 		t.Fatal(err)
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(5*time.Second), grpc.Creds(credentials.NewTLS(tlsConfig)))...)
-	dispatcherpb.RegisterSessionDispatcherServer(server, handler)
+	dispatcherpb.RegisterSessionDispatcherServiceServer(server, handler)
 	return grpcserver.Serve(t, server)
 }
 

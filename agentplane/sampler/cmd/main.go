@@ -174,7 +174,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 			Service:          migrationstatus.New(db, schemaVersions, migrations.Background, settings.GetBackgroundMigrations(), ctx.Done()),
 			AdmissionTimeout: settings.RPCTimeout(),
 		})
-		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler})
+		sampleradminpb.RegisterSamplerAdminServiceServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler})
 		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler, WatchStop: watchStop})
 	}
 	healthServer := health.NewServer()

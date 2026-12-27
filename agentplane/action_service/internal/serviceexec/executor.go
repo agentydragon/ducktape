@@ -32,13 +32,13 @@ type IdentityReader interface {
 // Peers is a set of backend clients configured to use the same authority.
 type Peers struct {
 	Environment environmentpb.EnvironmentServiceClient
-	Dispatcher  dispatcherpb.SessionDispatcherClient
+	Dispatcher  dispatcherpb.SessionDispatcherServiceClient
 	Threads     threadspb.ThreadServiceClient
 	History     historypb.HistoryServiceClient
 	Identities  IdentityReader
 
 	// Observations uses the Actions SVID only after a delegated Dispatcher ownership check.
-	Observations readspb.GitHubObservationsClient
+	Observations readspb.GitHubObservationsServiceClient
 }
 
 // ServicePeerRequirements names which direct clients an Action uses with a service profile.

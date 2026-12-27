@@ -20,7 +20,7 @@ import "google/protobuf/empty.proto";
 // none waits for delivery. `command_id` is the
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
-service SessionDispatcher {
+service SessionDispatcherService {
   // The destination Session determines ownership. Source authorization happens
   // asynchronously at the provider. A successful create can still be pending.
   // The agentplane CLI in running Sandboxes decodes the bare MailboxSubscription.
@@ -609,7 +609,7 @@ message CreateSessionResponse {
 }
 
 // History ingress only. This grants no read or control access to a Session.
-service JournalAuthorization {
+service JournalAuthorizationService {
   rpc CheckJournalExporter(CheckJournalExporterRequest) returns (CheckJournalExporterResponse) {}
 }
 

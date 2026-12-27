@@ -288,10 +288,10 @@ The Go implementation is split into public boundary packages and `internal/` run
   the PolicySets, PolicyBindings and Identities through PolicyService and bounds watch periods
   for every kind; this package adds EgressCredentials and Secrets through
   Kubernetes-generated clients and shared informers from `client/`.
-- `internal/rules`: the `EgressRules` gRPC service, which projects the authenticated workload's effective rules.
+- `internal/rules`: the `EgressRulesService` gRPC service, which projects the authenticated workload's effective rules.
 - `internal/decision` and `internal/history`: admission records, and their bounded best-effort write to the shared
   PostgreSQL history; `internal/admin` serves that history, its changes, the credential inventory and
-  readiness as the gRPC `EgressAdmin` and standard health services.
+  readiness as the gRPC `EgressAdminService` and standard health services.
 - `migrations/`: the Goose schema of that history (below), embedded in the proxy binary.
 
 Also here:
@@ -433,13 +433,13 @@ impersonation rights.
 
 ## Rules API
 
-`agentplane egress rules` calls `EgressRules.GetRules` via the [local listener](#sidecar-routes)
+`agentplane egress rules` calls `EgressRulesService.GetRules` via the [local listener](#sidecar-routes)
 and central CONNECT to port 8081. Rules shares the forward listener's authentication policy
 and certificate. The [response](SPEC.md#upstream-address) reflects one replica's enforcement index.
 
 ## Admin gRPC API
 
-`EgressAdmin` (<api/egress_admin.proto>) serves the operator reads on the admin listener:
+`EgressAdminService` (<api/egress_admin.proto>) serves the operator reads on the admin listener:
 `ListDecisions` lists a subject's recent decisions, `WatchDecisions` sends that window on subscribing
 and then its changes, `WatchCredentials` sends the redacted credential inventory and then its changes,
 and `GetHealth` carries the readiness verdict as `ready` with the facts it rests on (`synced`,
@@ -451,8 +451,8 @@ the empty service is readiness and the service `livez` liveness, which stays `SE
 answers so a recoverable watch outage never restarts it. It admits every caller, because the kubelet
 sends no bearer; `GetHealth` does not. `Watch` is not served.
 
-Every `EgressAdmin` call authenticates an exact service SPIFFE ID from `admin_grpc_service_callers`
-over mTLS before reading anything, and `EgressAdmin` is mounted only when that list is nonempty
+Every `EgressAdminService` call authenticates an exact service SPIFFE ID from `admin_grpc_service_callers`
+over mTLS before reading anything, and `EgressAdminService` is mounted only when that list is nonempty
 (<SPEC.md> § Decisions). The health service is always mounted. On shutdown the server ends the open
 watches, then stops gracefully: other calls in flight finish within the drain deadline.
 See <../docs/grpc_services.md>.

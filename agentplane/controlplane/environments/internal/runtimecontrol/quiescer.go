@@ -31,7 +31,7 @@ func quiesceResult(response *sessionpb.QuiesceResponse) sandboxcontroller.Quiesc
 type LifecycleGateway struct {
 	holder string
 	conn   *grpc.ClientConn
-	client environmentruntimepb.GatewayLifecycleClient
+	client environmentruntimepb.GatewayLifecycleServiceClient
 }
 
 func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder string) (*LifecycleGateway, error) {
@@ -45,7 +45,7 @@ func NewLifecycleGateway(target string, controller *peertls.ClientTLS, holder st
 	if err != nil {
 		return nil, err
 	}
-	return &LifecycleGateway{holder: holder, conn: conn, client: environmentruntimepb.NewGatewayLifecycleClient(conn)}, nil
+	return &LifecycleGateway{holder: holder, conn: conn, client: environmentruntimepb.NewGatewayLifecycleServiceClient(conn)}, nil
 }
 
 func (g *LifecycleGateway) Close() error { return g.conn.Close() }
@@ -81,7 +81,7 @@ func (g *LifecycleGateway) Quiesce(ctx context.Context, sb *environmentapi.Envir
 	}
 	ctx, cancel := context.WithTimeout(ctx, quiesceTimeout)
 	defer cancel()
-	response, err := g.client.Quiesce(ctx, &environmentruntimepb.GatewayLifecycleQuiesceRequest{
+	response, err := g.client.Quiesce(ctx, &environmentruntimepb.GatewayLifecycleServiceQuiesceRequest{
 		Fence:          g.fence(sb, environmentruntimepb.LifecycleFence_OPERATION_QUIESCE),
 		EnvironmentUid: string(sb.UID), AssignmentGeneration: uint64(a.Generation),
 		IncarnationUid: a.IncarnationUID, AcceptedBootId: a.AcceptedBootID, Request: request,

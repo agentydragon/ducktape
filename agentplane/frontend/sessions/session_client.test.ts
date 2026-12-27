@@ -6,7 +6,7 @@ import { AppService, CreateSessionRequestSchema, CreateSessionResponseSchema } f
 import { Harness, SessionSpecSchema } from "../../proto/session_pb";
 import {
   type SessionSchema,
-  SessionDispatcher,
+  SessionDispatcherService,
   SessionStatus_Materialization,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { rpcFetch, rpcRoute } from "../testing/connect_fetch";
@@ -93,9 +93,9 @@ it("looks up the same Session identity without repeating an uncertain Create", a
         requests.push("CreateSession");
         throw new ConnectError("uncertain", Code.DeadlineExceeded);
       }),
-      rpcRoute(SessionDispatcher.method.getSession, () => {
+      rpcRoute(SessionDispatcherService.method.getSession, () => {
         requests.push("GetSession");
-        return create(SessionDispatcher.method.getSession.output, {
+        return create(SessionDispatcherService.method.getSession.output, {
           session: {
             sessionId: id,
             status: { materialization: SessionStatus_Materialization.ACCEPTED },
@@ -178,9 +178,9 @@ it("rejects a different Session ID in the Dispatcher response", async () => {
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(SessionDispatcher.method.getSession, () => {
+      rpcRoute(SessionDispatcherService.method.getSession, () => {
         calls += 1;
-        return create(SessionDispatcher.method.getSession.output, {
+        return create(SessionDispatcherService.method.getSession.output, {
           session: { sessionId: "different-session", placement },
         });
       }),
@@ -226,9 +226,9 @@ it("reads every Session page before deciding an identity has no Session referenc
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(SessionDispatcher.method.listSessions, ({ pageToken }) => {
+      rpcRoute(SessionDispatcherService.method.listSessions, ({ pageToken }) => {
         pageTokens.push(pageToken);
-        return create(SessionDispatcher.method.listSessions.output, {
+        return create(SessionDispatcherService.method.listSessions.output, {
           sessions:
             pageTokens.length === 1
               ? [{ sessionId: "first", identity: { name: "fake agent", uid: "uid-1" } }]
@@ -246,8 +246,8 @@ it("refuses a repeated Session page token instead of assuming the inventory is c
   vi.stubGlobal(
     "fetch",
     rpcFetch([
-      rpcRoute(SessionDispatcher.method.listSessions, () =>
-        create(SessionDispatcher.method.listSessions.output, { nextPageToken: "repeat" })
+      rpcRoute(SessionDispatcherService.method.listSessions, () =>
+        create(SessionDispatcherService.method.listSessions.output, { nextPageToken: "repeat" })
       ),
     ])
   );

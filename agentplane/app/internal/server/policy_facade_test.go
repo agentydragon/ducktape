@@ -178,7 +178,7 @@ func TestConnectPreservesIdentityDeleteReferences(t *testing.T) {
 }
 
 type egressFacadeService struct {
-	egresspb.UnimplementedEgressAdminServer
+	egresspb.UnimplementedEgressAdminServiceServer
 	authorization  []string
 	clientIdentity string
 }
@@ -193,12 +193,12 @@ func (s *egressFacadeService) WatchCredentials(_ *egresspb.WatchCredentialsReque
 func TestGeneratedEgressFacadeUsesAppSVID(t *testing.T) {
 	service := &egressFacadeService{}
 	address, tls := appMTLSPeer(t, peertls.EgressProxyURI, func(server *grpc.Server) {
-		egresspb.RegisterEgressAdminServer(server, service)
+		egresspb.RegisterEgressAdminServiceServer(server, service)
 	})
 	upstream := appFacadesForTest(t, address, &appconfig.Settings{EgressAdminTls: tls, EgressAdminRequestTimeout: durationpb.New(time.Second)}).EgressHTTP
 	server := connectTestServer(t, upstream, "")
 	client := connect.NewClient[egresspb.WatchCredentialsRequest, egresspb.WatchCredentialsResponse](
-		server.Client(), server.URL+egresspb.EgressAdmin_WatchCredentials_FullMethodName,
+		server.Client(), server.URL+egresspb.EgressAdminService_WatchCredentials_FullMethodName,
 	)
 	stream, err := client.CallServerStream(t.Context(), connect.NewRequest(&egresspb.WatchCredentialsRequest{}))
 	if err != nil {

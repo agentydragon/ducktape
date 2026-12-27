@@ -929,7 +929,7 @@ func TestEnvironmentOwnerTakeover(t *testing.T) {
 	f := &environmentruntimepb.LifecycleFence{Holder: "first", EnvironmentName: sb.Name, EnvironmentUid: string(sb.UID), ResourceVersion: sb.Revision, AssignmentGeneration: 1, IncarnationUid: "pod", AcceptedBootId: "boot", Operation: environmentruntimepb.LifecycleFence_OPERATION_QUIESCE}
 	check := func(want codes.Code) {
 		t.Helper()
-		if _, err := a.Check(ctx, &environmentruntimepb.LifecycleAuthorityCheckRequest{Fence: f}); status.Code(err) != want {
+		if _, err := a.Check(ctx, &environmentruntimepb.LifecycleAuthorityServiceCheckRequest{Fence: f}); status.Code(err) != want {
 			t.Fatalf("check %s: %v, want %s", f.Holder, err, want)
 		}
 	}

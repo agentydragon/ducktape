@@ -27,7 +27,7 @@ _IDENTITY = identity_pb2.Identity(name="sandbox-identity", uid="sandbox-identity
 def _clients() -> tuple[Any, Any]:
     dispatcher = create_autospec(SessionDispatcherClient, instance=True)
     channel = create_autospec(grpc.aio.Channel, instance=True)
-    dispatcher.stub = session_dispatcher_pb2_grpc.SessionDispatcherStub(channel)
+    dispatcher.stub = session_dispatcher_pb2_grpc.SessionDispatcherServiceStub(channel)
     history = create_autospec(HistoryServiceClient, instance=True)
     return dispatcher, history
 
