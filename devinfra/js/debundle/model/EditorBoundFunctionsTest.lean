@@ -52,7 +52,7 @@ private def run (input : Json) : Except String Json := do
     (profile := .openWorldReferences)
   match Machine.runProgram (NodeGlobals.extend world) [] 400 decoded.program with
   | .ok _ state =>
-    unless state.world.state.1.pending.isEmpty do throw "unfinished bound function request"
+    unless state.world.state.base.1.pending.isEmpty do throw "unfinished bound function request"
     return Json.mkObj [("out", toJson state.out)]
   | .unknown reason _ => return Json.mkObj [("unknown", toJson reason.message)]
   | .throw _ _ => throw "unexpected throw in bound function fixture"

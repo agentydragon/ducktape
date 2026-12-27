@@ -47,7 +47,7 @@ private def errorWorld (snapshot : Option ErrorRealmSnapshot) (error domExceptio
 private def realm : World := errorWorld (.some .chromium) (.identity (.intrinsic .«%Error%»)) (.identity (.embedder "DOMException"))
 
 private abbrev errorInstanceWorld : World :=
-  HostPremises.ecmascript.specialize (ECMAScriptStartup.world {errorRealm := some .chromium})
+  HostPremises.ecmascript.startupWorld (ECMAScriptStartup.world {errorRealm := some .chromium})
 
 private def binding (name : String) : Expr := .prim (.globalRef name) []
 
@@ -154,7 +154,7 @@ private def checkBoundaries : IO Unit := do
   | _ => throw (IO.userError "an unobserved Error binding became an intrinsic")
 
 private def checkECMAScriptPrototype : IO Unit := do
-  let world := HostPremises.ecmascript.specialize World.probe
+  let world := HostPremises.ecmascript.startupWorld World.probe
   let error := binding "Error"
   let proto := Expr.get error (.str "prototype")
   let create := Expr.get (binding "Object") (.str "create")

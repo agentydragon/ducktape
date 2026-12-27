@@ -109,24 +109,32 @@ def withToStringCall (base : World) : World :=
 
 /-- Even after resolving ambient promises, any new answer has exactly
 the measured receiver, key and method and preserves the host state. -/
-theorem withToStringCall_changed {base : World} {facts : HostPremises} {ref : HostRef} {s : base.σ}
-    (changed : (facts.specialize (withToStringCall base)).hostRef ref s ≠
-      (facts.specialize base).hostRef ref s) :
+theorem withToStringCall_changed {base : World} {facts : HostPremises} {ref : HostRef} {s : HostPremises.Realm base.σ}
+    (changed : (facts.startupWorld (withToStringCall base)).hostRef ref s ≠
+      (facts.startupWorld base).hostRef ref s) :
     ref = .property Object.prototypeToStringHandle "call" ∧
-      (facts.specialize (withToStringCall base)).hostRef ref s =
+      (facts.startupWorld (withToStringCall base)).hostRef ref s =
         some (.identity IntrinsicName.functionCall, s) := by
-  cases found : facts.refs.lookup ref with
-  | some value =>
+  by_cases hit : ref = HostPremises.objectToStringCall.1
+  · subst ref
+    cases written : s.writes.lookup (HostPremises.location base HostPremises.objectToStringCall.1) with
+    | some v => exact False.elim (changed (by
+        simp [HostPremises.startupWorld, withToStringCall, HostPremises.location, HostPremises.canonical] at written ⊢
+        simp [written]))
+    | none =>
+      cases found : facts.refs.lookup HostPremises.objectToStringCall.1 with
+      | some value => exact False.elim (changed (by
+          simp [HostPremises.startupWorld, found, withToStringCall, HostPremises.location, HostPremises.canonical]))
+      | none =>
+        refine ⟨rfl, ?_⟩
+        have same : HostPremises.location (withToStringCall base) = HostPremises.location base := rfl
+        simp only [HostPremises.startupWorld, same, written, found]
+        rfl
+  · have same : HostPremises.location (withToStringCall base) = HostPremises.location base := rfl
     apply False.elim
     apply changed
-    simp only [HostPremises.specialize, found]
-    rfl
-  | none =>
-    by_cases hit : ref = HostPremises.objectToStringCall.1
-    · subst ref
-      simp only [HostPremises.specialize, found, withToStringCall, ↓reduceIte]
-      exact ⟨rfl, rfl⟩
-    · exact False.elim (changed (by simp [HostPremises.specialize, found, withToStringCall, hit]))
+    simp only [HostPremises.startupWorld, same]
+    simp [withToStringCall, hit]
 
 theorem recognizes_iff (observed : Receiver) (msg : Told) :
     recognizes observed msg = true ↔ msg = .host IntrinsicName.functionPrototypeToString
@@ -172,23 +180,23 @@ theorem classify_iff (observed : List Receiver) (msg : Told) (r : Receiver) :
 /-- A change to a host reply after specializing the ambient read promises
 requires a measured receiver, the original method and an ordinary call
 with zero arguments. No program handle or reentrant reply is intercepted. -/
-theorem dispatch {observed : List Receiver} {base : World} {facts : HostPremises} {msg : Told} {s : base.σ}
-    (changed : (facts.specialize (world base observed)).talk msg s ≠ (facts.specialize base).talk msg s) :
+theorem dispatch {observed : List Receiver} {base : World} {facts : HostPremises} {msg : Told} {s : HostPremises.Realm base.σ}
+    (changed : (facts.startupWorld (world base observed)).talk msg s ≠ (facts.startupWorld base).talk msg s) :
     ∃ r ∈ observed, msg = .host IntrinsicName.functionPrototypeToString (.host r.identity) [] false := by
   cases hit : classify observed msg with
   | some r => exact ⟨r, (classify_iff observed msg r).mp hit⟩
-  | none => exact False.elim (changed (by simp [HostPremises.specialize, world, hit]))
+  | none => exact False.elim (changed (by simp [HostPremises.startupWorld, world, hit]))
 
 /-- On the observed call the evaluator receives the exact primitive string.
 The entire state including handed handles and any caller's pending frames
 is unchanged, even when the caller installed other ambient observations. -/
 theorem talk_frame {observed : List Receiver} {r : Receiver} {base : World} {facts : HostPremises}
-    (measured : r ∈ observed) (s : State (facts.specialize (world base observed))) :
+    (measured : r ∈ observed) (s : State (facts.startupWorld (world base observed))) :
     talk (.host IntrinsicName.functionPrototypeToString (.host r.identity) [] false) s =
       .ok (.done (.prim (.str r.source))) s := by
   have hit := (classify_iff observed _ r).mpr ⟨measured, rfl⟩
   rw [talk_apply]
-  simp only [HostPremises.specialize, world, hit]
+  simp only [HostPremises.startupWorld, world, hit]
   rfl
 
 end CoreJS.NativeSource

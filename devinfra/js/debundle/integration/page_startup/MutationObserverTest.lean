@@ -52,8 +52,8 @@ def main : IO Unit := do
   | .ok values state =>
     unless values == [.host (.embedder "dom.mutationObserver.0"), .host (.embedder "dom.mutationObserver.1"), .host (.embedder "dom.element.0"),
         .host (.embedder "dom.textNode.0"), .undef] &&
-        state.world.state.mutationObservers.callbacks.size == 2 &&
-        state.world.state.mutationObservers.observations ==
+        state.world.state.base.base.mutationObservers.callbacks.size == 2 &&
+        state.world.state.base.base.mutationObservers.observations ==
           [("dom.mutationObserver.1", "dom.textNode.0"), ("dom.mutationObserver.1", "dom.element.0"),
             ("dom.mutationObserver.0", "document")] do
       throw (IO.userError "MutationObserver setup lost an identity, callback or registration")
@@ -61,13 +61,13 @@ def main : IO Unit := do
   | _ => throw (IO.userError "MutationObserver setup did not return normally")
   match newObserver (.num 1) initial with
   | .throw _ state =>
-    unless state.world.state.mutationObservers.callbacks.isEmpty do
+    unless state.world.state.base.base.mutationObservers.callbacks.isEmpty do
       throw (IO.userError "invalid MutationObserver callback allocated an observer")
   | _ => throw (IO.userError "MutationObserver accepted a non-callable callback")
   match throwsThenRegisters initial with
   | .ok .undef state =>
-    unless state.world.state.pending.isEmpty &&
-        state.world.state.mutationObservers.observations == [("dom.mutationObserver.0", "root")] do
+    unless state.world.state.base.base.pending.isEmpty &&
+        state.world.state.base.base.mutationObservers.observations == [("dom.mutationObserver.0", "root")] do
       throw (IO.userError "throwing options getter left a registration or pending request")
   | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "MutationObserver did not recover from a throwing options getter")
@@ -76,7 +76,7 @@ def main : IO Unit := do
     observe observer (.host (.embedder "document")) (.obj [.init (.str "childList") (.bool true)])
   match unsupported initial with
   | .unknown _ state =>
-    unless state.world.state.pending.isEmpty && state.world.state.mutationObservers.observations.isEmpty do
+    unless state.world.state.base.base.pending.isEmpty && state.world.state.base.base.mutationObservers.observations.isEmpty do
       throw (IO.userError "unsupported options left a registration or pending request")
   | _ => throw (IO.userError "MutationObserver registered unsupported options")
   let unallocated := do
@@ -84,7 +84,7 @@ def main : IO Unit := do
     observe observer (.host (.embedder "dom.textNode.0")) characterData
   match unallocated initial with
   | .unknown _ state =>
-    unless state.world.state.mutationObservers.observations.isEmpty do
+    unless state.world.state.base.base.mutationObservers.observations.isEmpty do
       throw (IO.userError "an unallocated text node left a registration")
   | _ => throw (IO.userError "MutationObserver accepted an unallocated text node")
 

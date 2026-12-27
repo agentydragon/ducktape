@@ -91,7 +91,7 @@ def main : IO Unit := do
   let state := initialState world 1 []
   match scenario state with
   | .ok _ final =>
-    unless final.world.state.pending.isEmpty do
+    unless final.world.state.base.base.pending.isEmpty do
       throw (IO.userError "unfinished Promise requests")
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "synchronous Promise scenario failed")

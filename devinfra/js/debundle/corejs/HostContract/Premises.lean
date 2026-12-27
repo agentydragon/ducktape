@@ -1,6 +1,7 @@
 module
 
 public import CoreJS.State.World
+public import CoreJS.Runtime.ECMAScript.SpecRealm.Table
 
 @[expose] public section
 
@@ -73,25 +74,102 @@ def Satisfied (p : HostPremises) (w : World) : Prop :=
     (∀ id t, p.typeofIdentities.lookup id = some t → w.hostTypeof id = some t.text) ∧
     ∀ name, p.absent name = true → w.hostRef (.binding name) w.init = none
 
-def specialize (p : HostPremises) (w : World) : World :=
+
+/-- State of the owned data properties in one reference run. The base world
+retains its private state. Writes here are independent of the representation
+of that state and survive re-entry and abrupt completion. -/
+structure Realm (σ : Type) where
+  base : σ
+  writes : List (HostRef × HostWrite) := []
+
+def Realm.store (r : Realm σ) (ref : HostRef) (v : HostWrite) : Realm σ :=
+  { r with writes := (ref, v) :: r.writes.filter (·.1 != ref) }
+
+/-- A pair of global-object and identifier observations in the same realm
+names a single storage location. Never resolve an arbitrary embedder name
+as an intrinsic from its spelling. -/
+def canonical (w : World) (owner : HostIdentity) : HostIdentity :=
+  ((w.hostObject owner).map (·.identity)).getD owner
+
+def location (w : World) : HostRef → HostRef
+  | .property owner key =>
+    match canonical w owner with
+    | .embedder "globalThis" | .embedder "window" => .binding key
+    | id => .property id key
+  | ref => ref
+
+def writableData (key : String) (properties : List SpecRealm.Property) : Bool :=
+  properties.any fun
+    | .data (.str k) _ true _ _ => k == key
+    | _ => false
+
+def writable : HostRef → Bool
+  | .binding key => writableData key SpecRealm.globalProperties
+  | .property (.intrinsic (.row i)) key =>
+    SpecRealm.objects[i]?.any (fun obj => writableData key obj.properties)
+  | _ => false
+
+def Realm.advance (r : Realm σ) (reply : α × σ) : α × Realm σ :=
+  (reply.1, { r with base := reply.2 })
+
+def direct : HostWrite → Option HostValue
+  | .prim .undef => some .undef
+  | .prim (.num n) => some (.number n.toBits)
+  | _ => none
+
+def tag : HostWrite → String
+  | .prim .undef => "undefined"
+  | .prim .null => "object"
+  | .prim (.num _) => "number"
+  | .prim (.bigint _) => "bigint"
+  | .prim (.bool _) => "boolean"
+  | .prim (.str _) => "string"
+  | .handle _ callable => if callable then "function" else "object"
+
+/-- Reference worlds own the data slots that they initialize. Only the
+evaluator hands them objects; delegated calls return through the same store.
+An unmodeled descriptor is never treated as an ordinary writable slot. -/
+def startupWorld (p : HostPremises) (w : World) : World :=
   { w with
+    σ := Realm w.σ
+    init := { base := w.init }
+    step := fun fn this args s => s.advance (w.step fn this args s.base)
+    talk := fun msg s => s.advance (w.talk msg s.base)
+    integerElement := fun view i s => w.integerElement view i s.base
+    hostIn := fun owner key s => (w.hostIn owner key s.base).map s.advance
     globalTypeof := fun name s =>
-      match p.typeofBindings.lookup name with
-      | some value => some (.ret (.str value.text), s)
-      | none => w.globalTypeof name s
+      match s.writes.lookup (.binding name) with
+      | some value => some (.ret (.str (tag value)), s)
+      | none =>
+        match p.typeofBindings.lookup name with
+        | some value => some (.ret (.str value.text), s)
+        | none => (w.globalTypeof name s.base).map s.advance
     hostRef := fun ref s =>
-      match p.refs.lookup ref with
-      | some value => some (value, s)
-      | none => if p.absentRef ref then none else w.hostRef ref s
+      match s.writes.lookup (location w ref) with
+      | some v => (direct v).map (·, s)
+      | none =>
+        match p.refs.lookup ref with
+        | some value => some (value, s)
+        | none => if p.absentRef ref then none else (w.hostRef ref s.base).map s.advance
+
+    hostSet := fun owner key v s =>
+      let ref := location w (.property owner key)
+      if (p.refs.lookup ref).isSome || (p.refs.lookup (.property owner key)).isSome then
+        if writable ref then some (.ret .undef, s.store ref v) else none
+      else (w.hostSet owner key v s.base).map s.advance
+    hostGetValue := fun owner key s =>
+      match s.writes.lookup (location w (.property owner key)) with
+      | some v => some (v.value, s)
+      | none => (w.hostGetValue owner key s.base).map s.advance
     hostTypeof := fun id => ((p.typeofIdentities.lookup id).map TypeofTag.text).orElse fun _ => w.hostTypeof id }
 
-theorem satisfied_specialize (p : HostPremises) (w : World) : p.Satisfied (p.specialize w) := by
-  exact ⟨fun _ _ h => by simp [specialize, h], fun _ _ h => by simp [World.InitialRead, specialize, h],
-    fun _ _ h => by simp [specialize, h],
+theorem satisfied_startupWorld (p : HostPremises) (w : World) : p.Satisfied (p.startupWorld w) := by
+  exact ⟨fun _ _ h => by simp [startupWorld, h], fun _ _ h => by simp [World.InitialRead, startupWorld, h],
+    fun _ _ h => by simp [startupWorld, h],
     fun _ h => by
       have unread := h
       simp only [absent, Bool.and_eq_true, Option.isNone_iff_eq_none] at unread
-      simp [specialize, unread.2, absentRef, h]⟩
+      simp [startupWorld, unread.2, absentRef, h]⟩
 
 private theorem lookup_subset [BEq α] [LawfulBEq α] [BEq β] [LawfulBEq β]
     {a b : List (α × β)} (rows : a.all (fun (k,v) => b.lookup k == some v) = true)

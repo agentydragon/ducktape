@@ -511,10 +511,10 @@ def runLine (fuel : Nat) (line : String) (decode : Json → Scripts → Except S
     | some W =>
       if calls.isEmpty && scripts.isEmpty && refs.isEmpty && hostScripts.isEmpty &&
           hostTypes.isEmpty && hostInObjects.isEmpty && hostIn.isEmpty then
-        runAndReport fuel program (HostPremises.ecmascript.specialize W) (fun _ => { left := [] })
+        runAndReport fuel program (HostPremises.ecmascript.startupWorld W) (fun _ => { left := [] })
       else malformed "a standalone runtime cannot use a recording"
     | none =>
       let recorded := NodeGlobals.extend (replay calls scripts refs hostScripts hostTypes hostInObjects hostIn)
-      runAndReport fuel program recorded fun (state : Replay × NodeGlobals.Talks) => state.1
+      runAndReport fuel program recorded fun (state : HostPremises.Realm (Replay × NodeGlobals.Talks)) => state.base.1
 
 end CoreJS

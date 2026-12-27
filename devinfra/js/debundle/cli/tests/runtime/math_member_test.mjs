@@ -73,6 +73,28 @@ test("a shadowed Math binding cannot use evidence about the global Math", () => 
   assert.equal(existsSync(out), false);
 });
 
+test("startup preserves a saved Math.min across an alias write", () => {
+  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-min-write-"));
+  const source = path.join(dir, "entry.mjs");
+  writeFileSync(
+    source,
+    `
+    const saved = Math.min;
+    const alias = Math;
+    const replacement = () => 7;
+    alias.min = replacement;
+    const fresh = Math.min;
+    export const result = [saved(3, 5), fresh(), alias.min === replacement];
+    if (result[0] !== 3 || result[1] !== 7 || !result[2]) throw 1;
+    `
+  );
+  const { verdict, out } = runSelectors(["saved"], "saved", 0, source, { host: { builtins: ["ecmascript"] } });
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const before = observeModule(source);
+  assert.deepEqual(before.exports, { result: [3, 7, true] });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
+});
+
 test("ecmascript refuses to hoist a Math.min read across a write through an alias", () => {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "math-alias-write-"));
   const source = path.join(dir, "entry.mjs");

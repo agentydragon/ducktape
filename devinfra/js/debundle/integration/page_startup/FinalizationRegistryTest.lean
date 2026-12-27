@@ -35,13 +35,13 @@ def main : IO Unit := do
   match startup initial with
   | .ok values state =>
     unless values == [.str "object", .bool true, .bool true, .undef] &&
-        state.world.state.finalizationRegistries.callbacks.size == 2 do
+        state.world.state.base.base.finalizationRegistries.callbacks.size == 2 do
       throw (IO.userError "FinalizationRegistry did not retain distinct registries and their callbacks")
   | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "FinalizationRegistry did not return normally")
   match newRegistry (.num 1) initial with
   | .throw _ state =>
-    unless state.world.state.finalizationRegistries.callbacks.isEmpty do
+    unless state.world.state.base.base.finalizationRegistries.callbacks.isEmpty do
       throw (IO.userError "invalid cleanup callback allocated a registry")
   | _ => throw (IO.userError "FinalizationRegistry accepted a non-callable callback")
   let registration := do

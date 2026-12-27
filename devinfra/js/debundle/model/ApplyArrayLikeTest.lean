@@ -55,7 +55,7 @@ private def run (input : Json) : Except String Json := do
     (profile := .openWorldReferences)
   match Machine.runProgram (NodeGlobals.extend world) [] 400 decoded.program with
   | .ok _ state =>
-    unless state.world.state.1.isEmpty do throw "unfinished apply request"
+    unless state.world.state.base.1.isEmpty do throw "unfinished apply request"
     return Json.mkObj [("out", toJson state.out)]
   | .unknown reason state => return Json.mkObj [("out", toJson state.out), ("unknown", toJson reason.message)]
   | .throw _ _ => throw "unexpected throw in apply fixture"

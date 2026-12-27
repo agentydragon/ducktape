@@ -33,10 +33,10 @@ private def run (input : Json) : Except String Json := do
     (profile := .openWorldReferences)
   match Machine.runProgram (NodeGlobals.extend world) [] 400 decoded.program with
   | .ok _ state =>
-    unless state.world.state.1.isEmpty do throw "unfinished Object.assign request"
+    unless state.world.state.base.1.isEmpty do throw "unfinished Object.assign request"
     return Json.mkObj [("out", toJson state.out)]
   | .throw (.error .type _) state =>
-    unless state.world.state.1.isEmpty do throw "unfinished Object.assign request after throw"
+    unless state.world.state.base.1.isEmpty do throw "unfinished Object.assign request after throw"
     return Json.mkObj [("out", toJson state.out), ("threw", toJson "TypeError")]
   | .unknown reason _ => return Json.mkObj [("unknown", toJson reason.message)]
   | .throw _ _ => throw "unexpected uncaught throw in Object.assign fixture"

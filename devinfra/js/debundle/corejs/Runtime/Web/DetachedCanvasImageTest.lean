@@ -28,7 +28,7 @@ private def canvasWorld : World where
     (DetachedCanvasImage.talk message state).getD
       (.unknown "unmodeled page operation", state)
 
-private def startupWorld := (HostPromise.premisesFor [HostPromise.windowStartup]).specialize canvasWorld
+private def startupWorld := (HostPromise.premisesFor [HostPromise.windowStartup]).startupWorld canvasWorld
 
 private def call : Call startupWorld := Machine.call 100
 
@@ -88,9 +88,9 @@ private def expectUnknownWithState (label : String) (operation : M startupWorld 
   let initial : State startupWorld := initialState startupWorld 1 []
   match operation initial with
   | .unknown _ final =>
-    unless final.world.state.canvases == expected.canvases &&
-        final.world.state.contexts == expected.contexts &&
-        final.world.state.images == expected.images do
+    unless final.world.state.base.canvases == expected.canvases &&
+        final.world.state.base.contexts == expected.contexts &&
+        final.world.state.base.images == expected.images do
       throw (IO.userError s!"{label} produced the wrong canvas/image state before stopping")
   | _ => throw (IO.userError s!"{label} was unexpectedly modeled")
 
@@ -104,10 +104,10 @@ private def checkStartup : IO Unit := do
     unless values == expectedIdentities do
       throw (IO.userError "CoreJS did not preserve canvas, context, and distinct image receivers")
     let expected := [some firstSource, some secondSource]
-    unless final.world.state.canvases == 1 && final.world.state.contexts == #[0] &&
-        final.world.state.images.toList == expected do
+    unless final.world.state.base.canvases == 1 && final.world.state.base.contexts == #[0] &&
+        final.world.state.base.images.toList == expected do
       throw (IO.userError "shared canvas/image transitions produced the wrong final state")
-    unless final.world.state.images.size == 2 && final.world.state.images[0]? != final.world.state.images[1]? do
+    unless final.world.state.base.images.size == 2 && final.world.state.base.images[0]? != final.world.state.base.images[1]? do
       throw (IO.userError "two image elements did not retain separate src values")
   | .throw _ _ => throw (IO.userError "detached canvas/image startup unexpectedly threw")
   | .unknown reason _ => throw (IO.userError reason.message)

@@ -37,7 +37,7 @@ private def traceGraph (state : LinkedGraph) (origin : String) (replay : Startup
         failed.templatePart.toList.map (fun n => ("templatePart", Lean.toJson n)))
   let (s, ending) := match traced.finish referenceFuel with
     | .ok () s =>
-      let fields := match replay.checkConsumed s.world.state.input with
+      let fields := match replay.checkConsumed s.world.state.base.base.input with
         | .ok () => [("end", Json.str "normal")]
         | .error why => incomplete why
       (s, fields)
@@ -55,9 +55,9 @@ private def traceGraph (state : LinkedGraph) (origin : String) (replay : Startup
     let ordinal := unit.ordinal.toNat
     evaluated := evaluated.insert unit.module ((evaluated.getD unit.module #[]).push ordinal)
   return Json.mkObj (ending ++ [
-    ("calls", Lean.toJson s.world.state.calls),
-    ("nowConsumed", Lean.toJson s.world.state.input.nowConsumed),
-    ("randomConsumed", Lean.toJson s.world.state.input.randomConsumed),
+    ("calls", Lean.toJson s.world.state.base.base.calls),
+    ("nowConsumed", Lean.toJson s.world.state.base.base.input.nowConsumed),
+    ("randomConsumed", Lean.toJson s.world.state.base.base.input.randomConsumed),
     ("units", Lean.toJson report.count),
     ("evaluated", Json.mkObj (evaluated.toList.map fun (m, ords) => (m, Lean.toJson ords)))])
 

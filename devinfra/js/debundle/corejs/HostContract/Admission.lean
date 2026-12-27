@@ -52,42 +52,18 @@ theorem HostPromise.admits_global_replacement (bits : UInt64) :
 
 namespace HostPremises
 
-/-- Distinct handles can denote the same object. Two missing
-classifications supply no identity evidence. -/
-def sameOwner (w : World) (a b : HostIdentity) : Bool :=
-  a == b || match w.hostObject a, w.hostObject b with
-    | some x, some y => x.identity == y.identity
-    | _, _ => false
-
-def guardsProperty (facts : HostPremises) (w : World) (owner : HostIdentity) (key : String) : Bool :=
-  facts.refs.any fun
-    | (.property target k, _) => k == key && sameOwner w owner target
-    | _ => false
-
-/-- Specializing a read would hide a replacement in the underlying world.
-Decline writes to that slot, including handed values, before committing
-any effects. Binding and type observations imply no property restriction. -/
-def startupWorld (facts : HostPremises) (base : World) : World :=
-  facts.specialize { base with
-    hostSet := fun owner key v s =>
-      if facts.guardsProperty base owner key then none else base.hostSet owner key v s }
-
-theorem satisfied_startupWorld (facts : HostPremises) (base : World) :
-    facts.Satisfied (facts.startupWorld base) :=
-  facts.satisfied_specialize _
-
-theorem reject_alias_write {facts : HostPremises} {w : World} {owner target : HostIdentity} {key : String}
-    {value : HostValue} (row : (.property target key, value) ∈ facts.refs)
-    (alias : sameOwner w owner target = true) (v : HostWrite) (s : w.σ) :
-    ∃ why, (facts.startupWorld w).respond (.write owner key v) s = .error (.model why) := by
-  have protectedSlot : facts.guardsProperty w owner key = true :=
-    List.any_eq_true.mpr ⟨_, row, by simp [alias]⟩
-  simp [startupWorld, specialize, World.respond, protectedSlot]
-
-theorem unguarded_write {facts : HostPremises} {w : World} {owner : HostIdentity} {key : String}
-    (free : facts.guardsProperty w owner key = false) (v : HostWrite) (s : w.σ) :
-    (facts.startupWorld w).respond (.write owner key v) s = w.respond (.write owner key v) s := by
-  simp [startupWorld, specialize, World.respond, free]
+/-- Every admitted write changes the observed property, including through
+a second handle for the same receiver. The base state need not be comparable. -/
+theorem observe_alias_write {p : HostPremises} {w : World} {owner target : HostIdentity} {key : String}
+    (owned : (p.refs.lookup (location w (.property owner key))).isSome = true)
+    (allowed : writable (location w (.property owner key)) = true)
+    (alias : location w (.property target key) = location w (.property owner key))
+    (v : HostWrite) (s : Realm w.σ) :
+    ∃ next, (p.startupWorld w).hostSet owner key v s = some (.ret .undef, next) ∧
+      (p.startupWorld w).observeRef (.property target key) next =
+        some (match direct v with | some x => .inl x | none => .inr v.value, next) := by
+  cases stored : direct v <;>
+    simp [startupWorld, owned, allowed, World.observeRef, Realm.store, alias, stored]
 
 end HostPremises
 

@@ -179,7 +179,7 @@ private def checkDescriptorComparisons : IO Unit := do
   | _ => throw (IO.userError "a forbidden writable attribute inspected the old value")
 
 private def checkFunctionMetadata : IO Unit := do
-  let realm := (HostPromise.premisesFor [.ecmascript]).specialize World.probe
+  let realm := (HostPromise.premisesFor [.ecmascript]).startupWorld World.probe
   let objectMethod := Expr.get (.prim (.globalRef "Object") []) (.str "toString")
   let functionPrototype := Expr.get (.prim (.globalRef "Function") []) (.str "prototype")
   let compare : M realm Bool := do
@@ -211,7 +211,7 @@ private def checkAmbientUndefinedType : IO Unit := do
     let loader ← IO.ofExcept (({} : HostPromises).add supplied)
     refuses (loader.add promise) "same typeof observation" s!"a loader exposes callable {binding}"
     for (premise, expected) in [(promise, "undefined"), (supplied, "function")] do
-      let world := (HostPromise.premisesFor [premise]).specialize World.probe
+      let world := (HostPromise.premisesFor [premise]).startupWorld World.probe
       let state := initialState world 0 []
       match runExpr world 100 (.prim (.globalTypeof binding) []) state with
       | .ok (.str value) _ => require (value == (expected : JSString)) "the host typeof result changed"
@@ -250,7 +250,7 @@ def main : IO Unit := do
       (intrinsicType? (HostIdentity.intrinsic .«%Math.abs%»)).map TypeofTag.text == some "function")
     "registered native identities supply their ECMAScript typeof"
   let symbol := HostRef.property (.intrinsic .«%Symbol%») "for"
-  let realm := language.specialize World.probe
+  let realm := language.startupWorld World.probe
   let state := initialState realm 0 []
   let guardExpr := Expr.logical .and
     (.binary .strictEq (.prim (.globalTypeof "Symbol") []) (.str "function"))
@@ -260,7 +260,7 @@ def main : IO Unit := do
   | _ => throw (IO.userError "unreplaced Symbol did not settle its typeof guard")
   for constructor in [CoreJS.Promise.identity, CoreJS.Error.identity] do
     let reads : HostPremises := { refs := [(.binding "saved", .identity constructor)] }
-    let savedWorld := reads.specialize World.probe
+    let savedWorld := reads.startupWorld World.probe
     match runExpr savedWorld 100 (.prim (.globalTypeof "saved") [])
         (initialState savedWorld 0 []) with
     | .ok (.str t) _ => require (t == "function") s!"wrong typeof for {constructor}"
@@ -271,14 +271,14 @@ def main : IO Unit := do
   | .ok true, .ok false => pure ()
   | _, _ => throw (IO.userError "native Promise and Error identities were not comparable")
   let replaced : HostPremises := { refs := [(.binding "Symbol", .identity (.intrinsic .«%Symbol%»)), (symbol, .number 0)] }
-  let replacedWorld := replaced.specialize World.probe
+  let replacedWorld := replaced.startupWorld World.probe
   match runExpr replacedWorld 100 (.unary .typeof StableIntrinsic.unreplacedSymbol.readExpr)
       (initialState replacedWorld 0 []) with
   | .ok (.str t) _ => require (t == "number") "typeof ignored the replacement value"
   | _ => throw (IO.userError "typeof did not inspect the actual property value")
   -- Override the ambient binding while retaining the standard receiver's property reads.
   let bindings : HostPremises := { refs := [(.binding "saved", .identity (.intrinsic .«%Math%»)), (.binding "Math", .identity (.embedder "other"))] }
-  let aliasWorld := bindings.specialize realm
+  let aliasWorld := bindings.startupWorld realm
   let member := fun name => Expr.get (.prim (.globalRef name) []) (.str "min")
   let read := fun name fuel => runExpr aliasWorld fuel (member name) (initialState aliasWorld 0 [])
   -- The property lookup can stop at tick seven. A successful read

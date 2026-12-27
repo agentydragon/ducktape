@@ -19,7 +19,7 @@ def domFeatures : DOM.Features := {
   inlineStyle := [("animation", true), ("WebkitAnimation", true), ("transition", true),
     ("WebkitTransition", true), ("MozAnimation", false), ("MozTransition", false)]
   nativeReplaceChildren := true }
-abbrev PageState := ReplayWindowState
+abbrev PageState := HostPremises.Realm (HostPremises.Realm ReplayWindowState)
 
 /-- The pinned HTML's declarative additions to the standard startup realm. -/
 def pageConfig (replay : StartupReplay) : Startup.Config := {
