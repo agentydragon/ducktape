@@ -268,8 +268,10 @@ statement gap consumes zero or several source statements. -/
 structure WindowMismatch where
   start : Nat
   templateIndex : Nat
+  itemIndex : Nat
   bodyIndex : Nat
   gapWidth : Nat
+  state : Selector.Alpha.State
   deriving Inhabited
 
 private def UnmatchedWindow.shift (window : UnmatchedWindow) (offset width : Nat) : Nat :=
@@ -316,7 +318,10 @@ def UnmatchedWindow.locate (window : UnmatchedWindow) (context : SourceContext) 
           | continue
       let templateIndex := window.shift offset 1
       if best.all (·.templateIndex < templateIndex) then
-        best := some ⟨start, templateIndex, start + window.shift offset width, width⟩
+        best := some {
+          start, templateIndex, itemIndex := offset, bodyIndex := start + window.shift offset width,
+          gapWidth := width, state
+        }
       -- No gap width changes a mismatch strictly before the gap.
       if window.gap.any (offset < ·) then break
   return best
@@ -916,6 +921,13 @@ def assertIndexEquivalent (inputs : Array ChunkProgram) (budget := Selector.Matc
     if indexedSettled.size != exhaustiveSettled.size ||
         !(indexedSettled.zip exhaustiveSettled).all (fun (a, b) => sameResult a b) then
       throw s!"indexed settled candidates differ from exhaustive matching in chunk {indexedChunk.chunk}"
+    let entities := indexedChunk.entities.map (·.entity)
+    let exhaustiveEntities := exhaustiveChunk.entities.map (·.entity)
+    for index in [:entities.size] do
+      let indexedChain := Selector.Resolution.propagationExplanation entities indexedSettled index
+      let exhaustiveChain := Selector.Resolution.propagationExplanation exhaustiveEntities exhaustiveSettled index
+      if indexedChain != exhaustiveChain then
+        throw s!"indexed propagation explanations differ from exhaustive matching in chunk {indexedChunk.chunk}"
 
 end Debundle.Checker.SelectorCandidates
 

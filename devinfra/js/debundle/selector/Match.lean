@@ -69,6 +69,11 @@ structure ResolvedAnchor where
   binding : String
   deriving Inhabited
 
+structure BindingMismatch where
+  template : String
+  source : String
+  deriving Repr, BEq
+
 abbrev PendingPattern := Pattern String
 abbrev ResolvedPattern := Pattern ResolvedAnchor
 
@@ -185,6 +190,79 @@ def defaultBudget := 100000
 def matchTree (pattern : ResolvedPattern) (subject : Subject)
     (mode : Alpha.Mode) (state : Alpha.State) : Except String (Option Alpha.State) := do
   (matchTreeM pattern subject mode state).run' defaultBudget
+
+structure BindingScan where
+  state : Alpha.State
+  mismatch : Option BindingMismatch := none
+  remaining : Nat
+
+mutual
+partial def firstBindingMismatchM (pattern : ResolvedPattern) (subject : Subject)
+    (state : Alpha.State) (fuel : Nat) : Option BindingScan := Id.run do
+  if fuel == 0 then return none
+  let fuel := fuel - 1
+  match pattern, subject with
+  | .identifier .reference name, .identifier .reference value _ =>
+    match Alpha.reference state name value .alpha with
+    | some next => return some ⟨next, none, fuel⟩
+    | none => return some ⟨state, some ⟨name, value⟩, fuel⟩
+  | .identifier .binding name, .identifier .binding value _ =>
+    match Alpha.binding state name value .alpha with
+    | some next => return some ⟨next, none, fuel⟩
+    | none => return some ⟨state, some ⟨name, value⟩, fuel⟩
+  | .containsBinding category ⟨anchor, binding⟩, _ =>
+    if subject.category != category || !containsReference subject binding then return none
+    match Alpha.reference state anchor binding .alpha with
+    | some next => return some ⟨next, none, fuel⟩
+    | none => return some ⟨state, some ⟨anchor, binding⟩, fuel⟩
+  | .listContainsBinding ⟨anchor, binding⟩ inner, .node (.list _) subjects =>
+    if !subjects.any (containsReference · binding) then return none
+    let some next := Alpha.reference state anchor binding .alpha |
+      return some ⟨state, some ⟨anchor, binding⟩, fuel⟩
+    firstBindingMismatchM inner subject next fuel
+  | .identifier role _, .identifier actual _ _ =>
+    return if role == actual then some ⟨state, none, fuel⟩ else none
+  | .node shape children, .node actual subjects =>
+    if shape != actual then return none
+    let oldVar := state.inVar
+    let state := { state with inVar := shape.inVar oldVar }
+    let state := (shape.frame.map (Alpha.push state)).getD state
+    let some scanned := firstBindingMismatchPartsM state children subjects fuel | return none
+    if scanned.mismatch.isSome then return some scanned
+    let state := if shape.frame.isSome then Alpha.pop scanned.state else scanned.state
+    return some { scanned with state := { state with inVar := oldVar } }
+  | .any _, _ | .literal _, .literal _ | .containsString _, _ | .stringRegex _, .literal _ =>
+    return some ⟨state, none, fuel⟩
+  | _, _ => return none
+
+partial def firstBindingMismatchPartsM (state : Alpha.State)
+    (patterns : Array (Align.Part ResolvedPattern)) (subjects : Array Subject)
+    (fuel : Nat) : Option BindingScan := Id.run do
+  if patterns.size != subjects.size then return none
+  let mut state := state
+  let mut fuel := fuel
+  for (part, subject) in patterns.zip subjects do
+    if fuel == 0 then return none
+    fuel := fuel - 1
+    let .item pattern := part | return none
+    let some scanned := firstBindingMismatchM pattern subject state fuel | return none
+    if scanned.mismatch.isSome then return some scanned
+    state := scanned.state
+    fuel := scanned.remaining
+  return some ⟨state, none, fuel⟩
+end
+
+/-- As `firstBindingMismatch`, with a separate fuel bound for its diagnostic
+walk. Budget exhaustion suppresses the hint without changing selector matching. -/
+def firstBindingMismatchWithBudget (pattern : ResolvedPattern) (subject : Subject)
+    (state : Alpha.State) (budget : Nat) : Except String (Option BindingMismatch) := do
+  let some _ ← matchTree pattern subject .alpha { free := state.free } | return none
+  return (firstBindingMismatchM pattern subject state budget).bind (·.mismatch)
+
+/-- Explain an alpha-only failure in a statement, retaining the first
+incompatible identifier pair. Structural and literal mismatches have no hint. -/
+def firstBindingMismatch (pattern : ResolvedPattern) (subject : Subject) (state : Alpha.State) :
+    Except String (Option BindingMismatch) := firstBindingMismatchWithBudget pattern subject state 4096
 
 /-- Match a fixed contiguous top-level window, keeping free-name and lexical
 correspondence across all statements in the window. -/

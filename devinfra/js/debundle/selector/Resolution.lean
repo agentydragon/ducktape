@@ -220,6 +220,54 @@ def settle (entities : Array Entity) : Array Result := Id.run do
     results := next
   return results
 
+structure PropagationStep where
+  entity : Nat
+  reference : String
+  targetEntity : Nat
+  binding : String
+  eliminatedRows : Nat
+  deriving Repr, BEq, Inhabited
+
+/-- Return a bounded explanation from a rejected entity through the settled
+projected references that selected its targets. Each step records the binding
+that removed rows from that entity. The visited set prevents cycles. -/
+def propagationExplanation (entities : Array Entity) (results : Array Result)
+    (root : Nat) (limit := 8) : Array PropagationStep := Id.run do
+  let stable := entities.mapIdx fun index entity =>
+    entity.columns.mapIdx fun position _ => settled results index position
+  let rec walk (index fuel : Nat) (visited : List Nat) : Array PropagationStep := Id.run do
+    if fuel == 0 || visited.contains index then return #[]
+    let some entity := entities[index]? | return #[]
+    let some result := results[index]? | return #[]
+    let candidates := entity.rows.filter fun row =>
+      entity.globals.all (fun name => freeBinding row name == some name) &&
+      entity.references.all (initialAgrees row)
+    let names : Array String := match result with
+      | .error (.conflict names) => names
+      | .ok narrowed =>
+        if narrowed.rows.size < entity.rows.size then
+          entity.references.map (·.name)
+        else #[]
+      | .error _ => #[]
+    let mut steps := #[]
+    for reference in entity.references do
+      unless names.contains reference.name do continue
+      let .projected target position := reference.referent | continue
+      let some binding := (stable[target]?.bind (·[position]?)).join | continue
+      let removed := candidates.filter fun row =>
+        !agrees stable row reference && entity.references.all fun other =>
+          other.name == reference.name || agrees stable row other
+      if removed.isEmpty then continue
+      steps := steps.push {
+        entity := index, reference := reference.name, targetEntity := target,
+        binding, eliminatedRows := removed.size
+      }
+      if steps.size < fuel then
+        steps := steps ++ walk target (fuel - steps.size) (index :: visited)
+      if steps.size >= fuel then break
+    return steps
+  return walk root limit []
+
 inductive Decision where
   | resolved (place : Place) (byReferences : Bool)
   | ambiguous (places : Array Place)
