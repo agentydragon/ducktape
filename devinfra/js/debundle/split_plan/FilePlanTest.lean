@@ -20,8 +20,8 @@ def main : IO Unit := do
       throw (IO.userError "file plan changed authored statement ownership")
     unless plan.execOrder == (if exports.isEmpty then [] else [0]) do
       throw (IO.userError "file plan inferred an import for an unreferenced provider")
-    unless entry.namedExportsFrom moved == exports &&
-        entry.imports == [("provider.mjs", if exports.isEmpty then [] else ["x"])] do
+    let expectedImports := if exports.isEmpty then [] else [("provider.mjs", ["x"])]
+    unless entry.namedExportsFrom moved == exports && entry.imports == expectedImports do
       throw (IO.userError "an export-only dependency changed the entry's aliases or imports")
     unless exports.isEmpty do
       let broken := { plan with mods := plan.mods.map fun m => { m with imports := [] } }

@@ -11,7 +11,7 @@ namespace SplitPlan
 Statement ordinals refer only to the original source rows. -/
 def planFile (summaries : Array UnitSummary) (exports : List (Name × Name)) (spec : ModuleAssignment) :
     ModulePlan :=
-  (mkPlanWithImports summaries.toList spec exports false).1
+  mkPlanWithImports summaries.toList spec exports
 
 end SplitPlan
 

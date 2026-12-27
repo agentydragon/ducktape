@@ -19,13 +19,13 @@ private def layout (imports : List String) : Layout :=
 without name dependencies is imported only when the layout declares it. -/
 private def authoredEffects : IO Unit := do
   let parsed ← IO.ofExcept (NativeJS.resolveSource
-    "import './side.mjs'; console.log('entry'); console.log('move me');")
+    "import './side.mjs'; console.log('move me');")
   let original ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let sideParsed ← IO.ofExcept (NativeJS.resolveSource "console.log('side effect');")
   let side ← IO.ofExcept (GraphModule.fromAST "side.mjs" sideParsed.program (some sideParsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push original >>= (·.push side))
   let state ← IO.ofExcept (LinkedGraph.init [] entry input)
-  let moved : MoveOperation := ⟨entry, "worker.mjs", [2], []⟩
+  let moved : MoveOperation := ⟨entry, "worker.mjs", [1], []⟩
   let missing ← match LinkedGraph.applyLayout state
       { moves := [moved], imports := [(entry, [])] } [] with
     | .ok _ => throw (IO.userError "accepted omission of an original side-effect import")

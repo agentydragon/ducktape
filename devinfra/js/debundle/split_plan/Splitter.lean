@@ -60,6 +60,11 @@ def ModuleAssignment.picked (S : ModuleAssignment) (unitCount : Nat) : List (Mod
   S.modules.map fun (m, ids) =>
     (m, ((ids.filter (· < unitCount)).foldl (·.insert ·) (∅ : Std.TreeSet Nat)).toList)
 
+/-- The authored priority, or the first assigned statement when no priority is given. -/
+def ModuleAssignment.rank (S : ModuleAssignment) (B : UnitSummaries) (m : ModName) : Nat :=
+  if !S.order.isEmpty then S.order.idxOf m
+  else ((S.picked B.length).find? (·.1 == m)).map (fun e => e.2.headD 0) |>.getD 0
+
 /-- Attach glue exports using the same summary array as import planning. -/
 def attachExports (arr : Array UnitSummary) (imported : Std.TreeMap ModName (List Name))
     (base : List PlannedModule) : List PlannedModule :=
@@ -71,12 +76,10 @@ theorem attachExports_eq (B : UnitSummaries) (imported : Std.TreeMap ModName (Li
     attachExports B.toArray imported base = base.map fun md =>
       { md with exports := glueExports (md.published B) (dedup (imported.getD md.name []).reverse) } := rfl
 
-/-- Attach glue based on the actual named imports, and optionally add import-only
-edges for otherwise unreachable modules. Declared file layouts supply their own
-imports and leave these edges out. The returned map records names consumed by glue. -/
-def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List PlannedModule)
-    (rank : ModName → Nat) (addOrphans : Bool) :
-    ModulePlan × Std.TreeMap ModName (List Name) :=
+/-- Attach glue based on the actual named imports. The consumed-name map stays
+local to this calculation. -/
+def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List PlannedModule) :
+    ModulePlan :=
   -- a module exports exactly the names other modules import from it
   let imported : Std.TreeMap ModName (List Name) :=
     base.foldl
@@ -84,25 +87,24 @@ def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List Pla
         o.imports.foldl (fun acc e => acc.insert e.1 (e.2.reverse ++ acc.getD e.1 [])) acc)
       ∅
   let withExports := attachExports arr imported base
-  let p1 : ModulePlan := { entry := S.entry, mods := withExports }
-  -- a module nobody imports still has to run: the entry imports it for its effects
-  let evalOrder := p1.evalOrder
-  let orphans := if addOrphans then withExports.filter fun md => !evalOrder.contains md.name else []
-  ({ p1 with
-      mods :=
-        withExports.map fun md =>
-          if md.name == S.entry then
-            let all := md.imports ++ orphans.map fun o => (o.name, [])
-            { md with imports := sortBy (rank ∘ (·.1)) all }
-          else md },
-    imported)
+  { entry := S.entry, mods := withExports }
 
-/-- Derive name imports and export glue for a placement. `addOrphans` is for
-planner consumers without authored import lists; declared layouts decide their
-own reachability. -/
-def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name))
-    (addOrphans : Bool := true) :
-    ModulePlan × Std.TreeMap ModName (List Name) :=
+/-- Make every module reachable for planner consumers that do not supply an
+authored import list. Declared file layouts do not run this completion step. -/
+def addOrphanImports (plan : ModulePlan) (rank : ModName → Nat) : ModulePlan :=
+  -- a module nobody imports still has to run: the entry imports it for its effects
+  let evalOrder := plan.evalOrder
+  let orphans := plan.mods.filter fun md => !evalOrder.contains md.name
+  { plan with
+    mods := plan.mods.map fun md =>
+      if md.name == plan.entry then
+        let all := md.imports ++ orphans.map fun o => (o.name, [])
+        { md with imports := sortBy (rank ∘ (·.1)) all }
+      else md }
+
+/-- Derive name imports and export glue for a placement. -/
+def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name)) :
+    ModulePlan :=
   let arr := B.toArray
   let decl := B.declIdx
   let picked := S.picked B.length
@@ -113,9 +115,8 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports :
     picked.foldl
       (fun acc e => e.2.foldl (fun acc i => if acc.contains i then acc else acc.insert i e.1) acc) ∅
   let owner (u : Name) : Option Nat := (decl[u]?).bind (·.head?)
-  let first (m : ModName) : Nat := (stmtsOf.getD m []).headD 0
   let ordered := !S.order.isEmpty
-  let rank (m : ModName) : Nat := if ordered then S.order.idxOf m else first m
+  let rank := S.rank B
   let publicBindings (m : ModName) := if m == S.entry then entryExports else []
   -- what `m` imports for the names it mentions: one entry per module that holds one, by rank
   let named (m : ModName) : List (ModName × List Name) :=
@@ -144,12 +145,12 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports :
     S.modules.map fun (m, _) =>
       { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [],
         entryExports := publicBindings m }
-  finishPlan arr S base rank addOrphans
+  finishPlan arr S base
 
 /-- Places statements as the spec says, derives glue from the consumed names,
 and orders imports by where their source first appeared. -/
 def mkPlan (B : UnitSummaries) (S : ModuleAssignment) : ModulePlan :=
-  (mkPlanWithImports B S []).1
+  addOrphanImports (mkPlanWithImports B S []) (S.rank B)
 
 end SplitPlan
 
