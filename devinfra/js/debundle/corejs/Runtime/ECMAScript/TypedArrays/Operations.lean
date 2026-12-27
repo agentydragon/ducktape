@@ -57,7 +57,7 @@ structure Memory where
   pendingCopy : Option (Kind × WVal) := none
 
 def view (memory : Memory) (kind : Kind) (target : WVal) (buffer byteOffset length : Nat) : Request × Memory :=
-  (.newIntegerView kind.name (.view memory.views.size) length target,
+  (.newIntegerView kind (.view memory.views.size) length target,
     { memory with views := memory.views.push { buffer, kind, byteOffset, length } })
 
 def byte (width : Nat) (littleEndian : Bool) (offset : Nat) : Nat :=

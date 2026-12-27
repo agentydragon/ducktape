@@ -61,9 +61,7 @@ def perform (call : Call W) (construct : Val → List Val → M W Val) (code : N
   | .newError kind message => do
     let addr ← Error.allocate kind message
     pure (.value (← toW (.obj addr)))
-  | .newIntegerView name backing length target => do
-    let some kind := IntegerViewKind.ofName? name
-      | unknown "unknown typed array constructor"
+  | .newIntegerView kind backing length target => do
     if (← fromW target) != .obj (integerViewConstructor kind) then
       unknown "unsupported typed array new target"
     let addr ← alloc {

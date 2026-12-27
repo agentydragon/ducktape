@@ -111,7 +111,7 @@ inductive Request where
   chooses its prototype and address. The reply is an ordinary handed handle. -/
   | newError (kind : Option NativeErrorKind) (message : Option JSString)
   /-- A view with the fixed prototype of the observed native constructor. -/
-  | newIntegerView (kind : String) (backing : HostIdentity) (length : Nat) (target : WVal)
+  | newIntegerView (kind : IntegerViewKind) (backing : HostIdentity) (length : Nat) (target : WVal)
   /-- A function whose body is part `part` of the code that runs; it keeps the bindings that code was handed. -/
   | newFunction (part : Nat) (name : String) (length : Nat) (constructor : Bool)
   | prim (p : Prim) (args : List WVal)
