@@ -13,7 +13,6 @@ import {
   Stack,
   Text,
   Textarea,
-  TextInput,
   Title,
   VisuallyHidden,
 } from "@mantine/core";
@@ -23,6 +22,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { Markdown } from "../../../util/frontend/markdown";
 import { VirtualizedHistory } from "../../../util/frontend/transcript/virtualized_history";
 import type { Message, Thread } from "../../thread_service/api/threads_pb";
+import { useThreadNotices } from "../notifications/thread_notices";
 import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
@@ -178,9 +178,10 @@ function useIndexDetails() {
   }));
 
   // A direct URL may open a Thread outside the loaded index pages.
-  const [openIdentity, setOpenIdentity] = useState<string>();
+  const [openThread, setOpenThread] = useState<{ id: string; uid: string }>();
+  const [linkedSession, setLinkedSession] = useState<string>();
   const identities = new Set(active ? items.map(({ thread }) => thread.agent?.uid).filter(Boolean) : []);
-  if (openIdentity) identities.add(openIdentity);
+  if (openThread) identities.add(openThread.uid);
   const sessions = useSessionInventory();
   const candidates = (sessions?.sessions ?? []).filter((s) => identities.has(s.identity?.uid));
   const [subscriptions, setSubscriptions] = useState(new Map<string, MailboxSubscription[]>());
@@ -192,14 +193,28 @@ function useIndexDetails() {
       return next;
     });
   }, []);
+  // One mailbox watch per linked Session across both lists and the open conversation.
+  const visible = new Set(active ? threads.map((thread) => thread.threadId) : []);
+  if (openThread) visible.add(openThread.id);
+  const linked = candidates
+    .filter(({ sessionId }) =>
+      subscriptions.get(sessionId)?.some((sub) => {
+        const id = attachedID(sub);
+        return id && visible.has(id) && !deliveryStopped(sub) && sub.accepted !== false;
+      })
+    )
+    .map(({ sessionId }) => sessionId);
+  if (linkedSession) linked.push(linkedSession);
+  const notices = useThreadNotices(linked);
   return {
     subscribe,
-    setOpenIdentity,
+    setOpenThread,
+    setLinkedSession,
+    notices,
     candidates,
     items,
     subscriptions,
     report,
-    pending: previews.some((p) => p.isFetching),
   };
 }
 
@@ -320,17 +335,15 @@ function ThreadActions({
 }
 
 export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => void; active?: boolean }): JSX.Element {
-  const [search, setSearch] = useState("");
   const location = useLocation();
   const compact = !!onNavigate;
   const [waitingSince] = useState(() => streamRegistry.now());
   const inventory = useThreadInventory();
   const details = useContext(IndexDetails);
   if (!details) throw new Error("Thread index requires ThreadIndexProvider");
-  const { subscribe, candidates, items, subscriptions, pending } = details;
+  const { subscribe, candidates, items, subscriptions, notices } = details;
   useEffect(() => (active ? subscribe() : undefined), [subscribe, active]);
   const live = useRequiredSessionsLive();
-  const term = search.trim().toLowerCase();
   const hasNextPage = inventory?.more;
   const expand = inventory?.expand;
   const { rows: threadStates, status } = useOperatorThreadStates();
@@ -342,13 +355,13 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   }
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (term || !active || !end.current || !hasNextPage || !expand) return;
+    if (!active || !end.current || !hasNextPage || !expand) return;
     const observer = new IntersectionObserver(([entry]) => {
       if (entry?.isIntersecting) expand();
     });
     observer.observe(end.current);
     return () => observer.disconnect();
-  }, [term, active, hasNextPage, expand, items.length]);
+  }, [active, hasNextPage, expand, items.length]);
 
   function indicators(thread: Thread) {
     const matching = (past: boolean) =>
@@ -402,40 +415,25 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
           <ThreadStatusIndicator
             authoredId={index === 0 ? thread.threadId : undefined}
             unreadBadge={index === 0 ? badge : null}
+            status={notices.bySession.get(session.sessionId)}
+            live={notices.live.has(session.sessionId)}
             {...threadDisplayStatus(view, sessionActivityFresh(live))}
           />
         </span>
       );
     });
   }
-  const filter = (
-    <Stack gap="xs">
-      <TextInput
-        size="xs"
-        aria-label="Search loaded threads"
-        placeholder="Search loaded threads"
-        value={search}
-        onChange={(e) => setSearch(e.currentTarget.value)}
-      />
-      {inventory && (
-        <Switch
-          size="xs"
-          label="Show closed"
-          checked={inventory.includeClosed}
-          onChange={(e) => inventory.setIncludeClosed(e.currentTarget.checked)}
-        />
-      )}
-    </Stack>
-  );
-  const matches = items.filter(({ thread, preview }) =>
-    [thread.threadId, threadStates?.get(thread.threadId)?.title, thread.agent?.name, preview]
-      .join(" ")
-      .toLowerCase()
-      .includes(term)
+  const showClosed = inventory && (
+    <Switch
+      size="xs"
+      label="Show closed"
+      checked={inventory.includeClosed}
+      onChange={(e) => inventory.setIncludeClosed(e.currentTarget.checked)}
+    />
   );
   const rows = (
     <>
-      {matches.map(({ thread, preview }) => {
+      {items.map(({ thread, preview }) => {
         const [leading, ...more] = indicators(thread);
         const at = thread.lastActivityAt ?? thread.createdAt;
         const activity = at && (
@@ -529,19 +527,6 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
         />
       ) : !items.length ? (
         <Text>No authored Threads yet.</Text>
-      ) : term ? (
-        <>
-          {!matches.length && !pending && (
-            <Text size="sm" c="dimmed">
-              No matches in loaded Threads.
-            </Text>
-          )}
-          {hasNextPage && (
-            <Button size="xs" variant="subtle" onClick={expand}>
-              Search older Threads
-            </Button>
-          )}
-        </>
       ) : (
         hasNextPage && <div ref={end} style={{ minHeight: 1, flexShrink: 0 }}></div>
       )}
@@ -556,14 +541,14 @@ export function ThreadIndex({ onNavigate, active = true }: { onNavigate?: () => 
   const results = stale ? <LastSeen status={stale}>{rows}</LastSeen> : rows;
   return compact ? (
     <div className="agentplane-thread-list">
-      <div className="agentplane-thread-list-filters">{filter}</div>
+      <div className="agentplane-thread-list-filters">{showClosed}</div>
       <div className="agentplane-thread-list-results">{results}</div>
     </div>
   ) : (
     <Stack w="100%">
       <TopbarTitle>Authored Threads</TopbarTitle>
       <Title order={2}>Authored Threads</Title>
-      {filter}
+      {showClosed}
       {results}
     </Stack>
   );
@@ -593,13 +578,14 @@ function InspectLink({
 
 function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element {
   const details = useContext(IndexDetails);
-  const setOpenIdentity = details?.setOpenIdentity;
+  const setOpenThread = details?.setOpenThread;
+  const live = useRequiredSessionsLive();
   useEffect(() => {
-    setOpenIdentity?.(uid);
-    return () => setOpenIdentity?.(undefined);
-  }, [uid, setOpenIdentity]);
+    setOpenThread?.({ id, uid });
+    return () => setOpenThread?.(undefined);
+  }, [id, uid, setOpenThread]);
   if (!details) return <></>;
-  const { candidates, subscriptions } = details;
+  const { candidates, subscriptions, notices } = details;
   const current = candidates.filter(
     ({ sessionId, identity }) =>
       identity?.uid === uid &&
@@ -609,14 +595,26 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
   );
   return (
     <>
-      {current.map(({ sessionId }) => (
-        <InspectLink
-          key={sessionId}
-          session={sessionId}
-          id={id}
-          label={current.length > 1 ? "Inspect " + sessionId.slice(0, 8) : undefined}
-        />
-      ))}
+      {current.map((session, index) => {
+        const { sessionId } = session;
+        const view =
+          live.snapshot?.threads.find((t) => t.metadata.threadId === sessionId) ?? sessionThreadView(session);
+        return (
+          <Group key={sessionId} gap="xs" wrap="nowrap">
+            <ThreadStatusIndicator
+              authoredId={index === 0 ? id : undefined}
+              status={notices.bySession.get(sessionId)}
+              live={notices.live.has(sessionId)}
+              {...threadDisplayStatus(view, sessionActivityFresh(live))}
+            />
+            <InspectLink
+              session={sessionId}
+              id={id}
+              label={current.length > 1 ? "Inspect " + sessionId.slice(0, 8) : undefined}
+            />
+          </Group>
+        );
+      })}
     </>
   );
 }
@@ -634,6 +632,7 @@ function useDelivery(id: string, session: string) {
   // This Thread's subscription as the watch last caught up on it: "" while it delivers, else what holds it up;
   // undefined if there is none, or before the watch first catches up.
   const [delivery, setDelivery] = useState<string>();
+  const [currentSession, setCurrentSession] = useState<string>();
   const [observed, setObserved] = useState(false);
   const [caughtUp, setCaughtUp] = useState(false);
   const status = useOptionalStreamStatus("Thread delivery", connection);
@@ -646,11 +645,13 @@ function useDelivery(id: string, session: string) {
       window.clearTimeout(expiry);
       setObserved(true);
       if (!current) {
+        setCurrentSession(undefined);
         setDelivery(undefined);
         return;
       }
       sessionStorage.setItem("agentplane:authored:session:" + id, session);
       const stopped = deliveryStopped(current);
+      setCurrentSession(!stopped && current.accepted !== false ? session : undefined);
       setDelivery(
         stopped
           ? "Delivery stopped"
@@ -693,7 +694,7 @@ function useDelivery(id: string, session: string) {
       window.clearTimeout(expiry);
     };
   }, [session, id]);
-  return { delivery, observed, status, stale: !caughtUp || connection?.phase !== "live" };
+  return { delivery, currentSession, observed, status, stale: !caughtUp || connection?.phase !== "live" };
 }
 
 // Only the end of the actual conversation acknowledges a checkpoint. Virtualization
@@ -768,8 +769,14 @@ function ThreadReadMarker({ id, change }: { id: string; change: bigint }): JSX.E
 function Messenger({ id, session, drafts }: { id: string; session: string; drafts: ComposerDraftState }): JSX.Element {
   const client = useQueryClient();
   const [ready, setReady] = useState(() => sessionStorage.getItem(pendingThread(session)) !== id);
-  const { delivery, observed, status: deliveryStatus, stale } = useDelivery(id, ready ? session : "");
+  const { delivery, currentSession, observed, status: deliveryStatus, stale } = useDelivery(id, ready ? session : "");
   const linked = delivery !== undefined;
+  const details = useContext(IndexDetails);
+  const setLinkedSession = details?.setLinkedSession;
+  useEffect(() => {
+    setLinkedSession?.(currentSession);
+    return () => setLinkedSession?.(undefined);
+  }, [currentSession, setLinkedSession]);
   const liveThreads = useRequiredSessionsLive();
   const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.threadId === session) : undefined;
   const fresh = !stale && sessionActivityFresh(liveThreads);
@@ -879,7 +886,14 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
     <Stack flex={1} mih={0} pt="md" w="100%" gap="md" style={{ overflowWrap: "anywhere" }}>
       <TopbarTitle>
         <Group gap="xs" wrap="nowrap" miw={0}>
-          {linked && <ThreadStatusIndicator authoredId={id} {...status} />}
+          {linked && (
+            <ThreadStatusIndicator
+              authoredId={id}
+              {...status}
+              status={currentSession ? details?.notices.bySession.get(currentSession) : undefined}
+              live={!!currentSession && details?.notices.live.has(currentSession)}
+            />
+          )}
           {/* The status mark waits for the subscription that links this Thread to its Session. */}
           {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
           <InlineName

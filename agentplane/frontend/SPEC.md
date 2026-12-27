@@ -3,8 +3,8 @@
 ## Authored Threads
 
 Threads are authored conversations. Sessions are execution records. With the experiment enabled the sidebar
-defaults to Threads, with separate tabs for the flat Thread index and Sessions grouped by Sandbox. Each
-tab keeps its search when switching. The Sessions tab counts observed running turns across the complete
+defaults to Threads, with separate tabs for the flat Thread index and Sessions grouped by Sandbox. The
+Sessions tab keeps its search when switching. The Sessions tab counts observed running turns across the complete
 Dispatcher inventory regardless of search or paging, and omits the count while disconnected.
 The plus button opens a Sandbox picker. Threads requests the central sampler and an authored conversation;
 Sessions starts with the authored option unchecked.
@@ -26,9 +26,7 @@ The sidebar and full Thread list share a `WatchThreads` stream. Scrolling expand
 recent Threads. A post or edit can bring an older Thread to the top even if it wasn't loaded.
 The lists sort by last activity (creation time for an empty Thread), then Thread ID, newest first.
 They retain the last complete window through reconnects and expansion until `caught_up`.
-Rows show relative last activity, with the exact time on hover. Each list searches the loaded
-window (title, agent, Thread ID and preview). While filtering, that list offers Search older
-Threads instead of expanding automatically. An empty search result refers only to loaded Threads.
+Rows show relative last activity, with the exact time on hover. Both lists load older Threads on scroll.
 The lists share attachment watches and up to four concurrent preview reads. Each preview is cached
 by Thread ID and change number.
 Message previews render single-line Markdown. Attached Sessions show their activity and archive markers
@@ -38,6 +36,9 @@ and expire at the subscription deadline.
 Every row has a fixed-width leading icon: Session status, an archive box when all known previous
 Sessions are archived, or a speech bubble when there is no confirmed link. The unread dot sits
 at its upper left. The upper-right pencil indicates a nonblank Thread draft outside the editor.
+In both lists and the messenger header, each current Session icon shows its live inbox count at
+the lower right, including queued and delivered but unacknowledged entries. Reading the Thread
+does not acknowledge the Session’s inbox.
 
 Unread dots in both lists compare the last message change (including edits) with a private
 per-operator read position stored in the app. Only the end of the conversation visible in a focused
@@ -48,7 +49,7 @@ and any final failure; only confirmed read positions clear unread dots. The side
 `caught_up`, including for an empty set.
 
 The app stores each operator’s title and title history privately, keyed by verified OIDC issuer,
-subject and Thread ID. Lists and search use that operator’s title.
+subject and Thread ID. Lists use that operator’s title.
 The topbar uses the same inline editor as a Session: Enter or blur saves, Escape cancels, and blank
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
 

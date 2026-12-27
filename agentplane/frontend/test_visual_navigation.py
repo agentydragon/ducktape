@@ -718,9 +718,15 @@ async def test_authored_unread_and_title(view: VisualPage, app: AgentplaneFixtur
     )
     assert len(starts) == 3
     assert len(set(starts)) == 1
+    counts = page.locator(".agentplane-thread-status-indicator .agentplane-thread-list-row-notices")
+    await expect(counts).to_have_text(["5", "5"])
+    await expect(counts.first).to_have_attribute("aria-label", re.compile("2 notifications queued"))
     await view.capture(name="unread-thread", target=sidebar)
     await sidebar.get_by_role("link", name=re.compile("public-coder")).click()
     await expect(unread).to_have_count(0)
+    await expect(counts).to_have_text(["5", "5"])
+    await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY)
+    await expect(counts).to_have_text(["6", "6"])
     title = page.get_by_role("textbox", name="Thread name", exact=True)
     await title.fill("WAL investigation")
     await title.press("Enter")
@@ -759,26 +765,18 @@ async def test_authored_close(view: VisualPage, app: AgentplaneFixture) -> None:
     await expect(row).not_to_contain_text("Closed")
 
 
-async def test_authored_search(view: VisualPage, app: AgentplaneFixture) -> None:
+async def test_authored_scroll_older(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.AUTHORED_THREADS)
     await app.set_flag(Flag.MANY_THREADS)
     await app.mount_app("/threads")
     page = view.page
-    search = page.get_by_role("textbox", name="Search loaded threads")
-    await expect(search).to_have_count(2)
-    await expect(page.get_by_role("navigation").locator("time").first).to_be_visible()
-    await search.last.fill("discussion-42")
-    await expect(page.get_by_text("No matches in loaded Threads.")).to_be_visible()
-    older = page.get_by_role("button", name="Search older Threads")
-    await expect(older).to_be_visible()
-    await view.capture(name="thread-search")
     times = page.get_by_role("navigation").locator("time")
+    await expect(times.first).to_be_visible()
     while (loaded := await times.count()) < 45:
-        await older.click()
+        await times.last.scroll_into_view_if_needed()
         await expect(times.nth(loaded)).to_be_attached()
     await expect(page.get_by_role("link", name=re.compile("discussion-42"))).to_have_count(2)
-    await expect(older).to_have_count(0)
-    await view.capture(name="thread-search-result")
+    await view.capture(name="thread-scroll-older")
 
 
 async def test_authored_read_retry(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -866,6 +864,7 @@ async def test_authored_direct_thread_inspect(view: VisualPage, app: AgentplaneF
     page = view.page
     inspect = page.get_by_role("link", name="Inspect Session")
     await expect(inspect).to_have_attribute("href", re.compile(f"/sessions/{IDLE_THREAD}$"))
+    await expect(page.locator(".agentplane-topbar .agentplane-thread-list-row-notices")).to_have_text("5")
     await view.capture(target=page.locator(".agentplane-topbar"))
     await inspect.click()
     await expect(page.get_by_role("link", name="Back to Thread")).to_be_visible()
