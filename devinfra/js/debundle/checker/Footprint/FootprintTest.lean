@@ -152,6 +152,12 @@ public def main : IO Unit := do
   unless (← lastSummary [box, .ite (.binary .strictEq (.get changed (.str "v")) (.num 7))
       (.block []) (.throw .undef)]) matches some (some false) do
     throw (IO.userError "inherited getter must change the receiver before the value field is read")
+  let lateChange := Expr.prim .defineProperty [.var "box", .str "v", .obj [
+    .init (.str "value") (.num 3), .getter (.str "writable") (.mk (.fixed "") .method false []
+      [.expr (.assign (.member .this (.str "value")) (.num 7)), .ret (.bool true)] none)]]
+  unless (← lastSummary [box, .ite (.binary .strictEq (.get lateChange (.str "v")) (.num 3))
+      (.block []) (.throw .undef)]) matches some (some false) do
+    throw (IO.userError "the writable getter must not change the value already read")
   check "descriptor getter throws after a write" .keep
     [counter, box, .tryCatch (.expr (define [assign 1, .throw .undef])) none (.block []), seen]
   check "descriptor getter reaching the host" .opaque [box, .expr (define [.ret (host)]), label]
