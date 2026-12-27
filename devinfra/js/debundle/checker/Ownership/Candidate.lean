@@ -414,13 +414,37 @@ private def firstConflictingCapture? (settled : SettledChunk)
           ("start", Lean.toJson s.start), ("end", Lean.toJson s.stop)])
   none
 
-private def withConflicts (settled : SettledChunk) (refusal : SelectorRefusal) : SelectorRefusal :=
+/-- Diagnose at most one failed window per refusal. A budget error or
+unsupported comparison suppresses the hint, never the original refusal. -/
+private def firstMismatch? (settled : SettledChunk) : Option Json := do
+  for (candidate, i) in settled.candidates.entities.zipIdx do
+    let some window := candidate.unmatched | continue
+    let .error .noMatch := settled.sourceResults[i]! | continue
+    let some miss ← ((window.locate settled.candidates.context).run' 4096).toOption | none
+    let bodyIndex := miss.start + miss.offset
+    let templateSpan ← window.spans[miss.offset]?.join
+    let sourceSpan ← (← settled.candidates.program.body[bodyIndex]?).span
+    let range (span : ESTree.Span) := Json.mkObj [
+      ("start", Lean.toJson span.start), ("end", Lean.toJson span.stop)]
+    return Json.mkObj [
+      ("chunk", .str candidate.identity.chunk), ("logical_module", .str candidate.identity.modulePath),
+      ("selector_index", Lean.toJson candidate.identity.selectorIndex),
+      ("window_start", Lean.toJson miss.start), ("template_index", Lean.toJson miss.offset),
+      ("body_index", Lean.toJson bodyIndex), ("template_span", range templateSpan),
+      ("source_span", range sourceSpan)]
+  none
+
+private def withDiagnostics (settled : SettledChunk) (refusal : SelectorRefusal) : SelectorRefusal :=
   let conflicts := conflictingClaims settled
   let selectorFailure := match firstConflictingCapture? settled conflicts with
     | none => refusal.selectorFailure
     | some capture =>
       let report := refusal.selectorFailure.getD (Json.mkObj [("counts", Json.mkObj []), ("outcomes", .arr #[])])
       some (report.setObjVal! "first_conflicting_capture" capture)
+  let selectorFailure := selectorFailure.map fun report =>
+    match firstMismatch? settled with
+    | none => report
+    | some hint => report.setObjVal! "first_mismatch" hint
   { refusal with conflicts, selectorFailure }
 
 /-- Build selector diagnostics independently from canonical placement. A
@@ -583,8 +607,8 @@ existing reason string. -/
 def resolvePrepared (p : Prepared) (extra : ExtraPins := {}) :
     Except SelectorRefusal (Debundle.Checker.Resolved.Placement × Receipt) := do
   let settled ← (settlePrepared p extra).mapError fun reason => { reason }
-  (rejectDuplicateBindingClaims settled).mapError (withConflicts settled)
-  let placement ← (exportPlacementWithDiagnostics settled).mapError (withConflicts settled)
+  (rejectDuplicateBindingClaims settled).mapError (withDiagnostics settled)
+  let placement ← (exportPlacementWithDiagnostics settled).mapError (withDiagnostics settled)
   let ⟨hits, projected⟩ ← (projectSaved settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList settled.sourceChoices.val settled.sourceChoices.property).mapError fun reason => { reason }
   return (Debundle.Checker.Resolved.Placement.fromSelector placement,

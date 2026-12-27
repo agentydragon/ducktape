@@ -86,9 +86,18 @@ structure DeferredReplay where
   claim : Bool
   deriving Inhabited
 
+/-- Retain projected items only for a failed direct window. The diagnostic
+can then reuse the matcher without parsing the template or chunk again. -/
+structure UnmatchedWindow where
+  items : Array Selector.Match.ResolvedPattern
+  spans : Array (Option ESTree.Span)
+  free : List String
+  deriving Inhabited
+
 structure Candidate where
   identity : Identity
   entity : Selector.Resolution.Entity
+  unmatched : Option UnmatchedWindow := none
   /-- Ambiguous cross-module names are retained for the caller's diagnostic path. -/
   ambiguousReferences : Array (String × Array String) := #[]
   /-- The exact selector data needed to replay predicates that await an anchor. -/
@@ -252,11 +261,51 @@ structure ChunkCandidates where
   modules : Array ModuleMetadata
   deriving Inhabited
 
+/-- A comparison of one nearby contiguous window, never a candidate row. -/
+structure WindowMismatch where
+  start : Nat
+  offset : Nat
+  deriving Inhabited
+
+/-- Probe starts from the first two posting lists. The second list lets
+us locate a bad first item even when its features occur nowhere. Reuse the
+matcher and its lexical state, with one small budget across all probes. -/
+def UnmatchedWindow.locate (window : UnmatchedWindow) (context : SourceContext) :
+    Selector.Align.WorkM String (Option WindowMismatch) := do
+  let mut starts := #[]
+  for offset in [:2] do
+    let some item := window.items[offset]? | return none
+    for position in (candidatePositions context.subjectPositions item).take 16 do
+      if position >= offset && position - offset + window.items.size <= context.subjects.size then
+        starts := starts.push (position - offset)
+  let mut best : Option WindowMismatch := none
+  for start in (Selector.Resolution.unique starts).qsort (· < ·) do
+    let mut state : Selector.Alpha.State := { free := window.free }
+    let mut failed : Option Nat := none
+    for (item, offset) in window.items.zipIdx do
+      Selector.Align.spend "window diagnostic budget exhausted"
+      match ← Selector.Match.matchTreeM item context.subjects[start + offset]! .alpha state with
+      | some next => state := next
+      | none =>
+        failed := some offset
+        break
+    -- A complete structural match may have been discarded by capture
+    -- projection. In that case do not blame an item in some other window.
+    let some offset := failed | return none
+    if offset == 0 then
+      if best.isSome then continue
+      Selector.Align.spend "window diagnostic budget exhausted"
+      let some _ ← Selector.Match.matchTreeM window.items[1]! context.subjects[start + 1]! .alpha state
+        | continue
+    if best.all (·.offset < offset) then best := some ⟨start, offset⟩
+  return best
+
 def ChunkCandidates.sourceIndex (c : ChunkCandidates) := c.context.index
 
 structure Draft where
   identity : Identity
   entity : Selector.Resolution.Entity
+  unmatched : Option UnmatchedWindow := none
   freeNames : Array String
   deferred : Option DeferredReplay := none
   deriving Inhabited
@@ -567,10 +616,17 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     useIndex
     claim := claimStatement
   }
-  let rows ← if anchors.isEmpty then do
+  let (rows, unmatched) ← if anchors.isEmpty then do
     let parts ← Selector.Match.bindPartAnchors parts []
-    makeRows context template targets freeNames parts mode budget claimStatement useIndex exports
-  else pure #[]
+    let rows ← makeRows context template targets freeNames parts mode budget claimStatement useIndex exports
+    let unmatched : Option UnmatchedWindow := do
+      guard (rows.isEmpty && parts.size >= 2 && parts.size <= 16)
+      let items ← parts.mapM fun
+        | .item item => some item
+        | _ => none
+      return { items, spans := template.body.map (·.span), free := freeNames.toList }
+    pure (rows, unmatched)
+  else pure (#[], none)
   let identity : Identity := {
     chunk
     modulePath := module.path
@@ -589,7 +645,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     columns := identity.columns
     rows
   }
-  return some { identity, entity, freeNames := referenceNames, deferred }
+  return some { identity, entity, freeNames := referenceNames, deferred, unmatched }
 
 private def pinPlace (context : SourceContext) (name : String) (requestedKind : Option BindingKind) : Option Selector.Resolution.Place := Id.run do
   let some declarationUnits := context.index.declarations.get? name | return none
@@ -674,6 +730,7 @@ private def classifyReferences (drafts : Array Draft)
     result := result.push {
       identity := draft.identity
       entity
+      unmatched := draft.unmatched
       ambiguousReferences := ambiguous
       deferred := draft.deferred
     }
