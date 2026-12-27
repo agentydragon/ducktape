@@ -1,0 +1,14 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "actionstatus",
+    srcs = ["status.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/grpc/actionstatus",
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "@org_golang_google_genproto_googleapis_rpc//code",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//metadata",
+        "@org_golang_google_grpc//status",
+    ],
+)

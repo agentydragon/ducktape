@@ -8,6 +8,7 @@ import (
 	"os"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -82,7 +83,7 @@ func run(ctx context.Context, c *threadconfig.Settings) error {
 	}
 	timeout := c.GetRequestTimeout().AsDuration()
 	opts := append(methods.ServerOptions(timeout), observability.GRPCServerOption(), grpc.Creds(security))
-	server := grpc.NewServer(opts...)
+	server := grpc.NewServer(append(opts, grpc.ChainUnaryInterceptor(actionstatus.Mark))...)
 	changes, err := wakeups.Listen(ctx, url, store.ChangesChannel)
 	if err != nil {
 		return fmt.Errorf("Threads PostgreSQL listener unavailable: %w", err)
