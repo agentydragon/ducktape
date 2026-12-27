@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { observeModule } from "../../../testing/observe_module.mjs";
 import { ecmascriptPromises, reportedHostPromises } from "../../host_promise_expectations.mjs";
-import { debundle, hostFlags, pageBuiltins, standardBuiltins } from "../../check_move.mjs";
+import { debundle, hostFlags, pageBuiltins, runDebundle, standardBuiltins } from "../../check_move.mjs";
 
 const eLeaf = { target: "e.mjs", importOrder: [], imports: { "entry.mjs": ["e.mjs"] } };
 const freshLeaf = { target: "fresh.mjs", importOrder: [], imports: { "entry.mjs": ["fresh.mjs"] } };
@@ -415,8 +415,29 @@ test("equivalence preserves a thrown startup value", async () => {
   for (const flags of [
     ["--placement-only", "--equivalence-only"],
     ["--equivalence-only", "--placement-only"],
-    ["--equivalence-only", "--keep-going"],
   ]) {
     assert.equal(existsSync(run(flags, move, 1, source).out), false);
+  }
+});
+
+test("equivalence refusals name the conflicting option in both reports", () => {
+  const source = initializerSource("17");
+  const move = operationsFile(1, valueLeaf);
+  const flags = ["--equivalence-only", ...standardBuiltins];
+  run(flags, move, 0, source);
+  for (const conflict of ["--keep-going", "--reference-string-compilation"]) {
+    const out = path.join(path.dirname(source), "refused");
+    const result = runDebundle([...flags, conflict, source, move, out]);
+    assert.equal(result.status, 1);
+    assert.equal(existsSync(out), false);
+    const verdict = JSON.parse(result.stdout);
+    assert.equal(verdict.status, "rejected");
+    assert.ok(verdict.reason.includes(conflict), verdict.reason);
+    const finding = result.stderr
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .find((row) => row.kind === "refusal");
+    assert.equal(finding.claims.reason, verdict.reason);
   }
 });

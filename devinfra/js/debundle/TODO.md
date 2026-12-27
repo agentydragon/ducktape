@@ -108,8 +108,6 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 - **Report actual `root_url` use.** [Host diagnostics](checker/Graph/HostUse.lean) search raw source for the root. With `root_url: /app/`, a comment containing `/app/` can count as a use while `import "/a\x70p/new.mjs"` can be missed. Test both and derive usage from resolution decisions on decoded specifiers.
 
-- **Name the conflicting CLI flag.** For `--equivalence-only --keep-going`, [the CLI](cli/Application/Run.lean) gives different refusal reasons on stderr and stdout. Emit the same reason naming `--keep-going` in both and check that `--equivalence-only --host` still works with a valid host file and no spec.
-
 - **Selector regex search (low priority).** Revisit [the matcher](selector/Regex.lean) if a real spec stalls on a long string. In a copy of [syntax_ranges](cli/fixtures/syntax_ranges/), replace the first regex with `a+b` and its input string with only `a`s. At `ff128927`, a no-match took about 0.09 s for 256 characters, 0.30 s for 512 and 2.06 s for 1,024 (whole CLI, one run each). Search starts over at every offset and scans lists of positions to discard duplicates. Try carrying active positions across the input in one pass, preserving anchors and Unicode digit matching.
 
 - **Order-independent class selectors (deferred).** `ANYTHING;` already skips unrelated members while matching named methods in source order. Revisit [#27566](https://github.com/agentydragon/ducktape/pull/27566) if a selector needs to recognize a class across versions that reorder methods. Preserve the input order when emitting the class: `Object.getOwnPropertyNames` can expose method order.
