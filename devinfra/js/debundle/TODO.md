@@ -25,10 +25,12 @@ shows where each check lives.
 
 1. **Find wrong results on accepted splits.** Source and output share
    [parsing, binding resolution and lowering](cli/examples/plain_trust/README.md).
-   Compare them independently in fresh Node processes. Start with a saved
-   closure that writes through an alias, throws and leaves a queued reader.
-   Check identity, value and job order. Reduce the first difference to a
-   public regression and block the affected path until it is fixed.
+   Compare them independently in fresh Node processes. Extend the
+   [saved closure test](cli/tests/corpus/corpus_saved_closure_test.mjs)
+   with a second client that registers a callback, replaces a live export
+   and then invokes the callback. Check which value the callback observes
+   and whether the saved function keeps its identity. Reduce the first
+   difference to a public regression and block the affected path until it is fixed.
 2. **Try a new complete library.** The [nine strict examples](integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
    are controls. Try a complete minified Immer entry. Call `produce` with
    a nested update and check that the original is intact and an untouched
@@ -108,7 +110,12 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 - **Order-independent class selectors (deferred).** `ANYTHING;` already skips unrelated members while matching named methods in source order. Revisit [#27566](https://github.com/agentydragon/ducktape/pull/27566) if a selector needs to recognize a class across versions that reorder methods. Preserve the input order when emitting the class: `Object.getOwnPropertyNames` can expose method order.
 
-- **Deferred async functions and methods.** An async function body whose `await`s are all top-level statements (`await e;`, `x = await e;` for a local `x`, `const x = await e;`) runs to its first `await` and leaves the continuation as a Promise reaction; the continuation does not run yet. Other `await`s, async methods and async arrows with expression bodies stay deferred until the general suspension design. Stack and callable-source inspection need their own later contract.
+- **Async invocation.** Cover the remaining [deferred calls](model/linked_async_differential_test.mjs):
+  start with an async function whose default parameter throws. Compare the returned
+  promise and rejection timing with Node. Treat `for await…of` separately: it needs
+  async iteration. The [prefix runner](corejs/Machine/AsyncPrefix.lean) stops at
+  suspension; the [suspending machine](model/README.md) already resumes nested
+  `await` during job draining. Stack and callable-source inspection need their own contract.
 
 - **Lean formatter and optional linter.** Evaluate [`lean-fmt`](https://github.com/jcreinhold/lean-fmt), pinned to the project's Lean toolchain ([`lean-toolchain`](lean-toolchain); `v4.36.0` has matching releases). As of 2026-11-21, nixpkgs code search finds no package and our pinned nixpkgs lacks `pkgs/by-name/le/lean-fmt/package.nix`; package it through the shared Nix tool environment if still absent. Check idempotence and compile the formatted corpus before adding pre-commit hooks; land the reformat separately from proof changes. Assess lint rules individually. Keep compilation and axiom audits in Bazel/CI. Existing hooks already check trailing whitespace and final newlines.
 - **Incomplete remote proof-build logs.** On 2026-11-21, `bbr` exited 1 with its streamed log ending during runner cleanup of the checkout, while [invocation c308531d](https://app.buildbuddy.io/invocation/c308531d-d73d-4f83-9b7b-16dc12991c4b) had completed with Lean errors. BuildBuddy's `GetInvocation` and `GetLog` recovered the diagnostics. A later run also lost its execution-tool websocket; the failing layer is not established. Investigate the execution transport and CLI stream; until then, check authoritative invocation logs before classifying a silent exit as a runner failure.
