@@ -14,6 +14,10 @@ unchanged module evaluation orders separately. Each [Node comparison](../integra
 checks ordered own keys and descriptors on the namespace, data exports and
 their prototypes (including Acorn's `Parser.prototype`). It skips getter
 results and [function name spellings](../cli/SPEC.md#acceptance).
+For the original, baseline split and every published swap, a separate fresh
+Node process [calls the public API](../integration/library_splits/smoke.mjs).
+Each split must match the original's result. A caught error reports its
+name and the first line of its message.
 
 | Entry  | Provisional | Refused: memory | Refused: order |
 | ------ | ----------: | --------------: | -------------: |
