@@ -42,7 +42,7 @@ public def main : IO Unit := do
   let original : Program :=
     ⟨"original.mjs",
       [⟨"original.mjs", [], (List.range statements.length).zip statements,
-          [("publicResult", "result")]⟩]⟩
+          [{ publicName := "publicResult", localName := "result" }]⟩]⟩
   let output := splitProgram statements bundle plan
   unless
     exports World.probe original == some [("publicResult", ⟨4, 0⟩)] &&

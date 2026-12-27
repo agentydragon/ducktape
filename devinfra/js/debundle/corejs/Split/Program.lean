@@ -15,7 +15,8 @@ def moduleOf (ss : List Stmt) (B : SplitPlan.UnitSummaries) (P : SplitPlan.Modul
   imports :=
     m.imports.map fun (source, names) =>
       let exports := P.namedExports B source
-      { source, names := names.map fun u => (SplitPlan.exportNameFor exports u, u) }
+      { source, names := names.map fun u =>
+          { imported := SplitPlan.exportNameFor exports u, localName := u } }
   body := m.stmts.filterMap fun i => (ss[i]?).map (i, ·)
   exports := m.namedExports B
 
@@ -34,7 +35,8 @@ def moduleOfIndexed (lookup : Nat → Option Stmt) (summaries : Array SplitPlan.
   imports :=
     m.imports.map fun (sourceName, names) =>
       let exports := ((P.find sourceName).map (·.namedExportsFrom summaries)).getD []
-      { source := sourceName, names := names.map fun u => (SplitPlan.exportNameFor exports u, u) }
+      { source := sourceName, names := names.map fun u =>
+          { imported := SplitPlan.exportNameFor exports u, localName := u } }
   body := m.stmts.filterMap (indexedNumbered lookup)
   exports := m.namedExportsFrom summaries
 

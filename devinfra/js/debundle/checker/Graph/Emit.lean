@@ -77,27 +77,27 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Op
   let imports ←
     m.imports.mapM fun req => do
         let specs ←
-          req.names.mapM fun (published, localName) => do
-              if published == CoreJS.ModuleInput.namespaceExport && hostModuleName req.source then
-                return ImportSpecifier.namespace (← coreIdentifier (display localName))
-              let published := if worker req.source then display published else published
-              return ImportSpecifier.named (moduleName published) (← coreIdentifier (display localName))
+          req.names.mapM fun binding => do
+              if binding.imported == CoreJS.ModuleInput.namespaceExport && hostModuleName req.source then
+                return ImportSpecifier.namespace (← coreIdentifier (display binding.localName))
+              let published := if worker req.source then display binding.imported else binding.imported
+              return ImportSpecifier.named (moduleName published) (← coreIdentifier (display binding.localName))
         return ModuleItem.import_
           { specifiers := specs.toArray, source := literal (CoreJS.ModuleInput.requestSpecifier m.name req.source), attributes := #[] }
   let body ← m.body.mapM fun (id, _) => do
     let statement ← sourceStatement nodes origin m.name staticResolve id
     return { statement with item := SplitPlan.Emit.displayItem display statement.item }
-  let exportList (pairs : List (String × String)) : Except String (List ModuleItem) := do
+  let exportList (pairs : List ESTree.ExportBinding) : Except String (List ModuleItem) := do
     if pairs.isEmpty then return []
-    let specs ← pairs.mapM fun (published, localName) => do
-      let published := if worker m.name then display published else published
-      return ({ local_ := .identifier (← coreIdentifier (display localName)), exported := moduleName published } :
+    let specs ← pairs.mapM fun binding => do
+      let published := if worker m.name then display binding.publicName else binding.publicName
+      return ({ local_ := .identifier (← coreIdentifier (display binding.localName)), exported := moduleName published } :
         ExportSpecifier)
     return [.exportNamed { declaration := none, source := none, specifiers := specs.toArray, attributes := #[] }]
   -- The expression publishes its own default binding. Keep the constructed
   -- export-table order when named exports appear on either side of it.
   let (before, after) ← if body.any (ESTree.Scan.isDefaultExpression ·.item) then do
-    let (before, rest) := m.exports.span (· != ("default", "default"))
+    let (before, rest) := m.exports.span (· != { publicName := "default", localName := "default" })
     let _ :: after := rest | throw s!"{m.name}: default expression has no default export"
     pure (before, after)
   else pure ([], m.exports)

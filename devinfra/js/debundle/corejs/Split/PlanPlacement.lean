@@ -69,7 +69,7 @@ theorem authored_owner {B : SplitPlan.UnitSummaries} {S : SplitPlan.ModuleAssign
 /-- If a source/plan check establishes exact coverage, the actual split
 satisfies the ordinary `Places` predicate for the plan assignment. -/
 theorem planned_places (ss : List Stmt) (B : SplitPlan.UnitSummaries) (P : SplitPlan.ModulePlan) (name : String)
-    (exports : List (Name × Name)) (sourceSafe : SplitPlan.safeModulePath name = true)
+    (exports : List ESTree.ExportBinding) (sourceSafe : SplitPlan.safeModulePath name = true)
     (safe : ∀ m ∈ P.mods, SplitPlan.safeModulePath m.name = true)
     (coverage : ((assignments P).map Prod.fst).Perm (List.range ss.length)) :
     Places (assignments P) ⟨name, [⟨name, [], (List.range ss.length).zip ss, exports⟩]⟩
@@ -95,7 +95,7 @@ theorem planned_places (ss : List Stmt) (B : SplitPlan.UnitSummaries) (P : Split
 owner is the unique module claimed by the specification. The coverage and
 path checks inspect only the source length and the plan. -/
 theorem faithful_planned_places (ss : List Stmt) (B : SplitPlan.UnitSummaries) (S : SplitPlan.ModuleAssignment)
-    (name : String) (exports : List (Name × Name))
+    (name : String) (exports : List ESTree.ExportBinding)
     (sourceSafe : SplitPlan.safeModulePath name = true)
     (safe : ∀ m ∈ (SplitPlan.mkPlan B S).mods, SplitPlan.safeModulePath m.name = true)
     (faithful : SplitPlan.Faithful B S (SplitPlan.mkPlan B S))

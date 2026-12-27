@@ -47,12 +47,12 @@ def freshName (u : Name) (taken : NameSet) : Name :=
 
 /-- Glue exports of the bindings `needed` from a module whose own `export` statements publish `pub`.
 A binding they already publish, including under an alias, needs none. -/
-def glueExports (pub : List (Name × Option Name)) (needed : List Name) : List (Name × Name) :=
-  let own : NameSet := (localExports pub).foldl (fun acc e => acc.insert e.2) ∅
+def glueExports (pub : List (Name × Option Name)) (needed : List Name) : List ESTree.ExportBinding :=
+  let own : NameSet := (localExports pub).foldl (fun acc e => acc.insert e.localName) ∅
   ((needed.filter fun u => !own.contains u).foldl
-        (fun (acc : List (Name × Name) × NameSet) u =>
+        (fun (acc : List ESTree.ExportBinding × NameSet) u =>
           let p := freshName u acc.2
-          ((p, u) :: acc.1, acc.2.insert p))
+          ({ publicName := p, localName := u } :: acc.1, acc.2.insert p))
         ([], pub.foldl (fun acc e => acc.insert e.1) ∅)).1.reverse
 
 /-- For each entry of the spec, its statements that exist in a bundle of `unitCount`, ascending. -/
@@ -98,7 +98,7 @@ def addOrphanImports (plan : ModulePlan) (rank : ModName → Nat) : ModulePlan :
       else md }
 
 /-- Derive name imports and export glue for a placement. -/
-def buildPlan (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name))
+def buildPlan (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List ESTree.ExportBinding)
     (complete : ModulePlan → (ModName → Nat) → ModulePlan) :
     ModulePlan :=
   let arr := B.toArray
@@ -120,7 +120,7 @@ def buildPlan (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (N
       let s := arr.getD i default
       s.eager ++ s.lazy
     -- Preserve first use order: body references precede export-only imports.
-    let uses := dedup (bodyUses ++ (publicBindings m).map Prod.snd)
+    let uses := dedup (bodyUses ++ (publicBindings m).map (·.localName))
     let needs : List (ModName × Name) :=
       uses.filterMap fun u => ((owner u).bind fun k => modOf[k]?).filter (· != m) |>.map (·, u)
     let byName : Std.TreeMap ModName (List Name) :=
@@ -144,7 +144,7 @@ def buildPlan (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (N
   complete (finishPlan arr S base) rank
 
 /-- File layouts supply their own side-effect imports. -/
-def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List (Name × Name)) :
+def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports : List ESTree.ExportBinding) :
     ModulePlan :=
   buildPlan B S entryExports fun plan _ => plan
 

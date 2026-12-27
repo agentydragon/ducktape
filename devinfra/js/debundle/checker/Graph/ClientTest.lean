@@ -17,13 +17,14 @@ private def rows : List (Nat × Stmt) :=
       .ret (.var "transform")])),
    (3, .decl .const "fail" (arrow ["reason"] [.throw (.var "reason")]))]
 
-private def names : List (Name × Name) :=
-  ["transform", "original", "replace", "fail"].map fun name => (name, name)
+private def names : List ESTree.ExportBinding :=
+  ["transform", "original", "replace", "fail"].map fun name => { publicName := name, localName := name }
 
 private def source : Program := ⟨"entry", [⟨"entry", [], rows, names⟩]⟩
 
-private def split (bindings : List (Name × Name)) : Program :=
-  ⟨"entry", [⟨"worker", [], rows, names⟩, ⟨"entry", [⟨"worker", names⟩], [], bindings⟩]⟩
+private def split (bindings : List ESTree.ExportBinding) : Program :=
+  let imports := names.map fun e => { imported := e.publicName, localName := e.localName : ESTree.ImportBinding }
+  ⟨"entry", [⟨"worker", [], rows, names⟩, ⟨"entry", [⟨"worker", imports⟩], [], bindings⟩]⟩
 
 private def actions : List Action :=
   [.read (.live "transform"), .queueRead "transform", .call (.live "replace") [.num 3],
@@ -58,11 +59,11 @@ public def main : IO Unit := do
   checkClient source true
   checkClient moved true
   -- Initially indistinguishable; retargeting the cell loses the replacement.
-  let stale := split (("transform", "original") :: names.tail)
+  let stale := split ({ publicName := "transform", localName := "original" } :: names.tail)
   checkPair source stale false
   checkClient stale false
   -- A permutation of duplicate names changes first-match lookup.
-  let duplicate := ("transform", "original") :: names
+  let duplicate := { publicName := "transform", localName := "original" } :: names
   checkPair (split duplicate) (split duplicate.reverse) false
-  let aliases := ("also", "transform") :: names
+  let aliases := { publicName := "also", localName := "transform" } :: names
   checkPair (split aliases) (split aliases.reverse) true

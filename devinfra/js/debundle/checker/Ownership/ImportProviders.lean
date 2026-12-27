@@ -12,7 +12,7 @@ structure Binding where
   source : String
   providerOrder : Nat
   nameOrder : Nat
-  names : CoreJS.Name × CoreJS.Name
+  names : ESTree.ImportBinding
 
 abbrev Index := Std.HashMap CoreJS.Name (List Binding)
 
@@ -27,7 +27,7 @@ def index (imports : List CoreJS.Import) : Index := Id.run do
     providers := providers.insert req.source rank
     for pair in req.names do
       let binding : Binding := ⟨req.source, rank, ordinal, pair⟩
-      byLocal := byLocal.alter pair.2 fun bs => some (binding :: bs.getD [])
+      byLocal := byLocal.alter pair.localName fun bs => some (binding :: bs.getD [])
       ordinal := ordinal + 1
   return byLocal
 
@@ -41,7 +41,7 @@ def usedBy (byLocal : Index) (used : Std.HashSet CoreJS.Name) : List CoreJS.Impo
   ordered.foldr (fun b acc =>
     match acc with
     | req :: rest =>
-      if req.source == b.source && !(b.names :: req.names).any (·.1 == CoreJS.ModuleInput.namespaceExport) then { req with names := b.names :: req.names } :: rest
+      if req.source == b.source && !(b.names :: req.names).any (·.imported == CoreJS.ModuleInput.namespaceExport) then { req with names := b.names :: req.names } :: rest
       else ⟨b.source, [b.names]⟩ :: acc
     | [] => [⟨b.source, [b.names]⟩]) []
 

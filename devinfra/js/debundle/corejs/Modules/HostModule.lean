@@ -14,9 +14,10 @@ def build (name : String) (id : Nat) (requested : List Name) : Except String Mod
   unless (ModuleInput.hostSpecifier? name).bind ModuleInput.hostModule? == some name do
     throw s!"{name} does not name a host module"
   let names := (requested.filter (· != ModuleInput.namespaceExport)).eraseDups
-  let exports := names.zipIdx.map (fun (pub, i) => (pub, s!"export{i}")) ++
-    [(ModuleInput.namespaceExport, "namespace")]
-  let decls := exports.map fun (_, cell) => (cell, DeclKind.var)
+  let exports := names.zipIdx.map (fun (pub, i) =>
+    { publicName := pub, localName := s!"export{i}" : ESTree.ExportBinding }) ++
+    [{ publicName := ModuleInput.namespaceExport, localName := "namespace" }]
+  let decls := exports.map fun binding => (binding.localName, DeclKind.var)
   return { name, imports := [], body := [(id, .opaque id decls [] [] .world)], exports }
 
 /-- Model-only rows for the graph's site and export checks. A block holds the
@@ -26,17 +27,18 @@ printed or lowered to determine the world operation.
 
 Selector receipts identify their input by text, and readback verifies the
 rows' source ranges. Use a two-line description of these rows, not JS. -/
-def descriptor (name : String) (exports : List (Name × Name)) : ESTree.Program :=
+def descriptor (name : String) (exports : List ESTree.ExportBinding) : ESTree.Program :=
   let header := "host module " ++ name
-  let text := header ++ "\n" ++ (Lean.toJson exports).compress
+  let text := header ++ "\n" ++
+    (Lean.toJson (exports.map fun binding => (binding.publicName, binding.localName))).compress
   let boundary := (ESTree.SourceOffsets.ranges header).utf16Length
   let stop := (ESTree.SourceOffsets.ranges text).utf16Length
-  let vars := exports.toArray.map fun (_, cell) =>
-    { span := none, id := .identifier { name := cell, binding := some .module, declares := true },
+  let vars := exports.toArray.map fun binding =>
+    { span := none, id := .identifier { name := binding.localName, binding := some .module, declares := true },
       init := none : ESTree.VariableDeclarator }
-  let specs := exports.toArray.map fun (pub, cell) =>
-    { local_ := .identifier { name := cell, binding := some .module },
-      exported := .string { value := some (.string pub) } : ESTree.ExportSpecifier }
+  let specs := exports.toArray.map fun binding =>
+    { local_ := .identifier { name := binding.localName, binding := some .module },
+      exported := .string { value := some (.string binding.publicName) } : ESTree.ExportSpecifier }
   { sourceType := .module, sourceText := some text
     body := #[
       ⟨some ⟨0, boundary⟩, .statement (.block #[.declaration (.variable ⟨.var, vars⟩)])⟩,

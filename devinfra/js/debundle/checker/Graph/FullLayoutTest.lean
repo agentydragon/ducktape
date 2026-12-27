@@ -177,7 +177,7 @@ private def initValidation : IO Unit := do
   let unresolved : GraphInput := { validExports with
     files := #[{ exportLowered with
       original := { exportLowered.original with
-        exports := exportLowered.original.exports ++ [("missing", "missing")] } }] }
+        exports := exportLowered.original.exports ++ [{ publicName := "missing", localName := "missing" }] } }] }
   let .error exportRefusal := LinkedGraph.init [] entry unresolved |
     throw (IO.userError "accepted an unresolved entry export")
   unless exportRefusal == "unresolved entry exports" do throw (IO.userError exportRefusal)

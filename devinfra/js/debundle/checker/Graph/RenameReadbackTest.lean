@@ -14,8 +14,9 @@ open Debundle.Request
 
 open Debundle.Checker
 
--- Both bindings start at 1. Changing only the local side of an export
--- specifier preserves its public name and initial value but selects another cell.
+-- The exported binding keeps three distinct spellings across split emission:
+-- its source identity, its renamed local binding, and its public export name.
+-- Both bindings start at 1, so readback must follow the binding identity.
 private def check : Except String Unit := do
   let source := "let left = 1; let right = 1; let kept = left; export { left as selected, right as backup };"
   let parsed ← NativeJS.resolveSource source
@@ -39,6 +40,8 @@ private def check : Except String Unit := do
   let mut files : ESTree.Files := ∅
   for (name, ast) in planned.toList do
     let text ← ESTree.Print.program original ast
+    if name == file.name && !text.contains "current as selected" then
+      throw "split emission collapsed the source, local, and public binding names"
     let read ← NativeJS.resolveSource text
     let verified ← ESTree.OutputCheck.compare original ast read.program
     files := files.insert name (restoreProgram part.renames.restore (· == "cells.mjs") name verified)

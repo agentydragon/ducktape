@@ -92,7 +92,7 @@ structure ModTab where
 
 def PlannedModule.tab (arr : Array UnitSummary) (m : PlannedModule) : ModTab where
   declared := m.stmts.foldl (fun acc i => (arr.getD i default).defs.foldl (·.insert ·) acc) ∅
-  exported := ((m.namedExportsFrom arr).map (·.2)).foldl (·.insert ·) ∅
+  exported := ((m.namedExportsFrom arr).map (·.localName)).foldl (·.insert ·) ∅
   importedFrom := m.imports.foldr (fun e acc => e.2.foldr (fun u acc => acc.insert u e.1) acc) ∅
 
 theorem mem_foldl_decl (arr : Array UnitSummary) :
@@ -228,7 +228,7 @@ def ModulePlan.hygienicB (arr : Array UnitSummary) (P : ModulePlan) : Bool :=
     (e.1.stmts.all fun i =>
       let s := arr.getD i default
       (s.eager ++ s.lazy).all same) &&
-      e.1.entryExports.all fun exportPair => same exportPair.2
+      e.1.entryExports.all fun exportBinding => same exportBinding.localName
 
 theorem ModulePlan.hygienicB_iff (B : UnitSummaries) (P : ModulePlan) :
     P.hygienicB B.toArray = true ↔ Hygienic B P := by
@@ -253,7 +253,7 @@ def linkModB (byName : Std.TreeMap ModName ModTab) (m : PlannedModule) (t : ModT
     nodupB (m.imports.map (·.1)) &&
     nodupB (m.imports.flatMap (·.2)) &&
     m.imports.all (fun i => i.2.all fun u => !t.declared.contains u) &&
-    m.exports.all fun e => t.declared.contains e.2
+    m.exports.all fun e => t.declared.contains e.localName
 
 theorem linkModB_iff (B : UnitSummaries) (P : ModulePlan) (m : PlannedModule) :
     linkModB (tabsByName (P.tabs B.toArray)) m (m.tab B.toArray) = true ↔
@@ -264,7 +264,7 @@ theorem linkModB_iff (B : UnitSummaries) (P : ModulePlan) (m : PlannedModule) :
         (m.imports.map (·.1)).Nodup ∧
         (m.imports.flatMap (·.2)).Nodup ∧
         (∀ e ∈ m.imports, ∀ u ∈ e.2, m.declares B u = false) ∧
-        (∀ e ∈ m.exports, m.declares B e.2 = true)) := by
+        (∀ e ∈ m.exports, m.declares B e.localName = true)) := by
   simp only [linkModB, Bool.and_eq_true, List.all_eq_true, bne_iff_ne, ne_eq, nodupB_iff,
     ModulePlan.tabsByName_get, Option.isSome_map, PlannedModule.tab_declared, ModulePlan.declaresIn,
     ModulePlan.exportsName, Bool.not_eq_true', any_tab, and_assoc]

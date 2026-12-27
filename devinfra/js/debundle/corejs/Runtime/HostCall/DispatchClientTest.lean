@@ -49,7 +49,7 @@ private def check (name : HostIdentity) : IO Unit := do
     throw (IO.userError "expected a valid ordered split")
   let moved := splitProgram body bundle plan
   let some entry := moved.find "entry.mjs" | throw (IO.userError "missing entry")
-  unless decide (entry.imports = [⟨"reader.mjs", [("read", "read")]⟩]) do
+  unless decide (entry.imports = [⟨"reader.mjs", [{ imported := "read", localName := "read" }]⟩]) do
     throw (IO.userError "expected an imported reader")
   for p in [Program.single body, moved] do
     let linked := (← IO.ofExcept (checkLink p)).forWorld host []

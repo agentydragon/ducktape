@@ -58,7 +58,7 @@ private def movableDeclaration : CoreJS.Stmt → Bool
     .tryCatch .. | .tryFinally .. | .forOf .. | .throw _ => true
   | stmt => primitiveConst stmt
 
-def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) :
+def summarizeUnit (exports : List ESTree.ExportBinding) (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) :
     SplitPlan.UnitSummary :=
   -- Every lowered unit may stay in place, concrete or opaque. The footprint
   -- only guides planning: the linked schedule check proves each placement.

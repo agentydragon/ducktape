@@ -1093,6 +1093,7 @@ lean_library(
     deps = [
         ":value_intrinsic_name",
         ":value_js_string",
+        "//devinfra/js/debundle/estree:module_request",
     ],
 )
 
