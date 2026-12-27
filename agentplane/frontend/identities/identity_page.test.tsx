@@ -54,7 +54,7 @@ it("revokes an Identity-owned grant using its exact Identity and binding UIDs", 
   await vi.waitFor(() => expect(mocks.revoke).toHaveBeenCalledWith("uid-shared", "uid-own-launch"));
 });
 
-it("uses Environment ownership before the Identity label and withholds controller grants", async () => {
+it("revokes only typed operator grants despite matching Identity labels", async () => {
   mocks.revokeSandbox.mockResolvedValue(undefined);
   const subject = identity("shared");
   const owned = (name: string, controllerManaged: boolean) =>
@@ -71,16 +71,11 @@ it("uses Environment ownership before the Identity label and withholds controlle
   await render(subject, [owned("grant", false), owned("managed", true), legacy]);
   await act(async () => bindingsTab().click());
   expect(container.textContent).toContain("Sandbox grant");
-  expect(container.textContent).toContain("Sandbox-owned: worker");
+  expect(container.textContent).toContain("Unsupported owner");
+  expect(container.querySelector('[aria-label="Revoke legacy"]')).toBeNull();
   expect(container.querySelector('[aria-label="Revoke managed"]')).toBeNull();
   await act(async () => revokeButton("grant").click());
-  await act(async () => revokeButton("legacy").click());
-  await vi.waitFor(() =>
-    expect(mocks.revokeSandbox.mock.calls).toEqual([
-      ["environment-uid", "uid-grant"],
-      ["old-uid", "uid-legacy"],
-    ])
-  );
+  await vi.waitFor(() => expect(mocks.revokeSandbox.mock.calls).toEqual([["environment-uid", "uid-grant"]]));
   expect(mocks.revoke).not.toHaveBeenCalled();
 });
 

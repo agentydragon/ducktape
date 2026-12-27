@@ -515,9 +515,7 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
       egressDiagnostics: create(EgressBindingDiagnosticsSchema, {
         resolvedSets: [{ identity: policySet.identity, generation: 1n, ruleIndices: [0] }],
       }),
-      ownerReferences: [
-        { apiVersion: "agentplane.allegedly.works/v1alpha1", kind: "Sandbox", name: readySandbox.name, uid },
-      ],
+      environmentOwner: { uid },
     })
   );
   await render();

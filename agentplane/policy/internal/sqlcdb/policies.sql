@@ -48,8 +48,8 @@ WHERE kind = $1 AND name = $2 AND caller = $3 AND key = $4;
 INSERT INTO policy_create_key (kind, name, caller, key, digest, record_uid)
 VALUES ($1, $2, $3, $4, $5, $6);
 
--- name: OwnedPolicies :many
-SELECT name FROM policy_object WHERE identity_uid = $1 AND NOT identity_owned ORDER BY name;
+-- name: PoliciesForIdentity :many
+SELECT kind, name, uid, revision, identity_uid, identity_owned, record FROM policy_object WHERE identity_uid = $1 ORDER BY name;
 
 -- name: DeleteOwned :execrows
 DELETE FROM policy_object WHERE identity_uid = $1 AND identity_owned;

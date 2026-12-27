@@ -7,14 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -477,7 +475,7 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	wantCode(t, "replacement Sandbox cannot reuse launcher grant", err, codes.NotFound)
 }
 
-func TestLauncherReplayPreservesLegacyRecords(t *testing.T) {
+func TestLauncherReplayPreservesRecords(t *testing.T) {
 	ctx := testContext(t)
 	env := &environmentRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "launcher"}
 	f := openPolicyFixture(t, env)
@@ -485,21 +483,17 @@ func TestLauncherReplayPreservesLegacyRecords(t *testing.T) {
 		EnvironmentUid: env.uid, IdentityUid: f.launcherIdentity(t, "launcher"), Grants: []string{"send_message"},
 	}
 	const name = "target.launcher"
-	owners := []*kubernetespb.OwnerReference{{ApiVersion: reference.EnvironmentAPIVersion, Kind: reference.SandboxKind, Name: env.name, Uid: env.uid}}
-	spec, err := launcherPolicySpec(uuid.MustParse(env.uid), nil, req.Grants)
+	if _, err := f.actions.PutSandboxLauncherGrant(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	set, err := f.store.Policy(ctx, identitystore.Set, name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	set := newRecord(identitystore.Set, name, &recordspb.PolicySet{Generation: 1, OwnerReferences: owners, Spec: spec})
-	seedPolicy(t, f.store, &set)
-	binding := newRecord(identitystore.Binding, name, &recordspb.PolicyBinding{
-		Generation: 1, OwnerReferences: owners, Labels: map[string]string{resolution.IdentityUIDLabel: req.IdentityUid},
-		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: req.IdentityUid}},
-			PolicySetRefs: []*resourcepb.SetReference{{Uid: set.UID.String()}},
-		},
-	})
-	seedPolicy(t, f.store, &binding)
+	binding, err := f.store.Policy(ctx, identitystore.Binding, name)
+	if err != nil {
+		t.Fatal(err)
+	}
 	replay := func() {
 		t.Helper()
 		before, err := f.store.PolicyRevision(ctx)
@@ -515,8 +509,8 @@ func TestLauncherReplayPreservesLegacyRecords(t *testing.T) {
 	}
 	replay()
 
-	// Revocation leaves the legacy set in place. A new grant must reuse its
-	// exact UID without converting the set or recreating the old binding UID.
+	// Revocation leaves the set in place. A new grant must reuse its
+	// exact UID without modifying the set or recreating the old binding UID.
 	if _, err := f.operator.RevokeSandboxPolicyBinding(ctx, &policypb.RevokeSandboxPolicyBindingRequest{
 		EnvironmentUid: env.uid, BindingUid: binding.UID.String(),
 	}); err != nil {
@@ -527,7 +521,7 @@ func TestLauncherReplayPreservesLegacyRecords(t *testing.T) {
 	}
 	kept, err := f.store.Policy(ctx, identitystore.Set, name)
 	if err != nil || kept.UID != set.UID || kept.Revision != set.Revision || !proto.Equal(kept.Proto, set.Proto) {
-		t.Fatalf("legacy set changed: %v, %v", kept, err)
+		t.Fatalf("launcher set changed: %v, %v", kept, err)
 	}
 	replacement, err := f.store.Policy(ctx, identitystore.Binding, name)
 	if err != nil {

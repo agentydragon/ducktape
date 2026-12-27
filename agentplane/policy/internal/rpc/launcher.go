@@ -6,13 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/reference"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
-	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -125,12 +123,8 @@ func launcherPolicySpec(uid uuid.UUID, target *resourcepb.SessionIdentity, grant
 }
 
 func launcherOwned(record resolution.Ownership, ownerUID uuid.UUID) bool {
-	if owner := record.GetEnvironmentOwner(); owner != nil {
-		return !owner.GetControllerManaged() && owner.GetUid() == ownerUID.String()
-	}
-	return slices.ContainsFunc(record.GetOwnerReferences(), func(ref *kubernetespb.OwnerReference) bool {
-		return ref.GetKind() == reference.SandboxKind && ref.GetApiVersion() == reference.EnvironmentAPIVersion && ref.GetUid() == ownerUID.String()
-	})
+	owner := record.GetEnvironmentOwner()
+	return owner.GetUid() == ownerUID.String() && !owner.GetControllerManaged()
 }
 
 func (s *Service) storeLauncherGrant(ctx context.Context, name string, set *recordspb.PolicySet, binding *recordspb.PolicyBinding, ownerUID, identityUID uuid.UUID) error {

@@ -43,6 +43,16 @@ it("splits the bindings naming an identity into its own and those referencing it
   expect(split.referencing.map((item) => item.identity?.name)).toEqual(["standing-grant", "legacy-owner-reference"]);
 });
 
+it("keeps retired Sandbox owners from qualifying for Identity cleanup", () => {
+  const legacy = create(PolicyBindingSchema, {
+    identity: { name: "legacy", uid: "binding-uid" },
+    subjectIdentityUid: "current",
+    labels: { [IDENTITY_UID_LABEL]: "current" },
+    ownerReferences: [{ kind: "Sandbox", uid: "environment-uid" }],
+  });
+  expect(identityBindings(identity, [legacy])).toEqual({ own: [], referencing: [legacy] });
+});
+
 it("does not match bindings without a resolved subject UID to an incomplete Identity", () => {
   const incomplete = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent", uid: "" } });
   const unresolved = create(PolicyBindingSchema, {
