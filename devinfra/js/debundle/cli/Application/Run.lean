@@ -23,15 +23,21 @@ private inductive ParsedRun : Bool → Type where
   | trial (request : TrialRequest) : ParsedRun true
   | publish (request : TrialRequest) (out : String) : ParsedRun false
 
+private def ParsedRun.request {trial : Bool} : ParsedRun trial → TrialRequest
+  | .trial request => request
+  | .publish request _ => request
+
 inductive TrialOrigin where
   | commandLine
   | session
 
-private structure AuthoredInput where
-  options : ResolvedArgs
-  entry : String
-  out : Option String
+private structure AuthoredInput (trial : Bool) where
+  parsed : ParsedRun trial
   tree : AuthoredSpec.Tree
+
+private inductive OutputDestination : Bool → Type where
+  | publish (out : System.FilePath) : OutputDestination false
+  | check : OutputDestination true
 
 private def parseAuthored (args : List String) : (trial : Bool) → Except String (ParsedRun trial)
   | true => do
@@ -45,16 +51,15 @@ private def parseAuthored (args : List String) : (trial : Bool) → Except Strin
     let options ← ResolvedArgs.validate rawOptions
     return .publish ⟨options, entry⟩ out
 
-private def readAuthored {trial : Bool} (parsed : Except String (ParsedRun trial)) : IO AuthoredInput := do
+private def readAuthored {trial : Bool} (parsed : Except String (ParsedRun trial)) : IO (AuthoredInput trial) := do
   let parsed ← IO.ofExcept parsed
-  let (⟨options, entry⟩, out) ← match trial, parsed with
-    | true, .trial request => pure (request, none)
-    | false, .publish request out => pure (request, some out)
-  return { options, entry, out, tree := ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest }
+  let request := parsed.request
+  let options := request.options
+  return { parsed, tree := ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest }
 
 /-- The host that a run assumes. A REPL session loads its graph under the host on the command line, so there
 `runAuthored` compares a spec's section with that one. -/
-private def AuthoredInput.host (input : AuthoredInput) (flagged : Flags) (session : Bool) :
+private def AuthoredInput.host (input : AuthoredInput trial) (flagged : Flags) (session : Bool) :
     Except String AuthoredSpec.HostSpec := do
   unless session || flagged.hostFile.isNone do throw "--host is only for --repl; use the spec's `host` section"
   unless session || flagged.graphRoot.isNone do
@@ -63,10 +68,16 @@ private def AuthoredInput.host (input : AuthoredInput) (flagged : Flags) (sessio
   | none => return flagged.host
   | some host => return host
 
-private def AuthoredInput.locate (input : AuthoredInput) (chunkModules : List Resolved.ChunkModule) : IO EntryFile :=
+private def AuthoredInput.locate (input : AuthoredInput trial) (chunkModules : List Resolved.ChunkModule) : IO EntryFile :=
+  let entry := input.parsed.request.entry
   match chunkModules.find? (·.chunk == input.tree.config.mainChunkId) with
-  | some main => EntryFile.named input.entry main.module
-  | none => EntryFile.locate input.entry none
+  | some main => EntryFile.named entry main.module
+  | none => EntryFile.locate entry none
+
+private def resolveDestination : (trial : Bool) → ParsedRun trial → IO (OutputDestination trial)
+  | true, .trial _ => pure .check
+  | false, .publish _ out => do
+    return .publish (← IO.ofExcept (outputDirectory out))
 
 /-- Certified mode requires exact equivalence and normal entry execution.
 Exit codes: 0 when the authored spec is accepted, 1 when it is refused.
@@ -163,7 +174,10 @@ private def runOne (flagged : Flags) (request : Except String (ParsedRun trial))
     if flagged.allowCompilation && !promises.contains .ecmascriptGlobal then
       throw (IO.userError "--reference-string-compilation requires `builtins: [ecmascript]` in the `host` section")
     let authoredInput ← IO.ofExcept input
-    let { options, entry, out, tree } := authoredInput
+    let request := authoredInput.parsed.request
+    let options := request.options
+    let entry := request.entry
+    let tree := authoredInput.tree
     if deployment.startup?.isSome && standIns then
       throw (IO.userError "deployment startup requires --lower-all and an atomic authored placement")
     let mut bound : Std.HashMap String String := .ofList
@@ -174,20 +188,20 @@ private def runOne (flagged : Flags) (request : Except String (ParsedRun trial))
       bound := bound.insert id file
     let chunkModules : List Resolved.ChunkModule := bound.toList.map fun (chunk, module) => { chunk, module }
     -- A chunk binding names its module for authored `chunk:` import entries.
-    let outDir ← out.mapM fun dir => IO.ofExcept (outputDirectory dir)
+    let destination ← resolveDestination trial authoredInput.parsed
     let renameMembers := flagged.renames.getD false
     let source ← if session then EntryFile.locate entry flagged.graphRoot else authoredInput.locate chunkModules
-    let run {checking : Bool} (action : AuthoredMode checking) :
+    let run {checking : Bool} (action : AuthoredMode checking) (destination : OutputDestination checking) :
         IO (AuthoredResult guarantees.toCheckContext checking) :=
-      match action with
-      | .publish => IO.FS.withTempDir fun work =>
-        runAuthored host source (.publish (outDir.getD work) work) tree chunkModules standIns
-          flagged.maxImportDepth renameMembers progress guarantees .publish
-      | .trial cache => runAuthored host source .check tree chunkModules standIns
+      match action, destination with
+      | .publish, .publish outDir => IO.FS.withTempDir fun work =>
+          runAuthored host source (.publish outDir work) tree chunkModules standIns
+            flagged.maxImportDepth renameMembers progress guarantees .publish
+      | .trial cache, .check => runAuthored host source .check tree chunkModules standIns
         flagged.maxImportDepth renameMembers progress guarantees (.trial cache)
-      | .selectors cache => runAuthored host source .check tree chunkModules standIns
+      | .selectors cache, .check => runAuthored host source .check tree chunkModules standIns
         flagged.maxImportDepth renameMembers progress guarantees (.selectors cache)
-    let done ← run mode
+    let done ← run mode destination
     return ← completed done
   catch e =>
     if (← progress.get).refusal.isNone then
