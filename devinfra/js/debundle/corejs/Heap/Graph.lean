@@ -5,15 +5,17 @@ public import CoreJS.State.Basic
 
 @[expose] public section
 
-/-! Heap edges and the objects and values they retain. This vocabulary is independent of execution semantics. -/
+/-! Heap edges and the objects and values they retain. A checker symbol identifies its binding for
+preservation proofs but gives machine code no access to that binding. This vocabulary is independent of execution semantics. -/
 
 namespace CoreJS
 
 variable {W : World}
 
-/-- Only object values grant access to heap records. Symbol addresses carry identity only. -/
+/-- Object values point to objects. A checker symbol points to the cell it names; JavaScript symbols carry identity only. -/
 def Val.nodes : Val → List HeapNode
   | .obj a => [.obj a]
+  | .checkerSymbol _ binding => [.cell binding]
   | _ => []
 
 def Env.nodes (env : Env) : List HeapNode :=

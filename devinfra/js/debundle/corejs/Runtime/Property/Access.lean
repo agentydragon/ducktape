@@ -55,6 +55,8 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     protoPropWith sync call "Boolean.prototype" (SpecRealm.memberNames "%Boolean.prototype%") base (← sync (toKey key))
   | .symbol _ =>
     sync (unknown "a property of a symbol primitive")
+  | .checkerSymbol _ _ =>
+    sync (unknown "a property of a checker symbol")
   | .error .. =>
     sync (unknown "a property of an engine error")
   | .host name =>
@@ -104,6 +106,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       unknown "a property is set on a primitive"
   | .bigint _ | .num _ | .bool _ | .symbol _ =>
     unknown "a property is set on a primitive"
+  | .checkerSymbol _ _ => unknown "a property is set on a checker symbol"
   | .error .. =>
     unknown "a property of an engine error"
   | .host name =>

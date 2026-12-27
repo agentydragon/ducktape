@@ -28,6 +28,7 @@ def typeOf (s : State W) : Val → Except Abort String
   | .num _ => pure TypeofTag.number.text
   | .str _ => pure TypeofTag.string.text
   | .symbol _ => pure TypeofTag.symbol.text
+  | .checkerSymbol _ _ => .error (.unknown "typeof of a checker symbol")
   | .obj a => pure (if isCallable s (.obj a) then TypeofTag.function.text else TypeofTag.object.text)
   | .error .. => pure TypeofTag.object.text
   | .host name =>

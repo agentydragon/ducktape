@@ -21,30 +21,24 @@ namespace Debundle.Checker.Footprint
 
 open CoreJS MachineUnreached
 
-variable {σ : Valuation} {p : HeapNode → Bool} {names : Std.HashSet String}
+variable {σ : Valuation} {p : HeapNode → Bool} {names : Std.HashSet SymbolId}
 
 /-- A symbol in this value is one whose value was already reachable. -/
-def named (names : Std.HashSet String) : Val → Bool
-  | .host name => (symbolOf? name).isNone || names.contains name
+def named (names : Std.HashSet SymbolId) : Val → Bool
+  | .checkerSymbol step binding => names.contains ⟨step, binding⟩
   | _ => true
 
 private theorem Val.fill_nodes (known : ∀ name ∈ names, ∀ n ∈ (σ name).nodes, p n = true) {v : Val}
     (ok : named names v = true) (nodes : v.nodes.all p = true) : (fill σ v).nodes.all p = true := by
   cases v with
-  | host name =>
-    change (fillVal σ (.host name)).nodes.all p = true
-    simp only [fillVal]
-    split
-    · rename_i symbol
-      simp only [named, Bool.or_eq_true, Option.isNone_iff_eq_none] at ok
-      rcases ok with plain | mem
-      · simp [plain] at symbol
-      · exact List.all_eq_true.mpr (known name (Std.HashSet.mem_iff_contains.mpr mem))
-    · exact nodes
+  | checkerSymbol step binding =>
+    change (fillVal σ (.checkerSymbol step binding)).nodes.all p = true
+    exact List.all_eq_true.mpr (known ⟨step, binding⟩
+      (Std.HashSet.mem_iff_contains.mpr (by simpa [named] using ok)))
   | _ => exact nodes
 
 /-- The binding refers only to allowed nodes, whatever values its symbols have. -/
-def bindingOk (names : Std.HashSet String) (p : HeapNode → Bool) (b : Binding) : Bool :=
+def bindingOk (names : Std.HashSet SymbolId) (p : HeapNode → Bool) (b : Binding) : Bool :=
   b.nodes.all p && b.value.all (named names)
 
 private theorem bindingOk_fill (known : ∀ name ∈ names, ∀ n ∈ (σ name).nodes, p n = true) {b : Binding}
@@ -59,7 +53,7 @@ private theorem bindingOk_fill (known : ∀ name ∈ names, ∀ n ∈ (σ name).
     refine List.all_eq_true.mp (Val.fill_nodes known ok.2 ok.1) n ?_
     simpa [Binding.nodes, fill, Fill.fill] using mem
 
-def objectOk (names : Std.HashSet String) (p : HeapNode → Bool) (o : Obj) : Bool :=
+def objectOk (names : Std.HashSet SymbolId) (p : HeapNode → Bool) (o : Obj) : Bool :=
   o.allNodes p && o.props.all fun (_, q) => match q with
     | .data v _ _ _ => named names v
     | _ => true
@@ -89,12 +83,12 @@ private theorem objectOk_fill (known : ∀ name ∈ names, ∀ n ∈ (σ name).n
   CoreJS.Closed (· ∈ visible) s
 
 /-- The content of one point refers only to visible regions. -/
-def pointOk (names : Std.HashSet String) (visible : Std.TreeSet Nat) (s : Probe) : Point → Bool
+def pointOk (names : Std.HashSet SymbolId) (visible : Std.TreeSet Nat) (s : Probe) : Point → Bool
   | .binding a => (s.cellAt a).all (bindingOk names (within visible))
   | .object a => (s.objAt a).all (objectOk names (within visible))
   | _ => true
 
-def regionOk (names : Std.HashSet String) (visible : Std.TreeSet Nat) (s : Probe) (r : Nat) : Bool :=
+def regionOk (names : Std.HashSet SymbolId) (visible : Std.TreeSet Nat) (s : Probe) (r : Nat) : Bool :=
   ((s.bindings? r).getD #[]).all (bindingOk names (within visible)) &&
     ((s.objects? r).getD #[]).all (objectOk names (within visible))
 
