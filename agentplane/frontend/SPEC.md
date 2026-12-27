@@ -596,8 +596,10 @@ browser on desktop and phone.
   Returning to a retained reading position keeps the reader on that message. When following the
   bottom, a gap of over 300 raw events prompts a read of the newest page. If the page is separated
   from the cached messages, it replaces them once ready unless the reader scrolled up meanwhile.
-  Otherwise the view follows on incrementally. “Jump to where I left off” shows the preceding
-  cached snapshot, with “Jump to latest” to return to live history.
+  Otherwise the view follows on incrementally. “Jump to where I left off” shows the previous
+  visit’s last message with a “New since your last visit” divider. Scrolling down loads newer
+  messages a page at a time without moving the reader. When the pages meet, reading continues
+  into live history. “Jump to latest” skips directly to the live end even during a page read.
 - **Reloading or opening a second tab in the same login** resumes a saved window once History has
   listed the thread's newest turns. The browser stores a window's History Events, the cuts its
   budgets made in their bodies, where it starts and the cursor it reaches in one IndexedDB record,

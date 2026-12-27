@@ -557,8 +557,23 @@ async def test_return_across_history_gap(view: VisualPage, app: AgentplaneFixtur
     await view.capture(name="returned-latest")
     await page.get_by_role("button", name="Jump to where I left off").click()
     await expect(history.get_by_text(initial[-1], exact=True)).to_be_in_viewport()
+    await expect(history.get_by_text("New since your last visit")).to_be_in_viewport()
+    await history.hover()
+    await wheel(page, 240)
+    await expect(history.get_by_text(latest[0], exact=True)).to_be_in_viewport()
     await view.capture(name="returned-previous")
     await page.get_by_role("button", name="Jump to latest").click()
+    await expect(history.get_by_text(latest[-1], exact=True)).to_be_in_viewport()
+    await page.get_by_role("button", name="Jump to where I left off").click()
+    await history.hover()
+    for n in (0, 150):
+        await wheel(page, 240)
+        await expect(history.get_by_text(latest[n], exact=True)).to_be_in_viewport()
+        await wheel(page, 20_000)
+        await expect(history.get_by_text(latest[n + 149], exact=True)).to_be_in_viewport()
+    await wheel(page, 240)
+    await expect(history.get_by_text(latest[300], exact=True)).to_be_in_viewport()
+    await wheel(page, 40_000)
     await expect(history.get_by_text(latest[-1], exact=True)).to_be_in_viewport()
 
 

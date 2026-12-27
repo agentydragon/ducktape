@@ -450,20 +450,24 @@ function ConversationBody({
   );
   const previous = history.previous;
   const browsing = previous?.rows != null;
-  const rows = historyRows(
-    (previous?.rows ?? entities)
-      .filter(
-        (row) =>
-          row.entity.case === "item" ||
-          row.entity.case === "confirmedInput" ||
-          row.entity.case === "lifecycle" ||
-          (row.entity.case === "command" &&
-            !dismissedExecutionIds.has(row.entityId) &&
-            ((pendingSentMessage(row) && !confirmedIds.has(row.entityId)) ||
-              row.entity.value.operation !== Operation.SUBMIT_INPUT))
-      )
-      .sort((left, right) => (left.cursor < right.cursor ? -1 : left.cursor > right.cursor ? 1 : 0))
-  );
+  const visibleEntities = (previous?.rows ?? entities)
+    .filter(
+      (row) =>
+        row.entity.case === "item" ||
+        row.entity.case === "confirmedInput" ||
+        row.entity.case === "lifecycle" ||
+        (row.entity.case === "command" &&
+          !dismissedExecutionIds.has(row.entityId) &&
+          ((pendingSentMessage(row) && !confirmedIds.has(row.entityId)) ||
+            row.entity.value.operation !== Operation.SUBMIT_INPUT))
+    )
+    .sort((left, right) => (left.cursor < right.cursor ? -1 : left.cursor > right.cursor ? 1 : 0));
+  const boundary = history.leftAt;
+  const split = boundary === undefined ? -1 : visibleEntities.findIndex((row) => row.cursor > boundary);
+  const rows =
+    split < 0
+      ? historyRows(visibleEntities)
+      : [...historyRows(visibleEntities.slice(0, split)), ...historyRows(visibleEntities.slice(split))];
   const projectedProgress = new Map<string, JSX.Element | null>(
     inline
       .filter((item) => {
@@ -557,8 +561,14 @@ function ConversationBody({
       rows={rows}
       inputEchoes={inputEchoes}
       onInputEchoLoaded={onInputEchoLoaded}
-      key={browsing ? "previous" : "current"}
-      tail={browsing ? null : commandTail}
+      key={history.leftAt?.toString() ?? "current"}
+      tail={
+        browsing ? (
+          <Placeholder waitingFor="Newer messages" since={previous.newerSince} shape="lines" count={2} />
+        ) : (
+          commandTail
+        )
+      }
       projectedProgress={projectedProgress}
       running={running}
       activeTurn={activeTurn}
@@ -575,11 +585,6 @@ function ConversationBody({
       >
         {previous && (
           <Group justify="center" gap="xs">
-            {browsing && (
-              <Text size="xs" c="dimmed">
-                Earlier snapshot
-              </Text>
-            )}
             <Button size="compact-xs" variant="subtle" onClick={previous.toggle}>
               {browsing ? "Jump to latest" : "Jump to where I left off"}
             </Button>

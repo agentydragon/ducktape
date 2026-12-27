@@ -19,7 +19,13 @@ export function confirmedCommandIds(held: readonly ThreadEntity[]): ReadonlySet<
 /** The rows a reader holds of a thread: its tail, and as far back as it has loaded. */
 export interface ThreadWindow {
   position?: ReadingPosition;
-  previous?: { rows: readonly ThreadEntity[] | null; toggle: () => void };
+  leftAt?: bigint;
+  previous?: {
+    rows: readonly ThreadEntity[] | null;
+    toggle: () => void;
+    loadNewer: () => void;
+    newerSince: number | null;
+  };
   /** The thread's entities and pending commands, in no particular order. */
   rows: ThreadEntity[];
   /** Includes confirmations fetched by command ID before the first displayed row. */

@@ -147,6 +147,67 @@ export class HistoryWindow extends Listeners {
   #earlier: SavedRange[] = [];
   #checking = false;
   #preview: ThreadFold | null = null;
+  #previewThrough = 0n;
+  #newerSince: number | null = null;
+  #newerError: string | null = null;
+  // The visit boundary stays fixed even after the preview joins live history.
+  #leftAt: bigint | undefined;
+
+  get leftAt(): bigint | undefined {
+    return this.#leftAt;
+  }
+  get newerSince(): number | null {
+    return this.#newerSince;
+  }
+
+  loadNewer = (): void => {
+    const preview = this.#preview;
+    if (!preview || this.#newerSince !== null || this.#closed || this.#suspended || this.#error || this.#newerError)
+      return;
+    this.#newerSince = Date.now();
+    this.#publish();
+    void this.#readNewer(preview, this.#aborts.signal);
+  };
+
+  async #readNewer(preview: ThreadFold, signal: AbortSignal): Promise<void> {
+    try {
+      const after = this.#previewThrough;
+      const limit = Math.min(PAGE, Number(this.#start - after - 1n));
+      const page = await this.#reads.readSessionEvents(
+        {
+          sessionId: this.#sessionId,
+          select: { case: "afterCursor", value: after },
+          limit,
+          kinds: [...VIEW_KINDS],
+          view: viewFilter(),
+        },
+        signal
+      );
+      signal.throwIfAborted();
+      if (preview !== this.#preview) return;
+      this.#forgetRemoved(page.removed);
+      if (preview !== this.#preview) return;
+      // A filtered read can cross into the live range. Count only entries
+      // in the hole and never advance coverage from context.
+      const entries = page.entries.filter((e) => e.cursor < this.#start);
+      preview.drop([...page.removed, ...page.settlements.flatMap((s) => s.ranges)]);
+      preview.add([...(page.context?.entries ?? []), ...entries], [...(page.context?.cuts ?? []), ...page.cuts]);
+      this.#previewThrough = entries.at(-1)?.cursor ?? after;
+      if (entries.length < limit || this.#previewThrough >= this.#start - 1n) {
+        const saved = this.#earlier.shift()!;
+        this.#fold.add(preview.entries, preview.cuts);
+        this.#start = BigInt(saved.start);
+        this.#olderAvailable = saved.olderAvailable;
+        this.#preview = null;
+      }
+      this.#changed();
+    } catch (error) {
+      if (!signal.aborted && preview === this.#preview) this.#newerError = displayableError(error);
+    } finally {
+      this.#newerSince = null;
+      this.#publish();
+    }
+  }
 
   get previousRows(): readonly ThreadEntity[] | null {
     const saved = this.#earlier[0];
@@ -161,10 +222,13 @@ export class HistoryWindow extends Listeners {
   togglePrevious = (): void => {
     const saved = this.#earlier[0];
     if (!saved) return;
+    delete this.position.anchor;
+    this.#newerError = null;
     if (this.#preview) {
-      delete this.position.anchor;
+      this.#leftAt = undefined;
       this.#preview = null;
     } else {
+      this.#leftAt = this.#previewThrough = BigInt(saved.through);
       this.#preview = new ThreadFold(this.#sessionId);
       this.#restore(this.#preview, saved);
     }
@@ -281,11 +345,15 @@ export class HistoryWindow extends Listeners {
 
   /** Retry all failed reads. Any that fail again belong to the next retry. */
   retry = (): void => {
-    if (!this.#failedReads.length || this.#closed) return;
+    if (this.#closed) return;
+    const newer = this.#newerError !== null;
+    if (!this.#failedReads.length && !newer) return;
+    this.#newerError = null;
     const failed = this.#failedReads.splice(0);
     this.#error = null;
     this.#publish();
     for (const read of failed) void this.#attempt(read);
+    if (newer) this.loadNewer();
   };
 
   /** Reads the commands among `ids` the window does not hold, however old. */
@@ -314,10 +382,14 @@ export class HistoryWindow extends Listeners {
     });
   }
 
+  #bodyRange(cursor: bigint): ThreadFold {
+    return this.#preview && cursor < this.#start ? this.#preview : this.#fold;
+  }
+
   /** The referenced body as far as it has come, and why reading the rest failed. */
   payload(reference: ThreadPayloadReference): { body: string | null; error: string | null } {
-    const text = this.#fold.body(reference) ?? this.#preview?.body(reference) ?? null;
-    const cut = this.#fold.cut(reference);
+    const text = this.#preview?.body(reference) ?? this.#fold.body(reference);
+    const cut = this.#preview?.cut(reference) ?? this.#fold.cut(reference);
     return {
       // A body cut to nothing has not come at all.
       body: text === null || (cut !== null && text === "") ? null : text,
@@ -327,7 +399,7 @@ export class HistoryWindow extends Listeners {
 
   /** Reads the rest of the referenced body, if a budget cut it. */
   want(reference: ThreadPayloadReference): void {
-    const cut = this.#fold.cut(reference);
+    const cut = this.#preview?.cut(reference) ?? this.#fold.cut(reference);
     if (cut === null || this.#closed) return;
     const entry = this.#entry(cut.cursor);
     if (entry === undefined) return;
@@ -344,7 +416,7 @@ export class HistoryWindow extends Listeners {
 
   /** Reads the referenced body again at once after a failure. */
   retryBody(reference: ThreadPayloadReference): void {
-    const cut = this.#fold.cut(reference);
+    const cut = this.#preview?.cut(reference) ?? this.#fold.cut(reference);
     if (cut === null) return;
     const failure = this.#bodyFailures.get(cutKey(cut));
     if (failure === undefined) return;
@@ -358,6 +430,7 @@ export class HistoryWindow extends Listeners {
     if (this.#suspended || this.#closed) return;
     this.#checking = false;
     this.#suspended = true;
+    if (!this.#preview) this.#leftAt = undefined;
     this.#stop();
     this.#saveNow();
   }
@@ -368,7 +441,7 @@ export class HistoryWindow extends Listeners {
     this.#suspended = false;
     this.#caughtUp = false;
     this.#catchingUp = { phase: "connecting", since: Date.now() };
-    if (checkTail && this.#shown && !this.position.anchor && !this.#error) void this.#checkTail();
+    if (checkTail && !this.#preview && this.#shown && !this.position.anchor && !this.#error) void this.#checkTail();
     else if (!this.#openingTail) this.#follow();
     else if (!this.#failedReads.includes(this.#openTail)) void this.#attempt(this.#openTail);
     void this.#readBodies();
@@ -480,6 +553,7 @@ export class HistoryWindow extends Listeners {
         this.#caughtUp = this.#shown = this.#holdsWindow = true;
         break;
       case "settled":
+        this.#preview?.drop(frame.value.ranges);
         this.#fold.drop(frame.value.ranges);
         break;
       case "removed":
@@ -592,7 +666,10 @@ export class HistoryWindow extends Listeners {
     if (!removed.length || !this.#earlier.length) return;
     const previous = this.#earlier[0];
     this.#earlier = this.#earlier.filter((range) => !removed.some((r) => r.first <= BigInt(range.through)));
-    if (this.#earlier[0] !== previous) this.#preview = null;
+    if (this.#earlier[0] !== previous) {
+      this.#preview = null;
+      this.#leftAt = undefined;
+    }
   }
 
   #hold(page: ReadSessionEventsResponse): void {
@@ -648,7 +725,15 @@ export class HistoryWindow extends Listeners {
         this.#bodyReading.delete(cutKey(cut));
         this.#bodyFailures.delete(cutKey(cut));
       }
-      this.#fold.add(whole, short);
+      if (this.#preview)
+        this.#preview.add(
+          whole.filter((entry) => entry.cursor < this.#start),
+          short
+        );
+      this.#fold.add(
+        whole.filter((entry) => this.#bodyRange(entry.cursor) === this.#fold),
+        short
+      );
       // What the response's byte limit left out, or cut again, reads on.
       for (const cut of [...short, ...cuts.filter((cut) => !response.bodies.some((body) => sameBody(body, cut)))])
         this.#queueBody(cut);
@@ -689,7 +774,7 @@ export class HistoryWindow extends Listeners {
   }
 
   #entry(cursor: bigint): EventEntry | undefined {
-    const entries = this.#fold.entries;
+    const entries = this.#bodyRange(cursor).entries;
     let low = 0;
     let high = entries.length;
     while (low < high) {
@@ -737,7 +822,7 @@ export class HistoryWindow extends Listeners {
       olderAvailable: this.#olderAvailable,
       loadingOlderSince: this.#loadingOlderSince,
       connection: this.#connection.phase === "live" && !this.#caughtUp ? this.#catchingUp : this.#connection,
-      error: this.#error,
+      error: this.#error ?? (this.#preview && this.#newerError),
     };
     this.notify();
   }
