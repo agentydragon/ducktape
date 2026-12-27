@@ -150,7 +150,9 @@ func (s *Session) Submit(ctx context.Context, request *action_servicepb.SubmitAc
 	if err != nil {
 		return nil, err
 	}
-	response, err := s.client.service.SubmitActionRequest(callCtx, proto.CloneOf(request))
+	// Let the channel reconnect within the unary deadline before sending. Once
+	// sent, a lost response must be recovered by key, never by resubmitting.
+	response, err := s.client.service.SubmitActionRequest(callCtx, proto.CloneOf(request), grpc.WaitForReady(true))
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +179,7 @@ func (s *Session) Recover(ctx context.Context, key string) (*action_servicepb.Ac
 	if err != nil {
 		return nil, err
 	}
-	response, err := s.client.service.ListActionRequests(callCtx, &action_servicepb.ListActionRequestsRequest{IdempotencyKey: proto.String(key)})
+	response, err := s.client.service.ListActionRequests(callCtx, &action_servicepb.ListActionRequestsRequest{IdempotencyKey: proto.String(key)}, grpc.WaitForReady(true))
 	if err != nil {
 		return nil, err
 	}
