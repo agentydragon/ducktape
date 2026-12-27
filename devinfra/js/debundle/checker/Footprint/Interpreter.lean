@@ -309,6 +309,15 @@ private def enterLiteral? (n : Nat) (c : Control) (s : Probe) :
       return (← (← selfScope? env self name.spelling).then_
         (g := fun w env => (pure (.expr env parent, [.derivedParent env name self members ctor]) : M w Next))
         fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .stmt env (.forOf kind pat source body) => do
+      (← enterBlock? env [.bind kind pat .undef]).then_ fun _ _ => blind_pure _
+    | .forOfNext env kind pat body cursor => do
+      (← iteratorStep? n cursor true).then_ fun step _ => by
+        cases step with
+        | none => exact blind_pure _
+        | some pair => cases pair; exact blind_pure _
+    | .forOfTurn env kind pat body value => do
+      (← enterBlock? env [.bind kind pat .undef]).then_ fun _ _ => blind_pure _
     | .stmt env (.loop init test update body post) => do
       return (← (← enterBlock? env init).then_
         (g := fun w env => (pure (.stmts env init, [.loopInit env init test update body post]) : M w Next))
@@ -443,6 +452,16 @@ private def resumeLiteral? (answers : Answers) (n : Nat) (call : Calls n) (eval 
   if ok : quietResume r f then Run.ofBlind fun w => blind_resume ok _ (Machine.hooks w n)
   else
     match f, r with
+    | .forOfSource env kind pat body, .val v => do
+      return (← (← acquire? n v).then_
+        (g := fun w cursor => (pure (.forOfNext env kind pat body cursor, []) : M w Next))
+        fun _ _ => blind_pure _).cast fun _ _ _ _ => rfl
+    | .forOfBound env body, .unit => return .ret _
+    | .forOfTurn env kind pat body next, .flow flow => by
+      simp only [resume, Ret.flow?, pure_bind]
+      cases flow <;> first
+        | exact pure (.ret _)
+        | exact do (← close? n next _).then_ fun _ _ => blind_pure _
     | .loopInit env init test update body post, .flow _ => do
       let fresh := perIterationBindings init
       return (← (← copyBindings? env fresh).then_
@@ -679,6 +698,8 @@ private def unwind? (n : Nat) (v : Val) (f : Frame) (s : Probe) :
   else
     match f with
     | .assignStep _ _ _ (some cursor) | .assignRest _ _ _ (some cursor) => close? n cursor (.error v)
+    | .forOfTurn _ _ _ _ next => do
+      (← close? (α := Flow) n next (.error v)).then_ fun _ _ => blind_pure _
     | .bindElemGuard env kind elems (some cursor) rest => unwindElem? n env kind elems cursor rest v
     | .catch env (some x) handler => do
       return (← (← declare? env [(x, { value := some v, mutable := true })]).then_

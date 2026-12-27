@@ -153,6 +153,21 @@ public def main : IO Unit := do
     const "Base" (.cls (.fixed "Base") false (.mk (.fixed "Base") .classCtor false [] body) members)
   let block (body : List Stmt) := ClassMember.staticBlock (.mk (.fixed "") .arrow false [] body)
   let seen := const "seen" (.var "calls")
+  let each (body : Stmt) := Stmt.forOf .const (.name "item") (.arr [.num 1, .num 2, .num 3]) body
+  let saveItem := Stmt.expr (.assign (.var "calls") (.var "item"))
+  check "for-of and independent literal" .swap [counter, each saveItem, label]
+  check "for-of writes a captured cell" .keep [counter, each saveItem, seen]
+  check "for-of closes on a caught throw" .keep
+    [counter, .tryCatch (each (.block [saveItem, .throw .undef])) none (.block []), seen]
+  check "for-of refuses unknown body call" .opaque [each (.expr (host)), label]
+  let skip := Stmt.ite (.binary .strictEq (.var "item") (.num 1)) .cont (.block [])
+  unless (← lastSummary [counter, .block [each (.block [skip, saveItem, .brk]),
+      .ite (.binary .strictEq (.var "calls") (.num 2)) (.block []) (.throw .undef)]]) matches some (some false) do
+    throw (IO.userError "continue must advance and break must stop the loop")
+  let head := BindingPattern.array [some (.defaultValue (.name "x") (.num 3))] (some (.name "tail"))
+  check "for-of binding default and rest" .keep
+    [counter, .forOf .const head (.arr [.arr [.undef, .num 4]])
+      (.expr (.assign (.var "calls") (.get (.var "tail") (.str "0")))), seen]
   let turn (test : Expr) (post := false) :=
     Stmt.loop [] test .undef (.block [assign 1, .brk]) post
   check "false loop test skips the write" .swap [counter, turn (.bool false), seen]

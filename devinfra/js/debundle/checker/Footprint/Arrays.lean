@@ -33,7 +33,7 @@ private def readData? (n : Nat) (a : Addr) (key : String) :
       rfl⟩⟩
   | _ => failure
 
-private def acquire? (n : Nat) (source : Val) :
+def acquire? (n : Nat) (source : Val) :
     Search (Run s (fun w => (getIterator (Machine.call n) source : M w IteratorCursor))) := do
   match src : source with
   | .obj a =>
@@ -65,7 +65,7 @@ private def acquire? (n : Nat) (source : Val) :
     | _, _ => failure
   | _ => failure
 
-private def advance? (n : Nat) (cursor : IteratorCursor) (readValue : Bool) :
+def iteratorStep? (n : Nat) (cursor : IteratorCursor) (readValue : Bool) :
     Search (Run s (fun w => (iteratorStep (Machine.call n) cursor readValue :
       M w (Option (Val × IteratorCursor))))) :=
   match cursor with
@@ -79,13 +79,13 @@ private def advance? (n : Nat) (cursor : IteratorCursor) (readValue : Bool) :
       | _ => failure
 
 /-- A drained cursor returns the list. Running out of collection fuel still
-fails the search; each attempted step spends its tick in `advance?`. -/
+fails the search; each attempted step spends its tick in `iteratorStep?`. -/
 private def collect? (n : Nat) : (fuel : Nat) → (cursor : IteratorCursor) → (s : Probe) →
     Search (Run s (fun w => (collectIterator (Machine.call n) fuel cursor : M w (List Val))))
   | 0, _, _ => failure
   | fuel+1, cursor, _ => by
     simp only [collectIterator, map_eq_pure_bind]
-    refine compose (advance? n cursor true) (fun step {_} => ?_)
+    refine compose (iteratorStep? n cursor true) (fun step {_} => ?_)
     cases step with
     | none => exact pure (.ret _)
     | some pair =>
@@ -137,7 +137,7 @@ private def onCursor? {α : Type} (cursor : Option IteratorCursor) (done : α)
 private def stepCursor? (n : Nat) (cursor : Option IteratorCursor) (readValue : Bool) :
     Search (Run s (fun w => (cursor.elim (pure none) (fun c => iteratorStep (Machine.call n) c readValue) :
       M w (Option (Val × IteratorCursor))))) :=
-  onCursor? cursor none fun c => advance? n c readValue
+  onCursor? cursor none fun c => iteratorStep? n c readValue
 
 /-- Array assignment acquires the same iterator as a binding but saves the original RHS. -/
 def assignSource? (n : Nat) (env : Env) (targets : List (Option Target)) (v : Val) :
