@@ -8,7 +8,12 @@ need no summaries.
 To expose crossings on those same entries, [try](../integration/library_splits/refusals.mjs)
 each adjacent swap in the entry's `imports` once. Keep the owners, selectors,
 `import_order`, and host promises fixed. Dependencies can make a swap a no-op.
-Only the original layouts publish files.
+The diagnostic publishes each provisional layout with `--equivalence-only`
+before running it, two at a time per library. It skips refusals and counts
+unchanged module evaluation orders separately. Each [Node comparison](../integration/library_splits/public_surface.mjs)
+checks ordered own keys and descriptors on the namespace, data exports and
+their prototypes (including Acorn's `Parser.prototype`). It skips getter
+results and [function name spellings](../cli/SPEC.md#acceptance).
 
 | Entry  | Provisional | Refused: memory | Refused: order |
 | ------ | ----------: | --------------: | -------------: |
