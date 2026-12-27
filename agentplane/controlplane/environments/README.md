@@ -107,7 +107,7 @@ scripts already cleared from Environment records.
 
 [Sandbox records](sandboxapi/types.go) live in the Environments database.
 The Sandbox Controller reconciles desired state and owns status. EnvironmentService reads
-[exact Sandbox identities and execution accounts](internal/sandboxreader/reader.go)
+[exact Sandbox incarnations and Identity bindings](internal/sandboxreader/reader.go)
 and serves the canonical `EnvironmentDescriptor` through get, list and watch.
 [Management RPCs](internal/service/management.go) provide template listing,
 idempotent creation and [guarded updates](internal/service/management/access.go)
@@ -284,7 +284,8 @@ resolve the name again. An unresolved reference stays unresolved if a template l
 At each start the controller reads the live spec by the recorded UID. In-place template edits take effect at the
 next start. A deleted template makes the next start report `TemplateNotFound`, even if its name is reused. An
 existing workload keeps its rendered spec. The controller uses the display name to route
-`environment_template_changes` notifications and retries those names after a LISTEN gap.
+`environment_template_changes` notifications. After a LISTEN gap it queues every Sandbox in one namespace scan, including
+those whose template disappeared during the gap.
 `ListEnvironmentTemplates` lists the live template names.
 
 A legacy backfill could only resolve names present at migration time. A pin from that backfill

@@ -2,15 +2,16 @@ package sandboxcontroller
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims"
 	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/client/identityclaims/testing"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -56,7 +57,7 @@ func TestAReconciledSandboxClaimsItsIdentityBeforeStartingAndReleasesItWhenGone(
 		if _, err := r.Reconcile(context.Background(), request); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.Rows.Get(context.Background(), sandboxKey); apierrors.IsNotFound(err) {
+		if _, err := r.Rows.Get(context.Background(), sandboxKey); errors.Is(err, recordstore.ErrNotFound) {
 			break
 		}
 		if len(fake.Claims()) != 1 {

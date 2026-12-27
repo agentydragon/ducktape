@@ -1,4 +1,4 @@
-// Package management implements the EnvironmentService's Kubernetes mutations.
+// Package management implements the EnvironmentService's Sandbox mutations.
 package management
 
 import (
@@ -15,6 +15,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/view"
@@ -29,7 +30,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/util/retry"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Access scopes Sandbox operations to one namespace and caller identity.
@@ -46,8 +46,7 @@ type Access struct {
 
 // Records reads and writes the Sandboxes, as recordstore.Records does.
 type Records interface {
-	// Reader reads the Sandboxes where the writes go.
-	Reader() client.Reader
+	sandboxreader.Records
 	MatchesCreation(ctx context.Context, uid, caller string, request *environmentpb.CreateEnvironmentRequest) (bool, error)
 	WriteBinding(context.Context, *sandboxapi.Sandbox, func(context.Context) error) error
 	CreateWithReceipt(ctx context.Context, sandbox *sandboxapi.Sandbox, caller string, request *environmentpb.CreateEnvironmentRequest) error
@@ -71,7 +70,7 @@ func New(
 	if err := auth.ValidateServiceCallers([]string{actor.ServiceSPIFFEID}); err != nil {
 		return nil, err
 	}
-	reader, err := sandboxreader.New(namespace, records.Reader(), identities)
+	reader, err := sandboxreader.New(namespace, records, identities)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +144,7 @@ func (a *Access) Suspend(ctx context.Context, name, uid string) error {
 // updateUnlessDeleting rechecks the UID and deletion state on each conflict retry.
 // A suspended Sandbox is still eligible for updates.
 func (a *Access) updateUnlessDeleting(ctx context.Context, name, uid string, update func(*sandboxapi.Sandbox) error) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
 			return err
@@ -319,7 +318,7 @@ func stopped(resource *sandboxapi.Sandbox) bool {
 // deleteUnclaimed deletes a Sandbox just created whose Identity claim failed, as the controller may have changed it
 // since.
 func (a *Access) deleteUnclaimed(ctx context.Context, resource *sandboxapi.Sandbox) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		current, err := a.incarnation(ctx, resource.Name, string(resource.UID))
 		var missing *SandboxNotFoundError
 		if errors.As(err, &missing) {
@@ -328,7 +327,11 @@ func (a *Access) deleteUnclaimed(ctx context.Context, resource *sandboxapi.Sandb
 		if err != nil || current.DeletionTimestamp != nil {
 			return err
 		}
-		return client.IgnoreNotFound(a.records.RequestDeletion(ctx, current))
+		err = a.records.RequestDeletion(ctx, current)
+		if errors.Is(err, recordstore.ErrNotFound) {
+			return nil
+		}
+		return err
 	})
 }
 
@@ -338,7 +341,7 @@ func (a *Access) Delete(ctx context.Context, name, uid string) error {
 	if uid == "" {
 		return &InvalidSandboxError{Reason: "Sandbox UID is required"}
 	}
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	return retry.OnError(retry.DefaultRetry, recordstore.IsConflict, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
 			return err

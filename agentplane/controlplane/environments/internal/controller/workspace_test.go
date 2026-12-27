@@ -3,6 +3,7 @@ package sandboxcontroller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
@@ -15,7 +16,6 @@ import (
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -408,7 +408,7 @@ func TestSealedSuspendedSandboxCanDeleteDespiteChangedWorkspaceLayout(t *testing
 	for range 3 {
 		reconcileOnce(t, r)
 	}
-	if _, err := r.Rows.Get(context.Background(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(context.Background(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("sealed Sandbox deletion blocked: %v", err)
 	}
 }
@@ -474,7 +474,7 @@ func TestRetainedClaimsMountAndSurviveTeardown(t *testing.T) {
 	for range 5 {
 		reconcileOnce(t, r)
 	}
-	if _, err := r.Rows.Get(t.Context(), sandboxKey); !apierrors.IsNotFound(err) {
+	if _, err := r.Rows.Get(t.Context(), sandboxKey); !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatalf("teardown: %v", err)
 	}
 	for _, pvc := range []*corev1.PersistentVolumeClaim{state, workspace} {

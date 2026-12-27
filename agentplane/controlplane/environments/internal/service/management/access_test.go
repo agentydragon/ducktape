@@ -15,7 +15,6 @@ import (
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/templatespec"
-	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -29,11 +28,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 const namespace = "test-sandboxes"
@@ -49,15 +46,13 @@ const (
 type sandboxRows struct {
 	store *recordstore.Store
 	db    *sql.DB
-	// objects serves the other Kubernetes resources.
-	objects client.WithWatch
 }
 
 // newSandboxRows records sandboxes.
 func newSandboxRows(t *testing.T, sandboxes ...*sandboxapi.Sandbox) sandboxRows {
 	t.Helper()
 	store, db := recordstoretesting.Listening(t)
-	rows := sandboxRows{store: store, db: db, objects: clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).Build()}
+	rows := sandboxRows{store: store, db: db}
 	for _, sandbox := range sandboxes {
 		rows.record(t, sandbox)
 	}
@@ -73,7 +68,7 @@ func (r sandboxRows) record(t *testing.T, sandbox *sandboxapi.Sandbox) {
 }
 
 func (r sandboxRows) records() recordstore.Records {
-	return recordstore.Records{Objects: r.objects, Store: r.store}
+	return recordstore.Records{Store: r.store}
 }
 
 // read is the named Sandbox's row.
@@ -90,7 +85,7 @@ func (r sandboxRows) read(t *testing.T, name string) *sandboxapi.Sandbox {
 func (r sandboxRows) exists(t *testing.T, name string) bool {
 	t.Helper()
 	_, err := r.store.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: name})
-	if err != nil && !apierrors.IsNotFound(err) {
+	if err != nil && !errors.Is(err, recordstore.ErrNotFound) {
 		t.Fatal(err)
 	}
 	return err == nil
@@ -507,7 +502,7 @@ func TestCreateAdoptsItsOwnUncertainCreate(t *testing.T) {
 	rows := newSandboxRows(t)
 	// The create lands but reports a name conflict, as a retried request whose first attempt succeeded does.
 	access := accessOver(t, rows, faultyRecords{Records: rows.records(), afterCreate: func(_ context.Context, sandbox *sandboxapi.Sandbox) error {
-		return apierrors.NewAlreadyExists(sandboxapi.GroupVersion.WithResource("sandboxes").GroupResource(), sandbox.Name)
+		return recordstore.ErrNameTaken
 	}}, Actor{ServiceSPIFFEID: "spiffe://agentplane/app"})
 	request := &environmentpb.CreateEnvironmentRequest{
 		Name: "uncertain", Template: "pod",

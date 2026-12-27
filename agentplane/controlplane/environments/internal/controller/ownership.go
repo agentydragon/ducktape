@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/sandboxapi"
 	"github.com/prometheus/client_golang/prometheus"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
@@ -34,10 +34,10 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	var result ctrl.Result
 	var admitted bool
 	err := r.withWriter(ctx, req.Name, func(ctx context.Context) error {
-		var sb sandboxapi.Sandbox
-		if err := r.sandboxes(r.Kube.client).Get(ctx, req.NamespacedName, &sb); err != nil {
+		sb, err := r.Rows.Get(ctx, req.NamespacedName)
+		if err != nil {
 			r.idle.forget(req.NamespacedName)
-			if !apierrors.IsNotFound(err) {
+			if !errors.Is(err, recordstore.ErrNotFound) {
 				return err
 			}
 			r.States.Forget(req.NamespacedName)
@@ -45,7 +45,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			return r.Claims.Drop(ctx, req.NamespacedName)
 		}
 		version := sb.ResourceVersion
-		owned, err := r.Rows.ClaimController(ctx, &sb, r.Ownership.Holder, r.Ownership.Duration)
+		owned, err := r.Rows.ClaimController(ctx, sb, r.Ownership.Holder, r.Ownership.Duration)
 		if err != nil {
 			claimAttempts.WithLabelValues("error").Inc()
 			return err
@@ -66,7 +66,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		} else {
 			claimAttempts.WithLabelValues("acquired").Inc()
 		}
-		result, err = r.reconcileOwned(ctx, &sb)
+		result, err = r.reconcileOwned(ctx, sb)
 		if err == nil {
 			result.RequeueAfter = earliest(result.RequeueAfter, renew)
 		}

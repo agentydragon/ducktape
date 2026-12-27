@@ -8,7 +8,12 @@ need no summaries.
 To expose crossings on those same entries, [try](../integration/library_splits/refusals.mjs)
 each adjacent swap in the entry's `imports` once. Keep the owners, selectors,
 `import_order`, and host promises fixed. Dependencies can make a swap a no-op.
-Only the original layouts publish files.
+The diagnostic publishes each provisional layout with `--equivalence-only`
+before running it, two at a time per library. It skips refusals and counts
+unchanged module evaluation orders separately. Each [Node comparison](../integration/library_splits/public_surface.mjs)
+checks ordered own keys and descriptors on the namespace, data exports and
+their prototypes (including Acorn's `Parser.prototype`). It skips getter
+results and [function name spellings](../cli/SPEC.md#acceptance).
 
 | Entry  | Provisional | Refused: memory | Refused: order |
 | ------ | ----------: | --------------: | -------------: |
@@ -41,7 +46,7 @@ run each order in a fresh Node process. They include a getter that throws after
 an alias write and a queued reader that observes the last write. Agreement on
 one run cannot establish equivalence for every host.
 
-Add `--test_arg=--require-acceptance` to the CLI check to require published
-splits for the independent moves. At `4a53791b` this fails all 15: Node
-agrees on both orders, but the checker refuses them. Both modes require
-refusal of all 17 moves where the Node observations differ.
+The CLI check requires publication and a matching emitted entry for all 15
+independent moves. At `4a53791b` the checker refused all 15 despite matching
+Node observations. The check also requires refusal of the 17 moves where
+the Node observations differ.

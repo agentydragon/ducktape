@@ -30,9 +30,6 @@ def _environment(
     view = environment_service_pb2.EnvironmentDescriptor(
         name=name,
         uid=uid,
-        execution_account=identity_pb2.ServiceAccountIdentity(
-            account=identity_pb2.ServiceAccount(namespace="test", name="runner")
-        ),
         observed_state=environment_service_pb2.EnvironmentObservedState(
             operating_mode=operating_mode,
             readiness=environment_service_pb2.Readiness(
@@ -609,7 +606,10 @@ async def test_scope_captures_failed_vm_before_suspend_and_preserves_readiness_e
     readiness_error = EnvironmentNotReadyError("VM did not reach Ready", last_view=view)
     events: list[str] = []
 
-    def capture(failed_view: environment_service_pb2.EnvironmentDescriptor, artifact_root: object) -> object:
+    def capture(
+        failed_view: environment_service_pb2.EnvironmentDescriptor, artifact_root: object, *, namespace: str
+    ) -> object:
+        assert namespace == cluster.namespace == "test"
         assert failed_view is view
         events.append("capture")
         raise RuntimeError("/proc snapshot unavailable")
@@ -643,7 +643,7 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
     readiness_error = EnvironmentNotReadyError("VM was replaced", last_view=replacement)
     captures: list[str] = []
 
-    def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
+    def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object, *, namespace: str) -> None:
         captures.append(view.uid)
 
     async def delete(_cluster: Cluster, _client: Client, _name: str, _uid: str) -> None:
@@ -683,7 +683,7 @@ async def test_scope_skips_capture_for_pod_failure_and_ready_vm(
             raise pod_error
         return ready_vm
 
-    def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
+    def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object, *, namespace: str) -> None:
         captures.append(view.name)
 
     async def delete(_cluster: Cluster, _client: Client, _name: str, _uid: str) -> None:
@@ -728,7 +728,9 @@ async def test_scope_keeps_generic_diagnostics_when_failed_readiness_has_no_bind
         diagnostic_views.extend(views or [])
         return "generic-diagnostics.json"
 
-    def capture(failed_view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
+    def capture(
+        failed_view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object, *, namespace: str
+    ) -> None:
         captures.append(failed_view)
 
     readiness = AsyncMock(side_effect=readiness_error)

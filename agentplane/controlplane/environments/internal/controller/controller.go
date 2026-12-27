@@ -28,11 +28,11 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/workqueue"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
-	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
@@ -850,22 +850,6 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.Rows == nil || r.Namespace == "" {
 		return errors.New("the controller needs the Sandbox rows and their namespace")
 	}
-	// A template appearing or changing retries the Sandboxes that name it; one already running is
-	// unaffected until its next start.
-	byTemplate := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, template client.Object) []reconcile.Request {
-		var sandboxes sandboxapi.SandboxList
-		if err := r.sandboxes(r.Kube.client).List(ctx, &sandboxes, client.InNamespace(template.GetNamespace())); err != nil {
-			ctrl.LoggerFrom(ctx).Error(err, "listing the Sandboxes naming a changed template failed", "template", template.GetName())
-			return nil
-		}
-		var out []reconcile.Request
-		for _, s := range sandboxes.Items {
-			if s.Spec.Template == template.GetName() {
-				out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&s)})
-			}
-		}
-		return out
-	})
 	sandboxOfLabel := func(_ context.Context, obj client.Object) []reconcile.Request {
 		name, ok := obj.GetLabels()[reference.SandboxLabel]
 		if !ok {
@@ -897,15 +881,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		setup = setup.WatchesRawSource(r.credentialChanges())
 	}
 	if r.States != nil {
-		setup = setup.WatchesRawSource(source.Channel(r.States.Events, &handler.EnqueueRequestForObject{}))
+		setup = setup.WatchesRawSource(r.States.changes())
 	}
 	if r.Kube.kubeVirt {
 		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, bySandboxLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
-	}
-	// An Identity appearing or going retries every Sandbox, through the PolicyService view.
-	changes := make(chan event.GenericEvent)
-	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.sandboxes(r.Kube.client), namespace: r.Namespace, changes: changes}); err != nil {
-		return err
 	}
 	if r.Claims.Enabled() && r.Namespace == "" {
 		return errors.New("the Identity claim sync needs the Sandbox namespace")
@@ -913,52 +892,52 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := mgr.Add(claimSync{reconciler: r}); err != nil {
 		return err
 	}
-	setup = setup.WatchesRawSource(source.Channel(changes, &handler.EnqueueRequestForObject{}))
-	templateChanges := make(chan event.GenericEvent)
-	if err := mgr.Add(templateChangeSource{templates: r.Templates, namespace: r.Namespace, changes: templateChanges}); err != nil {
-		return err
-	}
-	setup = setup.WatchesRawSource(source.Channel(templateChanges, byTemplate))
-	return setup.Complete(r)
+	return setup.WatchesRawSource(r.identityChanges()).WatchesRawSource(templateChanges(r.Templates, r.Rows, r.Namespace)).Complete(r)
 }
 
-// identityChangeSource translates one PolicyService cache change into events for every Sandbox
-// naming an Identity. The manager owns the source lifetime and cancels it on shutdown.
-type identityChangeSource struct {
-	view    *identitycache.Cache
-	objects client.Reader
-	// namespace holds the Sandboxes.
-	namespace string
-	changes   chan<- event.GenericEvent
+type sandboxLister interface {
+	ListPage(context.Context, string, string, int64) ([]sandboxapi.Sandbox, string, error)
 }
 
-// Start enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
+func (r *Reconciler) identityChanges() source.Source {
+	return source.Func(func(ctx context.Context, queue workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+		go watchIdentities(ctx, r.Identities, r.Rows, r.Namespace, queue.Add)
+		return nil
+	})
+}
+
+// enqueueSandboxes re-reads the namespace after a change. A blank template
+// selects all rows, including those whose template disappeared during a gap.
+func enqueueSandboxes(ctx context.Context, rows sandboxLister, namespace, template string, add func(reconcile.Request)) error {
+	return retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
+		sandboxes, _, err := rows.ListPage(ctx, namespace, "", 0)
+		if err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after a source change failed; retrying", "template", template)
+			return retry.RetryableError(err)
+		}
+		for i := range sandboxes {
+			sb := &sandboxes[i]
+			if template == "" || sb.Spec.Template == template {
+				add(reconcile.Request{NamespacedName: types.NamespacedName{Namespace: sb.Namespace, Name: sb.Name}})
+			}
+		}
+		return nil
+	})
+}
+
+// watchIdentities enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
 // change landing before the first wait is not lost; WaitAfter coalesces bursts, and the view moving for a
 // change no Sandbox cares about only costs a requeue. A stale transition and the resync after it are both
 // versions, so a start held as IdentityUnknown is retried on recovery.
-func (s identityChangeSource) Start(ctx context.Context) error {
+func watchIdentities(ctx context.Context, view *identitycache.Cache, rows sandboxLister, namespace string, add func(reconcile.Request)) {
 	for version := uint64(0); ; {
-		snapshot, err := s.view.WaitAfter(ctx, version)
+		snapshot, err := view.WaitAfter(ctx, version)
 		if err != nil {
-			return nil // WaitAfter fails only when ctx ends: the manager is stopping.
+			return // WaitAfter fails only when ctx ends: the manager is stopping.
 		}
 		version = snapshot.Version
-		var sandboxes sandboxapi.SandboxList
-		if err := retry.Do(ctx, sourceListRetry(), func(ctx context.Context) error {
-			err := s.objects.List(ctx, &sandboxes, client.InNamespace(s.namespace))
-			if err != nil {
-				ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after an Identity change failed; retrying")
-			}
-			return retry.RetryableError(err)
-		}); err != nil {
-			return nil // Every failure is retried, so only ctx ending stops it: the manager is stopping.
-		}
-		for i := range sandboxes.Items {
-			select {
-			case s.changes <- event.GenericEvent{Object: &sandboxes.Items[i]}:
-			case <-ctx.Done():
-				return nil
-			}
+		if err := enqueueSandboxes(ctx, rows, namespace, "", add); err != nil {
+			return
 		}
 	}
 }

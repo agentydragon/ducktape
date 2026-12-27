@@ -101,7 +101,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	// Each re-read of the Sandbox reads its incarnation Pod from the API server.
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "runner", UID: "pod-uid-current"}
-	base := readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID))
+	base := readerWithObjects(t, sandbox)
 	objects := kubefault.New(base.objects, kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			reads.Add(1)
@@ -178,10 +178,6 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
 	namespace := fmt.Sprintf("test-environment-watch-%d", watchNamespaces.Add(1))
-	account, err := watchAPI.ServiceAccount(ctx, auth.Account{Namespace: namespace, Name: sandboxName})
-	if err != nil {
-		t.Fatal(err)
-	}
 	objects, err := client.NewWithWatch(watchAPI.Config, client.Options{Scheme: testscheme.New(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -191,8 +187,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	sandbox.Namespace = namespace
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "watch-identity"}
 	recordstoretesting.Record(t, db, sandbox)
-	account.OwnerReferences = executionAccountObject(sandbox.UID).OwnerReferences
-	if err := objects.Update(ctx, account); err != nil {
+	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 		t.Fatal(err)
 	}
 	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
@@ -205,7 +200,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 		observed.afterLookup = func(name string) { setup.afterLookup(name, policy, identities) }
 	}
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: namespace, Objects: objects, Records: recordstore.Records{Objects: objects, Store: rows},
+		Namespace: namespace, Objects: objects, Records: recordstore.Records{Store: rows},
 		Identities: identities,
 	})
 	if err != nil {
@@ -494,8 +489,8 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := stream.Recv()
-	if err != nil || got.GetEnvironment().GetIdentityName() != effective.Name || got.GetEnvironment().GetExecutionAccount() != nil {
-		t.Fatalf("delegated watch = %v, %v, want the effective Identity without an account projection", got, err)
+	if err != nil || got.GetEnvironment().GetIdentityName() != effective.Name {
+		t.Fatalf("delegated watch = %v, %v, want the effective Identity", got, err)
 	}
 	for _, denied := range []struct {
 		name, actor, uid string
@@ -661,43 +656,6 @@ func TestCollectionIdentityWatchRevalidatesIdleReplacementAndDeletion(t *testing
 				t.Fatalf("idle collection after %s = %v, %v; want PermissionDenied after effective Identity UID changed", change, frame, err)
 			}
 		})
-	}
-}
-
-func TestCollectionWatchTracksExecutionAccountChangesForBroadReaders(t *testing.T) {
-	f := newWatchFixture(t)
-	stream, err := f.rpc.WatchEnvironments(f.readerCtx, &environmentpb.WatchEnvironmentsRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	initial := grpcstream.Opening(t, stream)
-	if len(initial) != 1 || initial[0].GetExecutionAccount().GetUid() == "" {
-		t.Fatalf("initial broad-reader snapshot = %v", initial)
-	}
-	initialAccountUID := initial[0].GetExecutionAccount().GetUid()
-	var account corev1.ServiceAccount
-	key := types.NamespacedName{Namespace: f.target.Namespace, Name: f.target.Name}
-	if err := f.objects.Get(f.ctx, key, &account); err != nil {
-		t.Fatal(err)
-	}
-	account.OwnerReferences = nil
-	if err := f.objects.Update(f.ctx, &account); err != nil {
-		t.Fatal(err)
-	}
-	lost, err := stream.Recv()
-	if err != nil || lost.GetUpsert() == nil || lost.GetUpsert().GetExecutionAccount() != nil {
-		t.Fatalf("broad-reader account-loss update = %v, %v", lost, err)
-	}
-	if err := f.objects.Get(f.ctx, key, &account); err != nil {
-		t.Fatal(err)
-	}
-	account.OwnerReferences = executionAccountObject(types.UID(f.target.Uid)).OwnerReferences
-	if err := f.objects.Update(f.ctx, &account); err != nil {
-		t.Fatal(err)
-	}
-	restored, err := stream.Recv()
-	if err != nil || restored.GetUpsert().GetExecutionAccount().GetUid() != initialAccountUID {
-		t.Fatalf("broad-reader account-restored update = %v, %v", restored, err)
 	}
 }
 

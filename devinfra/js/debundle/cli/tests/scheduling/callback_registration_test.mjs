@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { debundle } from "../../check_move.mjs";
 
@@ -10,19 +10,23 @@ const tmp = process.env.TEST_TMPDIR;
 const inOrder = ["host.mjs", "counter.mjs", "register.mjs", "advance.mjs"];
 const earlyWrite = ["host.mjs", "counter.mjs", "advance.mjs", "register.mjs"];
 
-function split(name, order, expectedExit) {
+function split(name, order, expectedExit, source = fixture) {
   const moves = [
     { source: "entry.mjs", target: "register.mjs", units: [2], importOrder: ["host.mjs", "counter.mjs"] },
     { source: "entry.mjs", target: "advance.mjs", units: [3], importOrder: ["counter.mjs"] },
   ];
-  return transform(name, "entry.mjs", [{ op: "batch", moves, imports: { "entry.mjs": order } }], expectedExit);
+  const batch = { op: "batch", moves, imports: { "entry.mjs": order } };
+  return transform(name, "entry.mjs", [batch], expectedExit, source);
 }
 
-function transform(name, entry, operations, expectedExit) {
+function transform(name, entry, operations, expectedExit, source = fixture) {
   const log = path.join(tmp, `${name}.json`);
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(tmp, name);
-  const verdict = debundle(["--lower-all", path.join(fixture, entry), log, out], expectedExit);
+  // Only register consults the external mode, which has no reference-world value.
+  const opaque = source === fixture && entry !== "interleaved.mjs";
+  const flags = opaque ? ["--equivalence-only"] : [];
+  const verdict = debundle([...flags, "--lower-all", path.join(source, entry), log, out], expectedExit);
   return { out, verdict };
 }
 
@@ -31,7 +35,7 @@ async function fresh(tree, mode) {
   const dir = mkdtempSync(path.join(tmp, `${mode}-`));
   cpSync(tree, dir, { recursive: true, dereference: true });
   const { host } = await import(pathToFileURL(path.join(dir, "host.mjs")));
-  host.mode = mode;
+  globalThis.registrationMode = mode;
   return { dir, host };
 }
 
@@ -45,11 +49,22 @@ async function observe(tree, mode) {
   return { immediate: host.immediate, after: host.retained() };
 }
 
-// The proof compares modeled programs. The reference startup takes only the
-// "later" path through this JavaScript host. The other schedules are Node probes.
-// Browser coverage assumes the host model calls back into the actual closure
-// with its live cells, and ends at the first model stop (../../SPEC.md).
-test("one successful startup misses a write moved ahead of callback registration", async () => {
+afterEach(() => {
+  delete globalThis.registrationMode;
+});
+
+test("a known deferred registration lets the write run first", async () => {
+  const dir = mkdtempSync(path.join(tmp, "deferred-"));
+  cpSync(fixture, dir, { recursive: true, dereference: true });
+  const host = path.join(dir, "host.mjs");
+  writeFileSync(host, readFileSync(host, "utf8").replace("globalThis.registrationMode", '"later"'));
+  const { out, verdict } = split("deferred", earlyWrite, 0, dir);
+  assert.equal(verdict.mode, "certified_startup");
+  assert.equal(verdict.guarantee, "all_outcomes");
+  assert.deepEqual(await observe(out, "now"), await observe(dir, "now"));
+});
+
+test("an external mode can expose a write moved ahead of callback registration", async () => {
   const { out, verdict } = split("split", inOrder, 0);
   assert.equal(verdict.guarantee, "all_outcomes");
   const refused = split("refused", earlyWrite, 1);

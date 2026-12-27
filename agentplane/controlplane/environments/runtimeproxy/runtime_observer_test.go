@@ -797,7 +797,7 @@ func TestRuntimeHeartbeatsMakeNoAPIServerRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	health := watchhealth.New()
-	g := f.newServerReading(t, f.reader(inventory), health)
+	g := f.newServerReading(t, inventory, health)
 	g.config.RunnerSecurity = peertls.Security{Mode: peertls.Insecure}
 	informer, err := inventory.GetInformer(t.Context(), &corev1.Pod{})
 	if err != nil {

@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -219,7 +218,7 @@ func TestWritesApplyOnlyToTheRecordTheCallerRead(t *testing.T) {
 		if err := write.write(ctx, otherUID.DeepCopy()); !errors.Is(err, ErrChanged) {
 			t.Errorf("%s write of another incarnation returned %v", write.name, err)
 		}
-		if err := write.write(ctx, missing.DeepCopy()); !apierrors.IsNotFound(err) {
+		if err := write.write(ctx, missing.DeepCopy()); !errors.Is(err, ErrNotFound) {
 			t.Errorf("%s write without a record returned %v", write.name, err)
 		}
 	}
@@ -304,7 +303,7 @@ func TestADeletionRequestKeepsTheRecordUntilRemove(t *testing.T) {
 	if err := store.Remove(ctx, marked); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Get(ctx, client.ObjectKeyFromObject(sandbox)); !apierrors.IsNotFound(err) {
+	if _, err := store.Get(ctx, client.ObjectKeyFromObject(sandbox)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a removed Sandbox read %v", err)
 	}
 	if recreated := create(t, store, "test-box"); recreated.UID == sandbox.UID {
@@ -534,7 +533,7 @@ func TestWakeDebitCommitsOnlyWithGeneration(t *testing.T) {
 	if err := store.WriteStatus(ctx, box); err != nil {
 		t.Fatal(err)
 	}
-	if err := writer.WriteSpec(ctx, stale, change); !apierrors.IsConflict(err) {
+	if err := writer.WriteSpec(ctx, stale, change); !errors.Is(err, ErrChanged) {
 		t.Fatalf("stale version: %v", err)
 	}
 	if got := get(t, store, box); got.Spec.WakeGeneration != next-1 {

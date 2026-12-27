@@ -385,7 +385,6 @@ agentplane_vitest_test(
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api:history_service_pb",
         "//agentplane/policy/api:policy_service_pb",
-        "//agentplane/proto:identity_pb",
         "//agentplane/proto:session_pb",
         "//util/frontend:react_test_utils",
     ],

@@ -269,7 +269,7 @@ func (s *Service) WatchVolumes(_ *pb.WatchVolumesRequest, stream grpc.ServerStre
 	if err := s.records.Ready(); err != nil {
 		return watchFailure(ctx, err)
 	}
-	claims, err := s.watchCollection(ctx, &corev1.PersistentVolumeClaimList{}, s.namespace, "")
+	claims, err := s.watchCollection(ctx, &corev1.PersistentVolumeClaimList{})
 	if err != nil {
 		return err
 	}
