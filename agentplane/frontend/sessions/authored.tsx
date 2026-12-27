@@ -27,7 +27,10 @@ import { useThreadNotices } from "../notifications/thread_notices";
 import { followDispatcherSubscriptions } from "../notifications/dispatcher_subscriptions";
 import { followConnect } from "../transport/connect";
 import { sessionDispatcherClient } from "../transport/session_dispatcher_client";
-import type { MailboxSubscription } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import {
+  type MailboxSubscription,
+  SessionStatus_Admission as Admission,
+} from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { streamRegistry, useOptionalStreamStatus } from "../transport/stream_status";
 import type { StreamConnection } from "../transport/stream_reader";
 import { displayableError } from "../transport/client";
@@ -197,18 +200,28 @@ function useIndexDetails() {
   // One mailbox watch per linked Session across both lists and the open conversation.
   const visible = new Set(active ? threads.map((thread) => thread.threadId) : []);
   if (openThread) visible.add(openThread.id);
-  const linked = candidates
-    .filter(({ sessionId }) =>
-      subscriptions.get(sessionId)?.some((sub) => {
-        const id = attachedID(sub);
-        return id && visible.has(id) && !deliveryStopped(sub) && sub.accepted !== false;
-      })
+  const linked = new Set<string>();
+  const confirmClose = new Set<string>();
+  for (const { sessionId, status } of candidates) {
+    for (const sub of subscriptions.get(sessionId) ?? []) {
+      const id = attachedID(sub);
+      if (!id || !visible.has(id) || deliveryStopped(sub) || sub.accepted === false) continue;
+      linked.add(sessionId);
+      if (status?.admission !== Admission.CLOSED) confirmClose.add(id);
+    }
+  }
+  if (linkedSession) {
+    linked.add(linkedSession);
+    if (
+      openThread &&
+      sessions?.sessions?.find((s) => s.sessionId === linkedSession)?.status?.admission !== Admission.CLOSED
     )
-    .map(({ sessionId }) => sessionId);
-  if (linkedSession) linked.push(linkedSession);
-  const notices = useThreadNotices(linked);
+      confirmClose.add(openThread.id);
+  }
+  const notices = useThreadNotices([...linked]);
   return {
     subscribe,
+    confirmClose,
     setOpenThread,
     setLinkedSession,
     notices,
@@ -271,6 +284,7 @@ function ThreadActions({
   placement: "row" | "title" | "inline";
   rowName?: string;
 }): JSX.Element {
+  const details = useContext(IndexDetails);
   const [confirming, setConfirming] = useState(false);
   const closed = !!thread.closedAt;
   const change = lifecycleChange(thread.threadId, closed);
@@ -286,7 +300,7 @@ function ThreadActions({
   });
   const disabled = !current || pending;
   const label = closed ? "Reopen Thread" : "Close Thread";
-  const activate = () => (closed ? mutate() : setConfirming(true));
+  const activate = () => (!closed && details?.confirmClose.has(thread.threadId) ? setConfirming(true) : mutate());
   if (placement === "inline")
     return (
       <Button variant="light" size="xs" ref={shownBy} disabled={disabled} loading={pending} onClick={() => mutate()}>
@@ -601,12 +615,7 @@ function InspectLink({
 
 function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element {
   const details = useContext(IndexDetails);
-  const setOpenThread = details?.setOpenThread;
   const live = useRequiredSessionsLive();
-  useEffect(() => {
-    setOpenThread?.({ id, uid });
-    return () => setOpenThread?.(undefined);
-  }, [id, uid, setOpenThread]);
   if (!details) return <></>;
   const { candidates, subscriptions, notices } = details;
   const current = candidates.filter(
@@ -810,6 +819,14 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
   // When the reader began waiting for the Thread: its setup, then its first messages and subscription.
   const [waitingSince, setWaitingSince] = useState(() => streamRegistry.now());
   const [thread, setThread] = useState<Thread>();
+  // Even a direct Session link may have other attached Sessions outside the visible list.
+  const setOpenThread = details?.setOpenThread;
+  const uid = thread?.agent?.uid;
+  useEffect(() => {
+    if (!uid) return;
+    setOpenThread?.({ id, uid });
+    return () => setOpenThread?.(undefined);
+  }, [id, uid, setOpenThread]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [limit, setLimit] = useState(50);
   // When the reader last asked for earlier messages. Asking reopens the watch for more of them: until it sends

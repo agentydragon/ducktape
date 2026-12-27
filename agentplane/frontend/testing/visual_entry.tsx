@@ -302,6 +302,7 @@ type Flag =
   | "readPositionOutage"
   | "readPositionDenied"
   | "authoredThreads"
+  | "closedThreadSession"
   | "routeGroups"
   | "centralSamplerEnabled"
   | "claudePaused"

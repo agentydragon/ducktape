@@ -280,7 +280,10 @@ function sessionInventoryFrames(threadState: SessionThreadState, flags: Readonly
           hasNativeContinuation: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
           activity: defaultSessionActivity(thread.metadata.threadId),
           archived: thread.metadata.archived,
-          admission: thread.metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN,
+          admission:
+            thread.metadata.archived || (flags.has("closedThreadSession") && thread.metadata.threadId === IDLE_THREAD)
+              ? SessionStatus_Admission.CLOSED
+              : SessionStatus_Admission.OPEN,
         },
       })
     );

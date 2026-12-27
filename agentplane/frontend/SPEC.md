@@ -17,7 +17,8 @@ client rolls out. A tab remembers navigation IDs, never the setup script or inst
 
 The sidebar and full list show open Threads by default and share the **Show closed** switch.
 Row actions appear on hover or keyboard focus and stay visible on touchscreens. The row button
-and the menu at the far right of the top bar offer **Close Thread** with confirmation. Closing immediately makes the
+and the menu at the far right of the top bar offer **Close Thread**. Confirm only if at least
+one attached Session is still open. Closing immediately makes the
 Thread read-only for everyone, even during an active turn. The Session gets an inbox notice
 and continues running. The open conversation stays visible, including revisions, with **Reopen
 Thread** in place of the composer. Reopening from there, the row or the menu restores writing and
