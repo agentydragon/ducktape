@@ -27,6 +27,10 @@ tab for 400 ms advances that position. Older tabs cannot move it backwards. The 
 `WatchOperatorThreadStates` stream. A reconnect retains the last complete snapshot until the next
 `caught_up`, including for an empty set.
 
+TODO: When an operator returns to a Thread, mark where they left off and highlight messages
+posted or edited since then, including edits above the marker. Keep those cues visible even
+if opening the Thread advances the read position.
+
 TODO: Consider letting the agent see how far an operator has read. Would this require moving
 read positions into Thread Service and treating each operator’s OIDC identity as a separate
 participant? Keep read positions distinct from notification delivery cursors.
