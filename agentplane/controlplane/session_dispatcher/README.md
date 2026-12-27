@@ -94,36 +94,17 @@ Staging retired the source database and both legacy roles after the [record move
 `//agentplane/controlplane/session_dispatcher/migrations:test_migrations` covers fresh schema creation,
 idempotent application and concurrent migrations.
 
-### Session placement backfill
+### Session placement
 
-Goose 63 creates `dispatcher_background_migration`. Goose 64 queues
-[`session_placement_uid`](migrations/placements.go). Each serving replica starts the
-[background runner](../../postgres/background/README.md) after Dispatcher admission opens.
-The runner and the app-only `MigrationService.WatchMigrations` share a separate pool of
-up to two connections per replica. Migration-only startup enqueues the work and exits.
+Goose 65 retires the Session placement backfill. For an upgrade from before the
+cutover, follow the [background migration upgrade instructions](../../postgres/background/README.md#squashes).
+The runner and the App-only `MigrationService.WatchMigrations` share a separate pool of
+up to two connections per replica.
 
-1. Before applying 64, verify that all active, restartable and rollback Dispatcher images
-   include the [UID writer and dual reader](https://github.com/agentydragon/ducktape/pull/28425).
-   This includes create and handoff writers. A nested write behind the cursor can escape the scan.
-   Run the [retained placement census](../../plans/migration_census.md#retained-executor-addresses-and-session-placements)
-   against the Dispatcher database. Install the required `background_migrations` settings before
-   starting the new image. The previous image ignores the new key.
-2. Check `pass`, `pass_skipped`, `rows_done`, `last_error` and `finished_at` on the queued row.
-   The runner pages all Sessions, including closed, archived and detached ones. It skips busy
-   Sessions for the next pass. A malformed, ambiguous or unknown spec or an inconsistent
-   Environment projection fails the batch and leaves its cursor unchanged. Investigate the
-   source record before retrying. Never infer a UID from a name or patch a receipt to unblock it.
-3. After completion, repeat the census. Expect zero nested **current** specs and no invalid
-   or mismatched placements. Only `session.spec` is rewritten. The usual watch trigger advances
-   the version and notifies readers on changed rows. When `creation_spec` is null, the converted
-   spec still matches the original create by UID. The first handoff saves the spec then present.
-   An existing `creation_spec` keeps its exact bytes, even when its original target differs
-   from the current one. Keep the nested reader for those receipts and old request retries.
-4. For rollback, restore a compatible Dispatcher image and retain the ledger and committed
-   batches. Check create retries and current placement after restart. A later runner resumes
-   at the committed cursor. If any old writer returned, repeat the census and enqueue a new
-   repair pass before relying on completion. Keep the affected tables stable until a later
-   release checks `RequireFinished`. Completion alone says nothing about sampler or History data.
+The [placement census](../../plans/migration_census.md#retained-executor-addresses-and-session-placements)
+should find no nested current specs or mismatched placements. The backfill only changed
+`session.spec`. Keep the nested reader for old retries and `creation_spec` receipts, which
+can name the original target even after a handoff. Never infer a UID from a name.
 
 ### Dispatch retention
 

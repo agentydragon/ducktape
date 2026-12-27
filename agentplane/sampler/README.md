@@ -259,13 +259,8 @@ SSE framing and incomplete transport reads. This also applies to retries and com
 Response objects in events and results are kept as summaries; the request fields they echo and
 the terminal `output` array are dropped. Full bodies are the proxy's record
 ([provider recording](../docs/adr_provider_recording.md)).
-The `response_summary_{events,blocks,intents}` background migrations rewrite whole objects that
-earlier releases stored, in that order. Enqueue them only once every writer stores summaries:
-a pass never revisits a row behind its cursor. Records split into fragments stay whole.
-**Deviation:** a journal batch doesn't skip a locked Session. It ends before that Session, and waits
-up to `lock_timeout` only when the Session is first in its page, because a skip costs another pass
-over the whole journal. To stop a migration, set `finished_at = now()` on its row; clear
-it to resume from the stored cursor.
+The retired response summary backfills rewrote whole response objects. Records split
+into fragments stayed intact.
 An attempt's `correlation_id` links its dispatch, events and result.
 
 Historical `provider_wire/received` records retain their cursors and fragment digests after

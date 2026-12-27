@@ -35,16 +35,11 @@ Once serving, every replica runs the database's [background migrations](../postg
 (`migrations.Background`) under the `background_migrations` limits. `MigrationService.WatchMigrations`
 reports them and the Goose schema version to the App.
 
-Goose 49 and 50 enqueue `feed_placement_uid` and `summary_placement_uid`. Each
-snapshot keeps its own Environment UID, even if the Thread summary predates a
-handoff. The jobs leave snapshots without placement alone. A placement that
-conflicts with the feed's Environment UID blocks the batch. Investigate the
-original journal binding before retrying. Never infer a UID from a name.
-
-While replicas roll, keep readers that accept both formats. After the old
-writers drain and both jobs finish, repeat the [placement census](../plans/migration_census.md#retained-executor-addresses-and-session-placements).
-An older writer can insert behind a completed scan. Roll back to a dual reader
-and verify feed reads and Thread summaries before scheduling another pass.
+Goose 51 retires the block metadata, response summary and placement backfills.
+For databases that predate them, follow the [upgrade instructions](../postgres/background/README.md#squashes).
+Each snapshot keeps its own Environment UID, even if the Thread summary predates
+a handoff. Use the [placement census](../plans/migration_census.md#retained-executor-addresses-and-session-placements)
+to check both copies after a rollback. Never infer a UID from a name.
 
 ## While the History Service is down or rolling
 
@@ -106,12 +101,8 @@ and returns only the digest reference from every read path. The `BoundaryRecord`
 cursor, media type and other parsed event metadata. History does not retain a second body copy or
 apply a body retention window.
 
-Other boundary records are stored as the Sampler sent them. The `response_summary_{rows,blocks}`
-background migrations rewrite whole provider response objects stored before the Sampler kept
-[summaries](../docs/adr_provider_recording.md), with the rewrite the Sampler applies to its own
-journal, so both journals keep the same payloads. They walk Sessions in id order. A batch ends
-before a Session whose lock is held rather than skipping it, since a skip costs another pass over
-every Session. It waits up to `lock_timeout` only when that Session comes first.
+History stores other boundary records as the Sampler sent them, including
+[provider response summaries](../docs/adr_provider_recording.md).
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,

@@ -18,7 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from agentplane.action_service.api import action_service_pb2
 from agentplane.app.testing.connect import rpc
 from agentplane.app.testing.connect_stream import results, rpc_stream
-from agentplane.app.testing.fake_action_service import FakeActionService, served_action_service
+from agentplane.app.testing.fake_action_service import (
+    FakeActionService,
+    action_federation_config,
+    served_action_service,
+)
 from agentplane.app.testing.replication_process import AppProcess, EnvironmentsAccess, OIDCProviderOptions, app_process
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -79,22 +83,8 @@ async def federation_review(
     async with served_action_service(service) as (_, target):
 
         def action_federation(issuer: str) -> dict[str, object]:
-            token_endpoint = issuer.removesuffix("agentplane/") + "token/"
-            jwks_uri = issuer + "jwks/"
             return {
-                "action_federation": {
-                    "service_url": f"http://{target}",
-                    "login_jwks_uri": jwks_uri,
-                    "login_profile": "TOKEN_PROFILE_AUTHENTIK",
-                    "target": {
-                        "issuer": issuer,
-                        "audience": ACTION_AUDIENCE,
-                        "jwks_uri": jwks_uri,
-                        "profile": "TOKEN_PROFILE_AUTHENTIK",
-                    },
-                    "scope": "openid actions",
-                    "exchange": {"token_endpoint": token_endpoint},
-                },
+                **action_federation_config(issuer, target, ACTION_AUDIENCE),
                 "oidc": {"token_renew_before": f"{token_renew_before_seconds}s"},
             }
 

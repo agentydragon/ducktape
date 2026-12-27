@@ -74,3 +74,23 @@ async def served_action_service(service: FakeActionService) -> AsyncIterator[tup
     action_service_pb2_grpc.add_ActionServiceServicer_to_server(service, server)
     async with serving(server, "127.0.0.1:0", grace_s=0) as port:
         yield service, f"127.0.0.1:{port}"
+
+
+def action_federation_config(issuer: str, target: str, audience: str) -> dict[str, object]:
+    token_endpoint = issuer.removesuffix("agentplane/") + "token/"
+    jwks_uri = issuer + "jwks/"
+    return {
+        "action_federation": {
+            "service_url": f"http://{target}",
+            "login_jwks_uri": jwks_uri,
+            "login_profile": "TOKEN_PROFILE_AUTHENTIK",
+            "target": {
+                "issuer": issuer,
+                "audience": audience,
+                "jwks_uri": jwks_uri,
+                "profile": "TOKEN_PROFILE_AUTHENTIK",
+            },
+            "scope": "openid actions",
+            "exchange": {"token_endpoint": token_endpoint},
+        }
+    }
