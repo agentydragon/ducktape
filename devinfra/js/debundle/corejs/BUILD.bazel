@@ -594,7 +594,7 @@ lean_library(
     srcs = ["Runtime/ECMAScript/Array/Sequence.lean"],
     import_prefix = "CoreJS",
     module_system = True,
-    deps = [":runtime_dispatch"],
+    deps = [":runtime_ecmascript_length_of_array_like"],
 )
 
 lean_library(

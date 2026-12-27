@@ -196,11 +196,69 @@ const indexed = [1, 2];
 Object.defineProperty(indexed, "0", { get() { reads.push("first"); return "a"; } });
 Object.defineProperty(indexed, "1", { get() { reads.push("second"); return "b"; } });
 if (indexed.join("") !== "ab" || reads[0] !== "first" || reads[1] !== "second") throw 3;
+
+let trace = "";
+const count = {
+  valueOf() { trace += "v"; borrowed[0] = "changed"; return this; },
+  toString() { trace += "s"; return "2.9"; }
+};
+const borrowed = {
+  0: "a", 1: "b", 2: "tail", read: [].join, flip: [].reverse,
+  get length() { trace += "l"; return count; },
+  join() { return "own"; }
+};
+if (borrowed.join() !== "own" || borrowed.read("|") !== "changed|b" || trace !== "lvs") throw 4;
+borrowed[0] = "reset";
+if (borrowed.flip() !== borrowed || borrowed[0] !== "b" || borrowed[1] !== "changed" ||
+    borrowed[2] !== "tail" || trace !== "lvslvs") throw 5;
+const empty = { 0: "ignored", read: [].join, flip: [].reverse };
+if (empty.read() !== "" || empty.flip() !== empty) throw 6;
+empty.length = -1;
+if (empty.read() !== "" || empty.flip() !== empty) throw 7;
 `;
 native(arraySequence);
 const sequenced = run(arraySequence);
 assert.equal(sequenced.status, 0, sequenced.stderr);
 assert.equal(JSON.parse(sequenced.stdout).ending, "normal", sequenced.stdout);
+
+for (const method of ["join", "reverse"]) {
+  const abrupt =
+    body("", "") +
+    `
+const marker = {};
+let trace = "";
+const count = {
+  [Symbol.toPrimitive](hint) { trace += hint; throw marker; },
+  valueOf() { throw 1; }
+};
+const target = {
+  run: [].${method},
+  get length() { trace += "length:"; return count; },
+  get 0() { throw 2; }
+};
+let caught;
+try { target.run(); } catch (error) { caught = error; }
+if (caught !== marker || trace !== "length:number") throw 3;
+const invalid = { run: target.run, length: 1n };
+try { invalid.run(); } catch (error) { caught = error; }
+if (!(caught instanceof TypeError)) throw 4;
+`;
+  native(abrupt);
+  const result = run(abrupt);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).ending, "normal", result.stdout);
+
+  // Only the model has a traversal cap. Check it after conversion and before any indexed read.
+  const capped = run(
+    body("", "") +
+      `
+const target = { run: [].${method}, length: { valueOf() { return "4294967296"; } }, get 0() { throw 1; } };
+target.run();
+`
+  );
+  assert.equal(capped.status, 0, capped.stderr);
+  assert.equal(JSON.parse(capped.stdout).ending, "unsupported array length", capped.stdout);
+}
 
 const sparseReverse = run(body("", "") + "const values = [1, , , 4]; values.reverse();");
 assert.equal(sparseReverse.status, 0, sparseReverse.stderr);
