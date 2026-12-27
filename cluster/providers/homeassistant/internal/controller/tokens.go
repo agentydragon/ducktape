@@ -12,6 +12,7 @@ import (
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 
 	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1"
+	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/internal/haws"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
@@ -186,7 +187,7 @@ func (e *external) mint(ctx context.Context, t v1alpha1.LongLivedAccessTokenPara
 		}
 	}
 	var value string
-	if err := holder.command(ctx, "auth/long_lived_access_token", object{"client_name": t.ClientName, "lifespan": 3650}, &value); err != nil {
+	if err := holder.typedCommand(ctx, haws.CreateLongLivedAccessToken{ClientName: t.ClientName, Lifespan: 3650}, &value); err != nil {
 		return err
 	}
 	if value == "" {

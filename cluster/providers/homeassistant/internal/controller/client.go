@@ -166,7 +166,7 @@ func receive(ctx context.Context, conn *websocket.Conn, kind string) (message, e
 	return msg, nil
 }
 
-func send(ctx context.Context, conn *websocket.Conn, value object) error {
+func send(ctx context.Context, conn *websocket.Conn, value any) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -174,7 +174,24 @@ func send(ctx context.Context, conn *websocket.Conn, value object) error {
 	return conn.Write(ctx, websocket.MessageText, data)
 }
 
+type commandRequest interface {
+	Command() string
+	Message(id int) any
+}
+
+func (s *session) typedCommand(ctx context.Context, req commandRequest, out any) error {
+	return s.call(ctx, req.Command(), req.Message(1), out)
+}
+
 func (s *session) command(ctx context.Context, kind string, args object, out any) error {
+	if args == nil {
+		args = object{}
+	}
+	args["type"], args["id"] = kind, 1
+	return s.call(ctx, kind, args, out)
+}
+
+func (s *session) call(ctx context.Context, kind string, payload, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, s.base+"/api/websocket", &websocket.DialOptions{HTTPClient: transport})
@@ -192,11 +209,7 @@ func (s *session) command(ctx context.Context, kind string, args object, out any
 	if _, err = receive(ctx, conn, "auth_ok"); err != nil {
 		return err
 	}
-	if args == nil {
-		args = object{}
-	}
-	args["type"], args["id"] = kind, 1
-	if err = send(ctx, conn, args); err != nil {
+	if err = send(ctx, conn, payload); err != nil {
 		return err
 	}
 	msg, err := receive(ctx, conn, "result")

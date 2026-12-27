@@ -13,6 +13,7 @@ go_library(
     visibility = ["//cluster/providers/homeassistant:__subpackages__"],
     deps = [
         "//cluster/providers/homeassistant/apis/v1alpha1",
+        "//cluster/providers/homeassistant/internal/haws",
         "@com_github_coder_websocket//:websocket",
         "@homeassistant_controller_runtime//:controller-runtime",
         "@homeassistant_controller_runtime//pkg/client",

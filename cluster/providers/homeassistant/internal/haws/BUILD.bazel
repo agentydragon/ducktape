@@ -1,0 +1,53 @@
+# gazelle:resolve py homeassistant @pypi_homeassistant//homeassistant
+# gazelle:resolve py probatio @pypi_homeassistant//probatio
+
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+
+py_library(
+    name = "generate",
+    srcs = ["generate.py"],
+    deps = [
+        "@pypi_homeassistant//homeassistant",
+        "@pypi_homeassistant//probatio",
+    ],
+)
+
+py_binary(
+    name = "generate_bin",
+    main_module = "cluster.providers.homeassistant.internal.haws.generate",
+    deps = [":generate"],
+)
+
+genrule(
+    name = "requests",
+    outs = ["requests.go"],
+    cmd = "$(execpath :generate_bin) $@",
+    tools = [":generate_bin"],
+)
+
+go_library(
+    name = "haws",
+    srcs = [":requests"],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/homeassistant/internal/haws",
+    visibility = ["//cluster/providers/homeassistant:__subpackages__"],
+)
+
+go_binary(
+    name = "examples",
+    testonly = True,
+    srcs = ["examples.go"],
+    deps = [":haws"],
+)
+
+py_test(
+    name = "test_requests",
+    srcs = ["test_requests.py"],
+    data = [":examples"],
+    env = {"EXAMPLES_BIN": "$(rootpath :examples)"},
+    deps = [
+        "//:conftest",
+        "@pypi//pytest_bazel",
+        "@pypi_homeassistant//homeassistant",
+    ],
+)

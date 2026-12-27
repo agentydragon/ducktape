@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/apis/v1alpha1"
+	"github.com/agentydragon/ducktape/cluster/providers/homeassistant/internal/haws"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 )
@@ -94,7 +95,7 @@ func (e *userClient) Observe(ctx context.Context, cr *v1alpha1.User) (managed.Ex
 		e.apply = func(ctx context.Context) error { return e.createLogin(ctx, user.ID, cr.Spec.ForProvider.Username) }
 	} else if !user.confined() {
 		e.apply = func(ctx context.Context) error {
-			return e.owner.command(ctx, "config/auth/update", object{"user_id": user.ID, "group_ids": []string{readOnly}, "local_only": true}, nil)
+			return e.owner.typedCommand(ctx, haws.UpdateUser{UserID: user.ID, GroupIDs: &[]string{readOnly}, LocalOnly: new(true)}, nil)
 		}
 	} else {
 		obs.ResourceUpToDate = true
