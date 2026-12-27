@@ -196,8 +196,8 @@ func TestHistoryServiceProfileUsesItsIndependentServiceIdentityWithoutDispatcher
 		!proto.Equal(backend.GotSummary, &historypb.GetSessionSummaryRequest{SessionId: serviceexectest.SessionID}) {
 		t.Fatalf("service-profile outcome=%+v error=%v History request=%v", outcome, err, backend.GotSummary)
 	}
-	var got historypb.SessionSummary
-	if err := protojson.Unmarshal(outcome.Result, &got); err != nil || !proto.Equal(&got, backend.Summary) {
+	var got historypb.GetSessionSummaryResponse
+	if err := protojson.Unmarshal(outcome.Result, &got); err != nil || !proto.Equal(got.GetSummary(), backend.Summary) {
 		t.Fatalf("service-profile result=%s parsed=%v error=%v", outcome.Result, &got, err)
 	}
 }
