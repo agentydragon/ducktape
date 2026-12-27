@@ -32,7 +32,7 @@ class TestActionPresentations(ActionPresentationCases):
             "environments",
             "get",
             {"environment_uid": EXAMPLE_ENVIRONMENT["uid"]},
-            ENVIRONMENT_VIEW,
+            {"environment": ENVIRONMENT_VIEW},
             "Template python",
             compact_card_expands=False,
         ),

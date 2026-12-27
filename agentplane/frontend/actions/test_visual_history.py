@@ -57,7 +57,13 @@ class TestActionPresentations(ActionPresentationCases):
             "history",
             "get_session_summary",
             {"session_id": EXAMPLE_SESSION},
-            {"session_id": EXAMPLE_SESSION, "committed_cursor": "47", "last_turn_status": "TURN_STATUS_SUCCEEDED"},
+            {
+                "summary": {
+                    "session_id": EXAMPLE_SESSION,
+                    "committed_cursor": "47",
+                    "last_turn_status": "TURN_STATUS_SUCCEEDED",
+                }
+            },
             "Last turn Succeeded",
             compact_card_expands=False,
         ),

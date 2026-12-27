@@ -567,7 +567,9 @@ async def deployed_session_command_cannot_cross_deletion(
                         await asyncio.sleep(1)
             assert restored.session.session_id == session
             assert restored.session.placement_generation == attach.expected_generation + 1
-            assert restored.session.placement.environment_hosted.environment == attach.destination
+            assert restored.session.placement.environment_hosted.environment == session_pb2.ExactEnvironment(
+                name=destination.name, uid=destination.uid
+            )
         async with asyncio.timeout(120):
             while True:
                 receipt = await dispatcher.GetDispatch(
