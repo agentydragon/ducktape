@@ -130,23 +130,23 @@ def listHole (mode : Mode) (runHole : String) (id : Identifier) :
   | some keyword => throw s!"selector hole {keyword} is invalid in this list"
 
 def literalValue (literal : ESTree.Literal) : Except String Selector.Match.Literal := do
-  if let some regexp := literal.regex then return .regex regexp.pattern regexp.flags
-  if let some bigint := literal.bigint then return .bigint (literal.raw.getD bigint)
-  match literal.value with
-  | some .null => return .null
-  | some (.bool value) => return .bool value
-  | some (.number value) => return .number (literal.raw.getD s!"{value}")
+  match literal.key with
+  | some (.illFormed _) => throw "unsupported ill-formed UTF-16 string literal"
   | some (.string value) => return .string value
-  | none => pure ()
-  if let some value := literal.string? then return .string value
-  let key := literal.key.getD "<missing>"
-  if key.startsWith "s16:" then throw "unsupported ill-formed UTF-16 string literal"
-  if key.startsWith "n:" then return .number (key.drop 2 |>.toString)
-  if key.startsWith "bi:" then return .bigint (key.drop 3 |>.toString)
-  if key == "b:true" then return .bool true
-  if key == "b:false" then return .bool false
-  if key == "null" then return .null
-  throw s!"unsupported ESTree literal with key {key}"
+  | some (.number decimal) => return .number (literal.raw.getD decimal)
+  | some (.bigint n) => return .bigint (literal.raw.getD (toString n))
+  | some (.regex r) => return .regex r.pattern r.flags
+  | some (.bool b) => return .bool b
+  | some .null => return .null
+  | none =>
+    if let some regexp := literal.regex then return .regex regexp.pattern regexp.flags
+    if let some bigint := literal.bigint then return .bigint (literal.raw.getD bigint)
+    match literal.value with
+    | some .null => return .null
+    | some (.bool value) => return .bool value
+    | some (.number value) => return .number (literal.raw.getD s!"{value}")
+    | some (.string value) => return .string value
+    | none => throw "missing ESTree literal"
 
 def literalTree (literal : ESTree.Literal) : Except String Tree := do
   return .literal (← literalValue literal)

@@ -13,7 +13,7 @@ def Literal.moduleString (l : Literal) : Except String String := do
     throw "expected a string literal"
   let some (.string value) := l.value | throw "expected a string literal"
   if let some key := l.key then
-    unless key == "s:" ++ value do
+    unless key == .string value do
       throw "string literal differs from its annotation"
   return value
 
