@@ -1283,9 +1283,7 @@ lean_library(
     module_system = True,
     private_deps = [
         ":application_publish",
-        ":application_run_authored",
         ":application_run_log",
-        ":args",
         ":reporting_guarantee",
         ":reporting_refusal",
         "//devinfra/js/debundle/checker:ownership_receipt",
@@ -1294,5 +1292,9 @@ lean_library(
         "//devinfra/js/debundle/operation_log:fields",
         "//devinfra/js/debundle/operation_log:parse",
         "//devinfra/js/debundle/split_plan:module_files",
+    ],
+    deps = [
+        ":application_run_authored",
+        ":args",
     ],
 )
