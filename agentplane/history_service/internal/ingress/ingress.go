@@ -20,6 +20,7 @@ import (
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -118,6 +119,14 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 	owner := caller.Workload.Environment
 	if owner.UID == "" {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
+	}
+	// The controller registers the runner under the Environment's name.
+	// Keep this label from the verified certificate for History display and
+	// search. Only the Environment UID from Policy can establish the writer.
+	if owner.Name == "" {
+		if registration, err := workloadid.Parse(caller.Workload.CredentialURI); err == nil {
+			owner.Name = registration.Name
+		}
 	}
 	return identityPusher{
 		writer:      storage.IdentityWriter{Identity: storage.Identity{Name: caller.Identity.Name, UID: caller.Identity.UID}},
