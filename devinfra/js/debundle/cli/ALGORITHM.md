@@ -60,6 +60,15 @@ Both `b, a, start(a), c` and the original order reach `start(a)` with the same t
 though nobody knows what `start` does. Moving `c` ahead of `start(a)` is refused. If `start` throws, `c` is set in one
 program and not in the other.
 
+### Following a machine step
+
+The [interpreter](../checker/Footprint/Interpreter.lean) uses the [machine](../corejs/Machine/Basic.lean)
+equations for entering a control, resuming a frame and unwinding a throw. For a step that only moves
+control, Lean proves at build time that the result is independent of the state and world. The checker
+runs that equation once and records no reads or edits. For example, entering a `finally` during unwind
+just saves the pending throw. Catching it in a named binding instead needs a rule for allocating the
+binding. If a step needs an operation the checker cannot follow, the statement gets no summary.
+
 ### Loops
 
 The checker follows the loop's test, body and update in execution order. It copies the initializer's `let`
@@ -80,7 +89,14 @@ skips both expressions.
 Synchronous top-level `for-of` uses the iterator protocol. A lexical head shadows outer bindings
 while evaluating the iterable and has fresh cells for each value. A `var` head shares the module
 binding. Identifier and member assignment targets are evaluated after each iterator step.
-An early exit closes an unfinished iterator. `for await` remains unsupported.
+An early exit closes an unfinished iterator. The footprint checker follows live native array
+cursors and local iterator objects. It caches `next` on acquisition, reads `done` before `value`,
+and looks up `return` on early exit. Cleanup writes survive even if the body threw. In that case
+the original throw wins over a cleanup throw. `for await` remains unsupported.
+
+Flat assignment patterns in either loop can write existing module identifiers. Array targets
+use iterator assignment, including elisions. Nonempty object patterns read static fields in
+order. Nested targets, defaults and rest in assignment heads stay on the opaque path.
 
 For classical `for`, `for-in` and `for-of`, a direct `var` declaration in the body block shares a module
 binding across iterations. The binding exists even when there are no keys. As in standalone
@@ -114,11 +130,16 @@ leave earlier writes in place; the checker declines the summary when the error d
 Strict `delete` inspects the own descriptor without calling a getter. Logical assignment reads its reference
 once and follows the right-hand side and write only if the operator requires them. An extensible ordinary
 receiver can shadow an inherited writable data property. Assignment creates a writable, enumerable,
-configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss
-can also create a property for a non-index key.
+configurable property on the receiver and leaves the prototype unchanged. A complete lookup miss can also
+create a property. For canonical numeric strings, a bounded walk first rules out a typed array that
+would absorb the write. Numeric references use the runtime's number-to-string conversion.
+For arrays, the checker uses the runtime's index update: writing beyond the last element grows
+`length` without filling skipped indices. An explicit write to `length` still prevents a summary.
 For an ordinary receiver, an own or inherited local setter can also handle a numeric string key
-such as `"0"`, even when the receiver is non-extensible. The checker declines canonical numeric
-misses and lookups through typed arrays. The setter receives the original receiver as `this` and the
+such as `"0"`, even when the receiver is non-extensible. A direct write to an invalid typed-array
+index still converts the assigned value and can throw, but does not edit the backing store.
+In-bounds backing writes and lookups through typed arrays remain unsupported.
+The setter receives the original receiver as `this` and the
 assigned value as its argument. The checker tracks its effects, including writes before a throw.
 On success the assignment yields the assigned value without replacing the accessor or creating a
 data property. A getter-only descriptor blocks assignment even if a setter exists farther up the
@@ -129,7 +150,7 @@ A setter call it cannot follow still prevents a summary.
 Object patterns read each property in order, evaluating defaults only for `undefined`. Object spread checks
 enumerability again before reading each key: a previous getter can have changed it. Array patterns and
 spread follow the native iterator, checking its method and cached `next`, reading the live length and elements,
-and checking `return` on early close. Custom iterators, proxies and calls the checker cannot follow still stop it.
+and checking `return` on early close. Host iterators, proxies and calls the checker cannot follow still stop it.
 
 ### Classes
 
@@ -203,6 +224,12 @@ A refusal means that the checker cannot prove the orders equal. They may still b
 The verdict puts this in `refusal.scheduleFailure`: `why`, `binding`, the two `swapped` statements, and for `original` and
 `candidate` the statement reached and its `obstacle`. `onlyOriginal` and `onlyCandidate` list the statements that one
 order has already run. `units` maps every ID to its source, and `candidateOrder` is the whole order that was checked.
+
+When the diagnostic run of a statement reaches a local [evaluation budget](STARTUP.md#evaluation-budgets),
+the corresponding stop also has `resource`. The stop's `unit` identifies the source site in `units`.
+This explains the obstacle; it does not change the comparison's `why`. In particular, `work`
+is reserved for the checker's own bound. The [reference run](STARTUP.md#reference-run) uses the same
+resource details when a local limit prevents a startup certificate.
 
 What to do about one:
 

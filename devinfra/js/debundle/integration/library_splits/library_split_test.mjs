@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { parse, stringify } from "yaml";
+import { observeVmIntrinsics, observeCreate, observeConstructors, measuredSource } from "./node_observations.mjs";
 import path from "node:path";
 import vm from "node:vm";
 import { entryGraph } from "./entry_graph.mjs";
@@ -191,13 +194,22 @@ const lodashReference = [
   "--reference-string-compilation",
   ...lodashAbsent.flatMap((key) => ["--reference-absent-global", key]),
 ];
-const flags = { lodash: lodashReference, zod: zodReference }[library] ?? [];
+const equivalence = process.argv.includes("--equivalence-only");
+const flags = equivalence ? ["--equivalence-only"] : ({ lodash: lodashReference, zod: zodReference }[library] ?? []);
+const started = performance.now();
 const verdict = runSplit(flags, spec, input, out, { renames: library !== "zod" });
-assert.equal(verdict.status, library === "lodash" ? "rejected" : "accepted", verdict.reason);
-assert.equal(verdict.mode, "certified_startup");
+const splitMs = Math.round(performance.now() - started);
+console.log(
+  "REAL_SPLIT",
+  JSON.stringify({ library, splitMs, status: verdict.status, mode: verdict.mode, reason: verdict.reason })
+);
+assert.equal(verdict.status, !equivalence && library === "lodash" ? "rejected" : "accepted", verdict.reason);
+assert.equal(verdict.mode, equivalence ? "equivalence_only" : "certified_startup");
 assert.equal(verdict.guarantee, "all_outcomes");
 let emitted = out;
-if (library === "lodash") {
+if (equivalence) {
+  assert.equal(verdict.certificateStartup, undefined);
+} else if (library === "lodash") {
   // Builtin function source is implementation-defined. The reference world
   // cannot supply it; even an exact movement proof must leave no output.
   assert.equal(verdict.reference.end, "stopped");
@@ -207,15 +219,45 @@ if (library === "lodash") {
   assert.equal(verdict.certificateStartup, undefined);
 
   // Compare the unmodified entry in an independent realm with no injected values.
-  const { api } = await entryGraph(input, {
-    observe(context) {
+  const absent = [...lodashAbsent, "exports", "module", "require"];
+  const constructors = observeConstructors(["Map", "Set"]);
+  const { api, observations } = await entryGraph(input, {
+    observe(context, previous) {
       const root = vm.runInContext("globalThis", context);
-      for (const key of lodashAbsent) assert.ok(!(key in root), key);
-      assert.equal(vm.runInContext('Function("return this")()', context), root);
+      for (const key of absent) {
+        assert.ok(!Reflect.has(root, key), key);
+        if (key !== "__core-js_shared__")
+          assert.equal(vm.runInContext(`"use strict"; typeof ${key}`, context), "undefined", key);
+      }
+      const base = observeVmIntrinsics(context, previous?.base);
+      const create = observeCreate(context, previous?.create);
+      const collections = constructors(context, previous?.collections);
+      const { native } = base.vm;
+      const objectSource = measuredSource(native, "%Object%", native.object);
+      const deployment = { ...base.deployment, ...create.deployment, ...collections.deployment, objectSource };
+      return { base, create, collections, deployment };
     },
   });
   assert.deepEqual(structuredClone(api.chunk([1, 2, 3], 2)), baseline.value.chunks);
   assert.deepEqual(structuredClone(api.groupBy([1, 2, 3], (n) => n % 2)), baseline.value.groups);
+
+  // A deployment takes global observations from the spec instead of reference flags.
+  const isolated = path.join(process.env.TEST_TMPDIR, "isolated");
+  cpSync(spec, isolated, { recursive: true, dereference: true });
+  const file = path.join(isolated, "config.yaml");
+  const config = parse(readFileSync(file, "utf8"));
+  config.host.globals = Object.fromEntries(absent.map((key) => [key, "absent"]));
+  writeFileSync(file, stringify(config));
+  const profile = path.join(isolated, "node.json");
+  writeFileSync(profile, JSON.stringify(observations.deployment));
+  const measured = runSplit(["--deployment", profile], isolated, input, path.join(process.env.TEST_TMPDIR, "deployed"));
+  assert.equal(measured.status, "rejected", measured.reason);
+  assert.equal(measured.reference?.end, "stopped", measured.reason);
+  assert.equal(
+    measured.reference.reason,
+    "unimplemented host function %Function.prototype.toString% (receiver object handle)"
+  );
+  assert.equal(measured.certificateStartup, undefined);
 
   // Separate placement smoke only. Never use these files as strict output.
   emitted = path.join(process.env.TEST_TMPDIR, "lodash-preview");
@@ -271,13 +313,15 @@ if (library === "semver") {
   assert.deepEqual(expected, ["1.0.0-beta.2", "1.4.0", true, false]);
   assert.deepEqual(checkRanges(graph.api), expected);
 }
-if (library === "zod") {
+if (library === "zod" && !equivalence) {
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.referenceErrorRealm, "node");
   assert.equal(verdict.referenceStringCompilation, true);
   assert.deepEqual(verdict.referenceFreshGlobals, freshGlobals);
   assert.deepEqual(verdict.referenceAbsentGlobals, ["navigator"]);
+}
 
+if (library === "zod") {
   const original = await entryGraph(input, { observe });
   // Compare plain results across realms without requiring shared prototypes.
   const expected = structuredClone(zodSmoke(original.api));
@@ -324,3 +368,7 @@ if (library === "zod") {
 }
 // Also exercise ordinary Node ESM, separately from the isolated host promises.
 assert.deepEqual(await smoke(library, entry), baseline);
+console.log(
+  "REAL_SPLIT",
+  JSON.stringify({ library, loaded: graph.modules.size, smoke: true, preview: emitted !== out })
+);

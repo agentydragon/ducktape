@@ -106,7 +106,15 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
     )
     for library in _LIBRARY_VARIANTS
     for suffix, entry, tags, extra in [
-        ("_split_test", "library_split_test.mjs", [], []),
+        (
+            "_split_test",
+            "library_split_test.mjs",
+            [],
+            [
+                "node_observations.mjs",
+                "//:node_modules/yaml",
+            ],
+        ),
         (
             "_refusals",
             "refusals.mjs",
@@ -200,6 +208,7 @@ js_test(
     data = [
         "authored_spec.mjs",
         "entry_graph.mjs",
+        "node_observations.mjs",
         ":node_modules/acorn",
         "//devinfra/js/debundle",
     ],

@@ -1,5 +1,6 @@
 module
 
+import CoreJS.State.ResourceReport
 public import Checker.Refusal.Evidence
 public import Lean.Data.Json
 
@@ -31,9 +32,12 @@ private def CandidateVisit.toJson (visit : CandidateVisit) : Lean.Json :=
       Lean.Json.mkObj [("index", Lean.toJson index), ("module", .str name)]).toArray)]
 
 private def Relational.Stop.toJson (stop : Relational.Stop) : Lean.Json :=
-  Lean.Json.mkObj [("unit", Lean.toJson stop.id), ("obstacle", .str (match stop.obstacle with
+  let detail := match stop.obstacle with
+    | .unknown (.resource bound) => [("resource", bound.toJson)]
+    | _ => []
+  Lean.Json.mkObj <| [("unit", Lean.toJson stop.id), ("obstacle", .str (match stop.obstacle with
     | .unknown reason => toString reason
-    | .unsummarized => "unsummarized"))]
+    | .unsummarized => "unsummarized"))] ++ detail
 
 /-- Statements are named by the `id` of a row in `units`. A `null` statement
 means that this order had ended. `swapped` gives two statements that change

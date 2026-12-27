@@ -21,8 +21,10 @@ def denseArrayIndices (bound : Nat) (why : String) (o : Obj) (holes : Nat := 0) 
   match o.array, o.props.lookup (.str "length") with
   | true, some (.data (.num size) ..) =>
     let length := size.toUInt64.toNat
-    if size == Float.ofNat length && length ≤ bound && length ≤ o.props.length + holes then
-      .ok (List.range length)
+    if size == Float.ofNat length && length ≤ bound then
+      let capacity := o.props.length + holes
+      if length ≤ capacity then .ok (List.range length)
+      else .error (.resource ⟨.arraySnapshot, capacity, some length⟩)
     else .error (.unknown why)
   | _, _ => .error (.unknown why)
 
@@ -34,9 +36,11 @@ theorem denseArrayIndices_bounded {bound why o holes indices}
   dsimp only at found
   split at found <;> try contradiction
   rename_i valid
+  split at found <;> try contradiction
+  rename_i fits
   cases found
   simp only [Bool.and_eq_true, decide_eq_true_eq] at valid
-  simpa only [List.length_range] using And.intro valid.1.2 valid.2
+  simpa only [List.length_range] using And.intro valid.2 fits
 
 /-- Read a snapshot of array elements under the native iterator guards.
 The readers here inspect values without changing the array. At most 4096

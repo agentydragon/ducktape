@@ -33,7 +33,7 @@ def native? : Told → Option Request
 
 /-- Does the request end the code that makes it? -/
 def ends : Request → Bool
-  | .done _ | .throw _ | .unknown _ => true
+  | .done _ | .throw _ | .unknown _ | .resource _ => true
   | _ => false
 
 /-- The conversations under way, innermost first: `true` for a call that `native?` answers, `false` for one of the

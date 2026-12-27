@@ -33,6 +33,8 @@ func Schema(options background.Options) migrate.Schema {
 			goose.NewGoMigration(43, &goose.GoFunc{RunDB: Background.RequireFinished("event_block_metadata", options)}, nil),
 			goose.NewGoMigration(46, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_rows")}, nil),
 			goose.NewGoMigration(47, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_blocks")}, nil),
+			goose.NewGoMigration(49, &goose.GoFunc{RunTx: Background.Enqueue("feed_placement_uid")}, nil),
+			goose.NewGoMigration(50, &goose.GoFunc{RunTx: Background.Enqueue("summary_placement_uid")}, nil),
 		},
 		Files: scripts, Table: "history_service_goose_version", LockID: 0x4849_5354,
 	}

@@ -247,6 +247,8 @@ no token crosses a browser login lifetime. Disconnection retains the last view w
 
 Titles remain App metadata. Archive state and current activity come from Dispatcher Session
 observations: attached, dormant, active turn, pending commands, setup, Unknown and EnvironmentDown.
+Unknown activity uses an amber question mark in the list, header and favicon. An amber dot
+means a command is pending, the harness is starting or setup is in progress.
 A closed admission adds a closed box to the Thread mark without hiding activity; the title and favicon also
 show the closure. Last-seen closure is display-only.
 Running marks and active-turn controls follow those observations independently of History and
@@ -398,6 +400,11 @@ when the descriptor does not include both Identity fields.
 
 An operator can set, rename, or clear a Session name from the thread view. An unnamed Thread displays
 its ID as a placeholder; clearing the name restores that placeholder.
+
+The Session header and **More** menu show the Sandbox name from inventory for the Dispatcher's
+placement UID, including a central sampler's executor UID. Without that inventory row, use the
+History name only for the same UID, then fall back to the UID. A recorded name alone never
+selects a live Sandbox or supplies a link to a same-name replacement.
 
 ## Thread command outcomes
 

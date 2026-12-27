@@ -82,7 +82,10 @@ def allocate (memory : Memory) (kind : Kind) (target : WVal) (source : Nat ⊕ L
   if size > 9007199254740991 then
     (.throw (.error .range "typed-array byte length is out of range"), memory)
   else if size > memory.maxBufferBytes then
-    (.unknown s!"typed-array allocation needs {size} bytes, exceeding the {memory.maxBufferBytes}-byte buffer budget", memory)
+    let operation := match source with
+      | .inl _ => ResourceOperation.typedArrayAllocate
+      | .inr _ => ResourceOperation.typedArrayCopy
+    (.resource ⟨operation, memory.maxBufferBytes, some size⟩, memory)
   else
     let bytes : Buffer := match source with
       | .inl _ => .zeroed size {}
@@ -116,6 +119,7 @@ def bufferView (memory : Memory) (kind : Kind) (target : WVal) (name : HostIdent
   let offset ← match offset with
     | .ok offset => pure offset
     | .error (.error errorKind message) => return (.throw (.error errorKind message), memory)
+    | .error (.resource bound) => return (.resource bound, memory)
     | .error (.unknown reason) => return (.unknown reason, memory)
   if offset % kind.width != 0 then
     return (.throw (.error .range "typed-array byte offset is not aligned"), memory)
@@ -132,6 +136,7 @@ def bufferView (memory : Memory) (kind : Kind) (target : WVal) (name : HostIdent
       match toIndex value with
       | .ok length => pure length
       | .error (.error errorKind message) => return (.throw (.error errorKind message), memory)
+      | .error (.resource bound) => return (.resource bound, memory)
       | .error (.unknown reason) => return (.unknown reason, memory)
   if length > (bytes.size - offset) / kind.width then
     return (.throw (.error .range "typed-array view exceeds the buffer"), memory)
@@ -144,6 +149,7 @@ def construct (memory : Memory) (kind : Kind) (target : WVal) (args : List WVal)
     match toNumber primitive.val with
     | .ok n => allocateLength memory kind target n
     | .error (.error kind message) => (.throw (.error kind message), memory)
+    | .error (.resource bound) => (.resource bound, memory)
     | .error (.unknown reason) => (.unknown reason, memory)
   | [a@(.handle _)] => (.numericArray a, { memory with pendingCopy := some (kind, target) })
   | [.host name] => bufferView memory kind target name none none
@@ -212,6 +218,7 @@ def write (receiver : HostIdentity) (key : String) (value : Primitive) (memory :
   let index ← index? key
   match toNumber value.val with
   | .error (.error kind message) => return (.error kind message, memory)
+  | .error (.resource bound) => return (.resource bound, memory)
   | .error (.unknown reason) => return (.unknown reason, memory)
   | .ok n =>
     if index ≥ view.length then return (.ret .undef, memory)

@@ -445,8 +445,9 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       | .forIn (.pattern (.identifier id)) _ body
       | .forOf false (.pattern (.identifier id)) _ body =>
           id.binding == some .module && declaring.contains id.name && simpleBlockVars body
-      | .forIn (.pattern (.member _)) _ body
-      | .forOf false (.pattern (.member _)) _ body => simpleBlockVars body
+      -- Lowering validates each destination of a destructuring assignment.
+      | .forIn (.pattern _) _ body
+      | .forOf false (.pattern _) _ body => simpleBlockVars body
       -- Module vars declared directly in the protected block have the same
       -- binder as in a standalone block. In particular do not admit a var
       -- initializer inside a catch: its parameter can shadow the hoisted name.
@@ -853,6 +854,7 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
   return { p with modules := registry :: modules }
 
 private def explain : Abort → String
+  | .resource bound => (UnknownReason.resource bound).message
   | .error _ why | .unknown why => why
 
 private def scopes (p : Program) : Except String (List (Module × Env)) := do

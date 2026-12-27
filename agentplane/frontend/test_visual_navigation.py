@@ -703,6 +703,18 @@ async def test_composer_more_menu(view: VisualPage, app: AgentplaneFixture) -> N
     await view.capture()
 
 
+@MOBILE_ONLY
+async def test_uid_only_sandbox_menu_before_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
+    await app.set_flag(Flag.INVENTORY_WAITING)
+    await app.central_sampler_on_sandbox(IDLE_THREAD, _READY_ENVIRONMENT["name"])
+    await app.mount_thread(IDLE_THREAD)
+    await view.page.get_by_role("button", name="More", exact=True).click()
+    menu = view.page.get_by_role("menu")
+    await expect(menu.get_by_text(f"Sandbox: {_READY_ENVIRONMENT['uid']}", exact=True)).to_be_visible()
+    await view.capture(target=menu)
+
+
 @DESKTOP_AND_MOBILE
 async def test_long_thread_name_sandbox_label(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     """A phone's topbar gives a long thread name the row and drops the Sandbox label, which the More

@@ -18,6 +18,7 @@ var schema = migrate.Schema{
 		goose.NewGoMigration(74, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_events")}, nil),
 		goose.NewGoMigration(75, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_blocks")}, nil),
 		goose.NewGoMigration(76, &goose.GoFunc{RunTx: Background.Enqueue("response_summary_intents")}, nil),
+		goose.NewGoMigration(77, &goose.GoFunc{RunTx: Background.Enqueue(placementUIDsName)}, nil),
 	},
 	Files: migrationFiles, Table: "central_sampler_goose_version", LockID: 7241821,
 }

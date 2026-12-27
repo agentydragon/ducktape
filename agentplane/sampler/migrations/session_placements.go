@@ -1,0 +1,138 @@
+package migrations
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
+)
+
+const placementUIDsName = "session_placement_uids"
+
+// New admissions and incarnation changes cannot turn UID placements back into
+// nested ones. Read without locks so busy current Sessions never force a retry.
+func placementUIDs(limit int) background.Batch[string] {
+	return func(ctx context.Context, tx *sql.Tx, after *string) (background.Step[string], error) {
+		var step background.Step[string]
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id, configuration FROM sampler_session
+			WHERE $1::varchar IS NULL OR id > $1 ORDER BY id LIMIT $2`, after, limit)
+		if err != nil {
+			return step, err
+		}
+		defer rows.Close()
+		type update struct {
+			id            string
+			before, after []byte
+		}
+		var updates []update
+		var size int
+		for rows.Next() {
+			var id string
+			var stored []byte
+			if err := rows.Scan(&id, &stored); err != nil {
+				return step, err
+			}
+			step.Next = &id
+			wire, err := migratePlacement(id, stored)
+			if err != nil {
+				return step, err
+			}
+			if wire != nil {
+				updates = append(updates, update{id, stored, wire})
+			}
+			size += len(stored)
+			if size >= 2<<20 {
+				break
+			}
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return step, err
+		}
+		for _, u := range updates {
+			// Lock only an unchanged candidate. If a writer holds the row or
+			// replaced its configuration, re-read it on the next pass.
+			result, err := tx.ExecContext(ctx, `
+				WITH candidate AS (
+					SELECT id FROM sampler_session
+					WHERE id=$1 AND configuration=$2 FOR UPDATE SKIP LOCKED
+				)
+				UPDATE sampler_session s SET configuration=$3
+				FROM candidate WHERE s.id=candidate.id`, u.id, u.before, u.after)
+			if err != nil {
+				return step, err
+			}
+			n, err := result.RowsAffected()
+			if err != nil {
+				return step, err
+			}
+			if n == 0 {
+				step.Skipped++
+				continue
+			}
+			step.Rows++
+		}
+		return step, nil
+	}
+}
+
+// migratePlacement returns nil for an already current configuration. Errors go
+// into the migration status, so never include authored data or decoder errors.
+func migratePlacement(id string, stored []byte) ([]byte, error) {
+	var c sessionconfig.Configuration
+	if err := proto.Unmarshal(stored, &c); err != nil || id == "" || c.SessionId != id {
+		return nil, errors.New("invalid sampler configuration or Session key")
+	}
+	p := c.GetSpec().GetPlacement()
+	central := p.GetCentralSamplerV1()
+	uid := sessionplacement.TargetUID(p)
+	target := c.GetExecutor().GetTarget()
+	if central == nil || !canonicaluuid.Valid(uid) || !sessionplacement.ValidExecutor(c.Executor) || uid != target.GetUid() {
+		return nil, errors.New("invalid central placement or conflicting executor")
+	}
+	if c.GetExecutionIdentity().GetName() == "" || c.GetExecutionIdentity().GetUid() == "" {
+		return nil, errors.New("missing sampler execution Identity")
+	}
+	for _, m := range []proto.Message{&c, c.Spec, p, c.Executor, target, c.Executor.Owner, c.ExecutionIdentity} {
+		if len(m.ProtoReflect().GetUnknown()) != 0 {
+			return nil, errors.New("unknown sampler configuration fields")
+		}
+	}
+
+	// Only the exact former ExactEnvironment{name: 1, uid: 2} is safe to
+	// discard. Neither TargetUID nor SetTargetUID verifies its name or rules
+	// out additional fields inside the retired message.
+	var expected []byte
+	if central.ExecutorEnvironmentUid == "" {
+		if target.Name == "" {
+			return nil, errors.New("missing retained executor name for nested placement")
+		}
+		legacy := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), target.Name)
+		legacy = protowire.AppendString(protowire.AppendTag(legacy, 2, protowire.BytesType), uid)
+		expected = protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), legacy)
+	}
+	if !bytes.Equal(central.ProtoReflect().GetUnknown(), expected) {
+		return nil, errors.New("unexpected central placement fields or executor name")
+	}
+	// Require a lossless round trip through the sampler's writer before any
+	// edit. Unmarshal alone can merge repeated fields or hide a second oneof.
+	encoder := proto.MarshalOptions{Deterministic: true}
+	original, err := encoder.Marshal(&c)
+	if err != nil || !bytes.Equal(original, stored) {
+		return nil, errors.New("sampler configuration does not round-trip exactly")
+	}
+	if central.ExecutorEnvironmentUid != "" {
+		return nil, nil
+	}
+	if !sessionplacement.SetTargetUID(p, uid) {
+		return nil, errors.New("cannot normalize central placement")
+	}
+	return encoder.Marshal(&c)
+}

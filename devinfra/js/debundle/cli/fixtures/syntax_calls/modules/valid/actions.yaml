@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      const selected = (api) => api.tools.open(ARGS);
+    bindings: [selected]
+imports: []

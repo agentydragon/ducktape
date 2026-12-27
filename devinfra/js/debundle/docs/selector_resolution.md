@@ -20,6 +20,18 @@ Each chunk is resolved alone.
 6. **Hints.** A failed entity gets its nearest unclaimed statements or the features that tell its places apart. Hints never
    resolve anything.
 
+### Structural keys and hints
+
+[Projection](../selector/Project.lean) gives each non-leaf a [shape](../selector/Shape.lean) and ordered children.
+The shape carries the fields that must agree before alignment, including operators, optional steps and list names.
+For example, `obj?.open()` and `obj.open?.()` differ in both their member and call shapes. The matcher compares shapes
+directly. The [statement and split-declarator indexes](../checker/Ownership/Candidates.lean) use the same keys to
+choose a short posting list; the matcher still checks every candidate on it.
+
+Only projection defines child order. [Hints](../selector/Diagnostics.lean) check that the statement projects, then read
+named fields on the [typed ESTree](../estree/Node.lean). A quoted key contributes a name, a computed key contributes
+its expression's features, and a module request is not a string literal hint.
+
 ### Template references
 
 A template with `AST_CONTAINS_BINDING(Entity)` is matched only once that entity has one binding, and then joins step 3

@@ -510,15 +510,12 @@ def getFromWithFuel {m : Type → Type} [Monad m] (sync : {α : Type} → M W α
   | 0 => fun a receiver key => do
     match ← sync (inspectProxyLookup a key) with
     | none => getOrdinaryFromWith sync call a receiver key
-    | some _ => sync (unknown "Proxy get dispatch limit exceeded")
+    | some _ => sync (resourceLimit ⟨.proxyGet, W.proxyBudget.getDepth, none⟩)
   | depth + 1 => getFromStep sync call (getFromWithFuel sync call depth)
-
-/-- Limit the depth of Proxy dispatch on each path, as for Proxy `[[Set]]`. -/
-def proxyGetDispatchLimit : Nat := 32
 
 abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
     (call : Val → Val → List Val → m Val) : Addr → Val → PropertyKey → m Val :=
-  getFromWithFuel sync call proxyGetDispatchLimit
+  getFromWithFuel sync call W.proxyBudget.getDepth
 
 /-- Forward an ordinary call when the handler has no apply trap. Other apply
 handlers stay outside this model. Descriptor lookup never invokes an accessor
@@ -541,8 +538,9 @@ def getFrom (call : Call W) (a : Addr) (base : Val) (k : PropertyKey) : M W Val 
 theorem getFrom_of_noProxy (call : Call W) {a : Addr} (base : Val) {key : PropertyKey} {s : State W}
     (noProxy : proxyLookup s a key = none) :
     getFrom call a base key s = getOrdinaryFromWith (fun x => x) call a base key s := by
-  rw [getFrom, getFromWith, proxyGetDispatchLimit, getFromWithFuel, getFromStep]
-  simp only [M.bind_apply, inspectProxyLookup, noProxy]
+  unfold getFrom getFromWith
+  cases W.proxyBudget.getDepth <;>
+    simp [getFromWithFuel, getFromStep, M.bind_apply, inspectProxyLookup, noProxy]
 
 /-- The Boolean normal completion of `[[Set]]`, retaining the reason used by strict
 assignment diagnostics. A setter's abrupt completion stays in the evaluator monad. -/
@@ -681,10 +679,6 @@ def setOnReceiverWithOutcome (call : Call W) (receiver : Val) (key : PropertyKey
       | _ => unknown "unsupported Proxy getOwnPropertyDescriptor trap"
   | _ => setOnReceiverOutcome receiver key value
 
-/- The bound counts nested Proxy `[[Set]]` dispatches only. Ordinary prototype
-walks retain their heap-sized bound. -/
-def proxySetDispatchLimit : Nat := 32
-
 /-- Dispatch modeled Proxy `[[Set]]` traps and preserve their Boolean result.
 Forwarding preserves the original receiver and recursively dispatches through
 Proxy targets or prototype links. Callers choose whether a rejected result is
@@ -696,7 +690,7 @@ def setFromWithOutcomeFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : V
     ordinarySetOutcome call a receiver key value (setOnReceiverWithOutcome call receiver key value)
   | some proxy =>
     match fuel with
-    | 0 => unknown "Proxy set dispatch limit exceeded"
+    | 0 => resourceLimit ⟨.proxySet, W.proxyBudget.setDepth, none⟩
     | fuel + 1 =>
       let trap ← getFrom call proxy.handler (.obj proxy.handler) (.str "set")
       match trap with
@@ -712,7 +706,7 @@ def setFromWithOutcomeFuel (fuel : Nat) (call : Call W) (a : Addr) (receiver : V
 
 def setFromWithOutcome (call : Call W) (a : Addr) (receiver : Val)
     (key : PropertyKey) (value : Val) : M W SetOutcome :=
-  setFromWithOutcomeFuel proxySetDispatchLimit call a receiver key value
+  setFromWithOutcomeFuel W.proxyBudget.setDepth call a receiver key value
 
 def setFromWithResult (call : Call W) (a : Addr) (receiver : Val)
     (key : PropertyKey) (value : Val) : M W Bool := do
@@ -819,9 +813,7 @@ the list or skip an observable object-to-primitive conversion. -/
 def proxyKeyCount (length : Val) : Except Abort Nat := do
   let some primitive := length.primitive?
     | throw (.unknown "unsupported Proxy ownKeys length conversion")
-  let count ← toLength primitive
-  if count > 1024 then throw (.unknown "Proxy ownKeys result exceeds the modeled key limit")
-  return count
+  toLength primitive
 
 /-- CreateListFromArrayLike checks each element before reading the next one.
 In particular it never coerces a non-key to a string. -/
@@ -852,6 +844,8 @@ def activeProxyKeys (call : Call W) (target : Addr) (result : Val) : M W (List P
   let source ← requireObj "Proxy ownKeys result" result
   let length ← getFrom call source result (.str "length")
   let count ← lift (proxyKeyCount length)
+  if count > W.proxyBudget.keys then
+    resourceLimit ⟨.proxyOwnKeys, W.proxyBudget.keys, some count⟩
   let keys ← readProxyKeys call source count 0
   if keys.eraseDups.length != keys.length then
     throwErr .type "Proxy ownKeys returned duplicate keys"

@@ -18,6 +18,9 @@ const ALERT_PATH = "M24.5 19.4L30 28.8H19Z";
 // outline merge into the ring's ends.
 const POWER_PATH = "M28.5 21.6A5.4 5.4 0 1 1 20.5 21.6M24.5 19.3V24.4";
 
+// Leave the dot a full pixel below the hook at 16px.
+const QUESTION_PATH = "M20 20C20 15 29 15 29 20C29 23 24 23 24 25M24 30h.01";
+
 // Two pause bars in the same corner as the other status marks.
 const PAUSE_PATH = "M20 19.8H23.5V29.2H20ZM25.5 19.8H29V29.2H25.5Z";
 
@@ -79,6 +82,8 @@ function statusGlyph(mark: ThreadStatusMark): string {
       return statusAlert(mark.color);
     case "power":
       return statusPower(mark.color);
+    case "question":
+      return outlinedStroke(QUESTION_PATH, mark.color, 4, 2.6);
     case "pause":
       return statusPause(mark.color);
     case "archive":

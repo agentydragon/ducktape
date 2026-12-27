@@ -49,7 +49,7 @@ export type ThreadViewInit = {
       | (PartialMessage<Omit<Attached, "spec">> & { spec?: MessageInitShape<typeof SessionSpecSchema> | undefined })
       | undefined;
     /** The recorded environment; absent leaves it unrecorded, omitted uses the composer fixture. */
-    environment?: { name: string; uid?: string } | undefined;
+    environment?: { name?: string; uid?: string } | undefined;
   };
   session?: MessageInitShape<typeof SessionSchema> | undefined;
 };

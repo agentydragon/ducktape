@@ -47,7 +47,7 @@ test("inherited function stringification needs actual source text, even inside c
       try { return f + "!"; } catch { return "caught"; }
     `,
     "function f() { /* retained */ }!",
-    "unimplemented host function %Function.prototype.toString%"
+    "unimplemented host function %Function.prototype.toString% (receiver object handle)"
   ));
 
 test("both operands run before left-to-right conversion and live getter lookup", () =>

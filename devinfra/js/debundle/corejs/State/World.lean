@@ -42,6 +42,40 @@ inductive Told where
   | numbers (values : List Float)
   | setEntry (value : Option WVal)
 
+/-- Local work bounds are independent of machine fuel. Each operation
+identifies what the evaluator counts. -/
+inductive ResourceOperation where
+  | stringReplaceInput | stringReplaceTemplate | stringReplaceSearch | stringReplaceOutput
+  | proxyGet | proxySet | proxyOwnKeys
+  | forInDepth | arraySnapshot
+  | bigintMagnitude | bigintShift | bigintMultiply | bigintExponentiate
+  | typedArrayAllocate | typedArrayCopy
+  deriving BEq
+
+def ResourceOperation.label : ResourceOperation → String
+  | .stringReplaceInput => "string_replace_input"
+  | .stringReplaceTemplate => "string_replace_template"
+  | .stringReplaceSearch => "string_replace_search"
+  | .stringReplaceOutput => "string_replace_output"
+  | .forInDepth => "for_in_depth"
+  | .arraySnapshot => "array_snapshot"
+  | .bigintMagnitude => "bigint_magnitude"
+  | .bigintShift => "bigint_shift"
+  | .bigintMultiply => "bigint_multiply"
+  | .bigintExponentiate => "bigint_exponentiate"
+  | .proxyGet => "proxy_get"
+  | .proxySet => "proxy_set"
+  | .proxyOwnKeys => "proxy_own_keys"
+  | .typedArrayAllocate => "typed_array_allocate"
+  | .typedArrayCopy => "typed_array_copy"
+
+structure ResourceLimit where
+  operation : ResourceOperation
+  limit : Nat
+  /-- Only for requests whose full size is known before doing the work. -/
+  requested : Option Nat := none
+  deriving BEq
+
 /-- What the world asks of the model while it runs opaque code. `readVar`, `writeVar` and `initVar` name a binding by
 its position in the names of the code (`opaqueNames`); every other request names objects by handle. -/
 inductive Request where
@@ -50,6 +84,7 @@ inductive Request where
   | throw (v : WVal)
   /-- The world does not define what the code does. -/
   | unknown (why : String)
+  | resource (bound : ResourceLimit)
   | readVar (i : Nat)
   | writeVar (i : Nat) (v : WVal)
   | initVar (i : Nat) (v : WVal)
@@ -83,6 +118,7 @@ inductive Request where
 
 /-- How a call of a host function ends. The world can also report an unrepresentable result. -/
 inductive HostResult where
+  | resource (bound : ResourceLimit)
   | ret (v : Primitive)
   | throw (v : Primitive)
   | error (kind : ErrorKind) (msg : String)
@@ -150,6 +186,7 @@ inductive ErrorRealmSnapshot where
 
 /-- Which side of the model boundary stopped evaluation. -/
 inductive UnknownReason where
+  | resource (bound : ResourceLimit)
   | model (message : String)
   | world (message : String)
   | unansweredHostRef (ref : HostRef)
@@ -171,12 +208,20 @@ inductive HostInteraction : Type → Type where
   | has (owner : HostIdentity) (key : String) : HostInteraction Bool
   | write (owner : HostIdentity) (key : String) (value : HostWrite) : HostInteraction HostResult
 
+/-- Maximum nested dispatches on each path, and keys per trap result.
+Ordinary prototype walks use the size of the heap instead. -/
+structure ProxyBudget where
+  getDepth : Nat := 32
+  setDepth : Nat := 32
+  keys : Nat := 1024
+
 /-- A world's handlers share private state. `World.respond` gives their common
 request/reply semantics. Pure classifications, snapshots and the assumptions
 that restrict a world do not advance its state. -/
 structure World where
   σ : Type
   init : σ
+  proxyBudget : ProxyBudget := {}
   step : (fn : HostIdentity) → (this : Primitive) → (args : List Primitive) → σ → HostResult × σ
   /-- An ambient `typeof` observation may fail, throw, or change host state. -/
   globalTypeof : String → σ → Option (HostResult × σ) := fun _ _ => none

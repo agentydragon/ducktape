@@ -55,7 +55,7 @@ def bigintBits (x : Int) : Nat :=
 
 def boundedBigint (x : Int) : Except Abort Int :=
   if bigintBits x ≤ bigintBitLimit then pure x
-  else .error (.unknown "BigInt arithmetic exceeds the modeled size")
+  else .error (.resource ⟨.bigintMagnitude, bigintBitLimit, some (bigintBits x)⟩)
 
 /-- BigInt::leftShift. Sign extension settles a sufficiently large right
 shift without ever constructing a divisor proportional to the count. -/
@@ -65,14 +65,14 @@ def bigintShift (x shift : Int) : Except Abort Int :=
     if shift.natAbs ≥ bigintBits x then pure (if x < 0 then -1 else 0)
     else boundedBigint (Int.fdiv x (2 ^ shift.natAbs))
   else if bigintBits x + shift.toNat ≤ bigintBitLimit then pure (x * 2 ^ shift.toNat)
-  else .error (.unknown "BigInt shift exceeds the modeled size")
+  else .error (.resource ⟨.bigintShift, bigintBitLimit, none⟩)
 
 /-- Nonzero products have either m+n-1 or m+n bits. Reject definite
 overflow first; only the boundary case can allocate one extra bit. -/
 def bigintMul (a b : Int) : Except Abort Int :=
   if a == 0 || b == 0 then pure 0
   else if bigintBits a + bigintBits b > bigintBitLimit + 1 then
-    .error (.unknown "BigInt multiplication exceeds the modeled size")
+    .error (.resource ⟨.bigintMultiply, bigintBitLimit, none⟩)
   else boundedBigint (a * b)
 
 /-- BigInt::exponentiate by squaring, checking actual products. For
@@ -83,7 +83,7 @@ def bigintPow (base exponent : Int) : Except Abort Int := do
   if base == 0 || base == 1 then return base
   if base == -1 then return if exponent % 2 == 0 then 1 else -1
   if exponent.toNat ≥ bigintBitLimit then
-    throw (.unknown "BigInt exponentiation exceeds the modeled size")
+    throw (.resource ⟨.bigintExponentiate, bigintBitLimit, none⟩)
   let mut product := 1
   for i in [:bigintBits exponent] do
     product ← bigintMul product product

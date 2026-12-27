@@ -1,5 +1,6 @@
 module
 
+import CoreJS.State.ResourceReport
 public import CoreJS.Lowering.FromESTree
 public import CoreJS.Machine.Basic
 public import CoreJS.HostContract.NodeGlobals
@@ -89,6 +90,7 @@ def Request.fill (regs : Array WVal) (r : Request) : Request :=
   | .done x => .done (v x)
   | .throw x => .throw (v x)
   | .unknown why => .unknown why
+  | .resource bound => .resource bound
   | .readVar i => .readVar i
   | .writeVar i x => .writeVar i (v x)
   | .initVar i x => .initVar i (v x)
@@ -466,13 +468,14 @@ def describe {W : World} (s : State W) : Val → String
 
 /-- Only completed, thrown and unknown outcomes have a final state. -/
 private def report {W : World} (order : List String) (s : State W) (world : Replay)
-    (ending detail : String) (pendingJobs : Option Nat) : String :=
-  (Json.mkObj
+    (ending detail : String) (pendingJobs : Option Nat) (bound : Option ResourceLimit := none) : String :=
+  (Json.mkObj <|
       [("out", Json.arr (s.out.map Json.str)), ("end", ending), ("detail", detail),
         ("region", s.region), ("order", Json.arr (order.toArray.map Json.str)),
         ("world", world.problem.getD ""), ("left", world.left.length),
         ("hostLeft", world.hostScripts.length), ("handed", s.world.handed.size),
-        ("pendingJobs", Lean.toJson pendingJobs)]).compress
+        ("pendingJobs", Lean.toJson pendingJobs)] ++
+        bound.toList.map fun limit => ("resource", limit.toJson)).compress
 
 private def runAndReport (fuel : Nat) (program : Program) (W : World)
     (status : W.σ → Replay) : String :=
@@ -485,6 +488,8 @@ private def runAndReport (fuel : Nat) (program : Program) (W : World)
   match Machine.runProgram W [] fuel program with
   | .ok () s => finish s "normal" ""
   | .throw v s => finish s "throw" (describe s v)
+  | .unknown why@(.resource bound) s =>
+    report order s (status s.world.state) "unknown" why.message (some s.jobs.size) (some bound)
   | .unknown why s => finish s "unknown" why.message
   | .fuel => incomplete "fuel" ""
   | .violated promise => incomplete "violated" promise

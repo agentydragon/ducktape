@@ -71,6 +71,7 @@ def fromWorld : HostResult → M W Val
   | .ret v => fun s => .ok v.val s
   | .throw v => fun s => .throw v.val s
   | .error kind msg => fun s => .throw (.error kind msg) s
+  | .resource bound => resourceLimit bound
   | .unknown why => fun s => .unknown (.world why) s
 
 /-- A normal evaluator result from a host interaction requires a concrete
@@ -78,7 +79,7 @@ def fromWorld : HostResult → M W Val
 theorem fromWorld_accepted_iff {s : State W} {result : HostResult} {value : Val} {next : State W} :
     fromWorld result s = .ok value next ↔
       ∃ reply, result = .ret reply ∧ value = reply.val ∧ next = s := by
-  cases result <;> simp [fromWorld, eq_comm]
+  cases result <;> simp [fromWorld, resourceLimit, eq_comm]
 
 /-- What `new` of the host value `name` gives: the object the world made, which is a program object it was handed or
 made, a host value, or an engine error. -/
@@ -91,6 +92,7 @@ def hostConstructed (name : HostIdentity) : Val → M W Val
 /-- What the world answers to a dynamic import request. HostLoadImportedModule reports
 load failures through the request's Promise, never synchronously. -/
 def importAccepted : HostResult → M W Val
+  | .resource bound => resourceLimit bound
   | .ret _ => pure .undef
   | _ => unknown "the host did not accept a dynamic import request"
 

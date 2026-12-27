@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "background.go",
         "migrations.go",
+        "placements.go",
         "response_summaries.go",
     ],
     embedsrcs = [":sql"],
@@ -15,6 +16,7 @@ go_library(
         "//agentplane/history_service/testing:__pkg__",
     ],
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/history_service/api:history_service_go_proto",
         "//agentplane/journal/eventblock",
         "//agentplane/journal/responsesummary",
@@ -22,6 +24,7 @@ go_library(
         "//agentplane/postgres/migrate",
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/proto/sessionplacement",
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
         "@com_github_pressly_goose_v3//:goose",

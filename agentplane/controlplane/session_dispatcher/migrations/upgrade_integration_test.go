@@ -153,6 +153,7 @@ func TestRetireDispatchTombstones(t *testing.T) {
 	ctx := t.Context()
 	db := openMigrationDatabase(t)
 	previous := schema
+	previous.GoMigrations = previous.GoMigrations[:2] // Through 58, before the background runner.
 	files := fstest.MapFS{}
 	for _, name := range []string{"00056_baseline.sql", "00059_local_handoff.sql", "00060_subscription_writers.sql"} {
 		data, err := scripts.ReadFile(name)

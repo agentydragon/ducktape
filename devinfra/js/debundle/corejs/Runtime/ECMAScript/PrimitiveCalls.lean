@@ -101,6 +101,7 @@ def numericCall (fn : HostIdentity) (args : List Primitive) : Option HostResult 
   match evalNumeric op args with
   | .ok n => return .ret (.num n)
   | .error (.error kind message) => return .error kind message
+  | .error (.resource bound) => return .resource bound
   | .error (.unknown reason) => return .unknown reason
 
 /-- Dispatch by intrinsic identity. With primitive string receiver and query, ToString
@@ -162,6 +163,7 @@ def primitiveCall (fn : HostIdentity) (self : Primitive) (args : List Primitive)
   let stringResult (result : Except Abort JSString) : HostResult := match result with
     | .ok value => .ret (.str value)
     | .error (.error kind msg) => .error kind msg
+    | .error (.resource bound) => .resource bound
     | .error (.unknown why) => .unknown why
   match fn, self, args with
   | IntrinsicName.stringFromCharCode, _, args => some (stringResult (stringFromCharCode args))
@@ -176,12 +178,14 @@ def primitiveCall (fn : HostIdentity) (self : Primitive) (args : List Primitive)
       else
         some (.ret (.num (unit.map (fun c => Float.ofNat c.toNat) |>.getD Num.nan)))
     | .error (.error k msg) => some (.error k msg)
+    | .error (.resource bound) => some (.resource bound)
     | .error (.unknown why) => some (.unknown why)
   | (.intrinsic ⟨"%String.prototype.codePointAt%"⟩), .str text, args =>
     match stringCodePointAt text args with
     | .ok (some codePoint) => some (.ret (.num (Float.ofNat codePoint)))
     | .ok none => some (.ret .undef)
     | .error (.error kind message) => some (.error kind message)
+    | .error (.resource bound) => some (.resource bound)
     | .error (.unknown why) => some (.unknown why)
   | IntrinsicName.stringPrototypeSubstring, .str text, args => some (stringResult (stringSubstring text args))
   | (.intrinsic ⟨"%String.prototype.trim%"⟩), .str text, [] =>

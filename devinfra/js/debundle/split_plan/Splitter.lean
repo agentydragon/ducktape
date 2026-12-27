@@ -5,12 +5,13 @@ public import SplitPlan.Planner
 @[expose] public section
 
 /-!
-# The splitter (untrusted)
+# Binding and export planning (untrusted)
 
-`mkPlan` turns a bundle and a spec into a plan: it places statements, derives `import`/`export`
-glue from the names each module uses, and orders imports by where the imported module's code first
-appeared in the bundle. A glue export keeps clear of the names the module's own `export` statements
-publish. Nothing here is proved. `Valid B S (mkPlan B S)` is what is checked.
+`mkPlan` places statements and derives `import`/`export` glue from the names each module uses.
+Import order follows the authored priority, or the first statement in each module when no priority
+is given. It does not infer an evaluation schedule. A glue export keeps clear of the names the
+module's own `export` statements publish. Nothing here is proved. `Valid B S (mkPlan B S)` is what
+is checked.
 -/
 
 namespace SplitPlan
@@ -54,33 +55,6 @@ def glueExports (pub : List (Name × Option Name)) (needed : List Name) : List (
           ((p, u) :: acc.1, acc.2.insert p))
         ([], pub.foldl (fun acc e => acc.insert e.1) ∅)).1.reverse
 
-/-- One step of `nest`. `pending` holds the subtrees that have no parent yet, latest first: how far back each reaches,
-its position and its module. The module at hand has to be entered before the module at position `lo`, so it takes
-every pending subtree from there on as a child, in order, and reaches back as far as they do. -/
-def absorb (lo : Nat) : List (Nat × Nat × ModName) → Nat × List ModName × List (Nat × Nat × ModName)
-  | [] => (lo, [], [])
-  | (l, p, c) :: rest =>
-    if lo ≤ p then
-      let (lo', cs, rest') := absorb (min lo l) rest
-      (lo', cs ++ [c], rest')
-    else (lo, [], (l, p, c) :: rest)
-
-/-- Imports that make ES evaluation run modules in the order `seq`. ES evaluation runs a module after the modules it
-imports, except the ones that are being evaluated already. A module that an earlier one imports (`need j` is the
-position of the earliest such module, for the module at `j`) would run too soon, so it is entered first: it imports
-that earlier module and every module between, before anything else, and they find it under evaluation. The result is
-a forest in which every subtree is a run of `seq` that ends with its root: for each module the children it imports
-first, and the roots, which the entry imports first. -/
-def nest (seq : List ModName) (need : Std.TreeMap Nat Nat) :
-    Std.TreeMap ModName (List ModName) × List ModName :=
-  let (pending, kids) :=
-    seq.zipIdx.foldl
-      (fun (acc : List (Nat × Nat × ModName) × Std.TreeMap ModName (List ModName)) (m, j) =>
-        let (lo, cs, rest) := absorb (need.getD j j) acc.1
-        ((lo, j, m) :: rest, acc.2.insert m cs))
-      ([], ∅)
-  (kids, pending.reverse.map fun (e : Nat × Nat × ModName) => e.2.2)
-
 /-- For each entry of the spec, its statements that exist in a bundle of `unitCount`, ascending. -/
 def ModuleAssignment.picked (S : ModuleAssignment) (unitCount : Nat) : List (ModName × List Nat) :=
   S.modules.map fun (m, ids) =>
@@ -117,8 +91,7 @@ def finishPlan (arr : Array UnitSummary) (S : ModuleAssignment) (base : List Pla
         withExports.map fun md =>
           if md.name == S.entry then
             let all := md.imports ++ orphans.map fun o => (o.name, [])
-            -- a sequence keeps the roots first: sorting would put a module the entry mentions before the root above it
-            { md with imports := if S.sequential then all else sortBy (rank ∘ (·.1)) all }
+            { md with imports := sortBy (rank ∘ (·.1)) all }
           else md },
     imported)
 
@@ -157,30 +130,12 @@ def mkPlanWithImports (B : UnitSummaries) (S : ModuleAssignment) (entryExports :
     let nm := named m
     first.map (fun o => (o, ((nm.find? (·.1 == o)).map (·.2)).getD [])) ++
       nm.filter fun e => !first.contains e.1
-  let others := (S.modules.map (·.1)).filter fun o => o != S.entry
-  -- the order the modules are to run in, when the spec asks for one
-  let seq :=
-    if !S.sequential then []
-    else if ordered then S.order.filter others.contains else sortBy first others
-  let pos : Std.TreeMap ModName Nat := seq.zipIdx.foldl (fun acc (m, i) => acc.insert m i) ∅
-  let need : Std.TreeMap Nat Nat :=
-    seq.zipIdx.foldl
-      (fun acc (m, i) =>
-        (named m).foldl
-          (fun acc e =>
-            match pos[e.1]? with
-            | some j => if i < j && i < acc.getD j j then acc.insert j i else acc
-            | none => acc)
-          acc)
-      ∅
-  let (kids, roots) := nest seq need
   let imports (m : ModName) : List (ModName × List Name) :=
-    if S.sequential then leading m (if m == S.entry then roots else kids.getD m [])
-    -- the entry imports every other module, in priority order
-    else
-      if ordered && m == S.entry then
-        leading m (S.order.filter fun o => o != m && stmtsOf.contains o)
-      else named m
+    -- An authored entry priority controls its import list; this orders imports but does not
+    -- recursively construct a schedule for the other modules.
+    if ordered && m == S.entry then
+      leading m (S.order.filter fun o => o != m && stmtsOf.contains o)
+    else named m
   let base : List PlannedModule :=
     S.modules.map fun (m, _) =>
       { name := m, stmts := stmtsOf.getD m [], imports := imports m, exports := [],

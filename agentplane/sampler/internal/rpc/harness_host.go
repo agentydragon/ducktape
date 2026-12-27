@@ -56,7 +56,7 @@ func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 	send := func(message *harnesshostpb.WatchSessionsResponse) error {
 		return streaming.SendWithin(stream.Context(), s.Settings.RPCTimeout(), stream.Send, message)
 	}
-	previous := map[string]*harnesshostpb.Session{}
+	var previous map[string]*harnesshostpb.Session
 	generation := s.Wakeups.Generation()
 	for {
 		// Subscribe before reading, so a commit racing the snapshot leaves a wakeup.
@@ -88,14 +88,7 @@ func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 				return status.Error(codes.Unavailable, "Session removed; reconnect for a fresh snapshot")
 			}
 		}
-		for _, session := range sessions {
-			if !proto.Equal(previous[session.SessionId], session) {
-				if err := send(&harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_Upsert{Upsert: session}}); err != nil {
-					return err
-				}
-			}
-		}
-		if err := send(&harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_CaughtUp{CaughtUp: &harnesshostpb.CaughtUp{}}}); err != nil {
+		if err := sendSessionChanges(previous, sessions, send); err != nil {
 			return err
 		}
 		previous = current
@@ -103,6 +96,26 @@ func (s *HarnessHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, strea
 			return err
 		}
 	}
+}
+
+// The first snapshot needs a checkpoint even when empty. Later outbox wakeups
+// (e.g. streamed text) often change no Session status. A checkpoint for each
+// would queue Dispatcher reconciliation work ahead of real turn changes.
+func sendSessionChanges(previous map[string]*harnesshostpb.Session, sessions []*harnesshostpb.Session, send func(*harnesshostpb.WatchSessionsResponse) error) error {
+	checkpoint := previous == nil
+	for _, session := range sessions {
+		if proto.Equal(previous[session.SessionId], session) {
+			continue
+		}
+		if err := send(&harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_Upsert{Upsert: session}}); err != nil {
+			return err
+		}
+		checkpoint = true
+	}
+	if !checkpoint {
+		return nil
+	}
+	return send(&harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_CaughtUp{CaughtUp: &harnesshostpb.CaughtUp{}}})
 }
 
 // Revalidate idle streams without polling Session rows. Only a Postgres wakeup

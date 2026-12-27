@@ -85,7 +85,10 @@ test("extracting the callback invocation before the write changes its result", (
 test("a helper reading the intrinsic function source stops startup before publication", () => {
   const { verdict } = runSpec("admission_function_source", { flags: ["--renames=on"], expected: 1 });
   assert.equal(verdict.reference.end, "stopped");
-  assert.equal(verdict.reference.reason, "unimplemented host function %Function.prototype.toString%");
+  assert.equal(
+    verdict.reference.reason,
+    "unimplemented host function %Function.prototype.toString% (receiver object handle)"
+  );
 });
 
 test("a helper calling an own toString keeps its receiver after the move", async () => {
@@ -97,7 +100,10 @@ test("a helper calling an own toString keeps its receiver after the move", async
 test("a returned call reading a factory closure's source stops before publication", () => {
   const { verdict } = runSpec("admission_factory_source", { flags: ["--renames=on"], expected: 1 });
   assert.equal(verdict.reference.end, "stopped");
-  assert.equal(verdict.reference.reason, "unimplemented host function %Function.prototype.toString%");
+  assert.equal(
+    verdict.reference.reason,
+    "unimplemented host function %Function.prototype.toString% (receiver object handle)"
+  );
 });
 
 test("a returned call keeps the closure receiver and its capture after the factory moves", async () => {

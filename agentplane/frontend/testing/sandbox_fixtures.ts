@@ -320,7 +320,8 @@ export function centralSamplerOnSandbox(
   const target = requiredSandbox(sandboxName);
   const spec = thread.summary.attached?.spec;
   if (!spec) throw new Error(`Thread fixture ${threadId} has no attached Session spec`);
-  thread.summary.environmentName = target.name;
+  // New central admissions retain the executor UID without a routing name.
+  thread.summary.environmentName = undefined;
   thread.summary.environmentUid = target.uid;
   spec.placement = create(SessionPlacementSchema, {
     kind: {
