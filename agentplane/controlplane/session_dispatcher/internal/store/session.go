@@ -16,6 +16,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/utils/ptr"
 )
@@ -96,16 +97,15 @@ func sessionFrom(row sqlcdb.GetSessionRow) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	o.Spec = &sessionpb.SessionSpec{}
-	if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(r.Spec, o.Spec); err != nil {
+	o.Spec, err = storedSpec(r.Spec)
+	if err != nil {
 		return nil, err
 	}
 	o.Placement = placement.PlacementOf(o.Spec)
 	if o.Placement == "" {
 		return nil, errors.New("stored Session has no placement")
 	}
-	target := sessionplacement.Target(o.Spec.GetPlacement())
-	if target.GetName() != o.EnvironmentName || target.GetUid() != o.EnvironmentUID {
+	if o.EnvironmentName == "" || sessionplacement.TargetUID(o.Spec.GetPlacement()) != o.EnvironmentUID {
 		return nil, errors.New("stored Session placement disagrees with executor projection")
 	}
 	return o, nil
@@ -221,22 +221,52 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 	return ErrNotFound
 }
 
-func (o *Session) CreationEnvironmentName() (string, error) {
-	if o.creationSpec == nil {
-		return o.EnvironmentName, nil
+// Decode the retired nested target before discarding any retired fields.
+// Normalize in memory only. After a handoff creation_spec still contains the
+// original bytes and remains the authority for idempotent creation.
+func storedSpec(data []byte) (*sessionpb.SessionSpec, error) {
+	spec := &sessionpb.SessionSpec{}
+	if err := proto.Unmarshal(data, spec); err != nil {
+		return nil, err
 	}
-	var spec sessionpb.SessionSpec
-	if err := proto.Unmarshal(o.creationSpec, &spec); err != nil {
-		return "", err
+	if !sessionplacement.SetTargetUID(spec.Placement, sessionplacement.TargetUID(spec.Placement)) {
+		return nil, errors.New("invalid stored Session placement")
 	}
-	return sessionplacement.Target(spec.GetPlacement()).GetName(), nil
+	// Ignore only reserved SessionSpec fields (including old sampler metadata).
+	// Keep other unknown fields in the immutable receipt and across handoffs.
+	msg := spec.ProtoReflect()
+	var keep []byte
+	for wire := msg.GetUnknown(); len(wire) > 0; {
+		num, _, n := protowire.ConsumeField(wire)
+		if n < 0 {
+			return nil, protowire.ParseError(n)
+		}
+		if !msg.Descriptor().ReservedRanges().Has(num) {
+			keep = append(keep, wire[:n]...)
+		}
+		wire = wire[n:]
+	}
+	msg.SetUnknown(keep)
+	return spec, nil
 }
 
-func (o *Session) MatchRequest(environmentName, environmentUID string, placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
-	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) {
+func (o *Session) MatchRequest(placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
+	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) || o.Placement != placement || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
-	oldBytes, err := Wire(o.Spec)
+	original := o.Spec
+	if o.creationSpec != nil {
+		var err error
+		original, err = storedSpec(o.creationSpec)
+		if err != nil {
+			return err
+		}
+	}
+	spec = proto.CloneOf(spec)
+	if !sessionplacement.SetTargetUID(spec.Placement, sessionplacement.TargetUID(spec.Placement)) {
+		return ErrSessionConflict
+	}
+	oldBytes, err := Wire(original)
 	if err != nil {
 		return err
 	}
@@ -244,11 +274,7 @@ func (o *Session) MatchRequest(environmentName, environmentUID string, placement
 	if err != nil {
 		return err
 	}
-	if o.creationSpec != nil {
-		oldBytes = o.creationSpec
-	}
-	target := sessionplacement.Target(spec.GetPlacement())
-	if target.GetName() != environmentName || target.GetUid() != environmentUID || o.Placement != placement || !bytes.Equal(oldBytes, data) || !ptr.Equal(o.SetupScript, setupScript) {
+	if !bytes.Equal(oldBytes, data) {
 		return ErrSessionConflict
 	}
 	return nil
@@ -267,8 +293,8 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 	if !sessionPlacement.MatchesSpec(spec) {
 		return nil, errors.New("Session placement does not match spec")
 	}
-	target := sessionplacement.Target(spec.GetPlacement())
-	if target.GetName() != environmentName || target.GetUid() != environmentUID {
+	spec = proto.CloneOf(spec)
+	if sessionplacement.TargetUID(spec.Placement) != environmentUID || !sessionplacement.SetTargetUID(spec.Placement, environmentUID) {
 		return nil, errors.New("Session placement does not match executor projection")
 	}
 	data, err := Wire(spec)
@@ -292,7 +318,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, environmentName, env
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
 			}
-			if err := existing.MatchRequest(environmentName, environmentUID, sessionPlacement, execution.Identity, spec, setupScript); err != nil {
+			if err := existing.MatchRequest(sessionPlacement, execution.Identity, spec, setupScript); err != nil {
 				return err
 			}
 			result = existing

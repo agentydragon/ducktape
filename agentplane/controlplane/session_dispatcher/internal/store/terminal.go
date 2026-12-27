@@ -92,7 +92,8 @@ type Handoff struct {
 	SessionID          string
 	Generation         int64
 	PreviousUID        string
-	Destination        *sessionpb.ExactEnvironment
+	DestinationName    string
+	DestinationUID     string
 	Seal               *sessionpb.Sealed
 	HistoryTransferred bool
 	Completed          bool
@@ -108,7 +109,7 @@ func (s *Store) ReadHandoff(ctx context.Context, id string, generation int64) (*
 	}
 	h := &Handoff{
 		SessionID: id, Generation: generation, PreviousUID: row.PreviousUID,
-		Destination:        &sessionpb.ExactEnvironment{Name: row.DestinationName, Uid: row.DestinationUID},
+		DestinationName: row.DestinationName, DestinationUID: row.DestinationUID,
 		HistoryTransferred: row.HistoryTransferred, Completed: row.Completed,
 	}
 	if row.Seal != nil {
@@ -132,7 +133,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		}
 	}
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := s.lockLiveEnvironment(ctx, q, h.Destination.Uid); err != nil {
+		if err := s.lockLiveEnvironment(ctx, q, h.DestinationUID); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, h.SessionID); err != nil {
@@ -149,7 +150,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 		}
 		count, err := q.InsertHandoff(ctx, sqlcdb.InsertHandoffParams{
 			SessionID: h.SessionID, Generation: h.Generation, PreviousUID: h.PreviousUID,
-			DestinationName: h.Destination.Name, DestinationUID: h.Destination.Uid, Seal: data,
+			DestinationName: h.DestinationName, DestinationUID: h.DestinationUID, Seal: data,
 		})
 		if err != nil {
 			return err
@@ -162,7 +163,7 @@ func (s *Store) BeginHandoff(ctx context.Context, h *Handoff, caller Caller) err
 }
 
 func (s *Store) RecordHistoryTransfer(ctx context.Context, h *Handoff) error {
-	count, err := s.q.RecordHistoryTransfer(ctx, h.SessionID, h.Generation, h.Destination.Uid)
+	count, err := s.q.RecordHistoryTransfer(ctx, h.SessionID, h.Generation, h.DestinationUID)
 	if err != nil {
 		return err
 	}
@@ -177,7 +178,7 @@ func (s *Store) RecordHistoryTransfer(ctx context.Context, h *Handoff) error {
 // from moving work onto a later placement.
 func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) error {
 	return s.transaction(ctx, func(tx *sql.Tx, q *sqlcdb.Queries) error {
-		if err := s.lockLiveEnvironment(ctx, q, h.Destination.Uid); err != nil {
+		if err := s.lockLiveEnvironment(ctx, q, h.DestinationUID); err != nil {
 			return err
 		}
 		if err := sessionLock(ctx, q, h.SessionID); err != nil {
@@ -195,7 +196,7 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 		}
 		count, err := q.CompleteHandoff(ctx, sqlcdb.CompleteHandoffParams{
 			SessionID: h.SessionID, Generation: h.Generation, PreviousUID: h.PreviousUID,
-			DestinationName: h.Destination.Name, DestinationUID: h.Destination.Uid,
+			DestinationName: h.DestinationName, DestinationUID: h.DestinationUID,
 		})
 		if err != nil {
 			return err
@@ -204,22 +205,23 @@ func (s *Store) CompleteHandoff(ctx context.Context, h *Handoff, caller Caller) 
 			return ErrHandoff
 		}
 		spec := proto.CloneOf(row.Spec)
-		host := sessionplacement.Target(spec.GetPlacement())
-		host.Name, host.Uid = h.Destination.Name, h.Destination.Uid
+		if spec.GetPlacement().GetEnvironmentHosted() == nil || !sessionplacement.SetTargetUID(spec.GetPlacement(), h.DestinationUID) {
+			return ErrHandoff
+		}
 		data, err := Wire(spec)
 		if err != nil {
 			return err
 		}
-		if err := q.MoveSessionPlacement(ctx, host.Name, host.Uid, h.SessionID); err != nil {
+		if err := q.MoveSessionPlacement(ctx, h.DestinationName, h.DestinationUID, h.SessionID); err != nil {
 			return err
 		}
 		if err := q.MoveSession(ctx, sqlcdb.MoveSessionParams{
-			Spec: data, SandboxName: host.Name, SandboxUID: host.Uid, SessionID: h.SessionID,
+			Spec: data, SandboxName: h.DestinationName, SandboxUID: h.DestinationUID, SessionID: h.SessionID,
 		}); err != nil {
 			return err
 		}
 		if err := q.MoveDispatches(ctx, sqlcdb.MoveDispatchesParams{
-			QueuedState: int32(QueueState), SandboxName: host.Name, SandboxUID: host.Uid, SessionID: h.SessionID,
+			QueuedState: int32(QueueState), SandboxName: h.DestinationName, SandboxUID: h.DestinationUID, SessionID: h.SessionID,
 			PreviousUID: h.PreviousUID,
 		}); err != nil {
 			return err

@@ -47,12 +47,11 @@ Pod replacement, and wake with deployed services.
   and `placement_generation` describe the checked attachment without exposing instructions.
   The creation spec retains the initial target for idempotent retries. `status` reports owner materialization, not harness readiness
   ([contract](SPEC.md#session-resource)).
-  `environment_hosted` carries one exact environment and the native Claude/Codex harness selection;
-  `central_sampler_v1` carries one exact `executor_environment`; its identity, admission, notification,
-  wake and deletion behavior stay Sandbox-backed ([binding rules](SPEC.md#session-binding)). Both
-  placements resolve the named environment to the current Sandbox and reject a same-name replacement
-  with `FAILED_PRECONDITION` before storing anything. The request is keyed by the caller-minted
-  canonical lowercase UUID `session_id`.
+  `environment_hosted.environment_uid` selects the native Claude/Codex host.
+  `central_sampler_v1.executor_environment_uid` selects the fixed executor for Sandbox-backed
+  identity, admission, notification, wake and deletion ([binding rules](SPEC.md#session-binding)).
+  Dispatcher reads the live Environment by UID. A same-name replacement cannot satisfy the
+  request. A missing UID in live inventory returns `NOT_FOUND`.
   An exact retry uses retained Session-read authority and returns the same Session without reading live
   Sandbox or execution-account inventory. It compares the same immutable placement, exact target, spec and
   optional `setup_script` as transactional creation; a mismatch is `ALREADY_EXISTS` only for an authorized

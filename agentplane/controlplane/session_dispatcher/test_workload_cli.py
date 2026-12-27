@@ -69,8 +69,7 @@ async def test_workload_session_binding(
     spec = session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
             environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                environment=session_pb2.ExactEnvironment(name=sandbox.name, uid=sandbox.uid),
-                harness=session_pb2.HARNESS_CODEX,
+                environment_uid=sandbox.uid, harness=session_pb2.HARNESS_CODEX
             )
         ),
         model="test-model",

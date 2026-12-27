@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
@@ -39,13 +37,13 @@ func (a JournalAuthorization) CheckJournalExporter(ctx context.Context, req *dis
 
 type NativeHistory = ingress.NativeJournalPlacementServiceClient
 
-func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, destination *sessionpb.ExactEnvironment) (harnessHostTarget, error) {
+func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *store.Session, handoff *store.Handoff) (harnessHostTarget, error) {
 	var zero harnessHostTarget
-	current, err := s.environment(ctx, destination.Name)
+	current, err := s.environment(ctx, handoff.DestinationUID)
 	if err != nil {
 		return zero, err
 	}
-	if current.UID != destination.Uid {
+	if handoff.DestinationName != "" && current.Name != handoff.DestinationName {
 		return zero, status.Error(codes.NotFound, "destination not found")
 	}
 	if c, ok := caller.(store.IdentityCaller); ok {
@@ -67,6 +65,10 @@ func (s *Service) attachTarget(ctx context.Context, caller store.Caller, row *st
 	}
 	if current.Deleting || current.Blocker != "" {
 		return zero, status.Error(codes.FailedPrecondition, "destination is not ready")
+	}
+	// Only the SQL reservation retains a name. Resolve it once from the live UID.
+	if handoff.DestinationName == "" {
+		handoff.DestinationName = current.Name
 	}
 	return s.Host.proxyTarget(current)
 }
@@ -92,30 +94,28 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, apiError(err)
 	}
-	if h != nil && h.Destination.Uid != uid {
+	if h != nil && h.DestinationUID != uid {
 		return nil, conflict
 	}
 	if h == nil || !h.Completed {
 		if row.PlacementGeneration != g || row.ClosedAt != nil || !row.RetainDetachedInput || row.EnvironmentUID == uid || row.Continuation.GetNativeSessionId() == "" || row.Continuation.GetHarnessStoreUid() == "" {
 			return nil, conflict
 		}
-		var d *sessionpb.ExactEnvironment
-		if h != nil {
-			d = h.Destination
-		} else {
-			name, err := s.environmentName(ctx, uid)
-			if err != nil {
-				return nil, err
-			}
-			d = &sessionpb.ExactEnvironment{Name: name, Uid: uid}
+		fresh := h == nil
+		if fresh {
+			h = &store.Handoff{SessionID: id, Generation: g, PreviousUID: row.EnvironmentUID, DestinationUID: uid}
+		} else if h.PreviousUID != row.EnvironmentUID || h.DestinationName == "" {
+			return nil, conflict
 		}
-		target, err := s.attachTarget(ctx, caller, row, d)
+		target, err := s.attachTarget(ctx, caller, row, h)
 		if err != nil {
 			return nil, err
 		}
-		inspect := &harnesshostpb.InspectHandoffRequest{SessionId: id, ExecutionIdentity: row.ExecutionIdentity, Destination: d, Previous: &harnesshostpb.DeliveryGuard{Continuation: row.Continuation, PlacementGeneration: g, EnvironmentUid: row.EnvironmentUID}}
-		if h == nil {
-			h = &store.Handoff{SessionID: id, Generation: g, PreviousUID: row.EnvironmentUID, Destination: d}
+		inspect := &harnesshostpb.InspectHandoffRequest{
+			SessionId: id, ExecutionIdentity: row.ExecutionIdentity, DestinationEnvironmentUid: uid,
+			Previous: &harnesshostpb.DeliveryGuard{Continuation: row.Continuation, PlacementGeneration: g, EnvironmentUid: row.EnvironmentUID},
+		}
+		if fresh {
 			err = target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
 				result, err := client.InspectHandoff(ctx, inspect)
 				h.Seal = result.GetSeal()
@@ -135,7 +135,10 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 			if s.History == nil {
 				return nil, status.Error(codes.FailedPrecondition, "legacy handoff requires History")
 			}
-			_, err = s.History.TransferSealed(ctx, &ingress.TransferSealedRequest{SessionId: id, ExecutionIdentity: row.ExecutionIdentity, PreviousEnvironmentUid: h.PreviousUID, Destination: d, Seal: h.Seal})
+			_, err = s.History.TransferSealed(ctx, &ingress.TransferSealedRequest{
+				SessionId: id, ExecutionIdentity: row.ExecutionIdentity, Seal: h.Seal,
+				PreviousEnvironmentUid: h.PreviousUID, DestinationEnvironmentUid: uid,
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -143,7 +146,7 @@ func (s *Service) AttachSession(ctx context.Context, req *dispatcherpb.AttachSes
 				return nil, apiError(err)
 			}
 		}
-		target, err = s.attachTarget(ctx, caller, row, d)
+		target, err = s.attachTarget(ctx, caller, row, h)
 		if err != nil {
 			return nil, err
 		}

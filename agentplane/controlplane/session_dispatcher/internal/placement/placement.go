@@ -1,10 +1,10 @@
 package placement
 
 import (
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -36,31 +36,23 @@ func PlacementFromRequest(request *dispatcherpb.CreateSessionRequest) (SessionPl
 		return "", status.Error(codes.InvalidArgument, "Session spec is required")
 	}
 	spec := request.GetSpec()
-	target := sessionplacement.Target(spec.GetPlacement())
+	uid := sessionplacement.TargetUID(spec.GetPlacement())
 	switch PlacementOf(spec) {
 	case EnvironmentHosted:
-		if !validExactEnvironment(target) ||
+		if !canonicaluuid.Valid(uid) ||
 			(spec.GetPlacement().GetEnvironmentHosted().GetHarness() != sessionpb.Harness_HARNESS_CLAUDE &&
 				spec.GetPlacement().GetEnvironmentHosted().GetHarness() != sessionpb.Harness_HARNESS_CODEX) {
-			return "", status.Error(codes.InvalidArgument, "environment_hosted requires one exact environment and a native harness")
+			return "", status.Error(codes.InvalidArgument, "environment_hosted requires an Environment UID and a native harness")
 		}
 		return EnvironmentHosted, nil
 	case CentralSampler:
-		if !validExactEnvironment(target) {
-			return "", status.Error(codes.InvalidArgument, "central_sampler_v1 currently requires one exact executor environment")
+		if !canonicaluuid.Valid(uid) {
+			return "", status.Error(codes.InvalidArgument, "central_sampler_v1 requires an executor Environment UID")
 		}
 		return CentralSampler, nil
 	default:
 		return "", status.Error(codes.InvalidArgument, "Session placement is required")
 	}
-}
-
-func validExactEnvironment(target *sessionpb.ExactEnvironment) bool {
-	if target == nil || target.GetName() == "" {
-		return false
-	}
-	_, err := uuid.Parse(target.GetUid())
-	return err == nil
 }
 
 func (p SessionPlacement) RequiresReadyExecutor() bool { return p == EnvironmentHosted }

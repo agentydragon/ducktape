@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -179,7 +180,7 @@ func TestSessionOpeningRetryPreservesBinding(t *testing.T) {
 	}
 	otherUID := "00000000-0000-4000-8000-000000000002"
 	otherSpec := proto.CloneOf(spec)
-	otherSpec.GetPlacement().GetEnvironmentHosted().GetEnvironment().Uid = otherUID
+	otherSpec.GetPlacement().GetEnvironmentHosted().EnvironmentUid = otherUID
 	if _, err := createSession(store, ctx, "session-b", "sandbox-b", otherUID, otherSpec, nil); !errors.Is(err, ErrSessionConflict) {
 		t.Fatalf("opening UID conflict: %v", err)
 	}
@@ -515,7 +516,7 @@ func TestSessionRejectionSerializesWithAdmissionAndFencesSessionLeases(t *testin
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, &sessionpb.ExactEnvironment{Name: "test-rejection-race", Uid: uid})}
+			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, uid)}
 			if _, err := createSession(store, ctx, sessionID, "test-rejection-race", uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -795,6 +796,71 @@ func TestWorkloadProofKeepsPodProvenance(t *testing.T) {
 	}
 }
 
+// Old placements encoded a nested name (1) and UID (2) in field 1.
+func legacyTarget(name, uid string) []byte {
+	target := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), name)
+	target = protowire.AppendString(protowire.AppendTag(target, 2, protowire.BytesType), uid)
+	return protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), target)
+}
+
+func TestHistoricalPlacementReceipts(t *testing.T) {
+	ctx := t.Context()
+	queue := testStore(t, 3)
+	for _, harness := range []sessionpb.Harness{sessionpb.Harness_HARNESS_CODEX, sessionpb.Harness_HARNESS_CENTRAL_SAMPLER} {
+		t.Run(harness.String(), func(t *testing.T) {
+			id := uuid.NewString()
+			spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, environmentUID), Instructions: "original"}
+			first, err := createSession(queue, ctx, id, "host", environmentUID, spec, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			save := func(uid string, mixed bool) *sessionpb.SessionSpec {
+				t.Helper()
+				legacy := proto.CloneOf(spec)
+				if !mixed {
+					legacy.Placement = sessionplacement.ForHarness(harness, "")
+				}
+				var target proto.Message = legacy.Placement.GetEnvironmentHosted()
+				if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
+					target = legacy.Placement.GetCentralSamplerV1()
+				}
+				target.ProtoReflect().SetUnknown(legacyTarget("host", uid))
+				data, err := Wire(legacy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := queue.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", data, id); err != nil {
+					t.Fatal(err)
+				}
+				return legacy
+			}
+			legacy := save(environmentUID, false)
+			row, err := queue.GetSession(ctx, id)
+			if err != nil || !proto.Equal(row.Spec, spec) {
+				t.Fatalf("read historical placement: %+v, %v", row, err)
+			}
+			for _, retry := range []*sessionpb.SessionSpec{spec, legacy} {
+				if err := row.MatchRequest(first.Placement, first.ExecutionIdentity, retry, nil); err != nil {
+					t.Fatalf("matching retry: %v", err)
+				}
+			}
+			changed := proto.CloneOf(spec)
+			changed.Instructions = "different"
+			if err := row.MatchRequest(first.Placement, first.ExecutionIdentity, changed, nil); !errors.Is(err, ErrSessionConflict) {
+				t.Fatalf("changed instructions: %v", err)
+			}
+			save(uuid.NewString(), false)
+			if _, err := queue.GetSession(ctx, id); err == nil {
+				t.Fatal("accepted historical UID inconsistent with SQL projection")
+			}
+			save(environmentUID, true)
+			if _, err := queue.GetSession(ctx, id); err == nil {
+				t.Fatal("accepted ambiguous old and new placement")
+			}
+		})
+	}
+}
+
 func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testing.T) {
 	t.Run("legacy", func(t *testing.T) { testDetachedHandoff(t, true) })
 	t.Run("local", func(t *testing.T) { testDetachedHandoff(t, false) })
@@ -816,6 +882,20 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if legacy {
+		// MoveSession saves these original bytes in creation_spec on first handoff.
+		historical := proto.CloneOf(first.Spec)
+		hosted := historical.Placement.GetEnvironmentHosted()
+		hosted.EnvironmentUid = ""
+		hosted.ProtoReflect().SetUnknown(legacyTarget("host", environmentUID))
+		data, err := Wire(historical)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.DB.ExecContext(ctx, "UPDATE session SET spec=$1 WHERE session_id=$2", data, id); err != nil {
+			t.Fatal(err)
+		}
+	}
 	storeUID := uuid.New()
 	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: storeUID.String(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
 	if err != nil {
@@ -831,7 +911,7 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: environmentUID, Destination: &sessionpb.ExactEnvironment{Name: "replacement", Uid: uuid.NewString()}, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
+	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: environmentUID, DestinationName: "replacement", DestinationUID: uuid.NewString(), Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
 	if !legacy {
 		h.Seal = nil
 	}
@@ -839,7 +919,7 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 		t.Fatal(err)
 	}
 	other := *h
-	other.Destination = &sessionpb.ExactEnvironment{Name: "other", Uid: uuid.NewString()}
+	other.DestinationName, other.DestinationUID = "other", uuid.NewString()
 	if err := store.BeginHandoff(ctx, &other, caller); !errors.Is(err, ErrHandoff) {
 		t.Fatalf("competing placement: %v", err)
 	}
@@ -865,18 +945,24 @@ func testDetachedHandoff(t *testing.T, legacy bool) {
 		t.Fatal(err)
 	}
 	row, err := store.GetSession(ctx, id)
-	if err != nil || row.PlacementGeneration != 2 || row.EnvironmentUID != h.Destination.Uid || row.EnvironmentDeletedAt != nil {
+	if err != nil || row.PlacementGeneration != 2 || row.EnvironmentUID != h.DestinationUID || row.EnvironmentDeletedAt != nil {
 		t.Fatalf("placement: %+v %v", row, err)
 	}
-	if err := row.MatchRequest("host", environmentUID, first.Placement, first.ExecutionIdentity, first.Spec, nil); err != nil {
+	if err := row.MatchRequest(first.Placement, first.ExecutionIdentity, first.Spec, nil); err != nil {
 		t.Fatal(err)
+	}
+	if row.Spec.GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != h.DestinationUID {
+		t.Fatal("handoff did not publish the destination UID")
+	}
+	if err := row.MatchRequest(first.Placement, first.ExecutionIdentity, row.Spec, nil); !errors.Is(err, ErrSessionConflict) {
+		t.Fatalf("current target matched original receipt: %v", err)
 	}
 	receipt, err := store.GetDispatchForCaller(ctx, old.CommandID, caller)
 	if err != nil || receipt.EnvironmentUID != environmentUID || receipt.State != CancelledState {
 		t.Fatalf("lost cancellation: %+v %v", receipt, err)
 	}
 	_, head, err := store.SessionHead(ctx, id)
-	if err != nil || head.CommandID != pending.CommandID || head.EnvironmentUID != h.Destination.Uid {
+	if err != nil || head.CommandID != pending.CommandID || head.EnvironmentUID != h.DestinationUID {
 		t.Fatalf("queue: %+v %v", head, err)
 	}
 }
@@ -903,7 +989,7 @@ func TestSharedAdmissionRejectsTeardownBeforeDispatcherCleanup(t *testing.T) {
 		if _, err := createSession(s, ctx, uuid.NewString(), "host", uid, &sessionpb.SessionSpec{}, nil); !errors.Is(err, ErrEnvironmentDeleted) {
 			t.Fatalf("create on unavailable UID %s: %v", uid, err)
 		}
-		h := &Handoff{SessionID: uuid.NewString(), Generation: 1, PreviousUID: uuid.NewString(), Destination: &sessionpb.ExactEnvironment{Name: "host", Uid: uid}, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
+		h := &Handoff{SessionID: uuid.NewString(), Generation: 1, PreviousUID: uuid.NewString(), DestinationName: "host", DestinationUID: uid, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
 		if err := s.BeginHandoff(ctx, h, testStoreCaller()); !errors.Is(err, ErrEnvironmentDeleted) {
 			t.Fatalf("begin on unavailable UID: %v", err)
 		}

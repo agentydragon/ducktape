@@ -120,11 +120,11 @@ func (oneEnvironment) GetExecutionIdentity(context.Context, EnvironmentSnapshot)
 	return testExecutionIdentity(), true, nil
 }
 
-func (s oneEnvironment) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
-	if name != "sandbox-api" {
+func (s oneEnvironment) GetEnvironmentSnapshot(_ context.Context, uid string) (EnvironmentSnapshot, bool, error) {
+	if uid != environmentUID {
 		return EnvironmentSnapshot{}, false, nil
 	}
-	return EnvironmentSnapshot{Name: name, UID: environmentUID, Blocker: s.blocker}, true, nil
+	return EnvironmentSnapshot{Name: "sandbox-api", UID: uid, Blocker: s.blocker}, true, nil
 }
 
 type rejectingRuntime struct {
@@ -233,7 +233,7 @@ func TestDeletedEnvironmentRetainsSessionsAndSettlesUnfinishedMaterialization(t 
 		}
 		projection, err := DescribeSession(row)
 		if err != nil || !projection.GetStatus().GetDetached() || projection.GetPlacementGeneration() != 1 ||
-			projection.GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != uid ||
+			projection.GetPlacement().GetEnvironmentHosted().GetEnvironmentUid() != uid ||
 			projection.GetStatus().GetRequiredEnvironment() != dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED {
 			t.Fatalf("retained Session availability %d: %+v %v", i, projection, err)
 		}
@@ -550,8 +550,8 @@ func (testCatalog) GetExecutionIdentity(context.Context, EnvironmentSnapshot) (*
 	return testExecutionIdentity(), true, nil
 }
 
-func (c testCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
-	return c.environment, name == c.environment.Name, nil
+func (c testCatalog) GetEnvironmentSnapshot(_ context.Context, uid string) (EnvironmentSnapshot, bool, error) {
+	return c.environment, uid == c.environment.UID, nil
 }
 
 func (c testCatalog) ListEnvironments(context.Context) ([]EnvironmentSnapshot, error) {
@@ -573,9 +573,9 @@ func (*growingCatalog) GetExecutionIdentity(context.Context, EnvironmentSnapshot
 	return testExecutionIdentity(), true, nil
 }
 
-func (c *growingCatalog) GetEnvironmentSnapshot(_ context.Context, name string) (EnvironmentSnapshot, bool, error) {
+func (c *growingCatalog) GetEnvironmentSnapshot(_ context.Context, uid string) (EnvironmentSnapshot, bool, error) {
 	for _, environment := range c.environments {
-		if environment.Name == name {
+		if environment.UID == uid {
 			return environment, true, nil
 		}
 	}
@@ -967,7 +967,7 @@ func TestWorkerSerializesCommandsPerSession(t *testing.T) {
 func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	spec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "sandbox-api", environmentUID)
+	spec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, environmentUID)
 	opening, err := createSession(queueStore, ctx, "central-unready-session", "sandbox-api", environmentUID, spec, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -976,7 +976,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	environment, _, _ := (oneEnvironment{blocker: "sandbox_suspended"}).GetEnvironmentSnapshot(ctx, "sandbox-api")
+	environment, _, _ := (oneEnvironment{blocker: "sandbox_suspended"}).GetEnvironmentSnapshot(ctx, environmentUID)
 	worker := &DeliveryWorker{Store: queueStore}
 	worker.init()
 	defer worker.queue.ShutDown()
@@ -1001,7 +1001,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: testExecutionIdentity(),
 		Spec: &sessionpb.SessionSpec{
-			Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, &sessionpb.ExactEnvironment{Name: "sandbox-api", Uid: environmentUID}),
+			Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, environmentUID),
 			Model:     "test-model", Cwd: "/test",
 		},
 	}
@@ -1009,7 +1009,7 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opened.GetSession().GetPlacementGeneration() != 1 || opened.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != environmentUID {
+	if opened.GetSession().GetPlacementGeneration() != 1 || opened.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != environmentUID {
 		t.Fatalf("central opening lost its owner or initial executor: %v", opened.GetSession())
 	}
 	// Simulate a pre-upgrade stored spec containing retired field 6.
@@ -1024,12 +1024,11 @@ func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	}
 	retry := proto.CloneOf(request)
 	retry.Identity.Name = ""
-	sessionplacement.Target(retry.Spec.Placement).Name = ""
 	retried, err := service.CreateSession(ctx, retry)
 	if err != nil {
 		t.Fatalf("retry with retired metadata: %v", err)
 	}
-	if retried.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment().GetUid() != environmentUID {
+	if retried.GetSession().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironmentUid() != environmentUID {
 		t.Fatalf("central retry changed placement: %v", retried.GetSession())
 	}
 	service.CentralTarget = nil
@@ -1110,7 +1109,7 @@ func TestEnvironmentCleanupFencesStaleAdmissionAcrossReplicas(t *testing.T) {
 					},
 				},
 			}
-			_, err := service.CreateSession(ctx, nativeCreateRequest(sessionID, "sandbox-api", uid, testExecutionIdentity()))
+			_, err := service.CreateSession(ctx, nativeCreateRequest(sessionID, uid, testExecutionIdentity()))
 			if status.Code(err) != codes.FailedPrecondition {
 				t.Fatalf("opening after cleanup: %v", err)
 			}
@@ -1244,7 +1243,7 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				queueStore := testStore(t, 3)
 				sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 				environment := EnvironmentSnapshot{Name: "test-materialization", UID: uid, Incarnation: "test-incarnation"}
-				spec := sessionSpecFor(harness, environment.Name, uid)
+				spec := sessionSpecFor(harness, uid)
 				if _, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil {
 					t.Fatal(err)
 				}
@@ -1351,7 +1350,7 @@ func TestUnprovenSessionFailureHoldsCommandsAndPreservesOtherPaths(t *testing.T)
 			queueStore := testStore(t, 3)
 			sessionID, uid, commandID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 			environment := EnvironmentSnapshot{Name: "test-unproven", UID: uid, Incarnation: "test-incarnation"}
-			spec := sessionSpecFor(harness, environment.Name, uid)
+			spec := sessionSpecFor(harness, uid)
 			if _, err := createSession(queueStore, ctx, sessionID, environment.Name, uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}

@@ -59,9 +59,7 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServiceServicer):
                     materialization=session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
                 ),
                 placement=session_pb2.SessionPlacement(
-                    environment_hosted=session_pb2.EnvironmentHostedPlacement(
-                        environment=session_pb2.ExactEnvironment(name="original", uid="original-uid")
-                    )
+                    environment_hosted=session_pb2.EnvironmentHostedPlacement(environment_uid="original-uid")
                 ),
             )
         )
@@ -101,11 +99,7 @@ async def test_native_submission_preserves_identity_on_retry(
 ) -> None:
     backend, client = dispatcher
     session = await client.get_session("session")
-    assert (
-        session.session_id,
-        session.placement.environment_hosted.environment.name,
-        session.placement.environment_hosted.environment.uid,
-    ) == ("session", "original", "original-uid")
+    assert (session.session_id, session.placement.environment_hosted.environment_uid) == ("session", "original-uid")
     first = await client.submit_input("session", "same-command", "original input")
     retry = await client.submit_input("session", "same-command", "original input")
     assert first == retry

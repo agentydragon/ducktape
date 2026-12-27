@@ -183,8 +183,9 @@ providers retry their appends. Reads stay available.
 
 - Dispatcher preserves the original creation request for retries. The
   `session_placement` row records the current Environment name, UID and generation.
-  `Session.placement` and `Session.placement_generation` expose this snapshot
-  without instructions. Generation starts at one, advances on native handoff
+  `Session.placement` exposes the Environment UID and harness selection.
+  The name comes from an authoritative UID lookup for internal projections and policy.
+  `Session.placement_generation` fences delivery and handoff. Generation starts at one, advances on native handoff
   and survives Runtime restart. Older servers omit it.
 - Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
@@ -208,8 +209,10 @@ providers retry their appends. Reads stay available.
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
   Identity creator can recover its receipt only when the retained creator Identity name and UID match. An
   unauthorized caller gets `NOT_FOUND` without conflict details. The comparison is shared with
-  transactional creation and includes exact environment name/UID, the named Identity, deterministic spec bytes, and
-  optional setup bytes. Matching retries do not consult live environment inventory or change materialization,
+  transactional creation and includes the original Environment UID, named Identity, deterministic spec
+  bytes and optional setup bytes. Dispatcher normalizes historical nested placement targets in memory
+  and rejects ambiguous old and new target fields. A handoff retains the original creation bytes.
+  Matching retries do not consult live environment inventory or change materialization,
   attribution or wake state. Delegated calls still pass middleware's current
   effective-identity validation and never inherit their actor's privilege. An absent row still requires
   normal fresh admission; this path provides no historical deletion registry.
@@ -271,8 +274,8 @@ and `identity_claim_timeout` only with `enabled`, which requires both.
 ## Method scope
 
 - SubmitInput, ChangeModel, ChangeReasoningEffort and InterruptTurn require an existing Dispatcher Session
-  record for every caller, including configured service callers. The supplied Sandbox name and UID must
-  match that record. Missing records and records hidden from the caller return `NOT_FOUND`, before command
+  record for every caller, including configured service callers. Dispatcher checks the live Sandbox by its recorded UID
+  and verifies the retained name when live execution is required. Missing records and records hidden from the caller return `NOT_FOUND`, before command
   conflict details. No Session record is reconstructed from Runtime journals or History.
 - Normal Session commands and CancelDispatch require the caller to match
   the opening's execution Identity and Sandbox UID. Normal calls also require the Sandbox to still name that

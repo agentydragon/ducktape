@@ -53,7 +53,7 @@ func TestMain(m *testing.M) {
 }
 
 type observedCatalog struct {
-	*Inventory
+	Watched
 	scans atomic.Int32
 }
 
@@ -149,7 +149,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		plane: plane,
 		ctx:   ctx, queueStore: store.NewIsolatedStoreForTest(postgres.Open(t, dsn), 256), dsn: dsn, records: records, environment: environment,
 		identity: identity, runtime: receiver,
-		catalog: &observedCatalog{Inventory: catalog},
+		catalog: &observedCatalog{Watched: Watched{Inventory: catalog}},
 		sender: &dispatcher.HarnessHostClient{
 			Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target,
 			GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI),
@@ -194,7 +194,7 @@ func (f *deliveryFixture) start(t *testing.T, hub *wakeups.Hub) {
 func (f *deliveryFixture) create(t *testing.T) string {
 	t.Helper()
 	id := uuid.NewString()
-	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, &sessionpb.ExactEnvironment{Name: f.environment.Name, Uid: f.environment.GetUid()})}
+	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CODEX, f.environment.GetUid())}
 	_, err := f.queueStore.CreateSessionWithAdmissionCheck(f.ctx, id, f.environment.Name, f.environment.GetUid(), placement.PlacementOf(spec), spec, nil, store.SessionExecution{Identity: f.identity}, store.ServiceCaller{SPIFFEID: peertls.AppURI}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -362,7 +362,7 @@ func TestEnvironmentDeletionCleansQueuedWorkAndFencesReplacement(t *testing.T) {
 	name := types.NamespacedName{Namespace: f.environment.GetNamespace(), Name: f.environment.GetName()}
 	f.records.SetReadiness(t, name, metav1.Condition{Status: metav1.ConditionFalse, Reason: "TestReady"})
 	f.until(t, func(ctx context.Context) (bool, error) {
-		view, found, err := f.catalog.GetEnvironmentSnapshot(ctx, f.environment.Name)
+		view, found, err := f.catalog.GetEnvironmentSnapshot(ctx, f.environment.GetUid())
 		return found && view.Blocker != "", err
 	})
 	f.start(t, f.listen(t, "test-deletion-listener"))

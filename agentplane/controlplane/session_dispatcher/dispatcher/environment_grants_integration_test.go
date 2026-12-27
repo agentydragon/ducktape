@@ -113,7 +113,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 		})
 	client := dial(owner.URI)
 	request := func() *dispatcherpb.CreateSessionRequest {
-		return nativeCreateRequest(uuid.NewString(), snapshot.Name, snapshot.UID, ownerIdentity)
+		return nativeCreateRequest(uuid.NewString(), snapshot.UID, ownerIdentity)
 	}
 
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
@@ -152,7 +152,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	policyError = nil
 
 	createdID := uuid.NewString()
-	created, err := client.CreateSession(t.Context(), nativeCreateRequest(createdID, snapshot.Name, snapshot.UID, ownerIdentity))
+	created, err := client.CreateSession(t.Context(), nativeCreateRequest(createdID, snapshot.UID, ownerIdentity))
 	if err != nil || created.GetSession().GetIdentity().GetName() != ownerIdentity.GetName() || created.GetSession().GetIdentity().GetUid() != ownerIdentity.GetUid() {
 		t.Fatalf("self bind_session native CreateSession = %v, %v", created, err)
 	}
@@ -168,7 +168,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
 		Identity:  ownerIdentity,
-		Spec:      sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, snapshot.Name, snapshot.UID),
+		Spec:      sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, snapshot.UID),
 	}
 	centralCreated, err := client.CreateSession(t.Context(), central)
 	if err != nil {
@@ -245,7 +245,7 @@ func TestIdentityNativeCreateRechecksTargetAfterEnvironmentLock(t *testing.T) {
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil }, func(s *Service) { s.SessionRules = createRules(ownerIdentity) })
 	client := dial(owner.URI)
-	request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, ownerIdentity)
+	request := nativeCreateRequest(uuid.NewString(), environment.UID, ownerIdentity)
 
 	gate := acquireEnvironmentAdvisoryLock(t, queueStore, environment.UID)
 	createDone := make(chan error, 1)
@@ -284,7 +284,7 @@ func TestIdentityNativeCreateHidesEnvironmentDeletedWhileWaitingForLock(t *testi
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules, func() error { return nil }, func(s *Service) { s.SessionRules = createRules(identity) })
 	client := dial(owner.URI)
-	request := nativeCreateRequest(uuid.NewString(), environment.Name, environment.UID, identity)
+	request := nativeCreateRequest(uuid.NewString(), environment.UID, identity)
 
 	gate := acquireEnvironmentAdvisoryLock(t, queueStore, environment.UID)
 	createDone := make(chan error, 1)

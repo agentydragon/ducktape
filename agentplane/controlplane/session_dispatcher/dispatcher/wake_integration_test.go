@@ -72,7 +72,7 @@ func newWakeWorkerFixture(t *testing.T, spec *sessionpb.SessionSpec, wake WakeRe
 	queueStore := testStore(t, 3)
 	environmentName, environmentUID := "sandbox-"+uuid.NewString()[:8], uuid.NewString()
 	if spec.GetPlacement().GetCentralSamplerV1() != nil {
-		spec.GetPlacement().GetCentralSamplerV1().ExecutorEnvironment = &sessionpb.ExactEnvironment{Name: environmentName, Uid: environmentUID}
+		spec.GetPlacement().GetCentralSamplerV1().ExecutorEnvironmentUid = environmentUID
 	}
 	sessionID, commandID := uuid.NewString(), uuid.NewString()
 	// The Session runs as the Identity the test catalogs report, so delivery reaches its wake.
@@ -319,7 +319,7 @@ func TestWorkerDoesNotRepeatUnknownWakeInSameGeneration(t *testing.T) {
 }
 
 func TestCentralSessionAndInputBypassSuspendedExecutorWake(t *testing.T) {
-	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, nil)}, nil)
+	fixture := newWakeWorkerFixture(t, &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "")}, nil)
 	if ready, err := fixture.worker.prepareSession(context.Background(), fixture.opening, fixture.environment, fixture.owner); err != nil || !ready {
 		t.Fatalf("central opening required executor wake: ready=%v err=%v", ready, err)
 	}

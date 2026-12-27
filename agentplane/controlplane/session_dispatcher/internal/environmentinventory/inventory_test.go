@@ -124,3 +124,31 @@ func TestLiveEnvironmentRequiresExactNameAndUID(t *testing.T) {
 		t.Fatal("accepted a same-name replacement")
 	}
 }
+
+func TestPlacementUsesLiveUIDWhenWatchIsBehind(t *testing.T) {
+	live := idleSuspended()
+	stale := idleSuspended()
+	stale.Uid = "old"
+	inventory := &Inventory{
+		environments: exactSource{result: live},
+		synced:       make(chan struct{}),
+		current:      map[string]*environmentpb.EnvironmentDescriptor{stale.Uid: stale},
+	}
+	close(inventory.synced)
+	watched := Watched{Inventory: inventory}
+	if _, found, err := watched.GetEnvironmentSnapshot(t.Context(), live.Uid); err != nil || found {
+		t.Fatalf("watch matched a different UID: %v, %v", found, err)
+	}
+	if view, found, err := watched.GetEnvironmentSnapshot(t.Context(), stale.Uid); err != nil || !found || view.UID != stale.Uid {
+		t.Fatalf("watch lookup: %+v, %v, %v", view, found, err)
+	}
+	if view, found, err := inventory.GetEnvironmentSnapshot(t.Context(), live.Uid); err != nil || !found || view.Name != live.Name || view.UID != live.Uid {
+		t.Fatalf("live lookup: %+v, %v, %v", view, found, err)
+	}
+	for _, wrong := range []*environmentpb.EnvironmentDescriptor{nil, stale, {Uid: live.Uid}} {
+		inventory.environments = exactSource{result: wrong}
+		if _, found, err := inventory.GetEnvironmentSnapshot(t.Context(), live.Uid); err == nil || found {
+			t.Fatalf("accepted response %v for UID %q", wrong, live.Uid)
+		}
+	}
+}

@@ -250,19 +250,30 @@ func (i *Inventory) isSynced() bool {
 	}
 }
 
-func (i *Inventory) GetEnvironmentSnapshot(_ context.Context, name string) (dispatcher.EnvironmentSnapshot, bool, error) {
+// GetEnvironmentSnapshot resolves a placement directly even if the watch is behind.
+func (i *Inventory) GetEnvironmentSnapshot(ctx context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
+	environment, found, err := i.byUID(ctx, uid)
+	if err != nil || !found {
+		return dispatcher.EnvironmentSnapshot{}, false, err
+	}
+	return i.environmentSnapshot(environment), true, nil
+}
+
+// Watched uses the synchronized view for worker readiness checks. Authorization
+// and deletion checks still use Inventory's uncached methods.
+type Watched struct{ *Inventory }
+
+func (i Watched) GetEnvironmentSnapshot(_ context.Context, uid string) (dispatcher.EnvironmentSnapshot, bool, error) {
 	if !i.isSynced() {
 		return dispatcher.EnvironmentSnapshot{}, false, errors.New("Sandbox inventory is not synchronized")
 	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	// The watch removes a replaced incarnation before it adds its successor, so at most one entry has this name.
-	for _, environment := range i.current {
-		if environment.GetName() == name {
-			return i.environmentSnapshot(environment), true, nil
-		}
+	environment, ok := i.current[uid]
+	if !ok {
+		return dispatcher.EnvironmentSnapshot{}, false, nil
 	}
-	return dispatcher.EnvironmentSnapshot{}, false, nil
+	return i.environmentSnapshot(environment), true, nil
 }
 
 func (i *Inventory) ListEnvironments(context.Context) ([]dispatcher.EnvironmentSnapshot, error) {
@@ -284,14 +295,25 @@ func (i *Inventory) GetEnvironment(ctx context.Context, snapshot dispatcher.Envi
 	if snapshot.Name == "" || snapshot.UID == "" {
 		return nil, false, errors.New("Environment name and UID are required")
 	}
-	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: snapshot.UID})
+	environment, found, err := i.byUID(ctx, snapshot.UID)
+	if found && environment.GetName() != snapshot.Name {
+		return nil, false, errors.New("EnvironmentService answered for another Environment")
+	}
+	return environment, found, err
+}
+
+func (i *Inventory) byUID(ctx context.Context, uid string) (*environmentpb.EnvironmentDescriptor, bool, error) {
+	if uid == "" {
+		return nil, false, errors.New("Environment UID is required")
+	}
+	environment, err := i.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
 	if status.Code(err) == codes.NotFound {
 		return nil, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	if environment.GetName() != snapshot.Name || environment.GetUid() != snapshot.UID {
+	if environment.GetName() == "" || environment.GetUid() != uid {
 		return nil, false, errors.New("EnvironmentService answered for another Environment")
 	}
 	return environment, true, nil
