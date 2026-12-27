@@ -119,8 +119,8 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 	})
 	content, _ = denied.StructuredContent.(map[string]any)
 	rpcError, _ = content["rpc_error"].(map[string]any)
-	if denied.IsError || rpcError["code"] != "PERMISSION_DENIED" {
-		t.Fatalf("foreign create = %v, want PERMISSION_DENIED", content)
+	if denied.IsError || rpcError["code"] != "NOT_FOUND" {
+		t.Fatalf("foreign create = %v, want NOT_FOUND", content)
 	}
 	if _, err := sessionReader.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: sessionID}); status.Code(err) != codes.NotFound {
 		t.Fatalf("Session lookup after rejected create = %v, want NotFound", err)
