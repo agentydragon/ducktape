@@ -13,8 +13,10 @@ import (
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/postgres/background"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -68,12 +70,16 @@ var protectionOptions = JournalProtectionOptions{
 
 func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 	historical, current := samplerAdmissions(t)
+	migrated := proto.CloneOf(historical)
+	migrated.Spec.Placement = current.Spec.Placement
 	for _, tc := range []struct {
 		name      string
 		admission *sessionconfig.Configuration
+		migrate   bool
 	}{
-		{"namespace_owner", historical},
-		{"uid_only", current},
+		{"namespace_owner", historical, false},
+		{"migrated_executor", migrated, true},
+		{"uid_only", current, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -136,18 +142,37 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 				return state.pinnedBinding
 			}
 			before := protect()
+			if tc.migrate {
+				options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+				if target := tc.admission.Executor.Target; target.Name != "" {
+					identity := tc.admission.ExecutionIdentity
+					postgres.Exec(t, store.DB(), `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+						session.ID, session.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
+				}
+				if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
+					t.Fatal(err)
+				}
+				executor = current.Executor
+				want.Executor = executor.Target
+				before, err = proto.MarshalOptions{Deterministic: true}.Marshal(want)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
 			store = reopenProviderAttemptStore(t, store, dsn)
 			reopened, err := openStoreSession(t, store, current, session.OwnerKey, protocol.APIStyleResponses)
 			if err != nil || reopened.ConversationID != session.ConversationID || reopened.SourceID != session.SourceID {
 				t.Fatalf("UID-only retry did not reopen the original conversation and source: %v", err)
 			}
-			if tc.admission == current {
+			if tc.migrate {
 				want := proto.CloneOf(tc.admission)
 				want.Spec.Placement = current.Spec.Placement
+				want.Executor = executor
 				want.ExpectedIncarnationUid = "incarnation"
 				var stored sessionconfig.Configuration
 				if err := proto.Unmarshal(reopened.Configuration, &stored); err != nil || !proto.Equal(&stored, want) {
-					t.Fatalf("unexpected stored configuration after reopening: %v, %v", &stored, err)
+					t.Fatalf("unexpected stored configuration after migration: %v, %v", &stored, err)
 				}
 				if _, err := openStoreSession(t, store, tc.admission, session.OwnerKey, protocol.APIStyleResponses); err != nil {
 					t.Fatalf("original admission no longer retries: %v", err)
@@ -174,6 +199,51 @@ func TestStoppedSamplerReopensWithOriginalHistoryBinding(t *testing.T) {
 				t.Fatal("resuming rewrote the retained History binding")
 			}
 		})
+	}
+}
+
+func TestExecutorMigrationFencesInFlightJournalProof(t *testing.T) {
+	ctx := t.Context()
+	store := newTestStore(t)
+	original, current := samplerAdmissions(t)
+	original.Spec.Placement = current.Spec.Placement
+	session, err := openStoreSession(t, store, original, "fixture-account", protocol.APIStyleResponses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := background.Options{Lease: time.Minute, LockTimeout: time.Second, Poll: time.Second, MaxRetainedWAL: 1 << 30}
+	snapshot, err := store.ExportSnapshot(ctx, session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CommitCheckpoint(ctx, session.ID, "history", snapshot.Cursor); err != nil {
+		t.Fatal(err)
+	}
+	history := &reclaimHistory{
+		storeID: uuid.New(), lastCursor: snapshot.Cursor,
+		wantBinding: &ingresspb.SamplerJournalBinding{
+			SessionId: session.ID, SourceId: session.SourceID,
+			ExecutionIdentity: original.ExecutionIdentity, Executor: original.Executor.Target,
+		},
+		beforeReply: func() {
+			target, identity := original.Executor.Target, original.ExecutionIdentity
+			postgres.Exec(t, store.DB(), `INSERT INTO sampler_executor_selection VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+				session.ID, session.SourceID, identity.Name, identity.Uid, target.Uid, target.Name, target.Namespace)
+			if err := migrations.Background.RequireFinished("session_executor_uids", options)(ctx, store.DB()); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+	result, err := store.ProtectJournalPrefix(ctx, history, session.ID, "history", protectionOptions)
+	if !errors.Is(err, ErrJournalBatchChanged) || result.VerifiedThrough != 0 || history.protected == 0 {
+		t.Fatalf("expected stale proof to be fenced: %+v, %v", result, err)
+	}
+	history.beforeReply = nil
+	history.wantBinding.Executor = current.Executor.Target
+	through := history.protected
+	result, err = store.ProtectJournalPrefix(ctx, history, session.ID, "history", protectionOptions)
+	if err != nil || result.After != 0 || result.VerifiedThrough != through || result.StoreID != history.storeID {
+		t.Fatalf("expected re-verification of the original page: %+v, %v", result, err)
 	}
 }
 

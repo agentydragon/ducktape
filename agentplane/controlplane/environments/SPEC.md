@@ -374,8 +374,9 @@ Python `EnvironmentControlClient` callers must supply resolved proxy endpoints. 
 never select the endpoint.
 
 Roll back the sampler writer before its readers. Keep the readers until affected Sessions and
-journals retire or undergo a coordinated migration. Do not rewrite retained executor bytes,
-History pins or immutable checkpoint inputs in place.
+journals retire or undergo the [coordinated sampler migration](../../sampler/README.md#running).
+Only that migration changes retained executor addresses and their local protection bindings
+together. Leave History journals and immutable checkpoint inputs intact.
 
 ## Deletion
 

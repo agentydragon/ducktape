@@ -14,6 +14,7 @@ import (
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/session_ingresspb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -61,9 +62,22 @@ func LostOwnership(err error) bool {
 }
 
 func (s *Source) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest, api protocol.APIStyle, platformInstructions *string) (string, error) {
+	return s.createSession(ctx, request, api, platformInstructions, nil)
+}
+
+// CreateLegacySession reproduces the destination retained before the UID-only writer.
+func (s *Source) CreateLegacySession(ctx context.Context, request *harnesshostpb.CreateSessionRequest, api protocol.APIStyle, platformInstructions *string) (string, error) {
+	return s.createSession(ctx, request, api, platformInstructions, &identitypb.ServiceAccount{Namespace: "legacy", Name: "worker"})
+}
+
+func (s *Source) createSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest, api protocol.APIStyle, platformInstructions *string, owner *identitypb.ServiceAccount) (string, error) {
 	configuration, err := sessionstore.NewConfiguration(request)
 	if err != nil {
 		return "", err
+	}
+	if owner != nil {
+		configuration.Executor.Owner = owner
+		configuration.Executor.Target.Namespace, configuration.Executor.Target.Name = owner.Namespace, owner.Name
 	}
 	session, err := s.store.CreateSession(ctx, configuration, ownerUID, api, platformInstructions)
 	if err != nil {
