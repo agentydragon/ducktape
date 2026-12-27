@@ -522,7 +522,7 @@ structure Published (sources : List (Checked input)) (run : Selection initial ex
 theorem published {ps entry actual} {sources : List (Checked input)}
     (initialized : LinkedGraph.init ps entry input = .ok initial)
     (run : Selection initial existing) (edits : Names run.state facts claims)
-    (agree : Agrees (sources.map (·.chunk)) run.moves (ChunkPlan.layout run.steps.toList).moves edits.state)
+    (agree : Agrees (sources.map (·.chunk)) run.moves run.proposal.layout.moves edits.state)
     (kept : retained (input := input) sources run.moves = true)
     (read : actual = .ok edits.state.checked.program) :
     Published sources run edits actual :=

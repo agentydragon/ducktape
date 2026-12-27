@@ -459,6 +459,10 @@ theorem LinkedGraph.applyLayout_context (accepted : state.applyLayout layout exi
   let frame := applyLayout_invariant accepted
   ⟨frame.installed, frame.baseline, frame.promises⟩
 
+theorem LinkedGraph.applyLayout_moves (accepted : state.applyLayout layout existing = .ok next) :
+    next.layout.moves = layout.moves :=
+  (applied accepted).2.2.1
+
 theorem LinkedGraph.applyLayout_preservesPublicExports (accepted : state.applyLayout layout existing = .ok next) :
     PreservesPublicExports state.before.modules state.installed next.layout.installed := by
   obtain ⟨baseline, original, _⟩ := applyLayout_context accepted
