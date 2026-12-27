@@ -124,9 +124,7 @@ def isImportMetaUrl : ESTree.Expr → Bool
       (ESTreeName.identifier url).toOption == some "url"
   | _ => false
 
-def isImportMeta : ESTree.Expr → Bool
-  | .metaProperty { name := "import", .. } { name := "meta", .. } => true
-  | _ => false
+def isImportMeta (e : ESTree.Expr) : Bool := e.isImportMeta
 
 /-- The key read by `import.meta.<key>` when it is known to be absent from the module metadata. -/
 def absentImportMetaKey? (shared : List SharedMeta) : ESTree.Expr → Option String
@@ -134,14 +132,7 @@ def absentImportMetaKey? (shared : List SharedMeta) : ESTree.Expr → Option Str
     if isImportMeta object && shared.contains (.absentKey p.name) then some p.name else none
   | _ => none
 
-/-- The path loaded by `import.meta.require("/<path>")`. -/
-def absoluteRequire? : ESTree.Expr → Option String
-  | .call (.member { object, property := .identifier p, optional := false }) #[.expr (.literal l)] false => do
-    guard (isImportMeta object && SharedMeta.absoluteRequire.key? == some p.name)
-    let path ← (ESTreeName.stringLiteral l).toOption
-    guard (path.startsWith "/")
-    return path
-  | _ => none
+def absoluteRequire? (e : ESTree.Expr) : Option String := e.absoluteRequire?
 
 /-- The argument of an `import()` without options that requests a module in `shared` wherever it runs: a string, or a
 template whose text before the first `${` lies below an entry that ends in `/`. The template substitutes only

@@ -71,11 +71,20 @@ lean_library(
 )
 
 lean_library(
+    name = "module_request",
+    srcs = ["ModuleRequest.lean"],
+    import_prefix = "ESTree",
+    module_system = True,
+    deps = [":syntax"],
+)
+
+lean_library(
     name = "stand_in_summary",
     srcs = ["StandInSummary.lean"],
     import_prefix = "ESTree",
     module_system = True,
     deps = [
+        ":module_request",
         ":node",
         ":pattern_bindings",
     ],

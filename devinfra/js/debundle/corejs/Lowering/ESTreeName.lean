@@ -1,7 +1,7 @@
 module
 
 public import CoreJS.Syntax.Basic
-public import ESTree.Syntax
+public import ESTree.ModuleRequest
 
 @[expose] public section
 
@@ -15,16 +15,7 @@ def identifier (id : ESTree.Identifier) : Except String Name := do
     throw "invalid identifier name"
   return id.name
 
-/-- Module requests and quoted export names carry their strings in ESTree's value field.
-Synthesized glue supplies this syntax directly. -/
-def stringLiteral (l : ESTree.Literal) : Except String String := do
-  unless l.bigint.isNone && l.regex.isNone do
-    throw "expected a string literal"
-  let some (.string value) := l.value | throw "expected a string literal"
-  if let some key := l.key then
-    unless key == "s:" ++ value do
-      throw "string literal differs from its annotation"
-  return value
+def stringLiteral (l : ESTree.Literal) : Except String String := l.moduleString
 
 /-- The public side of a named import or export can be an identifier or a quoted name. -/
 def moduleExportName : ESTree.ModuleExportName → Except String Name
