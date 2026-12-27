@@ -27,7 +27,7 @@ Primary before shutdown. [Relation totals](README.md#repeating-the-census) inclu
 | `central_sampler.sampler_event`  | 1,859 MiB | 1,366 MiB TOAST, 200 MiB indexes                 |
 | `central_sampler.sampler_intent` | 1,175 MiB | 1,165 MiB TOAST                                  |
 
-- `session_event` payloads — native (kind 20) 1,531 MiB, boundaries (31) 1,463 MiB. Largest Session 745 MiB in Sampler, 743 MiB exported to History across all event types. Native growth unresolved. [Settlement](../../docs/adr_delta_settlement.md) covers only eligible deltas.
+- `session_event` payloads — native (kind 20) 1,531 MiB, boundaries (31) 1,463 MiB. Largest Session 745 MiB in Sampler, 743 MiB exported to History across all event types. Native growth unresolved. [Settlement](../../history_service/docs/adr_delta_settlement.md) covers only eligible deltas.
 - GitHub deliveries — November 4–11, ~0.3–0.5 GiB compressed payload/full day. See [subsequent retention changes](2026_11_25_census.md#webhooks).
 
 ## Repeated model request snapshots

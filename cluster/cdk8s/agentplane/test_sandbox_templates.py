@@ -245,7 +245,7 @@ def test_pod_template_projects_the_buildbuddy_key_to_runner_and_executor(
     staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
 ) -> None:
     """The canonical key reaches the runner container and its isolated executor, and by name the harness
-    children the runner spawns (agentplane/docs/buildbuddy_remote_auth.md). The egress sidecar, which
+    children the runner spawns (agentplane/egress/docs/buildbuddy_remote_auth.md). The egress sidecar, which
     holds a Session's bearers, gets neither. The existing coding and assistant presets launch here."""
     key_copies = [
         doc

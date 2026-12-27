@@ -102,7 +102,7 @@ between agents and browsers.
 Agent tooling should support both concise commands and composable JSON for listing Action groups and
 Actions, inspecting an Action schema, reading the authenticated caller's own Action status/results,
 waiting for completion, and subscribing to or cancelling GitHub PR notifications. The
-[`agentplane` CLI](agent_cli.md) uses generated gRPC clients.
+[`agentplane` CLI](../cli/SPEC.md) uses generated gRPC clients.
 
 ## Harness process, store and Session identity
 

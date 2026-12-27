@@ -1,17 +1,17 @@
 # Executor liveness and orphan recovery
 
 Status: **implemented**, including the in-process MCP adapter. The
-[Action Service](../action_service/README.md) owns production composition; fixture executors remain
+[Action Service](../README.md) owns production composition; fixture executors remain
 test-only. This contract does not require an out-of-process worker transport, and it is independent
 of backend credentials: an OAuth-linked group's adapter resolves the operator linkage token per
-request ([README § MCP executor transports](../action_service/README.md#mcp-executor-transports))
+request ([README § MCP executor transports](../README.md#mcp-executor-transports))
 without involving the lease.
 
 ## Problem
 
 The Action Service coordinator dispatches at most one Execution per allowed ActionRequest and must
 never retry once a dispatch attempt may have started (see
-[`../action_service/README.md`](../action_service/README.md)). Before this change, the only
+[`../action_service/README.md`](../README.md)). Before this change, the only
 recovery signal was the coordinator's own process restart: `start()` unconditionally marked every
 `dispatching`/`running` Execution `execution_unknown`. That is correct only because dispatch was
 in-process — the coordinator restarting _was_ the executor dying. It breaks the moment dispatch and
@@ -33,7 +33,7 @@ the same way regardless of which process (or how many restarts of it) happens to
   would present over the wire, called in-process for v0 via `worker.Lease.Renew()`. Every
   adapter renews it on a fixed interval while its own call is in flight (`worker.Hold`), and the
   coordinator keeps renewing while it persists the completion
-  ([README § Shutdown budgets](../action_service/README.md#shutdown-budgets)). Renewal proves the
+  ([README § Shutdown budgets](../README.md#shutdown-budgets)). Renewal proves the
   local owner is alive, not that the backend is progressing, so each adapter carries its own bound
   on the call it renews across: the MCP adapter's execution deadline, and a sandbox command's own
   `timeout_seconds`. Exceeding one returns `worker.ErrOutcomeUnknown`, while lease expiry
@@ -85,7 +85,7 @@ stateDiagram-v2
 
 An owning caller can cancel `pending_dispatch` before the atomic claim; the Execution becomes
 `cancelled` without a `started_at`. After claim, caller cancellation is refused even if the executor
-has not yet been invoked. See [the cancellation API](../action_service/README.md#cancellation).
+has not yet been invoked. See [the cancellation API](../README.md#cancellation).
 
 ## Reason codes
 

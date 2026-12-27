@@ -1,6 +1,6 @@
 # Firecracker cluster integration
 
-[Decision and rollout](task_dag.md#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary) · [Launcher and staging admission](../docs/firecracker_sandboxes.md)
+[Decision and rollout](task_dag.md#firecracker_integration_design--choose-firecracker-integration-and-privilege-boundary) · [Launcher and staging admission](../controlplane/environments/docs/firecracker_sandboxes.md)
 
 ## Who needs privilege?
 
@@ -25,7 +25,7 @@ accounting, node changes, maintenance, rollout and cleanup in each estimate.
 
 ## What survives restore?
 
-Compare each option with [same-Pod suspension](../docs/firecracker_sandboxes.md#control-and-ram-suspension).
+Compare each option with [same-Pod suspension](../controlplane/environments/docs/firecracker_sandboxes.md#control-and-ram-suspension).
 Trace a running process and its RAM, disk consistency, checkpoint placement, Pod or node loss,
 interrupted operations, clock repair and credential renewal before network admission. Identify
 contract changes and their migration.

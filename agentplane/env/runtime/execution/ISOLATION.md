@@ -71,7 +71,7 @@ Claude continues without the cap and records the failure only in its debug log.
 Agentplane does not explicitly enable this cap or delegate cgroups to Claude. Ordinary Pod
 containers have read-only cgroupfs; the VM native services also lack delegation. Enabling the
 variable alone therefore does not establish harness protection. See the existing
-[tool-memory research](../../../docs/harness_tool_memory_isolation.md) for the sibling-cgroup
+[tool-memory research](../docs/harness_tool_memory_isolation.md) for the sibling-cgroup
 layout and shell-wrapper interception options.
 
 Claude's optional Bash sandbox separately restricts filesystem and network access. Its Linux

@@ -225,7 +225,7 @@ immutable for retries.
   whether authorized callers can see store and native references. Require
   authorization and conflict checks on import.
 - Fence stale routes through reassignment, including cached routes and
-  requests in flight. Require an effective [lease](../docs/adr_session_delivery_lease.md),
+  requests in flight. Require an effective [lease](../controlplane/session_dispatcher/docs/adr_session_delivery_lease.md),
   authoritative check or backend fence. Stale local generation checks alone
   cannot establish ownership. If lookup fails, queue explicitly or refuse.
 - Resolve native delivery against the exact Environment UID, placement
@@ -611,7 +611,7 @@ multi-target UI need not block initial zero-Environment support.
   attachments from [execution incarnations](../sampler/internal/sessionstore/execution.go).
   Test no-target errors, ordered provider-only continuation, owner outage and
   restart after an unknown effect.
-- [App delivery](../frontend/sessions/command_delivery.ts), [agent CLI](../docs/agent_cli.md)
+- [App delivery](../frontend/sessions/command_delivery.ts), [agent CLI](../cli/SPEC.md)
   and [Actions](../action_service/session_dispatcher/contract/inputs.go) —
   preserve Session-ID addressing and saved browser requests with original
   Sandbox targets. Check exact destination and generation on native restore.

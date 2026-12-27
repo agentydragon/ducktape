@@ -1,6 +1,6 @@
 # Agent CLI
 
-`agentplane` ([`cli/`](../cli/)) is a Go command an agent runs from its shell to call the generated
+`agentplane` ([`cli/`](./)) is a Go command an agent runs from its shell to call the generated
 Action Service, Session Dispatcher, Environment Discovery/Lifecycle, History Service
 and Egress rules gRPC APIs. It adds no authority or state and no backend logic. What it takes off each agent
 is the part `curl` leaves to every model turn: JSON quoting, idempotency keys, long
@@ -15,9 +15,9 @@ authority (the Sandbox's bound Identity, authenticated by its workload SVID) and
 The Actions and Session Dispatcher protos are the references for the generated gRPC clients. The
 guides describe workflows; live service APIs determine available operations and schemas. The older
 hand-written Actions route reference is removed when this API ships. MCP serves clients that only speak MCP
-([principles](principles.md#agent-facing-affordances-are-scriptable-apis)); the CLI serves an agent scripting
+([principles](../docs/principles.md#agent-facing-affordances-are-scriptable-apis)); the CLI serves an agent scripting
 from its shell. None owns state the others lack. It is the CLI of the
-[approved transport direction](runner_delivery_and_harness_design.md#api-transports-and-agent-workflows):
+[approved transport direction](../docs/runner_delivery_and_harness_design.md#api-transports-and-agent-workflows):
 the facades keep these commands' contract, and a service that moves behind one updates the CLI atomically.
 
 ## Commands
@@ -226,7 +226,7 @@ Credential scope:
   prints the value and has no flag to supply another credential, bypass the proxy, or skip certificate
   verification.
 - First-party service calls use the Sandbox's bound Identity via its workload SVID
-  ([workload authentication](workload_authentication.md)). `actions policy` reports that Identity.
+  ([workload authentication](../docs/workload_authentication.md)). `actions policy` reports that Identity.
   A separately granted Kubernetes credential lets the egress proxy impersonate its named
   ServiceAccount for Kubernetes API calls.
 - A destination and Session ID address an inbox. They are not credentials.

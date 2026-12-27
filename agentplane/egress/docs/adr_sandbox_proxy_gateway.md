@@ -1,6 +1,6 @@
 # ADR: credentialless Sandbox egress through a Pod-bound sidecar token and external gateway
 
-- **Status:** Historical. The external proxy still holds upstream credentials. The Pod-token authentication decision below was superseded: the proxy now authenticates a workload SVID and resolves its Identity through PolicyService. See the [current egress identity contract](../egress/SPEC.md#identity) for configuration and troubleshooting.
+- **Status:** Historical. The external proxy still holds upstream credentials. The Pod-token authentication decision below was superseded: the proxy now authenticates a workload SVID and resolves its Identity through PolicyService. See the [current egress identity contract](../SPEC.md#identity) for configuration and troubleshooting.
 - **Date:** 2026-09-01
 - **Scope:** Agentplane's Kubernetes/Sandbox egress composition
 - **Scope boundary:** This design does not make the current staging path ready to carry production
@@ -77,7 +77,7 @@ The spike's custom verifier used TokenReview claims, source-Pod-IP comparison an
 lookup; it rejected a copied token presented for the other Sandbox. Those source and owner checks are
 historical test behavior, not the current egress gateway contract. The production proxy relies on
 TokenReview's Pod-bound identity and authorizes the ServiceAccount subject; it does not inspect source
-IP or follow a Sandbox owner. Current behavior is specified in the [egress contract](../egress/SPEC.md#identity).
+IP or follow a Sandbox owner. Current behavior is specified in the [egress contract](../SPEC.md#identity).
 
 The spike also exercised restarts and Pod replacement. It did not establish durable anti-replay: its
 nonce set was in verifier memory and was lost on restart. The current gateway has no request-bound

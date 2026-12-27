@@ -43,7 +43,7 @@ def base_environment(tmp_path: Path) -> dict[str, str]:
 @pytest.fixture
 def agent_cli_environment() -> dict[str, str]:
     """What the runner puts in a harness's environment for the `agentplane` command
-    (agentplane/docs/agent_cli.md), with fake values."""
+    (agentplane/cli/SPEC.md), with fake values."""
     return {
         "AGENTPLANE_ACTIONS_URL": "http://actions.test:8080",
         "AGENTPLANE_ACTIONS_CREDENTIAL": "test-actions-bearer",

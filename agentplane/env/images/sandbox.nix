@@ -34,7 +34,7 @@ let
       pkgs.cacert
     ]
     ++ import ./tools.nix pkgs
-    # The Action, Notification and egress-rules APIs (<../../docs/agent_cli.md>).
+    # The Action, Notification and egress-rules APIs (<../../cli/SPEC.md>).
     ++ pkgs.lib.optional (agentplaneCli != null) agentplaneCli
     ++ extraPaths;
     pathsToLink = [

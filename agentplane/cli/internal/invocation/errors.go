@@ -13,7 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Exit statuses. Those below 11 are shared by every command group; docs/agent_cli.md owns the meanings.
+// Exit statuses. Those below 11 are shared by every command group; agentplane/cli/SPEC.md owns the meanings.
 const (
 	ExitRefused          = 1
 	ExitUsage            = 2

@@ -93,7 +93,7 @@ bootstrap from no other source. The app never executes shell.
 
 Runtime runs the script once per Sandbox with `/bin/sh -eu`, before any Session setup or harness
 start, and refuses a changed script
-([Runtime initialization](../env/runtime/docs/control.md#initialization)). A failed or interrupted
+([Runtime initialization](../../env/runtime/docs/control.md#initialization)). A failed or interrupted
 run is terminal: the Sandbox never becomes Ready, and the operator creates a fresh one. Automatic
 reruns after source changes and a script registry are out of scope.
 
