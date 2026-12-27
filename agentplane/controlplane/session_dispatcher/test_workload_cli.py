@@ -80,8 +80,6 @@ async def test_workload_session_binding(
     create = (
         "create",
         session_id,
-        "--sandbox",
-        sandbox.name,
         "--sandbox-uid",
         sandbox.uid,
         "--identity",
