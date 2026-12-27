@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -196,16 +197,36 @@ func openSessionForStore(t *testing.T, store *Store, setup string) *Session {
 	return session
 }
 
-func TestUIDOnlyRetryPreservesHistoricalAdmission(t *testing.T) {
-	store := newTestStore(t)
+// Build the same admission on opposite sides of the executor and placement cutovers.
+func samplerAdmissions(t *testing.T) (historical, current *sessionconfig.Configuration) {
+	t.Helper()
 	original := testsupport.SessionConfig("")
+	target := &identitypb.EnvironmentTarget{Namespace: "legacy", Name: "executor", Uid: "executor-uid"}
+	original.Executor = &identitypb.SandboxDestination{
+		Target: target, Owner: &identitypb.ServiceAccount{Namespace: target.Namespace, Name: target.Name},
+	}
 	testsupport.FillSessionConfigurationDefaults(original)
-	target := original.Executor.Target
+	current, err := NewConfiguration(&harnesshostpb.CreateSessionRequest{
+		SessionId: original.SessionId, Spec: original.Spec, SetupScript: original.SetupScript, ExecutionIdentity: original.ExecutionIdentity,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(current.Executor, &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}) {
+		t.Fatalf("fresh executor = %v, want UID only", current.Executor)
+	}
 	central := original.Spec.Placement.GetCentralSamplerV1()
 	central.ExecutorEnvironmentUid = ""
 	legacy := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), target.Name)
 	legacy = protowire.AppendString(protowire.AppendTag(legacy, 2, protowire.BytesType), target.Uid)
 	central.ProtoReflect().SetUnknown(protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), legacy))
+	return original, current
+}
+
+func TestUIDOnlyRetryPreservesHistoricalAdmission(t *testing.T) {
+	store := newTestStore(t)
+	original, retry := samplerAdmissions(t)
+	target := original.Executor.Target
 	create := func(request *sessionconfig.Configuration) (*Session, error) {
 		return store.CreateSession(t.Context(), request, "owner", protocol.APIStyleResponses, nil)
 	}
@@ -218,10 +239,6 @@ func TestUIDOnlyRetryPreservesHistoricalAdmission(t *testing.T) {
 		!proto.Equal(description.GetExecutor(), original.Executor) {
 		t.Fatalf("historical description = %v, %v", description, err)
 	}
-	retry := proto.CloneOf(original)
-	retry.Executor = &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Uid: target.Uid}}
-	retry.Spec.Placement.GetCentralSamplerV1().Reset()
-	retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironmentUid = target.Uid
 	reopened, err := create(retry)
 	if err != nil || !bytes.Equal(reopened.Configuration, first.Configuration) {
 		t.Fatalf("UID-only retry changed durable admission: %v", err)
