@@ -46,7 +46,7 @@ The topbar uses the same inline editor as a Session: Enter or blur saves, Escape
 clears. Renaming never marks messages unread, changes list order or renames the attached Session.
 
 The Thread list, messenger and composer use the full pane width, like Sessions.
-The messenger at `/threads/:id` reads authored messages directly. The topbar links to `/threads` and shows
+The messenger at `/threads/:id` reads authored messages directly. The topbar shows
 the editable title, Session status icon and Inspect Session link. Both authors’ messages and earlier revisions render
 Markdown. Editing uses the original source. The composer shares the Session’s Interrupt and Send
 icons. Scrolling up loads older messages automatically. Only the author

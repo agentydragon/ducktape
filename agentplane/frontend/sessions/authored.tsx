@@ -698,9 +698,6 @@ function Messenger({ id, session, drafts }: { id: string; session: string; draft
           {linked && <ThreadStatusIndicator authoredId={id} {...status} />}
           {/* The status mark waits for the subscription that links this Thread to its Session. */}
           {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
-          <Anchor size="sm" component={Link} to="/threads" aria-label="Authored Threads">
-            Threads
-          </Anchor>
           <InlineName
             className="agentplane-thread-title-name"
             label="Thread name"
