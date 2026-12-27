@@ -326,7 +326,8 @@ The v2 handler never consults the legacy defaults flag.
 1. For each retained slot, submit `CreateVolume` with a fresh retry key, purpose, layout, class,
    byte count and intended data Identity. Persist the key before sending. The server assigns the Volume UID. Admission charges
    pending and retained bytes against quota. Record provisioning intent before creating the
-   PVC. On a lost response, retry the exact request. Only the recorded provisioning ID can
+   PVC. Return the durable Volume UID without waiting for the PVC UID.
+   On a lost response, retry the exact request. Only the recorded provisioning ID can
    recover an unpinned claim. A missing or replaced pinned claim blocks use.
 2. Call `CreateEnvironment` as soon as the Volume UIDs are available. The caller
    need not watch Volumes or wait for Kubernetes. Accept provisioning Volumes, reject
@@ -336,8 +337,9 @@ The v2 handler never consults the legacy defaults flag.
    A VM disk workspace needs a supported disk layout and guest.
 3. In one Environments transaction insert the create receipt and record, charge compute
    quota and [reserve](../controlplane/environments/internal/recordstore/volumes.go) the
-   requested Volume UIDs exclusively. Lock in UID order. Check purpose, distinctness, pinned
-   identity, data access and deletion state. Racing creates get one winner. A conflict on
+   requested Volume UIDs exclusively. Unlike v1, v2 reserves the Volume records even
+   when the PVC UIDs are still unknown. Lock in UID order. Check purpose, distinctness,
+   data Identity, data access and deletion state. Racing creates get one winner. A conflict on
    the second slot releases the first reservation. Return the Environment UID on acceptance.
    Database and Kubernetes writes cannot commit together. Preserve the
    [Identity claim protocol](adr_identities.md#the-record-and-its-declaration). Register a
@@ -352,11 +354,11 @@ The v2 handler never consults the legacy defaults flag.
    Repair the dependency or explicitly stop and delete the Environment. Report unused
    Volumes after partial creation. Never compensate by automatically deleting their data.
 
-`compute.temporary_disk_bytes` limits temporary files for this run, including build
-intermediates. Choose `ephemeral_workspace = {}` to put the workspace within that
-budget, or `workspace_volume_uid = W` for retained files with W’s own capacity.
-An 8 GiB temporary limit still applies to temporary files with a 20 GiB Workspace.
-Suspension loses temporary files in either case.
+`compute.temporary_disk_bytes` limits storage by location. With an 8 GiB limit,
+`/tmp` and an `ephemeral_workspace = {}` share 8 GiB and lose their contents on
+suspension. Choose `workspace_volume_uid = W` instead and build outputs written to
+a 20 GiB W use its capacity and survive suspension. Files in `/tmp` still count
+against the 8 GiB limit.
 
 Selecting no HarnessStore means no native Session persistence,
 journal or seal. Require a HarnessStore for requested native harnesses. Preserve the option
@@ -533,14 +535,13 @@ fields for the same choices. Only authentication and the need for an Action Deci
 ### An agent starts a coding Session
 
 1. Agent X selects an authorized acting Identity X. It asks for a Pod with a reviewed
-   digest, 2 CPUs, 8 GiB memory, bounded scratch, Executor and Codex. It records launch
+   digest, 2 CPUs, 8 GiB memory, a temporary disk limit, Executor and Codex. It records launch
    key K and calls `CreateVolume` for a 20 GiB directory Workspace W and a 4 GiB directory
    HarnessStore H, each with an explicit supported class. If H is refused, report W and
    retry only the missing step after correction.
 2. Send `CreateEnvironment(request_id=K, acting_identity_uid=X, compute=…,
 workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs.
-   Recover UID E with K if the
-   reply is lost. Watch E. If a requested launcher grant failed after creation, show E
+   Recover UID E with K if the reply is lost. Watch E. If a requested launcher grant failed after creation, show E
    and repair the grant against that UID. Do not repeat the launch.
 3. Check the advertised configuration and call `CreateSession` with fresh Session UUID S,
    `identity.uid=X`, [SessionSpec](../proto/session.proto) placement
@@ -557,7 +558,7 @@ workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs
 1. An external MCP agent acting as X submits an Action for the same create with a fresh
    key, Executor enabled, a reviewed tool image, no native harnesses,
    `ephemeral_workspace = {}` and `no_harness_store = {}`.
-   It sees the resource cost and scratch warning. Auto-approval or an operator Decision
+   It sees the resource cost and ephemeral workspace warning. Auto-approval or an operator Decision
    releases the exact request. Save E and wait for `exec`.
 2. Start C on E with the observed execution revision, `argv=["bash","-lc","make test"]`, a directory
    supplied by the selected image such as `file:///work`, 120 seconds and 64 KiB per stream. Read C
@@ -567,7 +568,7 @@ workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs
    script review was needed. If the agent instead wants a Session, evaluate placement
    against current capabilities. A compatible central executor can be used immediately.
    A host with Codex and H could admit a native Session even if every prior operation was
-   a command. For this scratch example, copy out needed files before stopping and request
+   a command. For this ephemeral workspace, copy out needed files before stopping and request
    a host with durable storage. The blocker is a missing capability, never creation origin.
 
 ### A human uses the App
@@ -576,7 +577,7 @@ workspace_volume_uid=W, harness_store_uid=H)`. Send as soon as W and H have UIDs
    retention and costs. The operator can supply the same values manually. For a new
    Identity call `CreateIdentity` and `GrantIdentityPolicyBinding` through PolicyService.
    Record the individual receipts. The operator may instead select an existing Identity.
-2. Select W from `WatchVolumes`, create H explicitly and send the same resolved request
+2. Select an existing W from `WatchVolumes`, create H explicitly and send the same resolved request
    through Connect. Persist the step keys before sending. After a
    browser reload, replay identical keyed creates to recover missing UIDs and refresh live
    status from backend inventories. A conflict on W leaves H available for review.
