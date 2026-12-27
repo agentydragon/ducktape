@@ -162,10 +162,11 @@ private def nestedProxy : Nat → Expr
       .callMethod (.prim (.globalRef "Object") []) (.str "create") [nestedProxy n], .obj []]
 
 private def checkSetDispatchLimit : IO Unit := do
+  let world := { world with proxyBudget := { setDepth := 6 } }
   let program : List Stmt := [
-    .expr (.assign (.member (nestedProxy (proxySetDispatchLimit + 1)) (.str "answer")) (.num 1))]
+    .expr (.assign (.member (nestedProxy 7) (.str "answer")) (.num 1))]
   match Machine.runProgram world [] 1000 (.single program) with
-  | .unknown (.model "Proxy set dispatch limit exceeded") _ => pure ()
+  | .unknown (.resource ⟨.proxySet, 6, none⟩) _ => pure ()
   | _ => throw (IO.userError "Proxy set did not report the nested dispatch limit")
 
 def main : IO Unit := do

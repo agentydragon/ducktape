@@ -854,6 +854,7 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
   return { p with modules := registry :: modules }
 
 private def explain : Abort → String
+  | .resource bound => (UnknownReason.resource bound).message
   | .error _ why | .unknown why => why
 
 private def scopes (p : Program) : Except String (List (Module × Env)) := do

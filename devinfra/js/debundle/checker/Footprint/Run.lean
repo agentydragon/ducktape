@@ -62,7 +62,7 @@ theorem blind_throw (v : Val) : Blind (α := α) (w := w) (throwVal v) (throwVal
 theorem blind_unknown (why : String) : Blind (α := α) (w := w) (unknown why) (unknown why) := fun _ _ => rfl
 
 theorem blind_lift (x : Except Abort α) : Blind (w := w) (lift x) (lift x) := by
-  rcases x with (_ | _) | _ <;> exact fun _ _ => rfl
+  rcases x with (_ | _ | _) | _ <;> exact fun _ _ => rfl
 
 theorem Blind.bind {m₀ : M World.probe α} {m : M w α} {g₀ : α → M World.probe β} {g : α → M w β}
     (h : Blind m₀ m) (next : ∀ v, Blind (g₀ v) (g v)) : Blind (m₀ >>= g₀) (m >>= g) := by

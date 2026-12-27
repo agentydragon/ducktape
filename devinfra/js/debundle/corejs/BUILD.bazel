@@ -1386,6 +1386,14 @@ lean_library(
 )
 
 lean_library(
+    name = "state_resource_report",
+    srcs = ["State/ResourceReport.lean"],
+    import_prefix = "CoreJS",
+    module_system = True,
+    deps = [":state_world"],
+)
+
+lean_library(
     name = "state_world",
     srcs = ["State/World.lean"],
     import_prefix = "CoreJS",
@@ -2362,6 +2370,7 @@ lean_library(
     srcs = ["Exe/Run.lean"],
     import_prefix = "CoreJS",
     module_system = True,
+    private_deps = [":state_resource_report"],
     visibility = ["//devinfra/js/debundle/integration/page_startup:__pkg__"],
     deps = [
         ":host_contract_node_globals",

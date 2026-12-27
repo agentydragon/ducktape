@@ -27,7 +27,7 @@ theorem direct (s : State W) (n : Nat) (text search replacement : JSString) :
 theorem exact_result (s : State W) (n : Nat) (text search replacement result : JSString) (t : State W) :
     Machine.call (n + 1) (.host "%String.prototype.replace%") (.str text) [.str search, .str replacement] s =
       .ok (.str result) t ↔
-    Absent s ∧ replace text search replacement = some result ∧ s = t := by
+    Absent s ∧ replace text search replacement = .ok result ∧ s = t := by
   rw [direct, ← unhooked_iff]
   cases guard : unhooked s <;> cases answer : replace text search replacement <;>
     simp [run, guard, answer]
