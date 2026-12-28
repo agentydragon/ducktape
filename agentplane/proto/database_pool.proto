@@ -4,8 +4,6 @@ package agentplane.proto;
 
 import "buf/validate/validate.proto";
 
-option go_package = "github.com/agentydragon/ducktape/agentplane/proto/databasepool";
-
 // Per-process limits for one serving pool. Zero idle closes connections on return.
 message DatabasePool {
   option (buf.validate.message).cel = {
