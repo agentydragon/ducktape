@@ -110,8 +110,7 @@ setup has finished. A failed or interrupted setup leaves a readable Thread and w
 be retried in that Thread; the operator starts a new Thread. Haku and Finance presets use this
 mechanism to create independent repository checkouts per Thread. The platform mechanism has no
 Git-specific fields. A public ducktape preset's setup script is the product-specific layer that
-configures the upstream and bot-fork remotes and selects the fork for `bbr`. An Action caller
-must copy that script from `list_launch_presets`; passing its own `setup_script` replaces it.
+configures the upstream and bot-fork remotes and selects the fork for `bbr`.
 
 ## UX
 

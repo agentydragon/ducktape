@@ -27,7 +27,7 @@ from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import agent_access_profiles as access, external_creds
 from cluster.cdk8s.agentplane import kubernetes_account_ref
-from cluster.cdk8s.agentplane.actions import ORCHESTRATION_GROUP, SANDBOX_GROUP
+from cluster.cdk8s.agentplane.actions import SANDBOX_GROUP
 from cluster.cdk8s.agentplane.egress import (
     BASIC_POLICY,
     BUILDBUDDY_POLICY,
@@ -85,7 +85,6 @@ HAKU_NOTEBOOK_FETCH_POLICY = "haku-notebook-fetch"
 # bindings below bind by name.
 GITHUB_IDENTITY_READS_SET = "github-identity-reads"
 SSH_READS_SET = "ssh-reads"
-ORCHESTRATION_PRESETS_SET = "orchestration-presets"
 
 CLAUDE_AI = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="claude-ai"), identity="claude-ai")
 HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-agent"), identity="haku-agent")
@@ -756,8 +755,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             *shared_policies,
             BUILDBUDDY_POLICY,
             MIMIR_READS_POLICY,
-            # claude-ai is the account that launches orchestration_v1 workers.
-            ORCHESTRATION_PRESETS_SET,
             *HAKU_SHARED_ACTION_SETS,
             # Read-only PostScan Mail: Haku's Claude threads read the operator's scanned mail too.
             POSTSCANMAIL_READ_POLICY,
@@ -954,16 +951,6 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
         SSH_READS_SET,
         description="Auto-approves the SSH MCP backend's list_targets, which only names configured targets and key availability; every other SSH Action stays on the human path.",
         actions={"ssh": ["list_targets"]},
-    )
-
-    _exact_actions_policy_set(
-        scope,
-        ORCHESTRATION_PRESETS_SET,
-        description=(
-            "Auto-approves orchestration_v1's list_launch_presets, which only lists the reviewed launch "
-            "presets; a launch always waits for the operator."
-        ),
-        actions={ORCHESTRATION_GROUP: ["list_launch_presets"]},
     )
 
     _exact_actions_policy_set(

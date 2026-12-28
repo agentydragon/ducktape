@@ -20,9 +20,10 @@ lookup, check the live Action catalog and read `/actions/session_delegation.md`.
 
 Identity callers cannot create Sessions or explicitly resume environments until lifecycle grants
 exist. An auto-approved caller-delegated Action does not bypass that backend denial. Ask the
-operator to provision a Session, or use the separately operator-approved orchestration broker;
-for an existing worker, prefer `agentplane notifications send SESSION_ID --body '…'`
-when inbox access allows. This direct route needs no Action approval. See
+operator to provision a Session, or submit an operator-approved Action
+(`/actions/session_delegation.md`). For an existing worker, prefer
+`agentplane notifications send SESSION_ID --body '…'` when inbox access allows. This direct
+route needs no Action approval. See
 `/notifications/messages.md` for delivery and wake behavior.
 
 For Kubernetes, use the credential description in the rules response. It names the API server,

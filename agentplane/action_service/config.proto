@@ -30,16 +30,6 @@ message Settings {
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/actions'"
   };
   option (buf.validate.message).cel = {
-    id: "settings.session_dispatcher"
-    message: "configure session_dispatcher exactly when an orchestration_v1 group calls it"
-    expression: "this.action_groups.exists(k, this.action_groups[k].executor.executor_kind == 3) == has(this.session_dispatcher)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.orchestration_namespace"
-    message: "an orchestration_v1 group launches in policy_namespace, where its launcher grants are read"
-    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind != 3 || this.action_groups[k].executor.namespace == this.policy_namespace)"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.thread_service"
     message: "thread_service must target spiffe://agentplane/threads"
     expression: "!has(this.thread_service) || this.thread_service.tls.server_uri == 'spiffe://agentplane/threads'"
@@ -82,7 +72,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.subscription_dispatcher"
     message: "subscription_dispatcher must present the Actions SVID to spiffe://agentplane/session-dispatcher"
-    expression: "!has(this.subscription_dispatcher) || this.subscription_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.subscription_dispatcher.tls.client_uri)"
+    expression: "this.subscription_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.subscription_dispatcher.tls.client_uri)"
   };
   option (buf.validate.message).cel = {
     id: "settings.session_service_history"
@@ -107,13 +97,11 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // PolicyService, the one source of every Identity this service reads, and orchestration_v1 writes.
+  // PolicyService, the one source of every Identity this service reads.
   agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
   // Namespaces whose workload SVIDs may be resolved through PolicyService; empty accepts only service SVIDs and
   // delegated service calls. It grants no Action approval.
   repeated string caller_service_account_namespaces = 8 [(buf.validate.field).repeated.unique = true];
-  // Bounds orchestration_v1 Session operations; 30s when unset.
-  google.protobuf.Duration direct_wait = 31 [(buf.validate.field).duration.gte = {}];
   // Bounds the regex matches of one Action argument-schema validation; waiting behind other validations of the same
   // schema is not counted. 1s when unset.
   google.protobuf.Duration argument_pattern_budget = 32 [(buf.validate.field).duration.gt = {}];
@@ -143,12 +131,12 @@ message Settings {
   LinkageTiming linkage_timing = 37;
   // Absent, no push is sent and no subscription is accepted.
   WebPush web_push = 16;
-  // Where orchestration_v1 groups send Session commands.
-  ServicePeer session_dispatcher = 17;
+  // Retired with the orchestration_v1 group.
+  reserved 17, 31;
+  reserved session_dispatcher, direct_wait;
   reserved 18;
   reserved history_service;
-  // Session Dispatcher peer carrying a forwarded caller Identity, for the environments and sessions groups or
-  // orchestration caller_identity profiles.
+  // Session Dispatcher peer carrying a forwarded caller Identity, for the environments and sessions groups.
   ServicePeer session_delegation_dispatcher = 19;
   // Session Dispatcher peer called with the Actions SVID for action_service profiles.
   ServicePeer session_service_dispatcher = 20;
@@ -156,8 +144,7 @@ message Settings {
   ServicePeer session_service_history = 21;
   // The Sandbox Controller's EnvironmentService; absent, Environment calls go through the Dispatcher peer.
   ServicePeer environment_service = 22;
-  // History peer carrying a forwarded caller Identity, for the history group or orchestration caller_identity
-  // profiles.
+  // History peer carrying a forwarded caller Identity, for the history group.
   ServicePeer session_delegation_history = 23;
   // Anonymous repository evidence for github_public_repository. Absent: require manual review.
   ServicePeer github_observer = 24;
@@ -178,9 +165,7 @@ message Settings {
   google.protobuf.Duration watch_write_timeout = 38 [(buf.validate.field).duration.gt = {}];
 
   // Session Dispatcher that receives the events of subscribed Action requests.
-  // CLEANUP(added 2026-12-28): require it and drop the session_dispatcher fallback in cmd/config.go once
-  //   `kubectl -n agentplane-staging get configmap actions-settings -o yaml` shows subscription_dispatcher.
-  ServicePeer subscription_dispatcher = 39;
+  ServicePeer subscription_dispatcher = 39 [(buf.validate.field).required = true];
 }
 
 message LinkageTiming {
@@ -363,9 +348,9 @@ message ActionGroup {
   }];
 }
 
-// Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` and
-// `orchestration_v1` run in this service, as the caller; `environments`, `session_dispatcher` and `history` forward
-// the admitted caller to their owning Session APIs.
+// Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` runs in
+// this service, as the caller; `environments`, `session_dispatcher` and `history` forward the admitted caller to
+// their owning Session APIs.
 message Executor {
   reserved 1;
   reserved kind;
@@ -392,20 +377,14 @@ message Executor {
   };
   option (buf.validate.message).cel = {
     id: "executor.namespace"
-    message: "pod and orchestration_v1 executors, and only they, need a namespace"
-    expression: "(this.executor_kind == 2 || this.executor_kind == 3) == has(this.namespace)"
-  };
-  option (buf.validate.message).cel = {
-    id: "executor.presets"
-    message: "presets are for an orchestration_v1 executor"
-    expression: "this.executor_kind == 3 || !has(this.presets)"
+    message: "a pod executor, and only it, needs a namespace"
+    expression: "(this.executor_kind == 2) == has(this.namespace)"
   };
 
   agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).required = true, (buf.validate.field).enum = {
     in: [
       1,
       2,
-      3,
       5,
       6,
       7,
@@ -438,7 +417,7 @@ message Executor {
       max_len: 200
     }
   ];
-  // pod: where boxes run and are exec'd. orchestration_v1: where Sandboxes launch, the service's policy_namespace.
+  // pod: where boxes run and are exec'd.
   string namespace = 6 [(buf.validate.field).string.min_len = 1];
   // pod: the boxes a caller may create: each names a PodTemplate in the namespace and says what a box made from it
   // holds. Only these: a caller free to name any would start whatever Pod the namespace holds a template for.
@@ -458,8 +437,8 @@ message Executor {
       lte: 1000000
     }
   ];
-  // orchestration_v1: the reviewed launch presets the executor reads (orchestration_v1/presets.go).
-  google.protobuf.Struct presets = 10;
+  reserved 10;
+  reserved presets;
 }
 
 // One Action's description and parameter contract, or, without a description, an allowed_profiles override of an

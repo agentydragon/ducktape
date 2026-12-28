@@ -81,7 +81,6 @@ class EnvironmentServiceAuthority:
     volume_managers: frozenset[str]
     direct_creators: frozenset[str]
     service_deleters: frozenset[str]
-    service_launchers: frozenset[str]
     service_operators: frozenset[str]
     wake_service_callers: frozenset[str]
     wake_executors: frozenset[str]
@@ -91,18 +90,11 @@ class EnvironmentServiceAuthority:
 def environment_service_authority(
     env: Environment,
     *,
-    launchers: Iterable[ServiceAccountRef],
     operator_service_callers: frozenset[str],
     wake_service_callers: frozenset[str],
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
     """Compose only the EnvironmentService slice of the Gateway's existing grants."""
-    # orchestration_v1 launches Environments and reads every one an Action addresses.
-    orchestration = (
-        frozenset({ACTIONS_URI})
-        if ServiceAccountRef(namespace=env.namespace, name=actions.NAME) in launchers
-        else frozenset()
-    )
     service_actions = actions.service_profile_actions(env)
     # Storage and direct creation/cleanup use the endpoint without reading Environment inventory.
     scoped_actions = {
@@ -126,13 +118,11 @@ def environment_service_authority(
         # The Session Dispatcher reads its Sandbox inventory, bindings and inbox tags here; the Policy Controller reads
         # the Environments its launcher grants, Sandbox grants and registrations name.
         service_readers=frozenset({APP_URI, SESSIONS_URI, POLICY_CONTROLLER_URI})
-        | orchestration
         | (frozenset({ACTIONS_URI}) if needs_reader else frozenset()),
         service_managers=frozenset({APP_URI}),
         volume_managers=env.volume_managers,
         direct_creators=env.direct_creators,
         service_deleters=env.service_deleters,
-        service_launchers=orchestration,
         service_operators=operator_service_callers
         | (frozenset({ACTIONS_URI}) if (actions.ENVIRONMENTS_GROUP, "resume") in service_actions else frozenset()),
         wake_service_callers=wake_service_callers,
@@ -299,7 +289,6 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
 def platform_authority(env: Environment) -> EnvironmentServiceAuthority:
     return environment_service_authority(
         env,
-        launchers=actions.orchestration_callers(env),
         operator_service_callers=OPERATOR_SERVICE_CALLERS,
         wake_service_callers=WAKE_SERVICE_CALLERS,
         delegate_to_actions=environment_service_delegation_actor(env) is not None,
@@ -329,7 +318,6 @@ def mount_settings(
         volume_managers=sorted(authority.volume_managers),
         direct_creators=sorted(authority.direct_creators),
         service_deleters=sorted(authority.service_deleters),
-        service_launchers=sorted(authority.service_launchers),
         service_operators=sorted(authority.service_operators),
         wake_service_callers=sorted(authority.wake_service_callers),
         wake_executors=sorted(authority.wake_executors),

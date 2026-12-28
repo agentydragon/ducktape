@@ -66,9 +66,8 @@ func TestInvalidLinkageTiming(t *testing.T) {
 	}
 }
 
-// durationTestPeer is an orchestration group and the peer it calls, with the given timeout entry.
 func durationTestPeer(timeout string) string {
-	return orchestrationGroup + durationPeer("session_dispatcher", "test-dispatcher:8080", timeout)
+	return durationPeer("session_service_dispatcher", "test-dispatcher:8080", timeout)
 }
 
 func durationPeer(field, target, timeout string) string {
@@ -85,14 +84,13 @@ func TestDurationSettingsRead(t *testing.T) {
 		group, _ := c.actionGroups.Group("test-pod")
 		return time.Duration(group.Executor.(catalog.PodBinding).MaxTimeoutSeconds) * time.Second
 	}
-	peerTimeout := func(c *config) time.Duration { return requestTimeout(c.settings.GetSessionDispatcher()) }
+	peerTimeout := func(c *config) time.Duration { return requestTimeout(c.settings.GetSessionServiceDispatcher()) }
 	for _, test := range []struct {
 		name      string
 		document  string
 		effective func(*config) time.Duration
 		want      time.Duration
 	}{
-		{"direct wait", "direct_wait: 1.5s\n", (*config).directWait, 1500 * time.Millisecond},
 		{"argument pattern budget", "argument_pattern_budget: 0.25s\n", (*config).argumentPatternBudget, 250 * time.Millisecond},
 		{"peer request timeout", durationTestPeer(`request_timeout: "1.5s"`), peerTimeout, 1500 * time.Millisecond},
 		{"pod max timeout", durationTestPod("max_timeout: 30s"), podTimeout, 30 * time.Second},
@@ -112,9 +110,8 @@ func TestDurationSettingsRead(t *testing.T) {
 
 func TestDurationSettingsRefuseInvalidValues(t *testing.T) {
 	for _, test := range []struct{ name, document, rule string }{
-		{"negative direct wait", "direct_wait: -1s\n", "duration.gte"},
 		{"zero argument pattern budget", "argument_pattern_budget: 0s\n", "duration.gt"},
-		{"peer without a timeout", strings.Replace(durationPeer("session_dispatcher", "test-dispatcher:8080", "request_timeout: 1s"), "request_timeout: 1s, ", "", 1), "required"},
+		{"peer without a timeout", strings.Replace(durationTestPeer("request_timeout: 1s"), "request_timeout: 1s, ", "", 1), "required"},
 		{"zero peer timeout", durationTestPeer("request_timeout: 0s"), "duration.gt"},
 		{"pod max timeout over an hour", durationTestPod("max_timeout: 3601s"), "duration.gte_lte"},
 		{"pod max timeout with a fraction", durationTestPod("max_timeout: 1.5s"), "executor.max_timeout.whole_seconds"},

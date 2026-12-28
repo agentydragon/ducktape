@@ -27,7 +27,7 @@ from google.protobuf import duration_pb2
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.api import execution_profile_mode_pb2, executor_kind_pb2
+from agentplane.action_service.api import execution_profile_mode_pb2
 from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP, SERVICE_PROFILE_PEERS_BY_GROUP
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
@@ -52,7 +52,7 @@ from cluster.cdk8s.agentplane import (
     threads,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import Environment, OrchestrationProps, ServiceActionGroupProps
+from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
@@ -70,8 +70,6 @@ _ACTIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-action-service"
 
 # Where the Action Service reads linked upstream MCP client credentials from the OAuth Secret.
 MCP_OAUTH_DIR = "/etc/agentplane-mcp"
-# The orchestration_v1 group's key, which its launcher grants' rules name.
-ORCHESTRATION_GROUP = "orchestration_v1"
 ENVIRONMENTS_GROUP = "environments"
 SESSIONS_GROUP = "sessions"
 HISTORY_GROUP = "history"
@@ -105,14 +103,6 @@ def subscription_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
     return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
-def orchestration_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
-    """The Action Service as a caller of the Session Dispatcher and the History Service, in an
-    environment with the orchestration_v1 group."""
-    if env.actions.orchestration_v1 is None:
-        return {}
-    return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
-
-
 def configured_service_action_groups(env: Environment) -> dict[str, ServiceActionGroupProps]:
     """Enabled service-backed Action groups in their stable config order."""
     return {
@@ -127,40 +117,25 @@ def configured_service_action_groups(env: Environment) -> dict[str, ServiceActio
     }
 
 
-def orchestration_caller_identity_profiles(env: Environment) -> bool:
-    """Whether orchestration exposes a caller_identity profile to Session operations."""
-    return env.actions.orchestration_v1 is not None and any(
-        env.actions.execution_profiles[profile].execution_mode
-        == execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY
-        for profiles in env.actions.orchestration_v1.action_profiles.values()
-        for profile in profiles
-    )
-
-
 def session_dispatcher_delegation_enabled(env: Environment) -> bool:
     """Whether the Dispatcher accepts forwarded caller Identity from the Action Service."""
-    return env.actions.sessions is not None or orchestration_caller_identity_profiles(env)
+    return env.actions.sessions is not None
 
 
 def history_service_delegation_enabled(env: Environment) -> bool:
     """Whether History accepts forwarded caller Identity from the Action Service."""
-    return env.actions.history is not None or orchestration_caller_identity_profiles(env)
+    return env.actions.history is not None
 
 
 def environment_service_delegation_enabled(env: Environment) -> bool:
     """Whether the Environment Service accepts forwarded caller Identity from the Action Service."""
-    return (
-        env.actions.environments is not None
-        or env.actions.sessions is not None
-        or orchestration_caller_identity_profiles(env)
-    )
+    return env.actions.environments is not None or env.actions.sessions is not None
 
 
 def environment_service_required(env: Environment) -> bool:
-    """Whether groups, orchestration, or an action-service profile use the Environment Service."""
+    """Whether groups or an action-service profile use the Environment Service."""
     return (
-        env.actions.orchestration_v1 is not None
-        or env.actions.environments is not None
+        env.actions.environments is not None
         or env.actions.sessions is not None
         or "environment_service" in service_profile_peers(env)
     )
@@ -264,37 +239,6 @@ def _validate_action_profiles(group_key: str, props: ServiceActionGroupProps) ->
         )
 
 
-def _orchestration_group(env: Environment, props: OrchestrationProps) -> config_pb2.ActionGroup:
-    profiled = bool(props.action_profiles)
-    return config_pb2.ActionGroup(
-        title="Orchestration",
-        description=(
-            "Launch Session Sandboxes and drive their Sessions. A launch creates its acting Identity and grants through "
-            "the Action Service's PolicyService authority; configured caller_identity profiles are available only for "
-            "Session operations that their owning services authorize. A launch grants its caller what it names on the "
-            "new Sandbox."
-            if profiled
-            else "Launch Session Sandboxes and drive their Sessions. A launch waits for the operator and grants its "
-            "caller what it names on the new Sandbox."
-        ),
-        executor=config_pb2.Executor(
-            executor_kind=executor_kind_pb2.EXECUTOR_KIND_ORCHESTRATION_V1,
-            description=(
-                "Run with Action Service authority by default, or the selected profile where offered, after each "
-                "request's Decision."
-                if profiled
-                else "Run by this service, on each request's Decision, with its own authority."
-            ),
-            namespace=env.namespace,
-            presets=props.presets,
-        ),
-        available=True,
-        direct_tools=sorted(props.direct_tools or ()),
-        hidden_actions=sorted(props.hidden_actions or ()),
-        actions=_profile_definitions(props.action_profiles, props.direct_tool_profiles),
-    )
-
-
 def mcp_oauth_secret(namespace: str) -> SecretRef:
     """The MCP OAuth linkage Secret the Action Service reads: staging's from Terraform
     (tf/gitops/sso-providers), the k3s fixture's its own."""
@@ -324,8 +268,8 @@ class Actions(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
-        """`dispatcher` receives subscribed Action events. `history` and `dispatcher` also serve orchestration_v1
-        directly and configured service groups with forwarded caller Identity, when those groups are enabled."""
+        """`dispatcher` receives subscribed Action events. `history` and `dispatcher` also serve configured
+        service groups with forwarded caller Identity, when those groups are enabled."""
         super().__init__(scope, id)
         self.env = env
         self.database_url = database_url
@@ -353,13 +297,9 @@ class Actions(Construct):
             if props.web_push is not None
             else None
         )
-        dispatcher_peer = None
         delegated_dispatcher_peer = None
         delegated_history_peer = None
         groups = dict(props.action_groups)
-        if props.orchestration_v1 is not None:
-            groups[ORCHESTRATION_GROUP] = _orchestration_group(env, props.orchestration_v1)
-            dispatcher_peer = _peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS)
         if service_groups:
             groups.update(_service_action_groups(service_groups, service_profile=bool(service_profile_actions(env))))
         dispatcher_delegation = session_dispatcher_delegation_enabled(env) or (
@@ -405,7 +345,6 @@ class Actions(Construct):
                         drain=duration_pb2.Duration(seconds=20),
                         stop=duration_pb2.Duration(seconds=5),
                     ),
-                    direct_wait=duration_pb2.Duration(seconds=30),
                     background_migrations=database.background_migrations(),
                     argument_pattern_budget=duration_pb2.Duration(seconds=1),
                     policy_recovery_wait=duration_pb2.Duration(seconds=5),
@@ -429,7 +368,6 @@ class Actions(Construct):
                         if connect_github_observer
                         else None
                     ),
-                    session_dispatcher=dispatcher_peer,
                     subscription_dispatcher=_peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS),
                     thread_service=(
                         _peer(threads.service(env.namespace), THREADS_URI, _DELEGATED_PEER_TIMEOUT_SECONDS)
@@ -645,11 +583,7 @@ class Actions(Construct):
     def _add_network_policy(self) -> None:
         namespace = self.env.namespace
         profile_peers = service_profile_peers(self.env)
-        history_egress = (
-            self.env.actions.orchestration_v1 is not None
-            or self.env.actions.history is not None
-            or "session_service_history" in profile_peers
-        )
+        history_egress = self.env.actions.history is not None or "session_service_history" in profile_peers
         NetworkPolicy(
             self,
             "networkpolicy",

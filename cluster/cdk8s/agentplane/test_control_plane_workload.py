@@ -214,12 +214,7 @@ def test_dispatcher_admits_action_events_without_an_action_service_profile(scrat
     env = replace(
         staging.ENV,
         actions=replace(
-            staging.ENV.actions,
-            orchestration_v1=None,
-            environments=None,
-            sessions=ServiceActionGroupProps(),
-            history=None,
-            threads=None,
+            staging.ENV.actions, environments=None, sessions=ServiceActionGroupProps(), history=None, threads=None
         ),
     )
     chart = control_plane_workload.serving_chart(scratch_app, env=env)

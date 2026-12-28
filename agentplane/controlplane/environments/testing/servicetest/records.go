@@ -105,21 +105,6 @@ func (r Records) SetReadiness(t *testing.T, name types.NamespacedName, condition
 	}
 }
 
-// CreateIntent returns the Environment owner's receipt for replaying a launch.
-func (r Records) CreateIntent(t *testing.T, name types.NamespacedName) (string, *environmentpb.CreateEnvironmentRequest) {
-	t.Helper()
-	var actor string
-	var wire []byte
-	var request environmentpb.CreateEnvironmentRequest
-	if err := r.db.QueryRowContext(t.Context(), "SELECT creator_spiffe_id, request_proto FROM environment_create_receipt WHERE environment_uid=$1", string(r.get(t, name).UID)).Scan(&actor, &wire); err != nil {
-		t.Fatal(err)
-	}
-	if err := proto.Unmarshal(wire, &request); err != nil {
-		t.Fatal(err)
-	}
-	return actor, &request
-}
-
 func (r Records) get(t *testing.T, name types.NamespacedName) *environmentapi.Environment {
 	t.Helper()
 	environment, err := r.store.Get(t.Context(), name)

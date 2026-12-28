@@ -12,7 +12,6 @@ import { googleCalendarPresentationGroup } from "./google_calendar";
 import { grocyPresentationGroup } from "./grocy";
 import { tanaPresentationGroup } from "./tana";
 import { sandboxPresentationGroup } from "./sandbox";
-import { orchestrationPresentationGroup } from "./orchestration";
 import { environmentsPresentationGroup } from "./environments";
 import { historyPresentationGroup } from "./history";
 import { sessionsPresentationGroup } from "./sessions";
@@ -31,7 +30,6 @@ export const ACTION_RENDERERS: ActionRegistry = new Map([
   environmentsPresentationGroup,
   sessionsPresentationGroup,
   historyPresentationGroup,
-  orchestrationPresentationGroup,
   sshPresentationGroup,
 ]);
 

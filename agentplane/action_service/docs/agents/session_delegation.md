@@ -46,6 +46,20 @@ Session ID for replies and verify the result. See `/notifications/messages.md`.
 Use the Dispatcher workflow below when you need an explicit input command and
 its dispatch receipt. Inbox access alone does not grant Session control.
 
+## Need a new Environment?
+
+Request `environments/create`. An operator reviews it. Supply:
+
+- `acting_identity_uid`: an Identity that already exists. Creating a new Identity through Actions is
+  not available yet; ask the operator for one.
+- `template`: ask the operator for the name, or for an example Environment.
+- `harness_store_uid`, and `workspace_volume_uid` if the template declares a workspace: Volumes from
+  `environments/create_volume`. Choose the pool with `environments__list_storage_pools`.
+
+Creation grants nothing. To open a Session there, use `sessions/create` with that Identity UID. As
+yourself, you need `create` on the Identity and `bind_session` on the Environment. Without those
+grants, ask for the `action_service` profile if the Action allows it, or ask the operator for a grant.
+
 ## Discover the tools and an existing target
 
 For MCP, call `tools/list` on the current connection and use the offered tools' current input
@@ -66,8 +80,7 @@ delegation, the destination checks your Identity even after the Action is approv
 
 A direct MCP tool with a pinned profile names it in its description. Use that tool for the
 caller-scoped operation. To select another allowed authority, use generic `request_action` with
-the profile ID. For Session provisioning, inspect `orchestration_v1/launch_sandbox`: creating an
-Identity and assigning grants requires the broker. `list_launch_presets` reads static configuration.
+the profile ID.
 
 For shell clients, run `agentplane --json rpc environments ListEnvironments '{"limit":50}'` or discover a Sandbox by name with
 `agentplane environments get NAME`. Refresh the selected Sandbox with

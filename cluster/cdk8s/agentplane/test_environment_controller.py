@@ -26,7 +26,6 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     SESSIONS_URI,
 )
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import crossplane_provider_agentplane
 from cluster.cdk8s.agentplane import (
     actions,
@@ -194,7 +193,6 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert list(receiver.direct_creators) == [ACTIONS_URI]
     assert list(receiver.service_deleters) == [ACTIONS_URI]
     assert list(receiver.storage_pool_writers) == [CROSSPLANE_PROVIDER_AGENTPLANE_URI]
-    assert set(receiver.service_launchers) == {ACTIONS_URI}
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
     assert receiver.HasField("service_delegation")
@@ -225,54 +223,17 @@ def test_actions_environment_peer_shares_dispatcher_listener(
     assert peer.target == _environments_grpc_target(staging_manifests)
     receiver = controller_settings.environment_service
     assert peer.HasField("tls")
-    assert peer.tls.client_uri in receiver.service_launchers
     assert receiver.HasField("service_delegation")
     assert peer.tls.client_uri in {actor.spiffe_id for actor in receiver.service_delegation.actors}
     certificate = find_resource(staging_manifests, "Certificate", "sessions-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
-    assert settings.HasField("session_dispatcher")
+    assert settings.HasField("subscription_dispatcher")
     assert settings.HasField("session_delegation_dispatcher")
-    for dispatcher in (settings.session_dispatcher, settings.session_delegation_dispatcher):
+    for dispatcher in (settings.subscription_dispatcher, settings.session_delegation_dispatcher):
         assert dispatcher.target == peer.target
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
-
-
-@pytest.mark.parametrize(
-    ("launcher", "allowed"),
-    [
-        (None, False),
-        (ServiceAccountRef(namespace="receiver-test", name="actions"), True),
-        (ServiceAccountRef(namespace="other-test", name="actions"), False),
-        (ServiceAccountRef(namespace="receiver-test", name="other-launcher"), False),
-    ],
-)
-def test_actions_service_launcher_and_reader_require_its_existing_namespaced_launcher_grant(
-    launcher: ServiceAccountRef | None, allowed: bool
-) -> None:
-    authority = environment_controller.environment_service_authority(
-        replace(
-            staging.ENV,
-            namespace="receiver-test",
-            volume_managers=frozenset(),
-            direct_creators=frozenset(),
-            service_deleters=frozenset(),
-            actions=replace(staging.ENV.actions, environments=None, sessions=None, history=None),
-        ),
-        launchers=() if launcher is None else (launcher,),
-        operator_service_callers=frozenset(),
-        wake_service_callers=frozenset(),
-        delegate_to_actions=False,
-    )
-    assert authority.service_delegation is None
-    assert authority.service_launchers == (frozenset({ACTIONS_URI}) if allowed else frozenset())
-    assert (ACTIONS_URI in authority.service_readers) == allowed
-    assert ACTIONS_URI not in authority.service_managers
-    assert ACTIONS_URI not in authority.volume_managers
-    assert ACTIONS_URI not in authority.direct_creators
-    assert ACTIONS_URI not in authority.service_deleters
-    assert ACTIONS_URI not in authority.service_operators
 
 
 @pytest.mark.parametrize(
@@ -302,14 +263,10 @@ def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: s
         {"environment_service"} if "action_service" in profiles else set()
     )
     authority = environment_controller.environment_service_authority(
-        isolated,
-        launchers=(),
-        operator_service_callers=frozenset(),
-        wake_service_callers=frozenset(),
-        delegate_to_actions=True,
+        isolated, operator_service_callers=frozenset(), wake_service_callers=frozenset(), delegate_to_actions=True
     )
     assert ACTIONS_URI not in authority.volume_managers
-    assert ACTIONS_URI not in authority.direct_creators | authority.service_launchers
+    assert ACTIONS_URI not in authority.direct_creators
     assert ACTIONS_URI not in authority.service_deleters
     assert ACTIONS_URI not in authority.service_managers | authority.service_readers | authority.service_operators
     assert authority.service_delegation is not None
@@ -340,37 +297,13 @@ def test_session_profile_environment_authority(action: str, needs_reader: bool) 
     )
     authority = environment_controller.environment_service_authority(
         replace(env, actions=configured),
-        launchers=(),
         operator_service_callers=frozenset(),
         wake_service_callers=frozenset(),
         delegate_to_actions=False,
     )
     assert (ACTIONS_URI in authority.service_readers) == needs_reader
-    assert ACTIONS_URI not in authority.service_launchers
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI not in authority.service_operators
-
-
-def test_orchestration_direct_access_does_not_need_environment_delegation() -> None:
-    assert staging.ENV.actions.orchestration_v1 is not None
-    orchestration = replace(staging.ENV.actions.orchestration_v1, action_profiles={}, direct_tool_profiles={})
-    env = replace(
-        staging.ENV,
-        actions=replace(
-            staging.ENV.actions, orchestration_v1=orchestration, environments=None, sessions=None, history=None
-        ),
-    )
-    authority = environment_controller.environment_service_authority(
-        env,
-        launchers=actions.orchestration_callers(env),
-        operator_service_callers=frozenset(),
-        wake_service_callers=frozenset(),
-        delegate_to_actions=False,
-    )
-    assert ACTIONS_URI in authority.service_readers
-    assert ACTIONS_URI in authority.service_launchers
-    assert authority.service_delegation is None
-    assert environment_controller.environment_service_delegation_actor(env) is None
 
 
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
@@ -447,11 +380,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         runtime_gateway.service(staging.ENV.namespace).pods,
         environment_pod.pods(staging.ENV.namespace),
     ]
-    if (
-        staging.ENV.actions.orchestration_v1 is not None
-        or staging.ENV.actions.environments is not None
-        or staging.ENV.actions.sessions is not None
-    ):
+    if staging.ENV.actions.environments is not None or staging.ENV.actions.sessions is not None:
         callers.append(actions.service(staging.ENV.namespace).pods)
     policies = [doc["spec"] for doc in staging_manifests if doc["kind"] == "CiliumNetworkPolicy"]
     # Cilium unions the separate platform-route and workload policies. Check both ends

@@ -1,12 +1,11 @@
 import { Anchor, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import * as z from "zod";
+import type * as z from "zod";
 
 import {
   type dispatch,
   materializationLabel,
-  name,
   type sessionRecord,
   type sessionSpec,
   type target,
@@ -98,52 +97,6 @@ export function DispatchDetails({ value }: { value: z.infer<typeof dispatch> }):
       <Text size="sm">{deliveryLabels[value.state ?? ""] ?? "Delivery state unavailable"}</Text>
       {value.reason && <Text size="sm">{value.reason}</Text>}
       <SessionLink id={value.session_id} />
-    </Stack>
-  );
-}
-const turn = z.object({
-  turn_id: name,
-  status: name.optional(),
-  error: z.string().optional(),
-  input: z.array(z.object({ text: z.string() })).nullish(),
-  tool_calls: z.array(z.object({ name })).nullish(),
-  final_assistant_message: z.string().optional(),
-});
-type SessionTurn = {
-  turn_id: string;
-  input?: { text: string }[] | null;
-  tool_calls?: { name: string }[] | null;
-  status?: string;
-  error?: string;
-  final_assistant_message?: string;
-};
-
-export const sessionTurn: z.ZodType<SessionTurn> = turn;
-
-export function TurnList({ turns }: { turns: SessionTurn[] | null }): ReactNode {
-  return turns?.length ? (
-    turns.map((item) => <TurnDetails key={item.turn_id} item={item} />)
-  ) : (
-    <Text size="sm">No turns returned.</Text>
-  );
-}
-
-function TurnDetails({ item }: { item: SessionTurn }): ReactNode {
-  return (
-    <Stack gap={4}>
-      <Text size="sm" fw={600}>
-        {item.status ? sentence(item.status.replace(/^TURN_STATUS_/, "")) : "Unfinished turn"}
-      </Text>
-      {item.input?.map((input, index) => (
-        <TextBlock key={index} heading="User" format="prose" text={input.text} />
-      ))}
-      {Boolean(item.tool_calls?.length) && (
-        <Text size="sm">Tools · {item.tool_calls?.map((call) => call.name).join(", ")}</Text>
-      )}
-      {item.final_assistant_message && (
-        <TextBlock heading="Assistant" format="prose" text={item.final_assistant_message} />
-      )}
-      {item.error && <Text size="sm">{item.error}</Text>}
     </Stack>
   );
 }

@@ -45,8 +45,7 @@ integration app presents the operator UI ([consent UI](../app/README.md)). See t
 
 EnvironmentService calls use the Sandbox Controller's every-replica `environments:8082`
 listener, presenting the Actions service SVID and verifying the Controller SVID. Delegated
-list/get/resume keep their typed effective-Identity envelope; reviewed orchestration launch uses
-the separate direct launcher grant and validated launch origin. Session Dispatcher and History
+list/get/resume keep their typed effective-Identity envelope. Session Dispatcher and History
 connections keep their existing peers and authentication.
 
 The executable contract is deliberately small:
@@ -414,13 +413,10 @@ single-Execution claim and lease token, not the MCP connection, fence dispatch a
 attempt from being replayed.
 
 `cmd/main.go` builds a supervised `mcpexec.Executor` for each `catalog.MCPBinding`, a
-`sandbox.Executor` for each `catalog.PodBinding`, an `orchestrationv1.Executor` for each
-`catalog.OrchestrationBinding` and the owning service executor for each
+`sandbox.Executor` for each `catalog.PodBinding` and the owning service executor for each
 `catalog.ServiceBinding`. The MCP executor discovers upstream tools through
 its Go SDK session; Sandbox Actions come from the configured template roster and are offered after
-startup validation ([sandbox Actions](sandbox/README.md)). The orchestration Actions launch Session
-Sandboxes and drive their Sessions through the Session Dispatcher, a stopgap that acts with this
-service's own authority on each request's Decision ([orchestration Actions](orchestration_v1/README.md)).
+startup validation ([sandbox Actions](sandbox/README.md)).
 [Service Actions](session_delegation/README.md) use the selected execution profile for every backend call.
 Echo is only an explicitly injected test executor, never a production default.
 
@@ -561,9 +557,8 @@ Go informer and provider. Actions calls [GitHub Observer](../github_observer/REA
 over mTLS for anonymous repository visibility. If the peer is missing or cannot confirm public
 visibility, the public-repository rule cannot auto-approve the request.
 
-The end-to-end proof is the `test_pod` launcher case ([scenario](../system_tests/scenarios/orchestration.py)), which
-launches a Sandbox through `orchestration_v1`, then creates and drives a Session in it with the grants the launch
-wrote (see [the system tests README](../system_tests/README.md)). The Go service's startup, MCP execution recovery
+The end-to-end proof is the `test_pod` Session delegation case ([scenario](../system_tests/scenarios/session_delegation.py)),
+in which one Identity creates and drives a Session of another under a PolicySet grant (see [the system tests README](../system_tests/README.md)). The Go service's startup, MCP execution recovery
 and OAuth edge composition are covered by `//agentplane/action_service/cmd:integration_test`.
 
 ## Authentication boundaries
@@ -588,7 +583,7 @@ remote MCP Action groups. In that mode Actions does not load Kubernetes configur
 calls are refused, while service SVID authentication and the MCP edge's Connection delegation remain
 available. When workload namespaces are configured, every workload SVID is resolved through
 PolicyService and those namespaces bound the lookup. Pod groups still require Kubernetes at startup
-for execution, inventory and provisioning; `orchestration_v1` reaches Sandboxes through EnvironmentService. The namespace setting defaults to
+for execution, inventory and provisioning. The namespace setting defaults to
 an empty list and should be omitted in service-only mode.
 
 Operator/BFF calls use `OperatorActionService`, gated by the configured OIDC verifier. Without

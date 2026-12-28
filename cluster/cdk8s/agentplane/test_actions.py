@@ -125,7 +125,6 @@ def test_workload_tls_is_mounted_when_optional_secrets_are_unconfigured(scratch_
         mcp_servers={},
         mcp_client_metadata=None,
     )
-    assert props.orchestration_v1 is not None
     env = replace(staging.ENV, actions=props)
     docs = _render_actions(scratch_app, env)
     pod = one(doc for doc in docs if doc["kind"] == "Deployment")["spec"]["template"]["spec"]
@@ -337,10 +336,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 
 def test_session_delegation_network_caller_requires_the_group() -> None:
     env_without_actions = replace(
-        staging.ENV,
-        actions=replace(
-            staging.ENV.actions, orchestration_v1=None, environments=None, sessions=None, threads=None, history=None
-        ),
+        staging.ENV, actions=replace(staging.ENV.actions, environments=None, sessions=None, threads=None, history=None)
     )
     assert actions.history_service_callers(env_without_actions) == {}
 
@@ -378,7 +374,6 @@ def test_service_action_groups_scope_peers_and_egress(
         namespace=f"only-{group_key}",
         actions=replace(
             staging.ENV.actions,
-            orchestration_v1=None,
             environments=group if group_key == actions.ENVIRONMENTS_GROUP else None,
             sessions=group if group_key == actions.SESSIONS_GROUP else None,
             threads=None,
@@ -414,82 +409,6 @@ def test_service_action_groups_scope_peers_and_egress(
     assert actions.environment_service_delegation_enabled(env) == (group_key != actions.HISTORY_GROUP)
 
 
-def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) -> None:
-    assert staging.ENV.actions.orchestration_v1 is not None
-    orchestration = replace(staging.ENV.actions.orchestration_v1, action_profiles={}, direct_tool_profiles={})
-    env = replace(
-        staging.ENV,
-        actions=replace(
-            staging.ENV.actions,
-            orchestration_v1=orchestration,
-            environments=None,
-            sessions=None,
-            threads=None,
-            history=None,
-        ),
-    )
-    docs = _render_actions(scratch_app, env)
-    settings = mounted_settings.actions(docs)
-    assert "session_dispatcher" in settings
-    assert "environment_service" in settings
-    assert "session_delegation_dispatcher" not in settings
-    assert "session_delegation_history" not in settings
-    assert not actions.session_dispatcher_delegation_enabled(env)
-    assert not actions.history_service_delegation_enabled(env)
-    assert not actions.environment_service_delegation_enabled(env)
-
-
-def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App) -> None:
-    assert staging.ENV.actions.orchestration_v1 is not None
-    profiles = {
-        "caller": config_pb2.ExecutionProfile(
-            execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
-            description="Use the submitting Identity.",
-        ),
-        "broker": config_pb2.ExecutionProfile(
-            execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
-            description="Use Action Service authority.",
-        ),
-    }
-    orchestration = replace(
-        staging.ENV.actions.orchestration_v1,
-        direct_tools=None,
-        direct_tool_profiles={},
-        action_profiles={
-            "launch_sandbox": frozenset({"broker"}),
-            "get_session": frozenset({"caller", "broker"}),
-            "list_sessions": frozenset({"caller", "broker"}),
-        },
-    )
-    props = replace(
-        staging.ENV.actions,
-        execution_profiles=profiles,
-        orchestration_v1=orchestration,
-        environments=None,
-        sessions=None,
-        threads=None,
-        history=None,
-    )
-    env = replace(staging.ENV, actions=props)
-    docs = _render_actions(scratch_app, env)
-    settings = mounted_settings.actions(docs)
-    group = settings["action_groups"][actions.ORCHESTRATION_GROUP]
-    assert "configured caller_identity profiles" in group["description"]
-    assert "selected profile where offered" in group["executor"]["description"]
-    assert group["actions"]["launch_sandbox"]["allowed_profiles"] == ["broker"]
-    assert group["actions"]["get_session"]["allowed_profiles"] == ["broker", "caller"]
-    assert group["actions"]["list_sessions"]["allowed_profiles"] == ["broker", "caller"]
-    assert (
-        settings["session_delegation_dispatcher"]["target"]
-        == session_dispatcher.sessions_service(env.namespace).authority
-    )
-    assert settings["session_delegation_history"]["target"] == history_service.service(env.namespace).authority
-    assert "session_service_dispatcher" not in settings
-    assert "session_service_history" not in settings
-    assert actions.session_dispatcher_delegation_enabled(env)
-    assert actions.history_service_callers(env)
-
-
 def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
     profiles = dict(staging.ENV.actions.execution_profiles) | {
         "caller": config_pb2.ExecutionProfile(
@@ -513,12 +432,7 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
     env = replace(
         staging.ENV,
         actions=replace(
-            staging.ENV.actions,
-            orchestration_v1=None,
-            execution_profiles=profiles,
-            environments=None,
-            sessions=None,
-            history=history_group,
+            staging.ENV.actions, execution_profiles=profiles, environments=None, sessions=None, history=history_group
         ),
     )
     docs = _render_actions(scratch_app, env)

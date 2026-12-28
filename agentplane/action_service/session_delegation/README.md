@@ -17,7 +17,7 @@ checks the Environment and execution Identity when a command requires it.
 
 For caller delegation, History uses `session_delegation_history`. Dispatcher Actions use
 `session_delegation_dispatcher`. Environment RPCs use `environment_service` when configured and
-otherwise share the delegated Dispatcher endpoint. Orchestration with a caller profile still needs both delegated peers.
+otherwise share the delegated Dispatcher endpoint.
 
 - `caller_identity` forwards the retained caller Identity name and UID with the durable Action request
   and execution UUIDs. Unprofiled Actions use the same path. Receivers check the live Identity and its

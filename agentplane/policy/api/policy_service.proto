@@ -30,6 +30,8 @@ service PolicyService {
   // This read does not verify a TLS peer or confer authority to write registrations.
   rpc ResolveWorkloadCredential(ResolveWorkloadCredentialRequest) returns (ResolveWorkloadCredentialResponse);
   // Creates the set and binding for the caller that launched one exact Environment.
+  // CLEANUP(added 2026-12-28): nothing else calls this; remove once every running Action Service image
+  //   (`kubectl -n agentplane-staging get pods -l app.kubernetes.io/name=actions -o yaml`) has no orchestration_v1.
   rpc PutSandboxLauncherGrant(PutSandboxLauncherGrantRequest) returns (PutSandboxLauncherGrantResponse);
   // CRUD for policy records in the policy namespace.
   rpc GetPolicySet(GetPolicySetRequest) returns (GetPolicySetResponse);

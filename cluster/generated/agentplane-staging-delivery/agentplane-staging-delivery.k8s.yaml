@@ -384,8 +384,6 @@ data:
         - spiffe://agentplane/sessions
       service_managers:
         - spiffe://agentplane/app
-      service_launchers:
-        - spiffe://agentplane/actions
       service_operators:
         - spiffe://agentplane/actions
         - spiffe://agentplane/app

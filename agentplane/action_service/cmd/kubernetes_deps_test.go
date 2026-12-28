@@ -61,18 +61,6 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	if remoteMCP.needsKubernetes() {
 		t.Fatal("remote MCP-only configuration needs Kubernetes")
 	}
-	orchestration := remoteMCP
-	orchestration.actionGroups = groupsFromYAML(t, `test-orchestration:
-    title: Test orchestration
-    description: EnvironmentService executor
-    executor:
-      executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1
-      description: EnvironmentService executor
-      namespace: test-agentplane
-`)
-	if orchestration.needsKubernetes() {
-		t.Fatal("an orchestration_v1 group needs Kubernetes")
-	}
 	if withSettings(remoteMCP, func(s *actionconfig.Settings) {
 		s.CallerServiceAccountNamespaces = []string{"test-agentplane"}
 	}).needsKubernetes() {

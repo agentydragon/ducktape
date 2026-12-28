@@ -39,7 +39,7 @@ export function presentation(label: string, args: ArgumentsPreview, result: Resu
   return { fallbackLabel: label, pane: { opened: args }, details: { arguments: args, nativeResult: result } };
 }
 
-export function compactNativeRead(label: string, args: ArgumentsPreview, result: ResultPreview): ActionPresentation {
+function compactNativeRead(label: string, args: ArgumentsPreview, result: ResultPreview): ActionPresentation {
   return {
     fallbackLabel: label,
     pane: { collapsed: args },
