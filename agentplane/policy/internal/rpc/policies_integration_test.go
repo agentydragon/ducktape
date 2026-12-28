@@ -59,6 +59,21 @@ func openPolicyFixture(t *testing.T, environments ...*environmentRecord) policyF
 	}
 }
 
+func TestStoragePoolReadPolicy(t *testing.T) {
+	f := openPolicyFixture(t)
+	rule := &resourcepb.Rule{Kind: resourcepb.RuleKind_RULE_KIND_STORAGE_POOL, Operations: []string{"read"}}
+	request := &policypb.CreatePolicySetRequest{Name: "pool-read", IdempotencyKey: "pool", Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{rule}}}
+	result, err := f.provider.CreatePolicySet(t.Context(), request)
+	if err != nil || result.PolicySet.Spec.Rules[0].Type != "storage_pool" {
+		t.Fatalf("pool read: %v, %v", result, err)
+	}
+	rule.Operations = []string{"write"}
+	request.Name = "pool-write"
+	request.IdempotencyKey = "write"
+	_, err = f.provider.CreatePolicySet(t.Context(), request)
+	wantCode(t, "pool mutation", err, codes.InvalidArgument)
+}
+
 func TestTypedRuleRetriesLegacyCreationAndRejectsConflicts(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)

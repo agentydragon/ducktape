@@ -104,6 +104,8 @@ func canonicalPolicyRules(spec *resourcepb.PolicySetSpec) (*resourcepb.PolicySet
 			tag = sessionrule.RuleType
 		case resourcepb.RuleKind_RULE_KIND_ENVIRONMENT:
 			tag = "environment"
+		case resourcepb.RuleKind_RULE_KIND_STORAGE_POOL:
+			tag = resolution.StoragePoolRuleType
 		case resourcepb.RuleKind_RULE_KIND_GIT_SMART_HTTP:
 			tag = resources.GitSmartHTTPRuleType
 		case resourcepb.RuleKind_RULE_KIND_GITHUB_API:
@@ -601,6 +603,8 @@ func validateRules(rules []*resourcepb.Rule) error {
 					valid = valid && resolution.EnvironmentTargetPinned(target)
 				}
 			}
+		case resolution.StoragePoolRuleType:
+			valid = resolution.StoragePoolRead(rule)
 		case "environment":
 			valid = len(rule.Operations) > 0 && len(rule.Environments) > 0 && len(rule.Environments) <= 256
 			for _, operation := range rule.Operations {

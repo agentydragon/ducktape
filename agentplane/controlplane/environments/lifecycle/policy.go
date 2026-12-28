@@ -444,6 +444,29 @@ func (s *Policy) identityCanReadTarget(ctx context.Context, target *Target, call
 	return s.IdentityCanReadTarget(ctx, target, caller, bound)
 }
 
+// CheckStoragePoolRead requires a current Identity and a live policy grant.
+func (s *Policy) CheckStoragePoolRead(ctx context.Context, caller *identitypb.Identity) error {
+	if s.environmentRules == nil || s.policyReady == nil || s.policyReady() != nil {
+		return status.Error(codes.Unavailable, "storage pool policy unavailable")
+	}
+	live, err := s.callerIdentityCurrent(ctx, caller)
+	if err != nil {
+		return status.Error(codes.Unavailable, "storage pool caller unavailable")
+	}
+	if live {
+		for _, grant := range s.environmentRules.Grants(reader.Identity{Name: caller.Name, UID: caller.Uid}) {
+			for _, set := range grant.Sets {
+				for _, rule := range set.Rules {
+					if rule.Rule.StoragePoolRead {
+						return nil
+					}
+				}
+			}
+		}
+	}
+	return status.Error(codes.PermissionDenied, "storage pool read access required")
+}
+
 // IdentityCanReadTarget checks discovery against the live binding of this exact target.
 func (s *Policy) IdentityCanReadTarget(ctx context.Context, target *Target, caller, bound *identitypb.Identity) (bool, error) {
 	if !validIdentity(caller) {

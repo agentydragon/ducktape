@@ -6,14 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/access"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/client/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/environmentclaims"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/testing/testscheme"
+	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
@@ -542,6 +546,103 @@ func TestNameDiscoveryReturnsNewUIDAndExactReadStillFencesReplacement(t *testing
 	got := gotResponse.GetEnvironment()
 	if err != nil || got.GetName() != second.GetName() || got.GetUid() != second.GetUid() {
 		t.Fatalf("exact read = %v, %v; want %s/%s", got, err, second.GetName(), second.GetUid())
+	}
+}
+
+func TestStoragePoolIdentityRead(t *testing.T) {
+	for _, mode := range []string{"none", "bound"} {
+		t.Run(mode, func(t *testing.T) {
+			objects := baseReader(t)
+			policy := newPolicy(t)
+			identity := policy.CreateIdentityAndWait(t, "agent")
+			uri := policy.RegisterStandingWorkload(t, identity, workloadid.ID{
+				Namespace: discoveryNamespace, Name: "standing-agent", CredentialID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			})
+			identities := policy.View()
+			rules := access.NewIndex()
+			rules.PutIdentity(identity)
+			if mode == "bound" {
+				const uid = "00000000-0000-4000-8000-00000000000e"
+				rules.PutPolicySet(&policypb.PolicySet{
+					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "pool", Uid: uid},
+					Spec:     &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "storage_pool", Operations: []string{"read"}}}},
+				})
+				rules.PutBinding(&policypb.PolicyBinding{
+					Identity: &policypb.PolicyResourceIdentity{Namespace: discoveryNamespace, Name: "grant"},
+					Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: uid}}},
+				})
+			}
+			var unhealthy atomic.Bool
+			manager, err := resume.NewManager(lifecycle.Options{
+				Namespace: discoveryNamespace, Objects: objects.objects, Records: objects.records(), Identities: identities,
+				EnvironmentRules: rules,
+				PolicyReady: func() error {
+					if unhealthy.Load() {
+						return errors.New("policy unhealthy")
+					}
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			service, err := New(discoveryNamespace, objects.objects, identities, runtimeconfig.Catalog{}, manager, objects.options(Options{
+				Claims: environmentclaims.Disabled(), ServiceManagers: sets.New(peertls.ActionsURI),
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			methods, err := Callers{Managers: []string{peertls.ActionsURI}}.Methods(policy.SVIDResolver(t, []string{discoveryNamespace}, identities))
+			if err != nil {
+				t.Fatal(err)
+			}
+			methods, err = methods.WithServiceDelegation([]string{environmentpb.EnvironmentService_ListStoragePools_FullMethodName, environmentpb.EnvironmentService_GetStoragePool_FullMethodName}, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities)
+			if err != nil {
+				t.Fatal(err)
+			}
+			connection := grpcmethods.ServeTLS(t, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) }, uri, peertls.ActionsURI)
+			rpc := environmentpb.NewEnvironmentServiceClient(connection)
+			create := testPool("builds", nil)
+			actor := grpcmethods.Caller(t.Context(), peertls.ActionsURI)
+			created, err := rpc.CreateStoragePool(actor, create)
+			if err != nil {
+				t.Fatal(err)
+			}
+			direct := grpcmethods.Caller(t.Context(), uri)
+			delegated := grpcmethods.WithActionDelegation(t, actor, identity)
+			want := codes.OK
+			if mode == "none" {
+				want = codes.PermissionDenied
+			}
+			for _, ctx := range []context.Context{direct, delegated} {
+				list, err := rpc.ListStoragePools(ctx, &environmentpb.ListStoragePoolsRequest{})
+				if status.Code(err) != want || err == nil && (len(list.Pools) != 1 || !proto.Equal(created.Pool, list.Pools[0])) {
+					t.Fatalf("list: %v, %v", list, err)
+				}
+				got, err := rpc.GetStoragePool(ctx, &environmentpb.GetStoragePoolRequest{Name: create.Name})
+				if status.Code(err) != want || err == nil && !proto.Equal(created.Pool, got.Pool) {
+					t.Fatalf("get: %v, %v", got, err)
+				}
+				if _, err := rpc.GetStoragePool(ctx, &environmentpb.GetStoragePoolRequest{Name: create.Name, CreateIdempotencyKey: create.IdempotencyKey}); status.Code(err) != codes.PermissionDenied {
+					t.Fatalf("keyed recovery: %v", err)
+				}
+				if _, err := rpc.ListVolumes(ctx, &environmentpb.ListVolumesRequest{}); err == nil {
+					t.Fatal("listed volumes")
+				}
+				if _, err := rpc.CreateStoragePool(ctx, create); err == nil {
+					t.Fatal("created pool")
+				}
+			}
+			unhealthy.Store(true)
+			if _, err := rpc.ListStoragePools(direct, &environmentpb.ListStoragePoolsRequest{}); status.Code(err) != codes.Unavailable {
+				t.Fatalf("unhealthy: %v", err)
+			}
+			unhealthy.Store(false)
+			stale := grpcmethods.WithActionDelegation(t, actor, auth.Identity{Name: identity.Name, UID: "00000000-0000-4000-8000-000000000002"})
+			if _, err := rpc.ListStoragePools(stale, &environmentpb.ListStoragePoolsRequest{}); status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("stale: %v", err)
+			}
+		})
 	}
 }
 

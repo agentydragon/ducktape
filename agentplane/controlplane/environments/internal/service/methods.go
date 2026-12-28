@@ -52,9 +52,18 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	}
 	poolServices := slices.Concat(c.Managers, c.StoragePoolWriters)
 	slices.Sort(poolServices)
-	poolManagers, err := auth.Services(slices.Compact(poolServices))
+	poolServices = slices.Compact(poolServices)
+	poolManagers, err := auth.Services(poolServices)
 	if err != nil {
 		return nil, fmt.Errorf("storage pool managers: %w", err)
+	}
+	poolReaders, err := allowWorkload(poolServices)
+	if err != nil {
+		return nil, err
+	}
+	poolListers, err := allowWorkload(c.Managers)
+	if err != nil {
+		return nil, err
 	}
 	writers, err := auth.Services(c.TemplateWriters)
 	if err != nil {
@@ -95,8 +104,8 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:          create,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 create,
 		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName:                 poolManagers,
-		environmentpb.EnvironmentService_GetStoragePool_FullMethodName:                    poolManagers,
-		environmentpb.EnvironmentService_ListStoragePools_FullMethodName:                  managers,
+		environmentpb.EnvironmentService_GetStoragePool_FullMethodName:                    poolReaders,
+		environmentpb.EnvironmentService_ListStoragePools_FullMethodName:                  poolListers,
 		environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName:                 poolManagers,
 		environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName:                 poolManagers,
 		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      managers,

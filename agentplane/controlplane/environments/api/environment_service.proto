@@ -112,7 +112,9 @@ service EnvironmentService {
   }
   // Only pool inventory is also available to operators through the browser.
   rpc CreateStoragePool(CreateStoragePoolRequest) returns (CreateStoragePoolResponse);
+  // Identities with storage_pool read can get a pool by name. Keyed recovery requires a service writer.
   rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse);
+  // Lists all pools for a manager or an Identity with storage_pool read.
   rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
