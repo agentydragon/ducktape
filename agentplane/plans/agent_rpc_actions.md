@@ -70,9 +70,10 @@ depend on the receipt decision above.
 | Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Explain a pending request, inspect progress, withdraw before the execution cutoff. Reuse the P0 receipt decision. Test a cancellation racing execution.                                       |
 
 **Manage watches.** The [CLI](../cli/internal/notifications/notifications.go) sends these RPCs
-without an authorization preflight. Expose all five subscription calls under the caller's
-Identity only. Keep the Dispatcher's destination ownership check and all existing source
-access checks in the Dispatcher and providers. These calls can ship independently of the
+without an authorization preflight. Use caller Identity for all five Code Mode tools.
+The Dispatcher checks inbox ownership for these calls. With the Action Service profile,
+only `ListSubscriptions` can read other inboxes, and it omits idempotency keys. Keep the
+existing source checks in the Dispatcher and providers. These calls can ship independently of the
 [deferred approval policy](task_dag.md#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
 
 Check the [source union](../subscriptions/api/notifications.proto) against the Action schema
