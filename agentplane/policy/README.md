@@ -19,6 +19,12 @@ The other directories are PolicyService's API and the client libraries other ser
   - `inboxaccess/`, `sessionaccess/`: Session inbox and Session permission checks.
 - `workloadclient/policyservice/`: resolution of workload certificates through PolicyService.
 
+## ActionPolicy typed-list rollout
+
+The typed `ActionPolicy` list fields are being introduced in reader-first stages. The current stage adds read support
+for `actionsV2` and `entitiesV2`; existing writers and the persisted legacy shape stay unchanged. See the
+[rollout contract](typed_action_policy_migration.md) before changing a writer, CRD, JSON fixture, or stored record.
+
 ## PolicyBinding storage follow-up
 
 [Binding records](internal/identitystore/records/records.proto) live in
