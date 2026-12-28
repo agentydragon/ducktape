@@ -107,7 +107,7 @@ func (w *watch) open() error {
 		if err != nil {
 			return err
 		}
-		views, err := connectionViews(connections)
+		views, err := w.service.connectionViews(w.ctx, connections)
 		if err != nil {
 			return err
 		}
@@ -152,7 +152,7 @@ func (w *watch) upsertChanges() error {
 		return cmp.Or(a.updatedAt.Compare(b.updatedAt), bytes.Compare(a.id[:], b.id[:]))
 	})
 	for _, c := range connections {
-		view, err := connectionView(c)
+		view, err := w.service.connectionView(w.ctx, c)
 		if err != nil {
 			return err
 		}

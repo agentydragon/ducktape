@@ -82,7 +82,8 @@ func (s *Store) Activate(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, approv
 }
 
 func (s *Store) activate(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, approver Operator, a *Activation) error {
-	e, err := enrollmentFromRow(tx.LockEnrollment(ctx, id))
+	row, rowErr := tx.LockEnrollment(ctx, id)
+	e, err := s.enrollmentFromRow(ctx, row, rowErr)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return refusedUnknown
@@ -118,7 +119,7 @@ func (s *Store) activate(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, approv
 				return false, refusedChanged
 			}
 			a.connectionID = c.id
-			if c.boundIdentity == nil || *c.boundIdentity != *g.identity {
+			if c.boundIdentity == nil || c.boundIdentity.UID != g.identity.UID {
 				if err := s.claims.register(ctx, c.id, *g.identity); err != nil {
 					return false, err
 				}
@@ -159,7 +160,7 @@ func createConnection(ctx context.Context, tx sqlcdb.Tx, g grant, displayName st
 		return err
 	}
 	if err := tx.CreateConnection(ctx, sqlcdb.CreateConnectionParams{
-		ID: g.connectionID, DisplayName: displayName, BoundIdentityName: &g.identity.Name, BoundIdentityUID: &uid, CreatedAt: g.createdAt,
+		ID: g.connectionID, DisplayName: displayName, BoundIdentityUID: &uid, CreatedAt: g.createdAt,
 	}); err != nil {
 		return err
 	}
@@ -178,9 +179,11 @@ func insertGrant(ctx context.Context, tx sqlcdb.Tx, g grant) error {
 	if err != nil {
 		return err
 	}
+	// The consent-time Identity is stored by UID alone; its name is
+	// resolved for display from the live view when needed.
 	return tx.CreateGrant(ctx, sqlcdb.CreateGrantParams{
-		ID: g.id, ConnectionID: g.connectionID, Revision: g.revision, OriginalIdentityName: g.identity.Name,
-		OriginalIdentityUID: uid, Issuer: g.issuer, ClientID: g.clientID, Status: string(g.status),
+		ID: g.id, ConnectionID: g.connectionID, Revision: g.revision,
+		OriginalIdentityUID: &uid, Issuer: g.issuer, ClientID: g.clientID, Status: string(g.status),
 		CreatedAt: g.createdAt, ActivatedAt: g.activatedAt,
 	})
 }
@@ -202,7 +205,7 @@ func (s *Store) ResolveGrant(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, is
 		return ResolvedGrant{}, err
 	case grantStatus(row.Status) != grantActive || row.Issuer != issuer || row.ClientID != clientID:
 		return ResolvedGrant{}, refusedGrant
-	case row.BoundIdentityName == nil && row.BoundIdentityUID == nil:
+	case row.BoundIdentityUID == nil:
 		return ResolvedGrant{}, refusedUnbound
 	}
 	identity, err := identityFromColumns(row.BoundIdentityName, row.BoundIdentityUID)
@@ -215,6 +218,10 @@ func (s *Store) ResolveGrant(ctx context.Context, tx sqlcdb.Tx, id uuid.UUID, is
 	}
 	if !live {
 		return ResolvedGrant{}, refusedCaller
+	}
+	// Display name only; the UID already proved liveness.
+	if name, found, err := s.identityUIDs.GetIdentityName(ctx, identity.UID); err == nil && found {
+		identity.Name = name
 	}
 	return ResolvedGrant{ConnectionID: row.ConnectionID, GrantID: id, Identity: *identity}, nil
 }
