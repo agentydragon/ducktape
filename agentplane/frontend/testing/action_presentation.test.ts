@@ -373,7 +373,7 @@ for (const row of summaries) {
     }
     await expect(details).toBeVisible();
     if (
-      row.group === "sandbox" ||
+      (row.group === "sandbox" && ["get", "dispose", "list", "create"].includes(row.name)) ||
       (row.group === "kubernetes_admin" &&
         ["resources_get", "pods_list_in_namespace", "pods_get", "pods_log", "resources_delete"].includes(row.name))
     )
