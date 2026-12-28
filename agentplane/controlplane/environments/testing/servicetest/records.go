@@ -94,6 +94,27 @@ func (r Records) Seed(t *testing.T, name types.NamespacedName, spec SeedSpec) *i
 	return &identitypb.EnvironmentTarget{Namespace: environment.Namespace, Name: environment.Name, Uid: string(environment.UID)}
 }
 
+// SeedLaunch records an Actions launch from before callers had to supply storage UIDs.
+// Its Environment has a pinned store but its immutable request omits the allocation.
+func (r Records) SeedLaunch(t *testing.T, namespace, actor string, request *environmentpb.CreateEnvironmentRequest) {
+	t.Helper()
+	env := &environmentapi.Environment{
+		Namespace: namespace, Name: request.GetName(),
+		Spec: environmentapi.EnvironmentSpec{
+			Template: request.GetTemplate(), Running: true,
+			Identity:  &environmentapi.IdentityRef{Name: request.GetName(), UID: request.GetActingIdentityUid()},
+			InboxTags: request.GetInboxTags(), WakeOnSend: request.GetWakeOnSend(),
+			HarnessStoreUID: recordstoretesting.HarnessStore(t, r.store, namespace),
+		},
+	}
+	if idle := request.GetIdleSuspendAfter(); idle != nil {
+		env.Spec.IdleSuspendAfter = &metav1.Duration{Duration: idle.AsDuration()}
+	}
+	if err := r.writes().CreateWithReceipt(t.Context(), env, actor, request); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // SetReadiness records the controller's Ready condition.
 func (r Records) SetReadiness(t *testing.T, name types.NamespacedName, condition metav1.Condition) {
 	t.Helper()

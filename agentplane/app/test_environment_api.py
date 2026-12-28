@@ -25,7 +25,12 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
         http,
         "environments",
         "CreateEnvironment",
-        {"name": "created", "template": sandbox.template, "actingIdentityUid": record.identity.uid},
+        {
+            "name": "created",
+            "template": sandbox.template,
+            "harnessStoreUid": await sandbox.create_volume(),
+            "actingIdentityUid": record.identity.uid,
+        },
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "created"

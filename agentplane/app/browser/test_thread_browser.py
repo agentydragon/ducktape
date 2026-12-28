@@ -207,13 +207,15 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         await page.get_by_role("option", name="builds", exact=True).click()
         async with page.expect_response(prefix + "CreateVolume") as creating:
             await allocation.locator("button").filter(has_text="Create volume").click()
-        check_binary(await creating.value)
+        created = await creating.value
+        check_binary(created)
+        workspace = environment_service_pb2.CreateVolumeResponse.FromString(await created.body()).volume
 
         await page.goto(f"{ingress.url}/#/volumes")
         pools = page.get_by_role("table", name="Storage pools")
         await expect(pools.get_by_role("row").filter(has_text="builds")).to_contain_text("10.0 GiB")
-        row = page.get_by_role("table", name="Retained volumes").get_by_role("row").filter(has_text="test-storage")
-        await expect(row).to_contain_text("builds")
+        row = page.get_by_role("table", name="Retained volumes").get_by_role("row").filter(has_text="builds")
+        await expect(row).to_contain_text("test-storage")
         await row.get_by_role("button", name="Delete volume").click()
         async with page.expect_response(prefix + "DeleteVolume") as deleting:
             await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
@@ -224,8 +226,8 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         retry = row.get_by_role("button", name="Retry deleting volume")
         await expect(retry).to_be_visible()
         core = k8s_client.CoreV1Api(sandbox.server.api)
-        claims = await core.list_namespaced_persistent_volume_claim(sandbox.namespace)
-        (claim,) = [item for item in claims.items if item.spec.storage_class_name == "test-storage"]
+        claim = await core.read_namespaced_persistent_volume_claim(workspace.kubernetes.claim_name, sandbox.namespace)
+        assert claim.metadata.uid == workspace.kubernetes.claim_uid
         assert claim.metadata.deletion_timestamp is not None
         assert claim.spec.storage_class_name == "test-storage"
         claim.metadata.finalizers.remove("kubernetes.io/pvc-protection")
@@ -235,7 +237,7 @@ async def test_retained_volume_lifecycle_over_binary_connect(
         async with page.expect_response(prefix + "DeleteVolume") as retrying:
             await page.get_by_role("dialog").get_by_role("button", name="Delete volume", exact=True).click()
         check_binary(await retrying.value)
-        await expect(page.get_by_text("No retained volumes.", exact=True)).to_be_visible()
+        await expect(row).to_have_count(0)
         await expect(pools.get_by_role("row").filter(has_text="builds")).to_contain_text("0 B")
 
 

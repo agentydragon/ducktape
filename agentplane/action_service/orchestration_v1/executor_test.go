@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,8 +42,45 @@ func checkLauncherOwner(t *testing.T, what string, uid types.UID, owner *policyp
 	}
 }
 
-func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T) {
+// The execution Identity UID is assigned during the attempt. Seed the old
+// receipt once it is known, then send every call through the real RPC.
+type replayEnvironment struct {
+	environmentpb.EnvironmentServiceClient
+	once sync.Once
+	seed func(*environmentpb.CreateEnvironmentRequest)
+}
+
+func (e *replayEnvironment) CreateEnvironment(ctx context.Context, req *environmentpb.CreateEnvironmentRequest, opts ...grpc.CallOption) (*environmentpb.CreateEnvironmentResponse, error) {
+	e.once.Do(func() { e.seed(req) })
+	return e.EnvironmentServiceClient.CreateEnvironment(ctx, req, opts...)
+}
+
+func (f fixture) replay(t *testing.T, caller store.IdentityCaller) {
+	f.executor.environment = &replayEnvironment{EnvironmentServiceClient: f.executor.environment, seed: func(req *environmentpb.CreateEnvironmentRequest) {
+		intent := proto.CloneOf(req)
+		id := intent.GetLaunchOrigin().GetCallerIdentity()
+		if id.GetUid() != caller.Identity.UID || id.GetName() != "" {
+			t.Fatalf("expected UID-only launcher, got %v", id)
+		}
+		id.Name = caller.Identity.Name
+		f.records.SeedLaunch(t, f.namespace, peertls.ActionsURI, intent)
+	}}
+}
+
+func TestNewLaunchWithoutStorageRollsBackIdentity(t *testing.T) {
 	f := newFixture(t)
+	kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).Failure()
+	if kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
+		t.Fatalf("launch without storage failed %v, want invalid arguments", kind)
+	}
+	if _, found := f.lookupIdentity(t, "test-worker"); found || f.findEnvironment(t, "test-worker") != nil {
+		t.Fatal("refused launch left an Identity or Environment")
+	}
+}
+
+func TestReplayedLaunchGrantsTheCallerWhatItNames(t *testing.T) {
+	f := newFixture(t)
+	f.replay(t, f.caller)
 	launched := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{
 		"name": "test-worker", "template": "test-template", "policy_sets": ["test-extra-policy"],
 		"inbox_tags": ["test-tag"], "wake_on_send": true, "idle_suspend_after_seconds": 600,
@@ -111,6 +149,7 @@ func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T)
 
 func TestLauncherGrantsFollowTheEnvironmentThroughDatabasePolicies(t *testing.T) {
 	f := newFixture(t)
+	f.replay(t, f.caller)
 	first := f.launch(t, "test-worker", contract.GrantSendMessage, "session_read")
 	if again := f.launch(t, "test-worker", contract.GrantSendMessage, "session_read"); first != again {
 		t.Fatalf("retry launched %+v, want %+v", again, first)
@@ -177,6 +216,7 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 	launch := func(caller store.Caller) executortest.Attempt {
 		return f.attempt(t, caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template","launcher_grants":["session_read"]}`)
 	}
+	f.replay(t, caller)
 	first := executortest.Result[Launched](launch(caller))
 	if again := executortest.Result[Launched](launch(caller)); again.Environment != first.Environment {
 		t.Fatalf("retry launched %+v, want %+v", again.Environment, first.Environment)
@@ -216,6 +256,7 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 
 func TestALaunchWithoutGrantsWritesNone(t *testing.T) {
 	f := newFixture(t)
+	f.replay(t, f.caller)
 	if launched := f.launch(t, "test-worker"); launched.UID == "" {
 		t.Fatal("launch answered no UID")
 	}
@@ -229,6 +270,7 @@ func TestALaunchWithoutGrantsWritesNone(t *testing.T) {
 
 func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	f := newFixture(t)
+	f.replay(t, f.caller)
 	launch := `{"name":"test-worker","template":"test-template","policy_sets":["test-extra-policy"]%s}`
 	first := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, "")))
 	identity := f.getIdentity(t, first.Environment.Name)
@@ -285,6 +327,7 @@ func (e competingLaunchEnvironment) CreateEnvironment(ctx context.Context, reque
 
 func TestRefusedLaunchPreservesItsIdentityAdoptedByACompetingLaunch(t *testing.T) {
 	f := newFixture(t)
+	f.replay(t, f.caller)
 	f.executor.environment = competingLaunchEnvironment{f.executor.environment}
 	if kind := f.attempt(t, f.caller, contract.ActionLaunchSandbox, `{"name":"test-worker","template":"test-template"}`).Failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("losing launch failed %v, want sandbox_exists", kind)
@@ -302,6 +345,7 @@ func TestRefusedLaunchPreservesItsIdentityAdoptedByACompetingLaunch(t *testing.T
 // launch adopts the Sandbox and completes its grants, where no other caller or other launch can take it over.
 func TestTheSameLaunchAdoptsItsEnvironmentAndAnotherIsRefused(t *testing.T) {
 	f := newFixture(t)
+	f.replay(t, f.caller)
 	launch := `{"name": "test-worker", "template": "test-template", "policy_sets": [%s], "launcher_grants": ["send_message"]}`
 	first := executortest.Result[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, fmt.Sprintf(launch, `"test-extra-policy", "test-default-policy"`)))
 	f.identities.DeleteDatabasePolicyBinding(t, "test-worker.launcher")
@@ -322,6 +366,7 @@ func TestTheSameLaunchAdoptsItsEnvironmentAndAnotherIsRefused(t *testing.T) {
 
 func TestALaunchNamingAPolicySetItCannotBindIsRefused(t *testing.T) {
 	f := newFixture(t)
+	f.replay(t, f.caller)
 	f.launch(t, "test-worker", contract.GrantSendMessage)
 	for _, test := range []struct {
 		policySet string
@@ -350,6 +395,7 @@ func TestEnvironmentCreateUnavailableLeavesLaunchOutcomeUnknown(t *testing.T) {
 // What list_launch_presets answers copies into launch_sandbox's and create_session's arguments as it is.
 func TestThePresetsFillTheirActionsArguments(t *testing.T) {
 	f := newFixture(t)
+	f.replay(t, f.caller)
 	listed := executortest.Result[PresetList](f.attempt(t, f.caller, contract.ActionListLaunchPresets, `{}`))
 	preset, listedPreset := listed.Presets["test-preset"]
 	if !listedPreset || len(listed.Presets) != 1 {

@@ -197,6 +197,7 @@ runtime_integration_test(
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
+        "//agentplane/proto:volume_pb2",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:native_gateway_fixtures",
         "//agentplane/testing:retry",

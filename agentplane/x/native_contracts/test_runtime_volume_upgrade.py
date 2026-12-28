@@ -35,7 +35,7 @@ from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_cont
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
 from agentplane.policy.testing.policy_controller_process import PolicyControllers
-from agentplane.proto import event_pb2, session_pb2
+from agentplane.proto import event_pb2, session_pb2, volume_pb2
 from agentplane.sandbox_resource import SANDBOX_LABEL, SANDBOX_UID_LABEL
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.native_gateway_fixtures import runtime_control
@@ -100,6 +100,20 @@ async def _claims(box: EnvironmentCluster) -> dict[str, str]:
     return {pvc.metadata.name: pvc.metadata.uid for pvc in claims.items}
 
 
+async def _retained_mounts(box: EnvironmentCluster, claims: dict[str, str]) -> dict[str, str]:
+    response = await box.site.service.ListVolumes(pb.ListVolumesRequest(), timeout=10)
+    assert not response.next_after_uid
+    paths = {volume_pb2.VOLUME_PURPOSE_HARNESS_STORE: "/state", volume_pb2.VOLUME_PURPOSE_WORKSPACE: "/workspace"}
+    mounts = {}
+    for volume in response.volumes:
+        if volume.environment_uid == box.uid:
+            backing = volume.kubernetes
+            assert claims[backing.claim_name] == backing.claim_uid
+            mounts[paths[volume.purpose]] = backing.claim_name
+    assert set(mounts) == set(paths.values())
+    return mounts
+
+
 @asynccontextmanager
 async def _runner(
     box: EnvironmentCluster,
@@ -117,7 +131,7 @@ async def _runner(
     claims = await _claims(box)
     volumes = {v.name: v.persistent_volume_claim.claim_name for v in pod.spec.volumes if v.persistent_volume_claim}
     mounts = {m.mount_path: volumes[m.name] for m in pod.spec.containers[0].volume_mounts if m.name in volumes}
-    expected = {"/state": f"{box.name}-state", "/workspace": f"{box.name}-workspace"}
+    expected = await _retained_mounts(box, claims)
     if legacy:
         expected["/runtime"] = _RUNTIME
     assert mounts == expected
@@ -179,7 +193,8 @@ async def test_resume_without_runtime_volume(
 ) -> None:
     storage = tmp_path_factory.mktemp("claims")
     claims = await _claims(sandbox)
-    assert set(claims) == {f"{sandbox.name}-state", f"{sandbox.name}-workspace", _RUNTIME}
+    retained = await _retained_mounts(sandbox, claims)
+    assert set(claims) == {*retained.values(), _RUNTIME}
     service = sandbox.site.service
     async with _runner(sandbox, gateway_service, config, ingress, storage, legacy=True) as (old, control):
         spec = launches.spec(session_pb2.HARNESS_CLAUDE, Path("/workspace/project"), sandbox.identity)

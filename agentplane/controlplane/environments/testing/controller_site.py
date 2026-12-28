@@ -43,9 +43,7 @@ class ControllerSite(EnvironmentSite):
             return None
         return response.environment
 
-    async def create(
-        self, name: str, identity_uid: str, *, template: str | None = None
-    ) -> pb.CreateEnvironmentResponse:
+    async def create_volume(self, purpose: volume_pb2.VolumePurpose = volume_pb2.VOLUME_PURPOSE_HARNESS_STORE) -> str:
         pool = await self.service.CreateStoragePool(
             pb.CreateStoragePoolRequest(
                 name="controller-site",
@@ -54,22 +52,35 @@ class ControllerSite(EnvironmentSite):
             ),
             timeout=10,
         )
-        store = await self.service.CreateVolume(
+        created = await self.service.CreateVolume(
             pb.CreateVolumeRequest(
                 uid=str(uuid4()),
                 pool_uid=pool.pool.uid,
-                purpose=volume_pb2.VOLUME_PURPOSE_HARNESS_STORE,
+                purpose=purpose,
                 layout=volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
                 capacity_bytes=1 << 30,
             ),
             timeout=10,
         )
+        return created.volume.uid
+
+    async def create(
+        self, name: str, identity_uid: str, *, template: str | None = None
+    ) -> pb.CreateEnvironmentResponse:
+        template_name = template or self.template
+        descriptor = await self.service.GetEnvironmentTemplate(
+            pb.GetEnvironmentTemplateRequest(name=template_name), timeout=10
+        )
+        workspace = ""
+        if "workspaceVolume" in descriptor.template.spec:
+            workspace = await self.create_volume(volume_pb2.VOLUME_PURPOSE_WORKSPACE)
         return await self.service.CreateEnvironment(
             pb.CreateEnvironmentRequest(
                 name=name,
-                template=template or self.template,
+                template=template_name,
                 acting_identity_uid=identity_uid,
-                harness_store_uid=store.volume.uid,
+                harness_store_uid=await self.create_volume(),
+                workspace_volume_uid=workspace,
             ),
             timeout=10,
         )

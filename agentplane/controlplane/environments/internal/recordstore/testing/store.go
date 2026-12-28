@@ -229,6 +229,14 @@ func LaunchStorage(t *testing.T, store *recordstore.Store, namespace, template s
 	if _, err := store.CreateTemplate(ctx, template, spec, nil); err != nil {
 		t.Fatal(err)
 	}
+	return HarnessStore(t, store, namespace)
+}
+
+// HarnessStore pins a pooled store for a launch against an existing template.
+func HarnessStore(t *testing.T, store *recordstore.Store, namespace string) string {
+	t.Helper()
+	ctx := t.Context()
+	layout := templatespec.VolumeLayout{Type: templatespec.DirectoryTree}
 	pool, err := store.CreateStoragePool(ctx, recordstore.StoragePool{Name: "launch", Kubernetes: recordstore.KubernetesPool{StorageClass: "fast"}}, "test", "launch")
 	if err != nil {
 		t.Fatal(err)
