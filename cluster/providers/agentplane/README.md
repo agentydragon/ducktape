@@ -136,6 +136,38 @@ declarations and service records in place, and follow the
 [service rollout notes](../../../agentplane/controlplane/environments/internal/service/SPEC.md#roll-out-storage-pools).
 Existing unpooled Volumes remain usable until the operator retires them.
 
+### Staging rollout and operator smoke check
+
+Use separate Flux reconciliations. Staging depends on provider health, but an
+older healthy revision does not prove the new controller or API is installed.
+
+1. Before changing settings, verify that all `sessions` replicas run the
+   pool-aware control plane and that a manager can call `ListStoragePools`.
+   Check the installed, healthy provider revision against the pool-aware package
+   image and verify `storagepools.agentplane.m.allegedly.works` is Established.
+   The provider package includes the CRD. Wait for image automation if either
+   image pin still predates support.
+2. Apply the staging writer setting alone. Check that the new `sessions`
+   Pods have loaded the provider's SVID in `storage_pool_writers` and that the
+   provider is absent from `service_managers`. Then enable `storage_pools` in
+   the provider settings and verify the provider rolled and started the controller.
+3. Check for conflicting names before applying the two declarations in
+   `agentplane-staging`. Wait for Ready and Synced. Compare each
+   `status.atProvider.uid` with the manager's `ListStoragePools` result.
+   Expect `hdd-local` and `ssd-local` to select `piraeus-hdd-local` and
+   `piraeus-ssd-local` respectively, both without a ceiling.
+4. For each pool, record `requestedBytes`. With a dedicated disposable
+   workspace, request 1 GiB by pool UID and retry the same Volume UID and
+   request. Verify the same PVC UID and class, a single 1 GiB increase and
+   the bound PV's Retain policy. After operator-approved deletion, verify the
+   charge falls only after PVC absence and Volume retirement. A retained PV
+   can still occupy disk. Record it for operator cleanup.
+
+If reconciliation fails, stop before the next step. Keep declarations, the
+provider package and its CRD in place. Disable the controller before withdrawing
+writer access or rolling back images. Verify the pool UIDs and existing PVCs
+after recovery. Removing declarations can request pool deletion.
+
 ## Layout and adding a kind
 
 - `apis/v1alpha1/`: one `<kind>_types.go` per kind, in the API group `agentplane.m.allegedly.works`.
