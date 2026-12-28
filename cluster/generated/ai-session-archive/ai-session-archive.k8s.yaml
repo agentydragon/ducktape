@@ -351,6 +351,7 @@ spec:
                   - key: session-backup.yaml
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
+      ttlSecondsAfterFinished: 3600
   schedule: 2,17,32,47 * * * *
   successfulJobsHistoryLimit: 1
 ---
@@ -463,6 +464,7 @@ spec:
                   - key: session-backup.yaml
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
+      ttlSecondsAfterFinished: 3600
   schedule: 7,22,37,52 * * * *
   successfulJobsHistoryLimit: 1
 ---
@@ -575,6 +577,7 @@ spec:
                   - key: session-backup.yaml
                     path: session-backup.yaml
                 secretName: session-backup-importer-credentials
+      ttlSecondsAfterFinished: 3600
   schedule: 12,27,42,57 * * * *
   successfulJobsHistoryLimit: 1
 ---
