@@ -3,67 +3,20 @@ import { VolumeLayout, VolumePurpose } from "../../proto/volume_pb";
 import { registerRoutes, rpcRoute, UNANSWERED } from "./fetch_mock";
 import { ThreadService } from "../../thread_service/api/threads_pb";
 import { WebPushService } from "../../action_service/api/web_push_service_pb";
-
 import { timestampAgo } from "./clock";
-import {
-  SANDBOXES,
-  addProvisioningSandbox,
-  addSuspendedSandboxes,
-  requiredSandbox,
-  sandboxByUid,
-  visualNativeSpec,
-} from "../environments/testing/environment_inventory";
+import { SANDBOXES, requiredSandbox, sandboxByUid } from "../environments/testing/environment_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
-import { realisticPolicyGrants } from "./realistic_policy_grants";
 import { DECISIONS, actionPolicy } from "./egress";
 import { IDLE_THREAD, RUNNING_THREAD, SUSPENDED_THREAD } from "./thread_ids";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
-import {
-  addDispatcherActivityHost,
-  addDispatcherSession,
-  dispatcherInventoryRoutes,
-  observedActivity,
-  projectQueuedSession,
-  queueCreateResponse,
-  sessionActivityOverrides,
-  setHistoricalThread,
-  setDispatcherActivity,
-} from "./dispatcher_inventory_fixtures";
+import { dispatcherInventoryRoutes } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
 import { fixtureSessionHistorySync, type FixtureSyncState } from "./fixture_history_sync";
-import { LiveThread } from "./live_thread";
-import { PAGED_TURN, pagedHistory } from "./paged_history";
-import { createSessionHistorySync } from "../sessions/history_sync/sync";
-import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
-import {
-  collapsibleCommandRows,
-  confirmedInput,
-  failedRows,
-  interleavedRows,
-  item,
-  lifecycleGroupRows,
-  pendingInputEchoRows,
-  recoveryRows,
-  setupRows,
-  shellCallRows,
-  shortThreadSwitchRows,
-  longStandaloneReasoningRows,
-  standardRows,
-  statesRows,
-  streamingInterleavedRows,
-  unfinishedReasoningRows,
-  inThread,
-  payloadBodies,
-  payloadKey,
-  viewState,
-} from "./thread_rows";
+import type { createSessionHistorySync } from "../sessions/history_sync/sync";
+import { threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
+import { standardRows, statesRows, inThread, payloadBodies, payloadKey } from "./thread_rows";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
-/**
- * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
- * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, event stream and watch routes; the
- * thread view reads the scene's rows through `fixtureSessionHistorySync`.
- */
 import { eventStream, liveRpcWatch, rpcWatch, publishStreams } from "./network";
 import {
   ActionService,
@@ -91,23 +44,15 @@ import {
   ResourceStatus,
   WatchEnvironmentResourceSummariesResponseSchema,
 } from "../../controlplane/environments/api/environment_service_pb";
-
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
 import {
   acknowledgedQuiescingLifecycleFixture,
   runtimeDiagnosticsFixture,
 } from "../environments/testing/runtime_diagnostics";
-import "@mantine/core/styles.css";
-import { Paper } from "@mantine/core";
-import { HashRouter } from "react-router";
-
 import { clone, create, type JsonValue } from "@bufbuild/protobuf";
-
+import "@mantine/core/styles.css";
 import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
-
-import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
-import { type SessionListItem } from "../sessions/inventory";
 import {
   AppService,
   JournalStore,
@@ -116,48 +61,23 @@ import {
   WatchThreadMetadataResponseSchema,
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
-import { HeadlampSchema } from "../../app/public_config_pb";
-import { ItemKind, TurnStatus } from "../../proto/event_pb";
 import { MigrationService } from "../../postgres/migrationstatus/migrations_pb";
-import { Harness, HarnessState, ProcessState, SetupState } from "../../proto/session_pb";
+import { Harness, ProcessState } from "../../proto/session_pb";
 import {
   HistoryService,
   ReadThreadEntitiesResponseSchema,
   ThreadEntityKind,
   SessionSummarySchema,
-  type ThreadEntity,
   WatchSessionSummariesResponseSchema,
 } from "../../history_service/api/history_service_pb";
 import { actionIntegrationSummaryRoutes, actionPreview } from "../actions/testing/visual_fixtures";
 import { maskSessionSummary } from "../sessions/testing/session_summary_mask";
-import { NotificationStatus } from "../notifications/notification_status";
-import { SandboxStatusTrigger } from "../environments/status_tooltip";
-import { StatusView } from "../environments/environment_status_view";
 import { mount } from "./mount";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createAppQueryClient } from "../transport/query";
-import { ChronologicalDebugProvider } from "../sessions/history/chronological_debug";
-import {
-  DebugHistoryTrigger,
-  DisclosureVisual,
-  MessageVisual,
-  ReasoningVisual,
-  ShellCallVisual,
-  ToolRunVisual,
-} from "./disclosure_visual";
-import { setEnvironmentIdentity } from "../environments/client";
-import { EnvironmentIdentity } from "../sessions/environment_identity";
-import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
 import { streamRegistry } from "../transport/stream_status";
-import { liveStream } from "./stream_status";
-import rollout from "./realistic_rollout.json";
-import reportedRollout from "./reported_rollout.json";
 import {
   ACTIONS,
   actionGroups,
   GMAIL_DRAFT_ACTION,
-  hiddenCodepoints,
-  longPendingAction,
   MCP_GROUPS,
   mcpLinkages,
   pendingActions,
@@ -165,26 +85,8 @@ import {
 import { draftRoutes } from "./draft_fixtures";
 import { notificationRoutes } from "../notifications/testing/notification_fixtures";
 import { connectionRoutes, credentialRoutes } from "../connections/testing/connection_fixtures";
-import {
-  commandRoutes,
-  recordDispatchCoverageLoss,
-  rememberDispatch,
-  rememberInput,
-  rememberSettledCommands,
-} from "./dispatch_fixtures";
-import {
-  asVmSandbox,
-  autosuspendBusy,
-  autosuspendCountdown,
-  autosuspendStarting,
-  bindSandboxIdentity,
-  centralSamplerOnSandbox,
-  RETAINED_IDENTITY_RECORDS,
-  type SandboxThreadFixtureState,
-  setRunningSandboxConditions,
-  setSandboxPreset,
-  visualResources,
-} from "./environment_fixtures";
+import { commandRoutes, rememberInput } from "./dispatch_fixtures";
+import { RETAINED_IDENTITY_RECORDS, type SandboxThreadFixtureState, visualResources } from "./environment_fixtures";
 
 // Each test owns its local-command fixtures.
 localStorage.clear();
@@ -193,97 +95,16 @@ function fail(code: Code, message: string): never {
   throw new ConnectError(message, code);
 }
 
-function withDormantSession(thread: SessionListItem): SessionListItem {
-  return thread.metadata.threadId === RUNNING_THREAD
-    ? {
-        ...thread,
-        metadata: { ...thread.metadata, name: "Dormant harness thread" },
-        summary: {
-          ...thread.summary,
-          attached: { ...thread.summary.attached!, harnessState: HarnessState.STOPPED, activeTurnId: "" },
-        },
-      }
-    : thread;
-}
-
-/** The `failedTurn` scenarios: the idle thread's history ends in a failed turn, which is also its last completed one. */
-function withFailedTurn(thread: SessionListItem): SessionListItem {
-  return thread.metadata.threadId === IDLE_THREAD
-    ? {
-        ...thread,
-        metadata: { ...thread.metadata, name: "Failed-turn thread" },
-        summary: { ...thread.summary, lastTurnStatus: TurnStatus.FAILED },
-      }
-    : thread;
-}
-
-let currentLiveThread: LiveThread | null = null;
-let currentPagedHistory: ReturnType<typeof pagedHistory> | null = null;
-
 export const threadState: SandboxThreadFixtureState = {
   mapThread: (thread) => thread,
   threadEntityRows: (threadId) =>
     threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId),
 };
 
-function realisticRolloutRows(threadId: string, entries: typeof rollout | typeof reportedRollout): ThreadEntity[] {
-  const rows = entries.map((entry, index) => {
-    const cursor = index + 1;
-    const id = `rollout-${cursor}`;
-    const turn = `rollout-turn-${entry.turn}`;
-    if (entry.kind === "input") {
-      if (entry.text === null) throw new Error("Rollout input requires text");
-      return confirmedInput(cursor, id, id, [], entry.text, { threadId, turnId: turn });
-    }
-    let kind: ItemKind;
-    switch (entry.kind) {
-      case "tool":
-        kind = ItemKind.TOOL_CALL;
-        break;
-      case "reasoning":
-        kind = ItemKind.REASONING;
-        break;
-      case "assistant":
-        kind = ItemKind.ASSISTANT_TEXT;
-        break;
-      default:
-        throw new Error(`Unknown rollout item kind: ${entry.kind}`);
-    }
-    return item(cursor, id, kind, entry.text, {
-      threadId,
-      turn,
-      tool: entry.tool ?? undefined,
-      arguments: entry.arguments ?? undefined,
-      output: entry.output ?? undefined,
-      failed: entry.failed,
-    });
-  });
-  return [inThread(threadId, viewState(entries.length, null)), ...rows];
-}
-
-/** Serves the idle Thread as a finished Codex run named `name`, whose history is `entries`. */
-function serveRollout(name: string, entries: typeof rollout | typeof reportedRollout): void {
-  threadState.mapThread = (thread) =>
-    thread.metadata.threadId === IDLE_THREAD
-      ? {
-          ...thread,
-          metadata: { ...thread.metadata, name },
-          summary: {
-            ...thread.summary,
-            lastTurnStatus: TurnStatus.COMPLETED,
-            attached: {
-              ...thread.summary.attached!,
-              spec: visualNativeSpec(Harness.CODEX, "ready-sandbox"),
-              activeTurnId: "",
-            },
-          },
-        }
-      : thread;
-  threadState.threadEntityRows = (id) => realisticRolloutRows(id, entries);
-}
-
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
-const publications = {
+type Publication =
+  "connectionRenamed" | "mcpLinkageChanged" | "mcpHealthChanged" | "pushBrowserAdded" | "notificationExtraEntry";
+const publications: Record<Publication, Parameters<typeof publishStreams>[0][]> = {
   connectionRenamed: [ConnectionService.method.watchConnections],
   mcpLinkageChanged: [OperatorActionService.method.watchMcpServers],
   mcpHealthChanged: [ActionService.method.watchActionGroups],
@@ -376,7 +197,7 @@ function droppedBefore(flag: Flag, method: { name: string }, resource = ""): boo
 }
 
 let historyState: FixtureSyncState = "live";
-const sessionHistorySync = fixtureSessionHistorySync({
+export const sessionHistorySync: ReturnType<typeof fixtureSessionHistorySync> = fixtureSessionHistorySync({
   rows: (threadId) => threadState.threadEntityRows(threadId),
   body: ({ ownerId, field, generation, chunkCount }) =>
     payloadBodies
@@ -836,7 +657,7 @@ registerRoutes(
   )
 );
 
-const archive = historyArchive();
+export const archive: ReturnType<typeof historyArchive> = historyArchive();
 
 registerRoutes(
   ...commandRoutes(flags),
@@ -909,7 +730,7 @@ registerRoutes(
 
 let postGate: Promise<void> | undefined;
 let releasePost: (() => void) | undefined;
-const postKeys: string[] = [];
+export const postKeys: string[] = [];
 let otherReply: string | undefined;
 let threadTitle = "";
 let seenChange = 0n;
@@ -1241,10 +1062,11 @@ registerRoutes(
 // Mutable mock service state; Python fixture methods change it before mounting React.
 let previewAction: ActionRequest | null = null;
 let actionIntegrationSummaries: Record<string, JsonValue> | null = null;
-export function mountApp(route: string): void {
+export function mountApp(
+  route: string,
+  sync: ReturnType<typeof createSessionHistorySync> = sessionHistorySync.sync
+): void {
   window.location.hash = route;
-  const sync =
-    currentPagedHistory === null ? sessionHistorySync.sync : createSessionHistorySync(currentPagedHistory.reads);
   mount(<App sessionHistorySync={sync} />);
 }
 export function ageOutage(milliseconds: number): void {
@@ -1270,318 +1092,27 @@ export function setHistoryState(state: FixtureSyncState): void {
   sessionHistorySync.changed();
 }
 
-function publishFlag(flag: keyof typeof publications): void {
+export function publishFlag(flag: Publication): void {
   flags.add(flag);
   for (const method of publications[flag]) publishStreams(method);
 }
 
-export function publish(flag: "notificationExtraEntry" | "pushBrowserAdded"): void {
-  publishFlag(flag);
+export function otherThreadReply(body: string): void {
+  otherReply = body;
+  publishStreams(ThreadService.method.watchThreads);
 }
-
-export function setThreadArchived(threadId: string, archived: boolean): void {
-  const thread = requiredThread(threadId);
-  thread.metadata.archived = archived;
-  publishStreams(SessionDispatcherService.method.watchSessions);
-}
-
-export function mountNotificationStatus(threadId: string, deleted: boolean): void {
-  const sandbox = threadById(threadId)?.summary.environmentName;
-  if (sandbox === undefined) throw new Error(`Missing Environment for Thread ${threadId}`);
-  mount(
-    <NotificationStatus
-      sandbox={sandbox}
-      sessionIds={[threadId]}
-      deletedEnvironmentSessionIds={deleted ? [threadId] : []}
-      opened
-      onClose={() => undefined}
-    />
-  );
-}
-
-/** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
-const visualHarness = {
-  setEnvironmentIdentity,
-  dispatcherActivityHost: addDispatcherActivityHost,
-  addSession: addDispatcherSession,
-  postKeys,
-  otherThreadReply(body: string): void {
-    otherReply = body;
-    publishStreams(ThreadService.method.watchThreads);
-  },
-  holdPosts(hold: boolean): void {
-    if (hold)
-      postGate = new Promise<void>((resolve) => {
-        releasePost = resolve;
-      });
-    else releasePost?.();
-  },
-  mountApp,
-  /** This page runs one build while the server holds another, as in a tab left open over a rollout. */
-  serveNewBuild(): void {
-    const meta = document.createElement("meta");
-    meta.name = "agentplane-build";
-    meta.content = "running-build";
-    document.head.append(meta);
-    registerRoutes([
-      "GET",
-      /^\/$/u,
-      () =>
-        new Response(
-          '<!doctype html><html><head><meta name="agentplane-build" content="served-build" /></head></html>',
-          {
-            headers: { "Content-Type": "text/html" },
-          }
-        ),
-    ]);
-  },
-  asVmSandbox,
-  setRunningSandboxConditions,
-  addRealisticPolicyGrants(): void {
-    const fixture = realisticPolicyGrants();
-    POLICY_SETS.push(...fixture.sets);
-    identities.push(fixture.identity);
-    identityBindings.push(
-      fixture.identityBinding,
-      fixture.operatorBinding,
-      fixture.sandboxBinding,
-      fixture.callerBinding
-    );
-  },
-  setSandboxPreset,
-  bindSandboxIdentity,
-  setHistoricalThread,
-  nameThread(threadId: string, name: string): void {
-    const thread = requiredThread(threadId);
-    thread.metadata.name = name;
-    publishStreams(AppService.method.watchThreadMetadata);
-  },
-  centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
-    centralSamplerOnSandbox(threadId, sandboxName, (sessionId, activity) => {
-      sessionActivityOverrides.set(sessionId, activity);
+export function holdPosts(hold: boolean): void {
+  if (hold)
+    postGate = new Promise<void>((resolve) => {
+      releasePost = resolve;
     });
-  },
-  mountEnvironmentIdentity(identityName: string | null, width: number): void {
-    const identityUid = identityName
-      ? (identities.find((item) => item.identity?.name === identityName)?.identity?.uid ?? `identity-${identityName}`)
-      : null;
-    mount(
-      <HashRouter>
-        <Paper withBorder p="md" w={width} mx="auto">
-          <EnvironmentIdentity
-            identityName={identityName}
-            identityUid={identityUid}
-            environmentStream={liveStream("Environments")}
-          />
-        </Paper>
-      </HashRouter>
-    );
-  },
-  mountSandboxStatusTrigger(name: string): void {
-    const sandbox = requiredSandbox(name);
-    mount(
-      <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
-        <SandboxStatusTrigger sandbox={sandbox} />
-      </div>
-    );
-  },
-  mountSandboxStatus(name: string, width: number): void {
-    const sandbox = requiredSandbox(name);
-    mount(
-      <div style={{ width, marginInline: "auto" }}>
-        <QueryClientProvider client={createAppQueryClient()}>
-          <StatusView
-            sandbox={sandbox}
-            current
-            headlamp={create(HeadlampSchema, {
-              baseUrl: "https://headlamp.test.invalid",
-              clusterName: "test-cluster",
-            })}
-            active
-          />
-        </QueryClientProvider>
-      </div>
-    );
-  },
-  mountDebugHistory(): void {
-    mount(
-      <ChronologicalDebugProvider threadId={IDLE_THREAD}>
-        <DebugHistoryTrigger />
-      </ChronologicalDebugProvider>
-    );
-  },
-  mountMessage(props: Parameters<typeof MessageVisual>[0]): void {
-    mount(<MessageVisual {...props} />);
-  },
-  mountReasoning(props: Parameters<typeof ReasoningVisual>[0]): void {
-    mount(<ReasoningVisual {...props} />);
-  },
-  mountToolRun(width: number): void {
-    mount(<ToolRunVisual width={width} />);
-  },
-  mountShellCall(props: Parameters<typeof ShellCallVisual>[0]): void {
-    mount(<ShellCallVisual {...props} />);
-  },
-  mountDisclosure(props: Parameters<typeof DisclosureVisual>[0]): void {
-    mount(<DisclosureVisual {...props} />);
-  },
-  autosuspendCountdown(): void {
-    autosuspendCountdown(threadState);
-  },
-  autosuspendBusy(): void {
-    autosuspendBusy(threadState);
-  },
-  autosuspendStarting(): Promise<void> {
-    return autosuspendStarting(threadState, rememberDispatch);
-  },
-  addProvisioningSandbox,
-  addSuspendedSandboxes,
-  queueCreateResponse,
-  projectQueuedSession,
-  set: setFlag,
-  setDispatcherActivity,
-  publish: publishFlag,
-  ageOutage,
-  showActionPreview(
-    action: { group: string; name: string },
-    args: NonNullable<ActionRequest["arguments"]>,
-    summaries: Record<string, JsonValue> | null
-  ): void {
-    previewAction = actionPreview(action, args);
-    actionIntegrationSummaries = summaries;
-  },
-  longPendingAction,
-  hiddenCodepoints,
-  recovery(kind: "messages" | "tools" | "quiet"): void {
-    threadState.threadEntityRows = (id) => recoveryRows(id, kind);
-  },
-  failedTurn(afterContent: boolean): void {
-    threadState.mapThread = withFailedTurn;
-    threadState.threadEntityRows = (id) => failedRows(id, afterContent);
-    archive.failedTurn(afterContent);
-  },
-  dormantSession(): void {
-    threadState.mapThread = withDormantSession;
-    sessionActivityOverrides.set(RUNNING_THREAD, observedActivity(RUNNING_THREAD, { attached: false }));
-    threadState.threadEntityRows = interleavedRows;
-  },
-  interleavedEvents(): void {
-    threadState.threadEntityRows = interleavedRows;
-    archive.interleavedEvents();
-  },
-  shortThreadSwitchHistory(): void {
-    threadState.mapThread = (thread) =>
-      thread.metadata.threadId === IDLE_THREAD
-        ? { ...thread, metadata: { ...thread.metadata, name: "Short thread arriving" } }
-        : thread;
-    threadState.threadEntityRows = shortThreadSwitchRows;
-  },
-  rememberHistoryRowHeight: rememberRowHeight,
-  lifecycleGroup(): void {
-    threadState.threadEntityRows = lifecycleGroupRows;
-  },
-  threadSetup(): void {
-    threadState.threadEntityRows = (id) => setupRows(id);
-  },
-  threadSetupRunning(): void {
-    sessionActivityOverrides.set(
-      IDLE_THREAD,
-      observedActivity(IDLE_THREAD, {
-        attached: false,
-        setup: SetupState.RUNNING,
-        harnessState: HarnessAttachment_State.STARTING,
-      })
-    );
-    threadState.threadEntityRows = (id) => setupRows(id, true);
-  },
-  wrappedOutputHistory(): void {
-    threadState.threadEntityRows = (threadId) => [
-      inThread(threadId, viewState(2, null)),
-      item(1, "question", ItemKind.ASSISTANT_TEXT, "Inspect the output.", { threadId }),
-      item(2, "wrap", ItemKind.TOOL_CALL, null, {
-        threadId,
-        tool: "Bash",
-        arguments: JSON.stringify({ command: "cat report.txt", description: "Read report" }),
-        output: "wrapped output ".repeat(650),
-      }),
-    ];
-  },
-  collapsibleCommandHistory(): void {
-    threadState.threadEntityRows = (id) => collapsibleCommandRows(id, 8);
-  },
-  midThreadCommandHistory(): void {
-    threadState.threadEntityRows = (id) => collapsibleCommandRows(id, 40);
-  },
-  shellCalls(): void {
-    threadState.threadEntityRows = shellCallRows;
-  },
-  pagedHistory(earlier: string[], latest: string[]): void {
-    const updated = pagedHistory(earlier, latest);
-    // A mounted app holds this reads object across route changes.
-    if (currentPagedHistory) Object.assign(currentPagedHistory.reads, updated.reads);
-    currentPagedHistory = updated;
-    sessionActivityOverrides.set(
-      RUNNING_THREAD,
-      observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: PAGED_TURN })
-    );
-  },
-  holdEarlierHistory(held: boolean): void {
-    if (currentPagedHistory === null) throw new Error("build the paged history before holding its reads");
-    currentPagedHistory.hold(held);
-  },
-  /** Serve the running thread from a `LiveThread`, empty and mid-turn, that `live()` extends. */
-  liveThread(): void {
-    const thread = new LiveThread(RUNNING_THREAD, "live-turn", sessionHistorySync.changed);
-    sessionActivityOverrides.set(
-      RUNNING_THREAD,
-      observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: thread.turnId })
-    );
-    const others = threadState.threadEntityRows;
-    threadState.threadEntityRows = (id) => (id === RUNNING_THREAD ? thread.rows() : others(id));
-    currentLiveThread = thread;
-  },
-  live(): LiveThread {
-    if (currentLiveThread === null) throw new Error("no live thread: build the liveThread scene first");
-    return currentLiveThread;
-  },
-  streamingInterleaved(): void {
-    sessionActivityOverrides.set(
-      RUNNING_THREAD,
-      observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: "streaming-turn" })
-    );
-    threadState.threadEntityRows = streamingInterleavedRows;
-  },
-  unfinishedReasoning(): void {
-    sessionActivityOverrides.set(
-      IDLE_THREAD,
-      observedActivity(IDLE_THREAD, { attached: true, activeTurnId: "turn-visual" })
-    );
-    threadState.threadEntityRows = unfinishedReasoningRows;
-  },
-  longStandaloneReasoning(): void {
-    threadState.threadEntityRows = longStandaloneReasoningRows;
-  },
-  pendingCommands,
-  pendingInputEcho(): void {
-    threadState.threadEntityRows = pendingInputEchoRows;
-  },
-  commandOutcomes(): void {
-    threadState.threadEntityRows = (id) => statesRows(id, true);
-  },
-  rememberPendingInput,
-  rememberInputEcho(): Promise<void> {
-    return rememberInput("This browser already knows the text it sent.");
-  },
-  rememberSettledCommands,
-  recordDispatchCoverageLoss,
-  completedRollout(): void {
-    serveRollout("Completed diagnostic run", rollout);
-  },
-  reportedRollout(): void {
-    serveRollout("Reported thread excerpt", reportedRollout);
-  },
-};
-
-export function installPythonHarness(): void {
-  Object.assign(window, { agentplaneVisual: visualHarness });
+  else releasePost?.();
+}
+export function showActionPreview(
+  action: { group: string; name: string },
+  args: NonNullable<ActionRequest["arguments"]>,
+  summaries: Record<string, JsonValue> | null
+): void {
+  previewAction = actionPreview(action, args);
+  actionIntegrationSummaries = summaries;
 }

@@ -2,18 +2,18 @@ import type { Locator, Page } from "playwright";
 import { expect } from "playwright/test";
 import { vi } from "vitest";
 import { visual, waitForStable } from "../../../testing/frontend_visual/visual_page";
-import type { DeliveryControls } from "./command_delivery_entry";
+import type * as DeliveryControls from "./command_delivery_controls";
 
 declare global {
   interface Window {
-    deliveryControls: DeliveryControls;
+    deliveryControls: typeof DeliveryControls;
   }
 }
 vi.setConfig({ testTimeout: 60000 });
 
 async function mountDelivery<T>(
   page: Page,
-  seed: (h: DeliveryControls) => T | Promise<T>,
+  seed: (h: typeof DeliveryControls) => T | Promise<T>,
   session: "running" | "suspended" = "running"
 ) {
   const controls = await page.evaluateHandle(() => window.deliveryControls);

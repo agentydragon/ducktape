@@ -1,7 +1,7 @@
 import { desktop, mobile, visual } from "../../../testing/frontend_visual/visual_page";
 import { vi } from "vitest";
 import { expect } from "playwright/test";
-import type { HistoryControls } from "./history_connection_entry";
+import type * as HistoryControls from "./history_connection_controls";
 
 import type { Page } from "playwright";
 import type { FixtureSyncState } from "./fixture_history_sync";
@@ -23,7 +23,7 @@ function mountHistory(page: Page, session: "idle" | "running", state: FixtureSyn
 
 declare global {
   interface Window {
-    historyControls: HistoryControls;
+    historyControls: typeof HistoryControls;
   }
 }
 

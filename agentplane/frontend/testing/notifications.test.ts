@@ -2,13 +2,13 @@ import { desktop, mobile, visual, waitForStable } from "../../../testing/fronten
 import { vi } from "vitest";
 import { expect } from "playwright/test";
 import type { Page } from "playwright";
-import type { NotificationControls } from "./notifications_entry";
+import type * as NotificationControls from "./notifications_controls";
 
 vi.setConfig({ testTimeout: 45000 });
 
 declare global {
   interface Window {
-    notificationControls: NotificationControls;
+    notificationControls: typeof NotificationControls;
   }
 }
 
