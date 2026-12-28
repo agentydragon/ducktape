@@ -827,7 +827,6 @@ py_library(
         ":kubernetes_account_ref",
         ":standing_caller",
         "//agentplane:subjects",
-        "//agentplane/action_service/policies:resources",
         "//agentplane/action_service/sandbox/contract:actions",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s:external_creds",

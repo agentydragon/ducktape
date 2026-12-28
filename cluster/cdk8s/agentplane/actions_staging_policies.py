@@ -23,7 +23,6 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
 )
 
-from agentplane.action_service.policies.resources import parse_action_grant
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import agent_access_profiles as access, external_creds
@@ -171,10 +170,7 @@ def _policy_set(
     rules: Sequence[PolicySetSpecForProviderGrants],
     git_owned_credentials: Sequence[str] = (),
 ) -> None:
-    # The Action Service parses a rule more strictly than the CRD schema (an unknown policy
-    # kind or key, an invalid JSON Schema); a set it refuses grants nothing on the cluster, so
-    # it fails here instead.
-    policy_set_object = PolicySet(
+    PolicySet(
         scope,
         name,
         metadata=ApiObjectMetadata(name=name, namespace=_NAMESPACE, annotations={"description": description}),
@@ -183,8 +179,6 @@ def _policy_set(
             reference_policies=follow_git_credentials(*git_owned_credentials),
         ),
     )
-    for rule in policy_set_object.to_json()["spec"]["forProvider"]["grants"]:
-        parse_action_grant(rule)
 
 
 def _exact_actions_policy_set(

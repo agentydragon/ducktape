@@ -78,3 +78,17 @@ go_test(
         "@org_golang_google_protobuf//proto",
     ],
 )
+
+go_test(
+    name = "manifest_test",
+    srcs = ["manifest_test.go"],
+    data = ["//cluster/k8s/agentplane-staging:agentplane-staging.k8s.yaml"],
+    embed = [":policies"],
+    x_defs = {"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies.manifestPath": "$(rlocationpath //cluster/k8s/agentplane-staging:agentplane-staging.k8s.yaml)"},
+    deps = [
+        "//agentplane/policy/api:policy_types_go_proto",
+        "@io_bazel_rules_go//go/runfiles",
+        "@io_k8s_apimachinery//pkg/util/yaml",
+        "@org_golang_google_protobuf//encoding/protojson",
+    ],
+)
