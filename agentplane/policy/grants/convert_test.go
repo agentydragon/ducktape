@@ -58,6 +58,25 @@ func TestRefuseLossyConversion(t *testing.T) {
 	}
 }
 
+func TestCallerIdentityTakesNoConstraints(t *testing.T) {
+	declaration := &pb.ActionPolicy{Type: "caller_identity"}
+	typed, err := TypedAction(declaration)
+	if err != nil || typed.GetCallerIdentity() == nil || !proto.Equal(declaration, actionDeclaration(typed)) {
+		t.Fatalf("caller identity conversion: %v, %v", typed, err)
+	}
+	for _, policy := range []*pb.ActionPolicy{declaration, typed} {
+		withProfile := proto.CloneOf(policy)
+		withProfile.ExecutionProfileId = new("caller")
+		withActions := proto.CloneOf(policy)
+		withActions.Actions = map[string]*structpb.ListValue{"group": {Values: []*structpb.Value{structpb.NewStringValue("read")}}}
+		for _, bad := range []*pb.ActionPolicy{withProfile, withActions} {
+			if _, err := TypedAction(bad); err == nil {
+				t.Errorf("accepted %v", bad)
+			}
+		}
+	}
+}
+
 func TestActionEvaluatorCompatibility(t *testing.T) {
 	profile := "caller"
 	for _, old := range []*pb.ActionPolicy{

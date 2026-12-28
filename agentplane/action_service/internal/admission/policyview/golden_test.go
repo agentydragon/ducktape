@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/action_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
@@ -64,7 +65,7 @@ func TestReadersReceiveTheirPolicyViews(t *testing.T) {
 				if err := protojson.Unmarshal(written, want); err != nil {
 					t.Fatal(err)
 				}
-				got := View(index, v.Subject, viewer)
+				got := View(index, v.Subject, viewer, &catalog.Catalog{})
 				// A refusal's reason is its parser's own text: only that the set is refused is compared.
 				for _, view := range []*action_servicepb.CallerActionPolicy{got, want} {
 					for _, binding := range view.GetBindings() {

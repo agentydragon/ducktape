@@ -145,14 +145,12 @@ def test_tls_hop_and_rules_add_only_bound_sandbox_readers_and_tls_ports(
     assert PROXY_PORT in ingress_ports
 
 
-def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
-    staging_manifests: list[dict[str, Any]],
-) -> None:
+def test_caller_identity_approval_and_static_preset_listing(staging_manifests: list[dict[str, Any]]) -> None:
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     settings = mounted_settings.actions(staging_manifests)
     profiles = settings["execution_profiles"]
     grants = [r["autoApprove"] for r in basic["spec"]["forProvider"]["grants"] if "autoApprove" in r]
-    unprofiled = one(policy for policy in grants if "executionProfileId" not in policy)
+    unprofiled = one(grants)
     assert unprofiled == {"exactActions": {}, "actions": {"orchestration_v1": ["list_launch_presets"]}}
     orchestration = settings["action_groups"]["orchestration_v1"]
     assert orchestration["available"]
@@ -164,17 +162,24 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
     for name, preset in presets.items():
         assert BASIC_POLICY in preset["launch"]["policy_sets"], name
 
-    grant = one(policy for policy in grants if "executionProfileId" in policy)
-    assert grant["exactActions"] == {}
-    caller_profile = grant["executionProfileId"]
-    assert profiles[caller_profile]["execution_mode"] == "EXECUTION_PROFILE_MODE_CALLER_IDENTITY"
+    grant = "auto-approve-caller-identity"
+    policy_set = find_resource(staging_manifests, "PolicySet", grant)
+    assert policy_set["spec"]["forProvider"]["grants"] == [{"autoApprove": {"callerIdentity": {}}}]
+    binding = find_resource(staging_manifests, "PolicyBinding", grant)
+    assert binding["spec"]["forProvider"] == {"subject": {"allIdentities": True}, "policySets": [grant]}
+    caller_profile = one(
+        key
+        for key, profile in profiles.items()
+        if profile["execution_mode"] == "EXECUTION_PROFILE_MODE_CALLER_IDENTITY"
+    )
     service_profile = one(
         key for key, profile in profiles.items() if profile["execution_mode"] == "EXECUTION_PROFILE_MODE_ACTION_SERVICE"
     )
-    assert set(grant["actions"]) == {"environments", "sessions", "history", "threads"}
-    assert set(grant["actions"]["threads"]) == {"read_thread", "read_message", "post_message", "edit_message"}
-    for group, names in grant["actions"].items():
-        definitions = settings["action_groups"][group]["actions"]
+    groups = {"environments", "sessions", "history", "threads"}
+    for group in groups:
+        settings_group = settings["action_groups"][group]
+        names = settings_group["direct_tools"]
+        definitions = settings_group["actions"]
         assert set(names) == {
             name for name, action in definitions.items() if caller_profile in action["allowed_profiles"]
         }
@@ -191,9 +196,9 @@ def test_basic_policy_auto_approves_caller_actions_and_static_preset_listing(
         if obj["kind"] == "PolicySet":
             for rule in obj["spec"]["forProvider"]["grants"]:
                 if "autoApprove" in rule and rule["autoApprove"].get("executionProfileId") == service_profile:
-                    assert grant["actions"].keys().isdisjoint(rule["autoApprove"]["actions"])
+                    assert groups.isdisjoint(rule["autoApprove"]["actions"])
 
-    # Standing Identity callers use the same reviewed Action approval policy in either catalog mode.
+    # Preset discovery still comes from the basic policy.
     for account in ("claude-ai", "haku-agent"):
         binding = find_resource(staging_manifests, "PolicyBinding", account)
         assert BASIC_POLICY in binding["spec"]["forProvider"]["policySets"]

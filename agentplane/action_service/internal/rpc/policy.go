@@ -55,7 +55,7 @@ func (s *Service) actionPolicy(ctx context.Context, account *identitypb.ServiceA
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}
-	return policyview.View(s.policy, subject, viewer), nil
+	return policyview.View(s.policy, subject, viewer, s.catalog), nil
 }
 
 // WatchActionPolicy follows the same view and authorization as GetActionPolicy. Subscribing before each read

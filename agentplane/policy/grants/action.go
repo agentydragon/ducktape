@@ -22,6 +22,8 @@ func TypedAction(in *pb.ActionPolicy) (*pb.ActionPolicy, error) {
 		}
 	} else {
 		switch in.Type {
+		case "caller_identity":
+			out.Evaluator = &pb.ActionPolicy_CallerIdentity{CallerIdentity: &pb.ActionPolicy_CallerIdentityMode{}}
 		case "exact_actions":
 			out.Evaluator = &pb.ActionPolicy_ExactActions{ExactActions: &pb.ActionPolicy_ExactMatch{}}
 		case "argument_schema":
@@ -40,6 +42,12 @@ func TypedAction(in *pb.ActionPolicy) (*pb.ActionPolicy, error) {
 		}
 	}
 	switch {
+	case out.GetCallerIdentity() != nil:
+		if len(out.Actions) != 0 || out.ExecutionProfileId != nil || !proto.Equal(out.GetCallerIdentity(), &pb.ActionPolicy_CallerIdentityMode{}) {
+			return nil, errors.New("caller_identity accepts no constraints")
+		}
+	case len(out.Actions) == 0:
+		return nil, errors.New("actions lists no ActionGroup")
 	case out.GetExactActions() != nil, out.GetArgumentSchema() != nil, out.GetGithubPublicRepository() != nil:
 	case out.GetGithubRepository().GetOwner() != "" && out.GetGithubRepository().GetRepository() != "":
 	case len(out.GetHomeAssistantEntityControl().GetEntities()) != 0:
@@ -52,6 +60,8 @@ func TypedAction(in *pb.ActionPolicy) (*pb.ActionPolicy, error) {
 func actionDeclaration(in *pb.ActionPolicy) *pb.ActionPolicy {
 	out := &pb.ActionPolicy{Actions: in.Actions, ExecutionProfileId: in.ExecutionProfileId}
 	switch e := in.Evaluator.(type) {
+	case *pb.ActionPolicy_CallerIdentity:
+		out.Type = "caller_identity"
 	case *pb.ActionPolicy_ExactActions:
 		out.Type = "exact_actions"
 	case *pb.ActionPolicy_ArgumentSchema:
