@@ -54,9 +54,9 @@ func TestEgressDiagnosticsIncludesPostgresAndRefusesMixedInvalidSets(t *testing.
 	}
 	invalid := diagnostics.GetInvalidSets()
 	if len(invalid) != 2 || invalid[0].GetIdentity().GetName() != "invalid-postgres" ||
-		!strings.HasPrefix(invalid[0].GetReason(), "rules[1]: invalid postgres rule") ||
+		!strings.HasPrefix(invalid[0].GetReason(), "grants[1]: invalid postgres rule") ||
 		invalid[1].GetIdentity().GetName() != "invalid-http" ||
-		!strings.Contains(invalid[1].GetReason(), "rules[1]: a host is longer than") {
+		!strings.Contains(invalid[1].GetReason(), "grants[1]: a host is longer than") {
 		t.Fatalf("mixed protocol sets should be refused whole at the failing rule: %v", invalid)
 	}
 }

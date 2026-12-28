@@ -3,19 +3,12 @@ package access
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"k8s.io/apimachinery/pkg/types"
-)
-
-const (
-	read        = "read"
-	resume      = "resume"
-	bindSession = "bind_session"
 )
 
 // Ready is the condition kept on bindings whose environment rules this reader enforces.
@@ -28,7 +21,7 @@ var Ready = reader.Condition{
 // current Environment on every lookup, so boundIdentity:self follows the caller's Identity.
 type Rule struct {
 	StoragePoolRead bool
-	Operations      []string
+	Operations      []resourcepb.EnvironmentAccess_Operation
 	Environments    []*resourcepb.EnvironmentSelector
 }
 
@@ -48,51 +41,10 @@ func ParseRule(g *resourcepb.Grant) (Rule, error) {
 		return Rule{StoragePoolRead: true}, nil
 	}
 	rule := g.GetEnvironment()
-	if len(rule.GetOperations()) == 0 || len(rule.GetOperations()) > 3 {
-		return Rule{}, errors.New("operations must contain read, resume, or bind_session")
+	if err := resolution.CheckEnvironment(rule, false); err != nil {
+		return Rule{}, err
 	}
-	var operations []string
-	for _, op := range rule.Operations {
-		var operation string
-		switch op {
-		case resourcepb.EnvironmentAccess_OPERATION_READ:
-			operation = read
-		case resourcepb.EnvironmentAccess_OPERATION_RESUME:
-			operation = resume
-		case resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION:
-			operation = bindSession
-		default:
-			return Rule{}, fmt.Errorf("unsupported operation %v", op)
-		}
-		if slices.Contains(operations, operation) {
-			return Rule{}, fmt.Errorf("duplicate operation %q", operation)
-		}
-		operations = append(operations, operation)
-	}
-	if len(rule.Environments) == 0 {
-		return Rule{}, errors.New("environments must name at least one selector")
-	}
-	for i, selector := range rule.Environments {
-		if selector.Sandbox == nil && selector.BoundIdentity == nil {
-			return Rule{}, fmt.Errorf("environments[%d] must name a Sandbox or a bound Identity", i)
-		}
-		if slices.Contains(operations, bindSession) && selector.Sandbox != nil && selector.BoundIdentity == nil {
-			return Rule{}, fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
-		}
-		if selector.Sandbox != nil && !resolution.EnvironmentTargetPinned(selector.Sandbox) {
-			return Rule{}, fmt.Errorf("environments[%d].sandbox requires a UID", i)
-		}
-		if selector.BoundIdentity != nil {
-			identity := selector.BoundIdentity
-			if (identity.Uid != "") == identity.Self {
-				return Rule{}, fmt.Errorf("environments[%d].boundIdentity requires exactly one of UID or self", i)
-			}
-			if identity.Self && identity.Name != "" {
-				return Rule{}, fmt.Errorf("environments[%d].boundIdentity cannot name an Identity with self", i)
-			}
-		}
-	}
-	return Rule{Operations: operations, Environments: rule.Environments}, nil
+	return Rule{Operations: rule.Operations, Environments: rule.Environments}, nil
 }
 
 // Grant is how a caller's Identity grants an operation on a Sandbox.
@@ -118,8 +70,8 @@ type Environment struct {
 
 // Evaluate reports how the caller's current Identity grants operation on this Environment as it is now.
 // Callers check policy readiness and live target/Identity facts separately.
-func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation string, environment Environment) Grant {
-	if index == nil || environment.Name == "" || environment.UID == "" || caller.Name == "" || caller.UID == "" || (operation != read && operation != resume && operation != bindSession) {
+func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation resourcepb.EnvironmentAccess_Operation, environment Environment) Grant {
+	if index == nil || environment.Name == "" || environment.UID == "" || caller.Name == "" || caller.UID == "" || (operation != resourcepb.EnvironmentAccess_OPERATION_READ && operation != resourcepb.EnvironmentAccess_OPERATION_RESUME && operation != resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION) {
 		return Denied
 	}
 	grant := Denied

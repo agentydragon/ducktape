@@ -467,20 +467,25 @@ func TestGrantDiagnosticsIdentifyInvalidPermissionWithoutValues(t *testing.T) {
 	missing.GetAutoApprove().Evaluator = nil
 	mixed := exactActions(nil, "private-action")
 	mixed.GetAutoApprove().ProtoReflect().SetUnknown([]byte{0x0a, 0x01, 0x78}) // retired type field
+	empty := exactActions(nil, "change")
+	empty.GetAutoApprove().Actions["group"].Values = nil
 	badAction := exactActions(nil, "private-action")
 	badAction.GetAutoApprove().Actions["group"].Values[0] = structpb.NewNumberValue(42)
 	for _, tc := range []struct {
 		grant *resourcepb.Grant
 		want  string
 	}{
+		{&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{strings.Repeat("a", 257)}}}}, "grants[1]: a host is longer than 256 characters"},
+		{&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"example.org"}, Methods: []string{"BAD METHOD"}}}}, "grants[1]: method must be an HTTP token"},
 		{git, "grants[1]: Git policy needs a repository path and at least one operation"},
 		{github, "grants[1]: invalid GitHub credential principal ID"},
 		{postgres, "grants[1]: duplicate postgres database"},
 		{session, "grants[1].session: target Identity UID must be a valid UUID"},
 		{missing, "grants[1].autoApprove: missing auto-approval evaluator"},
 		{mixed, "grants[1]: unrecognized grant constraint"},
-		{exactActions(new("private*profile"), "change"), "grants[1].autoApprove.executionProfileId: invalid profile ID"},
-		{badAction, "grants[1].autoApprove.actions: expected lists of strings"},
+		{exactActions(new("private*profile"), "change"), "grants[1].autoApprove: executionProfileId: invalid profile ID"},
+		{empty, "grants[1].autoApprove: actions: group lists no actions"},
+		{badAction, "grants[1].autoApprove: actions: expected lists of strings"},
 		{&resourcepb.Grant{}, "grants[1]: missing permission"},
 	} {
 		spec := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions(nil, "change"), tc.grant}}

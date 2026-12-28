@@ -64,7 +64,7 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 func TestAdmission(t *testing.T) {
 	c := crdtest.Start(t).Client
 	action := object{"autoApprove": object{
-		"actions":        object{"testGroup": []any{"testAction"}},
+		"actions":        object{"test_group": []any{"test_action"}},
 		"argumentSchema": object{"properties": object{"testArgument": object{"type": "string"}}, "required": []any{"testArgument"}},
 	}}
 	pod := object{"spec": object{"containers": []any{object{"name": "test-runtime", "image": "test-image:1"}}}}
