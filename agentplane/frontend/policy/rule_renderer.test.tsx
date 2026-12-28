@@ -177,7 +177,7 @@ it("renders every supported rule family with its configured scope and restrictio
       permission: {
         case: "git",
         value: {
-          credentialRef: { name: "test-git-credential" },
+          credentialRef: { uid: "uid-test-git-credential" },
           repository: {
             repositoryUrl: "https://git.test.example/test-owner/test-repo.git",
             fetch: true,
@@ -192,7 +192,7 @@ it("renders every supported rule family with its configured scope and restrictio
       permission: {
         case: "github",
         value: {
-          credentialRef: { name: "test-github-credential" },
+          credentialRef: { uid: "uid-test-github-credential" },
           repository: {
             repository: "test-owner/test-repo",
             pullRequests: {
@@ -359,7 +359,7 @@ it("keeps compact previews presentational and preserves the caller's egress diag
             permission: {
               case: "postgres",
               value: {
-                credentialRef: { name: "db-reader" },
+                credentialRef: { uid: "uid-db-reader" },
                 endpoint: { host: "db.test.example", port: 5432, username: "reader", databases: ["app"] },
               },
             },
@@ -390,13 +390,17 @@ it("preserves credential metadata and safe target labels for egress rules", asyn
   const { container, root } = await mountRules(
     [
       create(GrantSchema, {
-        permission: { case: "http", value: { hosts: ["api.test.example"], credentialRef: { name: "test-api-token" } } },
+        permission: {
+          case: "http",
+          value: { hosts: ["api.test.example"], credentialRef: { uid: "uid-test-api-token" } },
+        },
       }),
     ],
     new Map([
       [
-        "test-api-token",
+        "uid-test-api-token",
         create(CredentialSchema, {
+          uid: "uid-test-api-token",
           name: "test-api-token",
           description: "Test-only API credential metadata.",
           targets: [{ method: Target_Method.SCHEME_TOKEN, header: "Authorization", scheme: "Bearer" }],
@@ -415,6 +419,7 @@ it("preserves credential metadata and safe target labels for egress rules", asyn
 it("renders PostgreSQL fields without duplicating backend validation", async () => {
   const privatePlaceholder = "do-not-render-postgres-placeholder";
   const credential = create(CredentialSchema, {
+    uid: "uid-test-postgres-login",
     name: "test-postgres-login",
     description: "Login for the test application database.",
     placeholder: privatePlaceholder,
@@ -426,7 +431,7 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
         permission: {
           case: "postgres",
           value: {
-            credentialRef: { name: "test-postgres-login" },
+            credentialRef: { uid: "uid-test-postgres-login" },
             endpoint: {
               host: "db.internal.test.example",
               port: 5432,
@@ -441,7 +446,7 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
         permission: {
           case: "postgres",
           value: {
-            credentialRef: { name: "test-postgres-login" },
+            credentialRef: { uid: "uid-test-postgres-login" },
             endpoint: {
               host: "db.internal.test.example",
               port: 5432,
@@ -452,13 +457,13 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
         },
       }),
       create(GrantSchema, {
-        permission: { case: "postgres", value: { credentialRef: { name: "test-postgres-login" } } },
+        permission: { case: "postgres", value: { credentialRef: { uid: "uid-test-postgres-login" } } },
       }),
       create(GrantSchema, {
         permission: {
           case: "postgres",
           value: {
-            credentialRef: { name: "test-postgres-login" },
+            credentialRef: { uid: "uid-test-postgres-login" },
             endpoint: { host: "db.internal.test.example", port: 5432, databases: ["app"] },
           },
         },
@@ -480,13 +485,13 @@ it("renders PostgreSQL fields without duplicating backend validation", async () 
         permission: {
           case: "postgres",
           value: {
-            credentialRef: { name: "test-postgres-login" },
+            credentialRef: { uid: "uid-test-postgres-login" },
             endpoint: { host: "db.internal.test.example", port: 0, username: "x".repeat(64), databases: [] },
           },
         },
       }),
     ],
-    new Map([["test-postgres-login", credential]])
+    new Map([["uid-test-postgres-login", credential]])
   );
   try {
     const postgresRules = container.querySelectorAll('[data-policy-rule="postgres"]');

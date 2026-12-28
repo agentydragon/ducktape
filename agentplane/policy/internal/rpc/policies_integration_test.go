@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
-	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -496,7 +495,7 @@ func testBearerCredentialSpec() *policypb.EgressCredentialSpec {
 	}
 }
 
-func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.T) {
+func TestPolicySetCredentialPinsSurviveReplacementAndUpdates(t *testing.T) {
 	f := openPolicyFixture(t)
 	ctx := testContext(t)
 	createCredential := func(name string) string {
@@ -510,11 +509,12 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 		return created.GetRecord().GetIdentity().GetUid()
 	}
 	original := createCredential("test-credential")
+	later := createCredential("test-later")
 	request := &policypb.CreatePolicySetRequest{
 		Name: "test-credential-policy", IdempotencyKey: "test-key",
 		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-credential"}}}},
-			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"later.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-later"}}}},
+			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"test.example"}, CredentialRef: &resourcepb.CredentialRef{Uid: original}}}},
+			{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"later.example"}, CredentialRef: &resourcepb.CredentialRef{Name: "test-later", Uid: later}}}},
 		}},
 	}
 	checkPins := func(set *policypb.PolicySet, credential, later string) {
@@ -528,12 +528,11 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkPins(created.GetPolicySet(), original, resolution.UnresolvedCredentialUID)
+	checkPins(created.GetPolicySet(), original, later)
 	if _, err := f.provider.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{Name: "test-credential", RecordUid: original}); err != nil {
 		t.Fatal(err)
 	}
 	successor := createCredential("test-credential")
-	later := createCredential("test-later")
 	retried, err := f.provider.CreatePolicySet(ctx, request)
 	if err != nil {
 		t.Fatal(err)
@@ -542,7 +541,7 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	if retried.GetPolicySet().GetIdentity().GetUid() != policyUID {
 		t.Fatalf("keyed retry created another PolicySet: %v", retried)
 	}
-	checkPins(retried.GetPolicySet(), original, resolution.UnresolvedCredentialUID)
+	checkPins(retried.GetPolicySet(), original, later)
 
 	update := &policypb.UpdatePolicySetRequest{Name: request.Name, RecordUid: policyUID, Spec: proto.CloneOf(request.Spec)}
 	update.Spec.Grants[0].GetHttp().Paths = []string{"/changed"}
@@ -550,10 +549,14 @@ func TestPolicySetCredentialPinsSurviveReplacementAndNameOnlyUpdates(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkPins(changed.GetPolicySet(), original, resolution.UnresolvedCredentialUID)
+	checkPins(changed.GetPolicySet(), original, later)
+	update.Spec.Grants[0].GetHttp().CredentialRef = &resourcepb.CredentialRef{Name: "test-credential"}
+	_, err = f.provider.UpdatePolicySet(ctx, update)
+	wantCode(t, "name alone cannot adopt a replacement", err, codes.InvalidArgument)
+	update.Spec.Grants[0].GetHttp().CredentialRef.Name = ""
 
 	update.Spec.Grants[0].GetHttp().CredentialRef.Uid = successor
-	update.Spec.Grants[1].GetHttp().CredentialRef.Uid = later
+	update.Spec.Grants[1].GetHttp().CredentialRef.Name = ""
 	changed, err = f.provider.UpdatePolicySet(ctx, update)
 	if err != nil {
 		t.Fatal(err)
@@ -583,8 +586,12 @@ func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 		{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{AllSandboxes: true}}},
 		{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"allowed.example.org"}}}},
 	}})
+	db, err := f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "db-reader", Spec: testBearerCredentialSpec()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	postgres := createSet("postgres", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{
-		{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: "db-reader"}, Endpoint: &resourcepb.PostgresRule{
+		{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Uid: db.GetRecord().GetIdentity().GetUid()}, Endpoint: &resourcepb.PostgresRule{
 			Host: "db.example.org", Port: 5432, Username: "app_reader", Databases: []string{"app"},
 		}}}},
 	}})
@@ -677,7 +684,7 @@ func TestEditCannotRepairMissingPinsByName(t *testing.T) {
 			t.Fatalf("missing set pin: %v", err)
 		}
 		set := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{CredentialRef: &resourcepb.CredentialRef{Name: "missing"}}}}}}
-		if err := tx.PinPolicySetCredentials(set, proto.CloneOf(set)); !errors.Is(err, identitystore.ErrCredentialReference) {
+		if err := tx.CheckPolicySetCredentials(set, proto.CloneOf(set)); !errors.Is(err, identitystore.ErrCredentialReference) {
 			t.Fatalf("missing credential pin: %v", err)
 		}
 		return nil

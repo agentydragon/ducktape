@@ -233,7 +233,7 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       const methods = limitList(p.value.methods);
       const paths = limitList(p.value.paths);
       const scope = limitSummary(
-        `Hosts ${hosts.value}; methods ${methods.value === "none" ? "any method" : methods.value}; paths ${paths.value === "none" ? "any path" : paths.value}; private-address checks ${p.value.clusterInternal ? "lifted for these hosts" : "remain in force"}; credential ${p.value.credentialRef?.name ?? "none"}`,
+        `Hosts ${hosts.value}; methods ${methods.value === "none" ? "any method" : methods.value}; paths ${paths.value === "none" ? "any path" : paths.value}; private-address checks ${p.value.clusterInternal ? "lifted for these hosts" : "remain in force"}; credential ${p.value.credentialRef?.uid ?? "none"}`,
         hosts.truncated || methods.truncated || paths.truncated
       );
       return { type: "Egress", scope: scope.value, truncated: scope.truncated };
@@ -249,7 +249,7 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       }
       const databases = limitList(postgres.databases.map(postgresIdentifierLabel));
       const scope = limitSummary(
-        `Host ${postgres.host}; port ${postgres.port}; role ${postgresIdentifierLabel(postgres.username)}; databases ${databases.value}; private-address checks ${postgres.clusterInternal ? "lifted for this host" : "remain in force"}; credential ${p.value.credentialRef?.name ?? "not configured"}`,
+        `Host ${postgres.host}; port ${postgres.port}; role ${postgresIdentifierLabel(postgres.username)}; databases ${databases.value}; private-address checks ${postgres.clusterInternal ? "lifted for this host" : "remain in force"}; credential ${p.value.credentialRef?.uid ?? "not configured"}`,
         databases.truncated
       );
       return { type: "PostgreSQL", scope: scope.value, truncated: scope.truncated };
@@ -364,7 +364,7 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       );
       return {
         type: "Git Smart HTTP",
-        scope: `Repository ${p.value.repository.repositoryUrl}; fetch ${p.value.repository.fetch ? "included" : "not included"}; push ${pushes.value}; credential ${p.value.credentialRef?.name ?? "not configured"}`,
+        scope: `Repository ${p.value.repository.repositoryUrl}; fetch ${p.value.repository.fetch ? "included" : "not included"}; push ${pushes.value}; credential ${p.value.credentialRef?.uid ?? "not configured"}`,
         truncated: pushes.truncated,
       };
     }
@@ -382,7 +382,7 @@ function summarizeRule(rule: Grant): { type: string; scope: string; truncated: b
       ].filter((operation): operation is string => operation !== undefined);
       return {
         type: "GitHub API",
-        scope: `API ${api.apiBaseUrl || DEFAULT_GITHUB_API_BASE_URL}; repository ${api.repository}; pull requests ${valueList(operations, "none configured")}; stacks ${stackAccess(api.stacks)}; credential principal ${api.credentialPrincipalId || "not configured"}; credential ${p.value.credentialRef?.name ?? "not configured"}`,
+        scope: `API ${api.apiBaseUrl || DEFAULT_GITHUB_API_BASE_URL}; repository ${api.repository}; pull requests ${valueList(operations, "none configured")}; stacks ${stackAccess(api.stacks)}; credential principal ${api.credentialPrincipalId || "not configured"}; credential ${p.value.credentialRef?.uid ?? "not configured"}`,
         truncated: headRefs.truncated,
       };
     }
@@ -415,19 +415,19 @@ function targetLabel(target: Target): string {
 }
 
 function CredentialDetails({
-  name,
+  uid,
   credentials,
 }: {
-  name: string | undefined;
+  uid: string | undefined;
   credentials: ReadonlyMap<string, Credential> | null;
 }): JSX.Element {
-  if (!name) {
+  if (!uid) {
     return <Detail label="Credential reference">none</Detail>;
   }
-  const credential = credentials?.get(name);
+  const credential = credentials?.get(uid);
   return (
     <Stack gap="xs">
-      <Detail label="Credential reference">{name}</Detail>
+      <Detail label="Credential reference">{uid}</Detail>
       <Detail label="Credential details">
         {credential
           ? `${credential.name}: ${credential.description}`
@@ -569,7 +569,7 @@ function renderRuleDetails({
           <Detail label="HTTP methods">{valueList(p.value.methods, "any method")}</Detail>
           <Detail label="Paths">{valueList(p.value.paths, "any path")}</Detail>
           <PrivateAddressDetail clusterInternal={p.value.clusterInternal} hostScope="these hosts" />
-          <CredentialDetails name={p.value.credentialRef?.name} credentials={credentials} />
+          <CredentialDetails uid={p.value.credentialRef?.uid} credentials={credentials} />
         </Stack>
       );
     case "postgres": {
@@ -584,7 +584,7 @@ function renderRuleDetails({
             {valueList(postgres.databases.map(postgresIdentifierLabel), "none configured")}
           </Detail>
           <PrivateAddressDetail clusterInternal={postgres.clusterInternal} hostScope="this host" />
-          <CredentialDetails name={p.value.credentialRef?.name} credentials={credentials} />
+          <CredentialDetails uid={p.value.credentialRef?.uid} credentials={credentials} />
         </Stack>
       );
     }
@@ -699,7 +699,7 @@ function renderRuleDetails({
               <Text size="sm">none configured</Text>
             )}
           </Detail>
-          <CredentialDetails name={p.value.credentialRef?.name} credentials={credentials} />
+          <CredentialDetails uid={p.value.credentialRef?.uid} credentials={credentials} />
         </Stack>
       ) : null;
     case "github":
@@ -725,7 +725,7 @@ function renderRuleDetails({
           <Detail label="Credential principal ID">
             {p.value.repository.credentialPrincipalId || "not configured"}
           </Detail>
-          <CredentialDetails name={p.value.credentialRef?.name} credentials={credentials} />
+          <CredentialDetails uid={p.value.credentialRef?.uid} credentials={credentials} />
         </Stack>
       ) : null;
     default:

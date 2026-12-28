@@ -33,7 +33,7 @@ function followCredentials(handlers: CollectionWatchHandlers<CredentialFrame>): 
 export function useCredentialMetadata(): ReadonlyMap<string, Credential> | null {
   const { items } = useWatchCollection(CREDENTIALS, followCredentials, true);
   return useMemo(
-    () => (items === null ? null : new Map(items.map((credential) => [credential.name, credential] as const))),
+    () => (items === null ? null : new Map(items.map((credential) => [credential.uid, credential] as const))),
     [items]
   );
 }

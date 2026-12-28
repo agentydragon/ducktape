@@ -265,7 +265,7 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 		if err := pinEnvironmentIdentities(tx, stored.GetSpec(), editing); err != nil {
 			return err
 		}
-		err := tx.PinPolicySetCredentials(stored.GetSpec(), old.GetSpec())
+		err := tx.CheckPolicySetCredentials(stored.GetSpec(), old.GetSpec())
 		if errors.Is(err, identitystore.ErrCredentialReference) {
 			return status.Error(codes.FailedPrecondition, err.Error())
 		}
@@ -572,12 +572,7 @@ func validateRules(rules []*resourcepb.Grant) error {
 
 		}
 		if ref := grants.Credential(rule); ref != nil {
-			if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 {
-				valid = false
-			}
-			if ref.Uid != "" && ref.Uid != resolution.UnresolvedCredentialUID {
-				valid = valid && canonicaluuid.Valid(ref.Uid)
-			}
+			valid = valid && canonicaluuid.Valid(ref.Uid) && (ref.Name == "" || len(validation.IsDNS1123Subdomain(ref.Name)) == 0)
 		}
 		if !valid {
 			return status.Errorf(codes.InvalidArgument, "grants[%d]: invalid %T", i, rule.GetPermission())
