@@ -43,7 +43,7 @@ from agentplane.action_service.api import execution_profile_mode_pb2, executor_k
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
-from agentplane.app import config_pb2 as app_config, public_config_pb2
+from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
@@ -63,6 +63,7 @@ from agentplane.net.peertls.config import (
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy import config_pb2 as policy_controller_config
+from agentplane.proto import volume_pb2
 from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
@@ -823,7 +824,7 @@ def environment() -> Environment:
             (preset.harness_store, template_storage.STATE_SIZE_GIB),
         ):
             slot.pool_name = pod_pools[preset.template]
-            slot.layout = public_config_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
+            slot.layout = volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE
             slot.capacity_bytes = size_gib * 1024**3
     return Environment(
         namespace=STAGING_NAMESPACE,
