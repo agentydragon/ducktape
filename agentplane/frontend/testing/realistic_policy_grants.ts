@@ -275,7 +275,6 @@ export function realisticPolicyGrants(): {
   const binding = (name: string, subjectUid: string, owned = false) =>
     fromJson(PolicyBindingSchema, {
       identity: { namespace, name, uid: `binding-${name}` },
-      subjectIdentityUid: subjectUid,
       generation: "1",
       labels: owned ? { "agentplane.allegedly.works/identity-uid": "identity-coder" } : {},
       spec: { subject: { identity: { uid: subjectUid } }, policySetRefs: references },
@@ -294,7 +293,6 @@ export function realisticPolicyGrants(): {
     identityBinding: binding("coder-identity-owned", identity.identity!.uid, true),
     operatorBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "coder-identity-extra", uid: "binding-coder-extra" },
-      subjectIdentityUid: "identity-coder",
       generation: "1",
       spec: {
         subject: { identity: { uid: "identity-coder" } },
@@ -310,7 +308,6 @@ export function realisticPolicyGrants(): {
     }),
     sandboxBinding: fromJson(PolicyBindingSchema, {
       identity: { namespace, name: "ready-sandbox-coder-grant", uid: "binding-ready-coder" },
-      subjectIdentityUid: "identity-coder",
       generation: "1",
       environmentOwner: { uid: "0f9c1d2e-0000-4000-8000-00000000a1b2" },
       spec: {

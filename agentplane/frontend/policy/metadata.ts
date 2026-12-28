@@ -10,6 +10,12 @@ export function unsupportedEnvironmentOwner(binding: PolicyBinding): boolean {
   return binding.ownerReferences.some((owner) => owner.kind === "Sandbox");
 }
 
+/** The Identity UID named by the writable PolicyBinding spec, if this is an Identity subject. */
+export function bindingSubjectIdentityUid(binding: PolicyBinding): string | undefined {
+  const selector = binding.spec?.subject?.selector;
+  return selector?.case === "identity" ? selector.value.uid : undefined;
+}
+
 /**
  * PolicySets by UID. PolicyService pins each PolicyBinding reference by UID alone and serves it with an empty name,
  * so a reference finds its set, and the set's name, only here. A set recreated under the same name has a new UID and

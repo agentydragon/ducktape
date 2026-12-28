@@ -315,9 +315,12 @@ use `GetIdentity` for a record missing from their watch or call
 An Identity selector compares the binding's stored `identity_uid` foreign key. It never resolves or
 falls back to the subject name. The old name selector's field number and JSON name are reserved;
 the UID selector uses a new field number so mixed-version clients and servers fail closed during rollout.
-Binding responses expose that stored UID as `subject_identity_uid`, separate from the writable
-spec. This lets an `every_identity` watch group bindings without attaching one Identity
-incarnation's grants to a same-named replacement.
+The typed `spec.subject.identity.uid` is the only RPC representation of a binding's subject UID.
+Every stored binding decode checks it against `identity_uid`; ServiceAccount and `allIdentities`
+subjects require a null column. The redundant `subject_identity_uid` response field is retired with
+its number and name reserved. New clients use the typed subject when reading older servers; an older
+client may lack a binding reference in its display when connected to a new server, while
+`DeleteIdentity` independently checks references and refuses the deletion on the server.
 The server revalidates the service certificate at admission, before each stream frame, and while
 idle; an expired or refused certificate ends the stream.
 
