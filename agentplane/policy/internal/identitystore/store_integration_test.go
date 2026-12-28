@@ -200,3 +200,36 @@ func TestBindingWritesProjectExpiry(t *testing.T) {
 	}
 	check(false)
 }
+
+func TestGrantBackfill(t *testing.T) {
+	store := openMigrated(t)
+	wire, err := proto.Marshal(&recordspb.PolicySet{Generation: 7, Spec: &resourcepb.PolicySetSpec{
+		Rules: []*resourcepb.Rule{{Type: "egress", Hosts: []string{"example.org"}, CredentialRef: &resourcepb.CredentialRef{Uid: secondUID}}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, store.db, `INSERT INTO policy_object (kind, name, uid, revision, record)
+		VALUES ('PolicySet', 'example', $1, 11, $2)`, firstUID, wire)
+	tx, err := store.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for range 2 {
+		if err := backfillGrants(t.Context(), tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.QueryRowContext(t.Context(), `SELECT record FROM policy_object WHERE uid = $1 AND revision = 11`, firstUID).Scan(&wire); err != nil {
+		t.Fatal(err)
+	}
+	var set recordspb.PolicySet
+	if err := proto.Unmarshal(wire, &set); err != nil {
+		t.Fatal(err)
+	}
+	if set.Generation != 7 || len(set.Spec.Rules) != 0 || len(set.Spec.Grants) != 1 ||
+		set.Spec.Grants[0].GetHttp().GetCredentialRef().GetUid() != secondUID {
+		t.Fatalf("lost policy metadata or credential pin: %v", &set)
+	}
+}
