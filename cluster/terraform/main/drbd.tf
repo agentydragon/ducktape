@@ -1,7 +1,7 @@
 # DRBD and LVM_THIN host preparation for Piraeus on every OVH Talos node: the DRBD
 # extension (in-place upgrade image) and kernel modules. Keep the rescue/dd schematic unchanged.
 locals {
-  drbd_talos_version  = "v1.14.0"
+  drbd_talos_version  = "v1.14.9"
   drbd_base_schematic = yamldecode(talos_image_factory_schematic.kimsufi.schematic)
 
   drbd_installer_image = "factory.talos.dev/metal-installer/${talos_image_factory_schematic.drbd.id}:${local.drbd_talos_version}"
