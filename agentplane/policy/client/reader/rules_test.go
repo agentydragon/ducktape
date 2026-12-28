@@ -113,7 +113,7 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 
 	// Another rule changes what is enforced, not whether it is: the message follows, the transition does not.
 	late = f.policy.DatabasePolicySet(t, late.GetIdentity().GetName())
-	late.Spec.Rules = append(late.Spec.Rules, testRule())
+	late.Spec.Grants = append(late.Spec.Grants, proto.CloneOf(late.Spec.Grants[0]))
 	f.policy.UpdateDatabasePolicySet(t, late)
 	recounted := f.eventuallyCondition("test-grant", func(c *resourcepb.Condition) bool { return c.Message != ready.Message })
 	if recounted.Status != conditionTrue || !proto.Equal(recounted.GetLastTransitionTime(), ready.GetLastTransitionTime()) {
@@ -166,7 +166,7 @@ func TestTheConditionIsNotRewrittenWhenUnchanged(t *testing.T) {
 
 	// The queue is in order, so the second binding is judged after the first is judged again.
 	set := f.policy.DatabasePolicySet(t, "test-set")
-	set.Spec.Rules[0].Hosts[0] = "changed-reader-test.invalid"
+	set.Spec.Grants[0].GetHttp().Hosts[0] = "changed-reader-test.invalid"
 	f.policy.UpdateDatabasePolicySet(t, set)
 	f.eventually("the set change to apply", func() bool {
 		got := f.index.Resolve([]string{"test-set"})
