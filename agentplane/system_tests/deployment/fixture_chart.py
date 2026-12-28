@@ -126,8 +126,9 @@ from cluster.cdk8s.agentplane import (
     control_plane_workload,
     docs,
     egress,
+    environment_controller,
     environment_guest,
-    environment_sandbox,
+    environment_pod,
     environment_service,
     environment_vm,
     github_observer,
@@ -138,7 +139,6 @@ from cluster.cdk8s.agentplane import (
     policy_controller,
     policy_controller_rbac,
     runtime_gateway,
-    sandbox_controller,
     sandbox_pod,
     session_dispatcher,
     workload_certificate_admission,
@@ -675,7 +675,7 @@ def add_backend_services(
         "egress",
         env,
         database_url=Database.EGRESS.url(chart, namespace=env.namespace),
-        runners=environment_sandbox.pods(env.namespace),
+        runners=environment_pod.pods(env.namespace),
         litellm_host="litellm.allegedly.works" if isinstance(models, PublicLiteLLM) else None,
         litellm_cluster_internal=not isinstance(models, PublicLiteLLM),
         placement=None,
@@ -734,7 +734,7 @@ def add_backend_services(
             memory_request=Size.mebibytes(48),
             memory_limit=None,
         )
-    sandbox_controller.ControllerResources(chart, "environments", env, crossplane_provider_agentplane=None)
+    environment_controller.ControllerResources(chart, "environments", env, crossplane_provider_agentplane=None)
     runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env, placement=None, registry_secret_name=None)
     action_service = actions.Actions(
         chart,
@@ -850,7 +850,7 @@ _CODEX_CONFIG = {
 }
 
 
-def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.EnvironmentSandboxTemplate:
+def add_runner_templates(chart: Chart, env: Environment) -> environment_pod.RunnerPodTemplate:
     sandbox_pod.add_tool_config(chart, env)
     scope = Construct(chart, "environment-sandbox")
     _runner_template(
@@ -870,14 +870,14 @@ def _runner_template(
     *,
     name: str,
     codex_config_values: Mapping[str, CodexConfigValue],
-) -> environment_sandbox.EnvironmentSandboxTemplate:
+) -> environment_pod.RunnerPodTemplate:
     sandbox_sidecar_resources = k8s.ResourceRequirements(
         requests={
             "cpu": k8s.Quantity.from_string(Cpu.millis(10).amount),
             "memory": k8s.Quantity.from_string(Size.mebibytes(32).as_string()),
         }
     )
-    return environment_sandbox.EnvironmentSandboxTemplate(
+    return environment_pod.RunnerPodTemplate(
         scope,
         construct_id,
         env,
@@ -926,11 +926,7 @@ def _fixture_vm_firmware(kernel_args: str) -> VirtualMachineSpecTemplateSpecDoma
 
 
 def add_vm_templates(
-    chart: Chart,
-    env: Environment,
-    runner_template: environment_sandbox.EnvironmentSandboxTemplate,
-    *,
-    guest_root_host_disk: bool,
+    chart: Chart, env: Environment, runner_template: environment_pod.RunnerPodTemplate, *, guest_root_host_disk: bool
 ) -> None:
     """Compose the ordinary and test-only VM templates from the fixture's runner Pod.
 
@@ -956,7 +952,7 @@ def add_vm_templates(
         metadata=ApiObjectMetadata(name=f"{environment_vm.NAME}-config", namespace=env.namespace),
         data=config_data,
     )
-    labels = environment_sandbox.ENVIRONMENT_RUNTIME_LABELS
+    labels = environment_pod.ENVIRONMENT_RUNTIME_LABELS
     environment_vm.EnvironmentVmTemplate(
         scope,
         "environment-vm-template",

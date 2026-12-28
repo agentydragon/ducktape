@@ -43,7 +43,7 @@ def _assert_native_service_cgroup(cgroup: str, slice_name: str) -> None:
     ), cgroup
 
 
-async def vm_sandbox_turn(
+async def vm_environment_turn(
     cluster: Cluster,
     platform: NativePlatformClients,
     sandbox: Environments,

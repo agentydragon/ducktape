@@ -1,12 +1,12 @@
 # The build box's image (the `build` environment, cluster/cdk8s/agentplane/command_sandbox.py): the
-# sandbox image (<sandbox.nix>) plus Bazel and what a build compiles with. Only this image carries
+# sandbox image (<tools_image.nix>) plus Bazel and what a build compiles with. Only this image carries
 # them. A build can exhaust its container's memory, and that kills every process in the container:
 # in the runner, the agent's harness with it.
 #
 # Build:  nix build .#agentplane-sandbox-build-image
 # Load:   docker load < result
 { pkgs, agentplaneCli }:
-import ./sandbox.nix {
+import ./tools_image.nix {
   inherit pkgs agentplaneCli;
   name = "agentplane-sandbox-build";
   extraPaths = [

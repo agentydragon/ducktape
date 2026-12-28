@@ -28,10 +28,10 @@ from cluster.cdk8s.agentplane import (
     app,
     control_plane_workload,
     egress,
-    environment_sandbox,
+    environment_controller,
+    environment_pod,
     github_observer,
     mounted_settings,
-    sandbox_controller,
     session_dispatcher,
     staging,
 )
@@ -138,7 +138,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (github_observer.NAME, "8080") in ingress
     assert (session_dispatcher.NAME, "8080") not in ingress
     assert (egress.NAME, str(session_dispatcher.sessions_service(staging.ENV.namespace).pod_port)) in ingress
-    assert (sandbox_controller.NAME, "8080") not in ingress
+    assert (environment_controller.NAME, "8080") not in ingress
     assert find_resource(docs, "ServiceAccount", session_dispatcher.NAME)["automountServiceAccountToken"] is False
     pod = find_resource(docs, "Deployment", session_dispatcher.NAME)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is True
@@ -153,7 +153,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
 
 
 def test_embedded_management_readiness(staging_manifests: list[dict[str, Any]]) -> None:
-    embedded = mounted_config_yaml(staging_manifests, "sessions", "sessions", sandbox_controller.CONFIG_FILE_ENV)
+    embedded = mounted_config_yaml(staging_manifests, "sessions", "sessions", environment_controller.CONFIG_FILE_ENV)
     assert embedded["metrics_bind_address"] == ":8084"
     pod = find_resource(staging_manifests, "Deployment", "sessions")["spec"]["template"]["spec"]
     container = one(pod["containers"])
@@ -269,11 +269,11 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
         for target in rule.get("toPorts", [])
         for port in target["ports"]
     )
-    runner_label = environment_sandbox.pods(staging.ENV.namespace).selector["app.kubernetes.io/name"]
+    runner_label = environment_pod.pods(staging.ENV.namespace).selector["app.kubernetes.io/name"]
     assert not any(
         endpoint["matchLabels"].get("app.kubernetes.io/name") == runner_label
         and any(
-            port["port"] == str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT)
+            port["port"] == str(environment_pod.ENVIRONMENT_RUNTIME_SERVICE_PORT)
             for target in rule.get("toPorts", [])
             for port in target["ports"]
         )

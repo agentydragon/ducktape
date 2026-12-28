@@ -28,7 +28,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import VM_WORKING_DIRECTORY, Environments
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.system_tests.scenarios.vm_sandbox import _COMMAND_SLICE, _assert_native_service_cgroup
+from agentplane.system_tests.scenarios.vm_environment import _COMMAND_SLICE, _assert_native_service_cgroup
 from agentplane.system_tests.vm.configuration import OOM_TEMPLATE
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import Text

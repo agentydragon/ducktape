@@ -20,7 +20,7 @@ const (
 	// EnvironmentRuntimeContainer is the template container that gets the launch file.
 	EnvironmentRuntimeContainer = "environment-runtime"
 	// LaunchMountPath is where the Environment Runtime container finds LaunchFile. It must equal
-	// the Environment Runtime's --launch-file directory in cluster/cdk8s/agentplane/environment_sandbox.py.
+	// the Environment Runtime's --launch-file directory in cluster/cdk8s/agentplane/environment_pod.py.
 	LaunchMountPath = "/run/agentplane/sandbox"
 	// LaunchFile is the key of the Sandbox's launch ConfigMap that the Environment Runtime reads.
 	// A VM guest finds the same file on the disk of serial

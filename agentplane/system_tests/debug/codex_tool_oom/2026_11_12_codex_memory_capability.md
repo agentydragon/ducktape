@@ -32,7 +32,7 @@ same-native-Session follow-up were lost. The same fresh source
 A passing rerun does not establish memory isolation.
 
 `memory.oom.group=0` permits individual victim selection; it reserves no memory for the server.
-The existing [VM OOM scenario](../../scenarios/vm_sandbox.py) deliberately requires
+The existing [VM OOM scenario](../../scenarios/vm_environment.py) deliberately requires
 real memcg OOM evidence and a follow-up on the same native Session. The
 [execution contract](../../../env/runtime/execution/SPEC.md) remains unchanged: native-server loss leaves an unknown
 outcome, and neither reconnecting nor replacing the server authorizes replay. Raising a timeout

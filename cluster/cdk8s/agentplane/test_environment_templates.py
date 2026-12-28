@@ -20,7 +20,7 @@ from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.net.peertls.config import LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import llm_ingress, sandbox_pod, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
-from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTemplate
+from cluster.cdk8s.agentplane.environment_pod import RunnerPodTemplate
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.pod_policy import workload_kind
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
@@ -55,7 +55,7 @@ def _runner_pod(
     environment_runtime_resources: k8s.ResourceRequirements | None = None,
     executor_resources: k8s.ResourceRequirements | None = None,
 ) -> dict[str, Any]:
-    template = EnvironmentSandboxTemplate(
+    template = RunnerPodTemplate(
         chart,
         "runner-template",
         replace(staging.ENV, isolated_codex_executor=isolated_executor),
@@ -235,7 +235,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
         command_fence=duration_pb2.Duration(seconds=150),
         session_watch_write_timeout=duration_pb2.Duration(seconds=7),
     )
-    template = EnvironmentSandboxTemplate(
+    template = RunnerPodTemplate(
         scratch_chart,
         "runner-template",
         replace(staging.ENV, runtime_deadlines=deadlines, pod_executor_transport=transport),

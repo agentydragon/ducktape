@@ -1,6 +1,6 @@
 """The egress relay of a VM Sandbox. KubeVirt builds a VM's virt-launcher Pod from the VirtualMachine,
 not from a runner template's Pod, so a Kyverno `MutatingPolicy` adds the relay when the Pod is created: the
-same egress sidecar, routes and workload trust files as a runner Pod's (environment_sandbox.py), copied at
+same egress sidecar, routes and workload trust files as a runner Pod's (environment_pod.py), copied at
 admission from a core PodTemplate holding the runner's sidecar, so its image is pinned the way the runner's is.
 
 The guest reaches the relay at its masquerade gateway, `10.0.2.1`, on the ports a runner Pod's

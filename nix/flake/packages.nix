@@ -102,10 +102,10 @@ ducktapePkgs
         inherit pkgs self;
       };
   # agentplane's sandbox image: a box's command-line tools, as one list
-  # (agentplane/env/images/sandbox.nix).
+  # (agentplane/env/images/tools_image.nix).
   # Build: nix build .#agentplane-sandbox-image
   # Load:  docker load < result
-  agentplane-sandbox-image = import ../../agentplane/env/images/sandbox.nix {
+  agentplane-sandbox-image = import ../../agentplane/env/images/tools_image.nix {
     inherit pkgs;
     agentplaneCli = self.packages.${system}.agentplane-cli;
   };

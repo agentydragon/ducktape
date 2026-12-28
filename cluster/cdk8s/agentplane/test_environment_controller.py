@@ -34,11 +34,11 @@ from cluster.cdk8s.agentplane import (
     central_sampler,
     control_plane_workload,
     egress,
-    environment_sandbox,
+    environment_controller,
+    environment_pod,
     mounted_settings,
     policy_controller,
     runtime_gateway,
-    sandbox_controller,
     session_dispatcher,
     staging,
     workload_tls,
@@ -72,7 +72,7 @@ def test_environments_monitor_scrapes_the_controllers_metrics_listener(
     )
     assert not any(
         doc["kind"] in {"Deployment", "Role", "ServiceAccount", "RoleBinding"}
-        and doc["metadata"]["name"] == sandbox_controller.NAME
+        and doc["metadata"]["name"] == environment_controller.NAME
         for doc in staging_manifests
     )
     controller = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)
@@ -92,8 +92,8 @@ def test_environments_monitor_scrapes_the_controllers_metrics_listener(
 def test_controller_uses_its_mounted_service_certificate(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    name = sandbox_controller.NAME
-    config_env = sandbox_controller.CONFIG_FILE_ENV
+    name = environment_controller.NAME
+    config_env = environment_controller.CONFIG_FILE_ENV
     deployment = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)
     pod = deployment["spec"]["template"]["spec"]
     container = one(pod["containers"])
@@ -149,11 +149,11 @@ def test_controller_uses_the_retained_sessions_database(staging_manifests: list[
 def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_manifests: list[dict[str, Any]]) -> None:
     name = "embedded-controller"
     controller_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]
-    runtime_label = environment_sandbox.pods("agentplane").selector["app.kubernetes.io/name"]
+    runtime_label = environment_pod.pods("agentplane").selector["app.kubernetes.io/name"]
     assert any(
         endpoint["matchLabels"].get("app.kubernetes.io/name") == runtime_label
         and any(
-            port["port"] == str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT)
+            port["port"] == str(environment_pod.ENVIRONMENT_RUNTIME_SERVICE_PORT)
             for target in rule.get("toPorts", [])
             for port in target["ports"]
         )
@@ -167,7 +167,7 @@ def test_controller_and_runtime_policies_admit_the_runtime_listener(staging_mani
         {
             "fromEndpoints": [{"matchLabels": environments.cilium}],
             "toPorts": [
-                {"ports": [{"port": str(environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT), "protocol": "TCP"}]}
+                {"ports": [{"port": str(environment_pod.ENVIRONMENT_RUNTIME_SERVICE_PORT), "protocol": "TCP"}]}
             ],
         }
     ]
@@ -208,7 +208,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     }
     assert controller_settings.runner_security.HasField("mtls")
     assert not any(
-        doc["kind"] == "Service" and doc["metadata"]["name"] == sandbox_controller.NAME for doc in staging_manifests
+        doc["kind"] == "Service" and doc["metadata"]["name"] == environment_controller.NAME for doc in staging_manifests
     )
     deployment = find_resource(staging_manifests, "Deployment", session_dispatcher.NAME)
     container = one(deployment["spec"]["template"]["spec"]["containers"])
@@ -250,7 +250,7 @@ def test_actions_environment_peer_shares_dispatcher_listener(
 def test_actions_service_launcher_and_reader_require_its_existing_namespaced_launcher_grant(
     launcher: ServiceAccountRef | None, allowed: bool
 ) -> None:
-    authority = sandbox_controller.environment_service_authority(
+    authority = environment_controller.environment_service_authority(
         replace(
             staging.ENV,
             namespace="receiver-test",
@@ -296,7 +296,7 @@ def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: s
     assert actions.service_profile_peers(isolated) == (
         {"environment_service"} if "action_service" in profiles else set()
     )
-    authority = sandbox_controller.environment_service_authority(
+    authority = environment_controller.environment_service_authority(
         isolated,
         launchers=(),
         operator_service_callers=frozenset(),
@@ -332,7 +332,7 @@ def test_session_profile_environment_authority(action: str, needs_reader: bool) 
         history=None,
         threads=None,
     )
-    authority = sandbox_controller.environment_service_authority(
+    authority = environment_controller.environment_service_authority(
         replace(env, actions=configured),
         launchers=(),
         operator_service_callers=frozenset(),
@@ -354,7 +354,7 @@ def test_orchestration_direct_access_does_not_need_environment_delegation() -> N
             staging.ENV.actions, orchestration_v1=orchestration, environments=None, sessions=None, history=None
         ),
     )
-    authority = sandbox_controller.environment_service_authority(
+    authority = environment_controller.environment_service_authority(
         env,
         launchers=actions.orchestration_callers(env),
         operator_service_callers=frozenset(),
@@ -364,7 +364,7 @@ def test_orchestration_direct_access_does_not_need_environment_delegation() -> N
     assert ACTIONS_URI in authority.service_readers
     assert ACTIONS_URI in authority.service_launchers
     assert authority.service_delegation is None
-    assert sandbox_controller.environment_service_delegation_actor(env) is None
+    assert environment_controller.environment_service_delegation_actor(env) is None
 
 
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
@@ -407,7 +407,7 @@ def test_environment_receiver_can_watch_policy_and_mutate_only_desired_state(
 def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_identity(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    name = sandbox_controller.NAME
+    name = environment_controller.NAME
     assert controller_settings.environment_service.HasField("runtime_proxy")
     proxy = controller_settings.environment_service.runtime_proxy
     assert not proxy.readers
@@ -439,7 +439,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         session_dispatcher.sessions_service(staging.ENV.namespace).pods,
         policy_controller.tls_service(staging.ENV.namespace).pods,
         runtime_gateway.service(staging.ENV.namespace).pods,
-        environment_sandbox.pods(staging.ENV.namespace),
+        environment_pod.pods(staging.ENV.namespace),
     ]
     if (
         staging.ENV.actions.orchestration_v1 is not None
@@ -499,7 +499,7 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
     assert settings.runner_security.mtls.cert_file == settings.environments_tls.cert_file
     pod = find_resource(staging_manifests, "Deployment", name)["spec"]["template"]["spec"]
     assert pod["automountServiceAccountToken"] is False
-    assert pod["serviceAccountName"] != sandbox_controller.NAME
+    assert pod["serviceAccountName"] != environment_controller.NAME
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-workload")["spec"]
     assert certificate["uris"] == [RUNTIME_PROXY_URI]
     assert {v["secret"]["secretName"] for v in pod["volumes"] if "secret" in v} == {certificate["secretName"]}
