@@ -24,7 +24,7 @@ import { useFrontendConfig } from "../app_config/frontend_config";
 import { useSessionInventory } from "../sessions/live";
 import { ThreadIndex } from "../threads/index";
 import { SessionList } from "../sessions/session_list";
-import { threadViewRecorder } from "../sessions/thread_view_recorder";
+import { threadViewRecorder } from "../sessions/history/view_recorder";
 
 // Matches sidebar.css's own phone breakpoint.
 const PHONE_QUERY = "(max-width: 560px)";

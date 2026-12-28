@@ -32,10 +32,10 @@ import {
   setDispatcherActivity,
 } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
-import { fixtureThreadSync } from "./fixture_thread_sync";
+import { fixtureSessionHistorySync } from "./fixture_history_sync";
 import { LiveThread } from "./live_thread";
 import { PAGED_TURN, pagedHistory } from "./paged_history";
-import { createThreadSync } from "../sessions/history_sync/sync";
+import { createSessionHistorySync } from "../sessions/history_sync/sync";
 import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
 import {
   collapsibleCommandRows,
@@ -64,7 +64,7 @@ import { SessionDispatcherService } from "../../controlplane/session_dispatcher/
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
  * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, event stream and watch routes; the
- * thread view reads the scene's rows through `fixtureThreadSync`.
+ * thread view reads the scene's rows through `fixtureSessionHistorySync`.
  */
 import { eventStream, liveRpcWatch, rpcWatch, publishStreams } from "./network";
 import {
@@ -106,7 +106,7 @@ import App from "../shell/app";
 import { Code, ConnectError } from "@connectrpc/connect";
 
 import { HarnessAttachment_State } from "../../harness_host/harness_host_pb";
-import type { ThreadView } from "../sessions/client";
+import type { SessionListItem } from "../sessions/client";
 import {
   AppService,
   JournalStore,
@@ -135,7 +135,7 @@ import { StatusView } from "../sandboxes/sandbox_status_view";
 import { mount } from "./mount";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient } from "../transport/query";
-import { ChronologicalDebugProvider } from "../sessions/chronological_debug";
+import { ChronologicalDebugProvider } from "../sessions/history/chronological_debug";
 import {
   DebugHistoryTrigger,
   DisclosureVisual,
@@ -198,7 +198,7 @@ function fail(code: Code, message: string): never {
   throw new ConnectError(message, code);
 }
 
-function withDormantSession(thread: ThreadView): ThreadView {
+function withDormantSession(thread: SessionListItem): SessionListItem {
   return thread.metadata.threadId === RUNNING_THREAD
     ? {
         ...thread,
@@ -212,7 +212,7 @@ function withDormantSession(thread: ThreadView): ThreadView {
 }
 
 /** The `failedTurn` scenarios: the idle thread's history ends in a failed turn, which is also its last completed one. */
-function withFailedTurn(thread: ThreadView): ThreadView {
+function withFailedTurn(thread: SessionListItem): SessionListItem {
   return thread.metadata.threadId === IDLE_THREAD
     ? {
         ...thread,
@@ -312,11 +312,11 @@ type Flag =
   | "threadDatabaseDisconnected"
   | "threadStreamDropped"
   | "inventoryStreamDropped"
-  | "threadSyncReconnecting"
+  | "sessionHistorySyncReconnecting"
   | "threadWindowWaiting"
   | "threadCatchingUp"
   | "threadSavedCatchingUp"
-  | "threadSyncUnavailable"
+  | "sessionHistorySyncUnavailable"
   | "commandAdmissionTimedOut"
   | "commandSubmissionRefused"
   | "dispatchWatchUnavailable"
@@ -385,7 +385,7 @@ function droppedBefore(flag: Flag, method: { name: string }, resource = ""): boo
   return false;
 }
 
-const threadSync = fixtureThreadSync({
+const sessionHistorySync = fixtureSessionHistorySync({
   rows: (threadId) => threadState.threadEntityRows(threadId),
   body: ({ ownerId, field, generation, chunkCount }) =>
     payloadBodies
@@ -393,9 +393,9 @@ const threadSync = fixtureThreadSync({
       ?.chunks.slice(0, Number(chunkCount))
       .join("") ?? null,
   state: () =>
-    flags.has("threadSyncUnavailable")
+    flags.has("sessionHistorySyncUnavailable")
       ? "unavailable"
-      : flags.has("threadSyncReconnecting")
+      : flags.has("sessionHistorySyncReconnecting")
         ? "reconnecting"
         : flags.has("threadWindowWaiting")
           ? "waiting"
@@ -1280,8 +1280,9 @@ const visualHarness = {
   },
   mountApp(route: string): void {
     window.location.hash = route;
-    const sync = currentPagedHistory === null ? threadSync.sync : createThreadSync(currentPagedHistory.reads);
-    mount(<App threadSync={sync} />);
+    const sync =
+      currentPagedHistory === null ? sessionHistorySync.sync : createSessionHistorySync(currentPagedHistory.reads);
+    mount(<App sessionHistorySync={sync} />);
   },
   /** This page runs one build while the server holds another, as in a tab left open over a rollout. */
   serveNewBuild(): void {
@@ -1427,7 +1428,7 @@ const visualHarness = {
   set(flag: Flag, on = true): void {
     if (on) flags.add(flag);
     else flags.delete(flag);
-    threadSync.changed();
+    sessionHistorySync.changed();
   },
   setDispatcherActivity,
   publish(flag: keyof typeof publications): void {
@@ -1526,7 +1527,7 @@ const visualHarness = {
   },
   /** Serve the running thread from a `LiveThread`, empty and mid-turn, that `live()` extends. */
   liveThread(): void {
-    const thread = new LiveThread(RUNNING_THREAD, "live-turn", threadSync.changed);
+    const thread = new LiveThread(RUNNING_THREAD, "live-turn", sessionHistorySync.changed);
     sessionActivityOverrides.set(
       RUNNING_THREAD,
       observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: thread.turnId })

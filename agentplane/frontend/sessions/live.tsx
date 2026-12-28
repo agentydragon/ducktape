@@ -24,7 +24,7 @@ import { followThreadMetadata } from "../transport/thread_metadata";
 import { WatchCollection } from "../transport/watch_collection";
 import type { ThreadMetadata } from "../../app/api/app_service_pb";
 
-import { type ThreadView, selectThreadWindow, type SessionListing } from "./client";
+import { type SessionListItem, selectSessionListPage, type SessionListing } from "./client";
 import {
   OPEN_THREAD_ACTIVITY_FIELDS,
   THREAD_LIST_ACTIVITY_FIELDS,
@@ -34,7 +34,7 @@ import {
 
 /** The Thread window. Sandboxes come from the EnvironmentService inventory watch (`SandboxesLiveProvider`), their one source. */
 export type SessionsSnapshot = {
-  threads: ThreadView[];
+  threads: SessionListItem[];
   more: boolean;
   archived_count: number;
   updates_connected: boolean;
@@ -204,7 +204,7 @@ export function useSessionsLive(
     function currentWindow() {
       const { listing, openThreadId, detailedListing, historicalOverrides } = currentListing.current;
       if (closed || !inventoryReady || !historicalReady || metadata === null || listing === null) return null;
-      const data = selectThreadWindow(
+      const data = selectSessionListPage(
         listing,
         openThreadId,
         [...sessions.values()],
@@ -493,16 +493,16 @@ export function useDetailedSessionListing(): void {
   }, [setDetailed]);
 }
 
-/** `SessionsLiveProvider` for the Session a `/sessions/:threadId` route has open. */
+/** `SessionsLiveProvider` for the Session a `/sessions/:sessionId` route has open. */
 export function RoutedSessionsLiveProvider({ children }: { children: ReactNode }): JSX.Element {
-  const threadRoute = useMatch("/sessions/:threadId");
-  const authored = useMatch("/threads/:id");
+  const sessionRoute = useMatch("/sessions/:sessionId");
+  const authored = useMatch("/threads/:threadId");
   const [params] = useSearchParams();
   const attached = authored
-    ? (params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + authored.params.id))
+    ? (params.get("session") ?? sessionStorage.getItem("agentplane:authored:session:" + authored.params.threadId))
     : null;
   return (
-    <SessionsLiveProvider openThreadId={threadRoute?.params.threadId ?? attached}>{children}</SessionsLiveProvider>
+    <SessionsLiveProvider openThreadId={sessionRoute?.params.sessionId ?? attached}>{children}</SessionsLiveProvider>
   );
 }
 

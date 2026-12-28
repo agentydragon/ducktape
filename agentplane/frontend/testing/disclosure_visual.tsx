@@ -7,13 +7,13 @@ import { Disclosure, DisclosureBody } from "../../../util/frontend/disclosure";
 import { RetainedDisclosureProvider } from "../../../util/frontend/transcript/retained_disclosures";
 import { type ThreadEntity, ThreadPayloadField } from "../../history_service/api/history_service_pb";
 import { ItemKind } from "../../proto/event_pb";
-import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/chronological_debug";
-import { HistoryRowView } from "../sessions/history_row_views";
-import { historyRows } from "../sessions/history_rows";
-import { ProjectionEpochContext, revealEvidenceOnTap } from "../sessions/thread_evidence";
+import { ChronologicalDebugProvider, useOpenChronologicalDebug } from "../sessions/history/chronological_debug";
+import { HistoryRowView } from "../sessions/history/row_views";
+import { historyRows } from "../sessions/history/rows";
+import { ProjectionEpochContext, revealEvidenceOnTap } from "../sessions/history/evidence";
 import { testEntity, testItem } from "../sessions/testing/entity";
 import { reference, serving } from "../sessions/testing/state";
-import { ThreadSyncContext } from "../sessions/thread_sync";
+import { SessionHistorySyncContext } from "../sessions/history/sync_context";
 import { createAppQueryClient } from "../transport/query";
 import { shellCallFixtureData, type ShellCallFixtureName } from "./shell_call_data";
 import { IDLE_THREAD } from "./thread_ids";
@@ -32,7 +32,7 @@ function HistoryRowVisual({
   return (
     <QueryClientProvider client={client}>
       <ChronologicalDebugProvider threadId={IDLE_THREAD}>
-        <ThreadSyncContext.Provider value={serving(bodies)}>
+        <SessionHistorySyncContext.Provider value={serving(bodies)}>
           {/* The thread page provides its Session summary's epoch; the rows' stands in for it. */}
           <ProjectionEpochContext.Provider value={row.entities[0].projectionEpoch}>
             <RetainedDisclosureProvider>
@@ -47,7 +47,7 @@ function HistoryRowVisual({
               </div>
             </RetainedDisclosureProvider>
           </ProjectionEpochContext.Provider>
-        </ThreadSyncContext.Provider>
+        </SessionHistorySyncContext.Provider>
       </ChronologicalDebugProvider>
     </QueryClientProvider>
   );

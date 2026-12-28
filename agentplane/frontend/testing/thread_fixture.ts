@@ -1,5 +1,5 @@
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { type ThreadView } from "../sessions/client";
+import { type SessionListItem } from "../sessions/client";
 import { ThreadMetadataSchema } from "../../app/api/app_service_pb";
 import type { Harness, HarnessState, LaunchOutcome, SetupState } from "../../proto/session_pb";
 import { FeedStatus, SessionSummarySchema } from "../../history_service/api/history_service_pb";
@@ -10,7 +10,7 @@ export function threadView(
   metadata: MessageInitShape<typeof ThreadMetadataSchema>,
   summary: MessageInitShape<typeof SessionSummarySchema>,
   archived = false
-): ThreadView {
+): SessionListItem {
   return {
     metadata: { ...create(ThreadMetadataSchema, metadata), archived },
     summary: create(SessionSummarySchema, {
@@ -40,7 +40,7 @@ type ThreadFixture = {
 
 export const CONVERSATION_EPOCH = "20260921";
 
-export function threadFixture(fixture: ThreadFixture): ThreadView {
+export function threadFixture(fixture: ThreadFixture): SessionListItem {
   const { id, name, createdAgo, archived, foldedThrough, firstEventAgo, lastEventAgo, sandbox, harnessState } = fixture;
   return threadView(
     {

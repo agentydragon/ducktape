@@ -90,7 +90,7 @@ Follow react-query's mutation model and the records the services already watch; 
 - Work that outlives its RPC (a Sandbox starting or suspending, a Session closing) shows the item's watched status from
   its record or operation record, not the request's pending state. Where the backend has no status to watch, add one to
   the owning service instead of tracking the work in the browser.
-- Composer commands are the exception: `sessions/local_commands.ts` keeps them in IndexedDB across reloads (`SPEC.md`
+- Composer commands are the exception: `sessions/commands/local_commands.ts` keeps them in IndexedDB across reloads (`SPEC.md`
   § Command delivery updates). Do not move them into react-query.
 
 ## Live status and reconnects

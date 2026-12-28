@@ -35,7 +35,7 @@ import {
 } from "../../policy/api/policy_service_pb";
 
 import { readySandbox as makeReadySandbox } from "../testing/sandbox";
-import type { ThreadView } from "../sessions/client";
+import type { SessionListItem } from "../sessions/client";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "../sessions/testing/model_catalog";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { ActionService, type WatchActionPolicyRequest } from "../../action_service/api/action_service_pb";
@@ -92,7 +92,7 @@ const live = vi.hoisted(
         sandbox_uid: "00000000-0000-4000-8000-000000000001" as string | null,
         thread_snapshot_uid: null as string | null,
         // `null` until the first snapshot arrives.
-        threads: [] as ThreadView[] | { kind: "unavailable"; code: string } | null,
+        threads: [] as SessionListItem[] | { kind: "unavailable"; code: string } | null,
         bindings: [],
         updates_connected: true as boolean,
         activity_current: true as boolean,
@@ -110,7 +110,7 @@ const live = vi.hoisted(
       bindings: never[];
       watch: { healthy: boolean; failing: Record<string, never> };
       thread_snapshot_uid: string | null;
-      threads: ThreadView[] | { kind: "unavailable"; code: string } | null;
+      threads: SessionListItem[] | { kind: "unavailable"; code: string } | null;
       updates_connected: boolean;
       activity_current: boolean;
     }>
