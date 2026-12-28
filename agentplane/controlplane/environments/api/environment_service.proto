@@ -777,7 +777,10 @@ message CreateStoragePoolRequest {
 message CreateStoragePoolResponse { StoragePool pool = 1; }
 message GetStoragePoolRequest {
   string name = 1 [(buf.validate.field).string.min_len = 1];
-  string create_idempotency_key = 2 [(agentplane.proto.action_omit) = true]; // Require this caller's keyed create.
+  // Optional. After losing a CreateStoragePool reply, a service writer can supply
+  // its original key to match only the pool it created. Readers must omit this
+  // field. The GetStoragePool Action does not expose it.
+  string create_idempotency_key = 2 [(agentplane.proto.action_omit) = true];
 }
 message GetStoragePoolResponse { StoragePool pool = 1; }
 message ListStoragePoolsRequest { string after_uid = 1; }
@@ -804,10 +807,12 @@ message CreateVolumeRequest {
     (buf.validate.field).int64.gt = 0,
     (agentplane.proto.agent_field_description) = "Positive decimal byte count as a string, e.g. 21474836480 for 20 GiB."
   ];
-  string pool_uid = 6 [(buf.validate.field).string.uuid = true]; // Absent in inventory for legacy creates.
+  // Required for CreateVolume. Supply the exact UID of the storage pool.
+  string pool_uid = 6 [(buf.validate.field).string.uuid = true];
 }
 
 message Volume {
+  // In inventory, request.pool_uid is empty for older unpooled Volumes.
   CreateVolumeRequest request = 1;
   string namespace = 2;
   string claim_name = 3;
@@ -816,7 +821,7 @@ message Volume {
   string environment_uid = 6;
   string environment_name = 7;
   bool deleting = 8;
-  // Absent for pre-pool Volumes and legacy template defaults.
+  // Absent for unpooled Volumes created before pools existed or by legacy template defaults.
   optional string pool_uid = 9;
   oneof backing {
     KubernetesVolumeBacking kubernetes = 10;
