@@ -32,3 +32,15 @@
 .mantine-Input-section {
   font-size: var(--input-fz, var(--mantine-font-size-sm));
 }
+
+/* A concept icon at a list row's leading edge: fixed to the row's text line, so it
+   neither grows the row nor shifts the name beside it. */
+.agentplane-concept-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.agentplane-concept-icon svg {
+  width: 16px;
+  height: 16px;
+}

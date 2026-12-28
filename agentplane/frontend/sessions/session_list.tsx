@@ -152,8 +152,10 @@ function SessionRow({
         status={notices.bySession.get(threadId)}
         live={notices.live.has(threadId)}
       />
-      <span className="agentplane-thread-list-row-text">
+      <span className="agentplane-concept-icon">
         <IconLogs aria-hidden="true" />
+      </span>
+      <span className="agentplane-thread-list-row-text">
         <span className="agentplane-thread-list-row-name">{label}</span>
         {sessionMaterializationLabel(thread) && (
           <span className="agentplane-thread-list-row-detail">{sessionMaterializationLabel(thread)}</span>

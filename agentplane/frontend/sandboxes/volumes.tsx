@@ -2,12 +2,12 @@ import { ActionIcon, Anchor, Button, Modal, Table, TextInput, Group, Stack, Text
 import { type JSX, useMemo, useState } from "react";
 import { Link } from "react-router";
 import type { CreateVolumeRequest, Volume } from "../../controlplane/environments/api/environment_service_pb";
-import { useSessionInventory } from "../sessions/live";
+import { useRequiredSessionsLive, useSessionInventory } from "../sessions/live";
 import { useVolumeInventory } from "./live";
 import { TopbarTitle } from "../shell/topbar";
 import { displayableError } from "../transport/client";
 import type { StreamStatus } from "../transport/stream_status";
-import { IconX } from "../ui/icons";
+import { IconLogs, IconX } from "../ui/icons";
 import { LastSeen } from "../ui/last_seen";
 import { Placeholder, SkeletonOf, SkeletonText } from "../ui/placeholder";
 import { deleteVolume } from "./client";
@@ -217,8 +217,11 @@ function VolumeTable({
                             size="xs"
                             component={Link}
                             to={"/sessions/" + encodeURIComponent(id)}
+                            aria-label={"Session " + id}
+                            style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
                           >
-                            Session {id.slice(0, 8)}
+                            <IconLogs aria-hidden="true" />
+                            {sessionNames.get(id) ?? id.slice(0, 8)}
                           </Anchor>
                         ))}
                         {deletable(v, references) && (
@@ -314,6 +317,10 @@ export function VolumePicker({
 export function VolumesPage(): JSX.Element {
   const { items, current, status } = useVolumeInventory();
   const inventory = useSessionInventory();
+  const liveThreads = useRequiredSessionsLive();
+  const sessionNames = new Map(
+    (liveThreads.snapshot?.threads ?? []).map((thread) => [thread.metadata.threadId, thread.metadata.name])
+  );
   const sessions = inventory?.sessions;
   const references = useMemo(() => {
     if (!sessions) return null;
