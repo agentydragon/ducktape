@@ -42,7 +42,6 @@ class Flag(StrEnum):
     INVENTORY_STREAM_DROPPED = "inventoryStreamDropped"
     COMMAND_ADMISSION_TIMED_OUT = "commandAdmissionTimedOut"
     COMMAND_SUBMISSION_REFUSED = "commandSubmissionRefused"
-    DISPATCH_WATCH_UNAVAILABLE = "dispatchWatchUnavailable"
     PENDING_ACTIONS = "pendingActions"
     PROFILED_ACTION = "profiledAction"
     # Two opted-in reads ahead of PENDING_ACTIONS: a queue that overflows the attention strip even
@@ -100,13 +99,9 @@ class Scene(StrEnum):
     STREAMING_INTERLEAVED = "streamingInterleaved"
     LONG_STANDALONE_REASONING = "longStandaloneReasoning"
     UNFINISHED_REASONING = "unfinishedReasoning"
-    COMMAND_PROGRESS = "commandProgress"
     PENDING_COMMANDS = "pendingCommands"
     PENDING_INPUT_ECHO = "pendingInputEcho"
     COMMAND_OUTCOMES = "commandOutcomes"
-    OUTSTANDING_COMMAND_CONVERSATION = "outstandingCommandConversation"
-    VERSIONED_DISPATCH_WORKSET = "versionedDispatchWorkset"
-    SAVED_DELIVERY_ISSUE_OUTSIDE_WORKSET = "savedDeliveryIssueOutsideWorkset"
     REMEMBER_PENDING_INPUT = "rememberPendingInput"
     REMEMBER_INPUT_ECHO = "rememberInputEcho"
     REMEMBER_SETTLED_COMMANDS = "rememberSettledCommands"
@@ -402,17 +397,5 @@ class AgentplaneFixture:
             [thread_id, width, key, height],
         )
 
-    async def enable_suspended_sandbox_wake_on_message(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.enableSuspendedSandboxWakeOnMessage()")
-
     async def record_dispatch_coverage_loss(self, thread_id: str) -> None:
         await self.page.evaluate("threadId => window.agentplaneVisual.recordDispatchCoverageLoss(threadId)", thread_id)
-
-    async def remember_dispatch(self, thread_id: str = RUNNING_THREAD) -> None:
-        await self.page.evaluate("threadId => window.agentplaneVisual.rememberDispatch(threadId)", thread_id)
-
-    async def remember_short_refused_wake(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.rememberShortRefusedWake()")
-
-    async def remember_failed_and_unknown_dispatches(self) -> None:
-        await self.page.evaluate("() => window.agentplaneVisual.rememberFailedAndUnknownDispatches()")

@@ -524,36 +524,42 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         "//:node_modules/@types/node",
-        "//:node_modules/playwright-core",
+        "//:node_modules/playwright",
         "//:node_modules/vitest",
     ],
 )
 
-agentplane_vitest_test(
-    name = "visual_history_connection_test",
-    srcs = ["history_connection.test.ts"],
-    copy_data_to_bin = False,
-    data = [
-        ":visual_bundle_css",
-        ":visual_bundle_js",
-        ":visual_index_html",
-        "//testing/browser:chromium-flags.json",
-        "//testing/frontend_visual:browser_assets",
-        "@chrome_headless_shell//:executable",
-        "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
-    ],
-    env = {
-        "CHROME": "$(rlocationpath @chrome_headless_shell//:executable)",
-        "DEJAVU": "$(rlocationpath @visual_fallback_fonts//:ttf/DejaVuSans.ttf)",
-    },
-    tags = ["visual"],
-    deps = [
-        ":visual_entry_lib",
-        ":visual_page",
-        "//:node_modules/playwright-core",
-        "//:node_modules/vitest",
-    ],
-)
+[
+    agentplane_vitest_test(
+        name = "visual_" + suite + "_test",
+        srcs = [suite + ".test.ts"],
+        copy_data_to_bin = False,
+        data = [
+            ":visual_bundle_css",
+            ":visual_bundle_js",
+            ":visual_index_html",
+            "//testing/browser:chromium-flags.json",
+            "//testing/frontend_visual:browser_assets",
+            "@chrome_headless_shell//:executable",
+            "@visual_fallback_fonts//:ttf/DejaVuSans.ttf",
+        ],
+        env = {
+            "CHROME": "$(rlocationpath @chrome_headless_shell//:executable)",
+            "DEJAVU": "$(rlocationpath @visual_fallback_fonts//:ttf/DejaVuSans.ttf)",
+        },
+        tags = ["visual"],
+        deps = [
+            ":visual_entry_lib",
+            ":visual_page",
+            "//:node_modules/playwright",
+            "//:node_modules/vitest",
+        ],
+    )
+    for suite in [
+        "history_connection",
+        "command_delivery",
+    ]
+]
 
 check_vitest_specs()
 

@@ -1,18 +1,11 @@
-import { desktop, mobile, run } from "./visual_page";
+import { desktop, mobile, run, variants } from "./visual_page";
 import { expect, it, vi } from "vitest";
 import type { HistoryControls } from "./visual_entry";
 
-import type { Page } from "playwright-core";
+import type { Page } from "playwright";
 import type { FixtureSyncState } from "./fixture_history_sync";
 
 vi.setConfig({ testTimeout: 30000 });
-
-function variants(name: string) {
-  return [
-    { id: `${name}[desktop]`, viewport: desktop },
-    { id: `${name}[mobile]`, viewport: mobile },
-  ];
-}
 
 function mountHistory(page: Page, session: "idle" | "running", state: FixtureSyncState, age = 0) {
   return page.evaluateHandle(

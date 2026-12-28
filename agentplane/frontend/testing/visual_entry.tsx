@@ -17,7 +17,7 @@ import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
 import { realisticPolicyGrants } from "./realistic_policy_grants";
 import { DECISIONS, actionPolicy } from "./egress";
-import { IDLE_THREAD, RUNNING_THREAD } from "./thread_ids";
+import { IDLE_THREAD, RUNNING_THREAD, SUSPENDED_THREAD } from "./thread_ids";
 import { CONVERSATION_EPOCH } from "./thread_fixture";
 import {
   addDispatcherActivityHost,
@@ -1541,9 +1541,6 @@ const visualHarness = {
   longStandaloneReasoning(): void {
     threadState.threadEntityRows = longStandaloneReasoningRows;
   },
-  commandProgress(): void {
-    threadState.threadEntityRows = commandProgressRows;
-  },
   pendingCommands(): void {
     threadState.threadEntityRows = (id) => statesRows(id);
     archive.pendingCommands();
@@ -1561,18 +1558,7 @@ const visualHarness = {
     return rememberInput("This browser already knows the text it sent.");
   },
   rememberSettledCommands,
-  enableSuspendedSandboxWakeOnMessage,
   recordDispatchCoverageLoss,
-  rememberDispatch,
-  rememberShortRefusedWake,
-  rememberFailedAndUnknownDispatches,
-  versionedDispatchWorkset(): void {
-    dispatchWorkset(true);
-  },
-  savedDeliveryIssueOutsideWorkset,
-  outstandingCommandConversation(): void {
-    outstandingCommandConversation(threadState);
-  },
   completedRollout(): void {
     serveRollout("Completed diagnostic run", rollout);
   },
@@ -1581,21 +1567,44 @@ const visualHarness = {
   },
 };
 export interface HistoryControls {
-  mountSession(session: "idle" | "running"): void;
-  dispatchWorkset(): ReturnType<typeof dispatchWorkset>;
+  mountSession(session: "idle" | "running" | "suspended"): void;
+  dispatchWorkset: typeof dispatchWorkset;
   setState(state: FixtureSyncState): void;
   ageOutage(milliseconds: number): void;
+  pendingCommands(): void;
+  rememberPendingInput(): Promise<void>;
+  rememberDispatch(suspended?: boolean): Promise<void>;
+  enableSuspendedSandboxWakeOnMessage: typeof enableSuspendedSandboxWakeOnMessage;
+  rememberShortRefusedWake: typeof rememberShortRefusedWake;
+  rememberFailedAndUnknownDispatches: typeof rememberFailedAndUnknownDispatches;
+  savedDeliveryIssueOutsideWorkset: typeof savedDeliveryIssueOutsideWorkset;
+  outstandingCommandConversation(): ReturnType<typeof outstandingCommandConversation>;
+  setWatchUnavailable(on: boolean): void;
+  commandProgress(): void;
 }
-
 const historyControls: HistoryControls = {
   mountSession: (session) =>
-    visualHarness.mountApp(`/sessions/${session === "running" ? RUNNING_THREAD : IDLE_THREAD}`),
-  dispatchWorkset: () => dispatchWorkset(),
-  setState(state) {
+    visualHarness.mountApp(
+      `/sessions/${{ running: RUNNING_THREAD, idle: IDLE_THREAD, suspended: SUSPENDED_THREAD }[session]}`
+    ),
+  dispatchWorkset,
+  setState(state: FixtureSyncState) {
     historyState = state;
     sessionHistorySync.changed();
   },
   ageOutage: visualHarness.ageOutage,
+  pendingCommands: visualHarness.pendingCommands,
+  rememberPendingInput: visualHarness.rememberPendingInput,
+  rememberDispatch: (suspended = false) => rememberDispatch(suspended ? SUSPENDED_THREAD : RUNNING_THREAD),
+  enableSuspendedSandboxWakeOnMessage,
+  rememberShortRefusedWake,
+  rememberFailedAndUnknownDispatches,
+  savedDeliveryIssueOutsideWorkset,
+  outstandingCommandConversation: () => outstandingCommandConversation(threadState),
+  setWatchUnavailable: (on: boolean) => visualHarness.set("dispatchWatchUnavailable", on),
+  commandProgress(): void {
+    threadState.threadEntityRows = commandProgressRows;
+  },
 };
 
 Object.assign(window, { agentplaneVisual: visualHarness, historyControls });

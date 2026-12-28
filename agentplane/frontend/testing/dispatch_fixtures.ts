@@ -212,7 +212,12 @@ export async function rememberDispatch(threadId: string = RUNNING_THREAD): Promi
   });
 }
 
-export function dispatchWorkset(withNoticeVersions = false): { queued: string; unknown: string; cancelled: string } {
+export function dispatchWorkset(withNoticeVersions = false): {
+  queued: string;
+  unknown: string;
+  cancelled: string;
+  failure: string;
+} {
   const queued = "7988d401-0000-4000-8000-000000000002";
   const cancelled = "2e08b63a-0000-4000-8000-000000000003";
   const unknown = "5034baaf-0000-4000-8000-000000000001";
@@ -267,13 +272,18 @@ export function dispatchWorkset(withNoticeVersions = false): { queued: string; u
   });
   dispatchDetails.set(issue.commandId, { ...issue, reason, sessionId: RUNNING_THREAD });
   if (withNoticeVersions) dispatchDetails.set(failed.commandId, { ...failed, sessionId: RUNNING_THREAD });
-  return { queued, unknown, cancelled };
+  return { queued, unknown, cancelled, failure: failed.commandId };
 }
 
 type ThreadEntityRows = (threadId: string) => ThreadEntity[];
 type ThreadEntityRowsState = { threadEntityRows: ThreadEntityRows };
 
-export function outstandingCommandConversation(state: ThreadEntityRowsState): void {
+export function outstandingCommandConversation(state: ThreadEntityRowsState): {
+  phase: string;
+  queued: string;
+  continuation: string;
+  model: string;
+} {
   const cannotApply = "runner FailedPrecondition: session cannot apply this operation";
   const descriptions = [
     { text: ".", reason: cannotApply },
@@ -385,6 +395,7 @@ export function outstandingCommandConversation(state: ThreadEntityRowsState): vo
           }),
         ]
       : original(id);
+  return { phase: projectedId, queued: queuedId, continuation: issues[2].commandId, model: issues[9].commandId };
 }
 
 /** A short message puts its wake failure indicator near the right edge. */
@@ -415,7 +426,7 @@ export async function rememberFailedAndUnknownDispatches(): Promise<void> {
   });
 }
 
-export async function savedDeliveryIssueOutsideWorkset(): Promise<void> {
+export async function savedDeliveryIssueOutsideWorkset(): Promise<string> {
   const commandId = "73343335-0000-4000-8000-000000000001";
   const state = DeliveryState.FAILED;
   const reason = "Dispatcher could not deliver the saved input.";
@@ -430,4 +441,5 @@ export async function savedDeliveryIssueOutsideWorkset(): Promise<void> {
     updatedAt: timestampAgo(1_000),
     receiptVersion: 9007199254740993n,
   });
+  return commandId;
 }

@@ -2,7 +2,7 @@
 import * as fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium, type Locator, type Page } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright";
 import { createHash } from "node:crypto";
 
 import { expect } from "vitest";
@@ -17,9 +17,17 @@ interface Viewport {
   width: number;
   height: number;
   scale: number;
+  hasTouch?: boolean;
 }
 export const desktop: Viewport = { width: 1200, height: 900, scale: 1 };
 export const mobile: Viewport = { width: 412, height: 915, scale: 2.625 };
+
+export function variants(name: string, hasTouch = false): { id: string; viewport: Viewport }[] {
+  return [
+    { id: `${name}[desktop]`, viewport: desktop },
+    { id: `${name}[mobile]`, viewport: { ...mobile, hasTouch } },
+  ];
+}
 
 function env(key: string): string {
   const value = process.env[key];
@@ -51,9 +59,21 @@ function publish(caseId: string, role: "trace" | "screenshot", source: string, c
   fs.unlinkSync(temp);
 }
 
+export async function waitForStable(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(
+      Array.from(document.images)
+        .filter((image) => !image.complete)
+        .map((image) => image.decode().catch(() => {}))
+    );
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  });
+}
+
 export async function run(
   caseId: string,
-  { width, height, scale }: Viewport,
+  { width, height, scale, hasTouch }: Viewport,
   body: (page: Page, capture: (options?: { checkpoint?: string; target?: Locator }) => Promise<void>) => Promise<void>
 ): Promise<void> {
   const root = env("TEST_SRCDIR");
@@ -84,6 +104,7 @@ export async function run(
     ],
     viewport: { width, height },
     deviceScaleFactor: scale,
+    hasTouch,
     locale: "en-US",
     timezoneId: "UTC",
     reducedMotion: "reduce",
@@ -109,20 +130,13 @@ window.captureDiagnostics = ${asset("capture_diagnostics.js")} })()`);
     try {
       await page.goto(pathToFileURL(resolve("testing/visual/index.html")).href);
       await body(page, async ({ checkpoint, target } = {}) => {
+        await waitForStable(page);
         // Match testing/frontend_visual/page_capture.py: repaint after scrolling so
         // composited layers aren't captured at their previous pixel alignment.
         const session = await context.newCDPSession(page);
         try {
           await session.send("LayerTree.enable");
-          await page.evaluate(async () => {
-            await document.fonts.ready;
-            await Promise.all(
-              Array.from(document.images)
-                .filter((image) => !image.complete)
-                .map((image) => image.decode().catch(() => {}))
-            );
-            await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-          });
+          await waitForStable(page);
           await session.send("LayerTree.disable");
         } finally {
           await session.detach();
