@@ -157,6 +157,9 @@ message Settings {
   // Always carries the caller Identity.
   ServicePeer thread_service = 25;
 
+  // Older settings files omit this block and use the original worker timings.
+  WorkerTiming worker_timing = 36;
+
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, resolve_workloads_via_policy_service;
   // Retired seconds forms of direct_wait and argument_pattern_budget.
@@ -164,6 +167,55 @@ message Settings {
   reserved direct_wait_seconds, argument_pattern_budget_seconds;
 
   agentplane.proto.DatabasePool database_pool = 35;
+}
+
+message WorkerTiming {
+  option (buf.validate.message).cel = {
+    id: "worker_timing.sweep"
+    message: "sweep must be shorter than the lease"
+    expression: "this.sweep < this.lease"
+  };
+  option (buf.validate.message).cel = {
+    id: "worker_timing.heartbeat"
+    message: "executor heartbeat must be shorter than the lease and executor health timeout"
+    expression: "this.executor_heartbeat < this.lease && this.executor_heartbeat < this.executor_health_timeout"
+  };
+  option (buf.validate.message).cel = {
+    id: "worker_timing.health"
+    message: "executor health timeout must exceed the lease"
+    expression: "this.executor_health_timeout > this.lease"
+  };
+  option (buf.validate.message).cel = {
+    id: "worker_timing.shutdown"
+    message: "drain and stop must leave time for teardown within the 60s termination grace period"
+    expression: "this.drain + this.stop < duration('60s')"
+  };
+
+  // Lease expiry is stored at microsecond precision; renewals run every third of a lease.
+  google.protobuf.Duration lease = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {nanos: 1000000}
+  ];
+  google.protobuf.Duration sweep = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration executor_heartbeat = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration executor_health_timeout = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration drain = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration stop = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 }
 
 // A gRPC service this one calls as its workload.

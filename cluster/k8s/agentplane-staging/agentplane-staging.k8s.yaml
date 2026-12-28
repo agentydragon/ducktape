@@ -13283,6 +13283,13 @@ data:
     database_pool:
       max_open: 6
       max_idle: 4
+    worker_timing:
+      lease: 30s
+      sweep: 5s
+      executor_heartbeat: 10s
+      executor_health_timeout: 45s
+      drain: 20s
+      stop: 5s
 immutable: false
 ---
 apiVersion: rbac.authorization.k8s.io/v1

@@ -768,7 +768,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 
 	actions := executors{catalog: c.actionGroups, byGroup: byGroup}
-	dispatcher, err := worker.New(requests, actions, worker.DefaultTiming())
+	dispatcher, err := worker.New(requests, actions, c.workerTiming())
 	if err != nil {
 		return err
 	}
