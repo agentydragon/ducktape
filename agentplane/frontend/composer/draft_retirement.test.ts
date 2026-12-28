@@ -2,7 +2,7 @@
 
 import { EmptySchema } from "@bufbuild/protobuf/wkt";
 import { create } from "@bufbuild/protobuf";
-import { AppService, type WriteThreadDraftRequest } from "../../app/api/app_service_pb";
+import { AppService, type WriteDraftRequest } from "../../app/api/app_service_pb";
 import {
   SessionDispatcherService,
   DeliveryState,
@@ -19,7 +19,7 @@ const target = { kind: "session", id: sessionId, receipts: readDraftReceipts } a
 let drafts: Map<string, string>;
 let receipts: Map<string, string>;
 let refuseWrites: boolean;
-let writes: WriteThreadDraftRequest[];
+let writes: WriteDraftRequest[];
 let rejectSequenceCode: Code | undefined;
 let loseResponse: boolean;
 
@@ -59,20 +59,20 @@ beforeEach(() => {
           }),
         })
       ),
-      rpcRoute(AppService.method.listThreadDrafts, () =>
-        create(AppService.method.listThreadDrafts.output, {
+      rpcRoute(AppService.method.listDrafts, () =>
+        create(AppService.method.listDrafts.output, {
           accountKey: "test-operator",
           drafts: [...drafts].map(([revisionId, text]) => ({ revisionId, text })),
         })
       ),
-      rpcRoute(AppService.method.writeThreadDraft, (edit) => {
+      rpcRoute(AppService.method.writeDraft, (edit) => {
         writes.push(edit);
         if (refuseWrites) throw new ConnectError("write refused", Code.FailedPrecondition);
         if (edit.sequence && rejectSequenceCode) throw new ConnectError("sequence refused", rejectSequenceCode);
         drafts.delete(edit.baseRevisionId);
         if (edit.text) drafts.set(edit.sequence?.lastRevisionId ?? edit.revisionId, edit.text);
         if (loseResponse) throw new TypeError("connection lost after commit");
-        return create(AppService.method.writeThreadDraft.output);
+        return create(AppService.method.writeDraft.output);
       }),
     ])
   );

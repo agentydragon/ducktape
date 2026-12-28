@@ -14,7 +14,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { itemMutation, useMutationProgress } from "../transport/query";
-import { findThread, getThread, type SessionListItem } from "../sessions/inventory";
+import { findSessionListItem, getSessionListItem, type SessionListItem } from "../sessions/inventory";
 import { createSession, sessionCreateRejected } from "../sessions/app_client";
 import { getSession, sessionNotVisible } from "../sessions/dispatcher_client";
 import { type EnvironmentRef } from "./client";
@@ -33,7 +33,7 @@ import { containerStatuses, hasVmConsole, sandboxReady, sandboxSummary, sandboxS
 import { sessionActivityFresh } from "../sessions/session_status";
 import { pendingThread, threadPath } from "../thread_sessions/attachments";
 import { NewSessionForm } from "../sessions/new_session_form";
-import { SandboxThreadsPlaceholder, SandboxThreadsTable } from "../sessions/environment_sessions";
+import { EnvironmentSessionsPlaceholder, EnvironmentSessionsTable } from "../sessions/environment_sessions";
 import { useSessionsLive } from "../sessions/live";
 import { beginSessionCreate, finishSessionCreate, withinSessionCreate } from "../observability/tracing";
 import { langfuseSandboxTraceUrl } from "../observability/langfuse_search";
@@ -215,11 +215,11 @@ export function SandboxPage({
   const vmConsoleAvailable = hasVmConsole(sandbox);
   const tab: Tab =
     isTab(requestedTab) && (requestedTab !== "console" || vmConsoleAvailable) ? requestedTab : DEFAULT_TAB;
-  const currentThreads = threadUID && threadLive.snapshot?.sandbox_uid === threadUID ? threadLive.snapshot : null;
+  const currentSessions = threadUID && threadLive.snapshot?.sandbox_uid === threadUID ? threadLive.snapshot : null;
   const threadsUnavailable = threadLive.stream.stalled;
   // Until the Environment's UID is known, its threads wait on the inventory that names it.
   const threadsSource = threadUID ? threadLive.stream : inventory.stream;
-  const threads = currentThreads?.threads ?? [];
+  const threads = currentSessions?.sessionItems ?? [];
   const ready = sandboxReady(sandbox);
   const canWakeForThread = sandboxSuspended(sandbox) && sandbox?.configuration?.wakeOnSend === true;
   const threadUnavailableReason = pendingCreate
@@ -239,11 +239,11 @@ export function SandboxPage({
     }
   }, [requestedTab, sandbox, setSearchParams, vmConsoleAvailable]);
   // History's retained Thread projection, keyed by its ID.
-  const threadById: Record<string, SessionListItem> = Object.fromEntries(
-    threads.map((thread) => [thread.metadata.threadId, thread])
+  const sessionById: Record<string, SessionListItem> = Object.fromEntries(
+    threads.map((thread) => [thread.metadata.sessionId, thread])
   );
   const pendingThreadId = pendingCreate?.threadId;
-  const projectedPendingThread = pendingThreadId ? threadById[pendingThreadId] : undefined;
+  const projectedPendingThread = pendingThreadId ? sessionById[pendingThreadId] : undefined;
   const visibleThreads = threads.filter((thread) => includeArchived || !thread.metadata.archived);
   const openProjectedPending = useEffectEvent((threadId: string) => {
     void openThread(threadId, threadId);
@@ -305,7 +305,7 @@ export function SandboxPage({
         finishSessionCreate(threadId, "failed");
       if (
         session.status?.materialization === SessionStatus_Materialization.ACCEPTED &&
-        (threadById[threadId] || (await withinSessionCreate(threadId, () => findThread(threadId))))
+        (sessionById[threadId] || (await withinSessionCreate(threadId, () => findSessionListItem(threadId))))
       ) {
         await openThread(threadId, threadId);
       }
@@ -324,7 +324,7 @@ export function SandboxPage({
     setError(null);
     try {
       const { threadId } = pendingCreate;
-      if (threadById[threadId] || (await withinSessionCreate(threadId, () => findThread(threadId)))) {
+      if (sessionById[threadId] || (await withinSessionCreate(threadId, () => findSessionListItem(threadId)))) {
         await openThread(threadId, threadId);
       } else {
         try {
@@ -358,8 +358,8 @@ export function SandboxPage({
     }
     try {
       const thread = attempt
-        ? await withinSessionCreate(attempt, async () => threadById[threadId] ?? (await getThread(threadId)))
-        : (threadById[threadId] ?? (await getThread(threadId)));
+        ? await withinSessionCreate(attempt, async () => sessionById[threadId] ?? (await getSessionListItem(threadId)))
+        : (sessionById[threadId] ?? (await getSessionListItem(threadId)));
       if (attempt) {
         if (sessionStorage.getItem(pendingCreateKey(name)) !== attempt) {
           resolvingCreateAttempt.current = null;
@@ -367,7 +367,7 @@ export function SandboxPage({
         }
         rememberCreateAttempt(null);
       }
-      onOpenThread(thread.metadata.threadId);
+      onOpenThread(thread.metadata.sessionId);
     } catch (reason: unknown) {
       if (attempt) resolvingCreateAttempt.current = null;
       setError(displayableError(reason));
@@ -404,7 +404,7 @@ export function SandboxPage({
           </Button>
           <NotificationStatus
             sandbox={name}
-            sessionIds={visibleThreads.map((thread) => thread.metadata.threadId)}
+            sessionIds={visibleThreads.map((thread) => thread.metadata.sessionId)}
             opened={notificationsOpen}
             onClose={() => setNotificationsOpen(false)}
           />
@@ -683,19 +683,19 @@ export function SandboxPage({
                 onError={setError}
               />
             </div>
-            {currentThreads === null ? (
-              !threadsUnavailable && <SandboxThreadsPlaceholder status={threadsSource} />
+            {currentSessions === null ? (
+              !threadsUnavailable && <EnvironmentSessionsPlaceholder status={threadsSource} />
             ) : visibleThreads.length === 0 && !threadsUnavailable ? (
               <Text c="dimmed">No sessions yet.</Text>
             ) : (
-              <SandboxThreadsTable
-                threads={visibleThreads}
+              <EnvironmentSessionsTable
+                sessionItems={visibleThreads}
                 traceSearch={traceSearch}
                 fresh={sessionActivityFresh(threadLive)}
                 onOpen={(threadId) => void openThread(threadId)}
               />
             )}
-            {currentThreads?.more && (
+            {currentSessions?.more && (
               <Button variant="subtle" onClick={() => setThreadLimit((limit) => limit + 200)}>
                 Load more sessions
               </Button>

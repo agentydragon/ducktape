@@ -82,7 +82,7 @@ their existing DAG nodes. Avoid a second general authorization owner in a new fa
 
 ## Deferred: provisioning when no eligible environment exists
 
-Deferred at the stakeholder's request until template catalogue ownership/location is settled, under
+Deferred at the stakeholder's request, under
 [`ENVIRONMENT_MANAGEMENT`](task_dag.md#environment_management--dedicated-environment-tools-and-creation).
 Today Pod/VM workload templates are `EnvironmentTemplate` rows in the Environments database, declared
 through Crossplane from Git-managed cdk8s configuration; launch defaults also live in app/deployment presets. `EnvironmentService`
@@ -90,12 +90,15 @@ already has `ListEnvironmentTemplates` (runtime template names) and typed `Creat
 
 The [`environments/create` and `environments/delete` Actions](../action_service/SPEC.md#session-delegation-actions)
 exist. Create takes a template name, an acting Identity UID and
-Volume UIDs. Remaining: a template catalogue read and CLI with revisions, revision pinning, matching the
-acting Identity to the caller, and lookup of a creation after a lost reply.
+Volume UIDs. Remaining: a [typed spec](unified_environment_api.md#typed-launch) in place of the template,
+matching the acting Identity to the caller, and lookup of a creation after a lost reply.
 
 ### Accepted choices, 2026-10-31
 
-- **Full template catalogue.** Provide a paginated backend read and CLI without the app. Show
+- **Full template catalogue.** Reopened 2026-12-28: templates are being
+  [split up](unified_environment_api.md#split-up-templates), and whether agents can read named
+  configurations is [undecided](task_dag.md#environment_template_catalogue_design--whether-agents-can-read-named-launch-configurations).
+  The earlier choice: provide a paginated backend read and CLI without the app. Show
   every published template to every authenticated caller. Require separate creation approval.
   Any future per-template restriction needs an explicit policy owner.
 - **Creation identity:** reuse the caller's live Identity and permissions. Never take ownership,
@@ -109,6 +112,9 @@ acting Identity to the caller, and lookup of a creation after a lost reply.
   reviewed scope and must account for every Session sharing the environment.
 
 ### Sketch: workflow
+
+This predates the typed spec. Before using it, replace its template references and revisions with a
+full spec, and `environments__list_templates` with whatever agents end up able to read, if anything.
 
 1. Discover `environments__list_templates` through `tools/list` and call `{"limit":20}`. Retain the
    complete `template` reference, including its revision. Discover `environments/create` and its

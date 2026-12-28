@@ -27,7 +27,7 @@ rows) as data, not route/flag catalogs.
 @pytest.mark.parametrize("viewport", [MOBILE], ids=["mobile"])
 async def test_recovery(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.recovery("tools")
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_thread(IDLE_SESSION)
     # Assert readiness, interact with locators, then capture.
     await view.capture()
 ```

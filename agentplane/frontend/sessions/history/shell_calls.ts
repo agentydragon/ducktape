@@ -1,11 +1,11 @@
 // The tool calls that run a shell command, in the two shapes the harnesses give them: Claude's
 // `Bash` tool and Codex's `commandExecution` item. Their arguments are parsed into one `ShellCall`
-// for the thread to draw as a command; any call that does not parse is drawn as its JSON.
+// for the Session to draw as a command; any call that does not parse is drawn as its JSON.
 import * as z from "zod";
 
 import { parsedJson } from "../../transport/parsed_json";
 
-/** A shell command call, as the thread shows it. */
+/** A shell command call, as the Session shows it. */
 export interface ShellCall {
   /** What to call the tool. */
   label: string;
@@ -23,7 +23,7 @@ export interface ShellCall {
   notes: string[];
 }
 
-// Claude Code's `Bash` tool input. Strict, because the thread draws only these: a call carrying any
+// Claude Code's `Bash` tool input. Strict, because the Session draws only these: a call carrying any
 // other argument shows as its JSON, so nothing it would run with goes unseen.
 const claudeBash = z.strictObject({
   command: z.string().min(1),

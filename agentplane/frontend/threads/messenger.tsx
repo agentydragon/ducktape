@@ -25,7 +25,7 @@ import { useComposerDrafts, type ComposerDraftState } from "../composer/drafts";
 import { useCacheAccount } from "../composer/draft_presence";
 import { useOperatorThreadStates } from "./operator_thread_states";
 import { useRequiredSessionsLive } from "../sessions/live";
-import { threadDisplayStatus, sessionActivityFresh, observedSession } from "../sessions/session_status";
+import { sessionDisplayStatus, sessionActivityFresh, observedSession } from "../sessions/session_status";
 import { SessionStatusIndicator } from "../sessions/session_status_indicator";
 import { attachedID, deliveryStopped, pendingThread, setupThread } from "../thread_sessions/attachments";
 import { publish, revision } from "./client";
@@ -53,14 +53,15 @@ function DiscoverSessions({ id, uid }: { id: string; uid: string }): JSX.Element
     <>
       {current.map((session, index) => {
         const { sessionId } = session;
-        const view = live.snapshot?.threads.find((t) => t.metadata.threadId === sessionId) ?? sessionListItem(session);
+        const view =
+          live.snapshot?.sessionItems.find((t) => t.metadata.sessionId === sessionId) ?? sessionListItem(session);
         return (
           <Group key={sessionId} gap="xs" wrap="nowrap">
             <SessionStatusIndicator
               threadId={index === 0 ? id : undefined}
               status={notices.bySession.get(sessionId)}
               live={notices.live.has(sessionId)}
-              {...threadDisplayStatus(view, sessionActivityFresh(live))}
+              {...sessionDisplayStatus(view, sessionActivityFresh(live))}
             />
             <InspectLink
               session={sessionId}
@@ -114,9 +115,11 @@ function Messenger({
     return () => setLinkedSession?.(undefined);
   }, [currentSession, setLinkedSession]);
   const liveThreads = useRequiredSessionsLive();
-  const attached = linked ? liveThreads.snapshot?.threads.find((t) => t.metadata.threadId === session) : undefined;
+  const attached = linked
+    ? liveThreads.snapshot?.sessionItems.find((t) => t.metadata.sessionId === session)
+    : undefined;
   const fresh = !stale && sessionActivityFresh(liveThreads);
-  const status = threadDisplayStatus(attached, fresh);
+  const status = sessionDisplayStatus(attached, fresh);
   const activeTurn = observedSession(attached, fresh)?.activeTurnId || null;
   const [retry, setRetry] = useState(0);
   const [setupError, setSetupError] = useState("");
@@ -246,7 +249,7 @@ function Messenger({
           {/* The status mark waits for the subscription that links this Thread to its Session. */}
           {!observed && session !== "" && <Placeholder waitingFor="Thread delivery" since={waitingSince} shape="dot" />}
           <InlineName
-            className="agentplane-thread-title-name"
+            className="agentplane-conversation-title-name"
             label="Thread name"
             name={threadStates.rows?.get(id)?.title || null}
             placeholder={thread?.agent?.name || "Thread"}

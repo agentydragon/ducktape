@@ -348,7 +348,7 @@ export class ComposerDrafts extends Listeners {
   }
 
   private async list(): Promise<void> {
-    const payload = await appServiceClient.listThreadDrafts({ attachment: this.attachment });
+    const payload = await appServiceClient.listDrafts({ attachment: this.attachment });
     if (!payload.accountKey) throw new Error("Draft account unavailable");
     if (this.account && this.account !== payload.accountKey) {
       this.pending.clear();
@@ -422,7 +422,7 @@ export class ComposerDrafts extends Listeners {
     const last = run[run.length - 1];
     let result;
     try {
-      result = await appServiceClient.writeThreadDraft({
+      result = await appServiceClient.writeDraft({
         attachment: this.attachment,
         accountKey: this.account,
         baseRevisionId: first.baseRevisionId,

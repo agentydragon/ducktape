@@ -211,9 +211,9 @@ function VolumeTable({
   const environmentNames = new Map(
     (sandboxInventoryFresh(environments) ? (environments.snapshot ?? []) : []).map(({ uid, name }) => [uid, name])
   );
-  const liveThreads = useOptionalSessionsLive();
+  const liveSessions = useOptionalSessionsLive();
   const sessionNames = new Map(
-    (liveThreads?.snapshot?.threads ?? []).map((thread) => [thread.metadata.threadId, thread.metadata.name])
+    (liveSessions?.snapshot?.sessionItems ?? []).map((thread) => [thread.metadata.sessionId, thread.metadata.name])
   );
   const visible = items.filter((v) =>
     [

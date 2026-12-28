@@ -9,10 +9,10 @@ import pytest_bazel
 from playwright.async_api import Locator, Page, expect
 
 from agentplane.frontend.testing.app import (
-    DELETED_SANDBOX_THREAD,
-    IDLE_THREAD,
-    RUNNING_THREAD,
-    SUSPENDED_THREAD,
+    DELETED_ENVIRONMENT_SESSION,
+    IDLE_SESSION,
+    RUNNING_SESSION,
+    SUSPENDED_SESSION,
     UNNAMED_THREAD,
     AgentplaneFixture,
     Flag,
@@ -36,9 +36,9 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 @pytest.mark.parametrize(
     "viewport", [Viewport(width=1200, height=900), Viewport(width=740, height=360)], ids=["desktop", "landscape"]
 )
-async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_running_sandbox_conditions("ready-sandbox")
-    await app.mount_app("/sandboxes/ready-sandbox")
+async def test_running_environment_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.set_running_environment_conditions("ready-environment")
+    await app.mount_app("/sandboxes/ready-environment")
     status = view.page.locator(".agentplane-topbar-title").get_by_role("button", name="Environment status: Ready")
     await expect(status.get_by_role("img", name="Low memory", exact=True)).to_be_visible()
     await expect(status.get_by_role("img", name="Low disk space", exact=True)).to_be_visible()
@@ -66,12 +66,12 @@ async def test_running_sandbox_status_hover(view: VisualPage, app: AgentplaneFix
 
 
 @DESKTOP_AND_MOBILE
-async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_sandbox_status_trigger("pending-sandbox")
+async def test_starting_environment_status_hover(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.mount_environment_status_trigger("pending-environment")
     status = view.page.get_by_role("button", name="Environment status: Starting")
     await status.hover()
     tooltip = view.page.get_by_role("dialog", name="Environment status")
-    await expect(tooltip).to_contain_text("Waiting for the sandbox Pod to become ready")
+    await expect(tooltip).to_contain_text("Waiting for the Environment Pod to become ready")
     await expect(tooltip).to_be_in_viewport(ratio=1)
     await status.click()
     viewport = view.page.viewport_size
@@ -86,15 +86,15 @@ async def test_starting_sandbox_status_hover(view: VisualPage, app: AgentplaneFi
 @DESKTOP_AND_MOBILE
 async def test_session_recovery_messages(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.recovery("messages")
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[aria-label="Retention unknown"]', state="attached")
     await view.capture()
 
 
 @DESKTOP_AND_MOBILE
 async def test_dispatch_coverage_loss_alert(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
-    await app.record_dispatch_coverage_loss(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
+    await app.record_dispatch_coverage_loss(IDLE_SESSION)
     alert = view.page.get_by_role("alert").filter(has_text="Some earlier delivery updates or deletions may be missing")
     await expect(alert).to_be_visible()
     await view.capture()
@@ -102,52 +102,56 @@ async def test_dispatch_coverage_loss_alert(view: VisualPage, app: AgentplaneFix
 
 async def test_session_recovery_tools(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.recovery("tools")
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[aria-label="Retention unknown"]', state="attached")
     await view.capture()
 
 
 async def test_session_recovery_quiet(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.recovery("quiet")
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="50"]', state="attached")
     await view.capture()
 
 
 async def test_session_error(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=False)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="6"]', state="attached")
-    await view.page.wait_for_selector('.agentplane-thread-status-indicator[data-status="turn_error"]', state="attached")
+    await view.page.wait_for_selector(
+        '.agentplane-session-status-indicator[data-status="turn_error"]', state="attached"
+    )
     await view.capture()
 
 
 @MOBILE_ONLY
 async def test_session_error_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=True)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="8"]', state="attached")
-    await view.page.wait_for_selector('.agentplane-thread-status-indicator[data-status="turn_error"]', state="attached")
+    await view.page.wait_for_selector(
+        '.agentplane-session-status-indicator[data-status="turn_error"]', state="attached"
+    )
     await view.capture()
 
 
 async def test_session_interleaved(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.INTERLEAVED_EVENTS)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="18"]', state="attached")
     await view.capture()
 
 
 async def test_session_lifecycle_group(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.LIFECYCLE_GROUP)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="50"]', state="attached")
     await view.capture()
 
 
 async def test_session_thread_setup(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.THREAD_SETUP)
-    await app.mount_thread(IDLE_THREAD)
+    await app.build(Scene.SESSION_SETUP)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector(':text("Thread setup complete")', state="attached")
     await view.capture()
 
@@ -155,7 +159,7 @@ async def test_session_thread_setup(view: VisualPage, app: AgentplaneFixture) ->
 async def test_threads(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_app("/")
     await view.page.wait_for_selector(
-        "a.agentplane-thread-list-group-link .agentplane-thread-list-group-name", state="attached"
+        "a.agentplane-sidebar-list-group-link .agentplane-sidebar-list-group-name", state="attached"
     )
     await view.capture(target=view.page.locator("#app"))
 
@@ -165,14 +169,16 @@ async def test_threads_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     """A phone opens on the landing page's Environments and Threads, not behind the drawer."""
     await app.mount_app("/")
     home = view.page.get_by_role("region", name="Environments and sessions")
-    await expect(home.locator(".agentplane-thread-list-row-detail time").first).to_be_visible()
+    await expect(home.locator(".agentplane-sidebar-list-row-detail time").first).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
 
 async def test_threads_failed_turn(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.failed_turn(after_content=False)
     await app.mount_app("/")
-    await view.page.wait_for_selector(".agentplane-thread-status-indicator[data-status='turn_error']", state="attached")
+    await view.page.wait_for_selector(
+        ".agentplane-session-status-indicator[data-status='turn_error']", state="attached"
+    )
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -184,7 +190,7 @@ async def test_threads_provisioning(view: VisualPage, app: AgentplaneFixture) ->
 
 
 async def test_threads_updates_disconnected(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.THREAD_DATABASE_DISCONNECTED)
+    await app.set_flag(Flag.SESSION_DATABASE_DISCONNECTED)
     await app.mount_app("/")
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
@@ -199,7 +205,7 @@ async def test_threads_watch_stale(view: VisualPage, app: AgentplaneFixture) -> 
 
 
 async def test_thread_list_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.THREADS_WAITING)
+    await app.set_flag(Flag.SESSIONS_WAITING)
     await app.age_outage(6000)
     await app.mount_app("/")
     thread_list = view.page.get_by_role("region", name="Environments and sessions")
@@ -209,9 +215,9 @@ async def test_thread_list_waiting(view: VisualPage, app: AgentplaneFixture) -> 
 
 async def test_sandbox_threads_waiting(view: VisualPage, app: AgentplaneFixture) -> None:
     """The Environment page's threads before their watch sends anything: a skeleton, not an empty table."""
-    await app.set_flag(Flag.THREADS_WAITING)
+    await app.set_flag(Flag.SESSIONS_WAITING)
     await app.age_outage(6000)
-    await app.mount_app("/sandboxes/ready-sandbox")
+    await app.mount_app("/sandboxes/ready-environment")
     panel = view.page.get_by_role("tabpanel", name="Sessions")
     await expect(panel.get_by_text(re.compile(r"^Waiting for Sessions · \d+ s$"))).to_be_visible()
     await view.capture(target=panel)
@@ -223,7 +229,7 @@ async def test_thread_list_waits_for_sandboxes(view: VisualPage, app: Agentplane
     await app.mount_app("/")
     thread_list = view.page.get_by_role("region", name="Environments and sessions")
     await expect(thread_list.get_by_role("status", name="Waiting for Environments").first).to_be_visible()
-    await expect(thread_list.get_by_text("Idle thread", exact=True)).to_be_visible()
+    await expect(thread_list.get_by_text("Idle session", exact=True)).to_be_visible()
     await view.capture(target=thread_list)
 
 
@@ -242,7 +248,7 @@ async def test_sandboxes_waiting(view: VisualPage, app: AgentplaneFixture) -> No
 
 
 def _thread_list_rows(page: Page) -> Locator:
-    return page.get_by_role("region", name="Environments and sessions").locator(".agentplane-thread-list-row")
+    return page.get_by_role("region", name="Environments and sessions").locator(".agentplane-sidebar-list-row")
 
 
 def _table_rows(header: str) -> Callable[[Page], Locator]:
@@ -262,7 +268,7 @@ async def _row_heights(rows: Locator) -> list[float]:
 @pytest.mark.parametrize(
     ("viewport", "flag", "route", "waiting_for", "rows"),
     [
-        pytest.param(DESKTOP, Flag.THREADS_WAITING, "/", "Sessions", _thread_list_rows, id="thread-list"),
+        pytest.param(DESKTOP, Flag.SESSIONS_WAITING, "/", "Sessions", _thread_list_rows, id="thread-list"),
         pytest.param(
             DESKTOP, Flag.INVENTORY_WAITING, "/sandboxes", "Environments", _table_rows("Name"), id="sandboxes"
         ),
@@ -301,7 +307,7 @@ async def test_skeleton_rows_are_as_tall_as_loaded_rows(
 async def test_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
     await app.mount_app("/sandboxes")
-    await view.page.wait_for_selector('[aria-label="Wake on message for ready-sandbox"]', state="attached")
+    await view.page.wait_for_selector('[aria-label="Wake on message for ready-environment"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
 
 
@@ -312,11 +318,11 @@ async def test_sandbox_setting_change_in_flight(view: VisualPage, app: Agentplan
     await app.mount_app("/sandboxes")
     page = view.page
     # The row also carries the phone layout's copy of the checkbox, hidden at this width.
-    checkbox = page.locator('input[aria-label="Wake on message for ready-sandbox"]:visible')
+    checkbox = page.locator('input[aria-label="Wake on message for ready-environment"]:visible')
     await checkbox.click()
     await expect(checkbox).to_be_disabled()
-    await page.locator('[role="status"][aria-label="Change wake on message for ready-sandbox"]:visible').hover()
-    await expect(page.get_by_text("Change wake on message for ready-sandbox · 2 s", exact=True)).to_be_visible()
+    await page.locator('[role="status"][aria-label="Change wake on message for ready-environment"]:visible').hover()
+    await expect(page.get_by_text("Change wake on message for ready-environment · 2 s", exact=True)).to_be_visible()
     await view.capture(target=page.locator("#app"))
 
 
@@ -326,7 +332,7 @@ async def test_runtime_assignment_inventory(view: VisualPage, app: AgentplaneFix
     await app.mount_app("/sandboxes")
     section = view.page.locator('[aria-labelledby="runtime-assignments-title"]')
     table = section.get_by_role("table", name="Runtime assignments")
-    await expect(table).to_contain_text("ready-sandbox")
+    await expect(table).to_contain_text("ready-environment")
     await expect(table).to_contain_text("10.42.0.18:7443")
     await expect(table).to_contain_text("SERVING")
     await expect(table).to_contain_text("runtime-boot-12")
@@ -338,9 +344,9 @@ async def test_runtime_assignment_inventory(view: VisualPage, app: AgentplaneFix
 @pytest.mark.parametrize(
     ("sandbox", "pending", "reason"),
     [
-        ("suspended-sandbox", False, "Resume it or enable wake on send"),
-        ("pending-sandbox", False, "Waiting for the environment-runtime image"),
-        ("ready-sandbox", True, "Check its status"),
+        ("suspended-environment", False, "Resume it or enable wake on send"),
+        ("pending-environment", False, "Waiting for the environment-runtime image"),
+        ("ready-environment", True, "Check its status"),
     ],
     ids=["suspended", "not-ready", "unconfirmed-create"],
 )
@@ -386,7 +392,7 @@ async def test_create_thread_disabled_tooltip(
 @DESKTOP_AND_MOBILE
 async def test_sandbox_create_thread_suspended(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
-    await app.mount_app("/sandboxes/idle-suspended-sandbox")
+    await app.mount_app("/sandboxes/idle-suspended-environment")
     await expect(view.page.get_by_text("Creating a session will wake the Environment.", exact=False)).to_be_visible()
     await view.page.get_by_role("button", name="New session", exact=True).click()
     await expect(view.page.get_by_role("combobox", name="Model")).not_to_have_value("")
@@ -397,8 +403,8 @@ async def test_sandbox_create_thread_suspended(view: VisualPage, app: Agentplane
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_idle_suspended(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
-    await app.mount_sandbox_status("idle-suspended-sandbox", width=routed_content_width(viewport))
-    minutes = view.page.get_by_label("Idle suspend minutes for idle-suspended-sandbox")
+    await app.mount_environment_status("idle-suspended-environment", width=routed_content_width(viewport))
+    minutes = view.page.get_by_label("Idle suspend minutes for idle-suspended-environment")
     await expect(minutes).to_have_value("30")
     diagnostics = view.page.get_by_test_id("sandbox-environment-runtime-diagnostics")
     await expect(diagnostics).to_contain_text("Runtime diagnostics are unavailable until it is running.")
@@ -417,18 +423,18 @@ async def test_sandboxes_stale(view: VisualPage, app: AgentplaneFixture) -> None
 async def test_sandbox_status_last_seen(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.WATCH_STALE)
     await app.age_outage(90000)
-    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    await app.mount_app("/sandboxes/ready-environment?tab=status")
     page = view.page
     await expect(page.get_by_text("Last seen", exact=False).first).to_be_visible()
-    await expect(page.get_by_text("Credential at last check: sandbox-policy-identity")).to_be_visible()
-    await expect(page.get_by_label("Wake on message for ready-sandbox")).to_be_disabled()
+    await expect(page.get_by_text("Credential at last check: environment-policy-identity")).to_be_visible()
+    await expect(page.get_by_label("Wake on message for ready-environment")).to_be_disabled()
     await view.capture(target=page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
 async def test_profiled_action_requires_full_review(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.PROFILED_ACTION)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     await _open_phone_navigation(page)
     section = page.locator(".agentplane-actions-sidebar")
@@ -466,7 +472,7 @@ async def test_action_request_audit_details(view: VisualPage, app: AgentplaneFix
     )
     await app.mount_app("/actions/70000000-0000-4000-8000-000000000009")
     page = view.page
-    audit_toggle = page.get_by_role("button", name="ready-sandbox ·", exact=False)
+    audit_toggle = page.get_by_role("button", name="ready-environment ·", exact=False)
     await expect(audit_toggle).to_have_count(1)
     await expect(audit_toggle.locator("time")).to_be_visible()
     await expect(audit_toggle).to_have_attribute("aria-expanded", "false")
@@ -476,7 +482,7 @@ async def test_action_request_audit_details(view: VisualPage, app: AgentplaneFix
     await audit_toggle.click()
     audit_item = page.locator(".ui-disclosure-item").filter(has=audit_toggle).first
     audit_body = audit_item.locator(".ui-disclosure-body")
-    await expect(audit_body.get_by_text("Requested by agentplane-visual/ready-sandbox", exact=True)).to_be_visible()
+    await expect(audit_body.get_by_text("Requested by agentplane-visual/ready-environment", exact=True)).to_be_visible()
     await expect(audit_body.get_by_text("70000000-0000-4000-8000-000000000009", exact=True)).to_be_visible()
     await _focus(page, audit_body)
     await page.mouse.move(0, 0)
@@ -511,7 +517,7 @@ async def test_consent(view: VisualPage, app: AgentplaneFixture) -> None:
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox")
+    await app.mount_app("/sandboxes/ready-environment")
     page = view.page
     await expect(page.get_by_role("table")).to_be_visible()
     await view.capture(target=page.locator("#app"))
@@ -523,7 +529,7 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
         await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
     await view.capture(name="sandbox_trace_menu")
     await page.get_by_role("button", name="More Environment actions").click()
-    await page.get_by_role("button", name=f"More actions for {IDLE_THREAD}").click()
+    await page.get_by_role("button", name=f"More actions for {IDLE_SESSION}").click()
     await expect(page.get_by_role("menuitem", name="Session traces Grafana")).to_be_visible()
     await view.capture(name="thread_trace_menu")
 
@@ -552,9 +558,9 @@ async def test_route_groups(view: VisualPage, app: AgentplaneFixture, existing: 
     await app.set_flag(Flag.ROUTE_GROUPS)
     page = view.page
     if existing:
-        await app.mount_thread(IDLE_THREAD)
+        await app.mount_session(IDLE_SESSION)
     else:
-        await app.mount_app("/sandboxes/ready-sandbox")
+        await app.mount_app("/sandboxes/ready-environment")
         await page.get_by_role("button", name="New session", exact=True).click()
         await page.get_by_role("combobox", name="Harness", exact=True).click()
         await page.get_by_role("option", name="Claude", exact=True).click()
@@ -572,7 +578,7 @@ async def test_route_groups(view: VisualPage, app: AgentplaneFixture, existing: 
 @DESKTOP_AND_MOBILE
 async def test_central_sampler_launch(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
-    await app.mount_app("/sandboxes/ready-sandbox")
+    await app.mount_app("/sandboxes/ready-environment")
     page = view.page
     await page.get_by_role("button", name="New session", exact=True).click()
     await page.get_by_role("combobox", name="Harness", exact=True).click()
@@ -589,11 +595,11 @@ async def test_central_sampler_launch(view: VisualPage, app: AgentplaneFixture) 
 
 
 @DESKTOP_AND_MOBILE
-@pytest.mark.parametrize("sandbox", ["suspended-sandbox", "pending-sandbox"])
+@pytest.mark.parametrize("sandbox", ["suspended-environment", "pending-environment"])
 async def test_central_sampler_unavailable_executor(view: VisualPage, app: AgentplaneFixture, sandbox: str) -> None:
     await app.set_flag(Flag.CENTRAL_SAMPLER_ENABLED)
-    await app.central_sampler_on_sandbox(IDLE_THREAD, sandbox)
-    await app.mount_thread(IDLE_THREAD)
+    await app.central_sampler_on_environment(IDLE_SESSION, sandbox)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     await expect(
         page.get_by_text("Execution Environment is unavailable. Central sampling controls remain available.")
@@ -618,7 +624,7 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
     href = await link.get_attribute("href")
     assert href is not None
     assert parse_qs(urlsplit(href).query)["filter"] == [
-        f"metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;{IDLE_THREAD}"
+        f"metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;{IDLE_SESSION}"
     ]
     await view.capture(name="session_trace_menu")
 
@@ -627,8 +633,8 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
 @pytest.mark.parametrize("kind", ["pod", "vm"])
 async def test_sandbox_resources(view: VisualPage, app: AgentplaneFixture, kind: str) -> None:
     if kind == "vm":
-        await app.as_vm_sandbox("ready-sandbox")
-    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+        await app.as_vm_environment("ready-environment")
+    await app.mount_app("/sandboxes/ready-environment?tab=status")
     resources = view.page.get_by_role("heading", name="Resources", exact=True).locator("../..")
     if kind == "pod":
         for container in ("environment-runtime", "codex-executor", "egress-sidecar"):
@@ -644,7 +650,7 @@ async def test_sandbox_resources(view: VisualPage, app: AgentplaneFixture, kind:
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox?tab=status")
+    await app.mount_app("/sandboxes/ready-environment?tab=status")
     page = view.page
     diagnostics = page.get_by_test_id("sandbox-environment-runtime-diagnostics")
     await view.page.get_by_text("PID 18001", exact=True).wait_for(state="visible")
@@ -663,8 +669,8 @@ async def test_sandbox_status(view: VisualPage, app: AgentplaneFixture) -> None:
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.set_sandbox_preset("ready-sandbox", "test-coder")
-    await app.mount_sandbox_status("ready-sandbox", width=routed_content_width(viewport))
+    await app.set_environment_preset("ready-environment", "test-coder")
+    await app.mount_environment_status("ready-environment", width=routed_content_width(viewport))
     page = view.page
     details = page.get_by_role("table").filter(has=page.get_by_role("rowheader", name="Launch preset"))
     await expect(details.get_by_text("test-coder", exact=True)).to_be_visible()
@@ -675,7 +681,7 @@ async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, 
 
 @pytest.mark.parametrize("color_scheme", ["light", "dark"])
 async def test_sandbox_status_headlamp_links(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.mount_sandbox_status("ready-sandbox", width=routed_content_width(viewport))
+    await app.mount_environment_status("ready-environment", width=routed_content_width(viewport))
     page = view.page
     pod_row = page.get_by_role("row").filter(has=page.get_by_role("rowheader", name="Pod", exact=True))
     icons = pod_row.get_by_role("link").filter(has=page.locator("img")).locator("img")
@@ -700,7 +706,7 @@ async def test_sandbox_status_headlamp_links(view: VisualPage, app: AgentplaneFi
 
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_unmet_conditions(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
-    await app.mount_sandbox_status("pending-sandbox", width=routed_content_width(viewport))
+    await app.mount_environment_status("pending-environment", width=routed_content_width(viewport))
     page = view.page
     status = page.locator(".mantine-Accordion-root").filter(has_text="Environment conditions")
     pending = status.get_by_role("cell", name="PodPending", exact=True)
@@ -716,17 +722,17 @@ async def test_sandbox_status_unmet_conditions(view: VisualPage, app: Agentplane
 
 @DESKTOP_AND_MOBILE
 async def test_identity_bindings(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/sandbox-policy-identity?tab=bindings")
+    await app.mount_app("/identities/environment-policy-identity?tab=bindings")
     await expect(view.page.get_by_role("img", name="Binding has issues", exact=True)).to_have_count(1)
     await expect(view.page.get_by_role("img", name="Diagnostics pending", exact=True)).to_have_count(1)
-    stale = view.page.get_by_role("row").filter(has_text="ready-sandbox-stale-refusal")
+    stale = view.page.get_by_role("row").filter(has_text="ready-environment-stale-refusal")
     await expect(stale.get_by_role("img", name="Diagnostics pending", exact=True)).to_be_visible()
     await view.capture(target=view.page.locator("#app"))
 
 
 @DESKTOP_AND_MOBILE
 async def test_identity_bindings_stale_refusal_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/sandbox-policy-identity?tab=bindings")
+    await app.mount_app("/identities/environment-policy-identity?tab=bindings")
     await view.page.get_by_role("img", name="Diagnostics pending", exact=True).hover()
     await expect(view.page.get_by_role("tooltip")).to_contain_text("judged generation 1")
     await view.capture(target=view.page.locator("#app"))
@@ -734,9 +740,9 @@ async def test_identity_bindings_stale_refusal_hover(view: VisualPage, app: Agen
 
 @DESKTOP_AND_MOBILE
 async def test_identity_bindings_rules(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/sandbox-policy-identity?tab=bindings")
+    await app.mount_app("/identities/environment-policy-identity?tab=bindings")
     page = view.page
-    row = page.get_by_role("row").filter(has_text="ready-sandbox-github-public")
+    row = page.get_by_role("row").filter(has_text="ready-environment-github-public")
     target = row.get_by_role("button", name="github-public")
     await target.focus()
     preview = page.get_by_role("tooltip")
@@ -759,7 +765,7 @@ async def test_identity_bindings_rules(view: VisualPage, app: AgentplaneFixture)
 
 @DESKTOP_AND_MOBILE
 async def test_identity_policy_set_details(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/sandbox-policy-identity")
+    await app.mount_app("/identities/environment-policy-identity")
     page = view.page
     sets = page.get_by_role("list", name="Effective policy sets")
     target = sets.get_by_role("button", name="github-public")
@@ -780,7 +786,7 @@ async def test_identity_policy_set_details(view: VisualPage, app: AgentplaneFixt
 
 @DESKTOP_AND_MOBILE
 async def test_identity_bindings_refused_binding_hover(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/identities/sandbox-policy-identity?tab=bindings")
+    await app.mount_app("/identities/environment-policy-identity?tab=bindings")
     await view.page.get_by_role("img", name="Binding has issues", exact=True).hover()
     await expect(view.page.get_by_role("tooltip")).to_contain_text("harness-release")
     await view.capture(target=view.page.locator("#app"))
@@ -788,14 +794,14 @@ async def test_identity_bindings_refused_binding_hover(view: VisualPage, app: Ag
 
 @DESKTOP_AND_MOBILE
 async def test_session(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
     await view.capture()
 
 
 @DESKTOP_AND_MOBILE
 async def test_session_deleted_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(DELETED_SANDBOX_THREAD)
+    await app.mount_session(DELETED_ENVIRONMENT_SESSION)
     await expect(view.page.get_by_role("button", name="Attach and resume")).to_be_visible()
     await view.page.wait_for_selector(
         '[aria-label="Session detached · previous Environment deleted"]', state="attached"
@@ -808,7 +814,7 @@ async def test_session_deleted_sandbox(view: VisualPage, app: AgentplaneFixture)
 
 @DESKTOP_AND_MOBILE
 async def test_session_suspended_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(SUSPENDED_THREAD)
+    await app.mount_session(SUSPENDED_SESSION)
     await view.page.wait_for_selector('[aria-label="Environment suspended"]', state="attached")
     field = view.page.get_by_role("textbox", name="Message")
     await expect(field).to_be_editable()
@@ -830,7 +836,7 @@ async def test_session_suspended_sandbox(view: VisualPage, app: AgentplaneFixtur
 async def test_session_inventory_stale(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.WATCH_STALE)
     await app.age_outage(90000)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
     await view.capture()
@@ -840,7 +846,7 @@ async def test_session_inventory_stale(view: VisualPage, app: AgentplaneFixture)
 async def test_session_inventory_stale_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.WATCH_STALE)
     await app.age_outage(90000)
-    await app.mount_thread(DELETED_SANDBOX_THREAD)
+    await app.mount_session(DELETED_ENVIRONMENT_SESSION)
     await view.page.wait_for_selector(':text("Current availability unknown")', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
     await view.capture()
@@ -850,7 +856,7 @@ async def test_session_inventory_stale_phone(view: VisualPage, app: AgentplaneFi
 async def test_session_inventory_dropped(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.INVENTORY_STREAM_DROPPED)
     await app.age_outage(90000)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
     await view.capture()
@@ -858,7 +864,7 @@ async def test_session_inventory_dropped(view: VisualPage, app: AgentplaneFixtur
 
 @DESKTOP_AND_MOBILE
 async def test_session_unnamed(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(UNNAMED_THREAD)
+    await app.mount_session(UNNAMED_THREAD)
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
     await view.capture()
 
@@ -1069,23 +1075,23 @@ async def test_session_standalone_reasoning_preview(
 @DESKTOP_AND_MOBILE
 async def test_session_unfinished_reasoning(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.UNFINISHED_REASONING)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector(".transcript-step-title--streaming", state="attached")
     await view.capture()
 
 
 async def test_session_states(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="failed"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="noop"]', state="attached")
-    await view.page.wait_for_selector('.agentplane-thread-status-indicator[data-status="running"]', state="attached")
+    await view.page.wait_for_selector('.agentplane-session-status-indicator[data-status="running"]', state="attached")
     await view.capture()
 
 
 async def test_session_streaming_interleaved(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.STREAMING_INTERLEAVED)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('.ui-streaming-cursor[aria-label="Streaming"]', state="attached")
     await view.page.wait_for_selector('[aria-label="Session history"][data-layout-settled="true"]', state="attached")
     await view.capture(target=view.page.locator(".agentplane-shell-main-content"))
@@ -1094,7 +1100,7 @@ async def test_session_streaming_interleaved(view: VisualPage, app: AgentplaneFi
 @DESKTOP_AND_MOBILE
 async def test_session_dormant(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.DORMANT_SESSION)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('[aria-label="Harness not attached"]', state="attached")
     await expect(view.page.get_by_role("textbox", name="Message")).to_be_enabled()
     page = view.page
@@ -1111,7 +1117,7 @@ async def test_session_dormant(view: VisualPage, app: AgentplaneFixture) -> None
 async def test_session_pending(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.PENDING_COMMANDS)
     await app.build(Scene.REMEMBER_PENDING_INPUT)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('[data-command-id="queued-model"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="local"]', state="attached")
@@ -1122,7 +1128,7 @@ async def test_session_pending(view: VisualPage, app: AgentplaneFixture) -> None
 async def test_session_pending_input_echo(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.PENDING_INPUT_ECHO)
     await app.build(Scene.REMEMBER_INPUT_ECHO)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector(
         '[data-command-id="locally-retained"] .transcript-verbatim:has-text("This browser already knows the text it sent.")',
         state="attached",
@@ -1149,7 +1155,7 @@ async def test_session_pending_failed(
     await app.set_flag(flag)
     await app.build(Scene.PENDING_COMMANDS)
     await app.build(Scene.REMEMBER_PENDING_INPUT)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     outcome = view.page.locator(f'[data-stage="{stage}"]')
     await expect(outcome).to_have_text(summary)
     await expect(outcome).to_have_role("alert" if stage == "refused" else "status")
@@ -1173,7 +1179,7 @@ async def test_session_pending_failed(
 
 async def test_session_pending_controls(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.PENDING_COMMANDS)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
     model = view.page.locator('[data-command-id="queued-model"]')
     interrupt = view.page.locator('[data-command-id="queued-interrupt"]')
@@ -1189,7 +1195,7 @@ async def test_session_pending_controls(view: VisualPage, app: AgentplaneFixture
 async def test_session_command_outcomes_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.COMMAND_OUTCOMES)
     await app.build(Scene.REMEMBER_SETTLED_COMMANDS)
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('[data-command-id="queued-model"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
     await view.page.wait_for_selector('.transcript-user-bubble[data-message-phase="failed"]', state="attached")
@@ -1199,9 +1205,9 @@ async def test_session_command_outcomes_phone(view: VisualPage, app: AgentplaneF
 
 async def test_session_catching_up(view: VisualPage, app: AgentplaneFixture) -> None:
     """A window catching up with nothing saved, past the topbar's grace: the Thread skeleton, named."""
-    await app.set_flag(Flag.THREAD_CATCHING_UP)
+    await app.set_flag(Flag.SESSION_CATCHING_UP)
     await app.age_outage(6000)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-thread-catchup="true"]', state="attached")
     await expect(
         view.page.get_by_role("status", name="Waiting for Session", exact=True).filter(
@@ -1213,9 +1219,9 @@ async def test_session_catching_up(view: VisualPage, app: AgentplaneFixture) -> 
 
 async def test_session_saved_rows_catching_up(view: VisualPage, app: AgentplaneFixture) -> None:
     """Saved rows of a window still catching up, past the topbar's grace: dimmed and labelled last seen."""
-    await app.set_flag(Flag.THREAD_SAVED_CATCHING_UP)
+    await app.set_flag(Flag.SESSION_SAVED_CATCHING_UP)
     await app.age_outage(6000)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[data-thread-catchup="true"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
     await expect(
@@ -1226,7 +1232,7 @@ async def test_session_saved_rows_catching_up(view: VisualPage, app: AgentplaneF
 
 async def test_session_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.SESSION_HISTORY_SYNC_UNAVAILABLE)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[role="alert"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
 
@@ -1234,7 +1240,7 @@ async def test_session_sync_unavailable(view: VisualPage, app: AgentplaneFixture
 async def test_session_sync_reconnecting(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.SESSION_HISTORY_SYNC_RECONNECTING)
     await app.age_outage(10000)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
     await view.page.wait_for_selector('[data-connection="degraded"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
@@ -1245,7 +1251,7 @@ async def test_session_sync_reconnecting(view: VisualPage, app: AgentplaneFixtur
 async def test_session_sync_reconnecting_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.SESSION_HISTORY_SYNC_RECONNECTING)
     await app.age_outage(90000)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
     await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
     await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
@@ -1254,7 +1260,7 @@ async def test_session_sync_reconnecting_phone(view: VisualPage, app: Agentplane
 
 @MOBILE_ONLY
 async def test_session_states_phone(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(RUNNING_THREAD)
+    await app.mount_session(RUNNING_SESSION)
     await view.page.wait_for_selector('[data-thread-anchor="16"]', state="attached")
     await view.capture()
 

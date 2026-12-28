@@ -32,7 +32,7 @@ type APIServer struct {
 	Token func() (string, error)
 }
 
-// Index is everything the decision reads, keyed by name. Its writer is the informer.
+// Index is everything the decision reads. Its writer is the informer.
 type Index struct {
 	// Rules is the egress rules of the namespace's PolicySets and the bindings that grant them.
 	Rules *reader.Index[resources.Rule]
@@ -43,7 +43,8 @@ type Index struct {
 	LocalAPIServer *APIServer
 
 	mu                sync.RWMutex
-	credentials       map[string]resources.Credential
+	credentials       map[string]resources.Credential // by UID
+	credentialUIDs    map[string]string               // watch deletes identify credentials by name
 	credentialChanged chan struct{}
 	secretsChanged    chan struct{}
 	secrets           map[string]resources.Secret
@@ -56,6 +57,7 @@ func NewIndex() *Index {
 		Rules:             reader.NewIndex(resources.IsEgress, resources.ParseRule),
 		Health:            watchhealth.New(),
 		credentials:       map[string]resources.Credential{},
+		credentialUIDs:    map[string]string{},
 		credentialChanged: make(chan struct{}),
 		secretsChanged:    make(chan struct{}),
 		secrets:           map[string]resources.Secret{},
@@ -65,14 +67,19 @@ func NewIndex() *Index {
 // credentialFor requires the caller to hold mu. A reference without a resolved UID never follows
 // the current credential with the same name.
 func (i *Index) credentialFor(ref *resourcepb.CredentialRef) (resources.Credential, bool) {
-	credential, found := i.credentials[ref.GetName()]
-	return credential, found && resolution.MatchesUID(ref.GetUid(), credential.UID)
+	credential, found := i.credentials[ref.GetUid()]
+	// Until old records are migrated, reject a contradictory legacy name.
+	return credential, found && resolution.MatchesUID(ref.GetUid(), credential.UID) && (ref.Name == "" || ref.Name == credential.Name)
 }
 
 func (i *Index) PutCredential(credential resources.Credential) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.credentials[credential.Name] = credential
+	if old, ok := i.credentialUIDs[credential.Name]; ok {
+		delete(i.credentials, old)
+	}
+	i.credentialUIDs[credential.Name] = credential.UID
+	i.credentials[credential.UID] = credential
 	close(i.credentialChanged)
 	i.credentialChanged = make(chan struct{})
 }
@@ -80,7 +87,10 @@ func (i *Index) PutCredential(credential resources.Credential) {
 func (i *Index) DeleteCredential(name string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	delete(i.credentials, name)
+	if uid, ok := i.credentialUIDs[name]; ok {
+		delete(i.credentials, uid)
+		delete(i.credentialUIDs, name)
+	}
 	close(i.credentialChanged)
 	i.credentialChanged = make(chan struct{})
 }

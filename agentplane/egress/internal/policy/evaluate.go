@@ -144,8 +144,8 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 	}
 	decided := matches[resolving]
 	// `resolves` admitted exactly one presented credential, and every presented one is in the index.
-	name := decided.rule.CredentialRef.Name
 	credential, _ := i.credentialFor(decided.rule.CredentialRef)
+	selected := presented[credential.UID]
 	account, impersonating := credential.Source.(resources.KubernetesServiceAccount)
 	// The proxy's bearer may act only as the account the credential names: a caller's own
 	// impersonation request would ride on the proxy's rights instead.
@@ -156,7 +156,7 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 	if !ok {
 		return Denied{decision.CredentialUnavailable}
 	}
-	bodyRewrite, err := presented[name].BodyRewrite(value)
+	bodyRewrite, err := selected.BodyRewrite(value)
 	if err != nil {
 		return Denied{decision.CredentialUnavailable}
 	}
@@ -164,9 +164,9 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		Binding:         decided.binding,
 		Policy:          decided.policy,
 		Rule:            decided.number,
-		Credential:      name,
+		Credential:      credential.Name,
 		CredentialUID:   credential.UID,
-		Rewrites:        presented[name].Rewrites(value),
+		Rewrites:        selected.Rewrites(value),
 		BodyRewrite:     bodyRewrite,
 		ClusterInternal: decided.rule.ClusterInternal,
 	}
@@ -178,7 +178,7 @@ func (i *Index) evaluate(grants []reader.Grant[resources.Rule], request Request)
 		for _, candidate := range matches {
 			rule := candidate.rule
 			if rule.GitHubGraphQLPath != request.Path || rule.ClusterInternal != decided.rule.ClusterInternal ||
-				rule.CredentialRef == nil || rule.CredentialRef.Name != name {
+				rule.CredentialRef.GetUid() != credential.UID {
 				continue
 			}
 			allowed.GitHubGraphQL[githubapi.GraphQLScope{
@@ -240,16 +240,16 @@ func (i *Index) anyJSONFieldCredential() bool {
 	return false
 }
 
-// presentedCredentials returns every known credential this request presents, by name.
+// presentedCredentials returns every known credential this request presents, by UID.
 //
 // Known is namespace-wide: any EgressCredential in the index counts, whether or not the subject
 // is bound to an egress policy naming it, so a placeholder the subject was never granted is
 // recognised and refused rather than forwarded.
 func (i *Index) presentedCredentials(request Request, body *presentation.JSONObject) map[string]presentation.Presentation {
 	presented := map[string]presentation.Presentation{}
-	for name, credential := range i.credentials {
+	for uid, credential := range i.credentials {
 		if p, ok := presentation.Present(credential, request.Headers, body); ok {
-			presented[name] = p
+			presented[uid] = p
 		}
 	}
 	return presented
@@ -260,7 +260,7 @@ func resolves(rule resources.Rule, presented map[string]presentation.Presentatio
 	if rule.CredentialRef == nil || len(presented) != 1 {
 		return false
 	}
-	_, ok := presented[rule.CredentialRef.Name]
+	_, ok := presented[rule.CredentialRef.Uid]
 	return ok
 }
 

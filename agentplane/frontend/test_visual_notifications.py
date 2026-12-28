@@ -6,7 +6,7 @@ import pytest
 import pytest_bazel
 from playwright.async_api import Page, expect
 
-from agentplane.frontend.testing.app import DELETED_SANDBOX_THREAD, IDLE_THREAD, AgentplaneFixture, Flag
+from agentplane.frontend.testing.app import DELETED_ENVIRONMENT_SESSION, IDLE_SESSION, AgentplaneFixture, Flag
 from agentplane.frontend.testing.visual_assertions import _expect_notice_badges, _open_settings
 from agentplane.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
 from testing.frontend_visual.capture import VisualPage
@@ -41,7 +41,7 @@ async def test_settings_push_registration_follows_other_browser(view: VisualPage
 
 
 async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("2 awaiting notice", exact=False)).to_be_visible()
@@ -75,16 +75,16 @@ async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) ->
 async def test_archived_thread_delivery_diagnostic(
     view: VisualPage, app: AgentplaneFixture, deleted: bool, state: str, reason: str | None, show_explanation: bool
 ) -> None:
-    await app.set_retained_mailbox(DELETED_SANDBOX_THREAD, state, reason)
+    await app.set_retained_mailbox(DELETED_ENVIRONMENT_SESSION, state, reason)
     page = view.page
-    drawer = page.get_by_role("dialog", name="Notifications · deleted-sandbox")
+    drawer = page.get_by_role("dialog", name="Notifications · deleted-environment")
     explanation = drawer.get_by_text("This Session's required Environment was deleted.", exact=False)
     delivery = state.removeprefix("DELIVERY_STATE_").lower().replace("_", " ")
     notice = drawer.get_by_text(f"Latest notice through 740: {delivery}", exact=True)
     if show_explanation:
         # Exercise both sides of the Thread's Environment status wiring with the same queued notice.
-        await app.set_thread_archived(DELETED_SANDBOX_THREAD, True)
-        await app.mount_thread(DELETED_SANDBOX_THREAD)
+        await app.set_session_archived(DELETED_ENVIRONMENT_SESSION, True)
+        await app.mount_session(DELETED_ENVIRONMENT_SESSION)
         await expect(
             page.get_by_text("Session archived. Showing retained Session history", exact=False)
         ).to_be_visible()
@@ -96,14 +96,14 @@ async def test_archived_thread_delivery_diagnostic(
             await page.get_by_role("menuitem", name="Notifications").click()
         await expect(notice).to_be_visible()
         await expect(explanation).to_have_count(0)
-        await app.set_required_environment(DELETED_SANDBOX_THREAD, deleted=deleted)
+        await app.set_required_environment(DELETED_ENVIRONMENT_SESSION, deleted=deleted)
         await expect(explanation).to_be_visible()
     else:
-        await app.mount_notification_status(DELETED_SANDBOX_THREAD, deleted=deleted)
+        await app.mount_notification_status(DELETED_ENVIRONMENT_SESSION, deleted=deleted)
         await expect(notice).to_be_visible()
         await expect(explanation).to_have_count(0)
 
-    card = drawer.locator(".mantine-Paper-root").filter(has_text=f"Session {DELETED_SANDBOX_THREAD}")
+    card = drawer.locator(".mantine-Paper-root").filter(has_text=f"Session {DELETED_ENVIRONMENT_SESSION}")
     await expect(card.get_by_text("Entries after acknowledgement · 2 not acknowledged")).to_be_visible()
     await expect(card.get_by_text("#740", exact=True)).to_be_visible()
     await expect(card.get_by_text("Notice covered through #740 · 1 awaiting notice below")).to_be_visible()
@@ -116,7 +116,7 @@ async def test_archived_thread_delivery_diagnostic(
 
 
 async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(
@@ -177,7 +177,7 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
 
 
 async def test_notification_drawer_updates_without_reopening(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("Entries after acknowledgement · 5 not acknowledged")).to_be_visible()
@@ -187,7 +187,7 @@ async def test_notification_drawer_updates_without_reopening(view: VisualPage, a
 
 
 async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox")
+    await app.mount_app("/sandboxes/ready-environment")
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
@@ -202,7 +202,7 @@ async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -
 
 
 async def test_empty_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/suspended-sandbox")
+    await app.mount_app("/sandboxes/suspended-environment")
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("No inbox for Session", exact=False)).to_be_visible()
@@ -212,7 +212,7 @@ async def test_empty_notifications(view: VisualPage, app: AgentplaneFixture) -> 
 async def test_notification_status_reconnect(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.NOTIFICATION_STATUS_UNAVAILABLE)
     await app.age_outage(6000)
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     waiting = page.get_by_role("status", name="Waiting for Notification status")
@@ -232,13 +232,13 @@ async def test_notification_status_reconnect(view: VisualPage, app: AgentplaneFi
     # The sidebar's and topbar's inbox watches were left retrying through the outage. Each comes back
     # once its unanswered request times out and its jittered backoff runs, so wait for every badge.
     await _expect_notice_badges(page, stale=False)
-    await expect(page.locator(".agentplane-thread-list-row-notices")).to_have_count(7)
+    await expect(page.locator(".agentplane-sidebar-list-row-notices")).to_have_count(7)
     await view.capture(name="notification_status_reconnected")
 
 
 @MOBILE_ONLY
 async def test_thread_notifications_mobile_menu(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_thread(IDLE_THREAD)
+    await app.mount_session(IDLE_SESSION)
     page = view.page
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More", exact=True).click()
@@ -252,7 +252,7 @@ async def test_thread_notifications_mobile_menu(view: VisualPage, app: Agentplan
 
 @MOBILE_ONLY
 async def test_sandbox_notifications_mobile_menu(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.mount_app("/sandboxes/ready-sandbox")
+    await app.mount_app("/sandboxes/ready-environment")
     page = view.page
     await expect(page.get_by_role("button", name="Notifications", exact=True)).to_have_count(0)
     await page.get_by_role("button", name="More Environment actions").click()

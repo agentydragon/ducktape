@@ -29,7 +29,7 @@ export let identities: Identity[] = [
   identityFixture("identity-with-an-expiring-binding", "Identity with an expiring binding it owns"),
   identityFixture("referenced-identity", "Referenced identity: an operator binding names it"),
   identityFixture("credential-referenced-identity", "Credential-referenced identity: a workload credential acts as it"),
-  identityFixture("sandbox-policy-identity", "Identity used by the Environment policy view"),
+  identityFixture("environment-policy-identity", "Identity used by the Environment policy view"),
 ];
 
 export let identityBindings: PolicyBinding[] = [

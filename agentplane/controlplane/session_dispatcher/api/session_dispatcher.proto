@@ -203,7 +203,12 @@ service SessionDispatcherService {
   // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
   // Event appends are for Dispatcher service callers (GitHub Observer and Actions) and carry the provenance
   // they verified.
-  rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
+  rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read a page of Session inbox entries without acknowledging them. Set after_cursor to the notice's acknowledged_at_preparation, then the last cursor read. Event payloads are base64."
+    };
+  }
   // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
   // `reconnect_required` when its lease expires. Reconnect from the last cursor received. An
   // `after_cursor` past the mailbox's last entry fails `OUT_OF_RANGE`.
@@ -212,7 +217,12 @@ service SessionDispatcherService {
   }
   // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
   // last entry fails `OUT_OF_RANGE`.
-  rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
+  rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Acknowledge every Session inbox entry up to and including through_cursor. Do not skip unhandled entries. Retrying the same cursor is safe."
+    };
+  }
   // Current mailbox counters and notice delivery state, resent when they change. Operator
   // diagnostics: entries come from `FollowMailbox`. The stream ends with `reconnect_required` when
   // its lease expires.
@@ -220,7 +230,12 @@ service SessionDispatcherService {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The mailbox's current status, as `WatchMailboxStatus` sends it. Session owner scope.
-  rpc GetMailboxStatus(GetMailboxStatusRequest) returns (GetMailboxStatusResponse) {}
+  rpc GetMailboxStatus(GetMailboxStatusRequest) returns (GetMailboxStatusResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Check a Session's inbox cursors, counts and latest notice delivery state. Use read_mailbox to inspect entries."
+    };
+  }
   // A message as its sender sees it: where it went and how far the recipient has moved past it, never
   // the mailbox's other entries. Only the sending Identity, or a Dispatcher service caller, may read it;
   // another caller sees `NOT_FOUND`.
@@ -894,10 +909,13 @@ message MailboxMessage {
 }
 
 message ReadMailboxRequest {
-  string session_id = 1;
-  int64 after_cursor = 2;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
+  int64 after_cursor = 2 [(buf.validate.field).int64.gte = 0];
   // 1-100; zero selects 50.
-  uint32 limit = 3;
+  uint32 limit = 3 [
+    (buf.validate.field).uint32.lte = 100, (buf.validate.field).ignore = IGNORE_IF_ZERO_VALUE,
+    (agentplane.proto.agent_field_description) = "Zero or omitted selects 50."
+  ];
 }
 
 message ReadMailboxResponse {
@@ -920,8 +938,8 @@ message FollowMailboxResponse {
 }
 
 message AcknowledgeMailboxRequest {
-  string session_id = 1;
-  int64 through_cursor = 2;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
+  int64 through_cursor = 2 [(buf.validate.field).int64.gte = 0];
 }
 
 message AcknowledgeMailboxResponse {
@@ -989,7 +1007,7 @@ message WatchMailboxStatusResponse {
 }
 
 message GetMailboxStatusRequest {
-  string session_id = 1;
+  string session_id = 1 [(buf.validate.field).string.min_len = 1];
 }
 
 message GetMailboxStatusResponse {

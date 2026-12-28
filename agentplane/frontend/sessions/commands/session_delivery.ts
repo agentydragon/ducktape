@@ -21,7 +21,7 @@ const EMPTY_LOCAL: LocalCommandSnapshot = {
   dispatchWatchCoverageLost: false,
 };
 
-export interface ThreadDeliveryState {
+export interface SessionDeliveryState {
   sessionId: string;
   workset: WorksetView;
   /** How the workset's watch stands, reported once for the Session; null without a watch. */
@@ -52,7 +52,7 @@ export function useDispatchWorkset(sessionId: string | null): WorksetView {
 }
 
 /** Mounted once for the selected Session, including while its History is loading. */
-export function useThreadDelivery(sessionId: string, worksetEnabled: boolean): ThreadDeliveryState {
+export function useThreadDelivery(sessionId: string, worksetEnabled: boolean): SessionDeliveryState {
   const workset = useDispatchWorkset(worksetEnabled ? sessionId : null);
   const worksetStream = useOptionalStreamStatus("Session commands", workset.stream);
   const store = useMemo(() => new LocalCommands(sessionId), [sessionId]);
@@ -66,7 +66,7 @@ export function useThreadDelivery(sessionId: string, worksetEnabled: boolean): T
     if (connection && !connection.aborted) return watchCommandOwnership(store, readReceipts, connection);
   }, [connection, readReceipts, store]);
   const [archiveIssues, setArchiveIssues] = useState<readonly DispatchWorksetItem[]>(NO_ISSUES);
-  const registerArchiveIssues = useCallback<ThreadDeliveryState["registerArchiveIssues"]>((issues) => {
+  const registerArchiveIssues = useCallback<SessionDeliveryState["registerArchiveIssues"]>((issues) => {
     setArchiveIssues(issues);
     return () => setArchiveIssues((current) => (current === issues ? NO_ISSUES : current));
   }, []);

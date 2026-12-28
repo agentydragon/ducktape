@@ -1,7 +1,7 @@
 // Package sessions owns browser Session creation routes. It consumes the current Environment identity
 // and narrow Session, Environment and Thread dependencies, and emits generated AppService
 // responses. The caller registrar enforces browser authentication; the Dispatcher owns durable
-// Session delivery, and the threads package owns Thread metadata.
+// Session delivery, and the threads package owns Session metadata.
 package sessions
 
 import (
@@ -42,17 +42,17 @@ type IdentityReader interface {
 	GetIdentity(context.Context, *policypb.GetIdentityRequest, ...grpc.CallOption) (*policypb.GetIdentityResponse, error)
 }
 
-type ThreadOpener interface {
-	OpenThread(context.Context, uuid.UUID) error
+type SessionMetadataOpener interface {
+	OpenSessionMetadata(context.Context, uuid.UUID) error
 }
 
 type Dependencies struct {
-	EnvironmentPresets map[string]*publicconfig.SandboxPreset
-	ThreadPresets      map[string]*publicconfig.ThreadPreset
-	Environments       EnvironmentReader
-	Identities         IdentityReader
-	Dispatcher         Dispatcher
-	ThreadOpener       ThreadOpener
+	EnvironmentPresets    map[string]*publicconfig.SandboxPreset
+	ThreadPresets         map[string]*publicconfig.ThreadPreset
+	Environments          EnvironmentReader
+	Identities            IdentityReader
+	Dispatcher            Dispatcher
+	SessionMetadataOpener SessionMetadataOpener
 }
 
 // Handler implements the Session browser operation.
@@ -62,14 +62,14 @@ type Handler struct {
 	environments       EnvironmentReader
 	identities         IdentityReader
 	dispatcher         Dispatcher
-	thread             ThreadOpener
+	metadata           SessionMetadataOpener
 }
 
 func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
 		environmentPresets: dependencies.EnvironmentPresets, threadPresets: dependencies.ThreadPresets,
 		environments: dependencies.Environments, identities: dependencies.Identities, dispatcher: dependencies.Dispatcher,
-		thread: dependencies.ThreadOpener,
+		metadata: dependencies.SessionMetadataOpener,
 	}
 }
 
@@ -112,7 +112,7 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if environment.GetIdentityName() == "" || request.GetIdentityUid() == "" || request.GetIdentityUid() != environment.GetIdentityUid() {
 		return nil, status.Error(codes.FailedPrecondition, "the selected Identity is not the Identity the Environment runs as")
 	}
-	// Confirm the recorded binding against PolicyService before creating Thread metadata.
+	// Confirm the recorded binding against PolicyService before creating Session metadata.
 	// Resolve by UID: the name only confirms the incarnation the UID names.
 	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Uid: environment.GetIdentityUid()})
 	if err != nil {
@@ -140,9 +140,9 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		return nil, status.Error(codes.InvalidArgument, "Session placement does not match requested Environment")
 	}
 	spec.Cwd = replaceSessionID(spec.GetCwd(), id.String())
-	if err := h.thread.OpenThread(ctx, id); err != nil {
-		slog.ErrorContext(ctx, "create Thread metadata", "session_id", id, "error", err)
-		return nil, status.Error(codes.Unavailable, "Thread metadata is unavailable")
+	if err := h.metadata.OpenSessionMetadata(ctx, id); err != nil {
+		slog.ErrorContext(ctx, "create Session metadata", "session_id", id, "error", err)
+		return nil, status.Error(codes.Unavailable, "Session metadata is unavailable")
 	}
 	opening := &dispatcherpb.CreateSessionRequest{
 		SessionId: id.String(), Spec: spec, SetupScript: setupScript,

@@ -6,19 +6,19 @@ import { WebPushService } from "../../action_service/api/web_push_service_pb";
 
 import { timestampAgo } from "./clock";
 import {
-  SANDBOXES,
-  addProvisioningSandbox,
-  addSuspendedSandboxes,
-  requiredSandbox,
-  sandboxByUid,
+  ENVIRONMENTS,
+  addProvisioningEnvironment,
+  addSuspendedEnvironments,
+  requiredEnvironment,
+  environmentByUid,
   visualNativeSpec,
 } from "../environments/testing/environment_inventory";
 import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
 import { deleteIdentity, identities, identityBindings } from "./identities";
 import { realisticPolicyGrants } from "./realistic_policy_grants";
 import { DECISIONS, actionPolicy } from "./egress";
-import { IDLE_THREAD, RUNNING_THREAD } from "./thread_ids";
-import { CONVERSATION_EPOCH } from "./thread_fixture";
+import { IDLE_SESSION, RUNNING_SESSION } from "./session_ids";
+import { CONVERSATION_EPOCH } from "./session_fixture";
 import {
   addDispatcherActivityHost,
   addDispatcherSession,
@@ -27,16 +27,16 @@ import {
   projectQueuedSession,
   queueCreateResponse,
   sessionActivityOverrides,
-  setHistoricalThread,
+  setHistoricalSession,
   setRequiredEnvironment,
   setDispatcherActivity,
 } from "./dispatcher_inventory_fixtures";
 import { historyArchive } from "./history_archive";
 import { fixtureSessionHistorySync } from "./fixture_history_sync";
-import { LiveThread } from "./live_thread";
+import { LiveSession } from "./live_session";
 import { PAGED_TURN, pagedHistory } from "./paged_history";
 import { createSessionHistorySync } from "../sessions/history_sync/sync";
-import { requiredThread, threadById, THREADS, THREADS_WITH_SANDBOXES } from "./threads";
+import { requiredSession, sessionById, SESSIONS, SESSIONS_WITH_ENVIRONMENTS } from "./session_fixtures";
 import {
   collapsibleCommandRows,
   commandProgressRows,
@@ -49,22 +49,22 @@ import {
   recoveryRows,
   setupRows,
   shellCallRows,
-  shortThreadSwitchRows,
+  shortSessionSwitchRows,
   longStandaloneReasoningRows,
   standardRows,
   statesRows,
   streamingInterleavedRows,
   unfinishedReasoningRows,
-  inThread,
+  inSession,
   payloadBodies,
   payloadKey,
   viewState,
-} from "./thread_rows";
+} from "./session_rows";
 import { SessionDispatcherService } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 /**
  * Visual-test harness: Python configures canned data and explicitly mounts the app. No scene registry.
  * `fetch` (stubbed by fetch_mock.ts, imported first) answers API, event stream and watch routes; the
- * thread view reads the scene's rows through `fixtureSessionHistorySync`.
+ * session view reads the scene's rows through `fixtureSessionHistorySync`.
  */
 import { eventStream, liveRpcWatch, rpcWatch, publishStreams } from "./network";
 import {
@@ -116,7 +116,7 @@ import {
   JournalStore,
   SystemComponentState,
   ListModelsResponseSchema,
-  WatchThreadMetadataResponseSchema,
+  WatchSessionMetadataResponseSchema,
   WatchOperatorThreadStatesResponseSchema,
 } from "../../app/api/app_service_pb";
 import { HeadlampSchema } from "../../app/public_config_pb";
@@ -181,17 +181,17 @@ import {
   savedDeliveryIssueOutsideWorkset,
 } from "./dispatch_fixtures";
 import {
-  asVmSandbox,
+  asVmEnvironment,
   autosuspendBusy,
   autosuspendCountdown,
   autosuspendStarting,
-  bindSandboxIdentity,
-  centralSamplerOnSandbox,
-  enableSuspendedSandboxWakeOnMessage,
+  bindEnvironmentIdentity,
+  centralSamplerOnEnvironment,
+  enableSuspendedEnvironmentWakeOnMessage,
   RETAINED_IDENTITY_RECORDS,
-  type SandboxThreadFixtureState,
-  setRunningSandboxConditions,
-  setSandboxPreset,
+  type EnvironmentSessionFixtureState,
+  setRunningEnvironmentConditions,
+  setEnvironmentPreset,
   visualResources,
 } from "./environment_fixtures";
 
@@ -202,47 +202,47 @@ function fail(code: Code, message: string): never {
   throw new ConnectError(message, code);
 }
 
-function withDormantSession(thread: SessionListItem): SessionListItem {
-  return thread.metadata.threadId === RUNNING_THREAD
+function withDormantSession(session: SessionListItem): SessionListItem {
+  return session.metadata.sessionId === RUNNING_SESSION
     ? {
-        ...thread,
-        metadata: { ...thread.metadata, name: "Dormant harness thread" },
+        ...session,
+        metadata: { ...session.metadata, name: "Dormant harness session" },
         summary: {
-          ...thread.summary,
-          attached: { ...thread.summary.attached!, harnessState: HarnessState.STOPPED, activeTurnId: "" },
+          ...session.summary,
+          attached: { ...session.summary.attached!, harnessState: HarnessState.STOPPED, activeTurnId: "" },
         },
       }
-    : thread;
+    : session;
 }
 
-/** The `failedTurn` scenarios: the idle thread's history ends in a failed turn, which is also its last completed one. */
-function withFailedTurn(thread: SessionListItem): SessionListItem {
-  return thread.metadata.threadId === IDLE_THREAD
+/** The `failedTurn` scenarios: the idle session's history ends in a failed turn, which is also its last completed one. */
+function withFailedTurn(session: SessionListItem): SessionListItem {
+  return session.metadata.sessionId === IDLE_SESSION
     ? {
-        ...thread,
-        metadata: { ...thread.metadata, name: "Failed-turn thread" },
-        summary: { ...thread.summary, lastTurnStatus: TurnStatus.FAILED },
+        ...session,
+        metadata: { ...session.metadata, name: "Failed-turn session" },
+        summary: { ...session.summary, lastTurnStatus: TurnStatus.FAILED },
       }
-    : thread;
+    : session;
 }
 
-let currentLiveThread: LiveThread | null = null;
+let currentLiveSession: LiveSession | null = null;
 let currentPagedHistory: ReturnType<typeof pagedHistory> | null = null;
 
-const threadState: SandboxThreadFixtureState = {
-  mapThread: (thread) => thread,
-  threadEntityRows: (threadId) =>
-    threadId === THREADS[2].metadata.threadId ? statesRows(threadId) : standardRows(threadId),
+const sessionFixtures: EnvironmentSessionFixtureState = {
+  mapSession: (session) => session,
+  sessionViewRows: (sessionId) =>
+    sessionId === SESSIONS[2].metadata.sessionId ? statesRows(sessionId) : standardRows(sessionId),
 };
 
-function realisticRolloutRows(threadId: string, entries: typeof rollout | typeof reportedRollout): ThreadEntity[] {
+function realisticRolloutRows(sessionId: string, entries: typeof rollout | typeof reportedRollout): ThreadEntity[] {
   const rows = entries.map((entry, index) => {
     const cursor = index + 1;
     const id = `rollout-${cursor}`;
     const turn = `rollout-turn-${entry.turn}`;
     if (entry.kind === "input") {
       if (entry.text === null) throw new Error("Rollout input requires text");
-      return confirmedInput(cursor, id, id, [], entry.text, { threadId, turnId: turn });
+      return confirmedInput(cursor, id, id, [], entry.text, { sessionId, turnId: turn });
     }
     let kind: ItemKind;
     switch (entry.kind) {
@@ -259,7 +259,7 @@ function realisticRolloutRows(threadId: string, entries: typeof rollout | typeof
         throw new Error(`Unknown rollout item kind: ${entry.kind}`);
     }
     return item(cursor, id, kind, entry.text, {
-      threadId,
+      sessionId,
       turn,
       tool: entry.tool ?? undefined,
       arguments: entry.arguments ?? undefined,
@@ -267,28 +267,28 @@ function realisticRolloutRows(threadId: string, entries: typeof rollout | typeof
       failed: entry.failed,
     });
   });
-  return [inThread(threadId, viewState(entries.length, null)), ...rows];
+  return [inSession(sessionId, viewState(entries.length, null)), ...rows];
 }
 
 /** Serves the idle Thread as a finished Codex run named `name`, whose history is `entries`. */
 function serveRollout(name: string, entries: typeof rollout | typeof reportedRollout): void {
-  threadState.mapThread = (thread) =>
-    thread.metadata.threadId === IDLE_THREAD
+  sessionFixtures.mapSession = (session) =>
+    session.metadata.sessionId === IDLE_SESSION
       ? {
-          ...thread,
-          metadata: { ...thread.metadata, name },
+          ...session,
+          metadata: { ...session.metadata, name },
           summary: {
-            ...thread.summary,
+            ...session.summary,
             lastTurnStatus: TurnStatus.COMPLETED,
             attached: {
-              ...thread.summary.attached!,
-              spec: visualNativeSpec(Harness.CODEX, "ready-sandbox"),
+              ...session.summary.attached!,
+              spec: visualNativeSpec(Harness.CODEX, "ready-environment"),
               activeTurnId: "",
             },
           },
         }
-      : thread;
-  threadState.threadEntityRows = (id) => realisticRolloutRows(id, entries);
+      : session;
+  sessionFixtures.sessionViewRows = (id) => realisticRolloutRows(id, entries);
 }
 
 /** Switches a test sets on the mock services, before mounting or (`publish`) while a stream is open. */
@@ -304,22 +304,22 @@ const publications = {
 };
 
 type Flag =
-  | "manyThreads"
+  | "manySessions"
   | "readPositionOutage"
   | "readPositionDenied"
   | "authoredThreads"
-  | "closedThreadSession"
+  | "closedSession"
   | "routeGroups"
   | "centralSamplerEnabled"
   | "claudePaused"
   | "watchStale"
-  | "threadDatabaseDisconnected"
-  | "threadStreamDropped"
+  | "sessionDatabaseDisconnected"
+  | "sessionStreamDropped"
   | "inventoryStreamDropped"
   | "sessionHistorySyncReconnecting"
-  | "threadWindowWaiting"
-  | "threadCatchingUp"
-  | "threadSavedCatchingUp"
+  | "sessionWindowWaiting"
+  | "sessionCatchingUp"
+  | "sessionSavedCatchingUp"
   | "sessionHistorySyncUnavailable"
   | "commandAdmissionTimedOut"
   | "commandSubmissionRefused"
@@ -344,7 +344,7 @@ type Flag =
   | "identityStreamDropped"
   | "volumeStreamDropped"
   | "healthChecksWaiting"
-  | "threadsWaiting"
+  | "sessionsWaiting"
   | "inventoryWaiting"
   | "actionsWaiting";
 const retainedVolumes = [
@@ -363,7 +363,7 @@ const retainedVolumes = [
     purpose: VolumePurpose.HARNESS_STORE,
     capacityBytes: 10737418240n,
     layout: VolumeLayout.DIRECTORY_TREE,
-    environmentUid: requiredSandbox("ready-sandbox").uid,
+    environmentUid: requiredEnvironment("ready-environment").uid,
   },
   {
     backing: { case: "kubernetes" as const, value: { storageClass: "ssd", claimUid: "claim-3", state: State.BOUND } },
@@ -390,7 +390,7 @@ function droppedBefore(flag: Flag, method: { name: string }, resource = ""): boo
 }
 
 const sessionHistorySync = fixtureSessionHistorySync({
-  rows: (threadId) => threadState.threadEntityRows(threadId),
+  rows: (sessionId) => sessionFixtures.sessionViewRows(sessionId),
   body: ({ ownerId, field, generation, chunkCount }) =>
     payloadBodies
       .get(payloadKey(ownerId, field, String(generation)))
@@ -401,11 +401,11 @@ const sessionHistorySync = fixtureSessionHistorySync({
       ? "unavailable"
       : flags.has("sessionHistorySyncReconnecting")
         ? "reconnecting"
-        : flags.has("threadWindowWaiting")
+        : flags.has("sessionWindowWaiting")
           ? "waiting"
-          : flags.has("threadCatchingUp")
+          : flags.has("sessionCatchingUp")
             ? "catchingUp"
-            : flags.has("threadSavedCatchingUp")
+            : flags.has("sessionSavedCatchingUp")
               ? "savedCatchingUp"
               : "live",
 });
@@ -606,14 +606,14 @@ registerRoutes(
         template: "runner",
         policySets: [...TEST_CODER_POLICY_SETS],
         inboxTags: [],
-        threadPreset: "test-coder-thread",
+        threadPreset: "test-coder-session",
         workspace: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 20n << 30n },
         harnessStore: { poolName: "builds", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: 8_000_000_000n },
       },
     ],
     threadPresets: {
-      "test-coder-thread": {
-        title: "Test coder thread",
+      "test-coder-session": {
+        title: "Test coder session",
         harness: Harness.CODEX,
         model: "harness-codex-model",
         cwd: "/state/workspaces/{session_id}",
@@ -685,13 +685,13 @@ registerRoutes(
           frame: {
             case: "upsert" as const,
             value: {
-              environmentUid: "runtime-ready-sandbox-uid",
-              environmentName: "ready-sandbox",
+              environmentUid: "runtime-ready-environment-uid",
+              environmentName: "ready-environment",
               generation: 12n,
-              incarnationUid: "runtime-ready-sandbox-pod",
+              incarnationUid: "runtime-ready-environment-pod",
               host: "10.42.0.18",
               port: 7443,
-              expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
+              expectedPeerUri: "spiffe://agentplane.test/ns/environments/sa/ready-environment",
               admission: RuntimeAdmission.SERVING,
               acceptedBootId: "runtime-boot-12",
             },
@@ -807,8 +807,8 @@ registerRoutes(
       : fail(Code.NotFound, "Action request not found");
   }),
   rpcRoute(EnvironmentService.method.watchEnvironmentResources, (input, signal) => {
-    const sandbox = sandboxByUid(input.environmentUid);
-    return rpcWatch(sandbox ? [visualResources(sandbox)] : [], signal);
+    const environment = environmentByUid(input.environmentUid);
+    return rpcWatch(environment ? [visualResources(environment)] : [], signal);
   }),
   rpcRoute(EnvironmentService.method.watchEnvironmentResourceSummaries, (input, signal) => {
     const { environmentUids } = input;
@@ -816,9 +816,9 @@ registerRoutes(
       [
         create(WatchEnvironmentResourceSummariesResponseSchema, {
           items: environmentUids.map((uid) => {
-            const sandbox = sandboxByUid(uid);
-            if (!sandbox) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
-            const resources = visualResources(sandbox);
+            const environment = environmentByUid(uid);
+            if (!environment) return { environmentUid: uid, status: ResourceStatus.NOT_FOUND };
+            const resources = visualResources(environment);
             return {
               environmentUid: uid,
               status: resources.status,
@@ -834,7 +834,7 @@ registerRoutes(
     rpcWatch(
       [
         {
-          diagnostics: runtimeDiagnosticsFixture(sandboxByUid(input.environmentUid)!.uid, {
+          diagnostics: runtimeDiagnosticsFixture(environmentByUid(input.environmentUid)!.uid, {
             environmentRuntimeBootId: "visual-runner-boot-01",
             lifecycle: acknowledgedQuiescingLifecycleFixture({
               generation: 3n,
@@ -872,61 +872,61 @@ registerRoutes(
         .filter(({ entityKind }) => entityKind === ThreadEntityKind.COMMAND)
         .map(({ entityId }) => entityId)
     );
-    const rows = threadState.threadEntityRows(sessionId);
+    const rows = sessionFixtures.sessionViewRows(sessionId);
     return create(ReadThreadEntitiesResponseSchema, {
       projectionEpoch: CONVERSATION_EPOCH,
       throughCursor: rows.find((row) => row.entity.case === "viewState")?.revisionCursor ?? 0n,
       entities: rows
         .filter((row) => row.entity.case === "command" && ids.has(row.entityId))
-        .map((row) => inThread(sessionId, row)),
+        .map((row) => inSession(sessionId, row)),
     });
   }),
-  rpcRoute(AppService.method.getThreadMetadata, (input) => {
-    const thread = threadById(input.threadId);
-    return thread === undefined
-      ? fail(Code.NotFound, "thread not found")
-      : { metadata: threadState.mapThread(thread).metadata };
+  rpcRoute(AppService.method.getSessionMetadata, (input) => {
+    const session = sessionById(input.sessionId);
+    return session === undefined
+      ? fail(Code.NotFound, "session not found")
+      : { metadata: sessionFixtures.mapSession(session).metadata };
   }),
   rpcRoute(HistoryService.method.getSessionSummary, (input) => {
-    const thread = threadById(input.sessionId);
-    if (thread === undefined) return fail(Code.NotFound, "session not found");
-    return { summary: create(SessionSummarySchema, threadState.mapThread(thread).summary) };
+    const session = sessionById(input.sessionId);
+    if (session === undefined) return fail(Code.NotFound, "session not found");
+    return { summary: create(SessionSummarySchema, sessionFixtures.mapSession(session).summary) };
   }),
   ...archive.routes
 );
 
 registerRoutes(
-  ...dispatcherInventoryRoutes(threadState, flags),
+  ...dispatcherInventoryRoutes(sessionFixtures, flags),
   // The current WorkloadCredential record is independent of an Environment's configured Identity.
   rpcRoute(EnvironmentService.method.watchEnvironmentIdentityRecord, (input, signal) => {
-    const sandbox = sandboxByUid(input.environmentUid);
-    if (!sandbox) return fail(Code.NotFound, "environment not found");
-    const identityName = RETAINED_IDENTITY_RECORDS.get(sandbox.name);
+    const environment = environmentByUid(input.environmentUid);
+    if (!environment) return fail(Code.NotFound, "environment not found");
+    const identityName = RETAINED_IDENTITY_RECORDS.get(environment.name);
     const identity = identityName ? identities.find((item) => item.identity?.name === identityName)?.identity : null;
     return rpcWatch([identity ? { identity: { name: identity.name, uid: identity.uid } } : {}], signal);
   }),
   // A Wake on message change stays in flight, so a scene can show the mark beside the checkbox.
   rpcRoute(EnvironmentService.method.setEnvironmentWakeOnSend, () => UNANSWERED),
   rpcRoute(EnvironmentService.method.setEnvironmentIdentity, (input) => {
-    const sandbox = sandboxByUid(input.environmentUid);
-    if (!sandbox) return fail(Code.NotFound, "environment not found");
-    if (sandbox.observedState?.stopStage !== "Stopped")
+    const environment = environmentByUid(input.environmentUid);
+    if (!environment) return fail(Code.NotFound, "environment not found");
+    if (environment.observedState?.stopStage !== "Stopped")
       return fail(Code.FailedPrecondition, "spec.identity changes only while nothing runs");
     const identity = input.actingIdentityUid
       ? identities.find((item) => item.identity?.uid === input.actingIdentityUid)?.identity
       : undefined;
     if (input.actingIdentityUid && !identity) return fail(Code.FailedPrecondition, "Expected the exact test Identity");
     if (identity?.name === "git-origin-identity") {
-      sandbox.observedState.stopStage = "";
-      publishStreams(EnvironmentService.method.watchEnvironment, sandbox.uid);
+      environment.observedState.stopStage = "";
+      publishStreams(EnvironmentService.method.watchEnvironment, environment.uid);
       return fail(Code.FailedPrecondition, "spec.identity changes only while nothing runs");
     }
     if (identity?.name === "credential-referenced-identity")
       return fail(Code.FailedPrecondition, "environment identity is still named by Sessions: session-001");
-    sandbox.identityName = identity?.name || undefined;
-    sandbox.identityUid = identity?.uid;
+    environment.identityName = identity?.name || undefined;
+    environment.identityUid = identity?.uid;
     publishStreams(EnvironmentService.method.watchEnvironments);
-    publishStreams(EnvironmentService.method.watchEnvironment, sandbox.uid);
+    publishStreams(EnvironmentService.method.watchEnvironment, environment.uid);
     return {};
   })
 );
@@ -993,7 +993,7 @@ registerRoutes(
     return {};
   }),
   rpcRoute(ThreadService.method.watchThreads, ({ limit, includeClosed }, signal) => {
-    if (flags.has("manyThreads")) {
+    if (flags.has("manySessions")) {
       const frames = () => [
         ...Array.from({ length: Math.min(45, limit) }, (_, i) => ({
           frame: {
@@ -1091,7 +1091,7 @@ registerRoutes(
     if (droppedBefore("watchStale", EnvironmentService.method.watchEnvironment, input.environmentUid))
       fail(Code.Unavailable, "the harness dropped this stream");
     const frames = () => {
-      const environment = sandboxByUid(input.environmentUid);
+      const environment = environmentByUid(input.environmentUid);
       return environment ? [{ environment }] : [];
     };
     return liveRpcWatch(
@@ -1108,21 +1108,24 @@ registerRoutes(
     const dropped = flags.has("inventoryStreamDropped") ? "inventoryStreamDropped" : "watchStale";
     if (droppedBefore(dropped, EnvironmentService.method.watchEnvironments))
       fail(Code.Unavailable, "the harness dropped this stream");
-    const opening = [...SANDBOXES.map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp];
-    let previous = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
+    const opening = [...ENVIRONMENTS.map((value) => ({ frame: { case: "upsert" as const, value } })), caughtUp];
+    let previous = new Set(ENVIRONMENTS.map((environment) => environment.uid));
     const updates = () => {
-      const current = new Set(SANDBOXES.map((sandbox) => sandbox.uid));
+      const current = new Set(ENVIRONMENTS.map((environment) => environment.uid));
       const removals = Array.from(previous, (uid) =>
         current.has(uid) ? null : { frame: { case: "removed" as const, value: { uid } } }
       ).filter((frame) => frame !== null);
       previous = current;
-      return [...removals, ...SANDBOXES.map((sandbox) => ({ frame: { case: "upsert" as const, value: sandbox } }))];
+      return [
+        ...removals,
+        ...ENVIRONMENTS.map((environment) => ({ frame: { case: "upsert" as const, value: environment } })),
+      ];
     };
     return liveRpcWatch(EnvironmentService.method.watchEnvironments, opening, updates, signal, flags.has(dropped));
   }),
   rpcRoute(EnvironmentService.method.deleteEnvironment, (input) => {
-    const sandbox = sandboxByUid(input.environmentUid);
-    if (!sandbox) return fail(Code.Aborted, "Environment changed");
+    const environment = environmentByUid(input.environmentUid);
+    if (!environment) return fail(Code.Aborted, "Environment changed");
     // The controller removes an Environment asynchronously; keep it in the watch until the test advances it.
     return {};
   }),
@@ -1215,38 +1218,38 @@ registerRoutes(
       signal
     )
   ),
-  rpcRoute(AppService.method.watchThreadMetadata, (_input, signal) => {
-    if (flags.has("threadsWaiting")) return rpcWatch([], signal);
+  rpcRoute(AppService.method.watchSessionMetadata, (_input, signal) => {
+    if (flags.has("sessionsWaiting")) return rpcWatch([], signal);
     // Each publish resends every Thread, which is a valid batch of changes.
     const frames = () => {
-      const updatesConnected = !flags.has("threadDatabaseDisconnected");
+      const updatesConnected = !flags.has("sessionDatabaseDisconnected");
       return [
-        ...THREADS_WITH_SANDBOXES.map((thread) =>
-          create(WatchThreadMetadataResponseSchema, {
-            frame: { case: "upsert", value: threadState.mapThread(thread).metadata },
+        ...SESSIONS_WITH_ENVIRONMENTS.map((session) =>
+          create(WatchSessionMetadataResponseSchema, {
+            frame: { case: "upsert", value: sessionFixtures.mapSession(session).metadata },
             updatesConnected,
           })
         ),
-        create(WatchThreadMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected }),
+        create(WatchSessionMetadataResponseSchema, { frame: { case: "caughtUp", value: {} }, updatesConnected }),
       ];
     };
     return liveRpcWatch(
-      AppService.method.watchThreadMetadata,
+      AppService.method.watchSessionMetadata,
       frames(),
       frames,
       signal,
-      flags.has("threadStreamDropped")
+      flags.has("sessionStreamDropped")
     );
   }),
   rpcRoute(HistoryService.method.watchSessionSummaries, (input, signal) => {
     const wanted = new Set(input.selected?.sessionIds);
     const fields = input.selected?.fieldMask?.paths ?? [];
     const frames = () => [
-      ...THREADS_WITH_SANDBOXES.map(threadState.mapThread)
-        .filter((thread) => wanted.has(thread.metadata.threadId))
-        .map((thread) =>
+      ...SESSIONS_WITH_ENVIRONMENTS.map(sessionFixtures.mapSession)
+        .filter((session) => wanted.has(session.metadata.sessionId))
+        .map((session) =>
           create(WatchSessionSummariesResponseSchema, {
-            observation: { case: "upsert", value: maskSessionSummary(thread.summary, fields) },
+            observation: { case: "upsert", value: maskSessionSummary(session.summary, fields) },
           })
         ),
       create(WatchSessionSummariesResponseSchema, { observation: { case: "caughtUp", value: {} } }),
@@ -1256,7 +1259,7 @@ registerRoutes(
       frames(),
       frames,
       signal,
-      flags.has("threadStreamDropped")
+      flags.has("sessionStreamDropped")
     );
   })
 );
@@ -1305,8 +1308,8 @@ const visualHarness = {
         ),
     ]);
   },
-  asVmSandbox,
-  setRunningSandboxConditions,
+  asVmEnvironment,
+  setRunningEnvironmentConditions,
   addRealisticPolicyGrants(): void {
     const fixture = realisticPolicyGrants();
     POLICY_SETS.push(...fixture.sets);
@@ -1318,23 +1321,23 @@ const visualHarness = {
       fixture.callerBinding
     );
   },
-  setSandboxPreset,
-  bindSandboxIdentity,
-  setThreadArchived(threadId: string, archived: boolean): void {
-    const thread = requiredThread(threadId);
-    thread.metadata.archived = archived;
+  setEnvironmentPreset,
+  bindEnvironmentIdentity,
+  setSessionArchived(sessionId: string, archived: boolean): void {
+    const session = requiredSession(sessionId);
+    session.metadata.archived = archived;
     publishStreams(SessionDispatcherService.method.watchSessions);
   },
-  setHistoricalThread,
+  setHistoricalSession,
   setRequiredEnvironment,
   setRetainedMailbox,
-  nameThread(threadId: string, name: string): void {
-    const thread = requiredThread(threadId);
-    thread.metadata.name = name;
-    publishStreams(AppService.method.watchThreadMetadata);
+  nameSession(sessionId: string, name: string): void {
+    const session = requiredSession(sessionId);
+    session.metadata.name = name;
+    publishStreams(AppService.method.watchSessionMetadata);
   },
-  centralSamplerOnSandbox(threadId: string, sandboxName: string): void {
-    centralSamplerOnSandbox(threadId, sandboxName, (sessionId, activity) => {
+  centralSamplerOnEnvironment(sessionId: string, environmentName: string): void {
+    centralSamplerOnEnvironment(sessionId, environmentName, (sessionId, activity) => {
       sessionActivityOverrides.set(sessionId, activity);
     });
   },
@@ -1354,21 +1357,21 @@ const visualHarness = {
       </HashRouter>
     );
   },
-  mountSandboxStatusTrigger(name: string): void {
-    const sandbox = requiredSandbox(name);
+  mountEnvironmentStatusTrigger(name: string): void {
+    const environment = requiredEnvironment(name);
     mount(
       <div style={{ display: "flex", justifyContent: "center", padding: 16 }}>
-        <SandboxStatusTrigger sandbox={sandbox} />
+        <SandboxStatusTrigger sandbox={environment} />
       </div>
     );
   },
-  mountSandboxStatus(name: string, width: number): void {
-    const sandbox = requiredSandbox(name);
+  mountEnvironmentStatus(name: string, width: number): void {
+    const environment = requiredEnvironment(name);
     mount(
       <div style={{ width, marginInline: "auto" }}>
         <QueryClientProvider client={createAppQueryClient()}>
           <StatusView
-            sandbox={sandbox}
+            sandbox={environment}
             current
             headlamp={create(HeadlampSchema, {
               baseUrl: "https://headlamp.test.invalid",
@@ -1380,14 +1383,14 @@ const visualHarness = {
       </div>
     );
   },
-  mountNotificationStatus(threadId: string, deleted: boolean): void {
-    const sandbox = threadById(threadId)?.summary.environmentName;
-    if (sandbox === undefined) throw new Error(`Missing Environment for Thread ${threadId}`);
+  mountNotificationStatus(sessionId: string, deleted: boolean): void {
+    const environment = sessionById(sessionId)?.summary.environmentName;
+    if (environment === undefined) throw new Error(`Missing Environment for Thread ${sessionId}`);
     mount(
       <NotificationStatus
-        sandbox={sandbox}
-        sessionIds={[threadId]}
-        deletedEnvironmentSessionIds={deleted ? [threadId] : []}
+        sandbox={environment}
+        sessionIds={[sessionId]}
+        deletedEnvironmentSessionIds={deleted ? [sessionId] : []}
         opened
         onClose={() => undefined}
       />
@@ -1395,7 +1398,7 @@ const visualHarness = {
   },
   mountDebugHistory(): void {
     mount(
-      <ChronologicalDebugProvider threadId={IDLE_THREAD}>
+      <ChronologicalDebugProvider sessionId={IDLE_SESSION}>
         <DebugHistoryTrigger />
       </ChronologicalDebugProvider>
     );
@@ -1416,16 +1419,16 @@ const visualHarness = {
     mount(<DisclosureVisual {...props} />);
   },
   autosuspendCountdown(): void {
-    autosuspendCountdown(threadState);
+    autosuspendCountdown(sessionFixtures);
   },
   autosuspendBusy(): void {
-    autosuspendBusy(threadState);
+    autosuspendBusy(sessionFixtures);
   },
   autosuspendStarting(): Promise<void> {
-    return autosuspendStarting(threadState, rememberDispatch);
+    return autosuspendStarting(sessionFixtures, rememberDispatch);
   },
-  addProvisioningSandbox,
-  addSuspendedSandboxes,
+  addProvisioningEnvironment,
+  addSuspendedEnvironments,
   queueCreateResponse,
   projectQueuedSession,
   set(flag: Flag, on = true): void {
@@ -1452,53 +1455,53 @@ const visualHarness = {
   longPendingAction,
   hiddenCodepoints,
   recovery(kind: "messages" | "tools" | "quiet"): void {
-    threadState.threadEntityRows = (id) => recoveryRows(id, kind);
+    sessionFixtures.sessionViewRows = (id) => recoveryRows(id, kind);
   },
   failedTurn(afterContent: boolean): void {
-    threadState.mapThread = withFailedTurn;
-    threadState.threadEntityRows = (id) => failedRows(id, afterContent);
+    sessionFixtures.mapSession = withFailedTurn;
+    sessionFixtures.sessionViewRows = (id) => failedRows(id, afterContent);
     archive.failedTurn(afterContent);
   },
   dormantSession(): void {
-    threadState.mapThread = withDormantSession;
-    sessionActivityOverrides.set(RUNNING_THREAD, observedActivity(RUNNING_THREAD, { attached: false }));
-    threadState.threadEntityRows = interleavedRows;
+    sessionFixtures.mapSession = withDormantSession;
+    sessionActivityOverrides.set(RUNNING_SESSION, observedActivity(RUNNING_SESSION, { attached: false }));
+    sessionFixtures.sessionViewRows = interleavedRows;
   },
   interleavedEvents(): void {
-    threadState.threadEntityRows = interleavedRows;
+    sessionFixtures.sessionViewRows = interleavedRows;
     archive.interleavedEvents();
   },
-  shortThreadSwitchHistory(): void {
-    threadState.mapThread = (thread) =>
-      thread.metadata.threadId === IDLE_THREAD
-        ? { ...thread, metadata: { ...thread.metadata, name: "Short thread arriving" } }
-        : thread;
-    threadState.threadEntityRows = shortThreadSwitchRows;
+  shortSessionSwitchHistory(): void {
+    sessionFixtures.mapSession = (session) =>
+      session.metadata.sessionId === IDLE_SESSION
+        ? { ...session, metadata: { ...session.metadata, name: "Short session arriving" } }
+        : session;
+    sessionFixtures.sessionViewRows = shortSessionSwitchRows;
   },
   rememberHistoryRowHeight: rememberRowHeight,
   lifecycleGroup(): void {
-    threadState.threadEntityRows = lifecycleGroupRows;
+    sessionFixtures.sessionViewRows = lifecycleGroupRows;
   },
-  threadSetup(): void {
-    threadState.threadEntityRows = (id) => setupRows(id);
+  sessionSetup(): void {
+    sessionFixtures.sessionViewRows = (id) => setupRows(id);
   },
-  threadSetupRunning(): void {
+  sessionSetupRunning(): void {
     sessionActivityOverrides.set(
-      IDLE_THREAD,
-      observedActivity(IDLE_THREAD, {
+      IDLE_SESSION,
+      observedActivity(IDLE_SESSION, {
         attached: false,
         setup: SetupState.RUNNING,
         harnessState: HarnessAttachment_State.STARTING,
       })
     );
-    threadState.threadEntityRows = (id) => setupRows(id, true);
+    sessionFixtures.sessionViewRows = (id) => setupRows(id, true);
   },
   wrappedOutputHistory(): void {
-    threadState.threadEntityRows = (threadId) => [
-      inThread(threadId, viewState(2, null)),
-      item(1, "question", ItemKind.ASSISTANT_TEXT, "Inspect the output.", { threadId }),
+    sessionFixtures.sessionViewRows = (sessionId) => [
+      inSession(sessionId, viewState(2, null)),
+      item(1, "question", ItemKind.ASSISTANT_TEXT, "Inspect the output.", { sessionId }),
       item(2, "wrap", ItemKind.TOOL_CALL, null, {
-        threadId,
+        sessionId,
         tool: "Bash",
         arguments: JSON.stringify({ command: "cat report.txt", description: "Read report" }),
         output: "wrapped output ".repeat(650),
@@ -1506,13 +1509,13 @@ const visualHarness = {
     ];
   },
   collapsibleCommandHistory(): void {
-    threadState.threadEntityRows = (id) => collapsibleCommandRows(id, 8);
+    sessionFixtures.sessionViewRows = (id) => collapsibleCommandRows(id, 8);
   },
-  midThreadCommandHistory(): void {
-    threadState.threadEntityRows = (id) => collapsibleCommandRows(id, 40);
+  midSessionCommandHistory(): void {
+    sessionFixtures.sessionViewRows = (id) => collapsibleCommandRows(id, 40);
   },
   shellCalls(): void {
-    threadState.threadEntityRows = shellCallRows;
+    sessionFixtures.sessionViewRows = shellCallRows;
   },
   pagedHistory(earlier: string[], latest: string[]): void {
     const updated = pagedHistory(earlier, latest);
@@ -1520,58 +1523,58 @@ const visualHarness = {
     if (currentPagedHistory) Object.assign(currentPagedHistory.reads, updated.reads);
     currentPagedHistory = updated;
     sessionActivityOverrides.set(
-      RUNNING_THREAD,
-      observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: PAGED_TURN })
+      RUNNING_SESSION,
+      observedActivity(RUNNING_SESSION, { attached: true, activeTurnId: PAGED_TURN })
     );
   },
   holdEarlierHistory(held: boolean): void {
     if (currentPagedHistory === null) throw new Error("build the paged history before holding its reads");
     currentPagedHistory.hold(held);
   },
-  /** Serve the running thread from a `LiveThread`, empty and mid-turn, that `live()` extends. */
-  liveThread(): void {
-    const thread = new LiveThread(RUNNING_THREAD, "live-turn", sessionHistorySync.changed);
+  /** Serve the running session from a `LiveSession`, empty and mid-turn, that `live()` extends. */
+  liveSession(): void {
+    const session = new LiveSession(RUNNING_SESSION, "live-turn", sessionHistorySync.changed);
     sessionActivityOverrides.set(
-      RUNNING_THREAD,
-      observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: thread.turnId })
+      RUNNING_SESSION,
+      observedActivity(RUNNING_SESSION, { attached: true, activeTurnId: session.turnId })
     );
-    const others = threadState.threadEntityRows;
-    threadState.threadEntityRows = (id) => (id === RUNNING_THREAD ? thread.rows() : others(id));
-    currentLiveThread = thread;
+    const others = sessionFixtures.sessionViewRows;
+    sessionFixtures.sessionViewRows = (id) => (id === RUNNING_SESSION ? session.rows() : others(id));
+    currentLiveSession = session;
   },
-  live(): LiveThread {
-    if (currentLiveThread === null) throw new Error("no live thread: build the liveThread scene first");
-    return currentLiveThread;
+  live(): LiveSession {
+    if (currentLiveSession === null) throw new Error("no live session: build the liveSession scene first");
+    return currentLiveSession;
   },
   streamingInterleaved(): void {
     sessionActivityOverrides.set(
-      RUNNING_THREAD,
-      observedActivity(RUNNING_THREAD, { attached: true, activeTurnId: "streaming-turn" })
+      RUNNING_SESSION,
+      observedActivity(RUNNING_SESSION, { attached: true, activeTurnId: "streaming-turn" })
     );
-    threadState.threadEntityRows = streamingInterleavedRows;
+    sessionFixtures.sessionViewRows = streamingInterleavedRows;
   },
   unfinishedReasoning(): void {
     sessionActivityOverrides.set(
-      IDLE_THREAD,
-      observedActivity(IDLE_THREAD, { attached: true, activeTurnId: "turn-visual" })
+      IDLE_SESSION,
+      observedActivity(IDLE_SESSION, { attached: true, activeTurnId: "turn-visual" })
     );
-    threadState.threadEntityRows = unfinishedReasoningRows;
+    sessionFixtures.sessionViewRows = unfinishedReasoningRows;
   },
   longStandaloneReasoning(): void {
-    threadState.threadEntityRows = longStandaloneReasoningRows;
+    sessionFixtures.sessionViewRows = longStandaloneReasoningRows;
   },
   commandProgress(): void {
-    threadState.threadEntityRows = commandProgressRows;
+    sessionFixtures.sessionViewRows = commandProgressRows;
   },
   pendingCommands(): void {
-    threadState.threadEntityRows = (id) => statesRows(id);
+    sessionFixtures.sessionViewRows = (id) => statesRows(id);
     archive.pendingCommands();
   },
   pendingInputEcho(): void {
-    threadState.threadEntityRows = pendingInputEchoRows;
+    sessionFixtures.sessionViewRows = pendingInputEchoRows;
   },
   commandOutcomes(): void {
-    threadState.threadEntityRows = (id) => statesRows(id, true);
+    sessionFixtures.sessionViewRows = (id) => statesRows(id, true);
   },
   rememberPendingInput(): Promise<void> {
     return rememberInput("Continue when ready. This message has no saved confirmation yet.");
@@ -1580,7 +1583,7 @@ const visualHarness = {
     return rememberInput("This browser already knows the text it sent.");
   },
   rememberSettledCommands,
-  enableSuspendedSandboxWakeOnMessage,
+  enableSuspendedEnvironmentWakeOnMessage,
   recordDispatchCoverageLoss,
   rememberDispatch,
   rememberShortRefusedWake,
@@ -1591,13 +1594,13 @@ const visualHarness = {
   },
   savedDeliveryIssueOutsideWorkset,
   outstandingCommandConversation(): void {
-    outstandingCommandConversation(threadState);
+    outstandingCommandConversation(sessionFixtures);
   },
   completedRollout(): void {
     serveRollout("Completed diagnostic run", rollout);
   },
   reportedRollout(): void {
-    serveRollout("Reported thread excerpt", reportedRollout);
+    serveRollout("Reported session excerpt", reportedRollout);
   },
 };
 Object.assign(window, { agentplaneVisual: visualHarness });

@@ -16,7 +16,7 @@ import { reference, serving } from "../sessions/testing/state";
 import { SessionHistorySyncContext } from "../sessions/history/sync_context";
 import { createAppQueryClient } from "../transport/query";
 import { shellCallFixtureData, type ShellCallFixtureName } from "./shell_call_data";
-import { IDLE_THREAD } from "./thread_ids";
+import { IDLE_SESSION } from "./session_ids";
 
 function HistoryRowVisual({
   width,
@@ -31,9 +31,9 @@ function HistoryRowVisual({
   const [row] = historyRows(entities);
   return (
     <QueryClientProvider client={client}>
-      <ChronologicalDebugProvider threadId={IDLE_THREAD}>
+      <ChronologicalDebugProvider sessionId={IDLE_SESSION}>
         <SessionHistorySyncContext.Provider value={serving(bodies)}>
-          {/* The thread page provides its Session summary's epoch; the rows' stands in for it. */}
+          {/* The session page provides its Session summary's epoch; the rows' stands in for it. */}
           <ProjectionEpochContext.Provider value={row.entities[0].projectionEpoch}>
             <RetainedDisclosureProvider>
               <div style={{ width, marginInline: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
@@ -41,7 +41,7 @@ function HistoryRowVisual({
                 {/* VirtualizedHistory owns this delegated handler in the app; keep it around the isolated row. */}
                 <div data-testid="history-row-frame" onClick={revealEvidenceOnTap} style={{ padding: "6px 16px" }}>
                   <div data-testid="history-row">
-                    <HistoryRowView threadId={IDLE_THREAD} row={row} live={() => true} />
+                    <HistoryRowView sessionId={IDLE_SESSION} row={row} live={() => true} />
                   </div>
                 </div>
               </div>
@@ -80,7 +80,7 @@ export function MessageVisual({
   return <HistoryRowVisual width={width} entities={[message]} bodies={new Map([[`test-entity-1:${field}`, text]])} />;
 }
 
-/** Consecutive reasoning bodies group through the same historyRows logic as a full thread. */
+/** Consecutive reasoning bodies group through the same historyRows logic as a full session. */
 export function ReasoningVisual({
   width,
   steps,
@@ -124,7 +124,7 @@ export function ReasoningVisual({
   return <HistoryRowVisual width={width} entities={entities} bodies={bodies} />;
 }
 
-/** One mixed run with a streaming badge and a nested tool control, without a virtualized thread. */
+/** One mixed run with a streaming badge and a nested tool control, without a virtualized session. */
 export function ToolRunVisual({ width }: { width: number }): JSX.Element {
   const entities = [
     testItem(

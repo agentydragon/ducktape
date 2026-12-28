@@ -1,27 +1,27 @@
 /* The Sandbox-grouped Session list (`session_list.tsx`), in the sidebar and on the landing page.
    Mantine's own CSS variables, so colors follow the same light/dark scheme as the rest of the app. */
 
-.agentplane-thread-list,
-.agentplane-thread-list-filters,
-.agentplane-thread-list-results {
+.agentplane-sidebar-list,
+.agentplane-sidebar-list-filters,
+.agentplane-sidebar-list-results {
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 /* Give both links the same text metrics and vertical inset. */
-.agentplane-thread-group-links {
+.agentplane-session-group-links {
   display: flex;
   align-items: stretch;
   border-radius: 7px;
   font-size: var(--mantine-font-size-xs);
   line-height: max(16px, 1.5em);
 }
-.agentplane-thread-group-links > * {
+.agentplane-session-group-links > * {
   padding-block: 10px 4px;
 }
 
-.agentplane-thread-list-group-label {
+.agentplane-sidebar-list-group-label {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -33,38 +33,38 @@
 
 /* Sandbox details select the group header, not the threads beneath it. Keep status colors
  * (notably suspended) on the icon and link while giving the active group a clear surface. */
-.agentplane-thread-list-group-label.current {
+.agentplane-sidebar-list-group-label.current {
   background: var(--mantine-primary-color-light);
   border-radius: var(--mantine-radius-sm);
   color: var(--mantine-primary-color-filled);
 }
 
-.agentplane-thread-list-group-label .agentplane-thread-list-group-name {
+.agentplane-sidebar-list-group-label .agentplane-sidebar-list-group-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.agentplane-thread-list-group-link {
+.agentplane-sidebar-list-group-link {
   color: var(--mantine-color-anchor);
   text-decoration: none;
   width: 100%;
 }
 
-.agentplane-thread-group-links:has(.agentplane-thread-list-group-link:hover) {
+.agentplane-session-group-links:has(.agentplane-sidebar-list-group-link:hover) {
   background: var(--mantine-color-default-hover);
 }
 
-.agentplane-thread-group-links > .agentplane-thread-list-group-label {
+.agentplane-session-group-links > .agentplane-sidebar-list-group-label {
   flex: 1 0 max-content;
   min-width: 0;
   max-width: 100%;
 }
-.agentplane-thread-group-links:has(.agentplane-thread-identity-link) > .agentplane-thread-list-group-label {
+.agentplane-session-group-links:has(.agentplane-session-identity-link) > .agentplane-sidebar-list-group-label {
   max-width: calc(100% - 24px); /* Keep the 16px fingerprint and its padding available. */
 }
-.agentplane-thread-identity-link {
+.agentplane-session-identity-link {
   display: inline-flex;
   align-items: center;
   min-width: 24px;
@@ -75,7 +75,7 @@
 
 /* The name is one unbreakable flex item. When it would wrap below the
    fingerprint, clip that second line, keeping the icon visible on the first. */
-.agentplane-thread-identity-content {
+.agentplane-session-identity-content {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
@@ -86,22 +86,22 @@
   min-width: 0;
   overflow: hidden;
 }
-.agentplane-thread-identity-content > svg {
+.agentplane-session-identity-content > svg {
   height: 1lh; /* Reserve the full first line even when the name wraps. */
 }
-.agentplane-thread-identity-content > * {
+.agentplane-session-identity-content > * {
   flex: none;
   white-space: nowrap;
 }
 
-.agentplane-thread-list-state-icon {
+.agentplane-sidebar-list-state-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
 }
 
-.agentplane-thread-list-row {
+.agentplane-sidebar-list-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -117,28 +117,28 @@
   text-align: left;
 }
 
-.agentplane-thread-list-row:hover {
+.agentplane-sidebar-list-row:hover {
   background: var(--mantine-color-default-hover);
 }
 
 /* Before `.current`, so a selected stopped thread still shows the selection. */
-.agentplane-thread-list-row.stopped {
+.agentplane-sidebar-list-row.stopped {
   color: var(--mantine-color-dimmed);
 }
 
-.agentplane-thread-list-row.current {
+.agentplane-sidebar-list-row.current {
   background: var(--mantine-primary-color-light);
   color: var(--mantine-primary-color-filled);
   font-weight: 600;
 }
 
-.agentplane-thread-list-row.archived {
+.agentplane-sidebar-list-row.archived {
   opacity: 0.6;
 }
 
 /* The detail sits beside the name while the name keeps at least 12rem, and wraps under it on a
    narrower pane. */
-.agentplane-thread-list-row-text {
+.agentplane-sidebar-list-row-text {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -151,7 +151,7 @@
   align-content: center;
 }
 
-.agentplane-thread-list-row-name {
+.agentplane-sidebar-list-row-name {
   flex: 1 1 12rem;
   min-width: 0;
   overflow: hidden;
@@ -159,7 +159,7 @@
   white-space: nowrap;
 }
 
-.agentplane-thread-list-row-detail {
+.agentplane-sidebar-list-row-detail {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -175,14 +175,14 @@
    drops focus to the page, because the row stops matching as focus moves. Without hover (touch), it
    always shows, since a tap on the row opens the Thread. While its change is sent, it shows either way. */
 @media (hover: hover) {
-  :is(.agentplane-thread-list-row, .authored-thread-row):not(:hover, :focus-visible, :has(:focus-visible))
-    .agentplane-thread-list-row-action:not([data-loading]) {
+  :is(.agentplane-sidebar-list-row, .authored-thread-row):not(:hover, :focus-visible, :has(:focus-visible))
+    .agentplane-sidebar-list-row-action:not([data-loading]) {
     position: absolute;
     opacity: 0;
   }
 }
 
-.agentplane-thread-list-archived-toggle {
+.agentplane-sidebar-list-archived-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -190,27 +190,27 @@
   padding: 4px 6px;
 }
 
-.agentplane-thread-metadata {
+.agentplane-session-metadata {
   display: grid;
   grid-template-columns: 5em minmax(0, 1fr) 10ch;
   gap: 0.6em;
   width: min(100%, 23rem);
 }
-.agentplane-thread-metadata > span {
+.agentplane-session-metadata > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.agentplane-thread-metadata > :last-child {
+.agentplane-session-metadata > :last-child {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 48em) {
-  .agentplane-thread-metadata {
+  .agentplane-session-metadata {
     flex-basis: 100%;
   }
 }
 
 /* A failed archive or unarchive, under the row's name until the Thread's next one. */
-.agentplane-thread-list-row-failure {
+.agentplane-sidebar-list-row-failure {
   flex: 1 0 100%;
 }
