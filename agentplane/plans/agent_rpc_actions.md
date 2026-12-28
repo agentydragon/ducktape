@@ -60,7 +60,7 @@ depend on the receipt decision above.
 
 | Service and candidate RPCs                                                          | Agent task and first check                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dispatcher: `CreateSubscription`, `RenewSubscription`, `CancelSubscription`         | Follow a worker, PR, Action or Thread without the CLI. See the authorization dependency below.                                                                                                |
+| Dispatcher: `CreateSubscription`, `RenewSubscription`, `CancelSubscription`         | Follow a worker, PR, Action or Thread without the CLI. Check the provider decision after creation.                                                                                            |
 | Dispatcher: `GetMailboxMessage`                                                     | Check the sender's receipt after a handoff. Distinguish notice coverage from acknowledgement. Neither proves task completion.                                                                 |
 | Threads: `ListThreads`                                                              | Recover a missing Thread ID. Page only through the caller's memberships and recheck after revocation. A listed Thread need not belong to the current Session.                                 |
 | Dispatcher: `ListSessionDispatches`, `BatchGetDispatches`                           | Reconcile several worker commands without resubmitting. Page one Session, then fetch exact receipts. Prefer these over the unpaged `ListDispatches`.                                          |
@@ -69,12 +69,17 @@ depend on the receipt decision above.
 | [Egress](../egress/api/egress_rules.proto): `GetRules`                              | Check the caller's permitted routes and credential placeholders before an external call. Requires a verified caller path to this service. Never return credentials or the bridge's own rules. |
 | Action Service: `GetActionPolicy`, `ListActionRequestEvents`, `CancelActionRequest` | Explain a pending request, inspect progress, withdraw before the execution cutoff. Reuse the P0 receipt decision. Test a cancellation racing execution.                                       |
 
-**Manage watches.** Preserve [the deferred subscription decision](task_dag.md#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
-An owner may control the destination without access to a source. Keep provider authorization
-and revocation in force. Check the [source union](../subscriptions/api/notifications.proto)
-against the Action schema generator. Retry an uncertain create with the same key and input,
-renew against a known version, and cancel only the selected watch. Do not expose the
-operator's `SetupThreadSubscription` shortcut.
+**Manage watches.** The [CLI](../cli/internal/notifications/notifications.go) sends these RPCs
+without an authorization preflight. Expose all five subscription calls under the caller's
+Identity only. Keep the Dispatcher's destination ownership check and all existing source
+access checks in the Dispatcher and providers. These calls can ship independently of the
+[deferred approval policy](task_dag.md#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
+
+Check the [source union](../subscriptions/api/notifications.proto) against the Action schema
+generator. Retry an uncertain create with the same key and input, use `GetSubscription` to
+obtain the current version for renewal, and cancel only the selected watch. Verify denial
+and revocation even when the caller owns the destination. Keep the operator's
+`SetupThreadSubscription` shortcut private.
 
 #### Send a message
 

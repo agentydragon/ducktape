@@ -806,8 +806,7 @@ flowchart LR
     PAGE_TITLE_BAR[Candidate: one title bar layout across pages]
     ACTION_GRPC_BRIDGE_THIN[Candidate: derive gRPC Actions from their RPCs]
     AGENT_RPC_SUBSCRIPTIONS[Candidate: inspect Session subscriptions]
-    SUBSCRIPTION_AUTHORIZATION_DESIGN[Deferred: subscription authority, section 2] --> AGENT_RPC_WATCHES[Blocked: manage watches from Code Mode]
-    AGENT_RPC_SUBSCRIPTIONS --> AGENT_RPC_WATCHES
+    AGENT_RPC_SUBSCRIPTIONS --> AGENT_RPC_WATCHES[Candidate: manage watches from Code Mode]
     AGENT_RPC_RECEIPTS[Decision: recover Action results without a shell]
     AGENT_RPC_SENDER[Decision: attribute messages sent through Actions]
     VM_STARTUP_LATENCY[Later: measure production VM startup]
@@ -987,10 +986,9 @@ proceed independently of the bridge refactor. Priorities below are proposed.
 - **`AGENT_RPC_RECEIPTS` · P0 decision.** How should Code Mode recover a pending Action?
   Prefer a direct caller-scoped receipt lookup over submitting a second Action to inspect the
   first. Review approval and recursion behavior with [a lost reply](agent_rpc_actions.md#recover-an-action-result).
-- **`AGENT_RPC_WATCHES` · P1 blocked** on subscription reads and the
-  [deferred authorization decision](#subscription_authorization_design--auto-allow-and-operator-approved-subscriptions).
-  Create, renew and cancel a watch from Code Mode. Recover an uncertain create without a duplicate
-  and verify that source denial stops delivery.
+- **`AGENT_RPC_WATCHES` · P1 candidate.** Use subscription reads to recover an uncertain create
+  and get the current version for renewal. Expose create, renew and cancel for existing sources
+  under the caller's Identity. Verify that source denial stops delivery.
 - **`AGENT_RPC_SENDER` · P1 decision.** Can an agent send a mailbox message without an Environment?
   Review [sender attribution](agent_rpc_actions.md#send-a-message) before exposing the write.
   Sender receipt reads can proceed independently.
