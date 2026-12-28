@@ -206,12 +206,20 @@ An evicted local replica may stay Pending until its node returns.
 
 ### Explicitly approved single-instance CNPG
 
-**Disposable test clusters with approved downtime only.** Stop for operator review
-on other singletons. Preserve the existing PVC.
+**Disposable test clusters with approved downtime, and the standing approvals below.**
+Stop for operator review on other singletons. Preserve the existing PVC.
+
+- **Standing approval:** `session-backup/session-archive-db-hdd` may be down temporarily
+  during any node roll. It is a disposable view derived from Restic, with no replica or
+  database backup.
 
 ```bash
 kubectl cnpg -n "${ns:?set namespace}" maintenance set "${db:?set approved singleton}" --reusePVC -y
 ```
+
+**Gotcha:** plugin v1.30.2 prompts `Do you want to proceed? [y/n]` despite `-y`. A script
+hangs there with nothing changed. Pipe the answer: `echo y | kubectl cnpg …`. Expect the
+same from `maintenance unset`.
 
 Require `spec.nodeMaintenanceWindow.inProgress: true`, `reusePVC: true` and
 operator removal of the blocking PDB.
