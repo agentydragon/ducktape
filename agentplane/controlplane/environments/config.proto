@@ -290,6 +290,12 @@ message RuntimeGatewaySettings {
   // Upper bound of the jittered backoff, from 100ms, between attempts of the assignment watch
   // and of each Runtime observation. Defaults to 5s.
   google.protobuf.Duration max_reconnect_delay = 10 [(buf.validate.field).duration.gt = {}];
+  // Minimum time for an Environments gRPC connection attempt. Defaults to 20s.
+  google.protobuf.Duration environments_min_connect_timeout = 11 [(buf.validate.field).duration.gt = {}];
+  // Read deadline for metrics and probe HTTP headers. Defaults to 10s.
+  google.protobuf.Duration http_read_header_timeout = 12 [(buf.validate.field).duration.gt = {}];
+  // Grace period for draining the gRPC and HTTP servers in parallel. Defaults to 5s.
+  google.protobuf.Duration shutdown_timeout = 13 [(buf.validate.field).duration.gt = {}];
 
   reserved 7;
   reserved reconnect_delay;

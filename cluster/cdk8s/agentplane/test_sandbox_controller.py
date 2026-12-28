@@ -439,6 +439,9 @@ def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
         mounted_config_yaml(staging_manifests, name, name, runtime_gateway.CONFIG_FILE_ENV), RuntimeGatewaySettings()
     )
     assert settings.environments_target == session_dispatcher.sessions_service(staging.ENV.namespace).authority
+    assert settings.environments_min_connect_timeout.ToSeconds() == 20
+    assert settings.http_read_header_timeout.ToSeconds() == 10
+    assert settings.shutdown_timeout.ToSeconds() == 5
     assert settings.environments_tls.client_uri == RUNTIME_PROXY_URI
     assert settings.environments_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.runner_security.mtls.cert_file == settings.environments_tls.cert_file
