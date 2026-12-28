@@ -110,3 +110,53 @@ declare class TextDecoder {
 interface ImportMeta {
   readonly url: string;
 }
+declare module "gi://Gio" {
+  export class Settings {
+    connect(signal: string, callback: (...args: unknown[]) => void): number;
+    disconnect(id: number): void;
+    get_string(key: string): string;
+    get_boolean(key: string): boolean;
+    get_strv(key: string): string[];
+    set_string(key: string, value: string): boolean;
+    set_strv(key: string, value: string[]): boolean;
+    set_boolean(key: string, value: boolean): boolean;
+    bind(key: string, object: unknown, property: string, flags: number): void;
+    reset(key: string): void;
+    readonly settings_schema: {
+      get_key(name: string): {
+        get_range(): [unknown, [string, ...string[]]];
+        get_default_value(): { deepUnpack(): string[] };
+      };
+    };
+  }
+  export namespace SettingsBindFlags {
+    const DEFAULT: number;
+    const GET: number;
+  }
+}
+
+declare module "gi://GLib" {
+  export const PRIORITY_DEFAULT: number;
+  export function timeout_add_seconds(priority: number, seconds: number, callback: () => number): number;
+  export function source_remove(id: number): boolean;
+  export const SOURCE_REMOVE: number;
+  export const SOURCE_CONTINUE: number;
+}
+
+declare module "gi://GObject" {
+  export function registerClass<T>(cls: T): T;
+}
+
+declare module "resource:///org/gnome/shell/ui/panelMenu.js" {
+  export class Button {
+    menu: {
+      connect(signal: string, callback: (...args: unknown[]) => void): number;
+      disconnect(id: number): void;
+      isOpen: boolean;
+    };
+    _init(...args: unknown[]): void;
+    connect(signal: string, callback: (...args: unknown[]) => void): number;
+    disconnect(id: number): void;
+    destroy(): void;
+  }
+}

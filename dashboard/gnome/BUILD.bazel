@@ -43,6 +43,28 @@ ts_library(
 )
 
 ts_library(
+    name = "settings",
+    srcs = ["settings.ts"],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+)
+
+ts_library(
+    name = "indicator",
+    srcs = [
+        "declarations.d.ts",
+        "indicator.ts",
+    ],
+    tsconfig = ":tsconfig",
+    visibility = ["//dashboard/gnome:__pkg__"],
+    deps = [
+        ":lifecycle",
+        ":status",
+        "//gnome:dbus_ts",
+    ],
+)
+
+ts_library(
     name = "session",
     srcs = [
         "declarations.d.ts",
@@ -56,13 +78,13 @@ pkg_files(
     name = "extension_files",
     srcs = [
         "extension.js",
-        "indicator.js",
         "metadata.json",
         "prefs.js",
         "schemas/org.gnome.shell.extensions.dashboard.gschema.xml",
-        "settings.js",
+        ":indicator",
         ":lifecycle",
         ":session",
+        ":settings",
         ":status",
         ":stylesheet.css",
     ],
