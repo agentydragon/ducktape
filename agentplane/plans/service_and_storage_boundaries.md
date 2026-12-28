@@ -865,6 +865,46 @@ requires [reattaching with `H`](session_environment_model.md#two-relationships-o
 mounting `W` alone restores only files. A central Session using `E` solely for commands
 needs no local harness store.
 
+##### Which fields belong to a backend?
+
+Keep the rules for who can allocate, attach, run and delete in Environments.
+Use typed variants for what only a particular backend can configure or observe.
+In the build example, the pool UID is the only part of `CreateVolume` that
+selects where to allocate the workspace. Here is the proposed split, using
+Docker as a possible second backend.
+
+- **StoragePool.** The UID, capacity budget and deletion policy apply across
+  backends. Operator configuration selects one target: for example,
+  `kubernetes { clusterRef, storageClass }` or `docker { daemonRef, driver }`.
+  Keep that target stable for the pool's lifetime. Editing the budget must never
+  redirect a retry or cleanup to another cluster or daemon.
+- **Volume.** Record the UID, creator, pool UID, purpose, layout, requested bytes
+  and lifecycle independently of the backing object. Keep the exact backing
+  reference separate from the latest observation. For Kubernetes, pin the PVC
+  namespace, name and UID. A Docker backend must also distinguish the original
+  volume from a replacement under the same name. If it cannot safely identify
+  the original, refuse to attach or delete by name alone.
+- **Environment.** Keep the acting Identity, Volume UIDs, desired running state
+  and runtime readiness common. For managed compute, select a target and a
+  typed launch spec. Kubernetes Pod requests and limits belong in the Pod spec;
+  a Docker container could specify its own CPU and memory limits. Validate the
+  combination of compute and storage before launch. A Kubernetes Pod cannot
+  mount a Docker daemon's local volume just because both support `DirectoryTree`.
+  Commands still target the Environment UID. A running container alone does
+  not establish that its authenticated Runtime is ready to execute commands.
+
+Distinguish a charge against a budget from a guarantee about the filesystem.
+A driver might accept a named volume without enforcing a size limit. A build
+could then consume more than the 20 GiB charged against its pool.
+If policy requires a hard limit, reject that allocation on such a driver.
+
+**Migration.** Today's [Volume API](../controlplane/environments/api/environment_service.proto)
+exposes the StorageClass and PVC fields directly. For pool allocations, derive
+the class from the Kubernetes pool and keep those fields readable for old
+clients. Remove the database requirement for a StorageClass before accepting
+another backend. Test the common allocation, retry and retirement rules with
+a backend fixture that has no PVCs or StorageClasses.
+
 ##### Implementation and open questions
 
 | Need                 | Today                                                                                                                 | Would become                                                                                                                                                                                                  |
