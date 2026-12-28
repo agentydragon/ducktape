@@ -28,7 +28,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconDotsVertical } from "../ui/icons";
+import { IconDotsVertical, IconTrash } from "../ui/icons";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, type JSX, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -489,6 +489,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
                               <Menu.Item
                                 color="red"
                                 disabled={!fresh || !deletable(row)}
+                                leftSection={<IconTrash />}
                                 onClick={() =>
                                   setConfirmingDelete({
                                     target: { name: row.name, uid: row.uid },
