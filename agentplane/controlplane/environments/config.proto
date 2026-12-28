@@ -141,7 +141,7 @@ message EnvironmentService {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
-  // Authorize the acting Identity and both Volume UIDs before creation.
+  // Authorize the acting Identity and any supplied Volume UIDs before creation.
   repeated string direct_creators = 24 [(buf.validate.field).repeated = {
     unique: true
     items: {

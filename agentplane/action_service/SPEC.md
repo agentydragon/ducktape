@@ -495,12 +495,13 @@ the first task separately. `spec.instructions` supplies an additive standing bri
 Actions operate on existing Environments under existing grants.
 
 `environments/create` and `environments/delete` forward one Environment Service RPC each.
-Create names an existing acting Identity and two existing Volumes. It does not create
-an Identity, assign policies or grant the caller access. The app's preset label and the
-launcher's origin are not Action arguments. Review the exact Identity, template and
-Volume UIDs before authorizing a service profile. Delete requires the exact Environment
-UID and requests teardown after suspension. With the Environment Service's `service_deleters`
-grant, an approved request can target an Environment created by any service.
+Create names an existing acting Identity and the Volumes required by the template
+and storage mode. It does not create an Identity, assign policies or grant the caller
+access. The app's preset label and the launcher's origin are not Action arguments.
+Review the exact Identity, template and Volume UIDs before authorizing a service profile.
+Delete requires the exact Environment UID and requests teardown after suspension.
+With the Environment Service's `service_deleters` grant, an approved request can target
+an Environment created by any service.
 It does not suspend the Environment or delete its Identity or Volumes.
 
 Storage Actions use the same profile selection as other `environments` Actions. Without

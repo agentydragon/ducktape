@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/service/management"
@@ -41,16 +40,8 @@ func (s *Service) authorizeCreate(caller string, request *environmentpb.CreateEn
 		}
 		return validateLaunchOrigin(origin)
 	}
-	if s.serviceManagers.Has(caller) {
-		return nil
-	}
-	if !s.directCreators.Has(caller) {
+	if !s.serviceManagers.Has(caller) && !s.directCreators.Has(caller) {
 		return status.Error(codes.PermissionDenied, "service caller cannot create environments directly")
-	}
-	_, workspaceErr := canonicaluuid.ParseCanonical(workspace)
-	_, harnessErr := canonicaluuid.ParseCanonical(harness)
-	if workspaceErr != nil || harnessErr != nil || workspace == harness {
-		return status.Error(codes.InvalidArgument, "two distinct canonical workspace and harness store UIDs are required")
 	}
 	return nil
 }

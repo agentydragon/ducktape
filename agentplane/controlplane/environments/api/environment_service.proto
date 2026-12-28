@@ -28,7 +28,7 @@ service EnvironmentService {
     option (agentplane.proto.action) = {
       effect: EFFECT_WRITE
       name: "create"
-      description: "Create an Environment with an existing acting Identity and explicit workspace and harness store Volume UIDs. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
+      description: "Create an Environment with an existing acting Identity. Independent storage requires a harness store UID and, if the template declares a workspace, a workspace volume UID. No policies or grants are created. Retry with the same name and identical arguments after an uncertain result."
     };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_CALLER;
   }
