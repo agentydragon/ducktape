@@ -49,7 +49,7 @@ flowchart LR
 
 - **History** commits each pushed batch of Events, then serves it. Its Go fold
   (`history_service/internal/sessionfold/`) still writes fold rows: Session summaries come from
-  `thread_history_summary` and `thread_checkpoint`, and `ReadSessionViewEntities` and
+  `session_history_summary` and `session_view_checkpoint`, and `ReadSessionViewEntities` and
   `ReadEntityEvidence` read the rows. They go with the History representation change
   ([`JOURNAL_REPRESENTATION_DESIGN`](../plans/task_dag.md#journal_representation_design--history-as-stored-journals)).
 - **The App** serves History's reads to the browser over binary Connect under `/upstream/history/`,

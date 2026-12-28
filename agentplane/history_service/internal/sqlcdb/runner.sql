@@ -5,7 +5,7 @@ SELECT pending.session_id, pending.version FROM session_fold_pending pending
             FOR UPDATE OF pending SKIP LOCKED;
 
 -- name: EnsureSummary :exec
-INSERT INTO thread_history_summary (thread_id) SELECT unnest($1::uuid[])
+INSERT INTO session_history_summary (session_id) SELECT unnest($1::uuid[])
             ON CONFLICT DO NOTHING;
 
 -- name: ClearPending :execrows

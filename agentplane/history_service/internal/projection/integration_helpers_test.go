@@ -73,7 +73,7 @@ type storedEntity struct {
 func entities(t *testing.T, db *sql.DB, sessionID uuid.UUID) map[string]storedEntity {
 	t.Helper()
 	rows, err := db.Query(`SELECT entity_kind, entity_id, cursor, revision_cursor, entity_index, state
-		FROM thread_entity WHERE thread_id = $1`, sessionID)
+		FROM session_view_entity WHERE session_id = $1`, sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}

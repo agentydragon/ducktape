@@ -1217,7 +1217,7 @@ spec:
               GRANT USAGE ON SCHEMA public TO agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['history_service_goose_version', 'session_event', 'session_event_block', 'session_event_removed_range', 'session_event_settled_range', 'session_event_settlement', 'session_fold_pending', 'session_history', 'session_projection_lease', 'thread_checkpoint', 'thread_entity', 'thread_evidence', 'thread_history_summary', 'thread_native_link', 'thread_payload_chunk', 'thread_payload_manifest']::name[];
+                  allowed constant name[] := ARRAY['history_service_goose_version', 'session_event', 'session_event_block', 'session_event_removed_range', 'session_event_settled_range', 'session_event_settlement', 'session_fold_pending', 'session_history', 'session_projection_lease', 'session_view_checkpoint', 'session_view_entity', 'session_view_evidence', 'session_history_summary', 'session_view_native_link', 'session_view_payload_chunk', 'session_view_payload_manifest']::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP

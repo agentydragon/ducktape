@@ -19,7 +19,7 @@ import { EventEntrySchema } from "../../../proto/event_log_pb";
 import { ObservationNotUnderstoodError, SessionFold } from "./session_fold";
 
 interface Golden {
-  thread_id: string;
+  session_id: string;
   scenarios: { name: string; batches: Batch[] }[];
 }
 
@@ -91,7 +91,7 @@ function withoutStorage(row: SessionViewEntity, keepOperational: boolean): JsonV
 
 describe.each(VECTORS.scenarios.filter((scenario) => !BATCH_CONTRACT.has(scenario.name)))("$name", ({ batches }) => {
   it("folds as History does", () => {
-    const fold = new SessionFold(VECTORS.thread_id);
+    const fold = new SessionFold(VECTORS.session_id);
     const rows = new Map<string, JsonValue>();
     const bodies = new Map<string, string>();
     const evidence = new Map<bigint, Set<bigint>>();

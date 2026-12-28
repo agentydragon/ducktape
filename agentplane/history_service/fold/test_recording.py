@@ -119,7 +119,7 @@ async def test_raw_native_event_and_nul_tool_output_reach_the_persisted_thread_p
         chunks = (
             await session.scalars(
                 select(SessionViewPayloadChunk).where(
-                    SessionViewPayloadChunk.thread_id == thread,
+                    SessionViewPayloadChunk.session_id == thread,
                     SessionViewPayloadChunk.owner_id == "tool",
                     SessionViewPayloadChunk.field == "output",
                 )
@@ -137,7 +137,7 @@ async def test_record_materializes_exact_payload_revisions(history: History) -> 
     async with history.sessions() as session:
         item = await session.scalar(
             select(SessionViewEntity).where(
-                SessionViewEntity.thread_id == thread,
+                SessionViewEntity.session_id == thread,
                 SessionViewEntity.entity_kind == "item",
                 SessionViewEntity.entity_id == "old",
             )
@@ -145,22 +145,22 @@ async def test_record_materializes_exact_payload_revisions(history: History) -> 
         manifests = (
             await session.scalars(
                 select(SessionViewPayloadManifest)
-                .where(SessionViewPayloadManifest.thread_id == thread)
+                .where(SessionViewPayloadManifest.session_id == thread)
                 .order_by(SessionViewPayloadManifest.revision_cursor)
             )
         ).all()
         chunks = (
             await session.scalars(
                 select(SessionViewPayloadChunk)
-                .where(SessionViewPayloadChunk.thread_id == thread)
+                .where(SessionViewPayloadChunk.session_id == thread)
                 .order_by(SessionViewPayloadChunk.chunk_index)
             )
         ).all()
         evidence = (
-            await session.scalars(select(SessionViewEvidence).where(SessionViewEvidence.thread_id == thread))
+            await session.scalars(select(SessionViewEvidence).where(SessionViewEvidence.session_id == thread))
         ).all()
         native_links = (
-            await session.scalars(select(SessionViewNativeLink).where(SessionViewNativeLink.thread_id == thread))
+            await session.scalars(select(SessionViewNativeLink).where(SessionViewNativeLink.session_id == thread))
         ).all()
     assert item is not None
     text_ref = session_view_entity_from_record(item).item.text_ref
@@ -184,12 +184,12 @@ async def test_record_materializes_exact_payload_revisions(history: History) -> 
     async with history.sessions() as session:
         replacement = await session.scalar(
             select(SessionViewPayloadManifest).where(
-                SessionViewPayloadManifest.thread_id == thread, SessionViewPayloadManifest.revision_cursor == 4
+                SessionViewPayloadManifest.session_id == thread, SessionViewPayloadManifest.revision_cursor == 4
             )
         )
         item = await session.scalar(
             select(SessionViewEntity).where(
-                SessionViewEntity.thread_id == thread,
+                SessionViewEntity.session_id == thread,
                 SessionViewEntity.entity_kind == "item",
                 SessionViewEntity.entity_id == "old",
             )
@@ -231,14 +231,14 @@ async def test_a_completion_that_is_the_streamed_text_keeps_the_body_and_stores_
             row.entity_id: row
             for row in await session.scalars(
                 select(SessionViewEntity).where(
-                    SessionViewEntity.thread_id == thread, SessionViewEntity.entity_kind == "item"
+                    SessionViewEntity.session_id == thread, SessionViewEntity.entity_kind == "item"
                 )
             )
         }
         chunks = (
             await session.scalars(
                 select(SessionViewPayloadChunk)
-                .where(SessionViewPayloadChunk.thread_id == thread)
+                .where(SessionViewPayloadChunk.session_id == thread)
                 .order_by(SessionViewPayloadChunk.owner_id, SessionViewPayloadChunk.chunk_index)
             )
         ).all()
@@ -299,13 +299,13 @@ async def test_record_projects_confirmed_input_and_parallel_tool_revisions(histo
         entities = {
             (row.entity_kind, row.entity_id): row
             for row in (
-                await session.scalars(select(SessionViewEntity).where(SessionViewEntity.thread_id == thread))
+                await session.scalars(select(SessionViewEntity).where(SessionViewEntity.session_id == thread))
             ).all()
         }
         manifests = (
             await session.scalars(
                 select(SessionViewPayloadManifest)
-                .where(SessionViewPayloadManifest.thread_id == thread)
+                .where(SessionViewPayloadManifest.session_id == thread)
                 .order_by(SessionViewPayloadManifest.owner_id, SessionViewPayloadManifest.revision_cursor)
             )
         ).all()
@@ -356,7 +356,7 @@ async def test_a_later_batch_touching_a_completed_item_keeps_its_completion(hist
     async with history.sessions() as session:
         rows = await session.scalars(
             select(SessionViewEntity).where(
-                SessionViewEntity.thread_id == thread, SessionViewEntity.entity_kind == "item"
+                SessionViewEntity.session_id == thread, SessionViewEntity.entity_kind == "item"
             )
         )
         completions = {row.entity_id: (row.revision_cursor, session_view_entity_from_record(row).item) for row in rows}
@@ -384,7 +384,7 @@ async def test_every_row_is_numbered_densely_in_thread_order_and_never_renumbere
             rows = (
                 await session.scalars(
                     select(SessionViewEntity)
-                    .where(SessionViewEntity.thread_id == thread)
+                    .where(SessionViewEntity.session_id == thread)
                     .order_by(SessionViewEntity.entity_index)
                 )
             ).all()

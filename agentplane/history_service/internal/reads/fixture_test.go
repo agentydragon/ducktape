@@ -48,7 +48,7 @@ func (f fixture) session(t *testing.T, history *storage.Store, environment strin
 	if _, err := history.BindWriter(t.Context(), sessionID, writer, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.Exec("INSERT INTO thread_history_summary (thread_id) VALUES ($1)", sessionID); err != nil {
+	if _, err := f.db.Exec("INSERT INTO session_history_summary (session_id) VALUES ($1)", sessionID); err != nil {
 		t.Fatal(err)
 	}
 	f.appendTo(t, history, sessionID, entries...)
