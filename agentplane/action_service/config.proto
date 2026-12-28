@@ -134,6 +134,8 @@ message Settings {
   }];
   // The client identity of the servers that use the shared Client ID Metadata Document.
   McpClientMetadata mcp_client_metadata = 15;
+  // Older settings files omit this block and retain the original OAuth timings.
+  LinkageTiming linkage_timing = 37;
   // Absent, no push is sent and no subscription is accepted.
   WebPush web_push = 16;
   // Where orchestration_v1 groups send Session commands.
@@ -167,6 +169,47 @@ message Settings {
   reserved direct_wait_seconds, argument_pattern_budget_seconds;
 
   agentplane.proto.DatabasePool database_pool = 35;
+}
+
+message LinkageTiming {
+  option (buf.validate.message).cel = {
+    id: "linkage_timing.claim"
+    message: "claim TTL must exceed the token request timeout"
+    expression: "this.claim_ttl > this.token_timeout"
+  };
+  option (buf.validate.message).cel = {
+    id: "linkage_timing.retry"
+    message: "maximum retry delay must be at least the first retry delay"
+    expression: "this.max_retry_delay >= this.first_retry_delay"
+  };
+
+  // Refresh uses the stored endpoint, so discovery runs outside the claim.
+  google.protobuf.Duration claim_ttl = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {nanos: 1000}
+  ];
+  // Sweep at least once per one-minute pre-expiry refresh window.
+  google.protobuf.Duration sweep_interval = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {},
+    (buf.validate.field).duration.lte = {seconds: 60}
+  ];
+  google.protobuf.Duration first_retry_delay = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {nanos: 1000}
+  ];
+  google.protobuf.Duration max_retry_delay = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gte = {nanos: 1000}
+  ];
+  google.protobuf.Duration discovery_timeout = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration token_timeout = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
 }
 
 message WorkerTiming {

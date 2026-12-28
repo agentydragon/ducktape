@@ -89,11 +89,12 @@ func TestAFailedRefreshIsRecordedAsWhatTheProviderAnswered(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
 			provider := oauthprovider.New(t, due)
+			f.timing.FirstRetryDelay = 9 * time.Second
 			authority := f.authority(t, provider.Server(testServer))
 			link(t, authority, testServer)
 			f.changed(t, "the link")
 			provider.Refuse(tc.status, tc.body)
-			failedAt := time.Now()
+			failedAt := time.Now().Truncate(time.Microsecond)
 			token, err := authority.Token(t.Context(), testServer)
 			if err != nil {
 				t.Fatal(err)
@@ -108,14 +109,14 @@ func TestAFailedRefreshIsRecordedAsWhatTheProviderAnswered(t *testing.T) {
 				failure.GetAttempts() != 1 {
 				t.Errorf("the linkage is %v", linked)
 			}
-			// A refusal waits for the operator; anything else is tried again 30 seconds on.
+			// A refusal waits for the operator; a transient failure uses the configured delay.
 			switch retryAt := failure.GetRetryAt(); tc.action {
 			case operator_action_servicepb.McpRefreshAction_MCP_REFRESH_ACTION_RECONNECT:
 				if retryAt != nil {
 					t.Errorf("a refused refresh is retried at %v", retryAt.AsTime())
 				}
 			default:
-				if delay := retryAt.AsTime().Sub(failedAt); delay < 29*time.Second || delay > 31*time.Second {
+				if delay := retryAt.AsTime().Sub(failedAt); delay < f.timing.FirstRetryDelay || delay > time.Since(failedAt)+f.timing.FirstRetryDelay {
 					t.Errorf("the refresh is retried %v after it failed", delay)
 				}
 			}
@@ -133,10 +134,12 @@ func TestOneReplicaAtATimeRefreshesAToken(t *testing.T) {
 	f := newFixture(t)
 	provider := oauthprovider.New(t, due)
 	server := provider.Server(testServer)
+	f.timing.ClaimTTL = 42 * time.Second
 	first, second := f.authority(t, server), f.authority(t, server)
 	link(t, first, testServer)
 	release := provider.Hold()
 	defer release()
+	before := time.Now().Truncate(time.Microsecond)
 	refreshed := make(chan *linkage.Token, 1)
 	go func() {
 		token, err := first.Token(context.Background(), testServer)
@@ -146,6 +149,13 @@ func TestOneReplicaAtATimeRefreshesAToken(t *testing.T) {
 		refreshed <- token
 	}()
 	eventually.Eventually(t, "the first replica's refresh", func() bool { return len(provider.Requests("refresh_token")) == 1 })
+	var expires time.Time
+	if err := f.db.QueryRowContext(t.Context(), "SELECT refresh_claim_expires_at FROM mcp_oauth_token_state").Scan(&expires); err != nil {
+		t.Fatal(err)
+	}
+	if expires.Before(before.Add(f.timing.ClaimTTL)) || expires.After(time.Now().Add(f.timing.ClaimTTL)) {
+		t.Errorf("claim expires at %v, want TTL %v", expires, f.timing.ClaimTTL)
+	}
 	// The first replica's claim holds the token: the second serves it as it stands.
 	token, err := second.Token(t.Context(), testServer)
 	if err != nil || token.AccessToken != "test-access-token-1" {
@@ -162,6 +172,7 @@ func TestOneReplicaAtATimeRefreshesAToken(t *testing.T) {
 
 func TestRunRefreshesTheTokensDueUnasked(t *testing.T) {
 	f := newFixture(t)
+	f.timing.SweepInterval = 50 * time.Millisecond
 	provider := oauthprovider.New(t, oauthprovider.Options{ExpiresIn: 3600, RefreshTokens: true})
 	authority := f.authority(t, provider.Server(testServer))
 	link(t, authority, testServer)
@@ -176,12 +187,16 @@ func TestRunRefreshesTheTokensDueUnasked(t *testing.T) {
 		authority.Run(ctx)
 	}()
 	f.changed(t, "the sweep's refresh")
+	if _, err := f.db.ExecContext(t.Context(), "UPDATE mcp_oauth_token_state SET expires_at = now() + interval '30 seconds'"); err != nil {
+		t.Fatal(err)
+	}
+	f.changed(t, "the next sweep's refresh")
 	stop()
 	<-ran
-	if refreshes := provider.Requests("refresh_token"); len(refreshes) != 1 {
+	if refreshes := provider.Requests("refresh_token"); len(refreshes) != 2 {
 		t.Errorf("%d refreshes", len(refreshes))
 	}
-	if token, err := authority.Token(t.Context(), testServer); err != nil || token.AccessToken != "test-refreshed-token-2" {
+	if token, err := authority.Token(t.Context(), testServer); err != nil || token.AccessToken != "test-refreshed-token-3" {
 		t.Errorf("the token is %+v, %v", token, err)
 	}
 }

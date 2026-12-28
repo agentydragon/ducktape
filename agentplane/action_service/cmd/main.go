@@ -601,7 +601,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	defer unsubscribeLinkages()
-	linkages, err := linkage.New(db, c.settings.GetMcpServers(), c.settings.GetMcpClientMetadata())
+	linkages, err := linkage.New(db, c.settings.GetMcpServers(), c.settings.GetMcpClientMetadata(), linkage.TimingFromSettings(c.settings.GetLinkageTiming()))
 	if err != nil {
 		return err
 	}

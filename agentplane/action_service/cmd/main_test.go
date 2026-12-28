@@ -442,7 +442,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 
 	// The replica the operator started the flow on.
 	db := postgres.Open(t, databaseURL)
-	replica, err := linkage.New(db, servers, metadata)
+	replica, err := linkage.New(db, servers, metadata, linkage.TimingFromSettings(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -416,6 +416,14 @@ class Actions(Construct):
                     execution_profiles=props.execution_profiles,
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
+                    linkage_timing=config_pb2.LinkageTiming(
+                        claim_ttl=duration_pb2.Duration(seconds=30),
+                        sweep_interval=duration_pb2.Duration(seconds=30),
+                        first_retry_delay=duration_pb2.Duration(seconds=30),
+                        max_retry_delay=duration_pb2.Duration(seconds=900),
+                        discovery_timeout=duration_pb2.Duration(seconds=10),
+                        token_timeout=duration_pb2.Duration(seconds=15),
+                    ),
                     web_push=web_push,
                     github_observer=(
                         _peer(github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS)
