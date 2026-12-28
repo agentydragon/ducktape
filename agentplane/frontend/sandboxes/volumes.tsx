@@ -281,7 +281,6 @@ function VolumeTable({
                             size="xs"
                             component={Link}
                             to={"/sessions/" + encodeURIComponent(id)}
-                            aria-label={"Session " + id}
                             style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
                           >
                             <IconLogs aria-hidden="true" />
