@@ -102,7 +102,7 @@ export function useLaunchStorage(): {
           View all volumes in a new tab
         </Link>
         <details onToggle={(event) => setManual(event.currentTarget.open)}>
-          <summary>Create a retained volume</summary>
+          <summary>Create volume</summary>
           <ManualCreate pools={pools} />
         </details>
       </Stack>
