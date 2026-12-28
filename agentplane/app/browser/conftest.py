@@ -35,7 +35,7 @@ from agentplane.app.testing.session_browser import (
     page,
     replay_after,
     session_browser,
-    thread_source,
+    session_source,
     viewport,
 )
 from agentplane.app.testing.session_browser_backends import (

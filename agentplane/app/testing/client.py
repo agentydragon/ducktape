@@ -25,7 +25,7 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, stop
 from agentplane.app.api import app_service_pb2
 from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.connect_stream import ConnectStreamError, data_frames, rpc_stream
-from agentplane.app.testing.models import ThreadView, thread_view_from_proto_json
+from agentplane.app.testing.models import SessionView, session_view_from_proto_json
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.environments.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.controlplane.environments.testing.environment_inventory import EnvironmentInventory
@@ -57,7 +57,7 @@ def _no_app_answered(response: httpx.Response) -> bool:
     )
 
 
-def _thread_not_found(error: BaseException) -> bool:
+def _session_not_found(error: BaseException) -> bool:
     """The Dispatcher Session or History summary is not available yet."""
     return (isinstance(error, httpx.HTTPStatusError) and error.response.status_code == HTTPStatus.NOT_FOUND) or (
         isinstance(error, ServiceError) and error.code == grpc.StatusCode.NOT_FOUND
@@ -68,7 +68,7 @@ class Client:
     """App API methods over an existing authenticated HTTP client."""
 
     def __init__(self, http: httpx.AsyncClient, *, dispatcher: SessionDispatcherClient | None = None) -> None:
-        self.opened_sandbox_uids: set[str] = set()
+        self.opened_environment_uids: set[str] = set()
         self._http = http
         self._dispatcher = dispatcher
 
@@ -134,7 +134,7 @@ class Client:
         response = await self._rpc("app", "ListEnvironmentPresets", app_service_pb2.ListEnvironmentPresetsRequest())
         return app_service_pb2.ListEnvironmentPresetsResponse.FromString(response)
 
-    async def create_sandbox(
+    async def create_environment(
         self, spec: environment_service_pb2.CreateEnvironmentRequest
     ) -> identity_pb2.EnvironmentTarget:
         """Create once and return the exact incarnation acknowledged by the app."""
@@ -143,7 +143,7 @@ class Client:
         )
         if created.name != spec.name or not created.uid:
             raise RuntimeError("EnvironmentService returned an invalid created target")
-        self.opened_sandbox_uids.add(created.uid)
+        self.opened_environment_uids.add(created.uid)
         return identity_pb2.EnvironmentTarget(name=created.name, uid=created.uid)
 
     async def get_environment(self, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
@@ -184,7 +184,7 @@ class Client:
             raise RuntimeError("EnvironmentService returned incomplete or mismatched Runtime evidence")
         return response.status
 
-    async def sandbox_snapshots(self) -> AsyncGenerator[list[environment_service_pb2.EnvironmentDescriptor]]:
+    async def environment_snapshots(self) -> AsyncGenerator[list[environment_service_pb2.EnvironmentDescriptor]]:
         """Yield complete inventories reconstructed from the EnvironmentService watch."""
 
         while True:
@@ -213,14 +213,14 @@ class Client:
                 raise RuntimeError("the Environment inventory stream ended")
             await asyncio.sleep(RECONNECT_PAUSE_SECONDS)
 
-    async def suspend_sandbox(self, target: EnvironmentRef) -> None:
+    async def suspend_environment(self, target: EnvironmentRef) -> None:
         await self._rpc(
             "environments",
             "SuspendEnvironment",
             environment_service_pb2.SuspendEnvironmentRequest(environment_uid=self._environment_uid(target)),
         )
 
-    async def resume_sandbox(self, target: EnvironmentRef) -> environment_service_pb2.ResumeEnvironmentResponse:
+    async def resume_environment(self, target: EnvironmentRef) -> environment_service_pb2.ResumeEnvironmentResponse:
         data = await self._rpc(
             "environments",
             "ResumeEnvironment",
@@ -234,7 +234,7 @@ class Client:
             raise RuntimeError(f"Environment resume was not accepted: {response}")
         return response
 
-    async def delete_sandbox(self, target: EnvironmentRef) -> None:
+    async def delete_environment(self, target: EnvironmentRef) -> None:
         await self._rpc(
             "environments",
             "DeleteEnvironment",
@@ -252,7 +252,7 @@ class Client:
         session_id: UUID,
         *,
         dispatcher: SessionDispatcherClient,
-        sandbox_uid: str,
+        environment_uid: str,
         identity_uid: str,
         overrides: dict[str, object] | None = None,
         setup_script: str | None = None,
@@ -263,7 +263,7 @@ class Client:
         """
         session = await self.create_session(
             session_id,
-            sandbox_uid=sandbox_uid,
+            environment_uid=environment_uid,
             identity_uid=identity_uid,
             overrides=overrides,
             setup_script=setup_script,
@@ -274,16 +274,16 @@ class Client:
         self,
         session_id: UUID,
         *,
-        sandbox_uid: str,
+        environment_uid: str,
         identity_uid: str,
         overrides: dict[str, object] | None = None,
         setup_script: str | None = None,
     ) -> session_dispatcher_pb2.Session:
         """Create once and return its first durable materialization state."""
-        if not sandbox_uid or not identity_uid:
+        if not environment_uid or not identity_uid:
             raise ValueError("Environment and Identity UIDs are required")
         body = app_service_pb2.CreateSessionRequest(
-            session_id=str(session_id), environment_uid=sandbox_uid, identity_uid=identity_uid, spec=overrides or {}
+            session_id=str(session_id), environment_uid=environment_uid, identity_uid=identity_uid, spec=overrides or {}
         )
         if setup_script is not None:
             body.setup_script.string_value = setup_script
@@ -297,9 +297,9 @@ class Client:
                 target = session.placement.central_sampler_v1.executor_environment_uid
             case _:
                 raise RuntimeError("Session omitted its exact Environment placement")
-        if target != sandbox_uid:
+        if target != environment_uid:
             raise RuntimeError("Session creation acknowledged a different Environment identity")
-        self.opened_sandbox_uids.add(target)
+        self.opened_environment_uids.add(target)
         return session
 
     async def wait_for_session_acceptance(
@@ -337,29 +337,29 @@ class Client:
                 if error.code != grpc.StatusCode.UNAVAILABLE:
                     raise
 
-    async def wait_for_thread_feed(self, thread_id: UUID, *, timeout_s: float) -> ThreadView:
-        """Wait until History has folded the runner's first feed announcement into the Thread."""
+    async def wait_for_session_feed(self, session_id: UUID, *, timeout_s: float) -> SessionView:
+        """Wait until History has folded the runner's first feed announcement into the Session view."""
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(timeout_s),
             wait=wait_fixed(0.2),
-            retry=retry_if_exception(lambda error: isinstance(error, AssertionError) or _thread_not_found(error)),
+            retry=retry_if_exception(lambda error: isinstance(error, AssertionError) or _session_not_found(error)),
             reraise=True,
         ):
             with attempt:
-                thread = await self.thread(thread_id)
-                assert thread.feed_status is not None, f"Thread {thread_id} has no runner feed yet"
-        return thread
+                view = await self.session_view(session_id)
+                assert view.feed_status is not None, f"Session {session_id} has no runner feed yet"
+        return view
 
-    async def wait_for_thread_projection(self, thread_id: UUID, *, timeout_s: float) -> ThreadView:
+    async def wait_for_session_view(self, session_id: UUID, *, timeout_s: float) -> SessionView:
         """Wait for Dispatcher membership and a History summary; App metadata is optional."""
         return await AsyncRetrying(
             stop=stop_after_delay(timeout_s),
             wait=wait_fixed(0.2),
-            retry=retry_if_exception(_thread_not_found),
+            retry=retry_if_exception(_session_not_found),
             reraise=True,
-        )(self.thread, thread_id)
+        )(self.session_view, session_id)
 
-    async def threads(self, *, sandbox_uid: str) -> AsyncGenerator[ThreadView]:
+    async def session_views(self, *, environment_uid: str) -> AsyncGenerator[SessionView]:
         """Enumerate Dispatcher Sessions for artifact capture, including those without App metadata."""
         page_token = ""
         while True:
@@ -377,10 +377,10 @@ class Client:
                     if placement.WhichOneof("kind") == "environment_hosted"
                     else placement.central_sampler_v1.executor_environment_uid
                 )
-                if environment != sandbox_uid:
+                if environment != environment_uid:
                     continue
                 try:
-                    yield await self._thread(session)
+                    yield await self._session_view(session)
                 except httpx.HTTPStatusError as error:
                     if error.response.status_code == HTTPStatus.NOT_FOUND:
                         continue
@@ -400,18 +400,18 @@ class Client:
         )
         return response.session
 
-    async def thread(self, thread_id: UUID) -> ThreadView:
+    async def session_view(self, session_id: UUID) -> SessionView:
         """Compose Dispatcher membership, optional App metadata and History in this client."""
-        return await self._thread(await self.session(thread_id))
+        return await self._session_view(await self.session(session_id))
 
-    async def _thread(self, session: session_dispatcher_pb2.Session) -> ThreadView:
-        thread_id = session.session_id
+    async def _session_view(self, session: session_dispatcher_pb2.Session) -> SessionView:
+        session_id = session.session_id
         summary = MessageToDict(
             history_service_pb2.GetSessionSummaryResponse.FromString(
                 await self._rpc(
                     "history",
                     "GetSessionSummary",
-                    history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id)),
+                    history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id)),
                 )
             ).summary
         )
@@ -421,19 +421,19 @@ class Client:
                     await self._rpc(
                         "app",
                         "GetSessionMetadata",
-                        app_service_pb2.GetSessionMetadataRequest(session_id=str(thread_id)),
+                        app_service_pb2.GetSessionMetadataRequest(session_id=str(session_id)),
                     )
                 ).metadata
             )
         except httpx.HTTPStatusError as error:
             if error.response.status_code != HTTPStatus.NOT_FOUND:
                 raise
-            metadata = {"sessionId": thread_id}
+            metadata = {"sessionId": session_id}
         metadata["createdAt"] = session.created_at.ToJsonString()
-        return thread_view_from_proto_json(metadata, summary, archived=session.status.archived)
+        return session_view_from_proto_json(metadata, summary, archived=session.status.archived)
 
     async def read_session_events(
-        self, thread_id: UUID, *, after_cursor: int = 0, limit: int = 128
+        self, session_id: UUID, *, after_cursor: int = 0, limit: int = 128
     ) -> history_service_pb2.ReadSessionEventsResponse:
         """Read one typed History page through the authenticated App facade."""
         if after_cursor < 0 or not 1 <= limit <= 1000:
@@ -442,19 +442,19 @@ class Client:
             "history",
             "ReadSessionEvents",
             history_service_pb2.ReadSessionEventsRequest(
-                session_id=str(thread_id), after_cursor=after_cursor, limit=limit
+                session_id=str(session_id), after_cursor=after_cursor, limit=limit
             ),
         )
         return history_service_pb2.ReadSessionEventsResponse.FromString(data)
 
     async def follow_session(
-        self, thread_id: UUID, *, after_cursor: int
+        self, session_id: UUID, *, after_cursor: int
     ) -> AsyncGenerator[history_service_pb2.FollowSessionResponse]:
         """Follow History's raw entries after `after_cursor`, connecting again from the covered cursor at each
         planned renewal."""
         while True:
             request = history_service_pb2.FollowSessionRequest(
-                session_id=str(thread_id), after_cursor=after_cursor, follow=True
+                session_id=str(session_id), after_cursor=after_cursor, follow=True
             )
             async with (
                 rpc_stream(
@@ -476,11 +476,11 @@ class Client:
                 else:
                     raise ConnectionError("History ended the follow without planned renewal")
 
-    async def wait_for_history_session(self, thread_id: UUID) -> None:
-        """Return once History has recorded the Thread's Session."""
+    async def wait_for_history_session(self, session_id: UUID) -> None:
+        """Return once History has recorded the Session."""
         request = history_service_pb2.WatchSessionSummariesRequest(
             selected=history_service_pb2.SelectedSessionSummaries(
-                session_ids=[str(thread_id)], field_mask=field_mask_pb2.FieldMask(paths=["session_id"])
+                session_ids=[str(session_id)], field_mask=field_mask_pb2.FieldMask(paths=["session_id"])
             )
         )
         while True:
@@ -505,9 +505,9 @@ class Client:
                 else:
                     raise ConnectionError("History ended the summary watch without planned renewal")
 
-    async def session_summary(self, thread_id: UUID) -> history_service_pb2.SessionSummary:
-        """Read History's raw commit and feed state, without substituting the folded Thread view."""
+    async def session_summary(self, session_id: UUID) -> history_service_pb2.SessionSummary:
+        """Read History's raw commit and feed state, without substituting the folded Session view."""
         data = await self._rpc(
-            "history", "GetSessionSummary", history_service_pb2.GetSessionSummaryRequest(session_id=str(thread_id))
+            "history", "GetSessionSummary", history_service_pb2.GetSessionSummaryRequest(session_id=str(session_id))
         )
         return history_service_pb2.GetSessionSummaryResponse.FromString(data).summary

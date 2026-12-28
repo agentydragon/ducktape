@@ -27,7 +27,7 @@ from agentplane.app.testing.client import Client
 from agentplane.app.testing.connect import procedure
 from agentplane.app.testing.connect_stream import ConnectStreamError, encode_frame, frame
 from agentplane.app.testing.history_reads import SessionEventReader
-from agentplane.app.testing.models import thread_view_from_proto_json
+from agentplane.app.testing.models import session_view_from_proto_json
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb2
 from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
@@ -66,21 +66,21 @@ def _connect_stream(*messages: dict[str, object], error: dict[str, object] | Non
         ({}, None, None),
     ],
 )
-def test_thread_view_preserves_typed_or_historical_harness(
+def test_session_view_preserves_typed_or_historical_harness(
     spec: dict[str, object], historical_harness: str | None, want: session_pb2.Harness | None
 ) -> None:
     attachment: dict[str, object] = {"spec": spec}
     if historical_harness is not None:
         attachment["historicalHarness"] = historical_harness
-    view = thread_view_from_proto_json(
+    view = session_view_from_proto_json(
         {"sessionId": str(uuid4()), "createdAt": "2026-11-04T00:00:00Z"},
-        {"attached": attachment, "sandbox": {"name": "sandbox", "uid": "uid"}},
+        {"attached": attachment, "environmentName": "worker", "environmentUid": "uid"},
     )
     assert view.harness == want
 
 
 @pytest.mark.parametrize("has_metadata", [False, True])
-async def test_thread_projection_uses_dispatcher_membership_with_optional_metadata(has_metadata: bool) -> None:
+async def test_session_view_uses_dispatcher_membership_with_optional_metadata(has_metadata: bool) -> None:
     session_id = uuid4()
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -130,7 +130,7 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
                 raise AssertionError(f"unexpected request {request.url}")
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
-        view = await Client(http).wait_for_thread_projection(session_id, timeout_s=1)
+        view = await Client(http).wait_for_session_view(session_id, timeout_s=1)
     assert view.id == session_id
     assert view.created_at.isoformat() == "2026-11-01T00:00:00+00:00"
     assert view.last_cursor == 7
@@ -138,7 +138,7 @@ async def test_thread_projection_uses_dispatcher_membership_with_optional_metada
     assert view.archived
 
 
-async def test_thread_projection_propagates_metadata_authorization_failure() -> None:
+async def test_session_view_propagates_metadata_authorization_failure() -> None:
     session_id = uuid4()
 
     def respond(request: httpx.Request) -> httpx.Response:
@@ -156,7 +156,7 @@ async def test_thread_projection_propagates_metadata_authorization_failure() -> 
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
         with pytest.raises(httpx.HTTPStatusError) as caught:
-            await Client(http).thread(session_id)
+            await Client(http).session_view(session_id)
     assert caught.value.response.status_code == 403
 
 
@@ -209,7 +209,7 @@ async def test_artifact_inventory_pages_dispatcher_sessions_without_app_metadata
         raise AssertionError(f"unexpected request {request.url}")
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
-        views = [view async for view in Client(http).threads(sandbox_uid="test-uid")]
+        views = [view async for view in Client(http).session_views(environment_uid="test-uid")]
     assert [str(view.id) for view in views] == [first, second]
 
 
@@ -236,8 +236,8 @@ async def test_native_dispatcher_transport_avoids_operator_only_http_facade() ->
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
         client = Client(http, dispatcher=dispatcher)
-        assert (await client.thread(session_id)).id == session_id
-        assert [view.id async for view in client.threads(sandbox_uid="test-uid")] == [session_id]
+        assert (await client.session_view(session_id)).id == session_id
+        assert [view.id async for view in client.session_views(environment_uid="test-uid")] == [session_id]
     dispatcher.get_session.assert_awaited_once_with(str(session_id))
     dispatcher.unary.assert_awaited_once_with(
         dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest(limit=100)
@@ -329,7 +329,7 @@ async def test_create_session_preserves_override_presence(
     overrides: dict[str, object] | None, setup_script: str | None
 ) -> None:
     observed: list[tuple[str, bytes]] = []
-    session_id, sandbox_uid = uuid4(), str(uuid4())
+    session_id, environment_uid = uuid4(), str(uuid4())
 
     async def opened(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
@@ -340,7 +340,7 @@ async def test_create_session_preserves_override_presence(
                     "session": {
                         "sessionId": str(session_id),
                         "status": {"materialization": "MATERIALIZATION_WAITING"},
-                        "placement": {"environmentHosted": {"environmentUid": sandbox_uid}},
+                        "placement": {"environmentHosted": {"environmentUid": environment_uid}},
                     }
                 },
                 app_service_pb2.CreateSessionResponse(),
@@ -351,7 +351,7 @@ async def test_create_session_preserves_override_presence(
     async with _app(opened, requests=observed) as (client, _):
         await client.create_session(
             session_id,
-            sandbox_uid=sandbox_uid,
+            environment_uid=environment_uid,
             identity_uid="demo-identity-uid",
             overrides=overrides,
             setup_script=setup_script,
@@ -362,7 +362,7 @@ async def test_create_session_preserves_override_presence(
     body = MessageToDict(app_service_pb2.CreateSessionRequest.FromString(observed[0][1]))
     assert body == {
         "sessionId": str(session_id),
-        "environmentUid": sandbox_uid,
+        "environmentUid": environment_uid,
         "identityUid": "demo-identity-uid",
         "spec": overrides or {},
         **({"setupScript": setup_script} if setup_script is not None else {}),
@@ -427,9 +427,9 @@ async def test_app_config_client_decodes_generated_protobuf() -> None:
     assert catalog.models[0].display_name == "Model A"
     assert catalog.harnesses == {session_pb2.HARNESS_CODEX: ["model-a"]}
     (preset,) = presets_response.presets
-    thread = presets_response.session_presets[preset.session_preset]
-    assert thread.harness == session_pb2.HARNESS_CODEX
-    assert not thread.HasField("reasoning_effort")
+    session_preset = presets_response.session_presets[preset.session_preset]
+    assert session_preset.harness == session_pb2.HARNESS_CODEX
+    assert not session_preset.HasField("reasoning_effort")
 
 
 async def test_runtime_diagnostics_decodes_protobuf_and_preserves_optional_and_64_bit_fields() -> None:
@@ -440,7 +440,7 @@ async def test_runtime_diagnostics_decodes_protobuf_and_preserves_optional_and_6
             ParseDict(
                 {
                     "diagnostics": {
-                        "environmentUid": "sandbox-uid",
+                        "environmentUid": "environment-uid",
                         "incarnationUid": "fixture-incarnation",
                         "observedAt": "2026-01-01T00:00:00Z",
                         "status": {
@@ -473,7 +473,7 @@ async def test_runtime_diagnostics_decodes_protobuf_and_preserves_optional_and_6
     observed: list[tuple[str, bytes]] = []
     async with _app(status, requests=observed) as (client, _):
         result = await client.runtime_diagnostics(
-            identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid")
+            identity_pb2.EnvironmentTarget(name="test-environment", uid="environment-uid")
         )
 
     assert f"POST {procedure('environments', 'GetRuntimeDiagnostics')} HTTP/1.1" in observed[0][0]
@@ -493,7 +493,9 @@ async def test_runtime_diagnostics_rejects_malformed_protobuf() -> None:
 
     async with _app(status) as (client, _):
         with pytest.raises(DecodeError):
-            await client.runtime_diagnostics(identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid"))
+            await client.runtime_diagnostics(
+                identity_pb2.EnvironmentTarget(name="test-environment", uid="environment-uid")
+            )
 
 
 @pytest.mark.parametrize(
@@ -515,7 +517,7 @@ async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(inv
             ParseDict(
                 {
                     "diagnostics": {
-                        "environmentUid": "sandbox-uid",
+                        "environmentUid": "environment-uid",
                         "incarnationUid": "fixture-incarnation",
                         "observedAt": "2026-01-01T00:00:00Z",
                         "status": {"environmentRuntimeBootId": "boot-1"},
@@ -529,7 +531,9 @@ async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(inv
 
     async with _app(status) as (client, _):
         with pytest.raises(RuntimeError, match="Runtime evidence"):
-            await client.runtime_diagnostics(identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid"))
+            await client.runtime_diagnostics(
+                identity_pb2.EnvironmentTarget(name="test-environment", uid="environment-uid")
+            )
 
 
 def _entry(cursor: int) -> event_log_pb2.EventEntry:
@@ -569,7 +573,7 @@ def test_covered_cursor_rejects_an_unreported_gap() -> None:
 
 async def test_client_reads_generated_history_pages_with_the_exact_facade_route() -> None:
     observed: list[tuple[str, bytes]] = []
-    thread_id = uuid4()
+    session_id = uuid4()
 
     async def history(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
@@ -583,14 +587,14 @@ async def test_client_reads_generated_history_pages_with_the_exact_facade_route(
         )
 
     async with _app(history, requests=observed) as (client, _):
-        page = await client.read_session_events(thread_id, after_cursor=9223372036854775807, limit=1)
+        page = await client.read_session_events(session_id, after_cursor=9223372036854775807, limit=1)
 
     assert page.last_cursor == 18446744073709551615
     assert page.entries[0].cursor == 9223372036854775808
     request = observed[0][0].split("\r\n", 1)[0]
     assert request == f"POST {procedure('history', 'ReadSessionEvents')} HTTP/1.1"
     assert MessageToDict(history_service_pb2.ReadSessionEventsRequest.FromString(observed[0][1])) == {
-        "sessionId": str(thread_id),
+        "sessionId": str(session_id),
         "afterCursor": "9223372036854775807",
         "limit": 1,
     }
@@ -598,7 +602,7 @@ async def test_client_reads_generated_history_pages_with_the_exact_facade_route(
 
 
 async def test_client_reads_raw_summary_cursors_without_collapsing_folded_and_committed() -> None:
-    thread_id = uuid4()
+    session_id = uuid4()
 
     async def summary(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
@@ -612,7 +616,7 @@ async def test_client_reads_raw_summary_cursors_without_collapsing_folded_and_co
         )
 
     async with _app(summary) as (client, _):
-        result = await client.session_summary(thread_id)
+        result = await client.session_summary(session_id)
 
     assert result.committed_cursor == 22
     assert result.folded_through == 19
@@ -701,13 +705,13 @@ async def test_history_reader_resets_outage_budget_after_a_healthy_response(
         responses = [_unavailable_error(), missing, _unavailable_error(), healthy]
         advances = [9.0, 0.0, 0.5, 0.0]
 
-        async def session(_thread_id: object) -> object:
+        async def session(_session_id: object) -> object:
             elapsed[0] += 100
             return object()
 
         client.session.side_effect = session
 
-    async def read(_thread_id: object, *, after_cursor: int, limit: int) -> object:
+    async def read(_session_id: object, *, after_cursor: int, limit: int) -> object:
         del after_cursor, limit
         elapsed[0] += advances.pop(0)
         response = responses.pop(0)
@@ -777,12 +781,12 @@ async def test_history_reader_bounds_a_prolonged_outage(monkeypatch: pytest.Monk
 
 
 async def test_history_reader_treats_only_initial_history_404_as_pending_attachment() -> None:
-    thread_id = uuid4()
+    session_id = uuid4()
     client = create_autospec(Client, instance=True)
     client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
-    reader = SessionEventReader(client, thread_id)
+    reader = SessionEventReader(client, session_id)
     await reader.read_page()
-    missing_request = httpx.Request("GET", f"https://app.test.invalid/sessions/{thread_id}/events")
+    missing_request = httpx.Request("GET", f"https://app.test.invalid/sessions/{session_id}/events")
     missing = httpx.HTTPStatusError(
         "missing", request=missing_request, response=httpx.Response(404, request=missing_request)
     )
@@ -852,7 +856,7 @@ def _history_stream(*messages: Message) -> bytes:
 
 
 async def test_history_reader_waits_for_a_commit_only_after_reading_to_the_tail() -> None:
-    thread_id = uuid4()
+    session_id = uuid4()
     client = create_autospec(Client, instance=True)
     full = history_service_pb2.ReadSessionEventsResponse(last_cursor=3)
     full.entries.extend([_entry(1), _entry(2)])
@@ -861,14 +865,14 @@ async def test_history_reader_waits_for_a_commit_only_after_reading_to_the_tail(
     client.read_session_events.side_effect = [full, tail]
     sent: list[int] = []
 
-    async def follow(_thread_id: object, *, after_cursor: int) -> AsyncIterator[object]:
+    async def follow(_session_id: object, *, after_cursor: int) -> AsyncIterator[object]:
         assert after_cursor == 3
         for through in (3, 5, 6):
             sent.append(through)
             yield _caught_up(through) if through == 3 else _entries(through)
 
     client.follow_session.side_effect = follow
-    reader = SessionEventReader(client, thread_id, limit=2)
+    reader = SessionEventReader(client, session_id, limit=2)
 
     await reader.read_page()
     await reader.wait_for_next_page()
@@ -880,19 +884,19 @@ async def test_history_reader_waits_for_a_commit_only_after_reading_to_the_tail(
 
 
 async def test_history_reader_waits_for_history_to_record_a_pending_session() -> None:
-    thread_id = uuid4()
+    session_id = uuid4()
     client = create_autospec(Client, instance=True)
     request = httpx.Request("GET", "https://app.test.invalid/history")
     client.read_session_events.side_effect = httpx.HTTPStatusError(
         "missing", request=request, response=httpx.Response(404, request=request)
     )
     client.session.return_value = object()
-    reader = SessionEventReader(client, thread_id)
+    reader = SessionEventReader(client, session_id)
 
     await reader.read_page()
     await reader.wait_for_next_page()
 
-    client.wait_for_history_session.assert_awaited_once_with(thread_id)
+    client.wait_for_history_session.assert_awaited_once_with(session_id)
     client.follow_session.assert_not_called()
 
 
@@ -913,7 +917,7 @@ async def test_history_reader_reads_again_only_after_a_transient_wakeup_failure(
     client = create_autospec(Client, instance=True)
     client.read_session_events.return_value = history_service_pb2.ReadSessionEventsResponse()
 
-    async def follow(_thread_id: object, *, after_cursor: int) -> AsyncIterator[object]:
+    async def follow(_session_id: object, *, after_cursor: int) -> AsyncIterator[object]:
         del after_cursor
         raise ConnectStreamError({"code": code, "message": "test refusal"})
         yield
@@ -931,7 +935,7 @@ async def test_history_reader_reads_again_only_after_a_transient_wakeup_failure(
 
 
 async def test_follow_session_resumes_after_planned_renewal_and_rejects_a_bare_end() -> None:
-    thread_id = uuid4()
+    session_id = uuid4()
     bodies: list[history_service_pb2.FollowSessionRequest] = []
     streams = [
         _history_stream(
@@ -947,25 +951,25 @@ async def test_follow_session_resumes_after_planned_renewal_and_rejects_a_bare_e
         return httpx.Response(200, content=streams.pop(0), headers={"Content-Type": "application/connect+proto"})
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
-        frames = Client(http).follow_session(thread_id, after_cursor=2)
+        frames = Client(http).follow_session(session_id, after_cursor=2)
         assert (await anext(frames)).HasField("caught_up")
         assert (await anext(frames)).through_cursor == 6
         with pytest.raises(ConnectionError):
             await anext(frames)
 
     assert [(body.session_id, body.after_cursor, body.follow) for body in bodies] == [
-        (str(thread_id), 2, True),
-        (str(thread_id), 4, True),
+        (str(session_id), 2, True),
+        (str(session_id), 4, True),
     ]
 
 
 async def test_history_session_wait_returns_once_the_summary_appears() -> None:
-    thread_id = uuid4()
+    session_id = uuid4()
     bodies: list[history_service_pb2.WatchSessionSummariesRequest] = []
     empty = history_service_pb2.WatchSessionSummariesResponse(caught_up=empty_pb2.Empty())
     renewal = history_service_pb2.WatchSessionSummariesResponse(reconnect_required=empty_pb2.Empty())
     recorded = history_service_pb2.WatchSessionSummariesResponse(
-        upsert=history_service_pb2.SessionSummary(session_id=str(thread_id))
+        upsert=history_service_pb2.SessionSummary(session_id=str(session_id))
     )
     streams = [_history_stream(empty, renewal), _history_stream(empty, recorded)]
 
@@ -975,15 +979,15 @@ async def test_history_session_wait_returns_once_the_summary_appears() -> None:
         return httpx.Response(200, content=streams.pop(0), headers={"Content-Type": "application/connect+proto"})
 
     async with httpx.AsyncClient(base_url="https://app.test", transport=httpx.MockTransport(respond)) as http:
-        await Client(http).wait_for_history_session(thread_id)
+        await Client(http).wait_for_history_session(session_id)
 
     assert not streams
     assert [(list(body.selected.session_ids), list(body.selected.field_mask.paths)) for body in bodies] == [
-        ([str(thread_id)], ["session_id"])
+        ([str(session_id)], ["session_id"])
     ] * 2
 
 
-async def test_sandbox_subscription_assembles_the_opening_upserts() -> None:
+async def test_environment_subscription_assembles_the_opening_upserts() -> None:
     async def snapshots(after: int, writer: asyncio.StreamWriter) -> None:
         del after
         body = _connect_stream(
@@ -992,14 +996,14 @@ async def test_sandbox_subscription_assembles_the_opening_upserts() -> None:
         await _respond(writer, "200 OK", body, "application/connect+proto")
 
     async with _app(snapshots) as (client, _):
-        updates = client.sandbox_snapshots()
+        updates = client.environment_snapshots()
         snapshot = await anext(updates)
         assert [(row.name, row.uid) for row in snapshot] == [("one", "u1"), ("two", "u2")]
         with pytest.raises(RuntimeError, match="inventory stream ended"):
             await anext(updates)
 
 
-async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> None:
+async def test_environment_subscription_applies_upserts_and_removals_by_uid() -> None:
     async def updates(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
@@ -1017,7 +1021,7 @@ async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> Non
         )
 
     async with _app(updates) as (client, _):
-        stream = client.sandbox_snapshots()
+        stream = client.environment_snapshots()
         assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "old")]
         assert [(row.name, row.uid) for row in await anext(stream)] == []
         assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "new")]
@@ -1026,7 +1030,7 @@ async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> Non
         await stream.aclose()
 
 
-async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() -> None:
+async def test_environment_subscription_reconnects_with_a_fresh_complete_snapshot() -> None:
     async def interrupted(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
@@ -1048,13 +1052,13 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
         )
 
     async with _app(interrupted, restarted) as (client, _):
-        stream = client.sandbox_snapshots()
+        stream = client.environment_snapshots()
         assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "old")]
         assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "new")]
         await stream.aclose()
 
 
-async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> None:
+async def test_environment_subscription_does_not_reconnect_after_grpc_denial() -> None:
     async def refused(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
@@ -1065,10 +1069,10 @@ async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> No
 
     async with _app(refused) as (client, _):
         with pytest.raises(RuntimeError, match="permission denied"):
-            await anext(client.sandbox_snapshots())
+            await anext(client.environment_snapshots())
 
 
-async def test_sandbox_subscription_rejects_a_removal_before_caught_up() -> None:
+async def test_environment_subscription_rejects_a_removal_before_caught_up() -> None:
     async def early(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
@@ -1079,11 +1083,11 @@ async def test_sandbox_subscription_rejects_a_removal_before_caught_up() -> None
 
     async with _app(early) as (client, _):
         with pytest.raises(RuntimeError, match="before caught_up"):
-            await anext(client.sandbox_snapshots())
+            await anext(client.environment_snapshots())
 
 
 @pytest.mark.parametrize("status", ["401 Unauthorized", "403 Forbidden"])
-async def test_sandbox_subscription_does_not_retry_any_authorization_refusal(status: str) -> None:
+async def test_environment_subscription_does_not_retry_any_authorization_refusal(status: str) -> None:
     requests = 0
 
     async def refused(after: int, writer: asyncio.StreamWriter) -> None:
@@ -1094,7 +1098,7 @@ async def test_sandbox_subscription_does_not_retry_any_authorization_refusal(sta
 
     async with _app(refused) as (client, _):
         with pytest.raises(httpx.HTTPStatusError):
-            await anext(client.sandbox_snapshots())
+            await anext(client.environment_snapshots())
     assert requests == 1
 
 
@@ -1165,7 +1169,7 @@ async def test_get_environment_bounds_retries_and_preserves_refusals(status: int
     assert len(observed) == attempts
 
 
-async def test_create_sandbox_does_not_replay_a_lost_response() -> None:
+async def test_create_environment_does_not_replay_a_lost_response() -> None:
     observed: list[tuple[str, bytes]] = []
 
     async def unavailable(_after: int, writer: asyncio.StreamWriter) -> None:
@@ -1173,14 +1177,14 @@ async def test_create_sandbox_does_not_replay_a_lost_response() -> None:
 
     async with _app(unavailable, requests=observed) as (client, _):
         with pytest.raises(httpx.HTTPStatusError) as failure:
-            await client.create_sandbox(environment_service_pb2.CreateEnvironmentRequest(name="box"))
+            await client.create_environment(environment_service_pb2.CreateEnvironmentRequest(name="box"))
     assert failure.value.response.status_code == 503
     assert len(observed) == 1
 
 
-async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying() -> None:
+async def test_create_environment_captures_the_exact_complete_ack_without_retrying() -> None:
     observed: list[tuple[str, bytes]] = []
-    uid = "opaque-sandbox-uid"
+    uid = "opaque-environment-uid"
 
     async def created(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
@@ -1193,17 +1197,17 @@ async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying()
         )
 
     async with _app(created, requests=observed) as (client, _):
-        target = await client.create_sandbox(
+        target = await client.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(name="box", template="test-template")
         )
 
     assert target == identity_pb2.EnvironmentTarget(name="box", uid=str(uid))
-    assert client.opened_sandbox_uids == {uid}
+    assert client.opened_environment_uids == {uid}
     assert len(observed) == 1
     assert f"POST {procedure('environments', 'CreateEnvironment')} HTTP/1.1" in observed[0][0]
 
 
-async def test_create_session_rejects_a_different_sandbox_uid() -> None:
+async def test_create_session_rejects_a_different_environment_uid() -> None:
     async def opened(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
@@ -1217,11 +1221,11 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
 
     async with _app(opened) as (client, _):
         with pytest.raises(RuntimeError, match="different Environment identity"):
-            await client.create_session(uuid4(), sandbox_uid="expected-uid", identity_uid="box-identity")
-        assert not client.opened_sandbox_uids
+            await client.create_session(uuid4(), environment_uid="expected-uid", identity_uid="box-identity")
+        assert not client.opened_environment_uids
 
 
-async def test_sandbox_mutations_carry_the_expected_uid() -> None:
+async def test_environment_mutations_carry_the_expected_uid() -> None:
     observed: list[tuple[str, bytes]] = []
     uid = str(uuid4())
 
@@ -1240,9 +1244,9 @@ async def test_sandbox_mutations_carry_the_expected_uid() -> None:
         )
 
     async with _app(accepted, resumed, accepted, requests=observed) as (client, _):
-        await client.suspend_sandbox(target)
-        response = await client.resume_sandbox(target)
-        await client.delete_sandbox(target)
+        await client.suspend_environment(target)
+        response = await client.resume_environment(target)
+        await client.delete_environment(target)
 
     assert response.environment_uid == uid
     assert response.outcome == environment_service_pb2.RESUME_OUTCOME_REQUESTED

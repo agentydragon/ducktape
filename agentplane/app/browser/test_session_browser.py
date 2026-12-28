@@ -113,18 +113,18 @@ def dispatched_command_id(body: bytes) -> str:
     return session_dispatcher_pb2.SubmitInputResponse.FromString(body).dispatch.command_id
 
 
-def reads_thread(request: Request, thread: UUID) -> bool:
-    """Whether `request` is a History read of `thread`'s window."""
+def reads_session(request: Request, session: UUID) -> bool:
+    """Whether `request` is a History read of `session`'s window."""
     read = window_read(request)
-    return read is not None and read.session_id == str(thread)
+    return read is not None and read.session_id == str(session)
 
 
-def opens_window(request: Request, thread: UUID) -> bool:
-    """Whether `request` opens `thread`'s window, or resumes the one retained for it."""
+def opens_window(request: Request, session: UUID) -> bool:
+    """Whether `request` opens `session`'s window, or resumes the one retained for it."""
     read = window_read(request)
     return isinstance(
         read, history_service_pb2.ListSessionTurnsRequest | history_service_pb2.FollowSessionRequest
-    ) and read.session_id == str(thread)
+    ) and read.session_id == str(session)
 
 
 def follows(requests: list[Request]) -> list[history_service_pb2.FollowSessionRequest]:
@@ -249,23 +249,25 @@ async def test_archived_session_page_survives_deleted_environment_and_reload(
     store: SessionHTTP,
     event_logs: SessionHistory,
     history: History,
-    thread_source: ReplicationSource,
+    session_source: ReplicationSource,
     sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     page = review_view.page
-    thread_id = await event_logs.seed(SANDBOX, SESSION)
-    await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
-    await history.set_attached(thread_id, thread_source.attached)
-    await history.record(thread_id, thread_source.entries)
+    session_id = await event_logs.seed(SANDBOX, SESSION)
+    await create_browser_session(session_dispatcher, session_id, session_source, sandbox)
+    await history.set_attached(session_id, session_source.attached)
+    await history.record(session_id, session_source.entries)
     await sandbox.remove_sandbox()
-    await store.rename(thread_id, "Test archived thread")
+    await store.rename(session_id, "Test archived session")
     async with browser_app as (app, ingress):
         await app.login(page)
-        url = f"{ingress.url}/#/sessions/{thread_id}"
+        url = f"{ingress.url}/#/sessions/{session_id}"
         await page.goto(url)
-        await expect_projected_cursor(page, thread_source.entries[-1].cursor)
-        await expect(page.get_by_role("textbox", name="Session name", exact=True)).to_have_value("Test archived thread")
+        await expect_projected_cursor(page, session_source.entries[-1].cursor)
+        await expect(page.get_by_role("textbox", name="Session name", exact=True)).to_have_value(
+            "Test archived session"
+        )
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         async with asyncio.timeout(15):
             scope = await page.evaluate(
@@ -288,7 +290,7 @@ async def test_archived_session_page_survives_deleted_environment_and_reload(
         await expect(page.get_by_role("img", name="Incomplete", exact=True)).to_have_count(1)
         await page.reload()
         await expect(page).to_have_url(url)
-        await expect_projected_cursor(page, thread_source.entries[-1].cursor)
+        await expect_projected_cursor(page, session_source.entries[-1].cursor)
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         await expect(
             page.get_by_text(
@@ -296,12 +298,12 @@ async def test_archived_session_page_survives_deleted_environment_and_reload(
                 exact=True,
             )
         ).to_be_visible()
-        await expect(page.get_by_role("navigation").get_by_text("Test archived thread", exact=True)).to_be_visible()
-        await review_view.capture(label="Archived Thread after reload")
-        assert await event_logs.events(thread_id, limit=100) == thread_source.entries
+        await expect(page.get_by_role("navigation").get_by_text("Test archived session", exact=True)).to_be_visible()
+        await review_view.capture(label="Archived Session after reload")
+        assert await event_logs.events(session_id, limit=100) == session_source.entries
 
 
-async def _seed_navigation_threads(
+async def _seed_navigation_sessions(
     event_logs: SessionHistory,
     history: History,
     store: SessionHTTP,
@@ -310,11 +312,11 @@ async def _seed_navigation_threads(
     *,
     count: int,
 ) -> tuple[list[UUID], list[ReplicationSource]]:
-    """Threads of 130 messages, ten to a turn, "Thread N message M", named "Test navigation thread N".
+    """Sessions of 130 messages, ten to a turn, "Session N message M", named "Test navigation session N".
 
-    A thread opens on the newest turns holding at least 90 messages: messages 129 down to 40.
+    A session opens on the newest turns holding at least 90 messages: messages 129 down to 40.
     """
-    threads: list[UUID] = []
+    sessions: list[UUID] = []
     sources: list[ReplicationSource] = []
     for number in range(count):
         source = ReplicationSource(sandbox_uid=sandbox.uid)
@@ -341,17 +343,17 @@ async def _seed_navigation_threads(
             )
             source.append(
                 event_pb2.Event(
-                    item_completed=event_pb2.ItemCompleted(item_id=item_id, text=f"Thread {number} message {index}")
+                    item_completed=event_pb2.ItemCompleted(item_id=item_id, text=f"Session {number} message {index}")
                 )
             )
-        thread = await event_logs.seed(SANDBOX, source.attached.session_id)
-        await create_browser_session(session_dispatcher, thread, source, sandbox)
-        await history.set_attached(thread, source.attached)
-        await history.record(thread, source.entries)
-        await store.rename(thread, f"Test navigation thread {number}")
-        threads.append(thread)
+        session = await event_logs.seed(SANDBOX, source.attached.session_id)
+        await create_browser_session(session_dispatcher, session, source, sandbox)
+        await history.set_attached(session, source.attached)
+        await history.record(session, source.entries)
+        await store.rename(session, f"Test navigation session {number}")
+        sessions.append(session)
         sources.append(source)
-    return threads, sources
+    return sessions, sources
 
 
 type Navigation = tuple[list[UUID], list[ReplicationSource], Ingress]
@@ -367,48 +369,52 @@ async def navigation(
     sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
 ) -> AsyncIterator[Navigation]:
-    """The seeded navigation threads and their sources, with `page` logged in to the app's ingress."""
-    threads, sources = await _seed_navigation_threads(event_logs, history, store, session_dispatcher, sandbox, count=2)
+    """The seeded navigation sessions and their sources, with `page` logged in to the app's ingress."""
+    sessions, sources = await _seed_navigation_sessions(
+        event_logs, history, store, session_dispatcher, sandbox, count=2
+    )
     async with browser_app as (app, ingress):
         await app.login(page)
-        yield threads, sources, ingress
+        yield sessions, sources, ingress
 
 
 async def test_switching_sessions_opens_at_tail_then_restores_reading_position(
     page: Page, navigation: Navigation
 ) -> None:
-    threads, _, ingress = navigation
-    await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
-    await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
+    sessions, _, ingress = navigation
+    await page.goto(f"{ingress.url}/#/sessions/{sessions[0]}")
+    await page.get_by_text("Session 0 message 129", exact=True).wait_for(state="visible")
     await page.get_by_role("region", name="Session history", exact=True).hover()
-    # The opening holds message 40 (well up from the tail) but not the thread's start;
+    # The opening holds message 40 (well up from the tail) but not the session's start;
     # scrolling all the way up lands at the top of what's already loaded -- mounting message 40 --
     # and, being within a screen of that top, triggers the fetch for the page before it.
     async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
-    await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Session 0 message 40", exact=True)).to_be_visible()
     for number in (1, 0):
-        async with page.expect_request(partial(opens_window, thread=threads[number])):
-            await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
+        async with page.expect_request(partial(opens_window, session=sessions[number])):
+            await page.locator(
+                ".agentplane-sidebar-list-row-name", has_text=f"Test navigation session {number}"
+            ).click()
         await expect(page.get_by_role("textbox", name="Session name", exact=True)).to_have_value(
-            f"Test navigation thread {number}"
+            f"Test navigation session {number}"
         )
         expected = 129 if number == 1 else 40
-        await expect(page.get_by_text(f"Thread {number} message {expected}", exact=True)).to_be_in_viewport()
-    await page.screenshot(path=undeclared_outputs_dir() / "thread-navigation.png")
+        await expect(page.get_by_text(f"Session {number} message {expected}", exact=True)).to_be_in_viewport()
+    await page.screenshot(path=undeclared_outputs_dir() / "session-navigation.png")
 
 
 async def test_returning_to_a_session_lays_its_rows_out_at_the_heights_they_had(
     page: Page, navigation: Navigation
 ) -> None:
     """The history lays an unmeasured row out at a flat guess; one it has read before, at the height
-    it read. Rows read on a thread's first visit are laid out at those heights on the return."""
-    threads, _, ingress = navigation
-    await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
-    await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible(timeout=30_000)
+    it read. Rows read on a session's first visit are laid out at those heights on the return."""
+    sessions, _, ingress = navigation
+    await page.goto(f"{ingress.url}/#/sessions/{sessions[0]}")
+    await expect(page.get_by_text("Session 0 message 129", exact=True)).to_be_visible(timeout=30_000)
     for number in (1, 0):
-        await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
-        await expect(page.get_by_text(f"Thread {number} message 129", exact=True)).to_be_visible(timeout=30_000)
+        await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation session {number}").click()
+        await expect(page.get_by_text(f"Session {number} message 129", exact=True)).to_be_visible(timeout=30_000)
     remembered = [entry.error for entry in await session_view_marks.estimate_errors(page) if entry.remembered]
     assert remembered, "no row on the return was laid out from what the first visit read"
     assert max(abs(error) for error in remembered) <= 2, remembered
@@ -433,11 +439,11 @@ async def wait_until_cached(page: Page, session_id: str, through: int) -> None:
         raise AssertionError(f"The Session cache never reached the seeded tail: {saved=}")
 
 
-type CachedThread = tuple[str, Ingress]
+type CachedSession = tuple[str, Ingress]
 
 
 @pytest.fixture
-async def cached_thread(
+async def cached_session(
     page: Page,
     browser_app: BrowserApp,
     store: SessionHTTP,
@@ -445,33 +451,63 @@ async def cached_thread(
     history: History,
     sandbox: EnvironmentCluster,
     session_dispatcher: SessionDispatcherClient,
-) -> AsyncIterator[CachedThread]:
-    """Open one thread and wait for it to be saved through its tail."""
-    (thread_id,), (source,) = await _seed_navigation_threads(
+) -> AsyncIterator[CachedSession]:
+    """Open one session and wait for it to be saved through its tail."""
+    (session_id,), (source,) = await _seed_navigation_sessions(
         event_logs, history, store, session_dispatcher, sandbox, count=1
     )
-    thread = str(thread_id)
+    session = str(session_id)
     async with browser_app as (app, ingress):
         await app.login(page)
         await install_cache_probe(page)
-        await page.goto(f"{ingress.url}/#/sessions/{thread}")
-        await page.get_by_text("Thread 0 message 129", exact=True).wait_for(state="visible")
-        await wait_until_cached(page, thread, source.entries[-1].cursor)
-        yield thread, ingress
+        await page.goto(f"{ingress.url}/#/sessions/{session}")
+        await page.get_by_text("Session 0 message 129", exact=True).wait_for(state="visible")
+        await wait_until_cached(page, session, source.entries[-1].cursor)
+        yield session, ingress
 
 
-@pytest.mark.usefixtures("cached_thread")
+async def test_storage_settings_preserve_saved_session_totals_on_upgrade(browser_app: BrowserApp, page: Page) -> None:
+    async with browser_app as (app, ingress):
+        await app.login(page)
+        url = f"{ingress.url}/seed-cache"
+        await route_once(page, url, lambda route: route.fulfill(content_type="text/html", body="<html></html>"))
+        await page.goto(url)
+        await page.evaluate(
+            """async () => {
+                const bucket = await navigator.storageBuckets.open("agentplane-history");
+                await new Promise((resolve, reject) => {
+                    const request = bucket.indexedDB.open("agentplane-history-v2", 1);
+                    request.onupgradeneeded = () => {
+                        const db = request.result;
+                        db.createObjectStore("entries", {keyPath: "id"});
+                        db.createObjectStore("usage", {keyPath: "id"}).createIndex("eviction", "used");
+                        db.createObjectStore("totals").put({threads: 2, bytes: 1536}, "history");
+                    };
+                    request.onerror = () => reject(request.error);
+                    request.onsuccess = () => { request.result.close(); resolve(); };
+                });
+            }"""
+        )
+        await page.goto(f"{ingress.url}/#/environments")
+        await page.get_by_role("button", name="Settings", exact=True).click()
+        await page.get_by_role("tab", name="Storage", exact=True).click()
+        storage = page.get_by_role("tabpanel", name="Storage", exact=True)
+        await expect(storage.get_by_text("2 sessions", exact=True)).to_be_visible()
+        await expect(storage.get_by_text("1.5 KiB of saved history", exact=True)).to_be_visible()
+
+
+@pytest.mark.usefixtures("cached_session")
 async def test_storage_settings_show_cached_session_usage(review_view: VisualPage) -> None:
     page = review_view.page
     await page.get_by_role("button", name="Settings", exact=True).click()
     await page.get_by_role("tab", name="Storage", exact=True).click()
     storage = page.get_by_role("tabpanel", name="Storage", exact=True)
-    usage = storage.get_by_text("1 thread", exact=True)
+    usage = storage.get_by_text("1 session", exact=True)
     await expect(usage).to_be_visible()
     await expect(storage.get_by_text("used (estimated)")).to_be_visible()
 
     # Chromium's origin-wide estimate fluctuates with unrelated writes. Give only the
-    # visual refresh a fixed estimate and keep reading the actual Thread cache.
+    # visual refresh a fixed estimate and keep reading the actual Session cache.
     await page.evaluate("navigator.storage.estimate = async () => ({usage: 1.5 * 2 ** 20, quota: 4 * 2 ** 30})")
     try:
         await storage.get_by_role("button", name="Refresh").click()
@@ -479,12 +515,12 @@ async def test_storage_settings_show_cached_session_usage(review_view: VisualPag
     finally:
         await page.evaluate("delete navigator.storage.estimate")
     await expect(usage).to_be_visible()
-    await review_view.capture(name="settings-thread-cache", target=page.get_by_role("dialog"))
+    await review_view.capture(name="settings-session-cache", target=page.get_by_role("dialog"))
 
 
-async def test_reload_shows_the_saved_session_and_follows_on_from_it(page: Page, cached_thread: CachedThread) -> None:
-    thread, ingress = cached_thread
-    saved = await page.evaluate("thread => window.cacheProbe.saved(thread)", thread)
+async def test_reload_shows_the_saved_session_and_follows_on_from_it(page: Page, cached_session: CachedSession) -> None:
+    session, ingress = cached_session
+    saved = await page.evaluate("session => window.cacheProbe.saved(session)", session)
     await page.goto(f"{ingress.url}/auth/me")
     requests = recording_requests(page)
     release = asyncio.Event()
@@ -495,22 +531,22 @@ async def test_reload_shows_the_saved_session_and_follows_on_from_it(page: Page,
 
     await route_once(page, HISTORY + "FollowSession", hold_follow)
     try:
-        await page.goto(f"{ingress.url}/#/sessions/{thread}", wait_until="domcontentloaded")
-        # The saved thread shows while History has sent nothing of it.
-        await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
-        await expect(page.locator("[data-thread-catchup]")).to_be_attached()
+        await page.goto(f"{ingress.url}/#/sessions/{session}", wait_until="domcontentloaded")
+        # The saved session shows while History has sent nothing of it.
+        await expect(page.get_by_text("Session 0 message 129", exact=True)).to_be_visible()
+        await expect(page.locator("[data-session-catchup]")).to_be_attached()
         (following,) = follows(requests)
         assert following.after_cursor == int(saved["through"])
         assert side_reads(requests) == []
     finally:
         release.set()
-    await expect(page.locator("[data-thread-catchup]")).to_have_count(0)
+    await expect(page.locator("[data-session-catchup]")).to_have_count(0)
 
 
-async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, cached_thread: CachedThread) -> None:
-    _, ingress = cached_thread
+async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, cached_session: CachedSession) -> None:
+    _, ingress = cached_session
     await page.reload(wait_until="domcontentloaded")
-    await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Session 0 message 129", exact=True)).to_be_visible()
     # Sign out from another tab while the restored window still has an open database.
     logout = await page.context.new_page()
     await logout.goto(f"{ingress.url}/auth/me")
@@ -528,30 +564,32 @@ async def test_cross_tab_logout_clears_history_but_preserves_drafts(page: Page, 
 async def test_returning_to_a_session_reads_only_what_changed_while_the_reader_was_away(
     page: Page, navigation: Navigation, history: History
 ) -> None:
-    threads, sources, ingress = navigation
+    sessions, sources, ingress = navigation
     requests = recording_requests(page)
 
-    def of(thread: UUID, since: int = 0) -> list[Request]:
-        return [request for request in requests[since:] if reads_thread(request, thread)]
+    def of(session: UUID, since: int = 0) -> list[Request]:
+        return [request for request in requests[since:] if reads_session(request, session)]
 
-    async def open_thread(number: int) -> None:
-        async with page.expect_request(partial(opens_window, thread=threads[number])):
-            await page.locator(".agentplane-sidebar-list-row-name", has_text=f"Test navigation thread {number}").click()
+    async def open_session(number: int) -> None:
+        async with page.expect_request(partial(opens_window, session=sessions[number])):
+            await page.locator(
+                ".agentplane-sidebar-list-row-name", has_text=f"Test navigation session {number}"
+            ).click()
 
     region = page.get_by_role("region", name="Session history", exact=True)
-    await page.goto(f"{ingress.url}/#/sessions/{threads[0]}")
+    await page.goto(f"{ingress.url}/#/sessions/{sessions[0]}")
     await expect_projected_cursor(page, sources[0].entries[-1].cursor)
-    await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Session 0 message 129", exact=True)).to_be_visible()
     await region.hover()
-    # The page before the opening holds the rest of the thread.
+    # The page before the opening holds the rest of the session.
     async with page.expect_request(lambda request: older_page_bound(request) is not None):
         await page.mouse.wheel(0, -10_000)
-    await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Session 0 message 40", exact=True)).to_be_visible()
     await expect(region.get_by_role("status", name="Waiting for Earlier messages", exact=True)).to_have_count(0)
 
-    await open_thread(1)
-    await expect(page.get_by_text("Thread 1 message 129", exact=True)).to_be_visible()
-    # A message lands in the thread while the reader is elsewhere.
+    await open_session(1)
+    await expect(page.get_by_text("Session 1 message 129", exact=True)).to_be_visible()
+    # A message lands in the session while the reader is elsewhere.
     source = sources[0]
     left_through = source.entries[-1].cursor
     source.append(
@@ -564,11 +602,11 @@ async def test_returning_to_a_session_reads_only_what_changed_while_the_reader_w
     source.append(
         event_pb2.Event(
             item_completed=event_pb2.ItemCompleted(
-                item_id="test-navigation-item-away", text="Thread 0 message while away"
+                item_id="test-navigation-item-away", text="Session 0 message while away"
             )
         )
     )
-    await history.record(threads[0], source.entries[-2:])
+    await history.record(sessions[0], source.entries[-2:])
 
     mark = len(requests)
     resume = asyncio.Event()
@@ -578,32 +616,32 @@ async def test_returning_to_a_session_reads_only_what_changed_while_the_reader_w
         await route.continue_()
 
     await route_once(page, HISTORY + "FollowSession", hold_follow)
-    await open_thread(0)
-    catchup = page.locator("[data-thread-catchup]")
+    await open_session(0)
+    catchup = page.locator("[data-session-catchup]")
     try:
         await expect(catchup).to_be_attached()
-        await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_in_viewport()
-        await page.screenshot(path=undeclared_outputs_dir() / "thread-return-catching-up.png")
+        await expect(page.get_by_text("Session 0 message 40", exact=True)).to_be_in_viewport()
+        await page.screenshot(path=undeclared_outputs_dir() / "session-return-catching-up.png")
     finally:
         resume.set()
     await expect(catchup).to_have_count(0)
-    await expect(page.get_by_text("Thread 0 message 40", exact=True)).to_be_in_viewport()
+    await expect(page.get_by_text("Session 0 message 40", exact=True)).to_be_in_viewport()
     await region.get_by_role("button", name="Jump to latest").click()
-    await expect(page.get_by_text("Thread 0 message while away", exact=True)).to_be_in_viewport(timeout=30_000)
-    await page.screenshot(path=undeclared_outputs_dir() / "thread-returned-to.png")
-    # Nothing held is read again: the thread is followed on from where the reader left it.
-    returned = of(threads[0], mark)
+    await expect(page.get_by_text("Session 0 message while away", exact=True)).to_be_in_viewport(timeout=30_000)
+    await page.screenshot(path=undeclared_outputs_dir() / "session-returned-to.png")
+    # Nothing held is read again: the session is followed on from where the reader left it.
+    returned = of(sessions[0], mark)
     assert [following.after_cursor for following in follows(returned)] == [left_through]
     assert all(isinstance(window_read(request), history_service_pb2.FollowSessionRequest) for request in returned)
 
-    # The page loaded before the reader left is still held: the thread's start is already there.
+    # The page loaded before the reader left is still held: the session's start is already there.
     await region.hover()
-    await expect(page.get_by_text("Thread 0 message 0", exact=True)).to_have_count(0)
+    await expect(page.get_by_text("Session 0 message 0", exact=True)).to_have_count(0)
     for _ in range(4):
         await page.mouse.wheel(0, -10_000)
         await frames(page)
-    await expect(page.get_by_text("Thread 0 message 0", exact=True)).to_be_visible()
-    assert not [request for request in of(threads[0], mark) if older_page_bound(request) is not None]
+    await expect(page.get_by_text("Session 0 message 0", exact=True)).to_be_visible()
+    assert not [request for request in of(sessions[0], mark) if older_page_bound(request) is not None]
 
 
 async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily(
@@ -666,34 +704,34 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     def followed_items() -> set[str]:
         return {item.item_id for following in follows(requests) for item in following.view.follow_items}
 
-    thread = await event_logs.seed(SANDBOX, SESSION)
-    await store.rename(thread, "Streamed thread")
+    session = await event_logs.seed(SANDBOX, SESSION)
+    await store.rename(session, "Streamed session")
     async with (
         scripted_runner(source, sandbox, gateway_service, sandbox_control, tmp_path),
         source.ingesting(history),
         browser_app as (app, ingress),
         asyncio.timeout(60),
     ):
-        await create_browser_session(session_dispatcher, thread, source, sandbox)
-        await accepted_session(session_dispatcher, thread)
+        await create_browser_session(session_dispatcher, session, source, sandbox)
+        await accepted_session(session_dispatcher, session)
         await app.login(page)
         opened = await source.opened.get()
         opened.replay.set()
-        await page.goto(f"{ingress.url}/#/sessions/{thread}")
+        await page.goto(f"{ingress.url}/#/sessions/{session}")
         await expect_projected_cursor(page, source.entries[-1].cursor)
         await expect(page.get_by_text("Projected browser prefix", exact=True)).to_be_visible()
         await expect(page.get_by_text("A newer browser item", exact=True)).to_be_visible()
         # Closed disclosures show only the budgeted part of their bodies: nothing reads the rest ahead.
-        await expect(page.locator(f'[data-thread-anchor="{reasoning.cursor}"] .transcript-step-details')).to_have_count(
-            0
-        )
+        await expect(
+            page.locator(f'[data-session-anchor="{reasoning.cursor}"] .transcript-step-details')
+        ).to_have_count(0)
         assert not body_reads(requests)
         assert not followed_items()
 
         source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" and streamed suffix")))
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=True)).to_be_visible()
         assert not any("/ReadEntityEvidence" in url for url in urls())
-        first_card = page.locator(f'[data-thread-anchor="{first.cursor}"]')
+        first_card = page.locator(f'[data-session-anchor="{first.cursor}"]')
         await click_evidence(first_card)
         frame_summary = first_card.locator(
             ".ui-disclosure-summary", has_text=f"Observation {observed.cursor} raw frames"
@@ -723,8 +761,8 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         await page.screenshot(path=undeclared_outputs_dir() / "projected-evidence-reopened.png")
         await click_evidence(first_card)
         # The reasoning step and the tool call after it are one folded run, anchored at its first step.
-        run = page.locator(f'[data-thread-anchor="{reasoning.cursor}"]')
-        await expect(page.locator(f'[data-thread-anchor="{tool.cursor}"]')).to_have_count(0)
+        run = page.locator(f'[data-session-anchor="{reasoning.cursor}"]')
+        await expect(page.locator(f'[data-session-anchor="{tool.cursor}"]')).to_have_count(0)
         await run.get_by_text("1 tool call, 1 reasoning step", exact=True).click()
         # A tool call is one line of its arguments; opened, it shows them as they stream in.
         tool_line = run.locator(".transcript-step-details", has_text="test-tool")
@@ -760,8 +798,8 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
             re.compile(r"(On-demand reasoning reaches past one line\.\s*){12}")
         )
         assert followed_items() == {"reasoning"}
-        await expect(page.get_by_role("navigation").get_by_text("Streamed thread", exact=True)).to_be_visible()
-        await review_view.capture(label="Streamed Thread with tool call and reasoning open")
+        await expect(page.get_by_role("navigation").get_by_text("Streamed session", exact=True)).to_be_visible()
+        await review_view.capture(label="Streamed Session with tool call and reasoning open")
 
         await page.reload()
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=True)).to_have_count(1)
@@ -772,13 +810,13 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
             """() => performance.getEntriesByType('resource').some(
                 entry => entry.name.endsWith('/ListSessionTurns') && entry.nextHopProtocol === 'h2')"""
         )
-        await page.screenshot(path=undeclared_outputs_dir() / "projected-thread-reloaded.png")
+        await page.screenshot(path=undeclared_outputs_dir() / "projected-session-reloaded.png")
         await expect_projected_cursor(page, source.entries[-1].cursor)
         disconnected = len(requests)
         await page.context.set_offline(True)
         await ingress.drop_connections()
         delta = source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" after reconnect")))
-        await history_service.folded(thread, delta.cursor)
+        await history_service.folded(session, delta.cursor)
         # Whether or not the delta beat the drop, nothing shown is withdrawn.
         await expect(page.get_by_text("Projected browser prefix and streamed suffix", exact=False)).to_have_count(1)
         # The old stream can deliver the delta before nginx closes it, so the rendered
@@ -796,13 +834,13 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
         assert all(
             isinstance(window_read(request), history_service_pb2.FollowSessionRequest)
             for request in reconnected
-            if reads_thread(request, thread)
+            if reads_session(request, session)
         )
         source.append(event_pb2.Event(text_delta=event_pb2.TextDelta(item_id="first", text=" again")))
         await expect(
             page.get_by_text("Projected browser prefix and streamed suffix after reconnect again", exact=True)
         ).to_have_count(1)
-        await page.screenshot(path=undeclared_outputs_dir() / "projected-thread-reconnected.png")
+        await page.screenshot(path=undeclared_outputs_dir() / "projected-session-reconnected.png")
 
 
 @pytest.mark.parametrize(
@@ -879,7 +917,7 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_session(
 
     # Follow the exact semantic observation back into the original archive, including packets
     # that have no item association. The context query ends at the selected observation.
-    card = page.locator('[data-thread-anchor="3"]')
+    card = page.locator('[data-session-anchor="3"]')
     await click_evidence(card)
     await card.get_by_role("button", name="Inspect chronological context").first.click()
     await expect(observations.last).to_have_attribute("data-debug-observation", "3")
@@ -895,7 +933,7 @@ async def test_chronological_debug_is_lazy_paged_and_keeps_the_session(
     await expect(card.locator(".transcript-inspection-toggle")).to_have_attribute("aria-expanded", "true")
 
     # Closing the drawer cancels an in-flight real archive response. A response released
-    # afterwards must not repopulate the closed view or disturb the thread draft.
+    # afterwards must not repopulate the closed view or disturb the session draft.
     response_ready = asyncio.Event()
     release_response = asyncio.Event()
     response_finished = asyncio.Event()
@@ -964,8 +1002,8 @@ async def test_browser_replays_streams_and_reloads_one_exact_session(session_bro
     await expect(page.get_by_text(complete_text, exact=True)).to_have_count(1)
     await expect(page.get_by_role("img", name="Streaming", exact=True)).to_have_count(0)
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
-    (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-    assert await session_browser.event_logs.events(thread.id, limit=100) == source.entries
+    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    assert await session_browser.event_logs.events(session.id, limit=100) == source.entries
 
 
 async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_browser: SessionBrowser) -> None:
@@ -990,7 +1028,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
     await expect(pencil).to_have_count(0)
     await page.goto(original_url.split("#")[0] + "#/")
     await expect(pencil).to_be_visible()
-    # An online return to this Thread can restore this tab's selected revision even
+    # An online return to this Session can restore this tab's selected revision even
     # when the server cannot answer. Sync still runs when the network recovers.
     await page.route(path, lambda route: route.abort())
     await page.goto(original_url)
@@ -1056,7 +1094,7 @@ async def test_composer_drafts_fork_across_tabs_and_restore_offline(session_brow
 async def test_history_updates_do_not_reload_the_session_list(session_browser: SessionBrowser) -> None:
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
-    await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser thread", exact=True)).to_be_visible()
+    await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser session", exact=True)).to_be_visible()
     reads: list[str] = []
 
     def observe(request: Request) -> None:
@@ -1083,7 +1121,7 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     page = session_browser.page
     await session_browser.start_replay()
     sidebar = page.locator("nav.agentplane-sidebar")
-    await expect(sidebar.get_by_text("Browser thread", exact=True)).to_be_visible()
+    await expect(sidebar.get_by_text("Browser session", exact=True)).to_be_visible()
     requests = await page.requests()
     path = "/upstream/app/agentplane.app.AppService/WatchSessionMetadata"
     assert any(
@@ -1092,10 +1130,10 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
         and request.headers.get("content-type") == "application/connect+proto"
         for request in requests
     ), "missing binary Connect request for WatchSessionMetadata"
-    (thread,) = await store.list_sessions(sandbox=SANDBOX)
-    await store.rename(thread.id, "Test rename from another replica")
+    (session,) = await store.list_sessions(sandbox=SANDBOX)
+    await store.rename(session.id, "Test rename from another replica")
     await expect(sidebar.get_by_text("Test rename from another replica", exact=True)).to_be_visible()
-    await expect(sidebar.get_by_text("Browser thread", exact=True)).to_have_count(0)
+    await expect(sidebar.get_by_text("Browser session", exact=True)).to_have_count(0)
     await expect(sidebar.get_by_role("img", name="Turn running", exact=True)).to_be_visible()
     session_browser.source.attached.active_turn_id = ""
     session_browser.source.append(
@@ -1107,8 +1145,8 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     await expect(
         sidebar.get_by_role("button", name="Archive Test rename from another replica", exact=True)
     ).to_be_enabled()
-    await store.archive(thread.id)
-    # The thread is open, so the sidebar keeps its row, now offering to unarchive it, though the archived
+    await store.archive(session.id)
+    # The session is open, so the sidebar keeps its row, now offering to unarchive it, though the archived
     # filter is off.
     unarchive = sidebar.get_by_role("button", name="Unarchive Test rename from another replica", exact=True)
     await expect(unarchive).to_be_visible()
@@ -1120,7 +1158,7 @@ async def test_sidebar_receives_rename_and_archive_from_another_app_replica(
     await expect(archived_switch).to_be_visible()
     await expect(archived_switch).not_to_be_checked()
     await filters.click()
-    await expect(page).to_have_url(f"{session_browser.ingress.url}/#/sessions/{thread.id}")
+    await expect(page).to_have_url(f"{session_browser.ingress.url}/#/sessions/{session.id}")
     await page.screenshot(path=undeclared_outputs_dir() / "sidebar-replica-updates.png")
 
 
@@ -1129,7 +1167,7 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
 ) -> None:
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
-    thread_id = source.session_id
+    session_id = source.session_id
     source.attached.active_turn_id = ""
     completed = source.append(
         event_pb2.Event(
@@ -1139,7 +1177,7 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
     await expect_projected_cursor(page, completed.cursor)
 
     sidebar = page.locator("nav.agentplane-sidebar")
-    archive = sidebar.get_by_role("button", name="Archive Browser thread", exact=True)
+    archive = sidebar.get_by_role("button", name="Archive Browser session", exact=True)
     await expect(archive).to_be_enabled()
     await archive.click()
     await expect(
@@ -1148,7 +1186,7 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
             exact=True,
         )
     ).to_be_visible()
-    response = await rpc(session_browser.store.http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})
+    response = await rpc(session_browser.store.http, "dispatcher", "GetSession", {"sessionId": str(session_id)})
     response.raise_for_status()
     session = response.json()["session"]
     assert session["status"]["archived"] is True
@@ -1158,25 +1196,25 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
         session_browser.store.http,
         "dispatcher",
         "SubmitInput",
-        {"sessionId": str(thread_id), "commandId": str(uuid4()), "text": "Test archived input"},
+        {"sessionId": str(session_id), "commandId": str(uuid4()), "text": "Test archived input"},
     )
     assert rejected.status_code == 400, rejected.text
     reopen_while_archived = await rpc(
-        session_browser.store.http, "dispatcher", "ReopenSession", {"sessionId": str(thread_id)}
+        session_browser.store.http, "dispatcher", "ReopenSession", {"sessionId": str(session_id)}
     )
     assert reopen_while_archived.status_code == 400, reopen_while_archived.text
 
     async with page.expect_response(
         lambda response: response.request.method == "POST" and response.url.endswith("/UnarchiveSession")
     ) as unarchive_response:
-        await sidebar.get_by_role("button", name="Unarchive Browser thread", exact=True).click()
+        await sidebar.get_by_role("button", name="Unarchive Browser session", exact=True).click()
     assert (await unarchive_response.value).status == 200
-    session_response = await rpc(session_browser.store.http, "dispatcher", "GetSession", {"sessionId": str(thread_id)})
+    session_response = await rpc(session_browser.store.http, "dispatcher", "GetSession", {"sessionId": str(session_id)})
     session_response.raise_for_status()
     session = session_response.json()["session"]
     assert session["status"].get("archived", False) is False
     assert session["status"]["admission"] == "ADMISSION_CLOSED"
-    reopened = await rpc(session_browser.store.http, "dispatcher", "ReopenSession", {"sessionId": str(thread_id)})
+    reopened = await rpc(session_browser.store.http, "dispatcher", "ReopenSession", {"sessionId": str(session_id)})
     assert reopened.status_code == 200, reopened.text
     session = reopened.json()["session"]
     assert session["status"].get("archived", False) is False
@@ -1184,7 +1222,7 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
 
     historical_id = await session_browser.event_logs.seed(SANDBOX, str(uuid4()))
     await session_browser.history.record(historical_id, source.entries, attached=source.attached)
-    await session_browser.store.rename(historical_id, "Test historical thread")
+    await session_browser.store.rename(historical_id, "Test historical session")
     archive_historical = await rpc(
         session_browser.store.http, "dispatcher", "ArchiveHistoricalSession", {"sessionId": str(historical_id)}
     )
@@ -1195,15 +1233,15 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
         session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest(limit=100)
     )
     assert str(historical_id) not in {row.session_id for row in sessions.sessions}
-    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_hidden()
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical session", exact=True)).to_be_hidden()
     await page.goto(f"{session_browser.ingress.url}/#/sessions/{historical_id}")
     await expect(page.get_by_text("Historical transcript · read only", exact=True)).to_be_visible()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    await expect(sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True)).to_be_visible()
+    await expect(sidebar.get_by_role("button", name="Unarchive Test historical session", exact=True)).to_be_visible()
     async with page.expect_response(
         lambda response: response.request.method == "POST" and response.url.endswith("/UnarchiveHistoricalSession")
     ) as historical_unarchive_response:
-        await sidebar.get_by_role("button", name="Unarchive Test historical thread", exact=True).click()
+        await sidebar.get_by_role("button", name="Unarchive Test historical session", exact=True).click()
     historical_unarchive = await historical_unarchive_response.value
     assert historical_unarchive.status == 200
     assert (
@@ -1222,11 +1260,11 @@ async def test_archive_closes_session_and_historical_sessions_keep_archive_state
 
 
 async def expect_archived_events(
-    event_logs: SessionHistory, thread_id: UUID, expected: list[event_log_pb2.EventEntry]
+    event_logs: SessionHistory, session_id: UUID, expected: list[event_log_pb2.EventEntry]
 ) -> list[event_log_pb2.EventEntry]:
     async with asyncio.timeout(15):
         while True:
-            events = await event_logs.events(thread_id, limit=100)
+            events = await event_logs.events(session_id, limit=100)
             if events == expected:
                 return events
             await asyncio.sleep(0.01)
@@ -1290,9 +1328,9 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
     await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
     await expect_input_confirmed(page)
     if raw:
-        (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-        await expect_archived_events(session_browser.event_logs, thread.id, source.entries)
-        lifecycle = page.locator(f'[data-thread-anchor="{failed.cursor}"]')
+        (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+        await expect_archived_events(session_browser.event_logs, session.id, source.entries)
+        lifecycle = page.locator(f'[data-session-anchor="{failed.cursor}"]')
         await click_evidence(lifecycle)
         raw_frames = lifecycle.locator(".ui-disclosure-summary", has_text=f"Observation {failed.cursor} raw frames")
         await raw_frames.click()
@@ -1340,8 +1378,8 @@ async def test_failed_turn_preserves_confirmed_input_and_allows_another_turn(
     )
     await expect_input_confirmed(page)
     assert source.runner.commands.empty()
-    (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-    archived = await session_browser.event_logs.events(thread.id, limit=100)
+    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    archived = await session_browser.event_logs.events(session.id, limit=100)
     assert archived == source.entries
     assert [entry.event.command_admitted.command for entry in archived if entry.event.HasField("command_admitted")] == [
         command,
@@ -1386,7 +1424,7 @@ async def test_settled_command_reason_survives_leaving_the_tail_and_reload(
     details = page.get_by_role("dialog", name="Delivery details")
 
     async def open_retained_reason() -> None:
-        # Reload returns before the thread and its dispatch watch have restored the command.
+        # Reload returns before the session and its dispatch watch have restored the command.
         await row.get_by_text(submitted, exact=True).wait_for(state="visible")
         await expect(row).to_have_count(1)
         await expect(row.locator(".transcript-user-bubble")).to_have_attribute("data-message-phase", outcome)
@@ -1404,7 +1442,7 @@ async def test_settled_command_reason_survives_leaving_the_tail_and_reload(
     await expect(details).to_have_count(0)
     await expect(details_button).to_be_focused()
     # Escape can reach the trigger before the popover's focus trap takes focus; force that order.
-    await details_button.evaluate("trigger => window.__threadPage.escapeAsDropdownMounts(trigger)")
+    await details_button.evaluate("trigger => window.__sessionPage.escapeAsDropdownMounts(trigger)")
     await expect(details).to_have_count(0)
     await expect(details_button).to_be_focused()
     assert source.runner.commands.empty()
@@ -1423,7 +1461,7 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     await page.add_init_script(
         """(() => {
             const uuidNamespace = __UUID_NAMESPACE__;
-            const sequenceKey = `agentplane-test-thread-browser-uuid-sequence:${uuidNamespace}`;
+            const sequenceKey = `agentplane-test-session-browser-uuid-sequence:${uuidNamespace}`;
             let nextId = Number(sessionStorage.getItem(sequenceKey) ?? "1");
             const originalNow = Date.now.bind(Date);
             Date.now = () => {
@@ -1453,7 +1491,7 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
     async with asyncio.timeout(15):
         command = await source.runner.commands.get()
     # The first revision of a composer writer drawn from the pinned sequence. Which draw it is depends
-    # on what ran before the thread page mounted, which loads on demand.
+    # on what ran before the session page mounted, which loads on demand.
     assert re.fullmatch(rf"{uuid_namespace}\d{{6}}-0000-8000-8000-000000000000", command.command_id)
     assert command.HasField("submit_input")
     assert command.submit_input.text == "Test input from the real browser"
@@ -1514,7 +1552,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
     session_browser = review_session_browser
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
-    (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
     attempted: asyncio.Queue[str] = asyncio.Queue()
     release = asyncio.Event()
     admit = source.runner.admit
@@ -1543,7 +1581,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         # No History event or admission has confirmed either command. Only protected Dispatcher originals can own them.
         await wait_for_async_function(
             page,
-            """async ([thread, ids]) => {
+            """async ([session, ids]) => {
                 const db = await new Promise((resolve, reject) => {
                     const open = indexedDB.open("agentplane-command-recovery");
                     open.onsuccess = () => resolve(open.result);
@@ -1554,7 +1592,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                     const tx = db.transaction(tables);
                     const counts = await Promise.all(tables.flatMap(table => ids.map(id =>
                         new Promise((resolve, reject) => {
-                            const req = tx.objectStore(table).count([thread, id]);
+                            const req = tx.objectStore(table).count([session, id]);
                             req.onsuccess = () => resolve(req.result);
                             req.onerror = () => reject(req.error);
                         })
@@ -1562,7 +1600,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
                     return counts.every(n => n === 0);
                 } finally { db.close(); }
             }""",
-            [str(thread.id), ids],
+            [str(session.id), ids],
         )
         # Restart across deletion so Dispatcher sees the removed Environment before it
         # can attempt delivery against an incarnation that is still stopping.
@@ -1585,7 +1623,7 @@ async def test_transferred_commands_show_unknown_and_queued_delivery_after_reloa
         # The command rows can arrive before App has retired the corresponding drafts, and
         # the picker can be empty before its first list has loaded. Check the saved revisions.
         request = app_service_pb2.ListDraftsRequest(
-            attachment=app_service_pb2.DraftAttachment(session_id=str(thread.id))
+            attachment=app_service_pb2.DraftAttachment(session_id=str(session.id))
         )
         async for attempt in assertion_attempts(timeout=30, interval=0.25, reraise=True):
             with attempt:
@@ -1621,7 +1659,7 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(s
 
     await route_once(page, DISPATCHER + "SubmitInput", lose_request)
     await message_composer(page).fill("Test input retained across an unsent request")
-    # History can render before the thread accepts commands. Clicking waits for Send to be enabled.
+    # History can render before the session accepts commands. Clicking waits for Send to be enabled.
     await page.get_by_role("button", name="Send", exact=True).click()
     async with asyncio.timeout(15):
         original = await intercepted.get()
@@ -1630,8 +1668,8 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(s
     assert command.command_id
     assert command.submit_input.text == "Test input retained across an unsent request"
     await expect(page.get_by_role("button", name="Retry", exact=True)).to_be_enabled()
-    (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-    assert await session_browser.event_logs.last_cursor(thread.id) == 4
+    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    assert await session_browser.event_logs.last_cursor(session.id) == 4
 
     async with page.expect_request(original.url) as redelivered:
         await page.reload()
@@ -1648,7 +1686,7 @@ async def test_reload_redelivers_an_unsaved_command_with_its_original_identity(s
     await expect_projected_cursor(page, source.entries[-1].cursor)
     admissions = [
         entry.event.command_admitted.command
-        for entry in await session_browser.event_logs.events(thread.id, limit=100)
+        for entry in await session_browser.event_logs.events(session.id, limit=100)
         if entry.event.HasField("command_admitted")
     ]
     assert admissions == [command]
@@ -1677,7 +1715,7 @@ async def held_submit_reply(page: Page) -> AsyncIterator[tuple[asyncio.Queue[API
 
     async def hold_reply(route: Route) -> None:
         # This is the runner's durable receipt. Only delivery to this browser is withheld;
-        # independent app archival and the thread's History stream continue.
+        # independent app archival and the session's History stream continue.
         reply_started.set()
         try:
             replies.put_nowait(await route.fetch())
@@ -1710,9 +1748,9 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(session_
             command = await source.runner.commands.get()
         assert response.status == 200
         assert dispatched_command_id(await response.body()) == command.command_id
-        (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+        (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
         await expect_pending_message_bubble(page, command.submit_input.text)
-        archived = await expect_archived_events(session_browser.event_logs, thread.id, source.entries)
+        archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
         (admission,) = (entry for entry in archived if entry.event.command_admitted.command == command)
 
         async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
@@ -1720,7 +1758,7 @@ async def test_streamed_admission_survives_a_lost_http_reply_and_reload(session_
         await expect_pending_message_bubble(page, command.submit_input.text)
         await expect(page.locator('[data-stage="local"]')).to_have_count(0)
         await page.reload()
-        # Document load can finish before the new Thread projection includes the admission.
+        # Document load can finish before the new Session projection includes the admission.
         await expect_projected_cursor(page, admission.cursor)
         await expect_pending_message_bubble(page, command.submit_input.text)
         await expect(page.get_by_role("button", name="Retry", exact=True)).to_have_count(0)
@@ -1746,8 +1784,8 @@ async def test_lost_runner_receipt_reconciles_from_session_without_retry(session
         original = await source.runner.commands.get()
     assert receipt.status == 200
     assert dispatched_command_id(await receipt.body()) == original.command_id
-    (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-    archived = await expect_archived_events(session_browser.event_logs, thread.id, source.entries)
+    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
     (admission,) = (entry for entry in archived if entry.event.command_admitted.command == original)
     await expect_pending_message_bubble(page, original.submit_input.text)
     await expect(page.locator('[data-stage="unconfirmed"]')).to_have_count(0)
@@ -1794,8 +1832,8 @@ async def test_unconfirmed_command_retries_with_same_identity_then_reconciles(se
         async with asyncio.timeout(15):
             assert await source.runner.commands.get() == original
         await expect_pending_message_bubble(page, original.submit_input.text)
-        (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-        archived = await expect_archived_events(session_browser.event_logs, thread.id, source.entries)
+        (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+        archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
         assert any(
             entry.event.HasField("command_admitted") and entry.event.command_admitted.command == original
             for entry in archived
@@ -1813,7 +1851,7 @@ async def click_evidence(scope: Locator) -> None:
 
 
 async def expand_item_evidence(page: Page) -> None:
-    await click_evidence(page.locator('[data-thread-anchor="3"]'))
+    await click_evidence(page.locator('[data-session-anchor="3"]'))
 
 
 async def open_debug_history(page: Page) -> None:
@@ -1846,8 +1884,8 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(sessi
         assert dispatched_command_id(await response.body()) == command.command_id
         admission = source.entries[4]
         assert admission.event.command_admitted.command == command
-        (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-        assert await session_browser.event_logs.events(thread.id, limit=100) == source.entries
+        (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+        assert await session_browser.event_logs.events(session.id, limit=100) == source.entries
 
         async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
             drop_reply.set()
@@ -1857,9 +1895,9 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(sessi
         # from Dispatcher.
         await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
         await expect(page.locator('.transcript-user-bubble[data-message-phase="local"]')).to_have_count(1)
-        # The reload shows the thread from the Events this browser saved, up to the held admission.
+        # The reload shows the session from the Events this browser saved, up to the held admission.
         await page.add_script_tag(path=cache_probe())
-        await wait_until_cached(page, str(thread.id), admission.cursor - 1)
+        await wait_until_cached(page, str(session.id), admission.cursor - 1)
 
         # Reload reads the durable Dispatch while History replay is still held.
         async with page.expect_response(DISPATCHER + "GetDispatch") as checked:
@@ -1872,7 +1910,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(sessi
         await expect(pending.locator("[data-command-id]")).to_have_attribute("data-command-id", command.command_id)
         await expect(pending.get_by_text(command.submit_input.text, exact=True)).to_be_visible()
         await expect(pending.locator('[data-stage="admitted"]')).to_be_visible()
-        await expect(page.locator("[data-thread-catchup]")).to_be_attached()
+        await expect(page.locator("[data-session-catchup]")).to_be_attached()
         assert source.runner.commands.empty(), "reload must not manufacture a second command"
 
         app.release_replay()
@@ -1886,7 +1924,7 @@ async def test_unobserved_committed_admission_reconciles_once_after_reload(sessi
         )
         await expect(pending).to_have_count(0)
         assert source.runner.commands.empty(), "the runner must receive the Command once"
-        archived = await expect_archived_events(session_browser.event_logs, thread.id, source.entries)
+        archived = await expect_archived_events(session_browser.event_logs, session.id, source.entries)
         assert [entry for entry in archived if entry.event.HasField("command_admitted")] == [admission]
 
 
@@ -1910,8 +1948,8 @@ async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(sessi
     assert response.status == 200
     assert dispatched_command_id(await response.body()) == command.command_id
     assert source.entries[6].event.command_admitted.command == command
-    (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-    await expect_archived_events(session_browser.event_logs, thread.id, source.entries)
+    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    await expect_archived_events(session_browser.event_logs, session.id, source.entries)
 
     pending = page.get_by_role("region", name="Input messages")
     await expect(pending.locator('[data-stage="admitted"]')).to_be_visible()
@@ -1927,7 +1965,7 @@ async def test_http_admission_ahead_of_replay_does_not_skip_earlier_events(sessi
     await expect(page.locator(".transcript-user-bubble .transcript-verbatim")).to_have_text(command.submit_input.text)
     await expect(pending).to_have_count(0)
     assert source.runner.commands.empty()
-    await expect_archived_events(session_browser.event_logs, thread.id, source.entries)
+    await expect_archived_events(session_browser.event_logs, session.id, source.entries)
 
 
 @pytest.mark.parametrize("replay_after", [4 + 13 * 22])
@@ -2003,7 +2041,7 @@ async def test_history_reconnects_unconfirmed_command_without_reloading(session_
             async with page.expect_event("requestfailed", predicate=lambda request: request.url == response.url):
                 drop_reply.set()
             pending = page.get_by_role("region", name="Input messages")
-            # The lost reply leaves the admission unconfirmed until the thread's history shows it.
+            # The lost reply leaves the admission unconfirmed until the session's history shows it.
             await expect(pending.locator('[data-stage="unconfirmed"]')).to_be_visible()
 
             # Interrupt the stream. The window follows on from the last cursor it holds, without a
@@ -2039,8 +2077,8 @@ async def test_history_reconnects_unconfirmed_command_without_reloading(session_
             assert await document.evaluate("original => original === document")
             assert len(submissions) == 1
             assert source.runner.commands.empty()
-            (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-            await expect_archived_events(session_browser.event_logs, thread.id, source.entries)
+            (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+            await expect_archived_events(session_browser.event_logs, session.id, source.entries)
     finally:
         await document.dispose()
 
@@ -2095,8 +2133,8 @@ async def test_session_says_it_is_reconnecting_while_history_retries_a_dropped_c
     page, source = session_browser.page, session_browser.source
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
-    # The sidebar's first snapshot can arrive after the open thread has rendered its retained prefix.
-    await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser thread", exact=True)).to_be_visible()
+    # The sidebar's first snapshot can arrive after the open session has rendered its retained prefix.
+    await expect(page.locator("nav.agentplane-sidebar").get_by_text("Browser session", exact=True)).to_be_visible()
     # The open Session's History stream reports its outage separately from the Sessions list.
     # Both activity dots use the shared Sessions snapshot.
     indicator = page.get_by_role("img", name=re.compile(r"\bSession: reconnecting since "))
@@ -2127,21 +2165,21 @@ async def test_ahead_snapshot_is_not_a_session_view_or_effective_model(session_b
     await expect(page.locator('[aria-label="Model"]:enabled')).to_have_count(0)
     composer = message_composer(page)
     await expect(composer).to_be_editable()
-    await composer.fill("Draft while the thread loads")
+    await composer.fill("Draft while the session loads")
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_disabled()
     await expect(page.locator('[aria-label="Interrupt"]:enabled')).to_have_count(0)
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(0)
-    (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-    assert await session_browser.event_logs.last_cursor(thread.id) == 0
+    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    assert await session_browser.event_logs.last_cursor(session.id) == 0
 
     await session_browser.start_replay()
     await expect(page.get_by_text("Test retained prefix", exact=True)).to_be_visible()
     await expect(page.get_by_role("status")).to_have_count(0)
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_have_value("Test Model Before")
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_enabled()
-    await expect(composer).to_have_value("Draft while the thread loads")
+    await expect(composer).to_have_value("Draft while the session loads")
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_enabled()
-    assert await session_browser.event_logs.events(thread.id, limit=100) == session_browser.source.entries
+    assert await session_browser.event_logs.events(session.id, limit=100) == session_browser.source.entries
 
 
 async def test_an_unfoldable_suffix_stops_browser_without_replacing_verified_history(
@@ -2165,8 +2203,8 @@ async def test_an_unfoldable_suffix_stops_browser_without_replacing_verified_his
     await expect(page.get_by_role("combobox", name="Model", exact=True)).to_be_disabled()
     await expect(message_composer(page)).to_be_enabled()
     await expect(page.get_by_role("button", name="Interrupt", exact=True)).to_be_disabled()
-    (thread,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
-    assert (await session_browser.event_logs.events(thread.id, limit=100))[-1] == rejected
+    (session,) = await session_browser.store.list_sessions(sandbox=SANDBOX)
+    assert (await session_browser.event_logs.events(session.id, limit=100))[-1] == rejected
 
 
 if __name__ == "__main__":

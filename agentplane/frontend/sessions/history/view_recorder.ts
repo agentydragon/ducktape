@@ -3,12 +3,12 @@ import { HistoryRecorder } from "../../../../util/frontend/transcript/history_re
 declare global {
   interface Window {
     /** Set by the Playwright init script before the app loads, not by production code. */
-    __agentplaneThreadViewMarksEnabled?: boolean;
+    __agentplaneSessionViewMarksEnabled?: boolean;
   }
 }
 
-/** One recorder across the page: it survives switching between Threads. */
+/** One recorder across the page: it survives switching between Sessions. */
 export const sessionViewRecorder: HistoryRecorder = new HistoryRecorder({
-  markPrefix: "agentplane:thread-view:",
-  testsEnabled: () => window.__agentplaneThreadViewMarksEnabled === true,
+  markPrefix: "agentplane:session-view:",
+  testsEnabled: () => window.__agentplaneSessionViewMarksEnabled === true,
 });

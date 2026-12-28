@@ -29,7 +29,7 @@ def _polling(seconds: float) -> AsyncRetrying:
     return assertion_attempts(timeout=seconds, interval=0.2, reraise=True)
 
 
-async def a_preset_launches_an_initialized_editable_codex_thread(
+async def a_preset_launches_an_initialized_editable_codex_session(
     client: Client, dispatcher: SessionDispatcherClient, sandbox: Environments, scripted: ScriptedUpstream
 ) -> None:
     with tracer.start_as_current_span(
@@ -37,8 +37,8 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     ):
         presets = await client.presets()
         preset = {preset.name: preset for preset in presets.presets}[launch_preset.ENVIRONMENT_PRESET]
-        thread = presets.session_presets[preset.session_preset]
-    assert thread.harness == session_pb2.HARNESS_CODEX
+        session_preset = presets.session_presets[preset.session_preset]
+    assert session_preset.harness == session_pb2.HARNESS_CODEX
 
     view = await sandbox(
         "systest-test-preset",
@@ -53,23 +53,23 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     ):
         first_id = uuid4()
         session = await client.create_session(
-            first_id, sandbox_uid=view.uid, identity_uid=view.identity_uid, overrides={"instructions": INSTRUCTIONS}
+            first_id, environment_uid=view.uid, identity_uid=view.identity_uid, overrides={"instructions": INSTRUCTIONS}
         )
         assert session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING
         await client.wait_for_session_acceptance(
             dispatcher, first_id, session=session, timeout_s=RUNNER_ANSWERS_SECONDS
         )
-        first = await client.wait_for_thread_feed(first_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-    expected_reasoning_effort = thread.reasoning_effort if thread.HasField("reasoning_effort") else None
+        first = await client.wait_for_session_feed(first_id, timeout_s=RUNNER_ANSWERS_SECONDS)
+    expected_reasoning_effort = session_preset.reasoning_effort if session_preset.HasField("reasoning_effort") else None
     assert (first.harness, first.model, first.reasoning_effort) == (
         session_pb2.HARNESS_CODEX,
-        thread.model,
+        session_preset.model,
         expected_reasoning_effort,
     )
 
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.uid, session_pb2.HARNESS_CODEX)
-    agent = Agent(client, dispatcher, thread_id=first.id, cursor=first.last_cursor)
+    agent = Agent(client, dispatcher, session_id=first.id, cursor=first.last_cursor)
     with tracer.start_as_current_span(
         "system_test.launch_preset.initialized_turn", record_exception=False, set_status_on_exception=False
     ):
@@ -77,7 +77,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
             turn = turns.create_task(agent.run("Report what the workspace's ready marker says."))
             request = await model.request()
             # The preset's model and the session's own instructions reach the model.
-            assert request.model == thread.model
+            assert request.model == session_preset.model
             assert INSTRUCTIONS in request.system_text, request.system_text
             await model.reply(
                 request, ShellCall(call_id="read-ready-marker", command=f"cat {launch_preset.READY_MARKER}")
@@ -94,7 +94,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     with tracer.start_as_current_span(
         "system_test.launch_preset.suspend_queue", record_exception=False, set_status_on_exception=False
     ):
-        await client.suspend_sandbox(view)
+        await client.suspend_environment(view)
         async for attempt in _polling(ENVIRONMENT_READY_SECONDS):
             with attempt:
                 suspended = await client.get_environment(view)
@@ -103,7 +103,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
 
         suspended_id = uuid4()
         suspended_session = await client.create_session(
-            suspended_id, sandbox_uid=view.uid, identity_uid=view.identity_uid
+            suspended_id, environment_uid=view.uid, identity_uid=view.identity_uid
         )
         assert suspended_session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING
         assert not suspended_session.status.HasField("delivery_blocker")
@@ -131,7 +131,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
     with tracer.start_as_current_span(
         "system_test.launch_preset.resume_and_accept", record_exception=False, set_status_on_exception=False
     ):
-        await client.resume_sandbox(view)
+        await client.resume_environment(view)
         resumed = await wait_until_running(client, view)
         assert resumed.uid == view.uid
         assert resumed.kubernetes_diagnostics.HasField("pod")
@@ -139,7 +139,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         await client.wait_for_session_acceptance(
             dispatcher, suspended_id, session=suspended_session, timeout_s=RUNNER_ANSWERS_SECONDS
         )
-        await client.wait_for_thread_projection(suspended_id, timeout_s=RUNNER_ANSWERS_SECONDS)
+        await client.wait_for_session_view(suspended_id, timeout_s=RUNNER_ANSWERS_SECONDS)
 
 
 # `session_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.

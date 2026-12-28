@@ -41,7 +41,7 @@ from agentplane.controlplane.session_dispatcher.dispatcher.testing_client import
 )
 from agentplane.controlplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.controlplane.session_dispatcher.testing.runner_server import runner_server
-from agentplane.frontend.sessions.testing.history_interactions import expect_projected_cursor, thread_page_script
+from agentplane.frontend.sessions.testing.history_interactions import expect_projected_cursor, session_page_script
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.proto import event_log_pb2, event_pb2
@@ -218,7 +218,7 @@ async def page(
         await context.add_init_script(path=session_view_marks.script_path())
         if capture_geometry:
             await context.add_init_script(path=history_probe.script_path())
-        await context.add_init_script(path=thread_page_script())
+        await context.add_init_script(path=session_page_script())
         await context.tracing.start(screenshots=True, snapshots=True, sources=True)
         opened = await context.new_page()
         await history_probe.throttle_cpu(context, opened)
@@ -233,7 +233,7 @@ async def page(
                     opened, undeclared_outputs_dir() / f"{request.node.name}-history-probe.json"
                 )
             await session_view_marks.write(
-                opened, undeclared_outputs_dir() / f"{request.node.name}-thread-view-marks.jsonl"
+                opened, undeclared_outputs_dir() / f"{request.node.name}-session-view-marks.jsonl"
             )
             await context.tracing.stop(path=undeclared_outputs_dir() / f"{request.node.name}-trace.zip")
 
@@ -318,7 +318,7 @@ def browser_app(
 
 
 @pytest.fixture
-def thread_source(sandbox: EnvironmentCluster) -> ReplicationSource:
+def session_source(sandbox: EnvironmentCluster) -> ReplicationSource:
     source = ReplicationSource(sandbox_uid=sandbox.uid)
     source.attached.active_turn_id = "test-browser-turn"
     source.append(event_pb2.Event(harness_started=event_pb2.HarnessStarted(pid=123)))
@@ -339,13 +339,13 @@ def thread_source(sandbox: EnvironmentCluster) -> ReplicationSource:
 
 
 async def create_browser_session(
-    dispatcher: SessionDispatcherClient, thread_id: UUID, source: ReplicationSource, sandbox: EnvironmentCluster
+    dispatcher: SessionDispatcherClient, session_id: UUID, source: ReplicationSource, sandbox: EnvironmentCluster
 ) -> None:
     """Submit the scripted source's spec. Only tests with a running peer wait for acceptance."""
     await dispatcher.unary(
         dispatcher.stub.CreateSession,
         session_dispatcher_pb2.CreateSessionRequest(
-            session_id=str(thread_id), spec=source.attached.spec, identity=sandbox.execution_identity
+            session_id=str(session_id), spec=source.attached.spec, identity=sandbox.execution_identity
         ),
     )
 
@@ -366,7 +366,7 @@ def open_session_browser(
     browser_app: BrowserApp,
     event_logs: SessionHistory,
     content: SessionHistory,
-    thread_source: ReplicationSource,
+    session_source: ReplicationSource,
     history: History,
     sandbox: EnvironmentCluster,
     gateway_service: DispatcherProcess,
@@ -387,21 +387,21 @@ def open_session_browser(
                     + "\n"
                 )
 
-        thread_id = await event_logs.seed(SANDBOX, SESSION)
+        session_id = await event_logs.seed(SANDBOX, SESSION)
         async with (
-            scripted_runner(thread_source, sandbox, gateway_service, sandbox_control, tmp_path),
-            thread_source.ingesting(history),
+            scripted_runner(session_source, sandbox, gateway_service, sandbox_control, tmp_path),
+            session_source.ingesting(history),
             browser_app as (app, ingress),
             _browser_store(app, ingress) as store,
         ):
-            await create_browser_session(session_dispatcher, thread_id, thread_source, sandbox)
-            await accepted_session(session_dispatcher, thread_id)
+            await create_browser_session(session_dispatcher, session_id, session_source, sandbox)
+            await accepted_session(session_dispatcher, session_id)
             # The operator session the app's relay of the Dispatcher's watch requires.
             record("login_start")
             await app.login(page)
             record("login_done")
             store.http.cookies.update(app.cookies)
-            await store.rename(thread_id, "Browser thread")
+            await store.rename(session_id, "Browser session")
             profile_session = None
             navigation_started_at = None
             navigation_done = False
@@ -409,7 +409,7 @@ def open_session_browser(
                 with _startup_diagnostics(trace_path):
                     async with asyncio.timeout(30):
                         record("opened_wait_start")
-                        opened = await thread_source.opened.get()
+                        opened = await session_source.opened.get()
                         record("opened_wait_done")
                         profile_session = await page.context.new_cdp_session(page)
                         record("profile_start")
@@ -419,7 +419,7 @@ def open_session_browser(
                         navigation_started_at = time.monotonic()
                         record("navigation_start")
                         try:
-                            await page.goto(f"{ingress.url}/#/sessions/{thread_id}")
+                            await page.goto(f"{ingress.url}/#/sessions/{session_id}")
                         except BaseException as error:
                             record("navigation_failed", error)
                             raise
@@ -455,7 +455,7 @@ def open_session_browser(
                             record("profile_detach_done")
                         except Exception as error:
                             _record_diagnostic_error(error_path, f"CDP detach: {type(error).__name__}: {error}")
-            yield SessionBrowser(page, thread_source, store, event_logs, content, history, opened, app, ingress)
+            yield SessionBrowser(page, session_source, store, event_logs, content, history, opened, app, ingress)
 
     return open_browser
 
@@ -468,7 +468,7 @@ async def session_browser(
         yield browser
 
 
-# Messages a seeded turn holds, so a long thread opens on its newest turns with older ones a page away.
+# Messages a seeded turn holds, so a long Session opens on its newest turns with older ones a page away.
 TURN_MESSAGES = 10
 
 

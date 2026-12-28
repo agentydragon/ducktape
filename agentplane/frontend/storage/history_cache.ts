@@ -11,7 +11,7 @@ interface UsageRow {
   bytes: number;
   used: number;
 }
-const emptyUsage = (): HistoryCacheUsage => ({ threads: 0, bytes: 0 });
+const emptyUsage = (): HistoryCacheUsage => ({ sessions: 0, bytes: 0 });
 
 let opening: Promise<IDBDatabase> | undefined;
 
@@ -32,8 +32,18 @@ async function openHistoryDatabase(): Promise<IDBDatabase> {
   // Deleting a large database can take long: never wait for it, nor delete stores in an upgrade.
   indexedDB.deleteDatabase(RETIRED_DATABASE);
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DATABASE, 1);
-    request.onupgradeneeded = () => {
+    const request = indexedDB.open(DATABASE, 2);
+    request.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion === 1) {
+        // Migrate only the counters. The saved Session windows and their eviction order stay intact.
+        const totals = request.transaction!.objectStore("totals");
+        const read = totals.get("history");
+        read.onsuccess = () => {
+          const { threads, bytes } = read.result as { threads: number; bytes: number };
+          totals.put({ sessions: threads, bytes }, "history");
+        };
+        return;
+      }
       const db = request.result;
       db.createObjectStore("entries", { keyPath: "id" });
       db.createObjectStore("usage", { keyPath: "id" }).createIndex("eviction", "used");
@@ -74,7 +84,7 @@ function finished(tx: IDBTransaction): Promise<void> {
 }
 
 export interface HistoryCacheUsage {
-  threads: number;
+  sessions: number;
   bytes: number;
 }
 
@@ -97,7 +107,7 @@ function updateTotals(tx: IDBTransaction, change: (total: HistoryCacheUsage) => 
   };
 }
 
-// Evict the threads used longest ago first. Read only metadata while selecting victims; the
+// Evict the sessions used longest ago first. Read only metadata while selecting victims; the
 // origin's other stores (notably pending input) are untouched.
 async function trim(db: IDBDatabase, bytes: number): Promise<void> {
   const tx = db.transaction(["entries", "usage", "totals"], "readwrite");
@@ -107,15 +117,15 @@ async function trim(db: IDBDatabase, bytes: number): Promise<void> {
   cursor.onsuccess = () => {
     const row = cursor.result;
     if (!row || bytes <= 0) {
-      if (removed.threads)
+      if (removed.sessions)
         updateTotals(tx, (total) => {
-          total.threads -= removed.threads;
+          total.sessions -= removed.sessions;
           total.bytes -= removed.bytes;
         });
       return;
     }
     const meta = row.value as UsageRow;
-    removed.threads++;
+    removed.sessions++;
     removed.bytes += meta.bytes;
     bytes -= meta.bytes;
     tx.objectStore("entries").delete(meta.id);
@@ -153,12 +163,12 @@ export class HistoryCache<T> {
     try {
       return new HistoryCache(await database(), JSON.stringify([account, ...key]), size);
     } catch (error) {
-      console.warn("Thread cache unavailable", error);
+      console.warn("Session cache unavailable", error);
       return null;
     }
   }
 
-  /** The thread's snapshot, marked as used now. */
+  /** The session's snapshot, marked as used now. */
   async read(): Promise<T | null> {
     try {
       const tx = this.db.transaction(["entries", "usage"], "readwrite");
@@ -173,7 +183,7 @@ export class HistoryCache<T> {
       this.version = entry?.version ?? null;
       return (entry?.value as T | undefined) ?? null;
     } catch (error) {
-      console.warn("Could not read the saved thread", error);
+      console.warn("Could not read the saved session", error);
       return null;
     }
   }
@@ -190,7 +200,7 @@ export class HistoryCache<T> {
       const old = entries.get(this.id);
       old.onsuccess = () => {
         if ((old.result?.version ?? null) !== this.version) {
-          console.warn("The saved thread was changed or removed elsewhere: no longer saving it");
+          console.warn("The saved session was changed or removed elsewhere: no longer saving it");
           this.writable = false;
           return;
         }
@@ -198,7 +208,7 @@ export class HistoryCache<T> {
         meta.onsuccess = () => {
           const previous = meta.result as UsageRow | undefined;
           updateTotals(tx, (total) => {
-            total.threads += Number(saved !== null) - Number(!!previous);
+            total.sessions += Number(saved !== null) - Number(!!previous);
             total.bytes += bytes - (previous?.bytes ?? 0);
           });
         };
@@ -223,7 +233,7 @@ export class HistoryCache<T> {
       }
       if (this.writable) this.version = version;
     } catch (error) {
-      console.warn("Could not save the thread: it stops being saved", error);
+      console.warn("Could not save the session: it stops being saved", error);
       this.writable = false;
     }
   }

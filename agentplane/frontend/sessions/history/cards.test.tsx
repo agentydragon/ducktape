@@ -31,7 +31,7 @@ function renderCard(
     <SessionHistorySyncContext.Provider value={serving(new Map(Object.entries(bodies)), stopped)}>
       <RetainedDisclosureProvider>
         {/* The history's row carries the anchor; a card renders inside it. */}
-        <div data-thread-anchor={card.cursor.toString()}>
+        <div data-session-anchor={card.cursor.toString()}>
           <EntityCard sessionId="test-thread" entity={card} live={live} />
         </div>
       </RetainedDisclosureProvider>
@@ -649,7 +649,7 @@ describe("EntityCard", () => {
     ["harness_exited", { case: "harnessExited", value: { exitCode: 3 } }, "Harness exited with code 3"],
   ])("shows an ordinary %s as one line, its raw event behind the row's Evidence", async (_observation, event, line) => {
     const container = await renderLifecycle(event);
-    const row = container.querySelector('[data-thread-anchor="1"]')!;
+    const row = container.querySelector('[data-session-anchor="1"]')!;
     expect(row.querySelector('button[aria-label="Evidence"]')).not.toBeNull();
     expect(row.textContent).toBe(line);
     expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -662,7 +662,7 @@ describe("EntityCard", () => {
         case: "turnCompleted",
         value: { turnId: "test-failed-turn", status: TurnStatus.FAILED, error },
       });
-      const alert = container.querySelector('[data-thread-anchor="1"] [role="alert"]')!;
+      const alert = container.querySelector('[data-session-anchor="1"] [role="alert"]')!;
       expect(alert.textContent).toBe(`Turn failed ${error || "The harness reported no error details."}`);
       expect(alert.querySelector("img")).toBeNull();
     }
@@ -673,7 +673,7 @@ describe("EntityCard", () => {
       case: "turnCompleted",
       value: { turnId: "test-turn", status: TurnStatus.INTERRUPTED, error: "test interrupt detail" },
     });
-    expect(container.querySelector('[data-thread-anchor="1"]')?.textContent).toBe(
+    expect(container.querySelector('[data-session-anchor="1"]')?.textContent).toBe(
       "Turn interruptedtest interrupt detail"
     );
     expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -694,6 +694,6 @@ describe("EntityCard", () => {
     ["Harness lost", { case: "harnessLost", value: {} }],
   ])("keeps an abnormal ending prominent: %s", async (text, event) => {
     const container = await renderLifecycle(event);
-    expect(container.querySelector('[data-thread-anchor="1"] [role="alert"]')?.textContent).toBe(text);
+    expect(container.querySelector('[data-session-anchor="1"] [role="alert"]')?.textContent).toBe(text);
   });
 });

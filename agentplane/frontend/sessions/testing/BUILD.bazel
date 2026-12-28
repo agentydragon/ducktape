@@ -96,7 +96,7 @@ ts_library(
 py_library(
     name = "history_interactions",
     srcs = ["history_interactions.py"],
-    data = ["thread_page.js"],
+    data = ["session_page.js"],
     deps = [
         "//agentplane/app/testing:session_view_marks",
         "//devinfra/testing:undeclared_outputs",

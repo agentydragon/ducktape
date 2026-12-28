@@ -147,7 +147,7 @@ async def _rollout_geometry(view: VisualPage, state: str) -> None:
       return {
         shell: box(document.querySelector('.agentplane-shell-main-content')),
         history: box(history),
-        rows: [...history.querySelectorAll('[data-thread-anchor]')].map(box)
+        rows: [...history.querySelectorAll('[data-session-anchor]')].map(box)
       };
     }""")
     )
@@ -280,7 +280,7 @@ def _tool_steps(page: Page) -> Locator:
 
 async def _open_standalone_reasoning(page: Page) -> Locator:
     """Open the reasoning step at thread anchor 20 and wait for its body to render."""
-    reasoning = page.locator('[data-thread-anchor="20"] .transcript-step-details')
+    reasoning = page.locator('[data-session-anchor="20"] .transcript-step-details')
     summary = reasoning.locator(".ui-disclosure-summary").first
     await summary.click()
     await expect(summary).to_have_attribute("aria-expanded", "true")

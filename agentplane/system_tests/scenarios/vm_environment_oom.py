@@ -232,7 +232,7 @@ async def codex_tool_oom(
         (app_server,) = original.processes
         assert app_server.HasField("pid")
         assert app_server.state == session_pb2.PROCESS_STATE_RUNNING
-        assert list(app_server.assigned_session_ids) == [str(agent.thread_id)]
+        assert list(app_server.assigned_session_ids) == [str(agent.session_id)]
         (session,) = await _host_session(control, view)
         assert session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
 

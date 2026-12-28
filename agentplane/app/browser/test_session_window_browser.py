@@ -101,15 +101,15 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
     latest = append_items(session_browser, "window-item", appended)
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
 
-    # Opened now, the thread is longer than its opening: older turns are still a page away.
+    # Opened now, the session is longer than its opening: older turns are still a page away.
     requests = _recording_requests(page)
     await open_without_saved_history(page)
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
     await expect(page.get_by_text("Window message 129", exact=False)).to_be_visible()
     composer = message_composer(page)
-    await composer.fill("Draft retained while the thread grows")
+    await composer.fill("Draft retained while the session grows")
     # Virtualization keeps only the measured viewport and overscan mounted, not every row appended.
-    assert await page.locator("[data-thread-anchor]").count() < len(appended)
+    assert await page.locator("[data-session-anchor]").count() < len(appended)
     # The opening's turns fill more than a screen: nothing more loads before the reader scrolls up.
     await frames(page)
     assert not [request for request in requests if older_page_bound(request) is not None]
@@ -120,7 +120,7 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
     async with _holding_older_pages(page) as held:
         # Reaching the top asks for the page before it. Sample the reader's row while that page is
         # still on its way, once the gesture has ended and two consecutive frames agree.
-        gesture = await history.evaluate_handle("area => window.__threadPage.scrollEnded(area)")
+        gesture = await history.evaluate_handle("area => window.__sessionPage.scrollEnded(area)")
         await page.mouse.wheel(0, -10_000)
         async with asyncio.timeout(30):
             await held.asked.wait()
@@ -128,13 +128,13 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
             anchor = await capture_reading_anchor(history)
         await gesture.dispose()
         await expect(loading).to_be_visible()
-        await page.screenshot(path=undeclared_outputs_dir() / "thread-window-loading-earlier.png")
+        await page.screenshot(path=undeclared_outputs_dir() / "session-window-loading-earlier.png")
         held.release.set()
         # The page lands above the reader, whose row stays where it was.
         await expect(loading).to_have_count(0)
         await expect_reading_anchor(page, anchor)
 
-    # The tail grows by more than a screen while the reader stays back in the thread: its rows
+    # The tail grows by more than a screen while the reader stays back in the session: its rows
     # arrive on the same stream, and the row the reader is at does not move.
     latest = append_items(session_browser, "window-item", range(130, 165))
     try:
@@ -145,9 +145,9 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
             async with asyncio.timeout(10):
                 summary = await session_browser.content.session_summary(session_browser.source.session_id)
                 if summary is None:
-                    raise AssertionError("History has no Session summary for the seeded thread")
+                    raise AssertionError("History has no Session summary for the seeded session")
                 browser_cursor = await page.locator("[data-projection-cursor]").get_attribute("data-projection-cursor")
-                (undeclared_outputs_dir() / "thread-window-projection-gap.json").write_text(
+                (undeclared_outputs_dir() / "session-window-projection-gap.json").write_text(
                     json.dumps(
                         {
                             "expected": latest.cursor,
@@ -157,14 +157,14 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
                         }
                     )
                 )
-                error.add_note("Projection diagnostics saved to thread-window-projection-gap.json")
+                error.add_note("Projection diagnostics saved to session-window-projection-gap.json")
         except Exception as diagnostic_error:
             error.add_note(f"Projection diagnostics unavailable ({type(diagnostic_error).__name__})")
         raise
-    restored = page.locator(f'[data-thread-anchor="{anchor["cursor"]}"]')
+    restored = page.locator(f'[data-session-anchor="{anchor["cursor"]}"]')
     await expect(restored).to_have_count(1)
     assert abs(await restored.evaluate("row => row.getBoundingClientRect().top") - anchor["top"]) <= 2
-    await expect(composer).to_have_value("Draft retained while the thread grows")
+    await expect(composer).to_have_value("Draft retained while the session grows")
 
     # The window opened once since the reload and moved only by following on and loading older
     # pages into it: at least one for the one time the reader reached its top. Not pinned to
@@ -174,13 +174,13 @@ async def test_a_growing_session_stays_one_stream_and_scrolling_back_keeps_the_r
     after = [following.after_cursor for following in _follows(requests)]
     assert after == sorted(after)
     assert [request for request in requests if older_page_bound(request) is not None]
-    await page.screenshot(path=undeclared_outputs_dir() / "thread-window-retained-reader.png")
+    await page.screenshot(path=undeclared_outputs_dir() / "session-window-retained-reader.png")
 
 
 async def test_a_session_shorter_than_the_eager_load_shows_in_full_without_a_scroll(
     session_browser: SessionBrowser,
 ) -> None:
-    """A thread this short (with the eager initial load's headroom) loads in full up front, not
+    """A session this short (with the eager initial load's headroom) loads in full up front, not
     via a separate request a scroll -- or a too-short-tail safety net -- would otherwise trigger."""
     page = session_browser.page
     session_browser.opened.replay.set()
@@ -188,7 +188,7 @@ async def test_a_session_shorter_than_the_eager_load_shows_in_full_without_a_scr
     latest = append_items(session_browser, "short-item", range(32))
     await expect(page.locator(f'[data-projection-cursor="{latest.cursor}"]')).to_have_count(1, timeout=30_000)
 
-    # Opened again in a view taller than the whole (short) thread: there is no scrollbar, and
+    # Opened again in a view taller than the whole (short) session: there is no scrollbar, and
     # nothing for the reader to ever scroll up to -- the eager initial load already covers it all.
     await page.set_viewport_size({"width": 1280, "height": 8000})
     await open_without_saved_history(page)
@@ -198,7 +198,7 @@ async def test_a_session_shorter_than_the_eager_load_shows_in_full_without_a_scr
     await expect(history.get_by_role("status")).to_have_count(0)
     assert await history.evaluate("area => area.scrollHeight <= area.clientHeight")
     await page.screenshot(
-        path=undeclared_outputs_dir() / "thread-window-short-loaded-in-full.png",
+        path=undeclared_outputs_dir() / "session-window-short-loaded-in-full.png",
         clip={"x": 0, "y": 0, "width": 1280, "height": 1000},
     )
 
@@ -207,7 +207,7 @@ async def test_a_session_shorter_than_the_eager_load_shows_in_full_without_a_scr
     await page.mouse.wheel(0, -10_000)
     await frames(page)
     await frames(page)
-    # The whole thread already loaded eagerly; scrolling up asks for nothing more.
+    # The whole session already loaded eagerly; scrolling up asks for nothing more.
     assert not [request for request in requests if older_page_bound(request) is not None]
 
 
@@ -217,7 +217,7 @@ async def test_a_long_offline_gap_resumes_the_same_stream_without_losing_the_dra
     page, store, source = session_browser.page, session_browser.store, session_browser.source
     session_browser.opened.replay.set()
     await page.get_by_text("Test retained prefix", exact=True).wait_for(state="visible")
-    (thread,) = await store.list_sessions()
+    (session,) = await store.list_sessions()
     composer = message_composer(page)
     await composer.fill("Draft retained across a long offline gap")
     document = await page.evaluate_handle("document")
@@ -234,7 +234,7 @@ async def test_a_long_offline_gap_resumes_the_same_stream_without_losing_the_dra
         async with page.expect_event("requestfailed", predicate=following):
             await session_browser.ingress.drop_connections()
         latest = append_items(session_browser, "offline-item", range(70))
-        await session_browser.history.service.folded(thread.id, latest.cursor)
+        await session_browser.history.service.folded(session.id, latest.cursor)
         await expect(composer).to_have_value("Draft retained across a long offline gap")
         async with page.expect_response(lambda response: following(response.request) and response.ok):
             await page.context.set_offline(False)
@@ -245,7 +245,7 @@ async def test_a_long_offline_gap_resumes_the_same_stream_without_losing_the_dra
         # The gap is followed from the cursor the reader had reached, without opening the window again.
         assert {read.after_cursor for read in _follows(requests)} == {reached}
         assert not _openings(requests)
-        await page.screenshot(path=undeclared_outputs_dir() / "thread-long-offline-recovery.png")
+        await page.screenshot(path=undeclared_outputs_dir() / "session-long-offline-recovery.png")
     finally:
         await page.context.set_offline(False)
         await document.dispose()
