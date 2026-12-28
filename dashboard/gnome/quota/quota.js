@@ -245,8 +245,8 @@ export const QuotaIndicator = GObject.registerClass(
       this._settings = settings;
       this._viewLifecycle = new DashboardViewLifecycle();
       this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
-        if (key === "panel-show-pace-unit") this._renderPanel();
-        if (key === "popup-use-exhaustion-icon" || key === "popup-show-reset-in") this._renderPopup();
+        if (key === "quota-panel-show-pace-unit") this._renderPanel();
+        if (key === "quota-popup-use-exhaustion-icon" || key === "quota-popup-show-reset-in") this._renderPopup();
       });
       this._displayTickId = null;
       this._destroyed = false;
@@ -958,7 +958,9 @@ export const QuotaIndicator = GObject.registerClass(
             : state.summaryTint;
       this._setTint(icon, paceLabel, tint);
       const fullPace = state.summaryIndex == null ? "" : (liveWindows[state.summaryIndex]?.pace ?? "");
-      const paceText = this._settings.get_boolean("panel-show-pace-unit") ? fullPace : fullPace.replace(/ pp$/, "");
+      const paceText = this._settings.get_boolean("quota-panel-show-pace-unit")
+        ? fullPace
+        : fullPace.replace(/ pp$/, "");
       const burning = state.burn?.in_peak === true ? "🔥" : "";
       if (resetPending) {
         paceLabel.set_text(`↻?${stale ? " ~" : ""}${burning}`);
@@ -1165,10 +1167,10 @@ export const QuotaIndicator = GObject.registerClass(
       item._usageLabel.clutter_text.set_markup(`<b>${escapeMarkup(liveState.used)}%</b>`);
       const reset = liveState.resetPending
         ? liveState.reset
-        : `↻ ${liveState.resetAtMs != null && this._settings.get_boolean("popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
+        : `↻ ${liveState.resetAtMs != null && this._settings.get_boolean("quota-popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
       item._resetLabel.set_text(reset);
       let forecast = staleAgeSeconds == null ? (liveState.forecast ?? "") : "";
-      if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("popup-use-exhaustion-icon"))
+      if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("quota-popup-use-exhaustion-icon"))
         forecast = `📉 ~${liveState.exhaustionDuration}`;
       item._forecastLabel.set_text(forecast);
       if (forecast && liveState.exhausted && !liveState.resetPending)

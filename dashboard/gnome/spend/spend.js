@@ -266,10 +266,10 @@ export const PlaidSpendIndicator = GObject.registerClass(
       this._sparkline.connect("repaint", (area) => this._drawSparkline(area));
       this._panelText = "Loading…";
       this.add_child(this._box);
-      this._sparklineEnabled = this._settings.get_strv("panel-visible").includes("sparkline");
+      this._sparklineEnabled = this._settings.get_strv("spend-panel-visible").includes("sparkline");
       this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
-        if (key === "panel-visible") {
-          const enabled = this._settings.get_strv("panel-visible").includes("sparkline");
+        if (key === "spend-panel-visible") {
+          const enabled = this._settings.get_strv("spend-panel-visible").includes("sparkline");
           if (enabled !== this._sparklineEnabled) {
             this._sparklineEnabled = enabled;
             this._fetchHistory();
@@ -400,11 +400,11 @@ export const PlaidSpendIndicator = GObject.registerClass(
     }
 
     _historyPoints() {
-      const periodId = this._settings.get_string("pace-window") === "30d" ? "rolling_30d" : "rolling_7d";
+      const periodId = this._settings.get_string("spend-pace-window") === "30d" ? "rolling_30d" : "rolling_7d";
       const windows = Array.isArray(this._history?.windows) ? this._history.windows : [];
       const window = windows.find((candidate) => candidate?.period_id === periodId);
       return Array.isArray(window?.points)
-        ? window.points.slice(-Number(this._settings.get_string("sparkline-history-days")))
+        ? window.points.slice(-Number(this._settings.get_string("spend-sparkline-history-days")))
         : [];
     }
 
@@ -419,8 +419,8 @@ export const PlaidSpendIndicator = GObject.registerClass(
         if (present.length < 2 || !Number.isFinite(reference) || reference <= 0) return;
         const [width, height] = area.get_surface_size();
         const pad = 2;
-        const showLeash = this._settings.get_boolean("sparkline-show-leash");
-        let min = this._settings.get_boolean("sparkline-anchor-zero")
+        const showLeash = this._settings.get_boolean("spend-sparkline-show-leash");
+        let min = this._settings.get_boolean("spend-sparkline-anchor-zero")
           ? 0
           : Math.min(...present, ...(showLeash ? [reference] : []));
         let max = Math.max(...present, ...(showLeash ? [reference * 1.25] : []));
@@ -442,7 +442,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         cr.fill();
         if (showLeash) {
           const customColor = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(
-            this._settings.get_string("sparkline-leash-color")
+            this._settings.get_string("spend-sparkline-leash-color")
           );
           const color = this.get_theme_node().get_foreground_color();
           const [red, green, blue] = customColor
@@ -536,7 +536,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       const recent = spending?.recent;
       const partial = spending?.status === "partial";
       const configured = spending && spending.status !== "unconfigured";
-      const window = this._settings.get_string("pace-window");
+      const window = this._settings.get_string("spend-pace-window");
       const active = allowance?.status === "active";
       const transportOffline = this._status === "offline";
       const current = hasCurrentData(this._status, this._sourceHealth, this._freshness);
@@ -557,7 +557,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       else if (!configured && cards.some((card) => card.alert_state === "warning"))
         signal = { level: "caution", label: "Card warning threshold reached" };
       const pace = active ? selectedPace(allowance, recent, window) : null;
-      const visible = new Set(this._settings.get_strv("panel-visible"));
+      const visible = new Set(this._settings.get_strv("spend-panel-visible"));
       if (!current) visible.add("status");
       const labels = [];
       const points = this._historyPoints();
@@ -598,7 +598,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
       }
       this._label.set_text(fallback ?? formatCompactMoney(allowance?.available_minor_units, allowance?.currency));
       this._paceWindowLabel.set_text(window);
-      this._paceLabel.set_text(pace ? formatPace(pace.ratio, this._settings.get_string("pace-format")) : "—");
+      this._paceLabel.set_text(pace ? formatPace(pace.ratio, this._settings.get_string("spend-pace-format")) : "—");
       for (const child of this._box.get_children()) this._box.remove_child(child);
       if (fallback !== null) {
         if (visible.has("status") || partial) this._box.add_child(this._icon);
@@ -712,7 +712,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         this._addReadOnly("Statement-cycle spend", "plaid-spend-header");
 
       if (allowance?.status === "active") {
-        const window = this._settings.get_string("pace-window");
+        const window = this._settings.get_string("spend-pace-window");
         const signal = panelSignal(allowance, recent, window);
         const label = signal.label.startsWith("Pace") ? `${window} ${signal.label.toLowerCase()}` : signal.label;
         this._addReadOnly(
@@ -755,7 +755,7 @@ export const PlaidSpendIndicator = GObject.registerClass(
         this._addReadOnly(allowance.note || "Allowance unavailable; check connection");
       }
       if (configured && this._sparklineEnabled) {
-        const window = this._settings.get_string("pace-window");
+        const window = this._settings.get_string("spend-pace-window");
         const points = this._historyPoints();
         if (points.length > 0) this._addReadOnly(`Sparkline: last ${points.length} days of ${window} averages`);
         if (this._history && (cached || this._historyError))

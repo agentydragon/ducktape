@@ -29,7 +29,7 @@ export function exportSpendShellTest(indicator, controls) {
       return JSON.stringify({
         items: indicator._box.get_children().map((actor) => actors.get(actor)),
         level: indicator._panelLevel,
-        window: indicator._settings.get_string("pace-window"),
+        window: indicator._settings.get_string("spend-pace-window"),
         icon_name: indicator._icon.icon_name,
       });
     },
