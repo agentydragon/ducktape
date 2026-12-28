@@ -1,0 +1,168 @@
+package serviceexec_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec/fixture/catalogpb"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	test "github.com/agentydragon/ducktape/agentplane/action_service/testing/serviceexec"
+	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
+	"github.com/agentydragon/ducktape/agentplane/grpc/discovery"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/reflection"
+	v1 "google.golang.org/grpc/reflection/grpc_reflection_v1"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
+)
+
+type inventory struct {
+	catalogpb.UnimplementedCatalogServer
+}
+
+func (inventory) ReadItem(_ context.Context, lookup *catalogpb.Lookup) (*catalogpb.Item, error) {
+	if id, ok := lookup.Key.(*catalogpb.Lookup_ItemId); !ok || id.ItemId != 0 {
+		return nil, status.Error(codes.NotFound, "unknown item")
+	}
+	return &catalogpb.Item{DisplayName: "pear", Quantity: 3}, nil
+}
+
+func (inventory) PutItem(_ context.Context, item *catalogpb.Item) (*catalogpb.Item, error) {
+	if item.DisplayName == "reserved" {
+		return nil, status.Error(codes.PermissionDenied, "reserved name")
+	}
+	return item, nil
+}
+
+// Simulate rolling out PutItem on a running peer. Only reflection changes;
+// both generated handlers remain registered on the same connection.
+type rollout struct {
+	*protoregistry.Files
+	old      protoreflect.ServiceDescriptor
+	upgraded atomic.Bool
+}
+
+func (r *rollout) FindDescriptorByName(name protoreflect.FullName) (protoreflect.Descriptor, error) {
+	if name == r.old.FullName() && !r.upgraded.Load() {
+		return r.old, nil
+	}
+	return r.Files.FindDescriptorByName(name)
+}
+
+func TestReflectedActions(t *testing.T) {
+	linked := serviceexec.Local(&catalogpb.Catalog_ServiceDesc)
+	file := protodesc.ToFileDescriptorProto(linked.ParentFile())
+	svc := file.Service[linked.Index()]
+	i := linked.Methods().ByName("PutItem").Index()
+	svc.Method = append(svc.Method[:i], svc.Method[i+1:]...)
+	old, err := protodesc.NewFile(file, protoregistry.GlobalFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer := &rollout{Files: protoregistry.GlobalFiles, old: old.Services().ByName(linked.Name())}
+	server := grpc.NewServer(grpc.UnaryInterceptor(actionstatus.Mark))
+	catalogpb.RegisterCatalogServer(server, inventory{})
+	v1.RegisterServerReflectionServer(server, reflection.NewServerV1(reflection.ServerOptions{Services: server, DescriptorResolver: peer}))
+	conn := grpcserver.ConnectInMemory(t, server)
+
+	discover := func() *serviceexec.Executor {
+		t.Helper()
+		remote, err := discovery.Service(t.Context(), conn, linked.FullName())
+		if err != nil {
+			t.Fatal(err)
+		}
+		bindings, err := serviceexec.Bindings(remote, "inventory")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ex, err := serviceexec.NewBound(serviceexec.Peers{}, serviceexec.Peers{}, time.Second,
+			func(string) serviceexec.ServicePeerRequirements { return serviceexec.ServicePeerRequirements{} },
+			bindings, func(serviceexec.Peers) grpc.ClientConnInterface { return conn })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ex
+	}
+
+	before := discover().Actions()
+	if len(before) != 1 || before["read_item"].Description != "Read one item." {
+		t.Fatalf("expected only the reflected read before rollout, got %v", before)
+	}
+	peer.upgraded.Store(true)
+	ex := discover()
+	actions := ex.Actions()
+	read, save := actions["read_item"], actions["save"]
+	if len(actions) != 2 || save.Description != "Save an item." || save.Title == nil || *save.Title != "PutItem" {
+		t.Fatalf("expected read_item and renamed save, got %v", actions)
+	}
+	for name, def := range actions {
+		if def.Annotations == nil || def.Annotations.ReadOnlyHint == nil || *def.Annotations.ReadOnlyHint != (name == "read_item") {
+			t.Errorf("wrong read-only hint for %s: %+v", name, def.Annotations)
+		}
+	}
+
+	t.Run("schema", func(t *testing.T) {
+		schema := jsonassert.Decode[struct {
+			Properties map[string]struct {
+				Description      string
+				Minimum, Maximum int
+			}
+		}](t, save.InputSchema)
+		label := schema.Properties["display_name"].Description
+		if !strings.Contains(label, "Label on the shelf.") || !strings.Contains(label, "max_bytes") {
+			t.Errorf("missing field help or remaining byte rule: %s", label)
+		}
+		if q := schema.Properties["quantity"]; q.Minimum != 1 || q.Maximum != 10 {
+			t.Errorf("quantity bounds: %+v", q)
+		}
+		for _, args := range []map[string]any{
+			{"item_id": 0},
+			{"item_id": "1", "alias": "pear"},
+			{"include_private": true},
+		} {
+			if err := read.Arguments.Validate(t.Context(), args); err == nil {
+				t.Errorf("read schema accepted %v", args)
+			}
+		}
+		// Five characters fit the schema but exceed the eight-byte RPC limit.
+		args := map[string]any{"display_name": "ééééé", "quantity": 1}
+		if err := save.Arguments.Validate(t.Context(), args); err != nil {
+			t.Fatal(err)
+		}
+		if err := save.CheckArguments(t.Context(), args); !errors.Is(err, catalog.ErrInvalidArguments) {
+			t.Errorf("byte validation: %v", err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name, action string
+		args         map[string]any
+		want         string
+	}{
+		{"explicit zero in oneof", "read_item", map[string]any{"item_id": "0"}, `{"display_name":"pear","quantity":3}`},
+		{"renamed write", "save", map[string]any{"display_name": "plum", "quantity": 2}, `{"display_name":"plum","quantity":2}`},
+		{"confirmed rejection", "save", map[string]any{"display_name": "reserved", "quantity": 1}, `{"rpc_error":{"code":"PERMISSION_DENIED","message":"reserved name"}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := actions[tc.action].CheckArguments(t.Context(), tc.args); err != nil {
+				t.Fatal(err)
+			}
+			out, err := ex.Attempt(t.Context(), test.RequestForGroup("inventory", tc.action, tc.args))
+			if err != nil || out.State != store.ExecutionSucceeded {
+				t.Fatalf("execution: %+v, %v", out, err)
+			}
+			jsonassert.RequireEqual(t, out.Result, []byte(tc.want))
+		})
+	}
+}
