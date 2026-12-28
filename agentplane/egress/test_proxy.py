@@ -440,14 +440,15 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
         await manager.create_policy_set(
             _CONTRACT_CREDENTIAL,
             {
-                "rules": [
+                "grants": [
                     {
-                        "type": "egress",
-                        "hosts": [UPSTREAM_HOST],
-                        "paths": ["/contract", "/contract-sse", "/contract-ws", _CONTRACT_PATH],
-                        "credentialRef": {"name": _CONTRACT_CREDENTIAL},
+                        "http": {
+                            "hosts": [UPSTREAM_HOST],
+                            "paths": ["/contract", "/contract-sse", "/contract-ws", _CONTRACT_PATH],
+                            "credentialRef": {"name": _CONTRACT_CREDENTIAL},
+                        }
                     },
-                    {"type": "egress", "hosts": [UPSTREAM_HOST], "paths": ["/public/**"]},
+                    {"http": {"hosts": [UPSTREAM_HOST], "paths": ["/public/**"]}},
                 ]
             },
         )
@@ -455,8 +456,7 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
             BINDING, {"subject": {"identity": {"name": SUBJECT_A}}, "policySetRefs": [{"name": _CONTRACT_CREDENTIAL}]}
         )
         await manager.create_policy_set(
-            "sandbox-b-private-policy",
-            {"rules": [{"type": "egress", "hosts": [UPSTREAM_HOST], "paths": ["/private-b-only"]}]},
+            "sandbox-b-private-policy", {"grants": [{"http": {"hosts": [UPSTREAM_HOST], "paths": ["/private-b-only"]}}]}
         )
         await manager.create_policy_binding(
             BINDING_B,
@@ -753,16 +753,17 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                 await manager.create_policy_set(
                     policy_set,
                     {
-                        "rules": [
+                        "grants": [
                             {
-                                "type": "postgres",
-                                "credentialRef": {"name": credential_name},
                                 "postgres": {
-                                    "host": UPSTREAM_HOST,
-                                    "port": local_upstream_port,
-                                    "databases": [database],
-                                    "username": role,
-                                },
+                                    "credentialRef": {"name": credential_name},
+                                    "endpoint": {
+                                        "host": UPSTREAM_HOST,
+                                        "port": local_upstream_port,
+                                        "databases": [database],
+                                        "username": role,
+                                    },
+                                }
                             }
                         ]
                     },

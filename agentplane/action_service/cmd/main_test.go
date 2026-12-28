@@ -17,7 +17,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -625,9 +624,9 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 		t,
 		&policypb.PolicySet{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-set"},
-			Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 				Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
-			}}}},
+			}}}}},
 		},
 		&policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-binding"},

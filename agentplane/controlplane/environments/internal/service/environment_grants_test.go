@@ -52,7 +52,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 		t.Fatalf("ungranted own resume = %v", err)
 	}
 	const policySetUID = "00000000-0000-4000-8000-00000000000d"
-	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-resume", Uid: policySetUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{"resume"}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}})
+	rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-resume", Uid: policySetUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_RESUME}, Environments: []*resourcepb.EnvironmentSelector{{BoundIdentity: &resourcepb.BoundIdentitySelector{Self: true}}}}}}}}})
 	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: policySetUID}}}})
 	viewResponse, err = rpc.GetEnvironment(ctx, get)
 	view = viewResponse.GetEnvironment()
@@ -128,12 +128,12 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	const setUID = "00000000-0000-4000-8000-00000000000d"
 	rules.PutBinding(&policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Name: "test-binding"}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: setUID}}}})
 	selector := &resourcepb.EnvironmentSelector{Sandbox: &resourcepb.SandboxTarget{Name: environment.Name, Uid: string(environment.UID)}}
-	grant := func(op string) {
-		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-read", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{op}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}})
+	grant := func(op resourcepb.EnvironmentAccess_Operation) {
+		rules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "test-read", Uid: setUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{op}, Environments: []*resourcepb.EnvironmentSelector{selector}}}}}}})
 	}
-	grant("resume")
+	grant(resourcepb.EnvironmentAccess_RESUME)
 	check(false)
-	grant("read")
+	grant(resourcepb.EnvironmentAccess_READ)
 	check(true)
 	if _, err := rpc.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{EnvironmentUid: target.GetUid(), ResumeToken: lifecycle.NewResumeToken(target, environment.Spec.WakeGeneration)}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("read-only resume: %v", err)
@@ -142,13 +142,13 @@ func TestDelegatedEnvironmentRead(t *testing.T) {
 	check(false)
 	policyError = nil
 	selector.Sandbox = &resourcepb.SandboxTarget{Name: environment.Name, Uid: "another-uid"}
-	grant("read")
+	grant(resourcepb.EnvironmentAccess_READ)
 	check(false)
 	selector = &resourcepb.EnvironmentSelector{BoundIdentity: &resourcepb.BoundIdentitySelector{Name: worker.Name, Uid: identity.UID}}
-	grant("read")
+	grant(resourcepb.EnvironmentAccess_READ)
 	check(false)
 	selector.BoundIdentity = &resourcepb.BoundIdentitySelector{Name: worker.Name, Uid: worker.UID}
-	grant("read")
+	grant(resourcepb.EnvironmentAccess_READ)
 	check(true)
 	rules.DeleteBinding("test-binding")
 	check(false)

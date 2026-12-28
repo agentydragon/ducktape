@@ -183,8 +183,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 
 	sessionPolicySetUID := uuid.NewString()
-	grant := func(op string) {
-		sessionRules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "sessions", Uid: sessionPolicySetUID}, Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: sessionaccess.RuleType, Operations: []string{op}, TargetIdentity: &resourcepb.SessionIdentity{Uid: owner.Identity.UID}}}}})
+	grant := func(op resourcepb.SessionAccess_Operation) {
+		sessionRules.PutPolicySet(&policypb.PolicySet{Identity: &policypb.PolicyResourceIdentity{Name: "sessions", Uid: sessionPolicySetUID}, Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: []resourcepb.SessionAccess_Operation{op}, TargetIdentity: &resourcepb.SessionIdentity{Uid: owner.Identity.UID}}}}}}})
 	}
 	bind := func() {
 		sessionRules.PutBinding(&policypb.PolicyBinding{
@@ -196,7 +196,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		})
 	}
 	bind()
-	grant("read")
+	grant(resourcepb.SessionAccess_READ)
 	if len(list(otherIdentity)) != 1 {
 		t.Fatal("read grant did not expose the dispatch")
 	}
@@ -207,7 +207,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.SubmitInput(actingFor(otherIdentity), req); status.Code(err) != codes.NotFound {
 		t.Fatalf("read-only input: %v", err)
 	}
-	grant("control")
+	grant(resourcepb.SessionAccess_CONTROL)
 	if _, err := client.SubmitInput(actingFor(otherIdentity), req); err != nil {
 		t.Fatal(err)
 	}
@@ -245,9 +245,9 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	bindSessionPolicySetUID := uuid.NewString()
 	rules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Name: "delegated-bind-session", Uid: bindSessionPolicySetUID},
-		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: "environment", Operations: []string{"bind_session"}, Environments: []*resourcepb.EnvironmentSelector{{
+		Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_BIND_SESSION}, Environments: []*resourcepb.EnvironmentSelector{{
 			BoundIdentity: &resourcepb.BoundIdentitySelector{Name: ownerIdentity.GetName(), Uid: ownerIdentity.GetUid()},
-		}}}}},
+		}}}}}}},
 	})
 	rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: "delegated-bind-session"},
@@ -262,7 +262,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	if _, err := client.CreateSession(actingFor(otherIdentity), createAsOther); status.Code(err) != codes.NotFound {
 		t.Fatalf("placement plus control without create: %v", err)
 	}
-	grant("create")
+	grant(resourcepb.SessionAccess_CREATE)
 	created, err := client.CreateSession(actingFor(otherIdentity), createAsOther)
 	if err != nil || created.GetSession().GetIdentity().GetName() != ownerIdentity.GetName() {
 		t.Fatalf("delegated named bind_session create = %v, %v", created, err)

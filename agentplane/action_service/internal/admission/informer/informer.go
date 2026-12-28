@@ -27,8 +27,8 @@ type Index struct {
 // NewIndex returns an empty Index. It is unavailable until an Informer has listed every kind, and while any kind fails
 // to list or watch. patternBudget bounds argument_schema policies' regex matches.
 func NewIndex(patternBudget time.Duration) *Index {
-	parse := func(rule *resourcepb.Rule) (policies.Policy, error) { return policies.ParseRule(rule, patternBudget) }
-	return &Index{Rules: reader.NewIndex(policies.RuleType, parse), Health: watchhealth.New()}
+	parse := func(rule *resourcepb.Grant) (policies.Policy, error) { return policies.ParseRule(rule, patternBudget) }
+	return &Index{Rules: reader.NewIndex(func(g *resourcepb.Grant) bool { return g.GetAutoApprove() != nil }, parse), Health: watchhealth.New()}
 }
 
 // PolicyHealth returns a signal for the next health change and the current availability.

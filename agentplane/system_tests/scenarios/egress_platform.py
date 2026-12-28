@@ -101,10 +101,11 @@ async def standing_account(cluster: Cluster, account: str, policy_set: str) -> A
                 policy_set,
                 [
                     {
-                        "type": "egress",
-                        "hosts": [KUBERNETES_HOST],
-                        "clusterInternal": True,
-                        "credentialRef": {"name": policy_set},
+                        "http": {
+                            "hosts": [KUBERNETES_HOST],
+                            "clusterInternal": True,
+                            "credentialRef": {"name": policy_set},
+                        }
                     }
                 ],
             )
@@ -163,9 +164,7 @@ async def create_kubernetes_probe(
             )
             # Delete one target after admission to exercise the surviving grant.
             async with PolicyObjects(cluster=cluster) as temporary:
-                sibling = await temporary.create_set(
-                    f"{policy_set}-missing", [{"type": "egress", "hosts": ["unused.invalid"]}]
-                )
+                sibling = await temporary.create_set(f"{policy_set}-missing", [{"http": {"hosts": ["unused.invalid"]}}])
                 await policies.create_binding(f"{policy_set}-use", sandbox=view, policy_sets=[sibling, policy_set])
             yield name, cluster.namespace, value, account, policy_set
         finally:

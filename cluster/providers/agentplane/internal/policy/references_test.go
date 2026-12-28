@@ -364,9 +364,7 @@ func TestPolicySetDesiredResolvesCredentialReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-		Type: "egress", Hosts: []string{"api.example.test"}, CredentialRef: &resourcepb.CredentialRef{Name: "api-token", Uid: "credential-1"},
-	}}}
+	want := &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.example.test"}, CredentialRef: &resourcepb.CredentialRef{Name: "api-token", Uid: "credential-1"}}}}}}
 	if !proto.Equal(got, want) {
 		t.Fatalf("resolved PolicySet = %v, want %v", got, want)
 	}
@@ -376,7 +374,7 @@ func TestPolicySetDesiredResolvesCredentialReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.GetRules()[0].GetCredentialRef().GetUid() != "credential-explicit" {
+	if got.GetGrants()[0].GetHttp().GetCredentialRef().GetUid() != "credential-explicit" {
 		t.Fatalf("explicit credential UID did not replace stored pin: %v", got)
 	}
 	cr.Spec.ReferencePolicies = &v1alpha1.PolicySetReferencePolicies{

@@ -2,7 +2,6 @@
 package grants
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -106,15 +105,9 @@ func rule(g *pb.Grant) *pb.Rule {
 	}
 }
 
-// Typed checks the inverse before dropping any fields. A selector unrecognized by
-// this version must never become an unrestricted grant.
-func Typed(spec *pb.PolicySetSpec) (*pb.PolicySetSpec, error) {
-	if len(spec.GetGrants()) != 0 {
-		if _, err := Legacy(spec); err != nil {
-			return nil, err
-		}
-		return spec, nil
-	}
+// Compile translates the Crossplane declaration. The reverse check prevents
+// accidentally dropping any constraints that are not valid for that grant.
+func Compile(spec *pb.PolicySetDeclaration) (*pb.PolicySetSpec, error) {
 	out := &pb.PolicySetSpec{}
 	for i, r := range spec.GetRules() {
 		g, err := grant(r)
@@ -129,15 +122,10 @@ func Typed(spec *pb.PolicySetSpec) (*pb.PolicySetSpec, error) {
 	return out, nil
 }
 
-// Legacy projects typed grants for readers of the previous API.
-func Legacy(spec *pb.PolicySetSpec) (*pb.PolicySetSpec, error) {
-	if len(spec.GetGrants()) == 0 {
-		return spec, nil
-	}
-	if len(spec.GetRules()) != 0 {
-		return nil, errors.New("mixed rules and grants")
-	}
-	out := &pb.PolicySetSpec{}
+// DigestInput freezes the bytes originally hashed by CreatePolicySet. Updates
+// may have changed the stored payload, so its digest cannot replace this one.
+func DigestInput(spec *pb.PolicySetSpec) (*pb.PolicySetDeclaration, error) {
+	out := &pb.PolicySetDeclaration{}
 	for i, g := range spec.Grants {
 		r := rule(g)
 		back, err := grant(r)

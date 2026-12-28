@@ -8,7 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
-	"github.com/agentydragon/ducktape/agentplane/policy/grants"
 	"github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore"
 	recordspb "github.com/agentydragon/ducktape/agentplane/policy/internal/identitystore/records"
 	"github.com/google/uuid"
@@ -64,13 +63,9 @@ func setMessage(record identitystore.PolicyRecord, namespace string) (*policypb.
 	if err != nil {
 		return nil, err
 	}
-	spec, err := grants.Typed(stored.GetSpec())
-	if err != nil {
-		return nil, fmt.Errorf("encode PolicySet %q: %w", record.Name, err)
-	}
 	return &policypb.PolicySet{
 		Identity: resourceIdentity(record, namespace), Generation: stored.GetGeneration(),
-		Spec: spec, ResourceVersion: resourceVersion(record),
+		Spec: stored.GetSpec(), ResourceVersion: resourceVersion(record),
 	}, nil
 }
 

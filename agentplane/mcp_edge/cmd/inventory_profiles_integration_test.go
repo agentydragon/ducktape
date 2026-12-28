@@ -28,12 +28,10 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 	foreign := policy.CreateIdentityAndWait(t, "inventory-foreign")
 	callerProfile := "caller-inventory"
 	const serviceProfile = "service-inventory"
-	policy.SeedDatabasePolicySet(t, "inventory", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-		Type: "action_auto_approve", Policy: &resourcepb.ActionPolicy{
-			Type: "exact_actions", Actions: map[string]*structpb.ListValue{"environments": policyspec.ActionNames("list")},
-			ExecutionProfileId: &callerProfile,
-		},
-	}}})
+	policy.SeedDatabasePolicySet(t, "inventory", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"environments": policyspec.ActionNames("list")},
+		ExecutionProfileId: &callerProfile,
+	}}}}})
 	policy.GrantIdentityPolicy(t, caller, "inventory")
 
 	environments, addEnvironment := inventory.Start(t, integrationDatabase.Clone(t), externalPolicyNamespace, policy.View(), ca)

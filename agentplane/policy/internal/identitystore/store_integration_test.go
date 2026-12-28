@@ -203,9 +203,15 @@ func TestBindingWritesProjectExpiry(t *testing.T) {
 
 func TestGrantBackfill(t *testing.T) {
 	store := openMigrated(t)
-	wire, err := proto.Marshal(&recordspb.PolicySet{Generation: 7, Spec: &resourcepb.PolicySetSpec{
+	payload, err := proto.Marshal(&resourcepb.PolicySetDeclaration{
 		Rules: []*resourcepb.Rule{{Type: "egress", Hosts: []string{"example.org"}, CredentialRef: &resourcepb.CredentialRef{Uid: secondUID}}},
-	}})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := &resourcepb.PolicySetSpec{}
+	spec.ProtoReflect().SetUnknown(payload)
+	wire, err := proto.Marshal(&recordspb.PolicySet{Generation: 7, Spec: spec})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +234,7 @@ func TestGrantBackfill(t *testing.T) {
 	if err := proto.Unmarshal(wire, &set); err != nil {
 		t.Fatal(err)
 	}
-	if set.Generation != 7 || len(set.Spec.Rules) != 0 || len(set.Spec.Grants) != 1 ||
+	if set.Generation != 7 || len(set.Spec.ProtoReflect().GetUnknown()) != 0 || len(set.Spec.Grants) != 1 ||
 		set.Spec.Grants[0].GetHttp().GetCredentialRef().GetUid() != secondUID {
 		t.Fatalf("lost policy metadata or credential pin: %v", &set)
 	}

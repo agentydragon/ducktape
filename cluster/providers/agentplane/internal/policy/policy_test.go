@@ -120,7 +120,7 @@ func TestPolicySetCarriesProfileScopeToPolicyService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := wire.GetRules()[0]; got.GetPolicy().GetExecutionProfileId() != "caller" {
+	if got := wire.GetGrants()[0]; got.GetAutoApprove().GetExecutionProfileId() != "caller" {
 		t.Fatalf("PolicyService received %v", got)
 	}
 }

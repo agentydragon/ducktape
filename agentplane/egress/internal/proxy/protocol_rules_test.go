@@ -89,24 +89,15 @@ func TestProtocolFeatureGates(t *testing.T) {
 			l.index.PutSecret(resources.NewSecret("scm", map[string]string{"token": "fixture-token"}))
 			ref := &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}
 			l.allow(
-				&resourcepb.Rule{
-					Type: resources.GitSmartHTTPRuleType, CredentialRef: ref,
-					GitSmartHttp: &resourcepb.GitSmartHTTPRule{
-						RepositoryUrl: origin(portOf(git)) + "/project.git", Fetch: true,
-					},
-				},
-				&resourcepb.Rule{
-					Type: resources.GitHubAPIRuleType, CredentialRef: ref,
-					GithubApi: &resourcepb.GitHubAPIRule{
-						ApiBaseUrl: origin(portOf(api)), Repository: "example/project", CredentialPrincipalId: "42",
-						PullRequests: &resourcepb.GitHubPullRequestRule{Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"}},
-					},
-				},
+				&resourcepb.Grant{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{CredentialRef: ref, Repository: &resourcepb.GitSmartHTTPRule{
+					RepositoryUrl: origin(portOf(git)) + "/project.git", Fetch: true,
+				}}}},
+				&resourcepb.Grant{Permission: &resourcepb.Grant_Github{Github: &resourcepb.GitHubAccess{CredentialRef: ref, Repository: &resourcepb.GitHubAPIRule{
+					ApiBaseUrl: origin(portOf(api)), Repository: "example/project", CredentialPrincipalId: "42",
+					PullRequests: &resourcepb.GitHubPullRequestRule{Edit: &resourcepb.GitHubPRAuthor{Author: "credentialPrincipal"}},
+				}}}},
 				// A regular HTTP rule can independently use the same credential.
-				&resourcepb.Rule{
-					Type: resources.EgressRuleType, Hosts: []string{fixtureHost},
-					Paths: []string{"/other-read"}, Methods: []string{"GET"}, CredentialRef: ref,
-				},
+				&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{fixtureHost}, Paths: []string{"/other-read"}, Methods: []string{"GET"}, CredentialRef: ref}}},
 			)
 			l.options.FeatureGates = tc.gates
 			l.options.GitHubAuthorTimeout = time.Second * 5

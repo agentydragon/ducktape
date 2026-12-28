@@ -86,59 +86,17 @@ func (s *Service) GetPolicyBinding(ctx context.Context, request *policypb.GetPol
 	return &policypb.GetPolicyBindingResponse{Binding: message}, policyError(ctx, err)
 }
 
-// canonicalPolicyRules translates the API discriminator before both validation
-// and create idempotency hashing. Kubernetes and retained records use type.
-func canonicalPolicyRules(spec *resourcepb.PolicySetSpec) (*resourcepb.PolicySetSpec, error) {
-	legacy, err := grants.Legacy(spec)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
-	}
-	canonical := proto.CloneOf(legacy)
-	for i, rule := range canonical.GetRules() {
-		var tag string
-		switch rule.GetKind() {
-		case resourcepb.RuleKind_RULE_KIND_UNSPECIFIED:
-			continue
-		case resourcepb.RuleKind_RULE_KIND_EGRESS:
-			tag = "egress"
-		case resourcepb.RuleKind_RULE_KIND_ACTION_AUTO_APPROVE:
-			tag = resolution.ActionAutoApproveRuleType
-		case resourcepb.RuleKind_RULE_KIND_SESSION_INBOX_ACCESS:
-			tag = "session_inbox_access"
-		case resourcepb.RuleKind_RULE_KIND_SESSION_ACCESS:
-			tag = sessionrule.RuleType
-		case resourcepb.RuleKind_RULE_KIND_ENVIRONMENT:
-			tag = "environment"
-		case resourcepb.RuleKind_RULE_KIND_STORAGE_POOL:
-			tag = resolution.StoragePoolRuleType
-		case resourcepb.RuleKind_RULE_KIND_GIT_SMART_HTTP:
-			tag = resources.GitSmartHTTPRuleType
-		case resourcepb.RuleKind_RULE_KIND_GITHUB_API:
-			tag = resources.GitHubAPIRuleType
-		case resourcepb.RuleKind_RULE_KIND_POSTGRES:
-			tag = resources.PostgresRuleType
-		default:
-			return nil, status.Errorf(codes.InvalidArgument, "rule %d: unknown kind %d", i, rule.GetKind())
-		}
-		if rule.Type != "" && rule.Type != tag {
-			return nil, status.Errorf(codes.InvalidArgument, "rule %d: conflicting type and kind", i)
-		}
-		rule.Type = tag
-		rule.Kind = resourcepb.RuleKind_RULE_KIND_UNSPECIFIED
-	}
-	return canonical, nil
-}
-
 func (s *Service) CreatePolicySet(ctx context.Context, request *policypb.CreatePolicySetRequest) (*policypb.CreatePolicySetResponse, error) {
-	canonical, err := canonicalPolicyRules(request.GetSpec())
-	if err != nil {
-		return nil, err
-	}
+	canonical := proto.CloneOf(request.GetSpec())
 	if err := checkedPolicySet(request.GetName(), canonical); err != nil {
 		return nil, err
 	}
 	stored := &recordspb.PolicySet{Generation: 1, Spec: canonical}
-	record, err := createPolicy(ctx, s, identitystore.Set, request.GetName(), stored, canonical, request.GetIdempotencyKey())
+	digestInput, err := grants.DigestInput(canonical)
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	record, err := createPolicy(ctx, s, identitystore.Set, request.GetName(), stored, digestInput, request.GetIdempotencyKey())
 	if err != nil {
 		return nil, err
 	}
@@ -207,10 +165,7 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 	if err != nil {
 		return nil, err
 	}
-	canonical, err := canonicalPolicyRules(request.GetSpec())
-	if err != nil {
-		return nil, err
-	}
+	canonical := proto.CloneOf(request.GetSpec())
 	if err := checkedPolicySet(name, canonical); err != nil {
 		return nil, err
 	}
@@ -295,8 +250,8 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 	switch stored := desired.(type) {
 	case *recordspb.PolicySet:
 		old, editing := previous.(*recordspb.PolicySet)
-		for _, rule := range stored.GetSpec().GetRules() {
-			if target := rule.GetTargetIdentity(); target.GetName() != "" {
+		for _, rule := range stored.GetSpec().GetGrants() {
+			if target := rule.GetSession().GetTargetIdentity(); target.GetName() != "" {
 				uid, err := uuid.Parse(target.GetUid())
 				if err != nil || uid == uuid.Nil {
 					return status.Error(codes.InvalidArgument, "invalid session target Identity UID")
@@ -328,8 +283,8 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous proto.Message) 
 // Names are authoring inputs. Never infer an existing rule's Identity
 // from a name after its original target has been replaced.
 func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec *resourcepb.PolicySetSpec, editing bool) error {
-	for _, rule := range spec.GetRules() {
-		for _, selector := range rule.GetEnvironments() {
+	for _, rule := range spec.GetGrants() {
+		for _, selector := range rule.GetEnvironment().GetEnvironments() {
 			// A Sandbox target is pinned by UID alone; its name is authoring
 			// residue, as with bound identities below.
 			if sandbox := selector.GetSandbox(); sandbox != nil {
@@ -537,7 +492,10 @@ func checkedPolicySet(name string, spec *resourcepb.PolicySetSpec) error {
 	if err := checkedPolicyName(name); err != nil {
 		return err
 	}
-	return validateRules(spec.GetRules())
+	if spec == nil || len(spec.ProtoReflect().GetUnknown()) != 0 {
+		return status.Error(codes.InvalidArgument, "unknown policy set fields")
+	}
+	return validateRules(spec.GetGrants())
 }
 
 func checkedPolicyBinding(name string, spec *resourcepb.PolicyBindingSpec) error {
@@ -584,51 +542,54 @@ func stringLists(lists map[string]*structpb.ListValue) bool {
 	return true
 }
 
-func validateRules(rules []*resourcepb.Rule) error {
+func validateRules(rules []*resourcepb.Grant) error {
 	if len(rules) < 1 || len(rules) > 256 {
 		return status.Error(codes.InvalidArgument, "a PolicySet needs 1 to 256 rules")
 	}
 	for _, rule := range rules {
 		valid := false
-		switch rule.Type {
-		case resources.GitSmartHTTPRuleType, resources.GitHubAPIRuleType, resources.PostgresRuleType:
+		if err := grants.Check(rule); err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
+		}
+		switch p := rule.GetPermission().(type) {
+		case *resourcepb.Grant_Http:
+			h := p.Http
+			valid = len(h.GetHosts()) > 0 && len(h.Hosts) <= 256 && !slices.Contains(h.Hosts, "") && (!slices.Contains(h.Hosts, "*") || (!h.ClusterInternal && h.CredentialRef == nil))
+		case *resourcepb.Grant_Git, *resourcepb.Grant_Github, *resourcepb.Grant_Postgres:
 			_, err := resources.ParseRule(rule)
 			valid = err == nil
-		case "egress":
-			valid = len(rule.Hosts) > 0 && len(rule.Hosts) <= 256 && !slices.Contains(rule.Hosts, "") &&
-				(!slices.Contains(rule.Hosts, "*") || (!rule.ClusterInternal && rule.CredentialRef == nil))
-		case resolution.ActionAutoApproveRuleType:
-			valid = rule.Policy != nil && resolution.ValidExecutionProfileID(rule.Policy) && rule.Policy.Type != "" && len(rule.Policy.Actions) != 0 &&
-				stringLists(rule.Policy.Actions) && stringLists(rule.Policy.Entities)
-		case sessionrule.RuleType:
+		case *resourcepb.Grant_AutoApprove:
+			policy := p.AutoApprove
+			valid = policy != nil && resolution.ValidExecutionProfileID(policy) && policy.Type != "" && len(policy.Actions) != 0 &&
+				stringLists(policy.Actions) && stringLists(policy.Entities)
+		case *resourcepb.Grant_Session:
 			_, err := sessionrule.ParseRule(rule)
 			valid = err == nil
-		case "session_inbox_access":
-			valid = slices.Equal(rule.Operations, []string{"send_message"}) && rule.Targets != nil &&
-				(rule.Targets.AllSandboxes || len(rule.Targets.Sandboxes) != 0 || len(rule.Targets.InboxTags) != 0)
-			if rule.Targets != nil {
-				for _, target := range rule.Targets.Sandboxes {
-					valid = valid && resolution.EnvironmentTargetPinned(target)
-				}
+		case *resourcepb.Grant_SendMessage:
+			targets := p.SendMessage
+			valid = targets != nil && (targets.AllSandboxes || len(targets.Sandboxes) != 0 || len(targets.InboxTags) != 0)
+			for _, target := range targets.GetSandboxes() {
+				valid = valid && resolution.EnvironmentTargetPinned(target)
 			}
-		case resolution.StoragePoolRuleType:
-			valid = resolution.StoragePoolRead(rule)
-		case "environment":
-			valid = len(rule.Operations) > 0 && len(rule.Environments) > 0 && len(rule.Environments) <= 256
-			for _, operation := range rule.Operations {
-				valid = valid && (operation == "read" || operation == "resume" || operation == "bind_session")
+		case *resourcepb.Grant_ReadStoragePoolInventory:
+			valid = p.ReadStoragePoolInventory != nil
+		case *resourcepb.Grant_Environment:
+			rule := p.Environment
+			valid = len(rule.GetOperations()) > 0 && len(rule.GetEnvironments()) > 0 && len(rule.GetEnvironments()) <= 256
+			for i, operation := range rule.GetOperations() {
+				valid = valid && (operation == resourcepb.EnvironmentAccess_READ || operation == resourcepb.EnvironmentAccess_RESUME || operation == resourcepb.EnvironmentAccess_BIND_SESSION) && !slices.Contains(rule.Operations[:i], operation)
 			}
-			for _, target := range rule.Environments {
+			for _, target := range rule.GetEnvironments() {
 				valid = valid && (target.Sandbox != nil || target.BoundIdentity != nil)
 				if bound := target.BoundIdentity; bound != nil {
 					valid = valid && ((bound.Name != "" || bound.Uid != "") != bound.Self)
 				}
 				if target.Sandbox != nil {
-					valid = valid && resolution.EnvironmentTargetPinned(target.Sandbox) && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
+					valid = valid && resolution.EnvironmentTargetPinned(target.Sandbox) && (!slices.Contains(rule.Operations, resourcepb.EnvironmentAccess_BIND_SESSION) || target.BoundIdentity != nil)
 				}
 			}
 		}
-		if ref := rule.CredentialRef; ref != nil {
+		if ref := grants.Credential(rule); ref != nil {
 			if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 {
 				valid = false
 			}
@@ -636,14 +597,8 @@ func validateRules(rules []*resourcepb.Rule) error {
 				valid = valid && canonicaluuid.Valid(ref.Uid)
 			}
 		}
-		if rule.TargetIdentity != nil && rule.Type != sessionrule.RuleType ||
-			rule.GitSmartHttp != nil && rule.Type != resources.GitSmartHTTPRuleType ||
-			rule.GithubApi != nil && rule.Type != resources.GitHubAPIRuleType ||
-			rule.Postgres != nil && rule.Type != resources.PostgresRuleType {
-			valid = false
-		}
 		if !valid {
-			return status.Errorf(codes.InvalidArgument, "invalid %q policy rule", rule.Type)
+			return status.Errorf(codes.InvalidArgument, "invalid policy grant %T", rule.GetPermission())
 		}
 	}
 	return nil

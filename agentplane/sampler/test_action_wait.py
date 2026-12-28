@@ -98,14 +98,7 @@ async def action_fixture(
         async with policy.client(POLICY_MANAGER_URI) as manager:
             baseline = await manager.create_policy_set(
                 "test-identity-binding",
-                {
-                    "rules": [
-                        {
-                            "type": "action_auto_approve",
-                            "policy": {"type": "exact_actions", "actions": {"unused": ["read"]}},
-                        }
-                    ]
-                },
+                {"grants": [{"autoApprove": {"type": "exact_actions", "actions": {"unused": ["read"]}}}]},
             )
         async with policy.client() as writer:
             await writer.grant_identity_policy_binding(identity, [baseline.identity.name])

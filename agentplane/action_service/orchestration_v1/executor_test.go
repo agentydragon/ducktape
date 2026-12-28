@@ -91,19 +91,20 @@ func TestALaunchCreatesItsEnvironmentAndGrantsTheCallerWhatItNames(t *testing.T)
 	checkLauncherOwner(t, "launcher binding", uid, binding.GetEnvironmentOwner(), binding.GetOwnerReferences())
 	checkLauncherOwner(t, "launcher set", uid, set.EnvironmentOwner, set.OwnerReferences)
 
-	var inbox, actions *resourcepb.Rule
-	for _, rule := range set.Spec.GetRules() {
-		switch rule.GetType() {
-		case "session_inbox_access":
-			inbox = rule
-		case "session_access":
-			actions = rule
+	var inbox *resourcepb.SandboxTargets
+	var actions *resourcepb.SessionAccess
+	for _, grant := range set.Spec.GetGrants() {
+		if grant.GetSendMessage() != nil {
+			inbox = grant.GetSendMessage()
+		}
+		if grant.GetSession() != nil {
+			actions = grant.GetSession()
 		}
 	}
-	if environments := inbox.GetTargets().GetSandboxes(); len(environments) != 1 || environments[0].GetName() != "" || environments[0].GetUid() != string(uid) {
+	if environments := inbox.GetSandboxes(); len(environments) != 1 || environments[0].GetName() != "" || environments[0].GetUid() != string(uid) {
 		t.Errorf("the inbox rule is %v, want send_message to this Sandbox alone", inbox)
 	}
-	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []string{"read"}) {
+	if actions.GetTargetIdentity().GetUid() != identity.UID || !slices.Equal(actions.GetOperations(), []resourcepb.SessionAccess_Operation{resourcepb.SessionAccess_READ}) {
 		t.Fatalf("expected read access to the launched Identity, got %v", actions)
 	}
 }

@@ -86,7 +86,7 @@ it("closes policy set details before Settings when Escape is pressed", async () 
   const policySet = create(PolicySetSchema, {
     identity: { name: "shared", uid: "set-1" },
     generation: 1n,
-    spec: { rules: [{ type: "egress", hosts: ["shared.example.org"] }] },
+    spec: { grants: [{ permission: { case: "http", value: { hosts: ["shared.example.org"] } } }] },
   });
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },

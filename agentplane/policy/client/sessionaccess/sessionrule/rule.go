@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const RuleType = "session_access"
+func Matches(g *resourcepb.Grant) bool { return g.GetSession() != nil }
 
 type Permission uint8
 
@@ -24,9 +24,10 @@ type Rule struct {
 	Permissions Permission
 }
 
-func ParseRule(r *resourcepb.Rule) (Rule, error) {
-	target := r.TargetIdentity
-	if r.Type != RuleType || target == nil || len(r.Operations) == 0 {
+func ParseRule(g *resourcepb.Grant) (Rule, error) {
+	r := g.GetSession()
+	target := r.GetTargetIdentity()
+	if target == nil || len(r.Operations) == 0 {
 		return Rule{}, errors.New("session_access requires an exact target Identity and operations")
 	}
 	if err := uuid.Validate(target.GetUid()); err != nil {
@@ -36,11 +37,11 @@ func ParseRule(r *resourcepb.Rule) (Rule, error) {
 	for _, op := range r.Operations {
 		var bit Permission
 		switch op {
-		case "read":
+		case resourcepb.SessionAccess_READ:
 			bit = Read
-		case "control":
+		case resourcepb.SessionAccess_CONTROL:
 			bit = Control
-		case "create":
+		case resourcepb.SessionAccess_CREATE:
 			bit = Create
 		default:
 			return Rule{}, fmt.Errorf("unknown session_access operation %q", op)
