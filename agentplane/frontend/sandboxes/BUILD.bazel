@@ -152,6 +152,7 @@ ts_library(
 ts_library(
     name = "list",
     srcs = [
+        "launch_storage.tsx",
         "list.tsx",
         "volumes.tsx",
     ],
@@ -190,6 +191,7 @@ ts_library(
         "//agentplane/frontend/ui:mark_glyph",
         "//agentplane/frontend/ui:placeholder",
         "//agentplane/frontend/ui:status_mark",
+        "//agentplane/proto:volume_pb",
     ],
 )
 
@@ -418,6 +420,7 @@ agentplane_vitest_test(
         "//agentplane/frontend/transport:query",
         "//agentplane/policy/api:policy_service_pb",
         "//agentplane/proto:session_pb",
+        "//agentplane/proto:volume_pb",
         "//util/frontend:react_test_utils",
     ],
 )
@@ -468,6 +471,7 @@ agentplane_vitest_test(
         "//agentplane/controlplane/environments/api:environment_service_pb",
         "//agentplane/frontend/testing:connect_fetch",
         "//agentplane/frontend/testing:connect_proto",
+        "//agentplane/proto:volume_pb",
     ],
 )
 

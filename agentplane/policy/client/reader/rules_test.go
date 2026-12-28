@@ -69,7 +69,7 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 	old := f.policy.DatabasePolicySet(t, "test-late")
 	early := f.policy.DatabasePolicySet(t, "test-early")
 	grant := f.policyBinding("test-grant", "test-early", "test-late")
-	grant.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: agent.Name}}
+	grant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
 	f.create(grant)
 	f.policy.DeleteDatabasePolicySet(t, old)
 	// Another reader's condition, which this one must leave alone.
@@ -113,7 +113,7 @@ func TestTheConditionFollowsTheSetsABindingPins(t *testing.T) {
 
 	// Another rule changes what is enforced, not whether it is: the message follows, the transition does not.
 	late = f.policy.DatabasePolicySet(t, late.GetIdentity().GetName())
-	late.Spec.Rules = append(late.Spec.Rules, testRule())
+	late.Spec.Grants = append(late.Spec.Grants, proto.CloneOf(late.Spec.Grants[0]))
 	f.policy.UpdateDatabasePolicySet(t, late)
 	recounted := f.eventuallyCondition("test-grant", func(c *resourcepb.Condition) bool { return c.Message != ready.Message })
 	if recounted.Status != conditionTrue || !proto.Equal(recounted.GetLastTransitionTime(), ready.GetLastTransitionTime()) {
@@ -166,7 +166,7 @@ func TestTheConditionIsNotRewrittenWhenUnchanged(t *testing.T) {
 
 	// The queue is in order, so the second binding is judged after the first is judged again.
 	set := f.policy.DatabasePolicySet(t, "test-set")
-	set.Spec.Rules[0].Hosts[0] = "changed-reader-test.invalid"
+	set.Spec.Grants[0].GetHttp().Hosts[0] = "changed-reader-test.invalid"
 	f.policy.UpdateDatabasePolicySet(t, set)
 	f.eventually("the set change to apply", func() bool {
 		got := f.index.Resolve([]string{"test-set"})
@@ -186,7 +186,7 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
 	f.create(f.policyBinding("test-account-grant", "test-set"))
 	identityGrant := f.policyBinding("test-identity-grant", "test-set")
-	identityGrant.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: agent.Name}}
+	identityGrant.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: agent.Name}}}
 	f.create(identityGrant)
 	f.start()
 	live := Identity(agent)

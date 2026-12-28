@@ -34,7 +34,7 @@ def _stat(panel_id: int, title: str, expr: str, unit: str, description: str, *, 
 
 def _chart(panel_id: int, title: str, unit: str, description: str) -> timeseries.Panel:
     # Keep existing panel IDs (and links) stable when pairing the two latency charts.
-    row, col = divmod((5, 13, 4, 6, 7, 8, 9, 10, 11, 12).index(panel_id), 2)
+    row, col = divmod((5, 13, 4, 6, 7, 8, 9, 10, 11, 12, 15).index(panel_id), 2)
     return (
         line_panel()
         .id(panel_id)
@@ -58,6 +58,12 @@ def build_dashboard() -> dashboard.Dashboard:
     hits = _rate("prefix_cache_hit_tokens")
     inputs = _rate("prefix_cache_query_tokens")
     waiting = f"basalt_requests_waiting{_TARGET}"
+    # Unloaded models still export slot gauges (request_slots falls back to 1), so keep only models with an active state.
+    loaded = f'max by (model_name) (basalt_model_state{{{_LABELS},state!="unloaded"}} == 1)'
+
+    def _loaded(metric: str) -> str:
+        return f"{metric}{_TARGET} * on (model_name) group_left() ({loaded})"
+
     result = (
         Dashboard("Basalt inference")
         .uid("basalt-inference")
@@ -83,7 +89,9 @@ def build_dashboard() -> dashboard.Dashboard:
                 "Pool decode speed",
                 f"sum(basalt_decode_tokens_per_second{_TARGET})",
                 "suffix: tok/s",
-                "Combined live generation rate at the last scrape. Short bursts can fall between scrapes.",
+                "Combined live generation rate at the last scrape. Zero whenever nothing is decoding: idle, reading a prompt, "
+                "or loading a model. Every configured model reports this gauge, including unloaded ones, so check Model "
+                "state and Metrics scrape before reading zero as a fault.",
             )
         )
         .with_panel(_stat(3, "Requests waiting", f"sum({waiting})", "short", "Engine queues plus the router queue."))
@@ -191,6 +199,18 @@ def build_dashboard() -> dashboard.Dashboard:
             .with_target(
                 mimir_query(f"sum(basalt_gpu_expert_slots{_TARGET}) / max(basalt_experts{_TARGET})", "Experts in VRAM")
             )
+        )
+        .with_panel(
+            _chart(
+                15,
+                "Generation slots",
+                "short",
+                "Running and waiting requests against each loaded model's slot capacity. A pool model's capacity sums "
+                "its replicas. Waiting counts engine queues plus the router queue.",
+            )
+            .with_target(mimir_query(_loaded("basalt_requests_running"), "{{model_name}} · running"))
+            .with_target(mimir_query(_loaded("basalt_requests_waiting"), "{{model_name}} · waiting", "B"))
+            .with_target(mimir_query(_loaded("basalt_request_slots"), "{{model_name}} · slots", "C"))
         )
         .build()
     )

@@ -6,11 +6,9 @@ import Clutter from "gi://Clutter";
 import Pango from "gi://Pango";
 import Atk from "gi://Atk";
 
-import { ViewDaemon } from "./dbus.js";
-import { DashboardViewLifecycle } from "./lifecycle.js";
+import { DashboardIndicator } from "./indicator.js";
 import { exportQuotaShellTest } from "./quotaTest.js";
 import { addDashboardMenuActions, dashboardStatusText, hasCurrentData } from "./status.js";
-import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import {
   formatAge as sharedFormatAge,
@@ -235,32 +233,19 @@ const PROVIDER_DEFS = [
 ];
 
 export const QuotaIndicator = GObject.registerClass(
-  class QuotaIndicator extends PanelMenu.Button {
+  class QuotaIndicator extends DashboardIndicator {
     _init(settings, extensionPath, openPreferences, busAddress, session) {
-      super._init(0.0, "AI Quota Tracker", false);
-
-      this._iconsDir = `${extensionPath}/icons`;
-      this._openPreferences = openPreferences;
-      this._session = session;
-      this._settings = settings;
-      this._viewLifecycle = new DashboardViewLifecycle();
-      this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
-        if (key === "panel-show-pace-unit") this._renderPanel();
-        if (key === "popup-use-exhaustion-icon" || key === "popup-show-reset-in") this._renderPopup();
-      });
-      this._displayTickId = null;
-      this._destroyed = false;
       const disconnected = (error) => this._setStreamState("offline", errorMessage(error));
-      this._daemon = new ViewDaemon({
+      super._init("AI Quota Tracker", settings, openPreferences, session, {
         name: "works.allegedly.Dashboard",
         path: "/works/allegedly/Dashboard/Quota",
         interfaceFile: "quota.xml",
         busAddress,
         timeoutMs: 15000,
-        onView: (rawView) => {
-          this._daemon.viewGetter.cancel();
-          this._acceptView(rawView);
-        },
+        onView: (rawView) =>
+          this._acceptView(rawView, (data) => {
+            if (!data || !Array.isArray(data.providers)) throw new Error("invalid AIQuota view");
+          }),
         onProperties: this._readProperties.bind(this),
         onOwnerChanged: (proxy) => {
           this._viewLifecycle.ownerChanged();
@@ -269,23 +254,21 @@ export const QuotaIndicator = GObject.registerClass(
         onConnectError: disconnected,
         onReadError: disconnected,
       });
-      this._streamStatus = "starting";
-      this._streamError = "";
-      this._sourceHealth = "unknown";
-      this._sourceDetail = "";
-      this._observedAt = 0;
-      this._freshness = "unknown";
-      this._lastAttemptAt = 0;
-      this._nextRetryAt = 0;
+      this._iconsDir = `${extensionPath}/icons`;
+      this._settingsChangedId = this._settings.connect("changed", (_settings, key) => {
+        if (key === "quota-panel-show-pace-unit") this._renderPanel();
+        if (key === "quota-popup-use-exhaustion-icon" || key === "quota-popup-show-reset-in") this._renderPopup();
+      });
+      this._displayTickId = null;
       this._testNow = null;
-      this._remoteView = "";
       this._statusRow = null;
+      this._invalidViewDetail = "invalid quota view";
 
-      const fixturePath = GLib.getenv("AI_QUOTA_FIXTURE");
+      const fixturePath = GLib.getenv("DASHBOARD_QUOTA_FIXTURE");
       if (fixturePath) {
         this._fixtureMode = true;
-        this._streamStatus = "live";
-        this._streamError = "";
+        this._status = "live";
+        this._error = "";
         this._sourceHealth = "healthy";
         this._sourceDetail = "";
         this._observedAt = 0;
@@ -305,7 +288,7 @@ export const QuotaIndicator = GObject.registerClass(
       // the remote API) is never shown as a misleading empty entry.
       this._initUI({});
       if (GLib.getenv("DASHBOARD_TEST") === "1") this._exportTestInterface();
-      this._daemon.connect();
+      this._connectDaemon();
     }
 
     // Set up per-provider state, build panel + popup, wire menu open handler.
@@ -333,16 +316,36 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     _loadFixtureView(rawView) {
-      this._streamStatus = "live";
+      this._status = "live";
       this._viewLifecycle.reset("live");
-      this._streamError = "";
+      this._error = "";
       this._sourceHealth = "healthy";
       this._sourceDetail = "";
       this._freshness = "current";
       this._lastAttemptAt = 0;
       this._nextRetryAt = 0;
       this._testNow = null;
-      this._acceptView(rawView);
+      this._acceptView(rawView, (data) => {
+        if (!data || !Array.isArray(data.providers)) throw new Error("invalid AIQuota view");
+      });
+    }
+
+    _render() {
+      this._renderPanel();
+      this._renderPopup();
+    }
+
+    _onAcceptedView(accepted) {
+      const data = accepted.view;
+      if (this._fixtureMode) {
+        const fixtureTime = Date.parse(data.presentation_at ?? data.fetched_at);
+        fixtureNowMs = Number.isFinite(fixtureTime) ? fixtureTime : null;
+      }
+      this._loadViewData(data);
+    }
+
+    _onInvalidView(error) {
+      this._viewConnectionError = errorMessage(error);
     }
 
     _exportTestInterface() {
@@ -355,54 +358,16 @@ export const QuotaIndicator = GObject.registerClass(
       });
     }
 
-    _readProperties(proxy, lastAttemptAt, nextRetryAt) {
-      const properties = this._viewLifecycle.readProperties(proxy, lastAttemptAt, nextRetryAt, {
-        hasView: Boolean(this._remoteView),
-        previousObservedAt: this._observedAt,
-      });
-      this._lastAttemptAt = properties.lastAttemptAt;
-      this._nextRetryAt = properties.nextRetryAt;
-      this._streamStatus = properties.status;
-      this._streamError = properties.lastError;
-      this._sourceHealth = properties.sourceHealth;
-      this._sourceDetail = properties.sourceDetail;
-      this._observedAt = properties.observedAt;
-      this._freshness = properties.freshness;
-      this._renderPanel();
-      this._renderPopup();
-    }
-
-    _setStreamState(status, error) {
-      if (status === "offline") {
-        const state = this._viewLifecycle.transportFailure(error, Boolean(this._remoteView));
-        this._streamStatus = state.status;
-        this._streamError = state.lastError;
-        this._sourceHealth = state.sourceHealth;
-        this._sourceDetail = state.sourceDetail;
-        this._freshness = state.freshness;
-      } else {
-        this._streamStatus = status;
-        this._streamError = error;
-      }
-      if (status !== "live" && status !== "offline") {
-        this._sourceHealth = "unknown";
-        this._sourceDetail = "";
-        this._freshness = this._remoteView ? "cached" : "unknown";
-      }
-      this._renderPanel();
-      this._renderPopup();
-    }
-
     _renderStreamStatus() {
       if (!this._statusRow) return;
       this._statusRow.visible = true;
-      const current = hasCurrentData(this._streamStatus, this._sourceHealth, this._freshness);
+      const current = hasCurrentData(this._status, this._sourceHealth, this._freshness);
       if (current) this._statusRow._summaryLabel.add_style_class_name("quota-stream-live");
       else this._statusRow._summaryLabel.remove_style_class_name("quota-stream-live");
       const now = this._testNow ?? nowMs() / 1000;
       this._statusRow._summaryLabel.set_text(
         dashboardStatusText({
-          status: this._streamStatus,
+          status: this._status,
           hasView: this._providers.some(({ state }) => hasReadings(state)),
           sourceHealth: this._sourceHealth,
           sourceDetail: this._sourceDetail,
@@ -413,45 +378,17 @@ export const QuotaIndicator = GObject.registerClass(
           nowSeconds: now,
         })
       );
-      const authRequired = this._streamStatus === "authentication-required";
+      const authRequired = this._status === "authentication-required";
       this._actions.setLoginVisible(authRequired);
       const errors = [];
-      if (authRequired && this._streamError && this._streamError !== "Dashboard needs you to sign in")
-        errors.push(`Sign-in error: ${this._streamError}`);
-      if (this._streamStatus === "offline" && this._streamError)
-        errors.push(`Desktop sync error: ${this._streamError}`);
-      if (this._streamStatus === "live" && this._streamError && this._streamError !== this._sourceDetail)
-        errors.push(`Desktop data error: ${this._streamError}`);
+      if (authRequired && this._error && this._error !== "Dashboard needs you to sign in")
+        errors.push(`Sign-in error: ${this._error}`);
+      if (this._status === "offline" && this._error) errors.push(`Desktop sync error: ${this._error}`);
+      if (this._status === "live" && this._error && this._error !== this._sourceDetail)
+        errors.push(`Desktop data error: ${this._error}`);
       if (this._viewConnectionError) errors.push(`Quota refresh error: ${this._viewConnectionError}`);
       this._connectionErrorRow.visible = errors.length > 0;
       this._connectionErrorRow._summaryLabel.set_text(errors.join("\n"));
-    }
-
-    _acceptView(rawView) {
-      const accepted = this._viewLifecycle.accept(rawView, (data) => {
-        if (!data || !Array.isArray(data.providers)) throw new Error("invalid AIQuota view");
-      });
-      if (accepted.kind === "empty") return;
-      if (accepted.kind === "accepted") {
-        const data = accepted.view;
-        if (this._fixtureMode) {
-          const fixtureTime = Date.parse(data.presentation_at ?? data.fetched_at);
-          fixtureNowMs = Number.isFinite(fixtureTime) ? fixtureTime : null;
-        }
-        this._remoteView = rawView;
-        this._loadViewData(data);
-        if (accepted.status) this._streamStatus = accepted.status;
-        this._renderPanel();
-        this._renderPopup();
-      } else if (accepted.kind === "invalid") {
-        const error = accepted.error;
-        this._viewConnectionError = errorMessage(error);
-        this._sourceHealth = "unavailable";
-        this._sourceDetail = "invalid quota view";
-        this._freshness = this._remoteView ? "cached" : "unknown";
-        this._renderPanel();
-        this._renderPopup();
-      }
     }
 
     _buildPanel() {
@@ -919,7 +856,7 @@ export const QuotaIndicator = GObject.registerClass(
       // observation must not gray another account's current pace. Transport loss
       // still grays every retained observation until the daemon reconnects.
       const paceLive =
-        this._streamStatus === "live" && (this._sourceHealth === "healthy" || this._sourceHealth === "degraded");
+        this._status === "live" && (this._sourceHealth === "healthy" || this._sourceHealth === "degraded");
       for (const def of PROVIDER_DEFS) {
         const accounts = subscriptions.filter((provider) => provider.providerId === def.id);
         for (const p of accounts) {
@@ -958,7 +895,9 @@ export const QuotaIndicator = GObject.registerClass(
             : state.summaryTint;
       this._setTint(icon, paceLabel, tint);
       const fullPace = state.summaryIndex == null ? "" : (liveWindows[state.summaryIndex]?.pace ?? "");
-      const paceText = this._settings.get_boolean("panel-show-pace-unit") ? fullPace : fullPace.replace(/ pp$/, "");
+      const paceText = this._settings.get_boolean("quota-panel-show-pace-unit")
+        ? fullPace
+        : fullPace.replace(/ pp$/, "");
       const burning = state.burn?.in_peak === true ? "🔥" : "";
       if (resetPending) {
         paceLabel.set_text(`↻?${stale ? " ~" : ""}${burning}`);
@@ -1165,10 +1104,10 @@ export const QuotaIndicator = GObject.registerClass(
       item._usageLabel.clutter_text.set_markup(`<b>${escapeMarkup(liveState.used)}%</b>`);
       const reset = liveState.resetPending
         ? liveState.reset
-        : `↻ ${liveState.resetAtMs != null && this._settings.get_boolean("popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
+        : `↻ ${liveState.resetAtMs != null && this._settings.get_boolean("quota-popup-show-reset-in") ? "in " : ""}${liveState.reset}`;
       item._resetLabel.set_text(reset);
       let forecast = staleAgeSeconds == null ? (liveState.forecast ?? "") : "";
-      if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("popup-use-exhaustion-icon"))
+      if (forecast && liveState.exhaustionDuration && this._settings.get_boolean("quota-popup-use-exhaustion-icon"))
         forecast = `📉 ~${liveState.exhaustionDuration}`;
       item._forecastLabel.set_text(forecast);
       if (forecast && liveState.exhausted && !liveState.resetPending)
@@ -1214,17 +1153,8 @@ export const QuotaIndicator = GObject.registerClass(
     }
 
     destroy() {
-      this._destroyed = true;
       if (this._fixtureMode) fixtureNowMs = null;
-      this._daemon.destroy();
-      this._unexportTestInterface?.();
-      this._unexportTestInterface = null;
-      this._settings.disconnect(this._settingsChangedId);
       this._stopDisplayTick();
-      if (this._menuOpenId) {
-        this.menu.disconnect(this._menuOpenId);
-        this._menuOpenId = null;
-      }
       super.destroy();
     }
   }

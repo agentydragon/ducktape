@@ -2,6 +2,7 @@ package typedproxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	pb "github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/typedbackend"
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
@@ -37,7 +39,12 @@ func nativeBackend(t *testing.T) *native.Server {
 
 func testProxy(t *testing.T, backend pb.ExecutorServer) *Proxy {
 	t.Helper()
-	p, err := New(t.Context(), connect(t, backend), func(ctx context.Context, _ *pb.ExecutionScope) error {
+	return testProxyWithCallLimit(t, backend, 64)
+}
+
+func testProxyWithCallLimit(t *testing.T, backend pb.ExecutorServer, limit int) *Proxy {
+	t.Helper()
+	p, err := New(t.Context(), connect(t, backend), Limits{SendTimeout: 10 * time.Second, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: limit}, func(ctx context.Context, _ *pb.ExecutionScope) error {
 		return nil
 	})
 	if err != nil {
@@ -99,7 +106,7 @@ func active(p *Proxy) bool {
 func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	core := nativeBackend(t)
 	backend := connect(t, typedbackend.New(core, &pb.ExecutionShell{Name: "sh", Path: "/bin/sh"}))
-	p, err := New(context.Background(), backend, func(ctx context.Context, scope *pb.ExecutionScope) error {
+	p, err := New(context.Background(), backend, Limits{SendTimeout: 10 * time.Second, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64}, func(ctx context.Context, scope *pb.ExecutionScope) error {
 		if scope.GetSessionId() == "" {
 			return status.Error(codes.PermissionDenied, "missing scope")
 		}
@@ -110,7 +117,7 @@ func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = p.Close() })
 	client := connect(t, p)
-	scope := &pb.ExecutionScope{SessionId: "one"}
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
 	_, first := openSession(t, t.Context(), client, scope)
 	if first.GetShell().GetName() != "sh" || first.GetShell().GetPath() != "/bin/sh" {
 		t.Fatalf("unexpected shell: %v", first.GetShell())
@@ -119,7 +126,7 @@ func TestProxyRetainsScopedSessionAndRunsProcess(t *testing.T) {
 	if !active(p) {
 		t.Fatal("open session not active")
 	}
-	_, err = client.StartProcess(context.Background(), &pb.StartProcessRequest{Scope: &pb.ExecutionScope{SessionId: "other"}, RequestId: "wrong", ExecutionSessionId: id, ProcessId: "p", Argv: []string{"/bin/echo", "hello"}, Cwd: "file:///tmp"})
+	_, err = client.StartProcess(context.Background(), &pb.StartProcessRequest{Scope: &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "other"}}, RequestId: "wrong", ExecutionSessionId: id, ProcessId: "p", Argv: []string{"/bin/echo", "hello"}, Cwd: "file:///tmp"})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("wrong scope: %v", err)
 	}
@@ -166,11 +173,45 @@ func (b *delayedBackend) StartProcess(ctx context.Context, _ *pb.StartProcessReq
 	}
 }
 
+func (b *delayedBackend) ReadProcess(context.Context, *pb.ReadProcessRequest) (*pb.ReadProcessResponse, error) {
+	return &pb.ReadProcessResponse{Status: &pb.ExecutionStatus{Outcome: pb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
+}
+
+func TestOutstandingCallLimit(t *testing.T) {
+	b := &delayedBackend{entered: make(chan struct{}), release: make(chan struct{}), finished: make(chan error, 1)}
+	client := connect(t, testProxyWithCallLimit(t, b, 1))
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
+	_, opened := openSession(t, t.Context(), client, scope)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.StartProcess(ctx, &pb.StartProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "start", ProcessId: "p", Argv: []string{"/bin/sh"}, Cwd: "file:///work"})
+		done <- err
+	}()
+	channeltest.ClosedWithin(t, 5*time.Second, b.entered, "process start")
+	read := func(id string) error {
+		_, err := client.ReadProcess(ctx, &pb.ReadProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: id, ProcessId: "p", MaxBytes: 1})
+		return err
+	}
+	err := read("excess")
+	close(b.release)
+	if status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("excess read = %v, want ResourceExhausted", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := read("after"); err != nil {
+		t.Fatalf("read after completion: %v", err)
+	}
+}
+
 func TestCanceledCallerDoesNotCancelAdmittedMutation(t *testing.T) {
 	b := &delayedBackend{entered: make(chan struct{}), release: make(chan struct{}), finished: make(chan error, 1)}
 	p := testProxy(t, b)
 	client := connect(t, p)
-	scope := &pb.ExecutionScope{SessionId: "one"}
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
 	_, first := openSession(t, t.Context(), client, scope)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -209,7 +250,7 @@ func TestCloseCancelsOpeningSession(t *testing.T) {
 	b := &blockedOpenBackend{entered: make(chan struct{})}
 	p := testProxy(t, b)
 	c := connect(t, p)
-	stream, err := c.OpenSession(context.Background(), &pb.OpenSessionRequest{Scope: &pb.ExecutionScope{SessionId: "one"}, RequestId: "open"})
+	stream, err := c.OpenSession(context.Background(), &pb.OpenSessionRequest{Scope: &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}, RequestId: "open"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +274,7 @@ func TestResumeClosesPreviousConnectionFiles(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			core := nativeBackend(t)
 			client := connect(t, testProxy(t, typedbackend.New(core, nil)))
-			scope := &pb.ExecutionScope{SessionId: "one"}
+			scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
 			_, first := openSession(t, t.Context(), client, scope)
 			id := first.ExecutionSessionId
 			openFile(t, client, scope, id, "handle", sampleFile(t))
@@ -302,7 +343,7 @@ func TestResumeWaitsForPreviousHandleCleanup(t *testing.T) {
 			client := connect(t, testProxy(t, b))
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			scope := &pb.ExecutionScope{SessionId: "one"}
+			scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
 			_, first := openSession(t, ctx, client, scope)
 			id := first.ExecutionSessionId
 			openFile(t, client, scope, id, "h", sampleFile(t))
@@ -343,7 +384,7 @@ func TestProcessChangeForwardedOnHeldSession(t *testing.T) {
 	c := connect(t, p)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	scope := &pb.ExecutionScope{SessionId: "one"}
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
 	stream, first := openSession(t, ctx, c, scope)
 	res, err := c.StartProcess(ctx, &pb.StartProcessRequest{Scope: scope, ExecutionSessionId: first.ExecutionSessionId, RequestId: "start", ProcessId: "change", Argv: []string{"/bin/sh", "-c", "echo output"}, Cwd: "file:///tmp"})
 	if err != nil || res.GetStatus().GetOutcome() != pb.ExecutionStatus_OUTCOME_COMPLETED {
@@ -377,7 +418,7 @@ func TestCloseDoesNotWaitForBlockedResponseSend(t *testing.T) {
 	stream := &blockingStream{ctx: t.Context(), started: make(chan struct{}), release: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		done <- p.OpenSession(&pb.OpenSessionRequest{Scope: &pb.ExecutionScope{SessionId: "one"}, RequestId: "open"}, stream)
+		done <- p.OpenSession(&pb.OpenSessionRequest{Scope: &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}, RequestId: "open"}, stream)
 	}()
 	select {
 	case <-stream.started:
@@ -404,7 +445,7 @@ func TestClosedHandlesDoNotAccumulate(t *testing.T) {
 	p := testProxy(t, typedbackend.New(nativeBackend(t), &pb.ExecutionShell{Name: "bash", Path: "/bin/bash"}))
 	c := connect(t, p)
 	ctx := t.Context()
-	scope := &pb.ExecutionScope{SessionId: "one"}
+	scope := &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}
 	_, first := openSession(t, ctx, c, scope)
 	id := first.ExecutionSessionId
 	path := sampleFile(t)
@@ -421,5 +462,19 @@ func TestClosedHandlesDoNotAccumulate(t *testing.T) {
 	p.mu.Unlock()
 	if count != 0 {
 		t.Fatalf("%d closed handles retained", count)
+	}
+}
+
+func TestConfiguredSendDeadline(t *testing.T) {
+	p := testProxy(t, typedbackend.New(nativeBackend(t), nil))
+	p.limits.SendTimeout = 25 * time.Millisecond
+	stream := &blockingStream{ctx: t.Context(), started: make(chan struct{}), release: make(chan struct{})}
+	defer close(stream.release)
+	done := make(chan error, 1)
+	go func() {
+		done <- p.OpenSession(&pb.OpenSessionRequest{Scope: &pb.ExecutionScope{Attribution: &pb.ExecutionScope_SessionId{SessionId: "one"}}, RequestId: "open"}, stream)
+	}()
+	if err := channeltest.ReceiveWithin(t, 2*time.Second, done, "blocked native send"); !errors.Is(err, streaming.ErrSendTimeout) {
+		t.Fatalf("blocked native send: %v", err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
@@ -82,7 +83,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer connection.Close()
-	proxy, err := typedproxy.New(ctx, executorpb.NewExecutorClient(connection), func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+	proxy, err := typedproxy.New(ctx, executorpb.NewExecutorClient(connection), typedproxy.Limits{SendTimeout: 10 * time.Second, MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64}, func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 		return nil
 	})
 	if err != nil {

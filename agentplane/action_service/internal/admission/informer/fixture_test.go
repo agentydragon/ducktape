@@ -81,10 +81,10 @@ func (f *fixture) eventually(what string, condition func() bool, lastSeen ...fun
 
 func (f *fixture) available() bool { return f.index.Health.Available() }
 
-func (f *fixture) policySet(name string, rules ...*resourcepb.Rule) *policypb.PolicySet {
+func (f *fixture) policySet(name string, rules ...*resourcepb.Grant) *policypb.PolicySet {
 	return &policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: f.policy, Name: name},
-		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
+		Spec:     &resourcepb.PolicySetSpec{Grants: rules},
 	}
 }
 

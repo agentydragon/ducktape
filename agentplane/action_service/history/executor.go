@@ -51,7 +51,7 @@ func NewExecutor(delegated, service serviceexec.Peers, budget time.Duration) (*s
 			return waitForTurn(ctx, historypb.NewHistoryServiceClient(conn), raw)
 		},
 	}
-	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.SelectedPeers) grpc.ClientConnInterface { return p.History })
+	return serviceexec.NewBound(delegated, service, budget, RequiredServicePeers, bindings, func(p serviceexec.Peers) grpc.ClientConnInterface { return p.History })
 }
 
 // TurnWait is one bounded History follow: whether a turn completed, which one, and the cursor to

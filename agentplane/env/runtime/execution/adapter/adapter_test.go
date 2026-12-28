@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/channeltest"
 
@@ -30,6 +32,9 @@ type nativeRequest struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 }
+
+const maxOpenConnections = 3
+
 type peer struct {
 	mu          sync.Mutex
 	requests    []nativeRequest
@@ -127,9 +132,14 @@ func (p *peer) count(method string) int {
 
 func fixture(t *testing.T, p *peer) (*Adapter, executorpb.ExecutorClient) {
 	t.Helper()
+	return fixtureWithCallLimit(t, p, 64)
+}
+
+func fixtureWithCallLimit(t *testing.T, p *peer, limit int) (*Adapter, executorpb.ExecutorClient) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(p.serve))
 	t.Cleanup(server.Close)
-	adapter, err := New(Config{Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
+	adapter, err := New(Config{SendTimeout: 10 * time.Second, DialTimeout: 20 * time.Second, NotificationQueueCapacity: 4, MaxOpenConnections: maxOpenConnections, MaxOutstandingCallsPerConnection: limit, Context: t.Context(), Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 		return ctx.Err()
 	}, Acquire: func(ctx context.Context) (string, error) {
 		p.mu.Lock()
@@ -171,7 +181,7 @@ func active(a *Adapter) bool {
 }
 
 func testScope() *executorpb.ExecutionScope {
-	return &executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: "agents", Name: "sandbox", Uid: "sandbox-uid"}, Owner: &identitypb.ServiceAccount{Namespace: "agents", Name: "sampler"}}, ExpectedIncarnationUid: "incarnation", SessionId: "sampler-session"}
+	return &executorpb.ExecutionScope{Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Namespace: "agents", Name: "sandbox", Uid: "sandbox-uid"}, Owner: &identitypb.ServiceAccount{Namespace: "agents", Name: "sampler"}}, ExpectedIncarnationUid: "incarnation", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "sampler-session"}}
 }
 
 func open(t *testing.T, client executorpb.ExecutorClient, scope *executorpb.ExecutionScope, resume *string) (*executorpb.OpenSessionResponse, context.CancelFunc) {
@@ -475,7 +485,7 @@ func TestRejectedCallAndValidation(t *testing.T) {
 		t.Fatalf("unsupported signal err=%v", err)
 	}
 	other := proto.CloneOf(scope)
-	other.SessionId = "other-session"
+	other.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: "other-session"}
 	_, err = client.TerminateProcess(t.Context(), &executorpb.TerminateProcessRequest{Scope: other, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "cross-scope", ProcessId: "p"})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("scope err=%v", err)
@@ -490,6 +500,49 @@ func TestRejectedCallAndValidation(t *testing.T) {
 	}
 	if p.count("fs/getMetadata") != 0 {
 		t.Fatal("oversize native request was sent")
+	}
+}
+
+func TestOutstandingCallLimit(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	p := &peer{handle: func(ctx context.Context, ws *websocket.Conn, r nativeRequest) bool {
+		if r.Method == "process/start" {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return false
+			}
+			return nativeResult(ctx, ws, r, `{"processId":"p"}`)
+		}
+		return nativeResult(ctx, ws, r, `{"chunks":[],"nextSeq":0,"exited":false,"closed":false}`)
+	}}
+	_, client := fixtureWithCallLimit(t, p, 1)
+	scope := testScope()
+	opened, _ := open(t, client, scope, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.StartProcess(ctx, &executorpb.StartProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: "start", ProcessId: "p", Argv: []string{"/bin/sh"}, Cwd: "file:///work"})
+		done <- err
+	}()
+	channeltest.ClosedWithin(t, 5*time.Second, entered, "process start")
+	read := func(id string) error {
+		_, err := client.ReadProcess(ctx, &executorpb.ReadProcessRequest{Scope: scope, ExecutionSessionId: opened.ExecutionSessionId, RequestId: id, ProcessId: "p", MaxBytes: 1})
+		return err
+	}
+	err := read("excess")
+	close(release)
+	if status.Code(err) != codes.ResourceExhausted {
+		t.Fatalf("excess read = %v, want ResourceExhausted", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := read("after"); err != nil {
+		t.Fatalf("read after completion: %v", err)
 	}
 }
 
@@ -716,6 +769,7 @@ func TestCloseReturnsWhenOpenSessionSendStalls(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(peer.serve))
 	defer server.Close()
 	adapter, err := New(Config{
+		SendTimeout: 10 * time.Second, DialTimeout: 20 * time.Second, NotificationQueueCapacity: 4, MaxOpenConnections: maxOpenConnections, MaxOutstandingCallsPerConnection: 64,
 		Context: context.Background(),
 		Admit: func(ctx context.Context, _ *executorpb.ExecutionScope) error {
 			return nil
@@ -773,5 +827,48 @@ func TestCloseEndsHeldExecutorConnectionAndRefusesNewSessions(t *testing.T) {
 	}
 	if _, err := stream.Recv(); status.Code(err) != codes.Unavailable {
 		t.Fatalf("open after close = %v, want Unavailable", err)
+	}
+}
+
+func TestConfiguredSendDeadlineAndQueue(t *testing.T) {
+	a, _ := fixture(t, &peer{})
+	a.config.SendTimeout = 250 * time.Millisecond
+	a.config.NotificationQueueCapacity = 7
+	stream := &blockingOpenSessionStream{ctx: t.Context(), started: make(chan struct{}), release: make(chan struct{})}
+	defer close(stream.release)
+	done := make(chan error, 1)
+	go func() {
+		done <- a.OpenSession(&executorpb.OpenSessionRequest{Scope: testScope(), RequestId: "open"}, stream)
+	}()
+	channeltest.ClosedWithin(t, 2*time.Second, stream.started, "first send")
+	a.mu.Lock()
+	capacity := 0
+	for _, c := range a.sessions {
+		capacity = cap(c.notifications)
+	}
+	a.mu.Unlock()
+	if capacity != 7 {
+		t.Fatalf("notification queue capacity = %d, want 7", capacity)
+	}
+	if err := channeltest.ReceiveWithin(t, 2*time.Second, done, "blocked Codex send"); !errors.Is(err, streaming.ErrSendTimeout) {
+		t.Fatalf("blocked Codex send: %v", err)
+	}
+}
+
+func TestConfiguredDialDeadline(t *testing.T) {
+	stalled := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer stalled.Close()
+	a, client := fixture(t, &peer{})
+	a.config.DialTimeout = 50 * time.Millisecond
+	a.config.Acquire = func(context.Context) (string, error) { return "ws" + strings.TrimPrefix(stalled.URL, "http"), nil }
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	stream, err := client.OpenSession(ctx, &executorpb.OpenSessionRequest{Scope: testScope(), RequestId: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := stream.Recv()
+	if err != nil || !strings.Contains(response.GetStatus().GetMessage(), context.DeadlineExceeded.Error()) || ctx.Err() != nil {
+		t.Fatalf("stalled WebSocket handshake: %v, %v", response, err)
 	}
 }

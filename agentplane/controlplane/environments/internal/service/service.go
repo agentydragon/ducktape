@@ -57,9 +57,11 @@ type Service struct {
 	lifecycle              *resume.Manager
 	serviceReaders         sets.Set[string]
 	serviceManagers        sets.Set[string]
+	volumeManagers         sets.Set[string]
 	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	templateWriters        sets.Set[string]
+	storagePoolWriters     sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
 	hostResources          hostresources.Reader
@@ -99,9 +101,11 @@ func New(
 		minimumIdleSuspend:     options.MinimumIdleSuspendAfter,
 		serviceReaders:         options.ServiceReaders,
 		serviceManagers:        options.ServiceManagers,
+		volumeManagers:         options.VolumeManagers,
 		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
 		templateWriters:        options.TemplateWriters,
+		storagePoolWriters:     options.StoragePoolWriters,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -122,12 +126,14 @@ type Options struct {
 	RegistrationWatch policypb.PolicyServiceClient
 	ServiceReaders    sets.Set[string]
 	ServiceManagers   sets.Set[string]
+	VolumeManagers    sets.Set[string]
 	ServiceLaunchers  sets.Set[string]
 	// WakeExecutors may call WakeEnvironment for the requester a waiting delivery names.
 	WakeExecutors             sets.Set[string]
 	IndependentVolumeDefaults bool
 	// TemplateWriters may read and write templates.
-	TemplateWriters sets.Set[string]
+	TemplateWriters    sets.Set[string]
+	StoragePoolWriters sets.Set[string]
 	// MinimumIdleSuspendAfter is the shortest idle suspend duration a caller may set; required.
 	MinimumIdleSuspendAfter time.Duration
 }

@@ -86,6 +86,14 @@ class Rule:
         )
 
     @staticmethod
+    def storage_pool_read() -> PolicySetSpecForProviderRules:
+        """Lets the subject look up and list storage pools."""
+        return PolicySetSpecForProviderRules(
+            type=PolicySetSpecForProviderRulesType.STORAGE_UNDERSCORE_POOL,
+            operations=[PolicySetSpecForProviderRulesOperations.READ],
+        )
+
+    @staticmethod
     def send_message(*, inbox_tags: Sequence[str]) -> PolicySetSpecForProviderRules:
         """Lets the subject message the Sessions of every Sandbox holding one of `inbox_tags`."""
         return PolicySetSpecForProviderRules(

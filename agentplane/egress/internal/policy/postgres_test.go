@@ -16,10 +16,7 @@ import (
 func TestPostgresGrantSelectsOneCredential(t *testing.T) {
 	credential := secretCredential("db-reader", "token", resources.PostgresPassword{})
 	credential.UID = "00000000-0000-4000-8000-000000000001"
-	rule := &resourcepb.Rule{
-		Type: resources.PostgresRuleType, CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID},
-		Postgres: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}},
-	}
+	rule := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}, Endpoint: &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}}}}
 	index := newIndex([]*policypb.PolicySet{policySet("db", rule)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{credential}, patSecret)
 	request := PostgresRequest{Host: "db.example.com", Username: "reader", Database: "app"}
 	allowed, denial := index.EvaluatePostgres(caller, request, false)
@@ -60,8 +57,8 @@ func TestPostgresAmbiguousCredentialIsDenied(t *testing.T) {
 	first := secretCredential("first", "token", resources.PostgresPassword{})
 	second := secretCredential("second", "token", resources.PostgresPassword{})
 	pg := &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}
-	a := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(first.Name), Postgres: pg}
-	b := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(second.Name), Postgres: pg}
+	a := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: policytest.CredentialRef(first.Name), Endpoint: pg}}}
+	b := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: policytest.CredentialRef(second.Name), Endpoint: pg}}}
 	index := newIndex([]*policypb.PolicySet{policySet("db", a, b)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{first, second}, patSecret)
 	_, reason := index.EvaluatePostgres(caller, PostgresRequest{Host: pg.Host, Username: pg.Username, Database: "app"}, false)
 	if reason != decision.PlaceholderUnresolved {
@@ -83,8 +80,8 @@ func TestPostgresAmbiguousEndpointOrAddressModeIsDenied(t *testing.T) {
 			second := *first
 			second.Databases = append([]string(nil), first.Databases...)
 			tc.other(&second)
-			a := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(credential.Name), Postgres: first}
-			b := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(credential.Name), Postgres: &second}
+			a := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: policytest.CredentialRef(credential.Name), Endpoint: first}}}
+			b := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: policytest.CredentialRef(credential.Name), Endpoint: &second}}}
 			index := newIndex([]*policypb.PolicySet{policySet("db", a, b)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{credential}, patSecret)
 			_, reason := index.EvaluatePostgres(caller, PostgresRequest{Host: first.Host, Username: first.Username, Database: "app"}, false)
 			if reason != decision.PlaceholderUnresolved {
@@ -95,7 +92,7 @@ func TestPostgresAmbiguousEndpointOrAddressModeIsDenied(t *testing.T) {
 }
 
 func TestPostgresDoesNotUseWildcardHTTPRulesOrNonSecretCredentials(t *testing.T) {
-	wildcard := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{"*"}}
+	wildcard := &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"*"}}}}
 	wildcardIndex := newIndex([]*policypb.PolicySet{policySet("all", wildcard)}, []*policypb.PolicyBinding{binding("grant", "all")}, nil, patSecret)
 	request := PostgresRequest{Host: "db.example.com", Username: "reader", Database: "app"}
 	if _, reason := wildcardIndex.EvaluatePostgres(caller, request, false); reason != decision.NoRule {
@@ -107,7 +104,7 @@ func TestPostgresDoesNotUseWildcardHTTPRulesOrNonSecretCredentials(t *testing.T)
 		Targets: []resources.Target{resources.PostgresPassword{}},
 	}
 	pg := &resourcepb.PostgresRule{Host: "db.example.com", Port: 5432, Username: "reader", Databases: []string{"app"}}
-	rule := &resourcepb.Rule{Type: resources.PostgresRuleType, CredentialRef: policytest.CredentialRef(accountCredential.Name), Postgres: pg}
+	rule := &resourcepb.Grant{Permission: &resourcepb.Grant_Postgres{Postgres: &resourcepb.PostgresAccess{CredentialRef: policytest.CredentialRef(accountCredential.Name), Endpoint: pg}}}
 	index := newIndex([]*policypb.PolicySet{policySet("db", rule)}, []*policypb.PolicyBinding{binding("grant", "db")}, []resources.Credential{accountCredential}, patSecret)
 	if _, reason := index.EvaluatePostgres(caller, request, false); reason != decision.CredentialUnavailable {
 		t.Fatalf("non-Secret credential was used for PostgreSQL: %q", reason)

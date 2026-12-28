@@ -44,6 +44,8 @@ type Store struct {
 	operationTimeout           time.Duration
 	providerProgressCoalescing time.Duration
 	providerRetry              providerRetryPolicy
+	workingSetBytes            int
+	workingSetEntries          int
 	eventBlockV2Writes         bool
 	eventBlockProfile          eventblock.Profile
 	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
@@ -59,6 +61,8 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 	}
 	return &Store{
 		db: db, operationTimeout: operationTimeout, now: time.Now,
+		workingSetBytes:            settings.Buffers().WorkingSetBytes,
+		workingSetEntries:          settings.Buffers().WorkingSetEntries,
 		providerProgressCoalescing: settings.ProviderProgressLeaseCoalescing(),
 		providerRetry: providerRetryPolicy{
 			backoff: settings.ProviderRetry(), window: settings.ProviderRetryWindow(),

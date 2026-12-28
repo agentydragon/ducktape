@@ -26,16 +26,16 @@ func recipient(tags ...string) Recipient {
 	return Recipient{Name: "test-recipient", UID: currentUID, InboxTags: tags}
 }
 
-func sendRule(targets *resourcepb.SandboxTargets) *resourcepb.Rule {
-	return &resourcepb.Rule{Type: ruleType, Operations: []string{sendMessage}, Targets: targets}
+func sendRule(targets *resourcepb.SandboxTargets) *resourcepb.Grant {
+	return &resourcepb.Grant{Permission: &resourcepb.Grant_SendMessage{SendMessage: targets}}
 }
 
 // policyOf is an index holding one set of the rules, bound to sender.
-func policyOf(rules ...*resourcepb.Rule) *reader.Index[Rule] {
+func policyOf(rules ...*resourcepb.Grant) *reader.Index[Rule] {
 	policy := NewRules()
 	policy.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-set", Uid: "set-uid"},
-		Spec:     &resourcepb.PolicySetSpec{Rules: rules},
+		Spec:     &resourcepb.PolicySetSpec{Grants: rules},
 	})
 	policy.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-binding"},
@@ -92,18 +92,18 @@ func TestOnlyTheBoundAccountMaySend(t *testing.T) {
 }
 
 func TestOtherReadersRulesGrantNoSend(t *testing.T) {
-	policy := policyOf(&resourcepb.Rule{Type: "egress", Hosts: []string{"inbox-access-test.invalid"}})
+	policy := policyOf(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"inbox-access-test.invalid"}}}})
 	if Permits(policy, sender, recipient()) {
 		t.Error("an egress rule allows a send")
 	}
 }
 
 func TestARuleThisServiceCannotEnforceIsRefused(t *testing.T) {
-	for name, rule := range map[string]*resourcepb.Rule{
-		"no operation":      {Type: ruleType, Targets: &resourcepb.SandboxTargets{AllSandboxes: true}},
-		"unknown operation": {Type: ruleType, Operations: []string{"read_transcript"}, Targets: &resourcepb.SandboxTargets{AllSandboxes: true}},
-		"no targets":        {Type: ruleType, Operations: []string{sendMessage}},
-		"empty targets":     {Type: ruleType, Operations: []string{sendMessage}, Targets: &resourcepb.SandboxTargets{}},
+	for name, rule := range map[string]*resourcepb.Grant{
+		"no operation":      {},
+		"unknown operation": {},
+		"no targets":        {Permission: &resourcepb.Grant_SendMessage{SendMessage: nil}},
+		"empty targets":     {Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{}}},
 	} {
 		if _, err := ParseRule(rule); err == nil {
 			t.Errorf("%s: parsed", name)
@@ -117,11 +117,11 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 	policy := NewRules()
 	policy.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-set", Uid: "set-uid"},
-		Spec:     &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{sendRule(&resourcepb.SandboxTargets{AllSandboxes: true})}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{sendRule(&resourcepb.SandboxTargets{AllSandboxes: true})}},
 	})
 	policy.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "test-binding"},
-		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: currentUID}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "set-uid"}}},
+		Spec:     &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: currentUID}}}, PolicySetRefs: []*resourcepb.SetReference{{Uid: "set-uid"}}},
 	})
 	policy.PutIdentity(auth.Identity{Name: "test-agent", UID: currentUID})
 	if !Permits(policy, reader.Identity{Name: "test-agent", UID: currentUID}, recipient()) {

@@ -8,6 +8,7 @@ import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/proto/log_level.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig";
 
@@ -54,6 +55,7 @@ message Settings {
   // Relays the Responses WebSockets any admitted caller opens on `/v1/responses`. Absent, the ingress
   // removes every caller's `Upgrade` and forwards the handshake as a plain request.
   WebSockets websockets = 17;
+  Forwarding forwarding = 18 [(buf.validate.field).required = true];
 
   // Retired; a file still carrying them gets the unknown-key warning. litellm_key comes from its Secret.
   reserved 13 to 15;
@@ -64,6 +66,48 @@ message Settings {
   // Retired flag; a non-empty central_sampler_services grants the delegation.
   reserved 5;
   reserved central_sampler_identity_callers;
+}
+
+message Forwarding {
+  // Also caps HTTP connections per host. WebSockets have their own capacity.
+  int32 http_slots = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // HTTP requests and WebSocket handshakes wait this long for their respective slots.
+  google.protobuf.Duration slot_wait_timeout = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration dial_timeout = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration tls_handshake_timeout = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration tcp_keep_alive = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Per blocked outbound write; no overall deadline on streaming responses.
+  google.protobuf.Duration write_timeout = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration idle_conn_timeout = 7 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  int32 max_idle_conns = 8 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 max_idle_conns_per_host = 9 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
 }
 
 message WebSockets {

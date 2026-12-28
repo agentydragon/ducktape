@@ -83,7 +83,7 @@ func (h *directExecutionTestClient) scope(sessionID string) *executorpb.Executio
 			Target: &identitypb.EnvironmentTarget{Name: h.identity.GetName(), Uid: h.identity.GetUid()},
 		},
 		ExpectedIncarnationUid: h.incarnation,
-		SessionId:              sessionID,
+		Attribution:            &executorpb.ExecutionScope_SessionId{SessionId: sessionID},
 	}
 }
 
@@ -433,7 +433,7 @@ func TestStaleExecutionIncarnationReportsVerifiedIdentity(t *testing.T) {
 		{name: "foreign Sandbox", mutate: func(scope *executorpb.ExecutionScope) { scope.Destination.Target.Uid = "another-sandbox" }, code: codes.PermissionDenied},
 		{name: "foreign Sandbox with long Session ID", mutate: func(scope *executorpb.ExecutionScope) {
 			scope.Destination.Target.Uid = "another-sandbox"
-			scope.SessionId = strings.Repeat("x", 129)
+			scope.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: strings.Repeat("x", 129)}
 		}, code: codes.PermissionDenied},
 	} {
 		t.Run(test.name, func(t *testing.T) {

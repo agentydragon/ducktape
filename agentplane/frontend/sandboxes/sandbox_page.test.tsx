@@ -502,7 +502,7 @@ it("shows all Identity grants without Sandbox revocation controls", async () => 
   const policySet = create(PolicySetSchema, {
     identity: { name: "pypi", uid: "pypi-uid" },
     generation: 1n,
-    spec: { rules: [{ type: "egress", hosts: ["packages.example.org"] }] },
+    spec: { grants: [{ permission: { case: "http", value: { hosts: ["packages.example.org"] } } }] },
   });
   policyWatch.sets = [policySet];
   policyWatch.bindings = [

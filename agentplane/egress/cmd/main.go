@@ -36,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"golang.org/x/sync/errgroup"
@@ -264,12 +265,14 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 
-	db, err := database.Open(c.databaseURL, "agentplane-egress-decision-history")
+	maxOpen, maxIdle := postgres.PoolLimits(c.settings.GetDatabasePool())
+	dbConfig := database.Config{URL: c.databaseURL, OperationTimeout: c.durations.databaseOperationTimeout}
+	db, err := dbConfig.Open("agentplane-egress-decision-history", maxOpen, maxIdle)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	store, err := history.NewStore(db, c.durations.decisionRetention, int(c.settings.GetDecisionHistorySize()))
+	store, err := history.NewStore(db, c.durations.decisionRetention, int(c.settings.GetDecisionHistorySize()), dbConfig.OperationTimeout)
 	if err != nil {
 		return err
 	}
@@ -283,15 +286,20 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	var postgresCancels *pgcancel.Bus
 	if postgres := c.settings.GetPostgres(); postgres != nil {
 		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, c.durations.postgresSetupTimeout)
-		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, c.databaseURL, ca.PrivateKey, int(postgres.GetCancelCapacity()), int(postgres.GetCancelWorkers()),
-			c.durations.postgresCancelTimeout)
+		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, dbConfig, ca.PrivateKey, pgcancel.Limits{
+			Capacity: int(postgres.GetCancelCapacity()), Workers: int(postgres.GetCancelWorkers()),
+			WorkerLimit: int(c.settings.GetPgcancelWorkerLimit()), Timeout: c.durations.postgresCancelTimeout,
+		})
 		cancelListenerStartup()
 		if err != nil {
 			return err
 		}
 		defer postgresCancels.Close()
 	}
-	changes, err := history.NewChanges(c.databaseURL, changesHeartbeat)
+	queues := c.settings.GetDecisionWatchQueues()
+	changes, err := history.NewChanges(dbConfig, changesHeartbeat, history.ChangeQueues{
+		Listener: int(queues.GetListener()), Subscriber: int(queues.GetSubscriber()),
+	})
 	if err != nil {
 		return err
 	}
@@ -301,7 +309,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 	proxyOptions := proxy.Options{
-		CA: ca, UpstreamRoots: roots, Authentication: authentication, Policy: index,
+		CA: ca, UpstreamRoots: roots, UpstreamPools: c.upstreamPools, Authentication: authentication, Policy: index,
 		Upstream: upstream.NewResolver(c.exemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
 		TLSPassthroughTargets: c.settings.GetTlsPassthroughTargets(),
 		FeatureGates: proxy.FeatureGates{
@@ -322,7 +330,8 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 	adminServer, err := newAdminServer(c, admin.ServiceOptions{
-		Decisions: store, Changes: changes, HistoryHealth: decisions, Index: index.Health, Credentials: index,
+		WindowSubscriberQueue: int(queues.GetWindowSubscriber()),
+		Decisions:             store, Changes: changes, HistoryHealth: decisions, Index: index.Health, Credentials: index,
 	}, authentication, index)
 	if err != nil {
 		return err

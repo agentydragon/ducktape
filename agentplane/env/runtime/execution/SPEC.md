@@ -9,9 +9,11 @@ One Execution API lifetime owns one immutable Sandbox UID and incarnation and on
 lifetime inside Environment Runtime. Runtime publishes the typed API after the selected backend's
 readiness check: gRPC health for native, or the WebSocket protocol for Codex. Host asks Runtime
 for in-process readiness. Every
-call carries the destination, incarnation and attributing Session; a foreign destination or stale
+call carries the destination, incarnation and either a sampler Session ID or the Identity UID
+that Environments authenticated. The attribution kind and value both belong to the handle's
+scope. Equal strings of different kinds cannot share a handle. A foreign destination or stale
 incarnation is rejected before native dispatch. The service cannot adopt another environment or
-advance a Runner watch epoch. Callers supply Session and incarnation context with each request;
+advance a Runner watch epoch. Callers supply the same scope with each request;
 Environment Runtime owns service health and lifecycle fencing. Gateway
 retains remote authorization and routing. When the expected incarnation is stale, Gateway or
 Environment Runtime may attach the typed `SandboxIncarnationChanged` status detail only after
@@ -61,8 +63,12 @@ in-memory lifecycle state.
 
 `OpenSession` holds a typed backend connection. The typed API and Codex WebSocket share the
 same in-memory session registry. An execution session is separate from a persisted sampler
-conversation. Eight concurrent typed open or opening connections are admitted; active connections
-remain production autosuspend blockers. Coalesced `process_changed` notifications wake
+conversation. The Runtime admits up to `environment.executor.max_open_connections`
+concurrent open or opening connections (default 32); active connections
+remain production autosuspend blockers. Each connection admits up to
+`environment.executor.max_outstanding_calls_per_connection` calls (default 64).
+Excess calls return `ResourceExhausted` until admitted work finishes.
+Coalesced `process_changed` notifications wake
 clients; cursor reads remain authoritative for output and exit state.
 
 Closing the stream releases its connection-scoped file handles and workers; it does not terminate

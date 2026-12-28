@@ -39,8 +39,9 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
-func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
-	db, err := postgres.Open(ctx, databaseURL, 6, 4)
+func openDatabase(ctx context.Context, c config) (*sql.DB, error) {
+	maxOpen, maxIdle := postgres.PoolLimits(c.settings.GetDatabasePool())
+	db, err := postgres.Open(ctx, c.databaseURL, maxOpen, maxIdle)
 	if err != nil {
 		return nil, fmt.Errorf("MCP edge PostgreSQL unavailable: %w", err)
 	}
@@ -67,7 +68,7 @@ func run(ctx context.Context, c config) error {
 // serve answers mTLS gRPC on rpcTLSListener and HTTP (/mcp, OAuth, health and metrics) on httpListener
 // until ctx ends or a listener fails.
 func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Listener) error {
-	db, err := openDatabase(ctx, c.databaseURL)
+	db, err := openDatabase(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -164,8 +165,9 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 		Issuer: o.GetBaseUrl(), ConsentURL: o.GetIntegrationAppUrl(),
 		UpstreamIssuer: o.GetUpstreamIssuer(), UpstreamClientID: o.GetUpstreamClientId(),
 		UpstreamClientSecret: strings.TrimSpace(string(secret)), UpstreamSubject: o.GetUpstreamSubject(),
-		Approver:       connections.Operator{Issuer: o.GetApprovingOperator().GetIssuer(), Subject: o.GetApprovingOperator().GetSubject()},
-		DocumentClient: authserver.NewDocumentClient(),
+		Approver:        connections.Operator{Issuer: o.GetApprovingOperator().GetIssuer(), Subject: o.GetApprovingOperator().GetSubject()},
+		DocumentClient:  authserver.NewDocumentClient(c.clientMetadataTimeout()),
+		UpstreamTimeout: c.upstreamTimeout(),
 	}, db, connectionStore)
 	if err != nil {
 		return nil, fmt.Errorf("starting external MCP authorization: %w", err)

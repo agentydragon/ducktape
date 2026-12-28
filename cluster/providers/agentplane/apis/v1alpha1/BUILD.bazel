@@ -16,6 +16,7 @@ go_library(
         "reference_policies.go",
         "register.go",
         "set_references.go",
+        "storage_pool_types.go",
         "workload_registration_types.go",
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
@@ -101,6 +102,14 @@ go_library(
         "@agentplane_provider_crossplane_runtime//pkg/resource",
         "@agentplane_provider_k8s_apimachinery//pkg/runtime",
     ],
+)
+
+genrule(
+    name = "storage_pool_crd",
+    srcs = [":crds"],
+    outs = ["storagepools.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_storagepools.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
 )
 
 genrule(

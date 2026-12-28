@@ -40,10 +40,10 @@ var tokenCredential = resources.Credential{
 	Targets: []resources.Target{resources.JSONField{Field: "token"}},
 }
 
-func rule(path, credential string) *resourcepb.Rule {
-	rule := &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, Paths: []string{path}}
+func rule(path, credential string) *resourcepb.Grant {
+	rule := &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{fixtureHost}, Paths: []string{path}}}}
 	if credential != "" {
-		rule.CredentialRef = policytest.CredentialRef(credential)
+		rule.GetHttp().CredentialRef = policytest.CredentialRef(credential)
 	}
 	return rule
 }
@@ -364,7 +364,7 @@ func TestConnectRefusalsCarryTheirReasonAndAreRecorded(t *testing.T) {
 			"", "",
 			func(l *lab) {
 				privateAddress(l)
-				l.allow(&resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{"*"}})
+				l.allow(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"*"}}}})
 			},
 			403, decision.AddressForbidden, true,
 		},
@@ -434,7 +434,7 @@ func TestClusterInternalRuleLetsTheGateAdmitAPrivateAddress(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := newLab(t)
 			l.lookup = func(string) []netip.Addr { return []netip.Addr{netip.MustParseAddr("10.0.0.5")} }
-			l.allow(&resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, ClusterInternal: c.clusterInternal})
+			l.allow(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{fixtureHost}, ClusterInternal: c.clusterInternal}}})
 
 			_, response := l.connect(t, fixtureHost+":443", "")
 
@@ -616,9 +616,7 @@ func TestNoSecretReachesTheLogsOrTheRecordedDecisions(t *testing.T) {
 // not let a CONNECT to it through from inside the tunnel.
 func TestAConnectInsideATunnelIsNotRelayed(t *testing.T) {
 	l := newLab(t)
-	l.allow(&resourcepb.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, Methods: []string{"GET"}, Paths: []string{"/allowed"},
-	})
+	l.allow(&resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{fixtureHost}, Methods: []string{"GET"}, Paths: []string{"/allowed"}}}})
 	var connects atomic.Int64
 	upstream := plainUpstream(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodConnect {
@@ -827,7 +825,7 @@ func (c identityCaller) bind(l *lab, binding string, sets ...string) {
 	l.index.Rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: binding, Namespace: policyNamespace},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: string(c.Identity.UID)}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: string(c.Identity.UID)}}},
 			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	})

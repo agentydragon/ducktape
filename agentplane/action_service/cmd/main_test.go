@@ -17,7 +17,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -442,7 +441,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 
 	// The replica the operator started the flow on.
 	db := postgres.Open(t, databaseURL)
-	replica, err := linkage.New(db, servers, metadata)
+	replica, err := linkage.New(db, servers, metadata, linkage.TimingFromSettings(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,14 +624,14 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 		t,
 		&policypb.PolicySet{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-set"},
-			Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{Type: policies.RuleType, Policy: &resourcepb.ActionPolicy{
+			Spec: &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
 				Type: string(store.PolicyExactActions), Actions: map[string]*structpb.ListValue{"test-group": policyspec.ActionNames("test-action")},
-			}}}},
+			}}}}},
 		},
 		&policypb.PolicyBinding{
 			Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: "test-policy-binding"},
 			Spec: &resourcepb.PolicyBindingSpec{
-				Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.Name}},
+				Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: caller.Name}}},
 				PolicySetRefs: policyspec.RequestedSets("test-policy-set"),
 			},
 		},

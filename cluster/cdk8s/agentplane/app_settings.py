@@ -26,7 +26,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     THREADS_URI,
 )
-from agentplane.proto import session_pb2
+from agentplane.proto import database_pool_pb2, session_pb2
 
 # The names of the objects other modules create. `settings()` below grants the public-coder
 # preset its selected baseline and execution policies, so it refers to them; each comes from the
@@ -222,6 +222,7 @@ def settings(
     thread_service_enabled: bool = False,
 ) -> config_pb2.Settings:
     configured = config_pb2.Settings(
+        database_pool=database_pool_pb2.DatabasePool(max_open=16, max_idle=8),
         models=runtime_catalog.models,
         # App-owned launch-form presets. The browser expands one into editable concrete
         # template, policy, and SessionSpec fields; neither a Sandbox CR nor a

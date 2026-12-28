@@ -662,6 +662,8 @@ data:
       sandbox_ownership_duration: 120s
       sandbox_writer_timeout: 45s
       minimum_idle_suspend_after: 60s
+      storage_pool_writers:
+        - spiffe://agentplane/crossplane-provider-agentplane
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -680,6 +682,8 @@ data:
     record_store:
       database_max_connections: 4
     lifecycle_gateway_target: runtime-gateway.agentplane-staging.svc.cluster.local:8082
+    runtime_watch_heartbeat_timeout: 30s
+    quiesce_timeout: 30s
 immutable: false
 ---
 apiVersion: v1
@@ -771,6 +775,13 @@ data:
       poll: 30s
       max_retained_wal_bytes: "1073741824"
       status_interval: 5s
+    database_pool:
+      max_open: 8
+      max_idle: 4
+    wake_budget:
+      attempts_per_caller: 10
+      window: 60s
+      deadline: 600s
 immutable: false
 ---
 apiVersion: cilium.io/v2

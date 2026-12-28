@@ -1,3 +1,11 @@
+import { create } from "@bufbuild/protobuf";
+
+import {
+  EnvironmentAccess_Operation,
+  SessionAccess_Operation,
+  RuleSchema,
+  type Rule,
+} from "../../policy/api/policy_types_pb";
 import type { PolicyBinding, PolicySet } from "../../policy/api/policy_service_pb";
 
 /** PolicyBinding label that pins ownership to one Identity incarnation. */
@@ -23,4 +31,64 @@ export function policySetsByUid(sets: Iterable<PolicySet>): Map<string, PolicySe
 /** Rule types whose per-rule egress resolution is shown in PolicySet details. */
 export function hasVisibleEgressResolution(ruleType: string): boolean {
   return ruleType === "egress" || ruleType === "postgres";
+}
+
+/** Preserve catalog positions when displaying egress diagnostics. */
+export function displayRules(set: PolicySet): Rule[] {
+  if (!set.spec) return [];
+  return set.spec.grants.map(({ permission: p }) => {
+    switch (p.case) {
+      case "http":
+        return create(RuleSchema, {
+          type: "egress",
+          hosts: p.value.hosts,
+          paths: p.value.paths,
+          methods: p.value.methods,
+          clusterInternal: p.value.clusterInternal,
+          credentialRef: p.value.credentialRef,
+        });
+      case "autoApprove":
+        return create(RuleSchema, { type: "action_auto_approve", policy: p.value });
+      case "sendMessage":
+        return create(RuleSchema, { type: "session_inbox_access", operations: ["send_message"], targets: p.value });
+      case "readStoragePoolInventory":
+        return create(RuleSchema, { type: "storage_pool", operations: ["read"] });
+      case "session":
+        return create(RuleSchema, {
+          type: "session_access",
+          targetIdentity: p.value.targetIdentity,
+          operations: p.value.operations.map(
+            (op) => SessionAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op)
+          ),
+        });
+      case "environment":
+        return create(RuleSchema, {
+          type: "environment",
+          environments: p.value.environments,
+          operations: p.value.operations.map(
+            (op) => EnvironmentAccess_Operation[op]?.replace(/^OPERATION_/, "").toLowerCase() ?? String(op)
+          ),
+        });
+      case "postgres":
+        return create(RuleSchema, {
+          type: "postgres",
+          credentialRef: p.value.credentialRef,
+          postgres: p.value.endpoint,
+        });
+      case "git":
+        return create(RuleSchema, {
+          type: "gitSmartHttp",
+          credentialRef: p.value.credentialRef,
+          gitSmartHttp: p.value.repository,
+        });
+      case "github":
+        return create(RuleSchema, {
+          type: "githubApi",
+          credentialRef: p.value.credentialRef,
+          githubApi: p.value.repository,
+        });
+      default:
+        return create(RuleSchema, { type: "unknown" });
+    }
+  });
 }

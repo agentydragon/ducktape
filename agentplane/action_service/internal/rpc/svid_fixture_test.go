@@ -66,7 +66,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		readerCertificate: peertls.GitHubObserverURI, secondReaderCertificate: peertls.AppURI,
 		edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI,
 	}
-	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{exactActions("fixture-unused", "none")}})
+	s.namespace.identities.SeedDatabasePolicySet(t, "fixture-admission", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{exactActions("fixture-unused", "none")}})
 	for selector, name := range map[string]string{callerCertificate: callerAccount.Name, otherCertificate: otherAccount.Name} {
 		identity := s.namespace.identities.CreateIdentityAndWait(t, name)
 		owner := store.IdentityPrincipal{Identity: store.Identity{Name: name, UID: identity.UID}}
@@ -80,7 +80,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		}
 		callers[selector] = s.namespace.identities.RegisterStandingWorkload(t, identity, id)
 		s.connections.workloads[selector] = id
-		binding := &policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: s.policy, Name: "admit-" + name}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: name}}, PolicySetRefs: policyspec.RequestedSets("fixture-admission")}}
+		binding := &policypb.PolicyBinding{Identity: &policypb.PolicyResourceIdentity{Namespace: s.policy, Name: "admit-" + name}, Spec: &resourcepb.PolicyBindingSpec{Subject: &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: name}}}, PolicySetRefs: policyspec.RequestedSets("fixture-admission")}}
 		s.namespace.identities.SeedPolicies(t, binding)
 		eventually.Eventually(t, "the workload Identity binding", func() bool {
 			admitted, _ := s.index.AdmitsIdentity(identity)

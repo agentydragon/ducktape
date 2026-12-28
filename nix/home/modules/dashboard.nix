@@ -36,30 +36,27 @@ in
     programs.gnome-shell.extensions = [ { inherit package; } ];
 
     dconf.settings = {
-      "org/gnome/shell/extensions/aiquota" = {
-        panel-show-pace-unit = false;
-        popup-use-exhaustion-icon = true;
-        popup-show-reset-in = false;
-      };
-
-      "org/gnome/shell/extensions/plaid-spend" = {
-        panel-order = [
+      "org/gnome/shell/extensions/dashboard" = {
+        quota-panel-show-pace-unit = false;
+        quota-popup-use-exhaustion-icon = true;
+        quota-popup-show-reset-in = false;
+        spend-panel-order = [
           "status"
           "balance"
           "pace-window"
           "pace"
           "sparkline"
         ];
-        panel-visible = [
-          "status"
+        spend-panel-visible = [
           "pace"
           "sparkline"
         ];
-        pace-window = "7d";
-        sparkline-anchor-zero = true;
-        sparkline-show-leash = true;
-        sparkline-leash-color = "";
-        sparkline-history-days = "30";
+        spend-pace-window = "7d";
+        spend-pace-format = "offset";
+        spend-sparkline-anchor-zero = true;
+        spend-sparkline-show-leash = true;
+        spend-sparkline-leash-color = "";
+        spend-sparkline-history-days = "30";
       };
     };
 

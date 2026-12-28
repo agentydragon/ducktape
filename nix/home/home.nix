@@ -555,8 +555,10 @@ in
       "org/gnome/shell/extensions/just-perfection" = {
         clock-menu-position = 2;
         clock-menu-position-offset = 0;
-        panel-button-padding-size = 4;
-        panel-indicator-padding-size = 4;
+        # Just Perfection maps a value of N to N-1 px of padding/spacing,
+        # and 0 to the Shell theme default, so 1 is true zero padding.
+        panel-button-padding-size = 1;
+        panel-indicator-padding-size = 1;
         workspace-background-corner-size = 4;
       };
 

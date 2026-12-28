@@ -79,9 +79,10 @@ func ownedByIdentity(binding *recordspb.PolicyBinding, uid uuid.UUID) bool {
 	return uid != uuid.Nil && binding.GetLabels()[resolution.IdentityUIDLabel] == uid.String()
 }
 
-// identityRefMatches requires the exact live UID and honors an additional legacy name.
-func identityRefMatches(ref *resourcepb.IdentityRef, name, uid string) bool {
-	return ref != nil && uid != "" && ref.GetUid() == uid && (ref.GetName() == "" || ref.GetName() == name)
+// identityRefMatches requires the exact live UID. A name on the ref is
+// authoring residue; only the UID matches.
+func identityRefMatches(ref *resourcepb.IdentityRef, uid string) bool {
+	return ref != nil && uid != "" && ref.GetUid() == uid
 }
 
 func (s *Service) getBinding(ctx context.Context, name string) (identitystore.PolicyRecord, *recordspb.PolicyBinding, error) {
@@ -145,7 +146,7 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	if !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), identity.Name, identity.UID.String()) {
+	if !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), identity.UID.String()) {
 		return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Identity")
 	}
 	if err := s.removeBinding(ctx, record); err != nil {

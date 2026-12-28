@@ -1,6 +1,7 @@
 package authserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"code.dny.dev/ssrf"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -88,8 +90,46 @@ func TestAMetadataDocumentClientIsRefusedUnlessItsDocumentDescribesIt(t *testing
 	}
 }
 
+func TestOAuthFetchTimeoutAndCancellation(t *testing.T) {
+	for _, fetch := range []string{"metadata", "discovery"} {
+		for _, stop := range []string{"timeout", "cancel"} {
+			t.Run(fetch+"/"+stop, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				timeout, want := 250*time.Millisecond, context.DeadlineExceeded
+				if stop == "cancel" {
+					timeout, want = callDeadline, context.Canceled
+				}
+				stall := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+					if stop == "cancel" {
+						cancel()
+					}
+					<-r.Context().Done()
+				})
+				var err error
+				switch fetch {
+				case "metadata":
+					server := httptest.NewTLSServer(stall)
+					defer server.Close()
+					client := NewDocumentClient(timeout)
+					client.Transport = server.Client().Transport
+					s := Server{documents: client}
+					_, err = s.documentClient(ctx, server.URL+"/client.json")
+				case "discovery":
+					server := httptest.NewServer(stall)
+					defer server.Close()
+					_, err = newUpstream(ctx, Config{UpstreamIssuer: server.URL, UpstreamTimeout: timeout}, "")
+				}
+				if !errors.Is(err, want) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					t.Fatalf("fetch: %v, caller: %v; want %v", err, ctx.Err(), want)
+				}
+			})
+		}
+	}
+}
+
 func TestProductionDocumentFetchesReachOnlyPublicAddresses(t *testing.T) {
-	h := start(t, func(c *Config) { c.DocumentClient = NewDocumentClient() })
+	h := start(t, func(c *Config) { c.DocumentClient = NewDocumentClient(callDeadline) })
 	loopback := h.documentClient(t, "/test-client.json", nil)
 	for _, clientID := range []string{loopback, "https://169.254.169.254/latest/meta-data"} {
 		if _, err := h.server.client(t.Context(), clientID); !errors.Is(err, ssrf.ErrProhibitedIP) {

@@ -56,10 +56,11 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelectorMatchExpressions,
 )
 
-from agentplane.egress.config_pb2 import APIServer, Postgres, Settings
+from agentplane.egress.config_pb2 import APIServer, DecisionWatchQueues, Postgres, Settings, UpstreamPools
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI
+from agentplane.proto import database_pool_pb2
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import actions, database, llm_ingress, policy_controller, session_dispatcher, workload_tls
 from cluster.cdk8s.agentplane.egress_credentials import BUILDBUDDY_API_KEY_SECRET, GITHUB_PAT_SECRET
@@ -602,6 +603,9 @@ class Egress(Construct):
         )
 
         settings = Settings(
+            database_operation_timeout=duration_pb2.Duration(seconds=2),
+            pgcancel_worker_limit=32,
+            database_pool=database_pool_pb2.DatabasePool(max_open=2, max_idle=2),
             rules_namespace=env.namespace,
             credentials_namespace=env.egress.credentials_namespace,
             allowed_service_account_namespaces=sorted({env.namespace, *env.egress.external_workload_namespaces}),
@@ -609,6 +613,12 @@ class Egress(Construct):
             feature_gates=env.egress.feature_gates,
             github_api=env.egress.github_api,
             forward=_SVID.spiffe_listener(self.proxy.pod_port),
+            upstream_pools=UpstreamPools(
+                max_cached_upstreams=256,
+                max_idle_per_upstream=4,
+                idle_timeout=duration_pb2.Duration(seconds=90),
+                tls_handshake_timeout=duration_pb2.Duration(seconds=10),
+            ),
             idle_timeout=duration_pb2.Duration(seconds=IDLE_TIMEOUT_SECONDS),
             read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
@@ -621,6 +631,7 @@ class Egress(Construct):
             decision_retention=duration_pb2.Duration(seconds=7 * 24 * 3600),
             decision_queue_size=2000,
             decision_batch_size=100,
+            decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
             # Where kubernetesServiceAccount credentials impersonate, with the proxy's own bearer. What
             # it may impersonate there is kubernetes_accounts.py's Role, not this.
             local_api_server=APIServer(host=KUBERNETES_HOST, port=443, token_file=_API_SERVER_TOKEN_FILE),

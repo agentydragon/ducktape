@@ -21,7 +21,7 @@ from agentplane.controlplane.session_dispatcher.api import session_dispatcher_pb
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.api import history_service_pb2, history_service_pb2_grpc
-from agentplane.proto import identity_pb2, session_pb2
+from agentplane.proto import identity_pb2, session_pb2, volume_pb2
 from agentplane.system_tests.driver.cleanup_diagnostics import capture_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_operations import session_until
@@ -254,9 +254,9 @@ async def deployed_session_command_cannot_cross_deletion(
             environment.stub.CreateVolume,
             environment_service_pb2.CreateVolumeRequest(
                 uid=store_uid,
-                purpose="HarnessStore",
-                layout="DirectoryTree",
-                storage_class="local-path",
+                purpose=volume_pb2.VOLUME_PURPOSE_HARNESS_STORE,
+                layout=volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+                pool_uid=await environment.create_storage_pool("local-path"),
                 capacity_bytes=10 << 30,
             ),
         )

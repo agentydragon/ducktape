@@ -518,7 +518,34 @@ retry over JSON. Both launch pickers share a watch. An unavailable selection sta
 and blocks launch until it becomes available again or the operator changes it. During reconnect,
 the last choices stay visible but cannot be selected. Template defaults need no inventory.
 
-The Volumes page (/volumes) watches all retained volumes,
+Workspace and harness store each offer **Create new**, **Use existing** and the
+template default. A preset with storage settings starts that slot on **Create new**
+and fills the pool, layout and capacity. Whole GiB amounts appear in GiB;
+other capacities appear in bytes. Edits and retries preserve exact bytes.
+A missing pool blocks that allocation. An
+unspecified slot keeps the template default, even when there are no pools.
+
+**New sandbox** allocates fresh slots in order, then launches with the resulting
+and reused IDs. A failure shows each requested ID and whether creation was
+confirmed. In the same form **Retry launch** keeps the original settings and
+IDs, skips confirmed allocations and repeats any unconfirmed request exactly.
+**Edit launch** starts a new attempt. Allocated volumes remain in the inventory
+for reuse or deletion, including after leaving the page.
+
+The manual create form lists storage pools by name and submits the selected UID.
+It disables creation when no pools are configured. The inventory gets the
+StorageClass from the Kubernetes backing, including for unassigned Volumes.
+
+The Volumes page (/volumes) lists storage pools with their backend, storage
+class, requested capacity and ceiling. A missing ceiling means unlimited;
+zero blocks allocations. Expand a pool for its UID and exact byte counts.
+The snapshot refreshes when watched pool membership changes or the operator
+clicks **Refresh pools**. A failed read removes the totals. Volume rows match
+the current pool by UID, with the full UID in the volume details. They
+distinguish unpooled volumes from unknown pool UIDs. Search includes pool
+names and UIDs. Volume management works independently of the pool read.
+
+The page watches all retained volumes,
 including attached and deleting ones, with links to the attached Sandboxes. Only the inventory
 offers deletion. An unattached volume with a pinned pending, bound, lost or missing claim can be
 deleted after confirming its full ID and storage details. The service rechecks attachment and claim

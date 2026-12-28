@@ -203,6 +203,8 @@ spec:
     - copy:
         - from: "@repo/cluster/generated/tofu-controller/**"
           to: "@artifact/cluster/generated/tofu-controller/"
+        - from: "@repo/cluster/k8s/tofu-controller-runner-tag/**"
+          to: "@artifact/cluster/k8s/tofu-controller-runner-tag/"
       name: tofu-controller
       originRevision: "@repo"
     - copy:

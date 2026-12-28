@@ -33,8 +33,7 @@ const definitions: [string, JsonValue[]][] = [
     "basic",
     [
       {
-        type: "action_auto_approve",
-        policy: {
+        autoApprove: {
           type: "exact_actions",
           actions: {
             environments: ["get", "list", "resume"],
@@ -57,19 +56,19 @@ const definitions: [string, JsonValue[]][] = [
     "build-cache",
     [
       {
-        type: "egress",
-        hosts: ["build.example.test", "remote-build.example.test"],
-        credentialRef: { name: "build-cache", uid: "credential-build-cache" },
+        http: {
+          hosts: ["build.example.test", "remote-build.example.test"],
+          credentialRef: { name: "build-cache", uid: "credential-build-cache" },
+        },
       },
     ],
   ],
   [
     "github-public-read",
     [
-      { type: "action_auto_approve", policy: { type: "github_public_repository", actions: { github: githubReads } } },
+      { autoApprove: { type: "github_public_repository", actions: { github: githubReads } } },
       {
-        type: "action_auto_approve",
-        policy: {
+        autoApprove: {
           type: "github_repository",
           actions: { github: githubReads },
           owner: "example-org",
@@ -77,8 +76,7 @@ const definitions: [string, JsonValue[]][] = [
         },
       },
       {
-        type: "action_auto_approve",
-        policy: {
+        autoApprove: {
           type: "github_repository",
           actions: { github: githubReads },
           owner: "example-agent",
@@ -91,8 +89,7 @@ const definitions: [string, JsonValue[]][] = [
     "rerun-failed-jobs",
     [
       {
-        type: "action_auto_approve",
-        policy: {
+        autoApprove: {
           type: "argument_schema",
           actions: { github: ["actions_run_trigger"] },
           schema: {
@@ -113,29 +110,26 @@ const definitions: [string, JsonValue[]][] = [
     "source-archive",
     [
       {
-        type: "egress",
-        hosts: ["api.example.test"],
-        methods: ["GET"],
-        paths: ["/repos/example-org/private/tarball/*"],
-        credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+        http: {
+          hosts: ["api.example.test"],
+          methods: ["GET"],
+          paths: ["/repos/example-org/private/tarball/*"],
+          credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+        },
       },
-      {
-        type: "egress",
-        hosts: ["downloads.example.test"],
-        methods: ["GET"],
-        paths: ["/example-org/private/archive/*"],
-      },
+      { http: { hosts: ["downloads.example.test"], methods: ["GET"], paths: ["/example-org/private/archive/*"] } },
     ],
   ],
-  ["action-logs", [{ type: "egress", hosts: ["*.logs.example.test"], methods: ["GET"] }]],
+  ["action-logs", [{ http: { hosts: ["*.logs.example.test"], methods: ["GET"] } }]],
   [
     "github-agent",
     [
       {
-        type: "egress",
-        hosts: ["api.example.test", "git.example.test", "downloads.example.test", "*.content.example.test"],
-        methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-        credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+        http: {
+          hosts: ["api.example.test", "git.example.test", "downloads.example.test", "*.content.example.test"],
+          methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+          credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+        },
       },
     ],
   ],
@@ -143,43 +137,45 @@ const definitions: [string, JsonValue[]][] = [
     "git-clone",
     [
       {
-        type: "egress",
-        hosts: ["git.example.test"],
-        methods: ["GET", "POST"],
-        paths: ["/*/*.git/info/refs", "/*/*.git/git-upload-pack", "/*/*/info/refs", "/*/*/git-upload-pack"],
+        http: {
+          hosts: ["git.example.test"],
+          methods: ["GET", "POST"],
+          paths: ["/*/*.git/info/refs", "/*/*.git/git-upload-pack", "/*/*/info/refs", "/*/*/git-upload-pack"],
+        },
       },
     ],
   ],
-  [
-    "identity-reads",
-    [{ type: "action_auto_approve", policy: { type: "exact_actions", actions: { github: ["get_me"] } } }],
-  ],
+  ["identity-reads", [{ autoApprove: { type: "exact_actions", actions: { github: ["get_me"] } } }]],
   [
     "inference",
     [
       {
-        type: "egress",
-        hosts: ["inference.internal.example.test"],
-        methods: ["GET"],
-        paths: ["/api/tags", "/api/ps", "/api/version", "/v1/models"],
+        http: {
+          hosts: ["inference.internal.example.test"],
+          methods: ["GET"],
+          paths: ["/api/tags", "/api/ps", "/api/version", "/v1/models"],
+        },
       },
       {
-        type: "egress",
-        hosts: ["inference.internal.example.test"],
-        methods: ["POST"],
-        paths: ["/api/chat", "/api/generate", "/v1/chat/completions", "/v1/responses"],
+        http: {
+          hosts: ["inference.internal.example.test"],
+          methods: ["POST"],
+          paths: ["/api/chat", "/api/generate", "/v1/chat/completions", "/v1/responses"],
+        },
       },
       {
-        type: "egress",
-        hosts: ["models.internal.example.test"],
-        methods: ["GET"],
-        paths: ["/models", "/v1/models", "/model/info"],
+        http: {
+          hosts: ["models.internal.example.test"],
+          methods: ["GET"],
+          paths: ["/models", "/v1/models", "/model/info"],
+        },
       },
       {
-        type: "egress",
-        hosts: ["models.internal.example.test"],
-        methods: ["POST"],
-        paths: ["/v1/chat/completions", "/v1/messages", "/v1/embeddings", "/v1/audio/transcriptions"],
+        http: {
+          hosts: ["models.internal.example.test"],
+          methods: ["POST"],
+          paths: ["/v1/chat/completions", "/v1/messages", "/v1/embeddings", "/v1/audio/transcriptions"],
+        },
       },
     ],
   ],
@@ -187,10 +183,11 @@ const definitions: [string, JsonValue[]][] = [
     "kubernetes-coder",
     [
       {
-        type: "egress",
-        hosts: ["kubernetes.default.svc"],
-        credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
-        clusterInternal: true,
+        http: {
+          hosts: ["kubernetes.default.svc"],
+          credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
+          clusterInternal: true,
+        },
       },
     ],
   ],
@@ -198,11 +195,12 @@ const definitions: [string, JsonValue[]][] = [
     "kubernetes-account-shared-diagnostics-for-coding-environments",
     [
       {
-        type: "egress",
-        hosts: ["kubernetes.default.svc"],
-        methods: ["GET"],
-        credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
-        clusterInternal: true,
+        http: {
+          hosts: ["kubernetes.default.svc"],
+          methods: ["GET"],
+          credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
+          clusterInternal: true,
+        },
       },
     ],
   ],
@@ -210,54 +208,45 @@ const definitions: [string, JsonValue[]][] = [
     "packages",
     [
       {
-        type: "egress",
-        hosts: [
-          "packages.example.test",
-          "registry.example.test",
-          "cache.example.test",
-          "releases.example.test",
-          "mirror.example.test",
-          "downloads.example.test",
-          "source.example.test",
-          "archive.example.test",
-          "python.example.test",
-          "node.example.test",
-          "rust.example.test",
-          "go.example.test",
-          "nix.example.test",
-          "containers.example.test",
-          "blobs.example.test",
-          "fonts.example.test",
-        ],
-        methods: ["GET", "HEAD"],
+        http: {
+          hosts: [
+            "packages.example.test",
+            "registry.example.test",
+            "cache.example.test",
+            "releases.example.test",
+            "mirror.example.test",
+            "downloads.example.test",
+            "source.example.test",
+            "archive.example.test",
+            "python.example.test",
+            "node.example.test",
+            "rust.example.test",
+            "go.example.test",
+            "nix.example.test",
+            "containers.example.test",
+            "blobs.example.test",
+            "fonts.example.test",
+          ],
+          methods: ["GET", "HEAD"],
+        },
       },
-      { type: "egress", hosts: ["objects.example.test"], methods: ["GET", "HEAD"], paths: ["/proxy-public/**"] },
+      { http: { hosts: ["objects.example.test"], methods: ["GET", "HEAD"], paths: ["/proxy-public/**"] } },
     ],
   ],
-  [
-    "visual-results",
-    [{ type: "egress", hosts: ["artifacts.example.test"], methods: ["GET"], paths: ["/pr-visuals/**"] }],
-  ],
+  ["visual-results", [{ http: { hosts: ["artifacts.example.test"], methods: ["GET"], paths: ["/pr-visuals/**"] } }]],
   [
     "sandbox-self",
     [
       {
-        type: "action_auto_approve",
-        policy: {
+        autoApprove: {
           type: "exact_actions",
           actions: { sandbox: ["create", "dispose", "exec", "get", "get_template", "list"] },
         },
       },
     ],
   ],
-  [
-    "send-to-coders",
-    [{ type: "session_inbox_access", operations: ["send_message"], targets: { inboxTags: ["public-coder"] } }],
-  ],
-  [
-    "ssh-reads",
-    [{ type: "action_auto_approve", policy: { type: "exact_actions", actions: { ssh: ["list_targets"] } } }],
-  ],
+  ["send-to-coders", [{ sendMessage: { inboxTags: ["public-coder"] } }]],
+  ["ssh-reads", [{ autoApprove: { type: "exact_actions", actions: { ssh: ["list_targets"] } } }]],
 ];
 
 export function realisticPolicyGrants(): {
@@ -270,14 +259,18 @@ export function realisticPolicyGrants(): {
 } {
   const namespace = "agentplane-visual";
   const sets = definitions.map(([name, rules]) =>
-    fromJson(PolicySetSchema, { identity: { namespace, name, uid: `set-${name}` }, generation: "1", spec: { rules } })
+    fromJson(PolicySetSchema, {
+      identity: { namespace, name, uid: `set-${name}` },
+      generation: "1",
+      spec: { grants: rules },
+    })
   );
   // PolicyService pins the subject and each set by UID alone.
   const references = sets.map((set) => ({ uid: set.identity!.uid }));
   const resolvedSets = sets.map((set) => ({
     identity: set.identity,
     generation: set.generation,
-    ruleIndices: set.spec?.rules.flatMap((rule, index) => (rule.type === "egress" ? [index] : [])) ?? [],
+    ruleIndices: set.spec?.grants.flatMap((rule, index) => (rule.permission.case === "http" ? [index] : [])) ?? [],
   }));
   const identity = fromJson(IdentitySchema, {
     identity: { namespace, name: "coder-identity", uid: "identity-coder" },

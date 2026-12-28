@@ -4,7 +4,6 @@ package inboxaccess
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -12,34 +11,21 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 )
 
-const (
-	ruleType = "session_inbox_access"
-	// sendMessage is the one operation a rule can allow so far.
-	sendMessage = "send_message"
-)
-
 // Rule is a `session_inbox_access` rule that allows `send_message` to its targets.
 type Rule struct{ Targets *resourcepb.SandboxTargets }
 
 // ParseRule reads a rule, refusing one this service cannot enforce as written.
-func ParseRule(rule *resourcepb.Rule) (Rule, error) {
-	if len(rule.Operations) == 0 {
-		return Rule{}, errors.New("operations is required")
-	}
-	for _, operation := range rule.Operations {
-		if operation != sendMessage {
-			return Rule{}, fmt.Errorf("operation %q is not one this service enforces", operation)
-		}
-	}
-	if rule.Targets == nil || (len(rule.Targets.Sandboxes) == 0 && len(rule.Targets.InboxTags) == 0 && !rule.Targets.AllSandboxes) {
+func ParseRule(g *resourcepb.Grant) (Rule, error) {
+	targets := g.GetSendMessage()
+	if targets == nil || (len(targets.Sandboxes) == 0 && len(targets.InboxTags) == 0 && !targets.AllSandboxes) {
 		return Rule{}, errors.New("targets must name a Sandbox or an inbox tag, or set allSandboxes")
 	}
-	for _, target := range rule.Targets.Sandboxes {
+	for _, target := range targets.Sandboxes {
 		if !resolution.EnvironmentTargetPinned(target) {
 			return Rule{}, errors.New("Sandbox target requires a UID")
 		}
 	}
-	return Rule{Targets: rule.Targets}, nil
+	return Rule{Targets: targets}, nil
 }
 
 // Recipient is what a rule's targets match: the exact Sandbox and the inbox tags it holds now.
@@ -56,7 +42,7 @@ func (r Rule) covers(recipient Recipient) bool {
 		return true
 	}
 	for _, target := range r.Targets.Sandboxes {
-		if resolution.EnvironmentTargetMatches(target, recipient.Name, recipient.UID) {
+		if resolution.EnvironmentTargetMatches(target, recipient.UID) {
 			return true
 		}
 	}
@@ -79,4 +65,6 @@ func Permits(rules *reader.Index[Rule], sender reader.Subject, recipient Recipie
 }
 
 // NewRules returns an empty index of send rules, for a caller that watches them itself.
-func NewRules() *reader.Index[Rule] { return reader.NewIndex(ruleType, ParseRule) }
+func NewRules() *reader.Index[Rule] {
+	return reader.NewIndex(func(g *resourcepb.Grant) bool { return g.GetSendMessage() != nil }, ParseRule)
+}

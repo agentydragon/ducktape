@@ -1182,7 +1182,7 @@ func TestReconcileProcessWaitsForSameSessionAcrossGatewayOutage(t *testing.T) {
 	}
 	reconnectTimeout := 2 * time.Second
 	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{
-		scope:      &executorpb.ExecutionScope{Destination: request.Executor, ExpectedIncarnationUid: "original", SessionId: request.SessionId},
+		scope:      &executorpb.ExecutionScope{Destination: request.Executor, ExpectedIncarnationUid: "original", Attribution: &executorpb.ExecutionScope_SessionId{SessionId: request.SessionId}},
 		rpcTimeout: 30 * time.Millisecond, reconnectTimeout: reconnectTimeout,
 	})
 	establishFakeExecutorSession(t, e, client)
@@ -1512,7 +1512,7 @@ func newFakeExecutor(t *testing.T, store *sessionstore.Store, owner sessionstore
 		config = configs[0]
 	}
 	if config.scope == nil {
-		config.scope = &executorpb.ExecutionScope{SessionId: owner.ConversationID}
+		config.scope = &executorpb.ExecutionScope{Attribution: &executorpb.ExecutionScope_SessionId{SessionId: owner.ConversationID}}
 	}
 	if config.initializeTimeout == 0 {
 		config.initializeTimeout = time.Minute

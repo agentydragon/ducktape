@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"google.golang.org/grpc/codes"
@@ -14,10 +15,12 @@ import (
 
 const maxNativeBytes = 1 << 20
 
-// maxOpenConnections is an inherited Runtime resource guard, not a Codex protocol limit.
-const maxOpenConnections = 8
-
 type Config struct {
+	SendTimeout, DialTimeout         time.Duration
+	NotificationQueueCapacity        int
+	MaxOpenConnections               int
+	MaxOutstandingCallsPerConnection int
+
 	Context context.Context
 	// Admit checks the immutable execution scope before session or call reservation.
 	Admit func(context.Context, *executorpb.ExecutionScope) error
@@ -40,12 +43,21 @@ func New(config Config) (*Adapter, error) {
 	if config.Context == nil || config.Admit == nil || config.Acquire == nil {
 		return nil, errors.New("execution context, admission and acquisition are required")
 	}
+	if config.SendTimeout <= 0 || config.DialTimeout <= 0 || config.NotificationQueueCapacity <= 0 {
+		return nil, errors.New("Codex send and dial timeouts and notification queue capacity must be positive")
+	}
+	if config.MaxOpenConnections <= 0 {
+		return nil, errors.New("max open connections must be positive")
+	}
+	if config.MaxOutstandingCallsPerConnection <= 0 {
+		return nil, errors.New("max outstanding calls per connection must be positive")
+	}
 	ctx, cancel := context.WithCancel(config.Context)
 	return &Adapter{config: config, ctx: ctx, cancel: cancel, sessions: map[string]*connection{}}, nil
 }
 
 func (a *Adapter) authorize(ctx context.Context, scope *executorpb.ExecutionScope) error {
-	if scope == nil || scope.Destination == nil || scope.ExpectedIncarnationUid == "" || scope.SessionId == "" {
+	if scope == nil || scope.Destination == nil || scope.ExpectedIncarnationUid == "" || (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") {
 		return status.Error(codes.InvalidArgument, "execution destination, incarnation and Session are required")
 	}
 	return a.config.Admit(ctx, scope)
@@ -107,9 +119,9 @@ func (a *Adapter) execute(ctx context.Context, scope *executorpb.ExecutionScope,
 	done := make(chan result, 1)
 	go func() {
 		defer a.workers.Done()
-		defer func() { <-c.calls }()
 		frames := []*executorpb.ExecutionNativeFrame{}
 		outcome := executionOutcome(work(c, &frames))
+		<-c.calls
 		done <- result{status: outcome, frames: frames}
 	}()
 

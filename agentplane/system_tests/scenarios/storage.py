@@ -21,7 +21,7 @@ from opentelemetry.trace import Span
 from agentplane.controlplane.environments.api import environment_service_pb2
 from agentplane.env import config_pb2
 from agentplane.grpc.calls import RefusedError, ServiceError
-from agentplane.proto import identity_pb2, session_pb2
+from agentplane.proto import identity_pb2, session_pb2, volume_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment import ENVIRONMENT_RUNTIME_CONTAINER
@@ -575,7 +575,10 @@ async def _check_managed_launch(
     claims = {
         v["name"]: v["persistentVolumeClaim"]["claimName"] for v in spec["volumes"] if "persistentVolumeClaim" in v
     }
-    assert claims == {mounts["/state"]: store.claim_name, mounts[WORKSPACE_DIR]: workspace.claim_name}
+    assert claims == {
+        mounts["/state"]: store.kubernetes.claim_name,
+        mounts[WORKSPACE_DIR]: workspace.kubernetes.claim_name,
+    }
 
     encoded = await cluster.exec(
         target.name,
@@ -594,7 +597,7 @@ async def _check_managed_launch(
     assert launch.sandbox.control_uri == registration.uri
     assert launch.sandbox.name == target.name
     assert launch.sandbox.uid == target.uid
-    assert launch.harness_store_uid == store.request.uid
+    assert launch.harness_store_uid == store.uid
 
 
 async def retained_volumes_survive_environment_deletion(storage: StorageStack, template: str) -> None:
@@ -641,36 +644,46 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                             raise
                         await asyncio.sleep(1)
 
-        async def allocate(purpose: str, storage_class: str) -> environment_service_pb2.Volume:
+        async def allocate(purpose: volume_pb2.VolumePurpose, storage_class: str) -> environment_service_pb2.Volume:
             request = environment_service_pb2.CreateVolumeRequest(
                 uid=str(uuid4()),
                 purpose=purpose,
-                layout="DirectoryTree",
-                storage_class=storage_class,
+                layout=volume_pb2.VOLUME_LAYOUT_DIRECTORY_TREE,
+                pool_uid=await environment.create_storage_pool(storage_class),
                 capacity_bytes=10 << 30,
             )
             created: environment_service_pb2.CreateVolumeResponse = await environment.unary(
                 environment.stub.CreateVolume, request
             )
             volume = created.volume
-            assert volume.claim_uid
+            assert volume.uid == request.uid
+            assert volume.purpose == request.purpose
+            assert volume.layout == request.layout
+            assert volume.pool_uid == request.pool_uid
+            assert volume.capacity_bytes == request.capacity_bytes
+            assert volume.kubernetes.claim_uid
             return volume
 
-        state = await allocate("HarnessStore", "local-path")
-        workspace = await allocate("Workspace", name)
-        stack.push_async_callback(delete_volume, workspace.request.uid)
+        state = await allocate(volume_pb2.VOLUME_PURPOSE_HARNESS_STORE, "local-path")
+        workspace = await allocate(volume_pb2.VOLUME_PURPOSE_WORKSPACE, name)
+        stack.push_async_callback(delete_volume, workspace.uid)
 
         async def check_reservation(uid: str) -> None:
             for volume in (state, workspace):
                 read: environment_service_pb2.GetVolumeResponse = await environment.unary(
-                    environment.stub.GetVolume, environment_service_pb2.GetVolumeRequest(uid=volume.request.uid)
+                    environment.stub.GetVolume, environment_service_pb2.GetVolumeRequest(uid=volume.uid)
                 )
                 observed = read.volume
+                assert observed.uid == volume.uid
+                assert observed.purpose == volume.purpose
+                assert observed.layout == volume.layout
+                assert observed.pool_uid == volume.pool_uid
+                assert observed.capacity_bytes == volume.capacity_bytes
                 assert observed.environment_uid == uid
-                assert observed.claim_uid == volume.claim_uid
-                pvc = await cluster.get_object("pvc", volume.claim_name)
-                assert pvc["metadata"]["uid"] == volume.claim_uid
-                assert pvc["spec"]["storageClassName"] == volume.request.storage_class
+                assert observed.kubernetes.claim_uid == volume.kubernetes.claim_uid
+                pvc = await cluster.get_object("pvc", volume.kubernetes.claim_name)
+                assert pvc["metadata"]["uid"] == volume.kubernetes.claim_uid
+                assert pvc["spec"]["storageClassName"] == volume.kubernetes.storage_class
 
         first_uid = ""
         for suffix in ("original", "replacement"):
@@ -679,8 +692,8 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
                     name=f"{name}-{suffix}",
                     template=name,
                     acting_identity_uid=identity["uid"],
-                    harness_store_uid=state.request.uid,
-                    workspace_volume_uid=workspace.request.uid,
+                    harness_store_uid=state.uid,
+                    workspace_volume_uid=workspace.uid,
                 )
             )
             try:
@@ -713,5 +726,5 @@ async def retained_volumes_survive_environment_deletion(storage: StorageStack, t
 
         # The probes created durable Sessions. Even detached Sessions must keep their HarnessStore.
         with pytest.raises(RefusedError, match="a retained Session requires this HarnessStore"):
-            await delete_volume(state.request.uid)
+            await delete_volume(state.uid)
         await check_reservation("")

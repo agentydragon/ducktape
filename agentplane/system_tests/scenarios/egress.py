@@ -194,7 +194,8 @@ async def _granted_request(cluster: Cluster) -> tuple[str, int, str]:
     async with policy_manager_client(cluster) as manager:
         policy = await manager.get_policy_set(runtime_grant.POLICY_SET)
     assert policy is not None
-    (rule,) = policy.spec.rules
+    (grant,) = policy.spec.grants
+    rule = grant.http
     (host,) = rule.hosts
     port = await cluster.kubectl("get", "service", "app", "-o", "jsonpath={.spec.ports[0].port}")
     return host, int(port), rule.paths[0]

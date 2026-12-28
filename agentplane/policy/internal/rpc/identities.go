@@ -196,18 +196,40 @@ func (s *Service) getIdentity(ctx context.Context, name string, missing error) (
 	return identity, nil
 }
 
-// Named requests retain their existing stale-name errors. Each mutation still
-// checks the requested UID at the write, including after a name is reused.
+// When a UID is supplied, resolve by UID and let a supplied name only confirm
+// the incarnation it names; name-only requests keep the name path. Each
+// mutation still checks the requested UID at the write.
 func (s *Service) selectedIdentity(ctx context.Context, name, raw string) (identitystore.Record, error) {
-	if name != "" {
+	if raw == "" {
+		if name == "" {
+			return identitystore.Record{}, status.Error(codes.InvalidArgument, "exactly one Identity name or UID is required")
+		}
 		return s.getIdentity(ctx, name, errIdentityNotFound)
 	}
 	uid, err := parseRecordUID(raw)
 	if err != nil {
+		// An unparsable UID with a name is a stale incarnation, not a
+		// malformed request: resolve by name and let the caller's UID
+		// check refuse it.
+		if name != "" {
+			return s.getIdentity(ctx, name, errIdentityNotFound)
+		}
 		return identitystore.Record{}, err
 	}
 	record, err := s.policies.GetByUID(ctx, uid)
-	return record, policyError(ctx, err)
+	if err != nil {
+		// A UID that names no live Identity but a name that does is a stale
+		// incarnation: return the named record and let the caller's UID
+		// check refuse it, as a name-first lookup did.
+		if name != "" && errors.Is(err, identitystore.ErrNotFound) {
+			return s.getIdentity(ctx, name, errIdentityNotFound)
+		}
+		return identitystore.Record{}, policyError(ctx, err)
+	}
+	if name != "" && record.Name != name {
+		return identitystore.Record{}, errIdentityNotFound
+	}
+	return record, nil
 }
 
 func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *policypb.GrantIdentityPolicyBindingRequest) (*policypb.GrantIdentityPolicyBindingResponse, error) {
@@ -240,7 +262,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 		// DeleteIdentity removes this grant in the transaction that tombstones the Identity.
 		Labels: map[string]string{resolution.IdentityUIDLabel: uid},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity.Name}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identity.Name}}},
 			PolicySetRefs: requestedSets(request.GetPolicySets()),
 		},
 		Grant: keyed,
@@ -301,7 +323,7 @@ func (s *Service) RevokeIdentityPolicyBinding(ctx context.Context, request *poli
 	if _, managed := binding.GetLabels()[fluxKustomizationNameLabel]; managed {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
-	if !ownedByIdentity(binding, identity.UID) || !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), identity.Name, uid) ||
+	if !ownedByIdentity(binding, identity.UID) || !identityRefMatches(binding.GetSpec().GetSubject().GetIdentity(), uid) ||
 		resolution.HasOwner(binding) {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is not owned by this Identity")
 	}

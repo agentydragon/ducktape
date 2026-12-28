@@ -3,6 +3,7 @@ package supervision
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -15,11 +16,40 @@ import (
 	"github.com/google/uuid"
 )
 
-const (
-	commandFenceTimeout = 90 * time.Second
-	// PID 1 needs time to consume SIGCHLD before leaving its OOM stop state.
-	commandStopGrace = 2 * time.Second
-)
+// CommandTimeouts is owned by Runtime, never supplied by a command request.
+type CommandTimeouts struct {
+	Startup, Message, Fence time.Duration
+}
+
+func DefaultCommandTimeouts() CommandTimeouts {
+	return CommandTimeouts{Startup: 30 * time.Second, Message: 5 * time.Second, Fence: 90 * time.Second}
+}
+
+func (d CommandTimeouts) Validate() error {
+	if d.Startup <= 0 || d.Message <= 0 || d.Fence <= 0 {
+		return errors.New("command timeouts must be positive")
+	}
+	return nil
+}
+
+// Args and BindFlags carry the policy to both execution-service subprocess modes.
+// Keep the original argv for images using the rollout defaults.
+func (d CommandTimeouts) Args() []string {
+	if d == DefaultCommandTimeouts() {
+		return nil
+	}
+	return []string{"--command-startup", d.Startup.String(), "--command-message", d.Message.String(), "--command-fence", d.Fence.String()}
+}
+
+func (d *CommandTimeouts) BindFlags(flags *flag.FlagSet) {
+	defaults := DefaultCommandTimeouts()
+	flags.DurationVar(&d.Startup, "command-startup", defaults.Startup, "systemd command startup timeout")
+	flags.DurationVar(&d.Message, "command-message", defaults.Message, "command protocol write timeout")
+	flags.DurationVar(&d.Fence, "command-fence", defaults.Fence, "systemd command fencing timeout")
+}
+
+// PID 1 needs time to consume SIGCHLD before leaving its OOM stop state.
+const commandStopGrace = 2 * time.Second
 
 var errCommandFence = errors.New("command unit fence failed")
 
@@ -74,7 +104,7 @@ func (s *Supervisor) WaitCommandScope(ctx context.Context) error {
 
 // StartCommand takes ownership of the supplied descriptors on every path.
 // An unproven startup fence fails the command owner.
-func (s *Supervisor) StartCommand(ctx context.Context, helperPath string, config CommandConfig, files CommandFiles) (*Command, error) {
+func (s *Supervisor) StartCommand(ctx context.Context, helperPath string, d CommandTimeouts, config CommandConfig, files CommandFiles) (*Command, error) {
 	defer files.close()
 	if s == nil || s.commands == nil {
 		return nil, errors.New("systemd command scope is not configured")
@@ -97,7 +127,7 @@ func (s *Supervisor) StartCommand(ctx context.Context, helperPath string, config
 		_ = listener.Close()
 	}()
 	backend := systemdops.NewBackend(systemdops.BackendConfig{
-		Command: []string{helperPath, "command-helper", helperSocket}, Dir: config.Dir, StopGrace: commandStopGrace, RetainUntilStop: true,
+		Command: append(append([]string{helperPath, "command-helper"}, d.Args()...), helperSocket), Dir: config.Dir, StopGrace: commandStopGrace, RetainUntilStop: true,
 		Scope: launcher.scope, Slice: launcher.Slice, LifetimeMarker: launcher.lifetimeMarker, ParentUnit: launcher.parentUnit(),
 		LaunchReady: func() bool { return scopeReady(launcher.launchReady) },
 		Properties:  func() ([]systemd.Property, error) { return nil, nil },
@@ -110,10 +140,10 @@ func (s *Supervisor) StartCommand(ctx context.Context, helperPath string, config
 	}
 	var pidfd *os.File
 	if err = handle.WaitStarted(ctx); err == nil {
-		pidfd, err = startCommandHelper(ctx, listener, handle.PID(), config, files)
+		pidfd, err = d.startCommandHelper(ctx, listener, handle.PID(), config, files)
 	}
 	if err != nil {
-		fenceErr := stopOwnedCommand(handle.Stop)
+		fenceErr := d.stopOwnedCommand(handle.Stop)
 		select {
 		case <-handle.Done():
 			if fenceErr != nil && !errors.Is(fenceErr, err) {
@@ -127,7 +157,7 @@ func (s *Supervisor) StartCommand(ctx context.Context, helperPath string, config
 	return &Command{handle: handle, pidfd: pidfd}, nil
 }
 
-func startCommandHelper(ctx context.Context, listener *net.UnixListener, pid int, config CommandConfig, files CommandFiles) (*os.File, error) {
+func (d CommandTimeouts) startCommandHelper(ctx context.Context, listener *net.UnixListener, pid int, config CommandConfig, files CommandFiles) (*os.File, error) {
 	for {
 		conn, err := listener.AcceptUnix()
 		if err != nil {
@@ -141,17 +171,17 @@ func startCommandHelper(ctx context.Context, listener *net.UnixListener, pid int
 			_ = conn.Close()
 			continue
 		}
-		return sendHelperCommand(ctx, conn, config, files)
+		return d.sendHelperCommand(ctx, conn, config, files)
 	}
 }
 
-func sendHelperCommand(ctx context.Context, conn *net.UnixConn, config CommandConfig, files CommandFiles) (*os.File, error) {
+func (d CommandTimeouts) sendHelperCommand(ctx context.Context, conn *net.UnixConn, config CommandConfig, files CommandFiles) (*os.File, error) {
 	stopConn := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer func() {
 		stopConn()
 		_ = conn.Close()
 	}()
-	_ = conn.SetDeadline(time.Now().Add(commandStartupTimeout))
+	_ = conn.SetDeadline(time.Now().Add(d.Startup))
 	if err := writeCommandStart(conn, config, files); err != nil {
 		return nil, err
 	}
@@ -187,8 +217,8 @@ func (c *Command) Stop(ctx context.Context) error {
 	return c.handle.Stop(ctx)
 }
 
-func stopOwnedCommand(stop func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), commandFenceTimeout)
+func (d CommandTimeouts) stopOwnedCommand(stop func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.Background(), d.Fence)
 	defer cancel()
 	return stop(ctx)
 }

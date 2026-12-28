@@ -5,7 +5,17 @@ Google Calendar MCP action groups.
 
 from __future__ import annotations
 
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
+    PolicyBinding,
+    PolicyBindingSpecForProviderSubject,
+)
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
+from agentplane_m_storagepool_crds.works.allegedly.m.agentplane import (
+    StoragePool,
+    StoragePoolSpec,
+    StoragePoolSpecForProvider,
+    StoragePoolSpecForProviderKubernetes,
+)
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
 from cilium_crds.io.cilium import (
@@ -147,6 +157,7 @@ from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.providers.agentplane.identity import Identity
+from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
@@ -334,6 +345,10 @@ _FEDERATION_TARGET = operator_config_pb2.OperatorOidc(
     jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/",
     profile=operator_config_pb2.TOKEN_PROFILE_AUTHENTIK,
 )
+# Only the operator verifiers use this timeout; the app has its own federation HTTP client.
+_OPERATOR_OIDC = operator_config_pb2.OperatorOidc()
+_OPERATOR_OIDC.CopyFrom(_FEDERATION_TARGET)
+_OPERATOR_OIDC.jwks_timeout.CopyFrom(duration_pb2.Duration(seconds=10))
 _ACTION_FEDERATION = app_config.ActionFederation(
     exchange=app_config.ActionFederation.Exchange(token_endpoint=f"{_AUTHENTIK}/application/o/token/"),
     service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
@@ -812,6 +827,7 @@ def environment() -> Environment:
         runtime_catalog=_RUNTIME_CATALOG,
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
+        storage_pool_writers=frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
@@ -992,7 +1008,7 @@ def environment() -> Environment:
         actions=ActionsProps(
             central_sampler_session_delegation=True,
             hostname=_ACTIONS_HOSTNAME,
-            operator_oidc=_FEDERATION_TARGET,
+            operator_oidc=_OPERATOR_OIDC,
             caller_service_account_namespaces=frozenset({STAGING_NAMESPACE, haku_namespace.NAMESPACE}),
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
@@ -1060,7 +1076,7 @@ def environment() -> Environment:
             ),
         ),
         mcp_edge=McpEdgeProps(
-            operator_oidc=_FEDERATION_TARGET,
+            operator_oidc=_OPERATOR_OIDC,
             oauth_secret_name="agentplane-mcp-oauth",
             hostname=_ACTIONS_HOSTNAME,
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
@@ -1162,6 +1178,31 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         egress_upstream_ca_secrets=POSTGRES_CA_COPIES,
     )
     _allow_http_body_job_mimir_queries(chart, env)
+    pool_read = PolicySet(
+        chart,
+        "policy-set-storage-pool-read",
+        metadata=ApiObjectMetadata(name="storage-pool-read", namespace=env.namespace),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.storage_pool_read()])),
+    )
+    PolicyBinding(
+        chart,
+        "policy-binding-storage-pool-read",
+        metadata=ApiObjectMetadata(name=pool_read.name, namespace=env.namespace),
+        spec=git_owned_policy_binding_spec(
+            subject=PolicyBindingSpecForProviderSubject(all_identities=True), policy_sets=[pool_read.name]
+        ),
+    )
+    for name, storage_class in (("hdd-local", piraeus_storage.HDD_LOCAL), ("ssd-local", piraeus_storage.SSD_LOCAL)):
+        StoragePool(
+            chart,
+            f"storage-pool-{name}",
+            metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+            spec=StoragePoolSpec(
+                for_provider=StoragePoolSpecForProvider(
+                    kubernetes=StoragePoolSpecForProviderKubernetes(storage_class=storage_class)
+                )
+            ),
+        )
     EnvironmentSandboxTemplate(
         chart,
         "runner-template-ssd",

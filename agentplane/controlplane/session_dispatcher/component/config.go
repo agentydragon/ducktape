@@ -11,9 +11,11 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/api/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcher"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/dispatcherconfig"
+	"github.com/agentydragon/ducktape/agentplane/controlplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/client/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
@@ -28,6 +30,10 @@ const (
 type Config struct {
 	settings    *dispatcherconfig.Settings
 	databaseURL string
+}
+
+func (c Config) DatabasePoolLimits() (maxOpen, maxIdle int) {
+	return postgres.PoolLimits(c.settings.GetDatabasePool())
 }
 
 func (c Config) DatabaseURL() string   { return c.databaseURL }
@@ -103,6 +109,15 @@ func (c Config) policyService() identitycache.Peer {
 
 func (c Config) runtimeGatewayTLS() *peertls.ClientTLS {
 	return peertls.ClientTLSFromConfig(c.settings.GetGatewayTls())
+}
+
+func (c Config) wakePolicy() store.WakePolicy {
+	budget := c.settings.GetWakeBudget()
+	return store.WakePolicy{
+		AttemptsPerCaller: int64(budget.GetAttemptsPerCaller()),
+		Window:            budget.GetWindow().AsDuration(),
+		Deadline:          budget.GetDeadline().AsDuration(),
+	}
 }
 
 // durations resolves each duration setting, an absent one to its default; the claim settings have none.

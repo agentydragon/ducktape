@@ -41,6 +41,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     THREADS_URI,
 )
+from agentplane.proto import database_pool_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -384,6 +385,7 @@ class Actions(Construct):
             metadata=ApiObjectMetadata(name="actions-settings", namespace=env.namespace),
             content=yaml_config(
                 config_pb2.Settings(
+                    database_pool=database_pool_pb2.DatabasePool(max_open=6, max_idle=4),
                     rpc=rpc,
                     operator_services=[APP_URI],
                     connection_delegation_service=MCP_EDGE_URI,
@@ -397,6 +399,14 @@ class Actions(Construct):
                     ),
                     caller_service_account_namespaces=sorted(props.caller_service_account_namespaces),
                     # The service defaults are spelled out, so the file states every value the service runs with.
+                    worker_timing=config_pb2.WorkerTiming(
+                        lease=duration_pb2.Duration(seconds=30),
+                        sweep=duration_pb2.Duration(seconds=5),
+                        executor_heartbeat=duration_pb2.Duration(seconds=10),
+                        executor_health_timeout=duration_pb2.Duration(seconds=45),
+                        drain=duration_pb2.Duration(seconds=20),
+                        stop=duration_pb2.Duration(seconds=5),
+                    ),
                     direct_wait=duration_pb2.Duration(seconds=30),
                     background_migrations=database.background_migrations(),
                     argument_pattern_budget=duration_pb2.Duration(seconds=1),
@@ -406,6 +416,14 @@ class Actions(Construct):
                     execution_profiles=props.execution_profiles,
                     mcp_servers=props.mcp_servers,
                     mcp_client_metadata=props.mcp_client_metadata,
+                    linkage_timing=config_pb2.LinkageTiming(
+                        claim_ttl=duration_pb2.Duration(seconds=30),
+                        sweep_interval=duration_pb2.Duration(seconds=30),
+                        first_retry_delay=duration_pb2.Duration(seconds=30),
+                        max_retry_delay=duration_pb2.Duration(seconds=900),
+                        discovery_timeout=duration_pb2.Duration(seconds=10),
+                        token_timeout=duration_pb2.Duration(seconds=15),
+                    ),
                     web_push=web_push,
                     github_observer=(
                         _peer(github_observer.service(env.namespace), GITHUB_OBSERVER_URI, _PEER_TIMEOUT_SECONDS)

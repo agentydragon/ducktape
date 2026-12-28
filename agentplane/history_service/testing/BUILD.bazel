@@ -156,6 +156,7 @@ py_library(
         "//agentplane/policy/api:policy_service_pb2",
         "//agentplane/policy/testing:policy_controller_process",
         "//agentplane/postgres/background:runner_pb2",
+        "//agentplane/proto:database_pool_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",

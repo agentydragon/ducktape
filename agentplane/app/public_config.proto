@@ -6,6 +6,7 @@ edition = "2023";
 package agentplane.app.config;
 
 import "agentplane/proto/session.proto";
+import "agentplane/proto/volume.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -27,6 +28,25 @@ message ThreadPreset {
   string setup_script = 7 [(buf.validate.field).string.max_len = 65536];
 }
 
+// The app resolves the pool name to a UID before allocation.
+message VolumeDefaults {
+  string pool_name = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  agentplane.proto.VolumeLayout layout = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+  int64 capacity_bytes = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+}
+
 message SandboxPreset {
   // Stable, displayable key; Settings requires it non-empty and unique.
   string name = 1;
@@ -42,6 +62,13 @@ message SandboxPreset {
   string thread_preset = 6 [(buf.validate.field).required = true];
   reserved 7;
   reserved bootstrap;
+  // Omit a slot to keep the runtime template's storage behavior.
+  VolumeDefaults workspace = 8;
+  VolumeDefaults harness_store = 9 [(buf.validate.field).cel = {
+    id: "sandbox_preset.harness_store_layout"
+    message: "harness stores require DirectoryTree"
+    expression: "this.layout == 1"
+  }];
 }
 
 // Initial lifecycle policies the operator may change on the Sandbox creation form.

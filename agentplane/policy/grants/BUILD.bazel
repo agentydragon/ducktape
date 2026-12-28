@@ -1,0 +1,30 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "grants",
+    srcs = [
+        "check.go",
+        "convert.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy/grants",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = [
+        "//agentplane/policy/api:policy_types_go_proto",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//reflect/protopath",
+        "@org_golang_google_protobuf//reflect/protorange",
+    ],
+)
+
+go_test(
+    name = "grants_test",
+    srcs = ["convert_test.go"],
+    embed = [":grants"],
+    deps = [
+        "//agentplane/policy/api:policy_types_go_proto",
+        "@org_golang_google_protobuf//proto",
+    ],
+)

@@ -20,9 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/client/resolution"
 )
 
-// RuleType is the type of the PolicySet rules this package reads.
-const RuleType = resolution.ActionAutoApproveRuleType
-
 // Policy is an `action_auto_approve` rule's policy: one kind's test, bounded to the Actions it lists.
 type Policy struct {
 	// Actions holds the Action names the policy lists, by ActionGroup key.
@@ -59,13 +56,13 @@ func (Indeterminate) isOutcome() {}
 
 // ParseRule reads an `action_auto_approve` rule. patternBudget bounds an argument_schema policy's regex matches, as
 // catalog.CompileSchema takes it.
-func ParseRule(rule *resourcepb.Rule, patternBudget time.Duration) (Policy, error) {
-	spec := rule.Policy
+func ParseRule(rule *resourcepb.Grant, patternBudget time.Duration) (Policy, error) {
+	spec := rule.GetAutoApprove()
 	if spec == nil {
 		return Policy{}, errors.New("an action_auto_approve rule needs a policy")
 	}
 	if !resolution.ValidExecutionProfileID(spec) {
-		return Policy{}, fmt.Errorf("invalid executionProfileId for %q policy rule", rule.Type)
+		return Policy{}, fmt.Errorf("invalid executionProfileId for %q policy rule", spec.Type)
 	}
 	actions, err := parseActions(spec.Actions)
 	if err != nil {

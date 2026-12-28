@@ -43,24 +43,35 @@ export function InlineName({
   }
 
   return (
-    <TextInput
-      aria-label={label}
-      disabled={disabled}
-      variant="unstyled"
-      size="sm"
-      value={draft ?? name ?? ""}
-      placeholder={placeholder}
-      maxLength={maxLength}
-      className={className}
-      classNames={{ input: "agentplane-inline-name-input" }}
-      rightSection={mark}
-      rightSectionPointerEvents="auto"
-      onChange={(event) => setDraft(event.currentTarget.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") event.currentTarget.blur();
-        if (event.key === "Escape") setDraft(null);
+    // A press anywhere on the field's frame focuses the input, so a click on the
+    // padding beside a content-sized name still activates editing; a press on the
+    // right-section mark keeps that mark's own focus and tooltip.
+    <div
+      onMouseDown={(event) => {
+        if ((event.target as HTMLElement).closest(".mantine-Input-rightSection")) return;
+        const input = event.currentTarget.querySelector<HTMLInputElement>("input");
+        if (input && !input.disabled) input.focus();
       }}
-    />
+    >
+      <TextInput
+        aria-label={label}
+        disabled={disabled}
+        variant="unstyled"
+        size="sm"
+        value={draft ?? name ?? ""}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        className={className}
+        classNames={{ input: "agentplane-inline-name-input" }}
+        rightSection={mark}
+        rightSectionPointerEvents="auto"
+        onChange={(event) => setDraft(event.currentTarget.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Escape") setDraft(null);
+        }}
+      />
+    </div>
   );
 }

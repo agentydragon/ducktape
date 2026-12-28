@@ -12,12 +12,14 @@ import (
 // Callers grants direct service access at the RPC boundary. Handlers independently
 // check the matching role before returning inventory or making a mutation.
 type Callers struct {
-	Readers         []string
-	Managers        []string
-	Launchers       []string
-	Operators       []string
-	WakeExecutors   []string
-	TemplateWriters []string
+	Readers            []string
+	Managers           []string
+	VolumeManagers     []string
+	Launchers          []string
+	Operators          []string
+	WakeExecutors      []string
+	TemplateWriters    []string
+	StoragePoolWriters []string
 }
 
 // Methods admits workload Identities only for inventory and resume. Reading the
@@ -30,6 +32,12 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	managers, err := auth.Services(c.Managers)
 	if err != nil {
 		return nil, fmt.Errorf("environment managers: %w", err)
+	}
+	volumeServices := slices.Concat(c.Managers, c.VolumeManagers)
+	slices.Sort(volumeServices)
+	volumeManagers, err := auth.Services(slices.Compact(volumeServices))
+	if err != nil {
+		return nil, fmt.Errorf("volume managers: %w", err)
 	}
 	launchers := slices.Concat(c.Managers, c.Launchers)
 	slices.Sort(launchers)
@@ -48,6 +56,21 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	resume, err := allowWorkload(c.Operators)
 	if err != nil {
 		return nil, fmt.Errorf("environment operators: %w", err)
+	}
+	poolServices := slices.Concat(c.Managers, c.StoragePoolWriters)
+	slices.Sort(poolServices)
+	poolServices = slices.Compact(poolServices)
+	poolManagers, err := auth.Services(poolServices)
+	if err != nil {
+		return nil, fmt.Errorf("storage pool managers: %w", err)
+	}
+	poolReaders, err := allowWorkload(poolServices)
+	if err != nil {
+		return nil, err
+	}
+	poolListers, err := allowWorkload(c.Managers)
+	if err != nil {
+		return nil, err
 	}
 	writers, err := auth.Services(c.TemplateWriters)
 	if err != nil {
@@ -87,11 +110,16 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_SetEnvironmentIdentity_FullMethodName:            managers,
 		environmentpb.EnvironmentService_ListEnvironmentTemplates_FullMethodName:          create,
 		environmentpb.EnvironmentService_CreateEnvironment_FullMethodName:                 create,
-		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      managers,
-		environmentpb.EnvironmentService_GetVolume_FullMethodName:                         managers,
-		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                       managers,
+		environmentpb.EnvironmentService_CreateStoragePool_FullMethodName:                 poolManagers,
+		environmentpb.EnvironmentService_GetStoragePool_FullMethodName:                    poolReaders,
+		environmentpb.EnvironmentService_ListStoragePools_FullMethodName:                  poolListers,
+		environmentpb.EnvironmentService_UpdateStoragePool_FullMethodName:                 poolManagers,
+		environmentpb.EnvironmentService_DeleteStoragePool_FullMethodName:                 poolManagers,
+		environmentpb.EnvironmentService_CreateVolume_FullMethodName:                      volumeManagers,
+		environmentpb.EnvironmentService_GetVolume_FullMethodName:                         volumeManagers,
+		environmentpb.EnvironmentService_ListVolumes_FullMethodName:                       volumeManagers,
 		environmentpb.EnvironmentService_WatchVolumes_FullMethodName:                      managers,
-		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                      managers,
+		environmentpb.EnvironmentService_DeleteVolume_FullMethodName:                      volumeManagers,
 		environmentpb.EnvironmentService_GetEnvironmentTemplate_FullMethodName:            writers,
 		environmentpb.EnvironmentService_CreateEnvironmentTemplate_FullMethodName:         writers,
 		environmentpb.EnvironmentService_UpdateEnvironmentTemplate_FullMethodName:         writers,

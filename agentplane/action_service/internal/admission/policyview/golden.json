@@ -79,10 +79,11 @@
           "generation": 6,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "hosts": ["egress.test"],
-                "type": "egress"
+                "http": {
+                  "hosts": ["egress.test"]
+                }
               }
             ]
           }
@@ -96,9 +97,9 @@
           "generation": 2,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-a"]
                   },
@@ -106,8 +107,7 @@
                     "type": 5
                   },
                   "type": "argument_schema"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }
@@ -270,15 +270,14 @@
           "generation": 1,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
                   "type": "exact_actions"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }
@@ -292,9 +291,9 @@
           "generation": 2,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-a"]
                   },
@@ -302,8 +301,7 @@
                     "type": 5
                   },
                   "type": "argument_schema"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }
@@ -317,10 +315,11 @@
           "generation": 6,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "hosts": ["egress.test"],
-                "type": "egress"
+                "http": {
+                  "hosts": ["egress.test"]
+                }
               }
             ]
           }
@@ -504,15 +503,14 @@
           "generation": 1,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
                   "type": "exact_actions"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }
@@ -633,15 +631,14 @@
           "generation": 1,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
                   "type": "exact_actions"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }
@@ -718,15 +715,14 @@
           "generation": 1,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
                   "type": "exact_actions"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }
@@ -1042,15 +1038,14 @@
           "generation": 1,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-read", "test-a"]
                   },
                   "type": "exact_actions"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }
@@ -1064,23 +1059,23 @@
           "generation": 4,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "hosts": ["egress.test"],
-                "type": "egress"
+                "http": {
+                  "hosts": ["egress.test"]
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-another-group": ["test-c"],
                     "test-group": ["test-b", "test-a"]
                   },
                   "type": "exact_actions"
-                },
-                "type": "action_auto_approve"
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-echo"]
                   },
@@ -1099,31 +1094,28 @@
                     "type": "object"
                   },
                   "type": "argument_schema"
-                },
-                "type": "action_auto_approve"
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-github": ["search_code", "get_file_contents"]
                   },
                   "owner": "test-owner",
                   "repository": "test-repo",
                   "type": "github_repository"
-                },
-                "type": "action_auto_approve"
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-github": ["get_file_contents"]
                   },
                   "type": "github_public_repository"
-                },
-                "type": "action_auto_approve"
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-home-assistant": ["ha_call_service"]
                   },
@@ -1132,8 +1124,7 @@
                     "light.test_lamp": ["turn_on", "toggle"]
                   },
                   "type": "home_assistant_entity_control"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }
@@ -1537,23 +1528,23 @@
           "generation": 4,
           "resourceVersion": "1",
           "spec": {
-            "rules": [
+            "grants": [
               {
-                "hosts": ["egress.test"],
-                "type": "egress"
+                "http": {
+                  "hosts": ["egress.test"]
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-another-group": ["test-c"],
                     "test-group": ["test-b", "test-a"]
                   },
                   "type": "exact_actions"
-                },
-                "type": "action_auto_approve"
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-group": ["test-echo"]
                   },
@@ -1572,31 +1563,28 @@
                     "type": "object"
                   },
                   "type": "argument_schema"
-                },
-                "type": "action_auto_approve"
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-github": ["search_code", "get_file_contents"]
                   },
                   "owner": "test-owner",
                   "repository": "test-repo",
                   "type": "github_repository"
-                },
-                "type": "action_auto_approve"
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-github": ["get_file_contents"]
                   },
                   "type": "github_public_repository"
-                },
-                "type": "action_auto_approve"
+                }
               },
               {
-                "policy": {
+                "autoApprove": {
                   "actions": {
                     "test-home-assistant": ["ha_call_service"]
                   },
@@ -1605,8 +1593,7 @@
                     "light.test_lamp": ["turn_on", "toggle"]
                   },
                   "type": "home_assistant_entity_control"
-                },
-                "type": "action_auto_approve"
+                }
               }
             ]
           }

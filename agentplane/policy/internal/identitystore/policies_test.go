@@ -27,7 +27,7 @@ func serviceAccountBinding() *recordspb.PolicyBinding {
 
 func identityBinding() PolicyRecord {
 	binding := serviceAccountBinding()
-	binding.Spec.Subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identityUID}}
+	binding.Spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identityUID}}}
 	return PolicyRecord{
 		Kind: Binding, Name: "binding", Proto: binding,
 		IdentityUID: uuid.NullUUID{UUID: uuid.MustParse(identityUID), Valid: true},
@@ -44,6 +44,14 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		}
 	}
 	for name, edit := range map[string]func(*PolicyRecord, *resourcepb.PolicyBindingSpec){
+		"SA with explicit false": func(record *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			record.IdentityUID = uuid.NullUUID{}
+			spec.Subject = serviceAccountBinding().Spec.Subject
+			spec.Subject.Selector = &resourcepb.Subject_AllIdentities{AllIdentities: false}
+		},
+		"all with owner pin": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
+			spec.Subject = &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}}
+		},
 		"no set":    func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs = nil },
 		"named set": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.PolicySetRefs[0].Name = "base" },
 		"zero set UID": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
@@ -52,8 +60,8 @@ func TestBindingWritesNeedUIDPins(t *testing.T) {
 		"uppercase UID": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {
 			spec.PolicySetRefs[0].Uid = "2222222A-2222-4222-8222-222222222222"
 		},
-		"named identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Identity.Name = "agent" },
-		"other identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Identity.Uid = setUID },
+		"named identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.GetIdentity().Name = "agent" },
+		"other identity":   func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.GetIdentity().Uid = setUID },
 		"identity and SA":  func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) { spec.Subject.Name = "account" },
 		"unowned identity": func(record *PolicyRecord, _ *resourcepb.PolicyBindingSpec) { record.IdentityUID = uuid.NullUUID{} },
 		"SA and owner": func(_ *PolicyRecord, spec *resourcepb.PolicyBindingSpec) {

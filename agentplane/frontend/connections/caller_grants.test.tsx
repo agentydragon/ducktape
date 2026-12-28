@@ -59,7 +59,7 @@ it("shows missing referenced sets", async () => {
     identity: { namespace: "policies", name: "grant", uid: "1" },
     subjectIdentityUid: "caller-uid",
     spec: {
-      subject: { identity: { name: "caller", uid: "caller-uid" } },
+      subject: { selector: { case: "identity", value: { name: "caller", uid: "caller-uid" } } },
       policySetRefs: [{ uid: "removed-uid" }],
     },
   });
@@ -86,13 +86,13 @@ it("closes policy set details before Settings when Escape is pressed", async () 
   const policySet = create(PolicySetSchema, {
     identity: { name: "shared", uid: "set-1" },
     generation: 1n,
-    spec: { rules: [{ type: "egress", hosts: ["shared.example.org"] }] },
+    spec: { grants: [{ permission: { case: "http", value: { hosts: ["shared.example.org"] } } }] },
   });
   const binding = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "grant", uid: "1" },
     subjectIdentityUid: "caller-uid",
     spec: {
-      subject: { identity: { name: "caller", uid: "caller-uid" } },
+      subject: { selector: { case: "identity", value: { name: "caller", uid: "caller-uid" } } },
       policySetRefs: [{ uid: "set-1" }],
     },
     egressDiagnostics: {

@@ -89,8 +89,13 @@ mutation-time checks.
 ## Independent Volumes
 
 Direct service managers can create, get, list, watch and delete Volumes without a Sandbox.
+The optional `volume_managers` list grants exact service SPIFFE IDs only the four unary
+Volume methods: create, get, list and delete. This lets the Action Service manage retained
+Volumes without granting a watch, pool access or the ability to attach Volumes to Environments.
+These methods accept only direct service calls.
+
 The App watches these volumes on the Volumes page and fetches them automatically on the Sandboxes page. A reservation
-shows the Environment name and UID even while it is suspended. The launch
+reports the Environment UID even while it is suspended. The launch
 form offers unattached Bound and Pending claims; creation checks the requested
 slot and layout again. The App requires operator login for Volume routes.
 
@@ -103,7 +108,7 @@ ends the stream; reconnecting opens a replacement inventory.
 Use an authorized manager SVID as described by `agentplane environments --help`.
 For example, `agentplane rpc environments ListVolumes '{}'` lists one page (continue with
 `afterUid`). Use `GetVolume` with `uid`, or `CreateVolume` with `uid`, `purpose`, `layout`,
-`storageClass` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
+`poolUid` and `capacityBytes`. For `CreateEnvironment` supply `name`, `actingIdentityUid`,
 `template` and optional `workspaceVolumeUid` or `harnessStoreUid`.
 
 A direct manager can set `executionOnly: true` on `CreateEnvironment` with a Pod
@@ -122,7 +127,66 @@ A HarnessStore supplies the state volume at `/state`. The controller passes its 
 in `launch.pb`. Suspension preserves the claim.
 A replacement can attach the retained HarnessStore and continue its Sessions.
 
-Each create supplies a stable UUID, purpose, layout, explicit Kubernetes storage class
+### Storage pools
+
+An Identity with a PolicySet rule `{type: storage_pool, operations: [read]}`
+can read every pool, including its StorageClass, ceiling and aggregate usage:
+
+```sh
+agentplane rpc environments ListStoragePools '{}'
+agentplane rpc environments GetStoragePool '{"name":"builds"}'
+```
+
+Pass `nextAfterUid` as `afterUid` for another page. The rule grants no Volume
+access, mutation or keyed create recovery. A delegated call needs a separate
+actor grant for that RPC and checks the effective Identity's read permission.
+
+A manager selects a UID from `ListStoragePools`. Every explicit `CreateVolume`
+requires `poolUid`. Retry with the original request. Read the original pool UID
+from `volume.poolUid` and the resolved class from `volume.kubernetes.storageClass`.
+A pool fixes its StorageClass for life on the service's single Kubernetes client.
+A different class requires another pool.
+
+`CreateStoragePool` requires a name, caller-scoped idempotency key and spec.
+`GetStoragePool` by name accepts the create key for recovery. Updates and deletion
+require the pool UID. Name reuse never reuses a UID. An absent `ceilingBytes`
+means unlimited; zero blocks new requests. A ceiling cannot fall below usage.
+A pool with any active Volume cannot be deleted.
+
+The pool serializes reservations in PostgreSQL before Kubernetes provisioning.
+`requestedBytes` sums active requests including unpinned, pending, detached,
+missing and deleting Volumes. Only retirement after confirmed PVC absence
+ends a charge. The service never waits for physical storage reclamation:
+a Retain PV may still hold data. A pool confers no authority to use a Volume.
+
+### Roll out storage pools
+
+1. Deploy the app and service together. Explicit allocation can fail until both
+   images reconcile and an operator creates pools. Older clients send a class in
+   reserved field 4 and lack a pool UID; older servers require a class. For a
+   pre-upgrade request with a lost reply, look up the original UID with `GetVolume`.
+   A pooled request cannot reuse an unpooled UID, even for the same class.
+2. Verify new pooled creates, retries, attachment and requested capacity accounting.
+   Existing Volumes and implicit template defaults stay usable without a pool.
+   No pool is inferred from the class or backfilled. For rollback, revert the
+   clients and service together, keep the additive schema and check the original
+   claim UIDs before resuming writes.
+3. In a later release, switch template defaults to pools. Once all writers use
+   pools, inventory every `ListVolumes` page for active Volumes without a pool UID.
+   Have the operator review each one for retained data and Session dependencies.
+   Retire only those explicitly approved, through the normal deletion flow.
+4. Require a pool on active records only after no active unpooled Volumes remain.
+   Keep retired rows, including those with no pool, to prevent late retries from
+   recreating storage under an old UID.
+
+The existing database still requires a resolved class on every Volume. Move
+it to Kubernetes-specific storage and retire that constraint before adding a
+second backend. A PVC pin is optional during provisioning, so the resolved
+class must be available even without a pin.
+
+### Volume creation and recovery
+
+Each create supplies a stable UUID, a nonzero VolumePurpose and VolumeLayout, a pool UID
 and positive capacity in bytes. For example, a workspace can request HDD storage
 and a harness store SSD storage. Both request ReadWriteOnce. BlockFilesystem uses
 block mode; DirectoryTree and RawDiskImage use filesystem mode.
@@ -133,7 +197,8 @@ PVC UID is pinned, a retry can recover a matching claim with that provisioning
 annotation. A name alone never establishes ownership. Unconfirmed creates from
 before this migration still require operator investigation. Once pinned, even
 a missing claim cannot be recreated by retrying. Get and List check pinned
-claims against Kubernetes; Bound does not verify the data inside the volume.
+claims against Kubernetes. The nested `kubernetes` backing carries the claim namespace,
+name, UID, storage class and state. Bound does not verify the data inside the volume.
 
 TODO: Join the disk usage metrics we already collect in Mimir to Volume objects
 and report usage alongside requested capacity. Match samples to the pinned PVC
@@ -155,8 +220,8 @@ With `environment_service.independent_volume_defaults` enabled, each omitted
 state or workspace slot declared by the template gets a new retained Volume. The insert snapshots
 its layout, class and capacity. Templates must request dynamically provisioned
 ReadWriteOnce claims with an explicit class and positive byte size. The controller
-provisions and pins them before launch. If deletion interrupts provisioning,
-a manager can retry CreateVolume with the request returned by GetVolume.
+provisions and pins them before launch. Inventory reports the UID, purpose, layout
+and capacity directly on each Volume. Only pooled Volumes have a pool UID.
 
 This option defaults off, leaving omitted slots on the template claim lifecycle. Changing it does not
 migrate existing Environments.

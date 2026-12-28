@@ -5,7 +5,7 @@ import Gtk from "gi://Gtk";
 
 import { ExtensionPreferences } from "resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js";
 import { panelOrder } from "./panelOrder.js";
-import { QUOTA_SCHEMA, SPEND_SCHEMA } from "./settings.js";
+import { DASHBOARD_SCHEMA } from "./settings.js";
 
 const ITEM_TITLES = {
   status: "Status icon",
@@ -15,20 +15,37 @@ const ITEM_TITLES = {
   sparkline: "Rolling pace sparkline",
 };
 
-function visibilityGroup(settings) {
+function visibilityGroup(settings, prefix) {
   const group = new Adw.PreferencesGroup({ title: "Indicator" });
   const row = new Adw.SwitchRow({ title: "Show in top bar" });
-  settings.bind("show-indicator", row, "active", Gio.SettingsBindFlags.DEFAULT);
+  settings.bind(`${prefix}-show-indicator`, row, "active", Gio.SettingsBindFlags.DEFAULT);
   group.add(row);
+  const [, choices] = settings.settings_schema.get_key("panel-position").get_range().recursiveUnpack();
+  const labels = { "": "Default (right)", left: "Left", center: "Center", right: "Right" };
+  const positionRow = new Adw.ComboRow({
+    title: "Panel position",
+    subtitle: "Applies when the extension is restarted",
+    model: Gtk.StringList.new(choices.map((value) => labels[value] ?? value)),
+  });
+  const readPosition = () => {
+    positionRow.selected = choices.indexOf(settings.get_string("panel-position"));
+  };
+  settings.connect("changed::panel-position", readPosition);
+  readPosition();
+  positionRow.connect("notify::selected", () => {
+    if (choices[positionRow.selected] !== undefined)
+      settings.set_string("panel-position", choices[positionRow.selected]);
+  });
+  group.add(positionRow);
   return group;
 }
 
 function addQuotaPage(window, settings) {
   const page = new Adw.PreferencesPage({ title: "AI Quotas", icon_name: "preferences-system-time-symbolic" });
-  page.add(visibilityGroup(settings));
+  page.add(visibilityGroup(settings, "quota"));
   const group = new Adw.PreferencesGroup({ title: "Panel pace" });
   const row = new Adw.SwitchRow({ title: "Show “pp” after pace", subtitle: "On: +21 pp · Off: +21" });
-  settings.bind("panel-show-pace-unit", row, "active", Gio.SettingsBindFlags.DEFAULT);
+  settings.bind("quota-panel-show-pace-unit", row, "active", Gio.SettingsBindFlags.DEFAULT);
   group.add(row);
   page.add(group);
 
@@ -37,10 +54,10 @@ function addQuotaPage(window, settings) {
     title: "Use 📉 for exhaustion forecasts",
     subtitle: "On: 📉 ~2d 17h · Off: 0% left in ~2d 17h",
   });
-  settings.bind("popup-use-exhaustion-icon", exhaustion, "active", Gio.SettingsBindFlags.DEFAULT);
+  settings.bind("quota-popup-use-exhaustion-icon", exhaustion, "active", Gio.SettingsBindFlags.DEFAULT);
   popupGroup.add(exhaustion);
   const reset = new Adw.SwitchRow({ title: "Show “in” before reset", subtitle: "On: ↻ in 4d 2h · Off: ↻ 4d 2h" });
-  settings.bind("popup-show-reset-in", reset, "active", Gio.SettingsBindFlags.DEFAULT);
+  settings.bind("quota-popup-show-reset-in", reset, "active", Gio.SettingsBindFlags.DEFAULT);
   popupGroup.add(reset);
   page.add(popupGroup);
   window.add(page);
@@ -65,16 +82,32 @@ function addSpendPage(window, settings) {
     return row;
   }
   const page = new Adw.PreferencesPage({ title: "Spending", icon_name: "view-list-symbolic" });
-  page.add(visibilityGroup(settings));
+  page.add(visibilityGroup(settings, "spend"));
   const group = new Adw.PreferencesGroup({
     title: "Panel items",
     description: "Choose and arrange the compact items shown in the top bar.",
   });
   const windowGroup = new Adw.PreferencesGroup({ title: "Pace window" });
-  windowGroup.add(dayChoice("pace-window", { title: "Rolling average" }));
+  windowGroup.add(dayChoice("spend-pace-window", { title: "Rolling average" }));
+  const [, paceFormats] = settings.settings_schema.get_key("spend-pace-format").get_range().recursiveUnpack();
+  const paceFormatRow = new Adw.ComboRow({
+    title: "Pace format",
+    subtitle: "Percentage of the leash (123%) or signed offset from it (+23 / -30)",
+    model: Gtk.StringList.new(paceFormats.map((value) => (value === "offset" ? "Offset from leash" : "Percentage"))),
+  });
+  const readPaceFormat = () => {
+    paceFormatRow.selected = paceFormats.indexOf(settings.get_string("spend-pace-format"));
+  };
+  handlers.push(settings.connect("changed::spend-pace-format", readPaceFormat));
+  readPaceFormat();
+  paceFormatRow.connect("notify::selected", () => {
+    if (paceFormats[paceFormatRow.selected] !== undefined)
+      settings.set_string("spend-pace-format", paceFormats[paceFormatRow.selected]);
+  });
+  windowGroup.add(paceFormatRow);
   const sparklineGroup = new Adw.PreferencesGroup({ title: "Sparkline" });
   sparklineGroup.add(
-    dayChoice("sparkline-history-days", {
+    dayChoice("spend-sparkline-history-days", {
       title: "Time shown",
       subtitle: "Separate from the rolling average period",
     })
@@ -83,10 +116,10 @@ function addSpendPage(window, settings) {
     title: "Start vertical scale at zero",
     subtitle: "Turn off to fit the displayed history",
   });
-  settings.bind("sparkline-anchor-zero", anchorRow, "active", Gio.SettingsBindFlags.DEFAULT);
+  settings.bind("spend-sparkline-anchor-zero", anchorRow, "active", Gio.SettingsBindFlags.DEFAULT);
   sparklineGroup.add(anchorRow);
   const leashRow = new Adw.SwitchRow({ title: "Show the daily leash line" });
-  settings.bind("sparkline-show-leash", leashRow, "active", Gio.SettingsBindFlags.DEFAULT);
+  settings.bind("spend-sparkline-show-leash", leashRow, "active", Gio.SettingsBindFlags.DEFAULT);
   sparklineGroup.add(leashRow);
   const colorRow = new Adw.ActionRow({ title: "Leash line color", subtitle: "Defaults to the panel text color" });
   const colorButton = new Gtk.ColorDialogButton({
@@ -97,7 +130,7 @@ function addSpendPage(window, settings) {
   let updatingColor = false;
   const updateColor = () => {
     const color = new Gdk.RGBA();
-    if (!color.parse(settings.get_string("sparkline-leash-color"))) color.parse("#ffffff");
+    if (!color.parse(settings.get_string("spend-sparkline-leash-color"))) color.parse("#ffffff");
     updatingColor = true;
     colorButton.rgba = color;
     updatingColor = false;
@@ -112,10 +145,10 @@ function addSpendPage(window, settings) {
           .padStart(2, "0")
       )
       .join("");
-    settings.set_string("sparkline-leash-color", `#${hex}`);
+    settings.set_string("spend-sparkline-leash-color", `#${hex}`);
   });
-  resetColor.connect("clicked", () => settings.reset("sparkline-leash-color"));
-  settings.bind("sparkline-show-leash", colorRow, "sensitive", Gio.SettingsBindFlags.GET);
+  resetColor.connect("clicked", () => settings.reset("spend-sparkline-leash-color"));
+  settings.bind("spend-sparkline-show-leash", colorRow, "sensitive", Gio.SettingsBindFlags.GET);
   colorRow.add_suffix(colorButton);
   colorRow.add_suffix(resetColor);
   sparklineGroup.add(colorRow);
@@ -129,16 +162,16 @@ function addSpendPage(window, settings) {
     for (const row of rows) group.remove(row);
     rows = [];
     const order = panelOrder(settings);
-    const visible = settings.get_strv("panel-visible");
+    const visible = settings.get_strv("spend-panel-visible");
     sparklineGroup.sensitive = visible.includes("sparkline");
     for (const [index, id] of order.entries()) {
       const row = new Adw.ActionRow({ title: ITEM_TITLES[id] ?? id });
       const enabled = new Gtk.Switch({ active: visible.includes(id), valign: Gtk.Align.CENTER });
       enabled.connect("notify::active", () => {
-        const selected = new Set(settings.get_strv("panel-visible"));
+        const selected = new Set(settings.get_strv("spend-panel-visible"));
         if (enabled.active) selected.add(id);
         else selected.delete(id);
-        settings.set_strv("panel-visible", [...selected]);
+        settings.set_strv("spend-panel-visible", [...selected]);
       });
       for (const [delta, icon, tooltip] of [
         [-1, "go-up-symbolic", "Move up"],
@@ -149,7 +182,7 @@ function addSpendPage(window, settings) {
         button.connect("clicked", () => {
           const updated = [...order];
           [updated[index], updated[index + delta]] = [updated[index + delta], updated[index]];
-          settings.set_strv("panel-order", updated);
+          settings.set_strv("spend-panel-order", updated);
         });
         row.add_suffix(button);
       }
@@ -159,9 +192,9 @@ function addSpendPage(window, settings) {
     }
   };
   handlers.push(
-    settings.connect("changed::panel-order", rebuild),
-    settings.connect("changed::panel-visible", rebuild),
-    settings.connect("changed::sparkline-leash-color", updateColor)
+    settings.connect("changed::spend-panel-order", rebuild),
+    settings.connect("changed::spend-panel-visible", rebuild),
+    settings.connect("changed::spend-sparkline-leash-color", updateColor)
   );
   // GSettings reports changes only for keys read after connecting a handler.
   rebuild();
@@ -175,7 +208,8 @@ function addSpendPage(window, settings) {
 export default class DashboardPreferences extends ExtensionPreferences {
   fillPreferencesWindow(window) {
     window.set_default_size(640, 760);
-    addSpendPage(window, this.getSettings(SPEND_SCHEMA));
-    addQuotaPage(window, this.getSettings(QUOTA_SCHEMA));
+    const settings = this.getSettings(DASHBOARD_SCHEMA);
+    addSpendPage(window, settings);
+    addQuotaPage(window, settings);
   }
 }

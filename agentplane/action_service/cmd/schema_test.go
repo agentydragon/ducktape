@@ -50,8 +50,13 @@ var orchestration = orchestrationGroup + svidPeer("session_dispatcher", peertls.
 // violatedRules is the rule IDs config.proto's protovalidate rules report for schemaBase plus document.
 func violatedRules(t *testing.T, document string) []string {
 	t.Helper()
+	return documentRules(t, schemaBase+document)
+}
+
+func documentRules(t *testing.T, document string) []string {
+	t.Helper()
 	settings := &actionconfig.Settings{}
-	if err := protoyaml.Unmarshal([]byte(schemaBase+document), settings); err != nil {
+	if err := protoyaml.Unmarshal([]byte(document), settings); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 	return validationRules(t, settings)

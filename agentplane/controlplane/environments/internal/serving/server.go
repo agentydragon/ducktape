@@ -178,7 +178,7 @@ func New(
 	}
 	var proxy *runtimeProxy
 	if settings.RuntimeProxy != nil {
-		proxy, err = newRuntimeProxy(settings.GetRuntimeProxy(), namespace, apiConfig, scheme, identities, records)
+		proxy, err = newRuntimeProxy(settings.GetRuntimeProxy(), namespace, apiConfig, scheme, identities, svids, records)
 		if err != nil {
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
@@ -187,10 +187,12 @@ func New(
 		Claims: claims, Records: records, WorkloadInspector: inspector, RegistrationWatch: policy,
 		ServiceReaders:            sets.New(settings.GetServiceReaders()...),
 		ServiceManagers:           sets.New(settings.GetServiceManagers()...),
+		VolumeManagers:            sets.New(settings.GetVolumeManagers()...),
 		ServiceLaunchers:          sets.New(settings.GetServiceLaunchers()...),
 		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
 		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
+		StoragePoolWriters:        sets.New(settings.GetStoragePoolWriters()...),
 		MinimumIdleSuspendAfter:   settings.GetMinimumIdleSuspendAfter().AsDuration(),
 	}
 	if proxy != nil {
@@ -205,12 +207,14 @@ func New(
 		return nil, err
 	}
 	methods, err := environmentservice.Callers{
-		Readers:         settings.GetServiceReaders(),
-		Managers:        settings.GetServiceManagers(),
-		Launchers:       settings.GetServiceLaunchers(),
-		Operators:       settings.GetServiceOperators(),
-		WakeExecutors:   settings.GetWakeExecutors(),
-		TemplateWriters: settings.GetTemplateWriters(),
+		Readers:            settings.GetServiceReaders(),
+		Managers:           settings.GetServiceManagers(),
+		VolumeManagers:     settings.GetVolumeManagers(),
+		Launchers:          settings.GetServiceLaunchers(),
+		Operators:          settings.GetServiceOperators(),
+		WakeExecutors:      settings.GetWakeExecutors(),
+		TemplateWriters:    settings.GetTemplateWriters(),
+		StoragePoolWriters: settings.GetStoragePoolWriters(),
 	}.Methods(svids)
 	if err != nil {
 		return nil, err

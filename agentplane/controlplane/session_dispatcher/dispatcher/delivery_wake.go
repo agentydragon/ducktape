@@ -446,7 +446,7 @@ func (w *DeliveryWorker) recordAssessment(
 }
 
 func (w *DeliveryWorker) scheduleWakeDeadline(key string, requestedAt time.Time) {
-	remaining := time.Until(requestedAt.Add(store.WakeDeadline))
+	remaining := time.Until(w.Store.WakeExpiresAt(requestedAt))
 	if remaining < 0 {
 		remaining = 0
 	}

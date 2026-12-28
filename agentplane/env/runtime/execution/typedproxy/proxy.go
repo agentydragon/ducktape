@@ -31,7 +31,15 @@ type (
 	}
 )
 
+type Limits struct {
+	SendTimeout                      time.Duration
+	MaxOpenConnections               int
+	MaxOutstandingCallsPerConnection int
+}
+
 type Proxy struct {
+	limits Limits
+
 	pb.UnimplementedExecutorServer
 	client   pb.ExecutorClient
 	admit    Admit
@@ -45,12 +53,21 @@ type Proxy struct {
 	workers  sync.WaitGroup
 }
 
-func New(ctx context.Context, client pb.ExecutorClient, admit Admit) (*Proxy, error) {
+func New(ctx context.Context, client pb.ExecutorClient, limits Limits, admit Admit) (*Proxy, error) {
 	if ctx == nil || client == nil || admit == nil {
 		return nil, errors.New("context, backend client and admission are required")
 	}
+	if limits.SendTimeout <= 0 {
+		return nil, errors.New("native stream send timeout must be positive")
+	}
+	if limits.MaxOpenConnections <= 0 {
+		return nil, errors.New("max open connections must be positive")
+	}
+	if limits.MaxOutstandingCallsPerConnection <= 0 {
+		return nil, errors.New("max outstanding calls per connection must be positive")
+	}
 	ctx, cancel := context.WithCancel(ctx)
-	return &Proxy{client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}, nil
+	return &Proxy{limits: limits, client: client, admit: admit, ctx: ctx, cancel: cancel, sessions: map[string]*session{}, poisoned: map[string]error{}}, nil
 }
 
 func (p *Proxy) Close() error {
@@ -80,8 +97,8 @@ func (p *Proxy) reserveOpen(r *pb.OpenSessionRequest) (*session, error) {
 
 		count--
 	}
-	if count >= 8 {
-		return nil, status.Error(codes.ResourceExhausted, "environment has too many open execution connections")
+	if count >= p.limits.MaxOpenConnections {
+		return nil, status.Errorf(codes.ResourceExhausted, "environment has too many open execution connections (max_open_connections=%d); close an execution connection and retry", p.limits.MaxOpenConnections)
 	}
 
 	p.opening++
@@ -173,7 +190,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 		if first.ExecutionSessionId == "" || (r.ResumeSessionId != nil && first.ExecutionSessionId != r.GetResumeSessionId()) {
 			return errors.New("backend returned unexpected execution session ID")
 		}
-		current = &session{scope: proto.CloneOf(r.Scope), ctx: c, cancel: cancel, done: make(chan struct{}), calls: make(chan struct{}, 64), handles: make(map[string]uint64), id: first.ExecutionSessionId}
+		current = &session{scope: proto.CloneOf(r.Scope), ctx: c, cancel: cancel, done: make(chan struct{}), calls: make(chan struct{}, p.limits.MaxOutstandingCallsPerConnection), handles: make(map[string]uint64), id: first.ExecutionSessionId}
 		p.mu.Lock()
 		if p.closed || c.Err() != nil || p.sessions[first.ExecutionSessionId] != nil {
 			p.mu.Unlock()
@@ -184,7 +201,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 		registered = true
 		p.mu.Unlock()
 	}
-	if err := streaming.SendWithin(c, 10*time.Second, stream.Send, first); err != nil {
+	if err := streaming.SendWithin(c, p.limits.SendTimeout, stream.Send, first); err != nil {
 		return err
 	}
 	if current == nil {
@@ -198,7 +215,7 @@ func (p *Proxy) OpenSession(r *pb.OpenSessionRequest, stream pb.Executor_OpenSes
 			}
 			return err
 		}
-		if err = streaming.SendWithin(c, 10*time.Second, stream.Send, resp); err != nil {
+		if err = streaming.SendWithin(c, p.limits.SendTimeout, stream.Send, resp); err != nil {
 			return err
 		}
 	}
@@ -255,7 +272,6 @@ func startCall[T any](p *Proxy, r request, fn func(context.Context) (*T, error),
 	go func() {
 		defer p.workers.Done()
 		defer s.pending.Done()
-		defer func() { <-s.calls }()
 		v, err := fn(s.ctx)
 		if response, ok := any(v).(*pb.OpenFileResponse); ok && err == nil && response.GetStatus().GetOutcome() == pb.ExecutionStatus_OUTCOME_REJECTED && !openHadHandle {
 			p.mu.Lock()
@@ -271,6 +287,7 @@ func startCall[T any](p *Proxy, r request, fn func(context.Context) (*T, error),
 			}
 			p.mu.Unlock()
 		}
+		<-s.calls
 		done <- callResult[T]{v, err}
 	}()
 	return nil

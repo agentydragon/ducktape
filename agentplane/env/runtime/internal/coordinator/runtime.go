@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/api/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
@@ -60,6 +61,7 @@ type Config struct {
 	SystemdLauncher             *supervision.SystemdLauncher
 	ExecutionBackend            *backend.Config
 	HarnessEnvironment          map[string]string
+	SessionStartupTimeout       time.Duration
 	SessionReconcileConcurrency int
 	Claude, Codex               *harness.LaunchConfig
 	CodexAppServerReadiness     codexappserver.Readiness

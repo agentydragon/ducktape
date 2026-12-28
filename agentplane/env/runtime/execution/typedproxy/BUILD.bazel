@@ -26,6 +26,7 @@ go_test(
         "//agentplane/env/api:executor_go_proto",
         "//agentplane/env/runtime/execution/native",
         "//agentplane/env/runtime/execution/typedbackend",
+        "//agentplane/grpc/streaming",
         "//agentplane/testing/channeltest",
         "//agentplane/testing/grpcserver",
         "@org_golang_google_grpc//:grpc",

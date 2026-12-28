@@ -34,14 +34,19 @@ type Settings struct {
 	Issuer       string
 	Audience     string
 	JWKSURI      string
+	JWKSTimeout  time.Duration
 	TokenProfile TokenProfile
 }
 
 // SettingsFromConfig is the runtime form of an `operator_oidc` settings block.
 func SettingsFromConfig(settings *operatorconfig.OperatorOidc) Settings {
+	timeout := 10 * time.Second
+	if d := settings.GetJwksTimeout(); d != nil {
+		timeout = d.AsDuration()
+	}
 	return Settings{
 		Issuer: settings.GetIssuer(), Audience: settings.GetAudience(), JWKSURI: settings.GetJwksUri(),
-		TokenProfile: ProfileFromConfig(settings.GetProfile()),
+		JWKSTimeout: timeout, TokenProfile: ProfileFromConfig(settings.GetProfile()),
 	}
 }
 
@@ -63,6 +68,9 @@ func (s Settings) Validate() error {
 	}
 	if !endpoint(s.JWKSURI) {
 		return errors.New("operator_oidc.jwks_uri must be an https URL, or http on a loopback host, without credentials or fragment")
+	}
+	if s.JWKSTimeout <= 0 {
+		return errors.New("operator_oidc.jwks_timeout must be positive")
 	}
 	if s.TokenProfile != ProfileAuthentik && s.TokenProfile != ProfileDex {
 		return errors.New("operator_oidc.profile must be authentik or dex")
@@ -94,8 +102,6 @@ const (
 	// keysLifetime bounds how long fetched signing keys are trusted: a key the issuer withdraws stops verifying
 	// within it.
 	keysLifetime = 5 * time.Minute
-	// keysTimeout bounds one fetch of the signing keys.
-	keysTimeout = 10 * time.Second
 )
 
 // Subject is the issuer and subject from a verified operator token. It carries no workload or delegated authority.
@@ -118,7 +124,7 @@ func NewVerifier(settings Settings) (*Verifier, error) {
 	}
 	// The keys are fetched without following a redirect, so only the pinned URL is ever asked.
 	client := &http.Client{
-		Timeout:       keysTimeout,
+		Timeout:       settings.JWKSTimeout,
 		Transport:     observability.HTTPTransport(http.DefaultTransport),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}

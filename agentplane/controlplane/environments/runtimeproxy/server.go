@@ -2,6 +2,7 @@ package runtimeproxy
 
 import (
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
@@ -16,14 +17,16 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Config contains the per-replica Environments proxy wiring. Callers use exact service SVID grants;
-// runtime connections use explicitly configured transport security and incarnation-fenced metadata.
+// Config contains the per-replica Environments proxy wiring.
 type Config struct {
 	RuntimeReaders     []string
 	ControllerServices []string
 	RunnerSecurity     peertls.Security
 	Namespace          string
 	ControlTiming      ControlTiming
+	// ExecutorWorkloads opts in to Identity-scoped execution. No service gets direct access.
+	ExecutorWorkloads  *auth.SVIDResolver
+	ExecutorDelegation *auth.ServiceDelegationConfig
 }
 
 // ControlTiming bounds Runtime observation liveness.
@@ -48,10 +51,11 @@ func validateControlTiming(timing ControlTiming) error {
 // Server serves the per-Sandbox Runtime proxy and dials authenticated Runtimes.
 // Environments owns the receiver and its independent Runtime observation.
 type Server struct {
-	config       Config
-	environments *environmentResolver
-	connections  *connections
-	objects      client.Reader
+	config          Config
+	executorMethods auth.Methods
+	environments    *environmentResolver
+	connections     *connections
+	objects         client.Reader
 	// observerQueue holds the names of Sandboxes whose observer RunRuntimeObservers must reconcile.
 	observerQueue workqueue.TypedRateLimitingInterface[string]
 }
@@ -79,8 +83,22 @@ func New(
 	if err != nil {
 		return nil, err
 	}
+	var executorMethods auth.Methods
+	if config.ExecutorWorkloads != nil {
+		executorMethods = executorRules(auth.AnySubject(config.ExecutorWorkloads))
+	}
+	if grant := config.ExecutorDelegation; grant != nil {
+		if err := grant.Validate(); err != nil {
+			return nil, err
+		}
+		executorMethods, err = executorMethods.WithServiceDelegation(grant.Methods, grant.Actors, identities)
+		if err != nil {
+			return nil, fmt.Errorf("Executor delegation: %w", err)
+		}
+	}
 	server := &Server{
-		config: config, objects: objects,
+		executorMethods: executorMethods,
+		config:          config, objects: objects,
 		environments: environments, connections: newConnections(),
 		observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]()),
 	}
@@ -96,10 +114,12 @@ func (g *Server) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	return auth.Methods{
+	methods := auth.Methods{
 		environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName: callers,
 		environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:   controllerRule,
-	}, nil
+	}
+	maps.Copy(methods, g.executorMethods)
+	return methods, nil
 }
 
 // Gateway forwards calls only over connections admitted by the controller's assignments.
@@ -126,7 +146,7 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	return auth.Methods{
+	methods := auth.Methods{
 		environmentruntimepb.GatewayLifecycleService_Quiesce_FullMethodName: controller,
 		environmentruntimepb.GatewayLifecycleService_Observe_FullMethodName: controller,
 		harnesshostpb.HarnessHost_ListSessions_FullMethodName:               dispatcher,
@@ -139,27 +159,37 @@ func (g *Gateway) Methods() (auth.Methods, error) {
 		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName:      dispatcher,
 		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:              dispatcher,
 		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:              dispatcher,
-		executorpb.Executor_OpenSession_FullMethodName:                      executors,
-		executorpb.Executor_StartProcess_FullMethodName:                     executors,
-		executorpb.Executor_ReadProcess_FullMethodName:                      executors,
-		executorpb.Executor_WriteProcess_FullMethodName:                     executors,
-		executorpb.Executor_SignalProcess_FullMethodName:                    executors,
-		executorpb.Executor_TerminateProcess_FullMethodName:                 executors,
-		executorpb.Executor_GetFileMetadata_FullMethodName:                  executors,
-		executorpb.Executor_OpenFile_FullMethodName:                         executors,
-		executorpb.Executor_ReadFile_FullMethodName:                         executors,
-		executorpb.Executor_CloseFile_FullMethodName:                        executors,
-	}, nil
+	}
+	maps.Copy(methods, executorRules(executors))
+	return methods, nil
+}
+
+func executorRules(executors auth.Rule) auth.Methods {
+	return auth.Methods{
+		executorpb.Executor_OpenSession_FullMethodName:      executors,
+		executorpb.Executor_StartProcess_FullMethodName:     executors,
+		executorpb.Executor_ReadProcess_FullMethodName:      executors,
+		executorpb.Executor_WriteProcess_FullMethodName:     executors,
+		executorpb.Executor_SignalProcess_FullMethodName:    executors,
+		executorpb.Executor_TerminateProcess_FullMethodName: executors,
+		executorpb.Executor_GetFileMetadata_FullMethodName:  executors,
+		executorpb.Executor_OpenFile_FullMethodName:         executors,
+		executorpb.Executor_ReadFile_FullMethodName:         executors,
+		executorpb.Executor_CloseFile_FullMethodName:        executors,
+	}
 }
 
 // RegisterGateway installs assignment-backed forwarding. Environments owns binding.
 func (g *Gateway) RegisterGateway(server *grpc.Server) {
 	environmentruntimepb.RegisterGatewayLifecycleServiceServer(server, &gatewayLifecycle{gateway: g})
 	harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
-	executorpb.RegisterExecutorServer(server, &executorServer{server: g})
+	executorpb.RegisterExecutorServer(server, &executorServer{route: g.executionRoute, timeout: g.timeout})
 }
 
 // RegisterProxy installs the per-Sandbox Environment Runtime proxy.
 func (g *Server) RegisterProxy(server *grpc.Server) {
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &environmentRuntimeProxy{server: g})
+	if g.executorMethods != nil {
+		executorpb.RegisterExecutorServer(server, &executorServer{route: g.identityExecutionRoute, timeout: g.config.ControlTiming.LivenessTimeout, identityScoped: true})
+	}
 }

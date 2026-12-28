@@ -4,6 +4,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
@@ -23,6 +24,7 @@ type Resolved struct {
 	Control                     *envconfig.EnvironmentRuntimeControl
 	ModelConfigTarget           *string
 	StateDir                    string
+	SessionStartupTimeout       time.Duration
 	SessionReconcileConcurrency int
 	Launch                      *envconfig.Launch
 	// HarnessStoreUID is the optional HarnessStore Volume UID in the binary launch file.

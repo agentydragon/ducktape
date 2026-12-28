@@ -301,14 +301,14 @@ func (f *Fixture) DeleteIdentityAndWait(t *testing.T, identity auth.Identity) {
 	if _, err := f.policy.DeleteIdentity(t.Context(), &policypb.DeleteIdentityRequest{Namespace: f.namespace, Name: identity.Name, Uid: identity.UID}); err != nil {
 		t.Fatalf("delete Identity %+v: %v", identity, err)
 	}
-	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+	f.waitAll(t, identitycache.Gone(identity.UID))
 }
 
 // DeleteOutOfBandAndWait deletes an Identity directly from the database, and waits for every view to drop it.
 func (f *Fixture) DeleteOutOfBandAndWait(t *testing.T, identity auth.Identity) {
 	t.Helper()
 	f.deleteOutOfBand(t, identity)
-	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+	f.waitAll(t, identitycache.Gone(identity.UID))
 }
 
 // ReplaceIdentityAndWait replaces an Identity directly in the database and waits for every view to see its successor.
@@ -321,7 +321,7 @@ func (f *Fixture) ReplaceIdentityAndWait(t *testing.T, identity auth.Identity) a
 		t.Fatalf("create successor of Identity %+v: %v", identity, err)
 	}
 	created := auth.Identity{Name: record.Name, UID: record.UID.String()}
-	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+	f.waitAll(t, identitycache.Gone(identity.UID))
 	f.waitAll(t, identitycache.Created(&policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: created.Name, Uid: created.UID}}))
 	return created
 }

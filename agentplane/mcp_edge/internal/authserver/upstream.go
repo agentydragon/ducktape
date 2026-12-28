@@ -12,9 +12,6 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// upstreamTimeout bounds each request to the upstream provider.
-const upstreamTimeout = 10 * time.Second
-
 var (
 	// errUpstreamDown is an outage of the upstream provider, a failed request or a 5xx answer, which a retry may get
 	// past.
@@ -42,9 +39,8 @@ type session struct {
 }
 
 func newUpstream(ctx context.Context, config Config, redirectURL string) (*upstream, error) {
-	client := &http.Client{Transport: outageTransport{next: observability.HTTPTransport(http.DefaultTransport)}, Timeout: upstreamTimeout}
-	// The key set fetches with this context for as long as the server runs, so it keeps no deadline of New's.
-	ctx = oidc.ClientContext(context.WithoutCancel(ctx), client)
+	client := &http.Client{Transport: outageTransport{next: observability.HTTPTransport(http.DefaultTransport)}, Timeout: config.UpstreamTimeout}
+	ctx = oidc.ClientContext(ctx, client)
 	provider, err := oidc.NewProvider(ctx, config.UpstreamIssuer)
 	if err != nil {
 		return nil, err
@@ -55,7 +51,8 @@ func newUpstream(ctx context.Context, config Config, redirectURL string) (*upstr
 	if err := provider.Claims(&discovered); err != nil {
 		return nil, err
 	}
-	keys := oidc.NewRemoteKeySet(ctx, discovered.JWKSURL)
+	// Shared key fetches outlive discovery and are bounded by the HTTP client.
+	keys := oidc.NewRemoteKeySet(context.WithoutCancel(ctx), discovered.JWKSURL)
 	return &upstream{
 		oauth: oauth2.Config{
 			ClientID: config.UpstreamClientID, ClientSecret: config.UpstreamClientSecret, Endpoint: provider.Endpoint(),

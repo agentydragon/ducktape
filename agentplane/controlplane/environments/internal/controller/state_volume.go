@@ -7,6 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/internal/volumebacking"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"github.com/google/uuid"
 
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
@@ -147,7 +148,7 @@ func workspaceClaimName(sb *environmentapi.Environment) string {
 // Bind newly reserved defaults before any workload can use them. A crash
 // between pinning a PVC and writing status replays the same pin.
 func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Environment) (bool, error) {
-	bind := func(raw string, purpose recordstore.VolumePurpose) (recordstore.Volume, *recordstore.ClaimPin, error) {
+	bind := func(raw string, purpose volumepb.VolumePurpose) (recordstore.Volume, *recordstore.ClaimPin, error) {
 		id, err := uuid.Parse(raw)
 		if err != nil {
 			return recordstore.Volume{}, nil, err
@@ -168,7 +169,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Enviro
 	}
 	changed := false
 	if raw := sb.Spec.HarnessStoreUID; raw != "" && b.State == nil {
-		v, pin, err := bind(raw, recordstore.HarnessStore)
+		v, pin, err := bind(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_HARNESS_STORE)
 		if err != nil {
 			return false, err
 		}
@@ -176,7 +177,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *environmentapi.Enviro
 		changed = true
 	}
 	if raw := sb.Spec.WorkspaceVolumeUID; raw != "" && b.Workspace == nil {
-		v, pin, err := bind(raw, recordstore.Workspace)
+		v, pin, err := bind(raw, volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE)
 		if err != nil {
 			return false, err
 		}

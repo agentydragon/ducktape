@@ -36,6 +36,7 @@ import (
 
 func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 	config := Config{
+		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		Binary: "/bin/codex", WorkingDirectory: "/state", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerSystemd, Placement: backend.PlacementDirect,
@@ -47,6 +48,7 @@ func TestSystemdExecutionRequiresReconciledRuntimeScope(t *testing.T) {
 
 func TestExecutionConfigResolvesCompatibleReadinessDefaultsAndRejectsInvalidWindows(t *testing.T) {
 	config := Config{
+		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: "/state/execution",
 		ContainerSocket: "/run/executor.sock", ExecutorURL: "ws://127.0.0.1:4501", Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
@@ -93,6 +95,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 			endpoint := testExecutorEndpoint(t, readyShim(t))
 			stateDir := t.TempDir()
 			config := Config{
+				Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 				EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 				IncarnationUID: "test-incarnation", StateDir: stateDir,
 				ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"), ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect,
@@ -148,6 +151,7 @@ func TestRunReturnsFencedBackendLossOnlyAfterCleanupFence(t *testing.T) {
 func TestEmbeddedServicePublishesDirectAdapter(t *testing.T) {
 	endpoint := testExecutorEndpoint(t, readyShim(t))
 	config := Config{
+		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		EnvironmentName: "test-sandbox", EnvironmentUID: "test-sandbox-uid",
 		IncarnationUID: "test-incarnation", StateDir: t.TempDir(),
 		ExecutorURL: endpoint, Owner: backend.OwnerCompanion, Placement: backend.PlacementDirect, ContainerSocket: filepath.Join(t.TempDir(), "companion.sock"),
@@ -191,7 +195,7 @@ func TestEmbeddedBackendLossDuringReadinessKeepsFenceEvidence(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(t.Context(), Config{Implementation: backend.ImplementationCodex, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(t.Context(), Config{Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, Implementation: backend.ImplementationCodex, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: backendDone, Stop: func(context.Context) error {
 				close(stopEntered)
 				<-releaseStop
@@ -251,6 +255,7 @@ func TestConfiguredReadinessControlsEmbeddedBackendProbes(t *testing.T) {
 		shim.ServeHTTP(writer, request)
 	}))
 	config := Config{
+		Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 		ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 		Readiness: backend.Readiness{Timeout: 900 * time.Millisecond, ProbeTimeout: probeTimeout, ProbeInterval: probeInterval},
 	}
@@ -313,6 +318,7 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 			writer.WriteHeader(http.StatusServiceUnavailable)
 		}))
 		config := Config{
+			Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 			ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 			Readiness: backend.Readiness{Timeout: 150 * time.Millisecond, ProbeTimeout: 80 * time.Millisecond, ProbeInterval: 20 * time.Millisecond},
 		}
@@ -357,6 +363,7 @@ func TestConfiguredReadinessDeadlineAndCancellationFenceBackend(t *testing.T) {
 		stall, attempted := stalledProbe()
 		endpoint := testExecutorEndpoint(t, stall)
 		config := Config{
+			Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64,
 			ExecutorURL: endpoint, Implementation: backend.ImplementationCodex,
 			Readiness: backend.Readiness{Timeout: 5 * time.Second, ProbeTimeout: 4 * time.Second, ProbeInterval: 1 * time.Second},
 		}
@@ -422,7 +429,7 @@ func TestNativeHealthChecksDoNotConsumeExecutionSessions(t *testing.T) {
 	ready := make(chan struct{}, 1)
 	finished := make(chan error, 1)
 	go func() {
-		finished <- runWithReady(ctx, Config{Implementation: backend.ImplementationNative, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
+		finished <- runWithReady(ctx, Config{Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, Implementation: backend.ImplementationNative, ExecutorURL: endpoint}, func(context.Context) (*supervision.Instance, error) {
 			return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil
 		}, func(executorpb.ExecutorServer, context.Context) { ready <- struct{}{} })
 	}()
@@ -467,7 +474,7 @@ func TestTypedReadinessIsRequiredBeforePublishing(t *testing.T) {
 	if err := adapter.ProbeAt(endpoint)(ctx); err != nil {
 		t.Fatalf("WebSocket readiness: %v", err)
 	}
-	cfg := Config{ExecutorURL: endpoint, Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
+	cfg := Config{Transport: backend.DefaultTransport(), MaxOpenConnections: 32, MaxOutstandingCallsPerConnection: 64, ExecutorURL: endpoint, Readiness: backend.Readiness{Timeout: 200 * time.Millisecond, ProbeTimeout: 100 * time.Millisecond, ProbeInterval: 10 * time.Millisecond}}
 	ready := false
 	err := runWithReady(t.Context(), cfg, func(context.Context) (*supervision.Instance, error) {
 		return &supervision.Instance{Done: make(chan error), Stop: func(context.Context) error { return nil }}, nil
@@ -531,7 +538,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 		Destination: &identitypb.SandboxDestination{
 			Owner:  &identitypb.ServiceAccount{Namespace: config.LegacyNamespace, Name: config.EnvironmentName},
 			Target: &identitypb.EnvironmentTarget{Namespace: config.LegacyNamespace, Name: config.EnvironmentName, Uid: config.EnvironmentUID},
-		}, ExpectedIncarnationUid: config.IncarnationUID, SessionId: "test-session",
+		}, ExpectedIncarnationUid: config.IncarnationUID, Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "test-session"},
 	}
 	connect := func(server executorpb.ExecutorServer) executorpb.ExecutorClient {
 		g := grpc.NewServer()
@@ -540,13 +547,13 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 	}
 	core := native.New()
 	t.Cleanup(func() { _ = core.Close() })
-	proxy, err := typedproxy.New(t.Context(), connect(typedbackend.New(core, nil)), config.admit)
+	proxy, err := typedproxy.New(t.Context(), connect(typedbackend.New(core, nil)), typedproxy.Limits{SendTimeout: 10 * time.Second, MaxOpenConnections: 2, MaxOutstandingCallsPerConnection: 64}, config.admit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = proxy.Close() })
 	endpoint := webSocketEndpoint(t, readyShim(t))
-	ws, err := adapter.New(adapter.Config{Context: t.Context(), Admit: config.admit, Acquire: func(context.Context) (string, error) { return endpoint, nil }})
+	ws, err := adapter.New(adapter.Config{SendTimeout: 10 * time.Second, DialTimeout: 20 * time.Second, NotificationQueueCapacity: 4, MaxOpenConnections: 2, MaxOutstandingCallsPerConnection: 64, Context: t.Context(), Admit: config.admit, Acquire: func(context.Context) (string, error) { return endpoint, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,6 +577,18 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 			if info, err := metadata(t.Context(), scope); err != nil || !info.GetIsDirectory() {
 				t.Fatalf("metadata for current scope: %v, %v", info, err)
 			}
+			identity := proto.CloneOf(scope)
+			identity.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: scope.GetSessionId()}
+			if _, err := metadata(t.Context(), identity); status.Code(err) != codes.PermissionDenied {
+				t.Fatalf("Identity used a sampler handle with an equal attribution string: %v", err)
+			}
+			asIdentity, err := open(identity)
+			if err != nil || asIdentity.GetExecutionSessionId() == "" {
+				t.Fatalf("open as Identity: %v, %v", asIdentity, err)
+			}
+			if _, err := open(scope); status.Code(err) != codes.ResourceExhausted {
+				t.Fatalf("third connection with limit 2: %v, want ResourceExhausted", err)
+			}
 			for _, test := range []struct {
 				name   string
 				change func(*executorpb.ExecutionScope)
@@ -581,8 +600,12 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 				{"sandbox", func(s *executorpb.ExecutionScope) { s.Destination.Target.Name = "another-sandbox" }, codes.PermissionDenied},
 				{"uid", func(s *executorpb.ExecutionScope) { s.Destination.Target.Uid = "another-uid" }, codes.PermissionDenied},
 				{"incarnation", func(s *executorpb.ExecutionScope) { s.ExpectedIncarnationUid = "old-incarnation" }, codes.FailedPrecondition},
-				{"session", func(s *executorpb.ExecutionScope) { s.SessionId = "" }, codes.InvalidArgument},
-				{"session-too-long", func(s *executorpb.ExecutionScope) { s.SessionId = strings.Repeat("x", 129) }, codes.InvalidArgument},
+				{"missing attribution", func(s *executorpb.ExecutionScope) { s.Attribution = nil }, codes.InvalidArgument},
+				{"identity", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_IdentityUid{} }, codes.InvalidArgument},
+				{"session", func(s *executorpb.ExecutionScope) { s.Attribution = &executorpb.ExecutionScope_SessionId{} }, codes.InvalidArgument},
+				{"session-too-long", func(s *executorpb.ExecutionScope) {
+					s.Attribution = &executorpb.ExecutionScope_SessionId{SessionId: strings.Repeat("x", 129)}
+				}, codes.InvalidArgument},
 			} {
 				t.Run(test.name, func(t *testing.T) {
 					candidate := proto.CloneOf(scope)
@@ -606,7 +629,7 @@ func TestAdmissionRejectsForeignOrStaleScopeBeforeEffect(t *testing.T) {
 func TestExactExecutionDestination(t *testing.T) {
 	config := Config{EnvironmentName: "runner", EnvironmentUID: "uid", IncarnationUID: "pod"}
 	scope := &executorpb.ExecutionScope{
-		SessionId: "session", ExpectedIncarnationUid: "pod",
+		Attribution: &executorpb.ExecutionScope_SessionId{SessionId: "session"}, ExpectedIncarnationUid: "pod",
 		Destination: &identitypb.SandboxDestination{Target: &identitypb.EnvironmentTarget{Name: "runner", Uid: "uid"}},
 	}
 	if err := config.admit(t.Context(), scope); err != nil {

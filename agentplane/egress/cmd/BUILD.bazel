@@ -37,6 +37,7 @@ go_library(
         "//agentplane/observability",
         "//agentplane/policy/client/identitycache",
         "//agentplane/policy/workloadclient/policyservice",
+        "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/probes",
         "//agentplane/proto:log_level_go_proto",

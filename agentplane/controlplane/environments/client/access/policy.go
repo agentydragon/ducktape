@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	ruleType    = "environment"
 	read        = "read"
 	resume      = "resume"
 	bindSession = "bind_session"
@@ -28,43 +27,56 @@ var Ready = reader.Condition{
 // Rule is an environment rule this package can enforce. Its selectors are evaluated against the
 // current Environment on every lookup, so boundIdentity:self follows the caller's Identity.
 type Rule struct {
-	Operations   []string
-	Environments []*resourcepb.EnvironmentSelector
+	StoragePoolRead bool
+	Operations      []string
+	Environments    []*resourcepb.EnvironmentSelector
 }
 
 // NewIndex returns the shared Identity grant index for environment rules.
 func NewIndex() *reader.Index[Rule] {
-	return reader.NewIndex(ruleType, ParseRule)
+	return reader.NewIndex(func(g *resourcepb.Grant) bool {
+		return g.GetEnvironment() != nil || g.GetReadStoragePoolInventory() != nil
+	}, ParseRule)
 }
 
 // ParseRule reads one environment rule, refusing operations or fields this slice cannot enforce.
-func ParseRule(rule *resourcepb.Rule) (Rule, error) {
-	if rule.Type != ruleType {
-		return Rule{}, fmt.Errorf("rule type %q is not %q", rule.Type, ruleType)
+func ParseRule(g *resourcepb.Grant) (Rule, error) {
+	if len(g.ProtoReflect().GetUnknown()) != 0 {
+		return Rule{}, errors.New("unknown grant fields")
 	}
-	if len(rule.Operations) == 0 || len(rule.Operations) > 3 {
+	if pool := g.GetReadStoragePoolInventory(); pool != nil && len(pool.ProtoReflect().GetUnknown()) == 0 && len(g.ProtoReflect().GetUnknown()) == 0 {
+		return Rule{StoragePoolRead: true}, nil
+	}
+	rule := g.GetEnvironment()
+	if len(rule.GetOperations()) == 0 || len(rule.GetOperations()) > 3 {
 		return Rule{}, errors.New("operations must contain read, resume, or bind_session")
 	}
-	seen := map[string]bool{}
-	for _, operation := range rule.Operations {
-		if (operation != read && operation != resume && operation != bindSession) || seen[operation] {
-			return Rule{}, fmt.Errorf("unsupported or duplicate operation %q", operation)
+	var operations []string
+	for _, op := range rule.Operations {
+		var operation string
+		switch op {
+		case resourcepb.EnvironmentAccess_OPERATION_READ:
+			operation = read
+		case resourcepb.EnvironmentAccess_OPERATION_RESUME:
+			operation = resume
+		case resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION:
+			operation = bindSession
+		default:
+			return Rule{}, fmt.Errorf("unsupported operation %v", op)
 		}
-		seen[operation] = true
+		if slices.Contains(operations, operation) {
+			return Rule{}, fmt.Errorf("duplicate operation %q", operation)
+		}
+		operations = append(operations, operation)
 	}
 	if len(rule.Environments) == 0 {
 		return Rule{}, errors.New("environments must name at least one selector")
-	}
-	if rule.Role != nil || rule.Namespaces != nil || rule.ClusterRole != "" || rule.Hosts != nil ||
-		rule.Methods != nil || rule.Paths != nil || rule.CredentialRef != nil || rule.ClusterInternal ||
-		rule.Policy != nil || rule.Targets != nil {
-		return Rule{}, errors.New("fields are not valid for an environment rule")
 	}
 	for i, selector := range rule.Environments {
 		if selector.Sandbox == nil && selector.BoundIdentity == nil {
 			return Rule{}, fmt.Errorf("environments[%d] must name a Sandbox or a bound Identity", i)
 		}
-		if seen[bindSession] && selector.Sandbox != nil && selector.BoundIdentity == nil {
+		if slices.Contains(operations, bindSession) && selector.Sandbox != nil && selector.BoundIdentity == nil {
 			return Rule{}, fmt.Errorf("environments[%d].sandbox must also name boundIdentity for bind_session", i)
 		}
 		if selector.Sandbox != nil && !resolution.EnvironmentTargetPinned(selector.Sandbox) {
@@ -80,7 +92,7 @@ func ParseRule(rule *resourcepb.Rule) (Rule, error) {
 			}
 		}
 	}
-	return Rule{Operations: rule.Operations, Environments: rule.Environments}, nil
+	return Rule{Operations: operations, Environments: rule.Environments}, nil
 }
 
 // Grant is how a caller's Identity grants an operation on a Sandbox.
@@ -135,7 +147,7 @@ func Evaluate(index *reader.Index[Rule], caller reader.Identity, operation strin
 func matches(selector *resourcepb.EnvironmentSelector, caller reader.Identity, environment Environment) bool {
 	if selector.Sandbox != nil {
 		target := selector.Sandbox
-		if !resolution.EnvironmentTargetMatches(target, environment.Name, string(environment.UID)) {
+		if !resolution.EnvironmentTargetMatches(target, string(environment.UID)) {
 			return false
 		}
 	}
@@ -143,11 +155,11 @@ func matches(selector *resourcepb.EnvironmentSelector, caller reader.Identity, e
 		if environment.Identity == nil {
 			return false
 		}
-		identity := reader.Identity{Name: selector.BoundIdentity.Name, UID: selector.BoundIdentity.Uid}
+		identity := reader.Identity{UID: selector.BoundIdentity.Uid}
 		if selector.BoundIdentity.Self {
 			identity = caller
 		}
-		if identity.UID == "" || environment.Identity.UID != identity.UID || (identity.Name != "" && environment.Identity.Name != identity.Name) {
+		if identity.UID == "" || environment.Identity.UID != identity.UID {
 			return false
 		}
 	}

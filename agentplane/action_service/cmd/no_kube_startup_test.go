@@ -59,19 +59,16 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 	)
 	identity := policy.CreateIdentityAndWait(t, "no-kube-actions-"+uuid.NewString())
 	const setName, bindingName = "short-echo", "echo-workload"
-	policy.SeedDatabasePolicySet(t, setName, &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-		Type: "action_auto_approve",
-		Policy: &resourcepb.ActionPolicy{
-			Type: "argument_schema", Actions: map[string]*structpb.ListValue{"test-mcp": policyspec.ActionNames("echo")},
-			Schema: policyspec.Object(`{
+	policy.SeedDatabasePolicySet(t, setName, &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Type: "argument_schema", Actions: map[string]*structpb.ListValue{"test-mcp": policyspec.ActionNames("echo")},
+		Schema: policyspec.Object(`{
 				"type":"object","required":["message"],"additionalProperties":false,
 				"properties":{"message":{"type":"string","maxLength":200}}
 			}`),
-		},
-	}}})
+	}}}}})
 	binding, err := policy.Manager().CreatePolicyBinding(t.Context(), &policypb.CreatePolicyBindingRequest{
 		Name: bindingName, Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: identity.Name}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Name: identity.Name}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Name: setName}},
 		},
 	})
@@ -81,12 +78,9 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 
 	// Workload authentication requires a live binding. Keep that grant independent of the
 	// expiring rule so the same SVID can submit after losing auto-approval.
-	policy.SeedDatabasePolicySet(t, "workload-access", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-		Type: "action_auto_approve",
-		Policy: &resourcepb.ActionPolicy{
-			Type: "exact_actions", Actions: map[string]*structpb.ListValue{"unused": policyspec.ActionNames("read")},
-		},
-	}}})
+	policy.SeedDatabasePolicySet(t, "workload-access", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"unused": policyspec.ActionNames("read")},
+	}}}}})
 	policy.GrantIdentityPolicy(t, identity, "workload-access")
 
 	workload := workloadid.ID{Namespace: noKubeWorkloadNamespace, Name: "actions-caller", CredentialID: "0123456789abcdef0123456789abcdef"}

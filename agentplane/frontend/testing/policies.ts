@@ -30,12 +30,16 @@ export const POLICY_SETS: PolicySet[] = [
     identity: { namespace: "agentplane-visual", name: "github-public", uid: "set-github" },
     generation: 1n,
     spec: {
-      rules: [
+      grants: [
         {
-          type: "egress",
-          hosts: ["api.github.com", "github.com"],
-          methods: ["GET", "POST"],
-          credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+          permission: {
+            case: "http",
+            value: {
+              hosts: ["api.github.com", "github.com"],
+              methods: ["GET", "POST"],
+              credentialRef: { name: "harness-github-pat", uid: "credential-uid" },
+            },
+          },
         },
       ],
     },
@@ -44,12 +48,16 @@ export const POLICY_SETS: PolicySet[] = [
     identity: { namespace: "agentplane-visual", name: "kube-reader", uid: "set-kube-reader" },
     generation: 1n,
     spec: {
-      rules: [
+      grants: [
         {
-          type: "egress",
-          hosts: ["kubernetes.default.svc"],
-          methods: ["GET"],
-          credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
+          permission: {
+            case: "http",
+            value: {
+              hosts: ["kubernetes.default.svc"],
+              methods: ["GET"],
+              credentialRef: { name: "harness-kube-token", uid: "credential-kube-uid" },
+            },
+          },
         },
       ],
     },
@@ -58,8 +66,13 @@ export const POLICY_SETS: PolicySet[] = [
     identity: { namespace: "agentplane-visual", name: "pypi", uid: "set-pypi" },
     generation: 1n,
     spec: {
-      rules: [
-        { type: "egress", hosts: ["pypi.org", "files.pythonhosted.org"], methods: ["GET"], paths: ["/simple/**"] },
+      grants: [
+        {
+          permission: {
+            case: "http",
+            value: { hosts: ["pypi.org", "files.pythonhosted.org"], methods: ["GET"], paths: ["/simple/**"] },
+          },
+        },
       ],
     },
   }),
@@ -68,12 +81,7 @@ export const POLICY_SETS: PolicySet[] = [
       identity: { namespace: "agentplane-visual", name, uid: `set-${name}` },
       generation: "1",
       spec: {
-        rules: [
-          {
-            type: "action_auto_approve",
-            policy: { type: "exact_actions", actions: { github: ["get_file_contents"] } },
-          },
-        ],
+        grants: [{ autoApprove: { type: "exact_actions", actions: { github: ["get_file_contents"] } } }],
       },
     })
   ),
@@ -109,7 +117,7 @@ export const BINDINGS: PolicyBinding[] = [
     environmentOwner: source === "sandbox" ? { uid: "sandbox-uid", controllerManaged: true } : undefined,
     // PolicyService pins the subject and each set by UID alone; a missing set's UID is one no set has.
     spec: {
-      subject: { identity: { uid: "identity-sandbox-policy-identity" } },
+      subject: { selector: { case: "identity", value: { uid: "identity-sandbox-policy-identity" } } },
       policySetRefs: sets.map((name) => ({ uid: setsByName.get(name)?.identity?.uid ?? `set-${name}` })),
       ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
     },
@@ -123,7 +131,8 @@ export const BINDINGS: PolicyBinding[] = [
               {
                 identity: set.identity,
                 generation: set.generation,
-                ruleIndices: set.spec?.rules.flatMap((rule, index) => (rule.type === "egress" ? [index] : [])) ?? [],
+                ruleIndices:
+                  set.spec?.grants.flatMap((rule, index) => (rule.permission.case === "http" ? [index] : [])) ?? [],
               },
             ]
           : [];

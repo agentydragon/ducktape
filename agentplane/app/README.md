@@ -391,7 +391,7 @@ retired, they follow the same compaction path as new drafts.
 
 ### Inventory snapshots
 
-The Volumes page and Sandbox form use binary Connect for `ListVolumes`, `CreateVolume` and
+The Volumes page and Sandbox form use binary Connect for `ListStoragePools`, `WatchVolumes`, `ListVolumes`, `CreateVolume` and
 `DeleteVolume` under `/upstream/environments/agentplane.environments.v1.EnvironmentService/`.
 The App requires an operator browser session for these procedures.
 

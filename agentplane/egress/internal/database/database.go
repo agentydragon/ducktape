@@ -14,12 +14,15 @@ import (
 	"github.com/lib/pq"
 )
 
-// OperationTimeout bounds each database operation and the wait for a connection.
-const OperationTimeout = 2 * time.Second
+// Config supplies the pool and both PostgreSQL listeners with the same connection settings.
+type Config struct {
+	URL              string
+	OperationTimeout time.Duration
+}
 
-// Open opens the egress database with a small pool and bounded connects and socket I/O.
-func Open(databaseURL, applicationName string) (*sql.DB, error) {
-	dsn, err := URL(databaseURL, applicationName)
+// Open opens the egress database with bounded connects and socket I/O.
+func (c Config) Open(applicationName string, maxOpen, maxIdle int) (*sql.DB, error) {
+	dsn, err := c.DSN(applicationName)
 	if err != nil {
 		return nil, err
 	}
@@ -27,9 +30,10 @@ func Open(databaseURL, applicationName string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	connector.Dialer(boundedDialer{})
+	connector.Dialer(boundedDialer{Dialer: net.Dialer{Timeout: c.OperationTimeout}})
 	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(2)
+	db.SetMaxOpenConns(maxOpen)
+	db.SetMaxIdleConns(maxIdle)
 	return db, nil
 }
 
@@ -54,29 +58,35 @@ func (d boundedDialer) DialContext(ctx context.Context, network, address string)
 	if err != nil {
 		return nil, err
 	}
-	return boundedConn{Conn: conn}, nil
+	return boundedConn{Conn: conn, timeout: d.Timeout}, nil
 }
 
-type boundedConn struct{ net.Conn }
+type boundedConn struct {
+	net.Conn
+	timeout time.Duration
+}
 
 func (c boundedConn) Read(buf []byte) (int, error) {
-	if err := c.SetReadDeadline(time.Now().Add(OperationTimeout)); err != nil {
+	if err := c.SetReadDeadline(time.Now().Add(c.timeout)); err != nil {
 		return 0, err
 	}
 	return c.Conn.Read(buf)
 }
 
 func (c boundedConn) Write(buf []byte) (int, error) {
-	if err := c.SetWriteDeadline(time.Now().Add(OperationTimeout)); err != nil {
+	if err := c.SetWriteDeadline(time.Now().Add(c.timeout)); err != nil {
 		return 0, err
 	}
 	return c.Conn.Write(buf)
 }
 
-// URL adds the connect timeout and application name to a postgres URL unless it sets
+// DSN adds the connect timeout and application name to a postgres URL unless it sets
 // them. The URL is never part of an error: it carries the password.
-func URL(databaseURL, applicationName string) (string, error) {
-	parsed, err := url.Parse(databaseURL)
+func (c Config) DSN(applicationName string) (string, error) {
+	if c.OperationTimeout <= 0 {
+		return "", errors.New("database operation timeout must be positive")
+	}
+	parsed, err := url.Parse(c.URL)
 	if err != nil {
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
@@ -87,9 +97,11 @@ func URL(databaseURL, applicationName string) (string, error) {
 	if parsed.Scheme != "postgres" && parsed.Scheme != "postgresql" {
 		return "", fmt.Errorf("database URL must use the postgres or postgresql scheme, not %q", parsed.Scheme)
 	}
+	// lib/pq takes whole seconds. Round up so subsecond limits never disable the timeout.
+	seconds := 1 + (c.OperationTimeout-1)/time.Second
 	query := parsed.Query()
 	for key, value := range map[string]string{
-		"connect_timeout":  strconv.Itoa(int(OperationTimeout.Seconds())),
+		"connect_timeout":  strconv.FormatInt(int64(seconds), 10),
 		"application_name": applicationName,
 	} {
 		if !query.Has(key) {

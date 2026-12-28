@@ -18,8 +18,8 @@ SELECT * FROM external_connection WHERE id = $1 FOR UPDATE;
 SELECT id, version FROM external_connection;
 
 -- name: UpdateConnection :exec
-UPDATE external_connection SET display_name = $2, bound_identity_name = $3, bound_identity_uid = $4,
-    version = $5, updated_at = $6 WHERE id = $1;
+UPDATE external_connection SET display_name = sqlc.arg(display_name), bound_identity_name = sqlc.narg(bound_identity_name), bound_identity_uid = sqlc.arg(bound_identity_uid),
+    version = sqlc.arg(version), updated_at = sqlc.arg(updated_at) WHERE id = sqlc.arg(id);
 
 -- name: ConnectionGrants :many
 SELECT * FROM external_connection_grant WHERE connection_id = ANY(sqlc.arg(ids)::uuid[]) ORDER BY revision;
@@ -43,12 +43,13 @@ UPDATE connection_enrollment SET exchange_claimed_at = $2 WHERE id = $1;
 -- name: CreateConnection :exec
 INSERT INTO external_connection (id, display_name, bound_identity_name, bound_identity_uid, binding_version, version,
     created_at, updated_at)
-VALUES ($1, $2, $3, $4, 0, 1, $5, $5);
+VALUES (sqlc.arg(id), sqlc.arg(display_name), sqlc.narg(bound_identity_name), sqlc.arg(bound_identity_uid), 0, 1, sqlc.arg(created_at), sqlc.arg(created_at));
 
 -- name: CreateGrant :exec
 INSERT INTO external_connection_grant (id, connection_id, revision, original_identity_name, original_identity_uid,
     issuer, client_id, status, created_at, activated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);
+VALUES (sqlc.arg(id), sqlc.arg(connection_id), sqlc.arg(revision), sqlc.narg(original_identity_name), sqlc.arg(original_identity_uid),
+    sqlc.arg(issuer), sqlc.arg(client_id), sqlc.arg(status), sqlc.arg(created_at), sqlc.arg(activated_at));
 
 -- name: ResolveGrant :one
 SELECT g.status, g.issuer, g.client_id, g.connection_id, c.bound_identity_name, c.bound_identity_uid

@@ -260,6 +260,7 @@ class EnvironmentSandboxTemplate(Construct):
         llm_url = llm_ingress.proxied_url(self.env.namespace)
         config = config_pb2.Configuration(
             version=3,
+            deadlines=self.env.runtime_deadlines,
             session_reconcile_concurrency=self.session_reconcile_concurrency,
             codex_readiness=self.codex_readiness,
             state_dir=_STATE_DIR,
@@ -298,6 +299,7 @@ class EnvironmentSandboxTemplate(Construct):
             environment=config_pb2.Environment(
                 supervision="pid1",
                 executor=config_pb2.Executor(
+                    transport=self.env.pod_executor_transport,
                     shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),
                     url=_EXECUTOR_URL,
                     owner=config_pb2.ExecutorOwner(

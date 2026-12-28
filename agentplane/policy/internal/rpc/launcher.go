@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
@@ -64,14 +63,14 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	// name before comparing a retry or inserting the binding.
 	subject := proto.CloneOf(request.GetSubject())
 	if subject == nil {
-		subject = &resourcepb.Subject{Identity: &resourcepb.IdentityRef{}}
+		subject = &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{}}}
 	} else if err := validateSubject(subject); err != nil {
 		return nil, err
 	}
-	if pin := subject.Identity.GetUid(); pin != "" && pin != identityUID.String() {
+	if pin := subject.GetIdentity().GetUid(); pin != "" && pin != identityUID.String() {
 		return nil, status.Error(codes.InvalidArgument, "conflicting launcher Identity UIDs")
 	}
-	subject.Identity.Uid = identityUID.String()
+	subject.GetIdentity().Uid = identityUID.String()
 
 	name := environment.name + ".launcher"
 	owner := &policypb.PolicyEnvironmentOwner{Uid: ownerUID.String()}
@@ -90,33 +89,34 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 // service selects grants for its caller, but it cannot supply a broader rule or a different target.
 func launcherPolicySpec(uid uuid.UUID, target *resourcepb.SessionIdentity, grants []string) (*resourcepb.PolicySetSpec, error) {
 	spec := &resourcepb.PolicySetSpec{}
-	var operations []string
+	var operations []resourcepb.SessionAccess_Operation
 	for _, grant := range grants {
 		switch grant {
-		case "session_read", "session_control", "session_create":
-			operations = append(operations, strings.TrimPrefix(grant, "session_"))
+		case "session_read":
+			operations = append(operations, resourcepb.SessionAccess_OPERATION_READ)
+		case "session_control":
+			operations = append(operations, resourcepb.SessionAccess_OPERATION_CONTROL)
+		case "session_create":
+			operations = append(operations, resourcepb.SessionAccess_OPERATION_CREATE)
 		case "send_message":
-			spec.Rules = []*resourcepb.Rule{{
-				Type: "session_inbox_access", Operations: []string{"send_message"},
-				Targets: &resourcepb.SandboxTargets{Sandboxes: []*resourcepb.SandboxTarget{{Uid: uid.String()}}},
-			}}
+			spec.Grants = []*resourcepb.Grant{{Permission: &resourcepb.Grant_SendMessage{SendMessage: &resourcepb.SandboxTargets{Sandboxes: []*resourcepb.SandboxTarget{{Uid: uid.String()}}}}}}
 		default:
 			return nil, status.Errorf(codes.InvalidArgument, "unknown launcher grant %q", grant)
 		}
 	}
 	if len(operations) > 0 {
 		slices.Sort(operations)
-		spec.Rules = append(spec.Rules, &resourcepb.Rule{Type: "session_access", Operations: slices.Compact(operations), TargetIdentity: target})
-		if slices.Contains(operations, "create") {
-			spec.Rules = append(spec.Rules, &resourcepb.Rule{
-				Type: "environment", Operations: []string{"bind_session", "read"},
+		spec.Grants = append(spec.Grants, &resourcepb.Grant{Permission: &resourcepb.Grant_Session{Session: &resourcepb.SessionAccess{Operations: slices.Compact(operations), TargetIdentity: target}}})
+		if slices.Contains(operations, resourcepb.SessionAccess_OPERATION_CREATE) {
+			spec.Grants = append(spec.Grants, &resourcepb.Grant{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{
+				Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_BIND_SESSION, resourcepb.EnvironmentAccess_OPERATION_READ},
 				Environments: []*resourcepb.EnvironmentSelector{{
 					Sandbox: &resourcepb.SandboxTarget{Uid: uid.String()}, BoundIdentity: &resourcepb.BoundIdentitySelector{Uid: target.GetUid()},
 				}},
-			})
+			}}})
 		}
 	}
-	if len(spec.GetRules()) == 0 {
+	if len(spec.GetGrants()) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "at least one launcher grant is required")
 	}
 	return spec, nil

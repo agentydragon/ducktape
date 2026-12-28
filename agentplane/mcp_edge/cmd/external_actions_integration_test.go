@@ -77,12 +77,9 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 
 	policy := externalPolicy(t, ca)
 	identity := policy.CreateIdentityAndWait(t, "external-mcp-caller-"+uuid.NewString())
-	policy.SeedDatabasePolicySet(t, "remote-echo", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-		Type: "action_auto_approve",
-		Policy: &resourcepb.ActionPolicy{
-			Type: "exact_actions", Actions: map[string]*structpb.ListValue{"remote": policyspec.ActionNames("echo")},
-		},
-	}}})
+	policy.SeedDatabasePolicySet(t, "remote-echo", &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_AutoApprove{AutoApprove: &resourcepb.ActionPolicy{
+		Type: "exact_actions", Actions: map[string]*structpb.ListValue{"remote": policyspec.ActionNames("echo")},
+	}}}}})
 	policy.GrantIdentityPolicy(t, identity, "remote-echo")
 
 	remote, remoteCalls := echoMCPServer(t)
@@ -412,6 +409,11 @@ func startActionsBinary(
 		"service_readers":               []string{peertls.MCPEdgeURI, peertls.GitHubObserverURI},
 		"connection_delegation_service": peertls.MCPEdgeURI,
 		"policy_namespace":              externalPolicyNamespace,
+		"database_pool":                 map[string]any{"max_open": 6, "max_idle": 4},
+		"worker_timing": map[string]any{
+			"lease": "30s", "sweep": "5s", "executor_heartbeat": "10s",
+			"executor_health_timeout": "45s", "drain": "20s", "stop": "5s",
+		},
 		"background_migrations": map[string]any{
 			"lease": "60s", "lock_timeout": "1s", "batch_delay": "0s", "pass_delay": "0s",
 			"poll": "1s", "max_retained_wal_bytes": 1 << 30, "status_interval": "1s",

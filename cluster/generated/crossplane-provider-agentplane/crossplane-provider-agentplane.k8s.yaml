@@ -45,6 +45,7 @@ data:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/crossplane-provider-agentplane
+    storage_pools: true
 immutable: false
 ---
 apiVersion: pkg.crossplane.io/v1beta1

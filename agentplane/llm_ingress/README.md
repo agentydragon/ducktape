@@ -164,9 +164,12 @@ serves every Session of an Environment from one process, so its sockets are attr
 Environment, not the Session. A handshake naming a step or attempt is refused (400): one socket
 carries many provider calls. After the switch the ingress copies frames unchanged both ways and
 `log_llm_requests` does not log them. `websockets.max_connections` bounds open sockets apart from
-the 100 HTTP forwarding slots; a handshake that waits 5 s for a socket slot gets 502, and Codex
+the HTTP slots (`forwarding.http_slots`). A handshake that exhausts `forwarding.slot_wait_timeout` gets 502, and Codex
 then falls back to HTTP for the Session after its reconnect attempts. Without `websockets`, every
 caller's `Upgrade` is removed, so its handshake reaches LiteLLM as a plain request. An ingress restart closes its sockets.
+
+The required `forwarding` settings also control the LiteLLM dial, TCP keepalive, TLS handshake, per-write
+timeout and HTTP idle connection pool. No overall deadline is imposed on a streaming response.
 
 Each environment projects its Claude routes through the explicit runner budget map
 into `LlmIngressProps.models` (Codex budgets are catalog entries, above), then `settings.py`'s configuration schema. `models.py` owns the lightweight

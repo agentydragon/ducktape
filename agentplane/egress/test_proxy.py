@@ -42,7 +42,7 @@ from tenacity import AsyncRetrying, stop_after_attempt
 from agentplane.controlplane.environments.api import environment_service_pb2 as env_pb
 from agentplane.controlplane.environments.testing.controller_site import controller_site
 from agentplane.egress.api import egress_rules_pb2, egress_rules_pb2_grpc
-from agentplane.egress.config_pb2 import Postgres, Settings
+from agentplane.egress.config_pb2 import DecisionWatchQueues, Postgres, Settings, UpstreamPools
 from agentplane.egress.resources import placeholder_of
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
@@ -58,6 +58,7 @@ from agentplane.policy.testing.workload_registrations import (
     request_registration,
     request_standing_registration,
 )
+from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.proto.identity_pb2 import Identity
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
@@ -208,6 +209,16 @@ def replica_settings(
 ) -> Settings:
     cert, key = ca
     return Settings(
+        database_operation_timeout=Duration(seconds=2),
+        pgcancel_worker_limit=32,
+        database_pool=DatabasePool(max_open=2, max_idle=2),
+        decision_watch_queues=DecisionWatchQueues(listener=2048, subscriber=16, window_subscriber=16),
+        upstream_pools=UpstreamPools(
+            max_cached_upstreams=256,
+            max_idle_per_upstream=4,
+            idle_timeout=Duration(seconds=90),
+            tls_handshake_timeout=Duration(seconds=10),
+        ),
         idle_timeout=Duration(seconds=120),
         read_header_timeout=Duration(seconds=30),
         postgres=Postgres(
@@ -439,14 +450,15 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
         await manager.create_policy_set(
             _CONTRACT_CREDENTIAL,
             {
-                "rules": [
+                "grants": [
                     {
-                        "type": "egress",
-                        "hosts": [UPSTREAM_HOST],
-                        "paths": ["/contract", "/contract-sse", "/contract-ws", _CONTRACT_PATH],
-                        "credentialRef": {"name": _CONTRACT_CREDENTIAL},
+                        "http": {
+                            "hosts": [UPSTREAM_HOST],
+                            "paths": ["/contract", "/contract-sse", "/contract-ws", _CONTRACT_PATH],
+                            "credentialRef": {"name": _CONTRACT_CREDENTIAL},
+                        }
                     },
-                    {"type": "egress", "hosts": [UPSTREAM_HOST], "paths": ["/public/**"]},
+                    {"http": {"hosts": [UPSTREAM_HOST], "paths": ["/public/**"]}},
                 ]
             },
         )
@@ -454,8 +466,7 @@ async def seed(server: KubernetesApiServer, policy: PolicyController, *, vmi_onl
             BINDING, {"subject": {"identity": {"name": SUBJECT_A}}, "policySetRefs": [{"name": _CONTRACT_CREDENTIAL}]}
         )
         await manager.create_policy_set(
-            "sandbox-b-private-policy",
-            {"rules": [{"type": "egress", "hosts": [UPSTREAM_HOST], "paths": ["/private-b-only"]}]},
+            "sandbox-b-private-policy", {"grants": [{"http": {"hosts": [UPSTREAM_HOST], "paths": ["/private-b-only"]}}]}
         )
         await manager.create_policy_binding(
             BINDING_B,
@@ -752,16 +763,17 @@ async def test_postgres_uses_secret_for_the_matching_role_and_database_through_s
                 await manager.create_policy_set(
                     policy_set,
                     {
-                        "rules": [
+                        "grants": [
                             {
-                                "type": "postgres",
-                                "credentialRef": {"name": credential_name},
                                 "postgres": {
-                                    "host": UPSTREAM_HOST,
-                                    "port": local_upstream_port,
-                                    "databases": [database],
-                                    "username": role,
-                                },
+                                    "credentialRef": {"name": credential_name},
+                                    "endpoint": {
+                                        "host": UPSTREAM_HOST,
+                                        "port": local_upstream_port,
+                                        "databases": [database],
+                                        "username": role,
+                                    },
+                                }
                             }
                         ]
                     },

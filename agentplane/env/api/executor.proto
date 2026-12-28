@@ -10,8 +10,12 @@ message ExecutionScope {
   // Omission is allowed only for a fresh OpenSession through Environments, which binds the
   // request to its verified Runtime connection and returns that incarnation in the first response.
   string expected_incarnation_uid = 2;
-  // Sampler Session attribution, distinct from the local execution session.
-  string session_id = 3;
+  // Runtime requires one attribution, distinct from the local execution session.
+  // Identity clients omit it; Environments derives identity_uid from admission.
+  oneof attribution {
+    string session_id = 3; // Central Sampler via Runtime Gateway.
+    string identity_uid = 4; // Direct or delegated Identity via Environments.
+  }
 }
 
 // A stale expected incarnation can be rebound only when the owner verified that the

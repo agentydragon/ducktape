@@ -13,6 +13,11 @@ sqlc_go_library(
     name = "sqlcdb",
     srcs = ["legacy.go"],
     column_types = {
+        "storage_pool_kubernetes.pool_uid": "github.com/google/uuid.UUID",
+        "storage_pool.uid": "github.com/google/uuid.UUID",
+        "storage_pool.ceiling_bytes": "*int64",
+        "storage_pool.initial_ceiling_bytes": "*int64",
+        "environment_volume.pool_uid": "*github.com/google/uuid.UUID",
         "environment_template.pod": "[]byte",
         "environment_template.runtime_claim": "[]byte",
         "environment_template.vm": "[]byte",

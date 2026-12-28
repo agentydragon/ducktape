@@ -34,12 +34,12 @@ func (p remoteCommand) Wait(ctx context.Context) (int, error) {
 	return result.Code, err
 }
 
-func remoteLauncher(socket string) native.CommandLauncher {
+func remoteLauncher(socket string, d supervision.CommandTimeouts) native.CommandLauncher {
 	return func(ctx context.Context, cmd *exec.Cmd, tty bool) (native.ManagedCommand, error) {
 		stdin, _ := cmd.Stdin.(*os.File)
 		stdout, _ := cmd.Stdout.(*os.File)
 		stderr, _ := cmd.Stderr.(*os.File)
-		command, err := supervision.StartRemoteCommand(ctx, socket, supervision.CommandConfig{
+		command, err := d.StartRemoteCommand(ctx, socket, supervision.CommandConfig{
 			Path: cmd.Path, Argv: cmd.Args, Dir: cmd.Dir, Environment: cmd.Environ(), TTY: tty,
 		}, supervision.CommandFiles{Stdin: stdin, Stdout: stdout, Stderr: stderr})
 		if err != nil {
@@ -61,8 +61,10 @@ func runServer(args []string) int {
 	limitsJSON := flags.String("limits-json", "", "execution limit overrides as JSON")
 	shellName := flags.String("shell-name", "bash", "shell name")
 	shellPath := flags.String("shell-path", "/bin/bash", "absolute shell path")
+	var d supervision.CommandTimeouts
+	d.BindFlags(flags)
 	commandSocket := flags.String("command-socket", "", "Runtime-owned command launcher socket")
-	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || d.Validate() != nil {
 		return 64
 	}
 	if !strings.HasPrefix(*ws, "fd:") {
@@ -94,9 +96,9 @@ func runServer(args []string) int {
 	}
 	var launcher native.CommandLauncher
 	if *commandSocket != "" {
-		launcher = remoteLauncher(*commandSocket)
+		launcher = remoteLauncher(*commandSocket, d)
 	}
-	core, err := native.NewWithLauncher(limits.Native, launcher)
+	core, err := native.NewWithLauncher(limits.Native, launcher, d.Startup, d.Fence)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "execution limits:", err)
 		return 64

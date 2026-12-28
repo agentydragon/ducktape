@@ -36,7 +36,10 @@ const policyServiceSettings = `policy_service:
     client_uri: spiffe://agentplane/egress-proxy
 `
 
-const validSettings = `rules_namespace: file-rules
+const (
+	queues        = "decision_watch_queues:\n  listener: 3\n  subscriber: 2\n  window_subscriber: 1\n"
+	databasePool  = "database_pool: {max_open: 3, max_idle: 0}\n"
+	validSettings = databasePool + queues + `rules_namespace: file-rules
 credentials_namespace: file-credentials
 allowed_service_account_namespaces: [file-namespace]
 idle_timeout: 173s
@@ -47,9 +50,20 @@ ca_key: /ca.key
 log_level: LOG_LEVEL_INFO
 exempt_networks: [127.0.0.0/8]
 ` + policyServiceSettings
+)
 
 const inferenceSettings = `allowed_service_account_namespaces: [file-namespace]
 litellm_url: http://127.0.0.1:8100
+forwarding:
+  http_slots: 2
+  slot_wait_timeout: 1s
+  dial_timeout: 3s
+  tls_handshake_timeout: 4s
+  tcp_keep_alive: 15s
+  write_timeout: 12s
+  idle_conn_timeout: 16s
+  max_idle_conns: 9
+  max_idle_conns_per_host: 2
 policy_service:
   target: policy-controller:8443
   tls:
@@ -127,6 +141,30 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
+func TestDatabasePoolSettings(t *testing.T) {
+	for _, pool := range []string{
+		"{}", "{max_open: 4}", "{max_idle: 0}",
+		"{max_open: 0, max_idle: 0}", "{max_open: 1025, max_idle: 0}",
+		"{max_open: 1, max_idle: -1}", "{max_open: 1, max_idle: 2}",
+	} {
+		contents := strings.Replace(validSettings, databasePool, "database_pool: "+pool+"\n", 1)
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
+			t.Errorf("accepted database_pool: %s", pool)
+		}
+	}
+	contents := strings.Replace(validSettings, databasePool, "", 1)
+	if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil {
+		t.Error("accepted missing database_pool")
+	}
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pool := c.settings.GetDatabasePool(); pool.GetMaxOpen() != 3 || pool.GetMaxIdle() != 0 {
+		t.Fatalf("unexpected pool: %v", pool)
+	}
+}
+
 func TestIgnoresRetiredSettings(t *testing.T) {
 	for _, line := range []string{
 		"resolve_workloads_via_policy_service: true\n", "listen_port: 8888\n", "database_url: postgresql://file@db/egress\n",
@@ -175,6 +213,44 @@ func TestRuntimeSettingsRequireAtLeastOneSettingsFile(t *testing.T) {
 	}
 }
 
+func TestUpstreamPools(t *testing.T) {
+	const pools = `upstream_pools:
+  max_cached_upstreams: 2
+  max_idle_per_upstream: 3
+  idle_timeout: 45s
+  tls_handshake_timeout: 7s
+`
+	for _, test := range []struct {
+		settings        string
+		cached, perHost int
+		idle, handshake time.Duration
+	}{
+		{"", 256, 4, 90 * time.Second, 10 * time.Second}, // Previous ConfigMap.
+		{pools, 2, 3, 45 * time.Second, 7 * time.Second},
+	} {
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+test.settings))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := c.upstreamPools
+		if got.MaxCachedUpstreams != test.cached || got.MaxIdlePerUpstream != test.perHost ||
+			got.IdleTimeout != test.idle || got.TLSHandshakeTimeout != test.handshake {
+			t.Fatalf("unexpected upstream pools: %+v", got)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(pools, "upstreams: 2", "upstreams: 0", 1),
+		strings.Replace(pools, "upstream: 3", "upstream: -1", 1),
+		strings.Replace(pools, "45s", "0s", 1),
+		strings.Replace(pools, "7s", "-1s", 1),
+		strings.Replace(pools, "tls_handshake_timeout: 7s", "", 1),
+	} {
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+invalid)); err == nil {
+			t.Errorf("accepted invalid settings: %s", invalid)
+		}
+	}
+}
+
 func TestProxyTimeoutSettingsRequirePositiveDurations(t *testing.T) {
 	for field, valid := range map[string]string{"idle_timeout": "173s", "read_header_timeout": "19s"} {
 		for name, value := range map[string]string{"missing": "", "zero": "0s", "negative": "-1s", "not a duration": "173"} {
@@ -194,10 +270,34 @@ func TestProxyTimeoutSettingsRequirePositiveDurations(t *testing.T) {
 
 const postgresSettings = "postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout: 5s\n  setup_timeout: \"6s\"\n  drain_grace: 3.0s\n"
 
+func TestDatabaseLimits(t *testing.T) {
+	load := func(extra string) (config, error) {
+		return configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+extra))
+	}
+	legacy, err := load(postgresSettings)
+	if err != nil || legacy.settings.GetPgcancelWorkerLimit() != 32 || legacy.durations.databaseOperationTimeout != 2*time.Second {
+		t.Fatalf("previous ConfigMap: unexpected database limits or error: %v", err)
+	}
+	moreWorkers := strings.NewReplacer("capacity: 10", "capacity: 50", "workers: 4", "workers: 33").Replace(postgresSettings)
+	custom, err := load(moreWorkers + "pgcancel_worker_limit: 33\ndatabase_operation_timeout: 0.250s\n")
+	if err != nil || custom.settings.GetPgcancelWorkerLimit() != 33 || custom.durations.databaseOperationTimeout != 250*time.Millisecond {
+		t.Fatalf("custom database limits: %v", err)
+	}
+	for _, invalid := range []string{
+		"database_operation_timeout: 0s", "database_operation_timeout: -1s",
+		"pgcancel_worker_limit: 0", postgresSettings + "pgcancel_worker_limit: 3", moreWorkers,
+	} {
+		if _, err := load(invalid); err == nil {
+			t.Errorf("accepted invalid database limits: %s", invalid)
+		}
+	}
+}
+
 func TestDurationSettings(t *testing.T) {
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+postgresSettings+"decision_retention: 172800s\n"))
 	want := durations{
-		idleTimeout: 173 * time.Second, readHeaderTimeout: 19 * time.Second,
+		databaseOperationTimeout: 2 * time.Second,
+		idleTimeout:              173 * time.Second, readHeaderTimeout: 19 * time.Second,
 		decisionRetention: 48 * time.Hour, postgresCancelTimeout: 5 * time.Second, postgresSetupTimeout: 6 * time.Second,
 		postgresDrainGrace: 3 * time.Second,
 	}
@@ -497,4 +597,26 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheProxy(t *testing.T) {
 		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings))
 		return c.settings.GetPolicyService().GetTarget(), err
 	})
+}
+
+func TestDecisionWatchQueues(t *testing.T) {
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := c.settings.GetDecisionWatchQueues()
+	if q.GetListener() != 3 || q.GetSubscriber() != 2 || q.GetWindowSubscriber() != 1 {
+		t.Fatalf("unexpected decision watch queues: %v", q)
+	}
+	for _, invalid := range []string{
+		"",
+		strings.Replace(queues, "listener: 3", "listener: 0", 1),
+		strings.Replace(queues, "subscriber: 2", "subscriber: -1", 1),
+		strings.Replace(queues, "window_subscriber: 1", "window_subscriber: 1025", 1),
+		strings.Replace(queues, "window_subscriber: 1", "", 1),
+	} {
+		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, strings.Replace(validSettings, queues, invalid, 1))); err == nil {
+			t.Errorf("accepted invalid settings: %s", invalid)
+		}
+	}
 }

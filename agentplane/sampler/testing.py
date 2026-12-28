@@ -24,6 +24,7 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, SESSIONS_URI
 from agentplane.postgres.background import runner_pb2
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
+from agentplane.proto.database_pool_pb2 import DatabasePool
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
 from agentplane.sampler.testing_store import CommandSnapshot, Store
@@ -97,6 +98,7 @@ def settings(
     history_tls: peertls_config_pb2.ClientTLS | None = None,
 ) -> config_pb2.Settings:
     return config_pb2.Settings(
+        database_pool=DatabasePool(max_open=28, max_idle=16),
         rpc=listener_pb2.Listener(
             listen_address="127.0.0.1:0",
             tls=listener_pb2.TLS(cert_file="/fixture/tls.crt", key_file="/fixture/tls.key"),
@@ -122,6 +124,9 @@ def settings(
         ),
         max_live_sessions=2,
         # Tests assert on the requests the Code Mode host received.
+        buffer_limits=config_pb2.BufferLimits(
+            code_mode_journal_queue_events=256, content_working_set_bytes=1 << 20, content_working_set_entries=1024
+        ),
         journal_code_mode_frames=True,
         # Tests run every background migration at once: their databases are small and have no replication slots.
         background_migrations=runner_pb2.Runner(

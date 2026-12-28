@@ -8,7 +8,6 @@ pkg_files(
     srcs = [
         "dbus/spend-shell-test.xml",
         "panelOrder.js",
-        "schemas/org.gnome.shell.extensions.plaid-spend.gschema.xml",
         "spend.js",
         "spendTest.js",
     ],

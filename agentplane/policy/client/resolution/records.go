@@ -10,8 +10,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/api/policypb"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// AllIdentities requires the explicit selector alone. An empty or mixed subject
+// must never become a grant to every Identity.
+func AllIdentities(subject *resourcepb.Subject) bool {
+	return proto.Equal(subject, &resourcepb.Subject{Selector: &resourcepb.Subject_AllIdentities{AllIdentities: true}})
+}
 
 // PolicyService record vocabulary that the Policy Controller and every reader share.
 const (
@@ -26,8 +33,6 @@ const (
 	// PolicySetUnavailable is the reason of a condition saying a binding names a PolicySet its reader
 	// cannot use, so one missing set reads the same in every reader's condition.
 	PolicySetUnavailable = "PolicySetUnavailable"
-	// ActionAutoApproveRuleType is the rule type of an Action auto-approval rule.
-	ActionAutoApproveRuleType = "action_auto_approve"
 )
 
 // Ownership is shared by stored sets, bindings and credential definitions.
@@ -72,9 +77,10 @@ func EnvironmentTargetPinned(target *resourcepb.SandboxTarget) bool {
 	return target.GetUid() != "" && target.GetUid() != UnresolvedCredentialUID
 }
 
-// EnvironmentTargetMatches keeps both constraints on previously issued name-and-UID grants.
-func EnvironmentTargetMatches(target *resourcepb.SandboxTarget, name, uid string) bool {
-	return EnvironmentTargetPinned(target) && (target.GetName() == "" || target.GetName() == name) && target.GetUid() == uid
+// EnvironmentTargetMatches reports whether a pinned target names this incarnation.
+// A name on the target is authoring residue; only the UID matches.
+func EnvironmentTargetMatches(target *resourcepb.SandboxTarget, uid string) bool {
+	return EnvironmentTargetPinned(target) && target.GetUid() == uid
 }
 
 var executionProfileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,199}$`)

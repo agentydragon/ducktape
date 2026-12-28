@@ -1,10 +1,10 @@
-"""Install the Crossplane provider for Agentplane's declared records: Identities, policy records and
-EnvironmentTemplates.
+"""Install the Crossplane provider for Agentplane's declared records: Identities, policy records,
+EnvironmentTemplates and StoragePools.
 
 The provider authenticates to the Policy Controller and to Environments with its own service SVID from
 the workload CA (`workload_tls`), mounted through a DeploymentRuntimeConfig. The Policy Controller
 permits its Identity RPCs and reserves policy declaration mutations for this service principal;
-Environments lists it in `template_writers`.
+Environments lists it in `template_writers` and `storage_pool_writers`.
 """
 
 from pathlib import PurePosixPath
@@ -64,6 +64,7 @@ def chart(app: App) -> Chart:
     )
     settings = config_pb2.Settings(
         standing_workload_registrations=True,
+        storage_pools=True,
         policy_service=peertls_config_pb2.PolicyServicePeer(
             target=policy_controller.tls_service(STAGING_NAMESPACE).authority,
             tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),

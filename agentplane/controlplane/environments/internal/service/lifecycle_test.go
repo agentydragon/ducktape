@@ -274,14 +274,12 @@ func identityResumeRules(identity auth.Identity, selectors []*resourcepb.Environ
 	rules.PutIdentity(identity)
 	rules.PutPolicySet(&policypb.PolicySet{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "resume-targets", Uid: resumePolicySetUID},
-		Spec: &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{{
-			Type: "environment", Operations: []string{"resume"}, Environments: selectors,
-		}}},
+		Spec:     &resourcepb.PolicySetSpec{Grants: []*resourcepb.Grant{{Permission: &resourcepb.Grant_Environment{Environment: &resourcepb.EnvironmentAccess{Operations: []resourcepb.EnvironmentAccess_Operation{resourcepb.EnvironmentAccess_OPERATION_RESUME}, Environments: selectors}}}}},
 	})
 	rules.PutBinding(&policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Namespace: testNamespace, Name: "resume-grant"},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}},
 			PolicySetRefs: []*resourcepb.SetReference{{Uid: resumePolicySetUID}}, ExpiresAt: expiresAt,
 		},
 	})

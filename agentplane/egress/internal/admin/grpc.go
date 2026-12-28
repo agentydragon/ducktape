@@ -71,6 +71,8 @@ type Service struct {
 
 // ServiceOptions are what a Service reads.
 type ServiceOptions struct {
+	WindowSubscriberQueue int
+
 	Decisions     Decisions
 	Changes       Changes
 	HistoryHealth HistoryHealth
@@ -96,7 +98,7 @@ func NewService(options ServiceOptions) *Service {
 	draining, drain := context.WithCancel(context.Background())
 	var windows *decisionWindows
 	if options.Decisions != nil && options.Changes != nil {
-		windows = newDecisionWindows(options.Decisions, options.Changes)
+		windows = newDecisionWindows(options.Decisions, options.Changes, options.WindowSubscriberQueue)
 	}
 	return &Service{
 		decisions: options.Decisions, changes: options.Changes, historyHealth: options.HistoryHealth,

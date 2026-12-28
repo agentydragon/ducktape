@@ -1,13 +1,13 @@
 -- name: InsertVolume :execrows
-INSERT INTO environment_volume (uid, purpose, layout, filesystem, storage_class, capacity_bytes)
-VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (uid) DO NOTHING;
+INSERT INTO environment_volume (uid, purpose, layout, filesystem, storage_class, capacity_bytes, pool_uid)
+VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (uid) DO NOTHING;
 
 -- name: InsertClaim :execrows
 INSERT INTO environment_volume_kubernetes_claim (volume_uid, namespace, name, claim_uid)
 VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING;
 
 -- name: Volume :one
-SELECT v.purpose, v.layout, v.filesystem, v.storage_class, v.capacity_bytes, c.namespace, c.name, c.claim_uid
+SELECT v.purpose, v.layout, v.filesystem, v.storage_class, v.capacity_bytes, v.pool_uid, c.namespace, c.name, c.claim_uid
 FROM environment_volume v LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
 WHERE v.uid = $1 AND NOT v.retired;
 
@@ -77,8 +77,8 @@ UPDATE environment_volume SET allocation_started_at=NULL
 WHERE uid=$1 AND allocation_revision=$2 AND allocation_uncertain AND NOT deleting AND NOT retired;
 
 -- name: VolumeOwner :one
-SELECT COALESCE(s.uid::text,'')::text AS sandbox_uid,COALESCE(s.name,''),v.deleting
-FROM environment_volume v LEFT JOIN sandbox_record s ON v.sandbox_uid=s.uid WHERE v.uid=$1 AND NOT v.retired;
+SELECT COALESCE(sandbox_uid::text,'')::text AS sandbox_uid, deleting
+FROM environment_volume WHERE uid=$1 AND NOT retired;
 
 -- name: SharedVolumeSchema :one
 SELECT (current_schema()='environment_records')::boolean;

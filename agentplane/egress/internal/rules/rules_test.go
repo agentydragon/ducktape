@@ -42,18 +42,15 @@ var (
 			resources.BasicPassword{Header: "Authorization"},
 		},
 	}
-	githubRule = &resourcepb.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{"api.github.com"}, Methods: []string{"GET", "POST"},
-		Paths: []string{"/repos/**"}, CredentialRef: &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: githubCredential.UID},
-	}
-	openRule = &resourcepb.Rule{Type: resources.EgressRuleType, Hosts: []string{"*.example.com"}}
+	githubRule = &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"api.github.com"}, Methods: []string{"GET", "POST"}, Paths: []string{"/repos/**"}, CredentialRef: &resourcepb.CredentialRef{Name: githubCredential.Name, Uid: githubCredential.UID}}}}
+	openRule   = &resourcepb.Grant{Permission: &resourcepb.Grant_Http{Http: &resourcepb.HttpAccess{Hosts: []string{"*.example.com"}}}}
 )
 
 func binding(namespace string, identity auth.Identity, name string, sets ...string) *policypb.PolicyBinding {
 	return &policypb.PolicyBinding{
 		Identity: &policypb.PolicyResourceIdentity{Name: name, Namespace: namespace},
 		Spec: &resourcepb.PolicyBindingSpec{
-			Subject:       &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Uid: identity.UID}},
+			Subject:       &resourcepb.Subject{Selector: &resourcepb.Subject_Identity{Identity: &resourcepb.IdentityRef{Uid: identity.UID}}},
 			PolicySetRefs: policytest.SetRefs(sets...),
 		},
 	}

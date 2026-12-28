@@ -63,17 +63,21 @@ type queuedCancel struct {
 	deadline time.Time
 }
 
-const (
-	cancelChannel    = "agentplane_egress_pg_cancel"
-	maxCancelWorkers = 32
-)
+const cancelChannel = "agentplane_egress_pg_cancel"
 
-// NewBus opens an independent listener. limit bounds live registrations and queued
-// cancellations, workers bounds concurrent upstream I/O, and timeout bounds each cancellation.
-// No database rows or long-lived secrets are added.
-func NewBus(ctx context.Context, db *sql.DB, databaseURL string, caKey crypto.PrivateKey, limit, workers int, timeout time.Duration) (*Bus, error) {
-	if ctx == nil || db == nil || limit <= 0 || workers <= 0 || workers > maxCancelWorkers || workers > limit || timeout <= 0 {
-		return nil, errors.New("cancel bus requires database, positive capacity, 1 to 32 workers within capacity, and positive timeouts")
+// Limits bounds live registrations and queued cancellations, concurrent upstream I/O
+// and the lifetime of each cancellation.
+type Limits struct {
+	Capacity    int
+	Workers     int
+	WorkerLimit int
+	Timeout     time.Duration
+}
+
+// NewBus opens an independent listener.
+func NewBus(ctx context.Context, db *sql.DB, config database.Config, caKey crypto.PrivateKey, limits Limits) (*Bus, error) {
+	if ctx == nil || db == nil || limits.Capacity <= 0 || limits.Workers <= 0 || limits.Workers > limits.WorkerLimit || limits.Workers > limits.Capacity || limits.Timeout <= 0 {
+		return nil, errors.New("cancel bus requires database, positive capacity and timeout, and positive workers within capacity and worker limit")
 	}
 	encoded, err := x509.MarshalPKCS8PrivateKey(caKey)
 	if err != nil {
@@ -88,7 +92,7 @@ func NewBus(ctx context.Context, db *sql.DB, databaseURL string, caKey crypto.Pr
 	if err != nil {
 		return nil, err
 	}
-	dsn, err := database.URL(databaseURL, "agentplane-egress-postgres-cancel")
+	dsn, err := config.DSN("agentplane-egress-postgres-cancel")
 	if err != nil {
 		return nil, err
 	}
@@ -101,8 +105,8 @@ func NewBus(ctx context.Context, db *sql.DB, databaseURL string, caKey crypto.Pr
 	}
 	busCtx, cancel := context.WithCancel(context.Background())
 	bus := &Bus{
-		db: db, hub: hub, aead: aead, timeout: timeout, limit: limit,
-		entries: make(map[uint64]cancelEntry), queue: make(chan queuedCancel, limit),
+		db: db, hub: hub, aead: aead, timeout: limits.Timeout, limit: limits.Capacity,
+		entries: make(map[uint64]cancelEntry), queue: make(chan queuedCancel, limits.Capacity),
 		ctx: busCtx, cancel: cancel,
 	}
 	_, bus.stopWatch, err = hub.SubscribePayload(cancelChannel, bus.enqueue)
@@ -111,7 +115,7 @@ func NewBus(ctx context.Context, db *sql.DB, databaseURL string, caKey crypto.Pr
 		_ = hub.Close()
 		return nil, errors.New("cannot subscribe to PostgreSQL cancellations")
 	}
-	for i := 0; i < workers; i++ {
+	for range limits.Workers {
 		bus.workers.Add(1)
 		go bus.work()
 	}

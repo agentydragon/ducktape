@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
+	"strconv"
+	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/environmentapi"
 	"github.com/agentydragon/ducktape/agentplane/env/api/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"google.golang.org/grpc"
@@ -17,22 +22,24 @@ import (
 
 type executorServer struct {
 	executorpb.UnimplementedExecutorServer
-	server *Gateway
+	route          func(context.Context, *executorpb.ExecutionScope, bool) (*runtimeConnection, error)
+	timeout        time.Duration
+	identityScoped bool
 }
 
-// Resolve each request through the current Sandbox and this replica's Runtime connection. Server.Methods
-// admitted the caller.
+// An execution handle never substitutes for admission on a new request.
 func (s *executorServer) executionConnection(
 	ctx context.Context,
 	scope *executorpb.ExecutionScope,
 	newSession bool,
 ) (context.Context, *runtimeConnection, context.CancelFunc, error) {
-	g := s.server
-	if !sessionplacement.ValidExecutor(scope.GetDestination()) || !newSession && scope.GetExpectedIncarnationUid() == "" ||
-		scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
-		return nil, nil, nil, status.Error(codes.InvalidArgument, "exact executor, expected incarnation and Session ID are required")
+	if !sessionplacement.ValidExecutor(scope.GetDestination()) || !newSession && scope.GetExpectedIncarnationUid() == "" {
+		return nil, nil, nil, status.Error(codes.InvalidArgument, "exact executor and expected incarnation are required")
 	}
-	connection, err := g.executionRoute(scope, newSession)
+	if s.identityScoped && scope.GetAttribution() != nil {
+		return nil, nil, nil, status.Error(codes.InvalidArgument, "Identity callers must omit execution attribution")
+	}
+	connection, err := s.route(ctx, scope, newSession)
 	if err != nil {
 		return nil, nil, nil, executionEnvironmentStatus(err)
 	}
@@ -116,12 +123,25 @@ func (s *executorServer) OpenSession(
 			}
 			return err
 		}
+		if s.identityScoped {
+			if err := auth.RevalidateStream(ctx); err != nil {
+				return err
+			}
+			current, err := s.route(ctx, request.Scope, false)
+			if err != nil {
+				// OpenSession has already reached Runtime. Don't claim it wasn't dispatched.
+				return unavailable(err)
+			}
+			if current != connection {
+				return errSupersededConnection
+			}
+		}
 		if first {
 			response = proto.CloneOf(response)
 			response.IncarnationUid = connection.podUID
 			first = false
 		}
-		if err := streaming.SendWithin(ctx, s.server.timeout, stream.Send, response); err != nil {
+		if err := streaming.SendWithin(ctx, s.timeout, stream.Send, response); err != nil {
 			return err
 		}
 	}
@@ -165,13 +185,64 @@ func (s *executorServer) CloseFile(ctx context.Context, request *executorpb.Clos
 
 var _ executorpb.ExecutorServer = (*executorServer)(nil)
 
-func (g *Gateway) executionRoute(scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
+func (g *Gateway) executionRoute(_ context.Context, scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
+	if scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
+		return nil, status.Error(codes.InvalidArgument, "sampler Session ID is required and must be at most 128 bytes")
+	}
 	target := scope.GetDestination().GetTarget()
 	uid := target.GetUid()
 	c, err := g.observer.admit(uid, "", !newSession)
 	if err != nil {
 		return nil, err
 	}
+	return checkedExecutor(scope, c)
+}
+
+// The interceptor resolves the live Identity in PolicyService. Use one fresh row for
+// binding and routing so a queued command can't inherit permission from an earlier call.
+func (g *Server) identityExecutionRoute(ctx context.Context, scope *executorpb.ExecutionScope, _ bool) (*runtimeConnection, error) {
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var caller auth.Identity
+	switch a := admission.(type) {
+	case auth.IdentityAdmission:
+		caller = a.Caller.Identity
+	case auth.DelegatedServiceIdentityAdmission:
+		caller = a.EffectiveCaller
+	default:
+		return nil, status.Error(codes.PermissionDenied, "Executor requires an Identity")
+	}
+	uid := scope.GetDestination().GetTarget().GetUid()
+	record, err := g.environments.record(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	if binding := record.Spec.Identity; binding == nil || binding.UID == "" || binding.UID != caller.UID {
+		return nil, status.Error(codes.PermissionDenied, "Environment is not bound to the caller")
+	}
+	view, err := g.environments.readyDestination(ctx, record, true, false)
+	if err != nil {
+		return nil, err
+	}
+	c, err := g.connections.holder(uid)
+	if err != nil {
+		return nil, err
+	}
+	a := record.Status.RuntimeAssignment
+	if a == nil || a.Generation <= 0 || a.Admission != environmentapi.RuntimeServing || !c.matches(view.identity, view.incarnation.UID) ||
+		a.IncarnationUID != c.podUID || a.AcceptedBootID == "" || a.AcceptedBootID != c.bootID ||
+		a.ExpectedPeerURI != c.destination.peerURI || net.JoinHostPort(a.Host, strconv.Itoa(int(a.Port))) != c.destination.target {
+		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
+	}
+	scope.Attribution = &executorpb.ExecutionScope_IdentityUid{IdentityUid: caller.UID}
+	return checkedExecutor(scope, c)
+}
+
+func checkedExecutor(scope *executorpb.ExecutionScope, c *runtimeConnection) (*runtimeConnection, error) {
+	target := scope.GetDestination().GetTarget()
+	uid := target.GetUid()
 	// Check the assignment before revealing a replacement incarnation.
 	if c.identity.GetUid() != uid || (target.GetName() != "" && c.identity.GetName() != target.GetName()) {
 		return nil, status.Error(codes.InvalidArgument, "executor does not match the Runtime assignment")

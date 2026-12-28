@@ -123,13 +123,10 @@ func TestGitSmartHTTPWorkflows(t *testing.T) {
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("scm", map[string]string{"token": "fixture-token"}))
-	l.allow(&resourcepb.Rule{
-		Type: resources.GitSmartHTTPRuleType, CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID},
-		GitSmartHttp: &resourcepb.GitSmartHTTPRule{
-			RepositoryUrl: origin, Fetch: true,
-			Push: []*resourcepb.GitPushRule{{Refs: "refs/heads/agent/*", Operations: []string{"create"}}},
-		},
-	})
+	l.allow(&resourcepb.Grant{Permission: &resourcepb.Grant_Git{Git: &resourcepb.GitAccess{CredentialRef: &resourcepb.CredentialRef{Name: credential.Name, Uid: credential.UID}, Repository: &resourcepb.GitSmartHTTPRule{
+		RepositoryUrl: origin, Fetch: true,
+		Push: []*resourcepb.GitPushRule{{Refs: "refs/heads/agent/*", Operations: []string{"create"}}},
+	}}}})
 	l.options.FeatureGates.GitSmartHTTP = true
 	// curl verifies the HTTPS proxy by DNS name. Use a localhost server leaf;
 	// the central proxy still authenticates the stock client via its workload SVID.

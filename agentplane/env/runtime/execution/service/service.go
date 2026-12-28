@@ -64,7 +64,8 @@ func runOwned(ctx context.Context, config Config, ready func(executorpb.Executor
 	}
 	return runWithReady(ctx, config, backend.StartOwned(backend.StartConfig{
 		Config: backend.Config{
-			URL: config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
+			CommandTimeouts: config.CommandTimeouts,
+			URL:             config.ExecutorURL, Owner: config.Owner, ContainerSocket: config.ContainerSocket, Shell: config.Shell,
 			Implementation: config.Implementation, LimitsJSON: config.LimitsJSON, Placement: config.Placement,
 		},
 		Binary: config.binary(), StateDir: config.WorkingDirectory, Environment: config.Environment, Supervisor: supervisor, CommandSupervisor: config.CommandSupervisor, LaunchProcess: launchProcess,
@@ -184,11 +185,20 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 	}
 	if config.Implementation == backend.ImplementationCodex {
 		executionAdapter, err = adapter.New(adapter.Config{
-			Context: lifetime, Admit: config.admit,
-			Acquire: func(context.Context) (string, error) { return config.ExecutorURL, nil },
+			SendTimeout:               config.Transport.CodexSendTimeout,
+			DialTimeout:               config.Transport.CodexDialTimeout,
+			NotificationQueueCapacity: config.Transport.CodexNotificationQueueCapacity,
+			Context:                   lifetime, Admit: config.admit,
+			MaxOpenConnections:               config.MaxOpenConnections,
+			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+			Acquire:                          func(context.Context) (string, error) { return config.ExecutorURL, nil },
 		})
 	} else {
-		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), config.admit)
+		executionAdapter, err = typedproxy.New(lifetime, executorpb.NewExecutorClient(backendConn), typedproxy.Limits{
+			SendTimeout:                      config.Transport.NativeSendTimeout,
+			MaxOpenConnections:               config.MaxOpenConnections,
+			MaxOutstandingCallsPerConnection: config.MaxOutstandingCallsPerConnection,
+		}, config.admit)
 	}
 	if err != nil {
 		return err
@@ -239,7 +249,8 @@ func runWithReady(ctx context.Context, config Config, start backend.Start, ready
 // Runtime authenticates the environment owner; Gateway authorizes remote callers. This service
 // checks one immutable incarnation; it cannot adopt or replace a Runtime epoch.
 func (c Config) admit(ctx context.Context, scope *executorpb.ExecutionScope) error {
-	if scope == nil || scope.Destination == nil || scope.SessionId == "" || len(scope.SessionId) > 128 {
+	if scope.GetDestination() == nil || (scope.GetSessionId() == "" && scope.GetIdentityUid() == "") ||
+		len(scope.GetSessionId()) > 128 || len(scope.GetIdentityUid()) > 128 {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
 	if err := ValidateScopeBinding(scope, c.LegacyNamespace, c.EnvironmentName, c.EnvironmentUID, c.IncarnationUID); err != nil {
