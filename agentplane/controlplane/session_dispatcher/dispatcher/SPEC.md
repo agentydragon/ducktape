@@ -94,17 +94,17 @@ placements even when `WatchMailboxStatus` reports a notice due.
 [Command outcomes](#possible-command-forwarding-and-deletion-outcomes) ·
 [Claim selection](../internal/sqlcdb/session.sql) (`ListOpenSessionClaims`).
 
-### Historical Threads
+### Historical Sessions
 
 The App can record an archive decision for a canonical UUID with no Dispatcher Session.
-`ArchiveHistoricalThread` creates or archives the record. `UnarchiveHistoricalThread` retains the
+`ArchiveHistoricalSession` creates or archives the record. `UnarchiveHistoricalSession` retains the
 record and clears its archive mark. Repeating either decision returns the same current state and
-watch position. `ListHistoricalThreads` and `WatchHistoricalThreads` include both states.
+watch position. `ListHistoricalSessions` and `WatchHistoricalSessions` include both states.
 All four RPCs require the direct App service principal. The historical catalog carries no Identity
 or placement and grants no access to History.
 
-A historical Thread and a Session share an exclusive UUID namespace, including after unarchive.
-Only Sessions support commands, admission, mailboxes and delivery. The database enforces exclusion
+Historical and executable Sessions share an exclusive UUID namespace, including after unarchive.
+Only executable Sessions support commands, admission, mailboxes and delivery. The database enforces exclusion
 across rolling upgrades through a shared primary key claimed when either record commits.
 
 ### Session admission state
@@ -583,7 +583,7 @@ nested `SessionStatus` and the exact execution Identity incarnation (`identity`)
 expose the immutable `SessionSpec` or instructions.
 `SessionStatus.materialization` is placement-owner progress, not harness state
 ([values](#method-scope)): `MATERIALIZATION_ACCEPTED` means the owner durably admitted the
-logical Session, not that a harness is ready, a turn completed or History projected a Thread.
+logical Session, not that a harness is ready, a turn completed or History projected a Session view.
 
 **Gotcha:** each migration baseline adopts only a database whose previous chain has completed:
 Dispatcher migration 13, central sampler migration 14 and History migration 17. A database restored

@@ -4,7 +4,7 @@ import { TurnStatusSchema } from "../../proto/event_pb";
 import { Harness, HarnessSchema } from "../../proto/session_pb";
 import { SessionMetadataSchema, type SessionMetadata } from "../../app/api/app_service_pb";
 import { SessionSummarySchema } from "../../history_service/api/history_service_pb";
-import { type Session, type HistoricalThread } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
+import { type Session, type HistoricalSession } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { type SessionListSummary } from "./summary_fields";
 import { sessionEnvironmentUid } from "./placement";
 import { getSessionMetadata } from "./app_client";
@@ -64,7 +64,7 @@ export function selectSessionListPage(
   sessions: readonly Session[],
   metadata: ReadonlyMap<string, SessionMetadata>,
   summaries: ReadonlyMap<string, SessionListSummary>,
-  historical: ReadonlyMap<string, HistoricalThread> = new Map(),
+  historical: ReadonlyMap<string, HistoricalSession> = new Map(),
   historicalOverrides: ReadonlyMap<string, boolean> = new Map()
 ): SessionListPage {
   const search = listing.search?.toLowerCase() ?? null;

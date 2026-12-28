@@ -9,7 +9,7 @@ import {
   type ListSessionDispatchesResponse,
   type Dispatch,
   type Session,
-  type HistoricalThread,
+  type HistoricalSession,
 } from "../../controlplane/session_dispatcher/api/session_dispatcher_pb";
 import { sessionEnvironmentUid } from "./placement";
 
@@ -212,7 +212,7 @@ export async function archiveSession(
   sessionId: string,
   archived: boolean,
   historical = false
-): Promise<HistoricalThread | undefined> {
+): Promise<HistoricalSession | undefined> {
   const action = archived ? "archive" : "unarchive";
   const request = { sessionId };
   if (!historical) {
@@ -220,9 +220,9 @@ export async function archiveSession(
     else await sessionDispatcherClient.unarchiveSession(request);
     return undefined;
   }
-  const { thread: sessionItem } = await (archived
-    ? sessionDispatcherClient.archiveHistoricalThread(request)
-    : sessionDispatcherClient.unarchiveHistoricalThread(request));
+  const { session: sessionItem } = await (archived
+    ? sessionDispatcherClient.archiveHistoricalSession(request)
+    : sessionDispatcherClient.unarchiveHistoricalSession(request));
   if (!sessionItem || sessionItem.sessionId !== sessionId || sessionItem.archived !== archived) {
     throw new Error(`Dispatcher returned an invalid historical Session after ${action}`);
   }
