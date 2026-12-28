@@ -71,7 +71,7 @@ async function render(
   identityNames: string[] = [],
   initialVolumes: Volume[] = [],
   templates: Promise<string[]> = Promise.resolve(["test-template", "other-template"]),
-  pooled = false
+  pooled: "both" | "store" | undefined = undefined
 ) {
   const volumes = rpcWatchRoute(EnvironmentService.method.watchVolumes, (watch) => {
     for (const value of initialVolumes) watch.send({ frame: { case: "upsert", value } });
@@ -109,9 +109,10 @@ async function render(
   );
   const onOpen = vi.fn();
   const preset = create(SandboxPresetSchema, {
-    workspace: pooled
-      ? { poolName: "durable", layout: VolumeLayout.RAW_DISK_IMAGE, capacityBytes: 20n << 30n }
-      : undefined,
+    workspace:
+      pooled === "both"
+        ? { poolName: "durable", layout: VolumeLayout.RAW_DISK_IMAGE, capacityBytes: 20n << 30n }
+        : undefined,
     harnessStore: pooled
       ? { poolName: "fast", layout: VolumeLayout.DIRECTORY_TREE, capacityBytes: (1n << 53n) + 1n }
       : undefined,
@@ -1028,7 +1029,7 @@ async function pooledForm(initial: Volume[] = []) {
     create(StoragePoolSchema, { name: "fast", uid: "pool-b" }),
   ];
   vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue(pools);
-  const form = await render(undefined, [], initial, undefined, true);
+  const form = await render(undefined, [], initial, undefined, "both");
   await vi.waitFor(() => expect(launchButton(form.container).disabled).toBe(false));
   return { ...form, pools };
 }
@@ -1137,15 +1138,45 @@ it.each([VolumePurpose.WORKSPACE, VolumePurpose.HARNESS_STORE])(
   }
 );
 
-it("does not silently launch with template storage when a preset pool is missing", async () => {
-  vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue([]);
-  const { container } = await render(undefined, [], [], undefined, true);
-  await vi.waitFor(() => expect(container.textContent).toContain("No storage pools configured"));
-  expect(launchButton(container).disabled).toBe(true);
-  await act(async () => launchButton(container, "Use template default").click());
-  expect(launchButton(container).disabled).toBe(true);
-  await act(async () => launchButton(container, "Use template default").click());
+it("keeps an omitted workspace empty when only the harness store has preset storage", async () => {
+  vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue([
+    create(StoragePoolSchema, { name: "fast", uid: "pool" }),
+  ]);
+  const { container } = await render(undefined, [], [], undefined, "store");
+  await vi.waitFor(() => expect(launchButton(container).disabled).toBe(false));
+  const allocate = vi
+    .spyOn(sandboxClient, "createVolume")
+    .mockImplementation(async ({ uid }) => create(VolumeSchema, { uid }));
   const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
   await act(async () => launchButton(container).click());
-  expect(post.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: "", harnessStoreUid: "" });
+  expect(allocate).toHaveBeenCalledOnce();
+  const store = allocate.mock.calls[0]![0];
+  expect(store).toMatchObject({ purpose: VolumePurpose.HARNESS_STORE, poolUid: "pool" });
+  expect(post.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: "", harnessStoreUid: store.uid });
+});
+
+it("requires both preset slots to reuse available volumes when no pools exist", async () => {
+  vi.spyOn(sandboxClient, "listStoragePools").mockResolvedValue([]);
+  const { container } = await render(
+    undefined,
+    [],
+    [
+      create(VolumeSchema, { uid: "tree", purpose: VolumePurpose.WORKSPACE, backing: backing("workspace") }),
+      create(VolumeSchema, { uid: "store", purpose: VolumePurpose.HARNESS_STORE, backing: backing("harness") }),
+    ],
+    undefined,
+    "both"
+  );
+  await vi.waitFor(() => expect(container.textContent).toContain("No storage pools configured"));
+  expect(container.textContent).not.toContain("Use template default");
+  expect(launchButton(container).disabled).toBe(true);
+  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeButton(container, "Select tree").click());
+  expect(launchButton(container).disabled).toBe(true);
+  await act(async () => volumeButton(container, "Choose Harness store").click());
+  await act(async () => volumeButton(container, "Select store").click());
+  expect(container.textContent).not.toContain("Use template default");
+  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED);
+  await act(async () => launchButton(container).click());
+  expect(post.mock.calls[0]![0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
 });
