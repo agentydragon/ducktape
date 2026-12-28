@@ -26,7 +26,7 @@ type Connections struct {
 type Table struct {
 	connections Connections
 	actions     map[string]catalog.ActionDefinition
-	bindings    map[string]Binding
+	invoke      map[string]Invoke
 }
 
 func (t *Table) Actions() map[string]catalog.ActionDefinition { return t.actions }

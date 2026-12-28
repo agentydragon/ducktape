@@ -31,16 +31,16 @@ import (
 )
 
 func Compile(api *grpc.ServiceDesc, group string, delegated, service grpc.ClientConnInterface) (*serviceexec.Table, error) {
-	bindings, err := serviceexec.Bindings(serviceexec.Local(api), group)
+	table, err := serviceexec.Compile(serviceexec.Local(api), group, serviceexec.Connections{Delegated: delegated, Service: service}, time.Second)
 	if err != nil {
 		return nil, err
 	}
 	if group == "history" {
-		if err := history.AddWaitBinding(bindings, time.Second); err != nil {
+		if err := history.AddWaitBinding(table, time.Second); err != nil {
 			return nil, err
 		}
 	}
-	return serviceexec.Compile(bindings, serviceexec.Connections{Delegated: delegated, Service: service}, time.Second)
+	return table, nil
 }
 
 const (

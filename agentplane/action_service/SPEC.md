@@ -479,8 +479,8 @@ Action and arguments together for listed Actions. A request with no matching rul
 unless the caller required a policy decision. The decision covers that request's Action, arguments
 and profile. Each receiver still enforces its grants at execution.
 
-Admission records the full gRPC method path independently of its Action name, or a distinct
-identifier for the custom History wait. Under the lease, the worker refreshes discovery and
+Admission records the full gRPC method path independently of its Action name, including
+`FollowSession` for the History wait. Under the lease, the worker refreshes discovery and
 rejects a missing or changed target or a removed or changed authority before dispatch.
 This pins the method, not a schema revision. Drain queued service requests before upgrading:
 older rows lack a method pin and a new worker will reject them.

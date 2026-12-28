@@ -3,7 +3,6 @@ package history
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -27,27 +26,17 @@ type waitForTurnArgs struct {
 
 const waitAction = "wait_for_turn"
 
-func AddWaitBinding(bindings map[string]serviceexec.Binding, budget time.Duration) error {
+func AddWaitBinding(table *serviceexec.Table, budget time.Duration) error {
 	wait, err := catalog.NewServiceInput[waitForTurnArgs](budget, waitAction,
 		"Wait for the first completed turn after `after_cursor` in one exact Session retained History, for at most `wait_seconds`. History Service authorizes that Session for the selected authority. A reply with `completed` false reports `resume_after_cursor`; repeat with that cursor. A completed turn is a model-turn fact, not proof that the requested task was correct. This wait neither cancels nor replays work.",
 		"Wait for session turn", &catalog.ToolAnnotations{ReadOnlyHint: new(true), OpenWorldHint: new(false)})
 	if err != nil {
 		return err
 	}
-	if _, exists := bindings[waitAction]; exists {
-		return fmt.Errorf("duplicate action %s", waitAction)
-	}
-	bindings[waitAction] = serviceexec.Binding{
-		Definition: func(time.Duration) (catalog.ActionDefinition, error) {
-			def := wait.Definition()
-			def.RPCMethod = "custom:history/wait_for_turn"
-			return def, nil
-		},
-		Invoke: func(ctx context.Context, conn grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
+	return table.Add(waitAction, historypb.HistoryService_FollowSession_FullMethodName, wait.Definition(),
+		func(ctx context.Context, conn grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
 			return waitForTurn(ctx, historypb.NewHistoryServiceClient(conn), raw)
-		},
-	}
-	return nil
+		})
 }
 
 // TurnWait is one bounded History follow: whether a turn completed, which one, and the cursor to

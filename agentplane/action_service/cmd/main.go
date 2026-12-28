@@ -316,19 +316,15 @@ func newSchemaCache(c config, key string, group *catalog.Group, binding catalog.
 			if err != nil {
 				return nil, err
 			}
-			bindings, err := serviceexec.Bindings(svc, key)
+			budget := c.argumentPatternBudget()
+			table, err := serviceexec.Compile(svc, key, connections, budget)
 			if err != nil {
 				return nil, err
 			}
-			budget := c.argumentPatternBudget()
 			if binding.Kind == catalog.History {
-				if err := historyactions.AddWaitBinding(bindings, budget); err != nil {
+				if err := historyactions.AddWaitBinding(table, budget); err != nil {
 					return nil, err
 				}
-			}
-			table, err := serviceexec.Compile(bindings, connections, budget)
-			if err != nil {
-				return nil, err
 			}
 			current := *group
 			if err := offer(key, &current, table, c.actionGroups); err != nil {

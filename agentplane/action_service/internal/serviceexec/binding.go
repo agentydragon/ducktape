@@ -25,9 +25,20 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
-type Binding struct {
-	Definition func(time.Duration) (catalog.ActionDefinition, error)
-	Invoke     func(context.Context, grpc.ClientConnInterface, json.RawMessage) (any, error)
+type Invoke func(context.Context, grpc.ClientConnInterface, json.RawMessage) (any, error)
+
+// Add registers a compiled Action and its RPC together during discovery.
+func (t *Table) Add(name, method string, def catalog.ActionDefinition, invoke Invoke) error {
+	if _, exists := t.actions[name]; exists {
+		return fmt.Errorf("duplicate action %s", name)
+	}
+	if method == "" {
+		return fmt.Errorf("missing RPC method for %s", name)
+	}
+	def.RPCMethod = method
+	t.actions[name] = def
+	t.invoke[name] = invoke
+	return nil
 }
 
 var boundary = regexp.MustCompile("([a-z0-9])([A-Z])")
@@ -41,7 +52,8 @@ func Local(api *grpc.ServiceDesc) protoreflect.ServiceDescriptor {
 	return d.(protoreflect.ServiceDescriptor)
 }
 
-func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Binding, error) {
+// Compile builds the unary bindings from a single reflected service snapshot.
+func Compile(svc protoreflect.ServiceDescriptor, group string, connections Connections, budget time.Duration) (*Table, error) {
 	if proto.GetExtension(svc.Options(), actionpb.E_ActionGroup).(string) != group {
 		return nil, fmt.Errorf("%s: expected action_group %q", svc.FullName(), group)
 	}
@@ -50,7 +62,7 @@ func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Bind
 	if err != nil {
 		return nil, err
 	}
-	bindings := map[string]Binding{}
+	table := &Table{connections: connections, actions: map[string]catalog.ActionDefinition{}, invoke: map[string]Invoke{}}
 	for i := 0; i < svc.Methods().Len(); i++ {
 		m := svc.Methods().Get(i)
 		a := proto.GetExtension(m.Options(), actionpb.E_Action).(*actionpb.Action)
@@ -64,10 +76,6 @@ func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Bind
 		if name == "" {
 			name = strings.ToLower(boundary.ReplaceAllString(string(m.Name()), "${1}_${2}"))
 		}
-		if _, ok := bindings[name]; ok {
-			return nil, fmt.Errorf("duplicate action %s", name)
-		}
-
 		description := a.GetDescription()
 		if description == "" {
 			return nil, fmt.Errorf("%s: missing action.description", m.FullName())
@@ -80,77 +88,57 @@ func Bindings(svc protoreflect.ServiceDescriptor, group string) (map[string]Bind
 		if err != nil {
 			return nil, err
 		}
-		bindings[name] = bind(m, a, document, validator)
+		if err := table.bind(name, m, a, document, validator, budget); err != nil {
+			return nil, err
+		}
 	}
-	return bindings, nil
+	return table, nil
 }
 
-func bind(m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator) Binding {
+func (t *Table) bind(name string, m protoreflect.MethodDescriptor, a *actionpb.Action, schema json.RawMessage, validator protovalidate.Validator, budget time.Duration) error {
 	title := string(m.Name())
 	read := a.GetEffect() == actionpb.Action_EFFECT_READ
 	method := "/" + string(m.Parent().FullName()) + "/" + title
-	return Binding{
-		Definition: func(budget time.Duration) (catalog.ActionDefinition, error) {
-			def, err := catalog.GeneratedInput(a.GetDescription(), title, read, schema, budget)
-			if err != nil {
-				return def, err
-			}
-			def.RPCMethod = method
-			def.ValidateRPC = func(raw json.RawMessage) error {
-				req := dynamicpb.NewMessage(m.Input())
-				if err := protojson.Unmarshal(raw, req); err != nil {
-					return catalog.ErrInvalidArguments
-				}
-				err := validator.Validate(req)
-				var invalid *protovalidate.ValidationError
-				if errors.As(err, &invalid) {
-					return catalog.ErrInvalidArguments
-				}
-				return err
-			}
-			return def, nil
-		},
-		Invoke: func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
-			req := dynamicpb.NewMessage(m.Input())
-			if protojson.Unmarshal(raw, req) != nil {
-				return nil, catalog.ErrInvalidArguments
-			}
-			var trailers metadata.MD
-			out := dynamicpb.NewMessage(m.Output())
-			err := c.Invoke(ctx, method, req, out, grpc.Trailer(&trailers))
-			if err == nil {
-				return ProtoResult(out)
-			}
-			if result, ok := actionstatus.Reply(trailers, err); ok {
-				return result, nil
-			}
-			if read {
-				return RPCReadResult(title, out, err)
-			}
-			return nil, worker.ErrOutcomeUnknown
-		},
+	def, err := catalog.GeneratedInput(a.GetDescription(), title, read, schema, budget)
+	if err != nil {
+		return err
 	}
-}
-
-// Compile builds a single service snapshot for discovery and dispatch.
-func Compile(bindings map[string]Binding, connections Connections, budget time.Duration) (*Table, error) {
-	defs := make(map[string]catalog.ActionDefinition, len(bindings))
-	for name, b := range bindings {
-		def, err := b.Definition(budget)
-		if err != nil {
-			return nil, err
+	def.ValidateRPC = func(raw json.RawMessage) error {
+		req := dynamicpb.NewMessage(m.Input())
+		if err := protojson.Unmarshal(raw, req); err != nil {
+			return catalog.ErrInvalidArguments
 		}
-		if def.RPCMethod == "" {
-			return nil, fmt.Errorf("missing RPC identity for %s", name)
+		err := validator.Validate(req)
+		var invalid *protovalidate.ValidationError
+		if errors.As(err, &invalid) {
+			return catalog.ErrInvalidArguments
 		}
-		defs[name] = def
+		return err
 	}
-	return &Table{connections: connections, actions: defs, bindings: bindings}, nil
+	return t.Add(name, method, def, func(ctx context.Context, c grpc.ClientConnInterface, raw json.RawMessage) (any, error) {
+		req := dynamicpb.NewMessage(m.Input())
+		if protojson.Unmarshal(raw, req) != nil {
+			return nil, catalog.ErrInvalidArguments
+		}
+		var trailers metadata.MD
+		out := dynamicpb.NewMessage(m.Output())
+		err := c.Invoke(ctx, method, req, out, grpc.Trailer(&trailers))
+		if err == nil {
+			return ProtoResult(out)
+		}
+		if result, ok := actionstatus.Reply(trailers, err); ok {
+			return result, nil
+		}
+		if read {
+			return RPCReadResult(title, out, err)
+		}
+		return nil, worker.ErrOutcomeUnknown
+	})
 }
 
 func (t *Table) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.ClientConnInterface) (any, error) {
 	name := r.Action.Name
-	b, ok := t.bindings[name]
+	invoke, ok := t.invoke[name]
 	if !ok {
 		return nil, Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "unknown action %q", name)
 	}
@@ -160,5 +148,5 @@ func (t *Table) dispatch(ctx context.Context, r store.ExecutionRequest, c grpc.C
 	if err := catalog.DecodeArguments(ctx, t.actions[name].Arguments, r.Arguments, nil); err != nil {
 		return nil, err
 	}
-	return b.Invoke(ctx, c, r.Arguments)
+	return invoke(ctx, c, r.Arguments)
 }

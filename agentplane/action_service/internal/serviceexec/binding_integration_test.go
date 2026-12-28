@@ -84,11 +84,7 @@ func TestReflectedActions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		bindings, err := serviceexec.Bindings(remote, "inventory")
-		if err != nil {
-			t.Fatal(err)
-		}
-		ex, err := serviceexec.Compile(bindings, serviceexec.Connections{Delegated: conn}, time.Second)
+		ex, err := serviceexec.Compile(remote, "inventory", serviceexec.Connections{Delegated: conn}, time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +187,7 @@ func TestMissingActionDescription(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := serviceexec.Bindings(fd.Services().ByName(linked.Name()), "inventory"); err == nil || !strings.Contains(err.Error(), "missing action.description") {
+	if _, err := serviceexec.Compile(fd.Services().ByName(linked.Name()), "inventory", serviceexec.Connections{}, time.Second); err == nil || !strings.Contains(err.Error(), "missing action.description") {
 		t.Fatalf("missing description: %v", err)
 	}
 }
