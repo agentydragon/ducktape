@@ -6,10 +6,15 @@ import "k8s.io/apimachinery/pkg/runtime"
 // validates them again; these markers make the API server reject a malformed declaration first.
 
 // PolicySetParameters contains the reusable policy rules.
+// +kubebuilder:validation:XValidation:rule="has(self.rules) != has(self.grants)",message="Specify exactly one of grants or legacy rules."
 type PolicySetParameters struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=256
-	Rules []Rule `json:"rules"`
+	Grants []Grant `json:"grants,omitempty"`
+	// Deprecated: use grants.
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=256
+	Rules []Rule `json:"rules,omitempty"`
 }
 
 // Rule declares one permission for the provider to compile into a grant.

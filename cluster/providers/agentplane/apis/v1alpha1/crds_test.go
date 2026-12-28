@@ -39,7 +39,22 @@ func (a admission) check(t *testing.T, name string, fields, policies object, val
 		if got := spec["forProvider"]; !reflect.DeepEqual(got, fields) {
 			t.Errorf("forProvider changed during admission: got %#v, want %#v", got, fields)
 		}
-		if a.kind == "PolicySet" {
+		if a.kind == "PolicySet" && fields["grants"] != nil {
+			typed, err := resourceproto.Encode(spec["forProvider"], &resourcepb.PolicySetSpec{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, g := range typed.Grants {
+				if err := grants.Check(g); err != nil {
+					t.Fatal(err)
+				}
+				if policy := g.GetAutoApprove(); policy != nil {
+					if _, err := grants.TypedAction(policy); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		} else if a.kind == "PolicySet" {
 			decl, err := resourceproto.Encode(spec["forProvider"], &resourcepb.PolicySetDeclaration{})
 			if err != nil {
 				t.Fatal(err)
@@ -165,6 +180,26 @@ func checkCredentials(t *testing.T, a admission) {
 }
 
 func checkRules(t *testing.T, a admission) {
+	approve := object{"actions": object{"g": []any{"a"}}, "exactActions": object{}}
+	session := object{"operations": []any{"OPERATION_READ"}, "targetIdentity": object{"uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"}}
+	a.check(t, "typed", object{"grants": []any{
+		object{"http": object{"hosts": []any{"api.example.com"}}},
+		object{"autoApprove": approve},
+		object{"session": session},
+		object{"readStoragePoolInventory": object{}},
+		object{"autoApprove": object{"actions": approve["actions"], "argumentSchema": object{"type": "object"}}},
+	}}, nil, true)
+	a.check(t, "mixed", object{"grants": []any{object{"session": session}}, "rules": []any{object{"type": "storage_pool", "operations": []any{"read"}}}}, nil, false)
+	for name, grant := range map[string]object{
+		"no-permission":     {},
+		"two-permissions":   {"session": session, "autoApprove": approve},
+		"wrong-operation":   {"session": object{"operations": []any{"OPERATION_RESUME"}, "targetIdentity": session["targetIdentity"]}},
+		"two-evaluators":    {"autoApprove": object{"actions": approve["actions"], "exactActions": object{}, "argumentSchema": object{}}},
+		"missing-evaluator": {"autoApprove": object{"actions": approve["actions"]}},
+	} {
+		a.check(t, name, object{"grants": []any{grant}}, nil, false)
+	}
+
 	check := func(name string, valid bool, rule object) {
 		a.check(t, name, object{"rules": []any{rule}}, nil, valid)
 	}

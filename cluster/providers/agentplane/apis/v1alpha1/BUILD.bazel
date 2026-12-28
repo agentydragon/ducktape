@@ -11,6 +11,7 @@ go_library(
         "identity_types.go",
         "kubernetes_intent_types.go",
         "policy_binding_types.go",
+        "policy_grant_types.go",
         "policy_rule_types.go",
         "policy_set_types.go",
         "reference_policies.go",
