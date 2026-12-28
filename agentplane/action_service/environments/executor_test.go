@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/controlplane/environments/api/environmentpb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/actionstatus"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	"github.com/agentydragon/ducktape/agentplane/proto/volumepb"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc"
@@ -154,6 +155,72 @@ func TestServiceProfileResumesTheEnvironmentWithTheAdmittedToken(t *testing.T) {
 
 func requestFor(action string, args any) store.ExecutionRequest {
 	return serviceexectest.RequestForGroup("environments", action, args)
+}
+
+func volumeArguments() map[string]any {
+	return map[string]any{
+		"uid": serviceexectest.CommandID, "pool_uid": serviceexectest.SessionID,
+		"purpose": "VOLUME_PURPOSE_WORKSPACE", "layout": "VOLUME_LAYOUT_DIRECTORY_TREE", "capacity_bytes": "9007199254740993",
+	}
+}
+
+func TestServiceProfileForwardsPoolReadsAndExactVolumeRetries(t *testing.T) {
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewServiceProfileExecutor(t, backend, environments.NewExecutor, false)
+	request := requestFor("create_volume", volumeArguments())
+	request.ExecutionProfile = &executionprofile.Profile{Mode: executionprofile.ActionService}
+	pool := requestFor("get_storage_pool", map[string]any{"name": "builds"})
+	pool.ExecutionProfile = request.ExecutionProfile
+	if outcome, err := executor.Attempt(t.Context(), pool); err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
+		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
+	}
+	want := &environmentpb.CreateVolumeRequest{
+		Uid: serviceexectest.CommandID, PoolUid: serviceexectest.SessionID,
+		Purpose:       volumepb.VolumePurpose_VOLUME_PURPOSE_WORKSPACE,
+		Layout:        volumepb.VolumeLayout_VOLUME_LAYOUT_DIRECTORY_TREE,
+		CapacityBytes: 9007199254740993,
+	}
+	for range 2 {
+		backend.CreatedVolume = nil
+		outcome, err := executor.Attempt(t.Context(), request)
+		if err != nil || outcome.State != store.ExecutionSucceeded || !proto.Equal(backend.CreatedVolume, want) {
+			t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
+		}
+		var result struct {
+			Volume struct {
+				Purpose    string `json:"purpose"`
+				Layout     string `json:"layout"`
+				Capacity   string `json:"capacity_bytes"`
+				Kubernetes struct {
+					State    string `json:"state"`
+					ClaimUID string `json:"claim_uid"`
+				} `json:"kubernetes"`
+			} `json:"volume"`
+		}
+		if err := json.Unmarshal(outcome.Result, &result); err != nil {
+			t.Fatal(err)
+		}
+		v := result.Volume
+		if v.Purpose != want.Purpose.String() || v.Layout != want.Layout.String() || v.Capacity != "9007199254740993" ||
+			v.Kubernetes.State != "KUBERNETES_VOLUME_STATE_PENDING" || v.Kubernetes.ClaimUID != "pinned" {
+			t.Fatalf("unexpected volume response %s", outcome.Result)
+		}
+	}
+}
+
+func TestUnprofiledStorageDelegatesToRecordedCaller(t *testing.T) {
+	backend := &serviceexectest.RecordingBackend{T: t}
+	executor := serviceexectest.NewDelegatedExecutor(t, backend, environments.NewExecutor, false)
+	request := requestFor("get_storage_pool", map[string]any{"name": "builds"})
+	create := requestFor("create_volume", volumeArguments())
+	outcome, err := executor.Attempt(t.Context(), request)
+	if err != nil || outcome.State != store.ExecutionSucceeded || backend.GotPool.GetName() != "builds" {
+		t.Fatalf("outcome=%+v error=%v GetStoragePool request=%v", outcome, err, backend.GotPool)
+	}
+	outcome, err = executor.Attempt(t.Context(), create)
+	if err != nil || outcome.State != store.ExecutionSucceeded || backend.CreatedVolume.GetUid() != serviceexectest.CommandID {
+		t.Fatalf("outcome=%+v error=%v CreateVolume request=%v", outcome, err, backend.CreatedVolume)
+	}
 }
 
 func TestEnvironmentExecutionProfiles(t *testing.T) {

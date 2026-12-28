@@ -114,27 +114,52 @@ service EnvironmentService {
   // Only pool inventory is also available to operators through the browser.
   rpc CreateStoragePool(CreateStoragePoolRequest) returns (CreateStoragePoolResponse);
   // Identities with storage_pool read can get a pool by name. Keyed recovery requires a service writer.
-  rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse);
+  rpc GetStoragePool(GetStoragePoolRequest) returns (GetStoragePoolResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read a storage pool by name. Use its UID for volume allocation."
+    };
+  }
   // Lists all pools for a manager or an Identity with storage_pool read.
   rpc ListStoragePools(ListStoragePoolsRequest) returns (ListStoragePoolsResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List storage pools. Pass next_after_uid as after_uid to continue."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc UpdateStoragePool(UpdateStoragePoolRequest) returns (UpdateStoragePoolResponse);
   rpc DeleteStoragePool(DeleteStoragePoolRequest) returns (DeleteStoragePoolResponse);
-  // Direct Environment managers only. Each Volume has its own storage request.
+  // Direct Environment or Volume managers only. Watch remains Environment manager only.
   rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Allocate a retained volume. Choose a fresh UUID. After an uncertain result, retry with the same UUID and identical pool, purpose, layout and byte count. Does not attach the volume."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc GetVolume(GetVolumeRequest) returns (GetVolumeResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "Read the exact retained volume by UID, including its pool, backing and attachment."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc ListVolumes(ListVolumesRequest) returns (ListVolumesResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_READ
+      description: "List retained volumes. Pass next_after_uid as after_uid to continue."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc WatchVolumes(WatchVolumesRequest) returns (stream WatchVolumesResponse) {
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse) {
+    option (agentplane.proto.action) = {
+      effect: EFFECT_WRITE
+      description: "Permanently delete the unattached volume and its data by exact UID. If deletion is unconfirmed, check the same UID before retrying."
+    };
     option (agentplane.proto.browser_access) = BROWSER_ACCESS_OPERATOR;
   }
   // The template CRUD is for template writers only: the services named in `template_writers`.
@@ -752,8 +777,11 @@ message CreateStoragePoolRequest {
 }
 message CreateStoragePoolResponse { StoragePool pool = 1; }
 message GetStoragePoolRequest {
-  string name = 1;
-  string create_idempotency_key = 2; // When set, require this caller's keyed create.
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  // Optional. After losing a CreateStoragePool reply, a service writer can supply
+  // its original key to match only the pool it created. Readers must omit this
+  // field. The GetStoragePool Action does not expose it.
+  string create_idempotency_key = 2 [(agentplane.proto.action_omit) = true];
 }
 message GetStoragePoolResponse { StoragePool pool = 1; }
 message ListStoragePoolsRequest { string after_uid = 1; }
@@ -774,7 +802,10 @@ message CreateVolumeRequest {
   string uid = 1 [(buf.validate.field).string.uuid = true];
   reserved 2, 3, 4;
   reserved "storage_class";
-  int64 capacity_bytes = 5 [(buf.validate.field).int64.gt = 0];
+  int64 capacity_bytes = 5 [
+    (buf.validate.field).int64.gt = 0,
+    (agentplane.proto.agent_field_description) = "Positive decimal byte count as a string, e.g. 21474836480 for 20 GiB."
+  ];
   // Required for CreateVolume. Supply the exact UID of the storage pool.
   string pool_uid = 6 [(buf.validate.field).string.uuid = true];
   agentplane.proto.VolumePurpose purpose = 7 [(buf.validate.field).enum = {defined_only: true not_in: [0]}];
@@ -819,14 +850,14 @@ enum KubernetesVolumeState {
 }
 
 message CreateVolumeResponse { Volume volume = 1; }
-message GetVolumeRequest { string uid = 1; }
+message GetVolumeRequest { string uid = 1 [(buf.validate.field).string.uuid = true]; }
 message GetVolumeResponse { Volume volume = 1; }
 message ListVolumesRequest { string after_uid = 1; }
 message ListVolumesResponse {
   repeated Volume volumes = 1;
   string next_after_uid = 2;
 }
-message DeleteVolumeRequest { string uid = 1; }
+message DeleteVolumeRequest { string uid = 1 [(buf.validate.field).string.uuid = true]; }
 message DeleteVolumeResponse {}
 
 message WatchVolumesRequest {}
