@@ -2,7 +2,6 @@
 # gazelle:exclude test_visual_historical_threads.py
 # gazelle:exclude test_visual_history.py
 # gazelle:exclude test_visual_identities.py
-# gazelle:exclude test_visual_environment_identity.py
 # gazelle:exclude test_visual_history_layout.py
 # gazelle:exclude test_visual_live_history.py
 # gazelle:exclude test_visual_policies.py
@@ -234,12 +233,6 @@ agentplane_visual_test(
     name = "visual_identities",
     src = "test_visual_identities.py",
     title = "Agentplane: identities",
-)
-
-agentplane_visual_test(
-    name = "visual_environment_identity",
-    src = "test_visual_environment_identity.py",
-    title = "Agentplane: environment identity",
 )
 
 agentplane_visual_test(

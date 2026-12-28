@@ -252,7 +252,6 @@ ts_library(
         "//agentplane/app:public_config_pb",
         "//agentplane/app/api:app_service_pb",
         "//agentplane/frontend/actions/testing:action_fixtures",
-        "//agentplane/frontend/environments:client",
         "//agentplane/frontend/environments:environment_status",
         "//agentplane/frontend/environments:environment_status_view",
         "//agentplane/frontend/environments/testing:environment_inventory",
@@ -291,13 +290,13 @@ ts_library(
     ],
 )
 
-ts_library(
-    name = "command_delivery_entry",
+agentplane_ts_visual_test(
     srcs = [
         "command_delivery_controls.ts",
         "command_delivery_entry.ts",
     ],
-    tsconfig = TSCONFIG,
+    suite = "command_delivery",
+    title = "history",
     deps = [
         ":clock",
         ":dispatch_workset",
@@ -311,23 +310,23 @@ ts_library(
     ],
 )
 
-ts_library(
-    name = "history_connection_entry",
+agentplane_ts_visual_test(
     srcs = [
         "history_connection_controls.ts",
         "history_connection_entry.ts",
     ],
-    tsconfig = TSCONFIG,
+    suite = "history_connection",
+    title = "history",
     deps = [
         ":dispatch_workset",
         ":visual_app",
     ],
 )
 
-ts_library(
-    name = "disclosures_entry",
+agentplane_ts_visual_test(
     srcs = ["disclosures_entry.tsx"],
-    tsconfig = TSCONFIG,
+    suite = "disclosures",
+    title = "disclosure layout",
     deps = [
         ":mount",
         "//:node_modules/@mantine/core",
@@ -338,13 +337,13 @@ ts_library(
     ],
 )
 
-ts_library(
-    name = "notifications_entry",
+agentplane_ts_visual_test(
     srcs = [
         "notifications_controls.tsx",
         "notifications_entry.ts",
     ],
-    tsconfig = TSCONFIG,
+    suite = "notifications",
+    title = "notification diagnostics",
     deps = [
         ":mount",
         ":network",
@@ -356,6 +355,19 @@ ts_library(
         "//agentplane/controlplane/session_dispatcher/api:session_dispatcher_pb",
         "//agentplane/frontend/notifications:notification_status",
         "//agentplane/frontend/notifications/testing:notification_fixtures",
+    ],
+)
+
+agentplane_ts_visual_test(
+    srcs = [
+        "environment_identity_controls.ts",
+        "environment_identity_entry.ts",
+    ],
+    suite = "environment_identity",
+    title = "environment identity",
+    deps = [
+        ":visual_app",
+        "//agentplane/frontend/environments:client",
     ],
 )
 
@@ -554,16 +566,6 @@ filegroup(
     name = "visual_index_html",
     srcs = ["visual/index.html"],
 )
-
-[
-    agentplane_ts_visual_test(suite, title)
-    for suite, title in [
-        ("history_connection", "history"),
-        ("command_delivery", "history"),
-        ("disclosures", "disclosure layout"),
-        ("notifications", "notification diagnostics"),
-    ]
-]
 
 check_vitest_specs()
 

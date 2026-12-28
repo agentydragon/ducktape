@@ -1,6 +1,7 @@
-"""One Python test module per target, using an Agentplane browser harness."""
+"""Agentplane browser harnesses for Python and TypeScript visual tests."""
 
 load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:vite_script.bzl", "vite_script")
 load("//testing/frontend_visual:py_visual_test.bzl", "py_visual_test")
 load("//testing/frontend_visual:ts_visual_test.bzl", "ts_visual_test")
@@ -24,8 +25,14 @@ def agentplane_visual_bundle(name, entry_point, output_dir, deps):
     native.filegroup(name = name + "_js", testonly = True, srcs = [script])
     native.filegroup(name = name + "_css", testonly = True, srcs = [stylesheet])
 
-def agentplane_ts_visual_test(suite, title):
+def agentplane_ts_visual_test(suite, title, srcs, deps):
     """Pair a Vitest spec with its own browser entry and the common HTML shell."""
+    ts_library(
+        name = suite + "_entry",
+        srcs = srcs,
+        tsconfig = "//agentplane/frontend:tsconfig",
+        deps = deps,
+    )
     agentplane_visual_bundle(
         name = suite + "_bundle",
         entry_point = suite + "_entry.js",

@@ -82,7 +82,6 @@ import {
   ShellCallVisual,
   ToolRunVisual,
 } from "./disclosure_visual";
-import { setEnvironmentIdentity } from "../environments/client";
 import { EnvironmentIdentity } from "../sessions/environment_identity";
 import { rememberRowHeight } from "../../../util/frontend/transcript/history_sizes";
 import { liveStream } from "./stream_status";
@@ -191,7 +190,6 @@ function serveRollout(name: string, entries: typeof rollout | typeof reportedRol
 
 /** Callable fixture builders, not a name-to-recipe dispatcher. Python owns their composition. */
 const visualHarness = {
-  setEnvironmentIdentity,
   dispatcherActivityHost: addDispatcherActivityHost,
   addSession: addDispatcherSession,
   postKeys,
