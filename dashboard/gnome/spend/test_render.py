@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import shlex
+import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
@@ -920,7 +921,21 @@ def test_preferences_window_opens(
         label="panel preferences",
         title=_GALLERY_TITLE,
     )
-    disabled = Image.open(BytesIO(session.screenshot())).convert("RGB").crop((480, 80, 1440, 820))
+
+    # The preferences window is a separate process, so wait for its first
+    # paint to settle before taking the baseline: an early capture can race
+    # the initial rebuild and make the enabled/disabled diff meaningless.
+    def _stable_crop() -> Image.Image:
+        previous = None
+        for _ in range(20):
+            crop = Image.open(BytesIO(session.screenshot())).convert("RGB").crop((480, 80, 1440, 820))
+            if previous is not None and ImageChops.difference(previous, crop).getbbox() is None:
+                return crop
+            previous = crop
+            time.sleep(0.25)
+        return previous  # type: ignore[return-value]
+
+    disabled = _stable_crop()
     panel_settings({"spend-panel-visible": ["status", "balance", "sparkline"]})
 
     def sparkline_controls_enabled() -> bool:
