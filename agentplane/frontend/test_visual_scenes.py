@@ -1223,14 +1223,14 @@ async def test_session_saved_rows_catching_up(view: VisualPage, app: AgentplaneF
 
 
 async def test_session_sync_unavailable(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.THREAD_SYNC_UNAVAILABLE)
+    await app.set_flag(Flag.SESSION_HISTORY_SYNC_UNAVAILABLE)
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[role="alert"]', state="attached")
     await view.capture(target=view.page.locator("#app"))
 
 
 async def test_session_sync_reconnecting(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.THREAD_SYNC_RECONNECTING)
+    await app.set_flag(Flag.SESSION_HISTORY_SYNC_RECONNECTING)
     await app.age_outage(10000)
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
@@ -1241,7 +1241,7 @@ async def test_session_sync_reconnecting(view: VisualPage, app: AgentplaneFixtur
 
 @MOBILE_ONLY
 async def test_session_sync_reconnecting_phone(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.THREAD_SYNC_RECONNECTING)
+    await app.set_flag(Flag.SESSION_HISTORY_SYNC_RECONNECTING)
     await app.age_outage(90000)
     await app.mount_thread(IDLE_THREAD)
     await view.page.wait_for_selector('[aria-label="Harness attached · ready for input"]', state="attached")
