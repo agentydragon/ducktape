@@ -671,6 +671,8 @@ data:
       watch_write_timeout: 5s
       direct_creators:
         - spiffe://agentplane/actions
+      service_deleters:
+        - spiffe://agentplane/actions
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

@@ -62,10 +62,10 @@ binding, not proof that a current or prior runtime used that Identity.
   explicit Volume UIDs and no launch origin. The service must authorize the exact Identity,
   template and Volumes before submitting the request. Identity claims prevent deletion;
   they neither confer authority nor exclude another Environment from using the Identity.
-  The same service may request deletion of its own suspended direct creations. Each write
-  attempt checks the immutable receipt against the service SVID, acting Identity and both
-  Volume UIDs. Ownership is per service, so a shared broker must authorize each deletion.
-  This role grants neither suspend nor access to launch-origin creations.
+  Creation grants no deletion authority.
+- A service in `service_deleters` may request deletion by exact UID regardless of
+  who created the Environment. The service must authorize that target. This
+  grant does not allow suspension.
 - Suspend, delete and policy changes [take an Environment UID](../../api/environment_service.proto)
   and fence writes on the live record UID and resourceVersion. Delete requires reported
   suspension. Reconcile uncertain outcomes against the same intent before retrying.

@@ -192,6 +192,7 @@ def test_environment_receiver_owns_authority_on_shared_listener(
     assert set(receiver.service_managers) == {APP_URI}
     assert list(receiver.volume_managers) == [ACTIONS_URI]
     assert list(receiver.direct_creators) == [ACTIONS_URI]
+    assert list(receiver.service_deleters) == [ACTIONS_URI]
     assert list(receiver.storage_pool_writers) == [CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     assert set(receiver.service_launchers) == {ACTIONS_URI}
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
@@ -256,6 +257,7 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
             namespace="receiver-test",
             volume_managers=frozenset(),
             direct_creators=frozenset(),
+            service_deleters=frozenset(),
             actions=replace(staging.ENV.actions, environments=None, sessions=None, history=None),
         ),
         launchers=() if launcher is None else (launcher,),
@@ -269,6 +271,7 @@ def test_actions_service_launcher_and_reader_require_its_existing_namespaced_lau
     assert ACTIONS_URI not in authority.service_managers
     assert ACTIONS_URI not in authority.volume_managers
     assert ACTIONS_URI not in authority.direct_creators
+    assert ACTIONS_URI not in authority.service_deleters
     assert ACTIONS_URI not in authority.service_operators
 
 
@@ -292,7 +295,9 @@ def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: s
         sessions=None,
         history=None,
     )
-    isolated = replace(env, actions=configured, volume_managers=frozenset(), direct_creators=frozenset())
+    isolated = replace(
+        env, actions=configured, volume_managers=frozenset(), direct_creators=frozenset(), service_deleters=frozenset()
+    )
     assert actions.service_profile_peers(isolated) == (
         {"environment_service"} if "action_service" in profiles else set()
     )
@@ -305,6 +310,7 @@ def test_scoped_profiles_do_not_grant_service_authority(action: str, profiles: s
     )
     assert ACTIONS_URI not in authority.volume_managers
     assert ACTIONS_URI not in authority.direct_creators | authority.service_launchers
+    assert ACTIONS_URI not in authority.service_deleters
     assert ACTIONS_URI not in authority.service_managers | authority.service_readers | authority.service_operators
     assert authority.service_delegation is not None
     assert {
