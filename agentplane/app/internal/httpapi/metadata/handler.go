@@ -1,6 +1,6 @@
-// Package threads serves App-owned titles. Browsers join Session inventory
+// Package metadata serves App-owned titles. Browsers join Session inventory
 // and History summaries over Connect through the app.
-package threads
+package metadata
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
+	metadatastore "github.com/agentydragon/ducktape/agentplane/app/internal/metadata"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/preferences"
-	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -21,18 +21,18 @@ import (
 )
 
 type OperatorThreadStateStore interface {
-	AdvanceThreadSeen(context.Context, threadstore.OperatorScope, int64) error
-	OperatorThreadStates(context.Context, preferences.Operator) (map[string]threadstore.OperatorThreadState, error)
-	SetThreadTitle(context.Context, threadstore.OperatorScope, string) error
+	AdvanceThreadSeen(context.Context, metadatastore.OperatorScope, int64) error
+	OperatorThreadStates(context.Context, preferences.Operator) (map[string]metadatastore.OperatorThreadState, error)
+	SetThreadTitle(context.Context, metadatastore.OperatorScope, string) error
 }
 
 // Store is the app-owned Session metadata store.
 type Store interface {
 	NoticeStore
 	OperatorThreadStateStore
-	GetSessionMetadata(context.Context, uuid.UUID) (*threadstore.SessionMetadata, error)
-	ListPage(context.Context, int, *threadstore.PageCursor) (threadstore.Page, error)
-	Rename(context.Context, uuid.UUID, *string) (threadstore.SessionMetadata, error)
+	GetSessionMetadata(context.Context, uuid.UUID) (*metadatastore.SessionMetadata, error)
+	ListPage(context.Context, int, *metadatastore.PageCursor) (metadatastore.Page, error)
+	Rename(context.Context, uuid.UUID, *string) (metadatastore.SessionMetadata, error)
 }
 
 // Updates reports the state of the connection that delivers database notifications.
@@ -77,16 +77,16 @@ func NewHandler(dependencies Dependencies) *Handler {
 	}
 }
 
-func (h *Handler) sessionScope(ctx context.Context, sessionID string) (threadstore.SessionScope, error) {
+func (h *Handler) sessionScope(ctx context.Context, sessionID string) (metadatastore.SessionScope, error) {
 	id, err := httpapi.RequireSession(ctx, h.dispatcher, sessionID)
 	if err != nil {
-		return threadstore.SessionScope{}, err
+		return metadatastore.SessionScope{}, err
 	}
 	operator, err := httpapi.VerifiedOperator(ctx)
 	if err != nil {
-		return threadstore.SessionScope{}, err
+		return metadatastore.SessionScope{}, err
 	}
-	return threadstore.SessionScope{SessionID: id, Operator: operator}, nil
+	return metadatastore.SessionScope{SessionID: id, Operator: operator}, nil
 }
 
 func (h *Handler) RenameSession(ctx context.Context, request *apppb.RenameSessionRequest) (*apppb.RenameSessionResponse, error) {
@@ -131,7 +131,7 @@ func (h *Handler) GetSessionMetadata(ctx context.Context, request *apppb.GetSess
 // readSessionMetadata reads every Session, newest first.
 func (h *Handler) readSessionMetadata(ctx context.Context) ([]*apppb.SessionMetadata, error) {
 	var rows []*apppb.SessionMetadata
-	var after *threadstore.PageCursor
+	var after *metadatastore.PageCursor
 	for {
 		page, err := h.store.ListPage(ctx, h.threadPageSize, after)
 		if err != nil {
@@ -147,7 +147,7 @@ func (h *Handler) readSessionMetadata(ctx context.Context) ([]*apppb.SessionMeta
 	}
 }
 
-func sessionMetadataProto(row threadstore.SessionMetadata) *apppb.SessionMetadata {
+func sessionMetadataProto(row metadatastore.SessionMetadata) *apppb.SessionMetadata {
 	return &apppb.SessionMetadata{
 		SessionId: row.ID.String(), CreatedAt: timestamppb.New(row.CreatedAt), Name: row.Name,
 	}
@@ -167,4 +167,4 @@ func sessionMutationRPCError(err error) error {
 	}
 }
 
-var _ Store = (*threadstore.Store)(nil)
+var _ Store = (*metadatastore.Store)(nil)

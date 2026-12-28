@@ -1,4 +1,4 @@
-package threads
+package metadata
 
 import (
 	"context"
@@ -6,8 +6,8 @@ import (
 	"connectrpc.com/connect"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/api/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
+	metadatastore "github.com/agentydragon/ducktape/agentplane/app/internal/metadata"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/preferences"
-	threadstore "github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerror"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -34,7 +34,7 @@ func (h *Handler) subscribeSessionMetadata(ctx context.Context) (<-chan struct{}
 	if h.updates == nil {
 		return nil, nil, status.Error(codes.Unavailable, "Session metadata updates are unavailable")
 	}
-	updates, unsubscribe, err := h.updates.Subscribe(threadstore.UpdatesChannel)
+	updates, unsubscribe, err := h.updates.Subscribe(metadatastore.LegacyMetadataChannel)
 	if err != nil {
 		return nil, nil, rpcerror.Fail(ctx, codes.Internal, "subscribe to Session metadata updates", err)
 	}
@@ -94,12 +94,12 @@ func (h *Handler) watchOperatorThreadStates(ctx context.Context, _ *connect.Requ
 		return httpapi.ConnectError(status.Error(codes.Unavailable, "Operator thread state changes unavailable"))
 	}
 	// Subscribe before the snapshot so commits during the read wake the next pass.
-	changes, stop, err := h.updates.SubscribeKey(threadstore.OperatorThreadStateChannel, preferences.OperatorKey(op))
+	changes, stop, err := h.updates.SubscribeKey(metadatastore.OperatorThreadStateChannel, preferences.OperatorKey(op))
 	if err != nil {
 		return httpapi.ConnectError(rpcerror.Fail(ctx, codes.Unavailable, "Subscribe to Operator thread state", err))
 	}
 	defer stop()
-	var shown map[string]threadstore.OperatorThreadState
+	var shown map[string]metadatastore.OperatorThreadState
 	for {
 		if !h.updates.Connected() {
 			return httpapi.ConnectError(status.Error(codes.Unavailable, "Operator thread state listener disconnected"))

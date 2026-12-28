@@ -127,7 +127,7 @@ keep working. Browser History watches reconnect and refresh summaries when the s
 - `internal/server/`: route registration, the HTTP server and service composition.
 - `cmd/`: process signal handling, CLI selection and the `agentplane-app` executable.
 - `internal/drafts/` and `internal/httpapi/drafts/`: shared storage and App routes for Session and authored Thread drafts.
-- `internal/threads/`: operator-owned Session metadata. Generated Dispatcher HTTP routes own command submissions.
+- `internal/metadata/`: operator-owned Session metadata. Generated Dispatcher HTTP routes own command submissions.
   History owns event storage, folding and evidence.
 - `internal/upstream/`: streaming HTTP and in-process facade forwarding to backend services.
   App forwards Connect RPCs over native gRPC with request-bound credentials.
