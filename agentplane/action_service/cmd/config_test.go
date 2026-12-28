@@ -362,6 +362,9 @@ func TestTheOrchestrationPeerIsSetExactlyWhenAnOrchestrationGroupCallsIt(t *test
 		peer.GetTls().GetServerUri() != peertls.SessionDispatcherURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
 		t.Errorf("session_dispatcher = %v", peer)
 	}
+	if peer := c.subscriptionDispatcher(); peer != c.settings.GetSessionDispatcher() {
+		t.Errorf("a file without subscription_dispatcher sends subscriptions to %v", peer)
+	}
 	for name, file := range map[string]string{
 		"executor without the Dispatcher":         orchestration,
 		"executor outside the policy namespace":   strings.Replace(orchestration, "test-agentplane", "another-namespace", 1) + dispatcher,
@@ -422,6 +425,16 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
 				t.Fatal("accepted")
 			}
 		})
+	}
+}
+
+func TestSubscriptionsReachTheirDispatcherWithoutAnOrchestrationGroup(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+svidPeer("subscription_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if peer := c.subscriptionDispatcher(); peer == nil || peer != c.settings.GetSubscriptionDispatcher() {
+		t.Errorf("subscriptions reach %v", peer)
 	}
 }
 

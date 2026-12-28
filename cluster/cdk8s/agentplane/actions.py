@@ -100,6 +100,11 @@ def service(namespace: str) -> ServiceRef:
     return ServiceRef.for_app(namespace=namespace, name=NAME, port=Port(name="grpc", number=8080))
 
 
+def subscription_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
+    """The Action Service delivering subscribed Action events to the Session Dispatcher."""
+    return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
+
+
 def orchestration_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
     """The Action Service as a caller of the Session Dispatcher and the History Service, in an
     environment with the orchestration_v1 group."""
@@ -159,13 +164,6 @@ def environment_service_required(env: Environment) -> bool:
         or env.actions.sessions is not None
         or "environment_service" in service_profile_peers(env)
     )
-
-
-def session_dispatcher_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
-    """Action Service network identity when it forwards caller Identity to Dispatcher APIs."""
-    if not session_dispatcher_delegation_enabled(env):
-        return {}
-    return {ServiceAccountRef(namespace=env.namespace, name=NAME): service(env.namespace).pods}
 
 
 def history_service_callers(env: Environment) -> dict[ServiceAccountRef, Pods]:
@@ -326,8 +324,8 @@ class Actions(Construct):
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
-        """`history` and `dispatcher` serve orchestration_v1 directly and configured service groups with forwarded
-        caller Identity, when those groups are enabled."""
+        """`dispatcher` receives subscribed Action events. `history` and `dispatcher` also serve orchestration_v1
+        directly and configured service groups with forwarded caller Identity, when those groups are enabled."""
         super().__init__(scope, id)
         self.env = env
         self.database_url = database_url
@@ -432,6 +430,7 @@ class Actions(Construct):
                         else None
                     ),
                     session_dispatcher=dispatcher_peer,
+                    subscription_dispatcher=_peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS),
                     thread_service=(
                         _peer(threads.service(env.namespace), THREADS_URI, _DELEGATED_PEER_TIMEOUT_SECONDS)
                         if props.threads is not None
@@ -646,12 +645,6 @@ class Actions(Construct):
     def _add_network_policy(self) -> None:
         namespace = self.env.namespace
         profile_peers = service_profile_peers(self.env)
-        dispatcher_egress = (
-            self.env.actions.orchestration_v1 is not None
-            or self.env.actions.sessions is not None
-            or (self.env.actions.environments is not None and self.environment_service_endpoint is None)
-            or "session_service_dispatcher" in profile_peers
-        )
         history_egress = (
             self.env.actions.orchestration_v1 is not None
             or self.env.actions.history is not None
@@ -680,7 +673,7 @@ class Actions(Construct):
                 database.egress(self.env),
                 github_observer.service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
-                *([self.dispatcher.egress()] if dispatcher_egress else []),
+                self.dispatcher.egress(),
                 *([self.history.egress()] if history_egress else []),
                 *(
                     [self.environment_service_endpoint.egress()]
