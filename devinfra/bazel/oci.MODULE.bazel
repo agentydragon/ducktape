@@ -45,6 +45,16 @@ oci.pull(
 )
 use_repo(oci, "alloy_config", "alloy_config_linux_amd64")
 
+# Base of cluster/exporters/skb_drops.
+oci.pull(
+    name = "ebpf_exporter",
+    digest = "sha256:858e6f50ec33808aebf3e032535fcf0253ecf5e4269c6c38201c1b2b1762aae2",
+    image = "ghcr.io/cloudflare/ebpf_exporter",
+    platforms = ["linux/amd64"],
+    tag = "v2.5.1",
+)
+use_repo(oci, "ebpf_exporter", "ebpf_exporter_linux_amd64")
+
 # Exercise the Talos TCP receiver against Loki's real push/query API.
 oci.pull(
     name = "loki_test",

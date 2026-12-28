@@ -1,0 +1,14 @@
+# ebpf_exporter config for skb_drops.bpf.c. `size` is each field's width in the BPF map key.
+metrics:
+  counters:
+    - name: skb_drops_total
+      help: Packets the kernel dropped (skb:kfree_skb), by device and drop reason
+      labels:
+        - name: device
+          size: 16
+          decoders:
+            - name: string
+        - name: reason
+          size: 24
+          decoders:
+            - name: string

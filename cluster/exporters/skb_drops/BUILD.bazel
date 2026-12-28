@@ -1,0 +1,81 @@
+"""ebpf_exporter with one program: kernel packet drops by device and reason."""
+
+# gazelle:resolve py cluster.exporters.skb_drops.image_layout //cluster/exporters/skb_drops:image_layout
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("//devinfra/oci:defs.bzl", "oci_layout_py")
+load("//devinfra/python:defs.bzl", "py_test")
+
+# clang comes from the RBE image.
+genrule(
+    name = "bpf_object",
+    srcs = ["skb_drops.bpf.c"],
+    outs = ["skb_drops.bpf.o"],
+    cmd = "clang -target bpf -mcpu=v3 -g -O2 -Wall -Werror -c $< -o $@",
+)
+
+pkg_tar(
+    name = "config_layer",
+    srcs = [
+        "skb_drops.yaml",
+        ":bpf_object",
+    ],
+    package_dir = "/etc/ebpf_exporter",
+)
+
+oci_image(
+    name = "image",
+    base = "@ebpf_exporter_linux_amd64",
+    # Loading the program needs CAP_BPF and CAP_PERFMON; the exporter then drops both.
+    entrypoint = [
+        "/ebpf_exporter",
+        "--config.dir=/etc/ebpf_exporter",
+        "--config.names=skb_drops",
+        "--config.strict",
+        "--capabilities.keep=none",
+    ],
+    labels = {
+        "org.opencontainers.image.source": "https://github.com/agentydragon/ducktape",
+        "org.opencontainers.image.title": "skb-drop-exporter",
+    },
+    tars = [":config_layer"],
+)
+
+oci_load(
+    name = "load",
+    image = ":image",
+    repo_tags = ["skb-drop-exporter:latest"],
+)
+
+oci_layout_py(
+    name = "image_layout",
+    testonly = True,
+    image = ":image",
+)
+
+# The publication gate: compiling the program is all CI can check.
+build_test(
+    name = "image_build_test",
+    targets = [":image"],
+)
+
+# Manual: it loads the program into the running kernel, and the RBE guest kernel has no BTF.
+# On a host with Docker, after changing the program or its config:
+#   bazelisk test //cluster/exporters/skb_drops:test_skb_drops --strategy=TestRunner=local
+py_test(
+    name = "test_skb_drops",
+    size = "medium",
+    srcs = ["test_skb_drops.py"],
+    requires_docker = True,
+    tags = ["manual"],
+    deps = [
+        "//:conftest",
+        "//cluster/exporters/skb_drops:image_layout",
+        "//devinfra/oci",
+        "//testing:container_logs",
+        "@pypi//prometheus_client",
+        "@pypi//pytest_bazel",
+        "@pypi//testcontainers",
+    ],
+)

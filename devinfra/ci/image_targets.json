@@ -104,6 +104,11 @@
       "test": "//cluster/exporters/github_graphql_rate_limit/...",
       "registries": ["gitlab"]
     },
+    "skb-drop-exporter": {
+      "target": "//cluster/exporters/skb_drops:image",
+      "test": "//cluster/exporters/skb_drops/...",
+      "registries": ["gitlab"]
+    },
     "att-gateway-exporter": {
       "target": "//att_gateway:image",
       "test": "//att_gateway/...",
